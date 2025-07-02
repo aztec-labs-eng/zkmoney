@@ -20,14 +20,14 @@ import {
   JwtInput,
 } from "../../src/email/utils.js"
 import { PublicKeyRegistry } from "../../src/email"
-import { EmailRegistryService, ContractService, KernelAccountService } from "../../src/services"
+import { EmailRegistryService, ContractService, ObsidionAccountService } from "../../src/services"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
-import { KernelAccountWalletWithKey, EcdsaKAuthenticator } from "../../src/kernel/index.js"
+import { ObsidionAccountWalletWithKey, EcdsaKAuthenticator } from "../../src/obsidion/index.js"
 import { createAztecNode } from "../helper.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -55,7 +55,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: KernelAccountWalletWithKey | AccountWalletWithSecretKey,
+  account: ObsidionAccountWalletWithKey | AccountWalletWithSecretKey,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
@@ -84,9 +84,9 @@ const BACKEND_URL = "http://localhost:5010/email"
 const ADDRESS_REGISTRY_ADDRESS =
   "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
 
-// pnpm test test/email/emailRegistryKernelAccount.test.ts
+// pnpm test test/email/emailRegistryObsidionAccount.test.ts
 
-describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
+describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
   let pxe: PXE
   let node: AztecNode
   let emailRegistryContract: EmailRegistryContract
@@ -116,13 +116,13 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
   let wallets: AccountWalletWithSecretKey[]
   let contractService: ContractService
   let artifact: ContractArtifact
-  let kernelAccount: KernelAccountWalletWithKey
+  let obsidionAccount: ObsidionAccountWalletWithKey
   let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
-  let kernelPaymentMethod: SponsoredFeePaymentMethod
+  let obsidionPaymentMethod: SponsoredFeePaymentMethod
   let options: SendMethodOptions
   let email1: string
   let email2: string
-  let kernelAccountService: KernelAccountService
+  let obsidionAccountService: ObsidionAccountService
   let ecdsaArtifact: ContractArtifact
 
   beforeAll(async () => {
@@ -193,7 +193,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     registryDeployer = wallets[0]
     deployerWallet = wallets[1]
 
-    kernelAccountService = new KernelAccountService(pxe, node)
+    obsidionAccountService = new ObsidionAccountService(pxe, node)
 
     // Setup contract service
     contractService = ContractService.getInstance(node, pxe, "sandbox")
@@ -255,11 +255,11 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     calculatedSubHash3 = subHash3.toString()
     subHashBigInt3 = BigInt(subHash3)
 
-    // Setup for kernel account tests
-    console.log("Setting up kernel account...")
+    // Setup for obsidion account tests
+    console.log("Setting up obsidion account...")
 
-    // Get the payment method for kernel tests
-    kernelPaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+    // Get the payment method for obsidion tests
+    obsidionPaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
     // Setup gas settings for transactions
     const gasSettings = GasSettings.default({
@@ -270,7 +270,7 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     options = {
       fee: {
         gasSettings,
-        paymentMethod: kernelPaymentMethod,
+        paymentMethod: obsidionPaymentMethod,
       },
     }
 
@@ -294,14 +294,14 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     const secretKey = Fr.random()
     const salt = Fr.random()
 
-    // Create the kernel account wallet
+    // Create the obsidion account wallet
     const fpcAddress = await getSponsoredFPCAddress()
-    console.log("Creating kernel account...")
+    console.log("Creating obsidion account...")
     const {
-      kernelAccount: newKernelAccount,
+      obsidionAccount: newObsidionAccount,
       txHash,
       txPromise,
-    } = await kernelAccountService.createKernelAccountWallet(
+    } = await obsidionAccountService.createObsidionAccountWallet(
       secretKey,
       ecdsaAuthWitnessProvider,
       deployerWallet,
@@ -315,9 +315,9 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     await txHash
     await txPromise
 
-    // Store the kernel account wallet
-    kernelAccount = newKernelAccount
-    console.log("Kernel account created at:", kernelAccount.getAddress().toString())
+    // Store the obsidion account wallet
+    obsidionAccount = newObsidionAccount
+    console.log("Obsidion account created at:", obsidionAccount.getAddress().toString())
   })
 
   // Restore the original fetch after all tests
@@ -325,18 +325,18 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     restoreFetch()
   })
 
-  it("should validate JWT ID with kernel account", async () => {
+  it("should validate JWT ID with obsidion account", async () => {
     // First verify the JWT ID exists in the contract
     const jwkId = Fr.fromString(processedJwt.jwk_id)
-    const isValid = await emailRegistryService.is_valid_jwk(jwkId, kernelAccount)
+    const isValid = await emailRegistryService.is_valid_jwk(jwkId, obsidionAccount)
 
     // If not valid, update the contract to add the JWT ID
     if (!isValid) {
       console.log("JWT ID not valid, updating contract...")
-      await emailRegistryService.updateContractJWK_ID(false, kernelAccount)
+      await emailRegistryService.updateContractJWK_ID(false, obsidionAccount)
 
       // Check again after update
-      const isNowValid = await emailRegistryService.is_valid_jwk(jwkId, kernelAccount)
+      const isNowValid = await emailRegistryService.is_valid_jwk(jwkId, obsidionAccount)
       console.log(`Rechecked JWK ID ${processedJwt.jwk_id} - Valid: ${isNowValid}`)
       expect(isNowValid).toBe(true)
     } else {
@@ -345,12 +345,12 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     }
   })
 
-  it("should register email with kernel account", async () => {
-    console.log("Registering email with kernel account...")
+  it("should register email with obsidion account", async () => {
+    console.log("Registering email with obsidion account...")
 
     // Register the email
     const result = await emailRegistryService.registerEmail(
-      kernelAccount,
+      obsidionAccount,
       processedJwt,
       preEmailHash1,
       subHash,
@@ -364,19 +364,22 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     console.log("Registration result:", result)
     expect(result).toBeDefined()
     expect(result.txHash).toBeDefined()
-    // Use simulatePublicCall through the service because we're using a kernel account
-    const associatedAddress = await emailRegistryService.getRegisteredAddress(email1, kernelAccount)
+    // Use simulatePublicCall through the service because we're using a obsidion account
+    const associatedAddress = await emailRegistryService.getRegisteredAddress(
+      email1,
+      obsidionAccount,
+    )
 
     console.log("Associated address:", associatedAddress)
 
     expect(associatedAddress).toBeDefined()
     expect(associatedAddress).not.toBeNull()
-    expect(associatedAddress).toBe(kernelAccount.getAddress().toString())
+    expect(associatedAddress).toBe(obsidionAccount.getAddress().toString())
   })
 
   it.fails("should fail when registering same email twice", async () => {
-    // Create a new kernel account
-    console.log("Creating second kernel account...")
+    // Create a new obsidion account
+    console.log("Creating second obsidion account...")
 
     // Create a random signing key for the second account
     const ecdsaSigningKey2 = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
@@ -391,13 +394,13 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     const secretKey2 = Fr.random()
     const salt2 = Fr.random()
 
-    // Create the second kernel account wallet
+    // Create the second obsidion account wallet
     const fpcAddress = await getSponsoredFPCAddress()
     const {
-      kernelAccount: kernelAccount2,
+      obsidionAccount: obsidionAccount2,
       txHash,
       txPromise,
-    } = await kernelAccountService.createKernelAccountWallet(
+    } = await obsidionAccountService.createObsidionAccountWallet(
       secretKey2,
       ecdsaAuthWitnessProvider2,
       deployerWallet,
@@ -411,12 +414,12 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     await txHash
     await txPromise
 
-    console.log("Second kernel account created at:", kernelAccount2.getAddress().toString())
+    console.log("Second obsidion account created at:", obsidionAccount2.getAddress().toString())
 
     // Try to register the same email with the second account
     const result = await expectEmailRegistrationToFail(
       emailRegistryService,
-      kernelAccount2,
+      obsidionAccount2,
       processedJwt,
       preEmailHash1,
       subHash,
@@ -430,8 +433,8 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     }
   })
 
-  it("should change email with kernel account", async () => {
-    console.log("Changing email with kernel account...")
+  it("should change email with obsidion account", async () => {
+    console.log("Changing email with obsidion account...")
 
     // First calculate the current email hash
     const emailFields = bytesToFields(processedJwt.email_bytes)
@@ -439,14 +442,14 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
     // First verify the current email is registered correctly
-    const currentAddress = await emailRegistryService.getRegisteredAddress(email1, kernelAccount)
+    const currentAddress = await emailRegistryService.getRegisteredAddress(email1, obsidionAccount)
 
     console.log("Current registered address:", currentAddress)
-    expect(currentAddress).toBe(kernelAccount.getAddress().toString())
+    expect(currentAddress).toBe(obsidionAccount.getAddress().toString())
 
     // Change the email using the contract directly
     const change = await emailRegistryService.changeEmail(
-      kernelAccount,
+      obsidionAccount,
       email1,
       processedJwt3,
       preEmailHash3,
@@ -461,21 +464,21 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     await sendEmptyTxs(deployerWallet, pxe, 1)
     email2 = (await change.txPromise).email
 
-    // Use simulatePublicCall to check the new email hash with kernel account
+    // Use simulatePublicCall to check the new email hash with obsidion account
     const associatedAddressResponse = await emailRegistryService.getRegisteredAddress(
       email2,
-      kernelAccount,
+      obsidionAccount,
     )
 
     if (associatedAddressResponse) {
       const newAddress = associatedAddressResponse.toString()
       console.log("New address from simulatePublicCall:", newAddress)
-      expect(newAddress).toBe(kernelAccount.getAddress().toString())
+      expect(newAddress).toBe(obsidionAccount.getAddress().toString())
     }
   })
 
-  it("should remove email with kernel account", async () => {
-    console.log("Removing email with kernel account...")
+  it("should remove email with obsidion account", async () => {
+    console.log("Removing email with obsidion account...")
 
     // Calculate the email hash for the email we want to remove
     // Using the email from processedJwt3 since we changed to that in the previous test
@@ -483,11 +486,11 @@ describe("EmailRegistryContract with KernelAccountWalletWithKey", () => {
     const preEmailHash = poseidon2Hash(emailFields)
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
-    // Verify the email is registered to the kernel account before removing
-    const address = await emailRegistryService.getRegisteredAddress(email2, kernelAccount)
+    // Verify the email is registered to the obsidion account before removing
+    const address = await emailRegistryService.getRegisteredAddress(email2, obsidionAccount)
 
     // Remove the email
-    const remove = await emailRegistryService.removeEmail(kernelAccount, email2, options)
+    const remove = await emailRegistryService.removeEmail(obsidionAccount, email2, options)
     await remove.txPromise
 
     console.log("Email removed successfully")

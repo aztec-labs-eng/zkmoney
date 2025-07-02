@@ -26,7 +26,7 @@ import {
   PayToEmailRefundTransactionResult,
 } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
 import { TokenService } from "./TokenService.js"
@@ -380,7 +380,7 @@ export class PayToEmailService extends EventEmitter {
     tokenAddressStr: string,
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
-    recipient: KernelAccountWalletWithKey | AccountWallet,
+    recipient: ObsidionAccountWalletWithKey | AccountWallet,
     options?: SendMethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emit("status", "initializing", 10)
@@ -467,7 +467,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     partialAddressStr: string,
     emailHash: string,
-    account: KernelAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emit("status", "initializing", 10)

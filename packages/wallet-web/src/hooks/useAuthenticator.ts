@@ -3,7 +3,7 @@ import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   AccountStorage,
   WebAuthnAuthenticatorService,
-  KernelAuthenticatorService,
+  ObsidionAuthenticatorService,
   DevModeAuthenticatorService,
   createWebAuthnAuthenticatorService,
   createDevModeAuthenticatorService,
@@ -25,7 +25,7 @@ export const useAuthenticator = () => {
   const [showUnlockModal, setShowUnlockModal] = useState<boolean>(false)
 
   const [authenticatorService, setAuthenticatorService] = useState<
-    KernelAuthenticatorService | undefined
+    ObsidionAuthenticatorService | undefined
   >(undefined)
 
   useEffect(() => {

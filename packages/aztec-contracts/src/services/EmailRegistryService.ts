@@ -28,7 +28,7 @@ import {
   EmailRemoveTransactionResult,
   simulatePublicCall,
 } from "../utils/index.js"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 import { ContractService } from "./ContractService.js"
 import assert from "assert"
 
@@ -117,7 +117,7 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async registerEmail(
-    account: KernelAccountWalletWithKey | AccountWallet,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
@@ -154,7 +154,7 @@ export class EmailRegistryService extends EventEmitter {
       console.log("Updating JWK IDs...")
       await this.updateContractJWK_ID(
         false,
-        account instanceof KernelAccountWalletWithKey ? account : undefined,
+        account instanceof ObsidionAccountWalletWithKey ? account : undefined,
       )
 
       console.log("JWK IDs updated, retrying validation...")
@@ -165,7 +165,7 @@ export class EmailRegistryService extends EventEmitter {
         throw new Error("Email registry address not found")
       }
       let isNowValid
-      if (account instanceof KernelAccountWalletWithKey) {
+      if (account instanceof ObsidionAccountWalletWithKey) {
         const args = [Fr.fromString(input.jwk_id)]
         isNowValid = await this.simulatePublicIsValidJwk(
           args,
@@ -473,7 +473,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async getRegisteredAddress(
     email: string,
-    account: KernelAccountWalletWithKey | AccountWallet,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
   ): Promise<string | null> {
     try {
       const emailRegistry = await this.getEmailRegistry()
@@ -487,7 +487,7 @@ export class EmailRegistryService extends EventEmitter {
 
       let associatedAddress: string | null = null
 
-      if (account instanceof KernelAccountWalletWithKey) {
+      if (account instanceof ObsidionAccountWalletWithKey) {
         // Query the registry
         const args = [emailHash]
         const functionSignature = "get_associated_address(Field)"
@@ -520,7 +520,7 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
-  public async checkAndUpdateJWK_ID(account?: KernelAccountWalletWithKey) {
+  public async checkAndUpdateJWK_ID(account?: ObsidionAccountWalletWithKey) {
     const storedJwkIds = await this.emailRegistryStoreClient.getJwksFromBackend()
     if (!storedJwkIds) return
 
@@ -536,7 +536,7 @@ export class EmailRegistryService extends EventEmitter {
     if (shouldUpdate) await this.updateContractJWK_ID(false, account)
   }
 
-  public async updateContractJWK_ID(init?: boolean, account?: KernelAccountWalletWithKey) {
+  public async updateContractJWK_ID(init?: boolean, account?: ObsidionAccountWalletWithKey) {
     const hashFields = await this.fetchGooglePublicKeys()
     const emailRegistry = await this.getEmailRegistry()
     if (!emailRegistry) {
@@ -591,14 +591,14 @@ export class EmailRegistryService extends EventEmitter {
 
   public async is_valid_jwk(
     jwkId: Fr,
-    account?: KernelAccountWalletWithKey | AccountWallet,
+    account?: ObsidionAccountWalletWithKey | AccountWallet,
   ): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
     if (!emailRegistry) {
       throw new Error("Email registry not found")
     }
     let valid
-    if (account instanceof KernelAccountWalletWithKey) {
+    if (account instanceof ObsidionAccountWalletWithKey) {
       const args = [jwkId]
       valid = await this.simulatePublicIsValidJwk(
         args,
@@ -612,7 +612,7 @@ export class EmailRegistryService extends EventEmitter {
     return valid
   }
 
-  private async removeOldJWK_ID(googlePublicKeys: Fr[], account?: KernelAccountWalletWithKey) {
+  private async removeOldJWK_ID(googlePublicKeys: Fr[], account?: ObsidionAccountWalletWithKey) {
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
     console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
 
@@ -792,7 +792,7 @@ export class EmailRegistryService extends EventEmitter {
 
   private async simulatePublicIsValidJwk(
     args: Fr[],
-    account: KernelAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey,
     contractAddress: AztecAddress,
     artifact: ContractArtifact,
   ): Promise<boolean> {
@@ -820,7 +820,7 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   private async _getDefaultSendOptions(
-    account: AccountWallet | KernelAccountWalletWithKey, // AccountWallet should cover KernelAccountWalletWithKey if it extends it
+    account: AccountWallet | ObsidionAccountWalletWithKey, // AccountWallet should cover ObsidionAccountWalletWithKey if it extends it
     existingOptions?: SendMethodOptions,
   ): Promise<SendMethodOptions> {
     if (existingOptions) {

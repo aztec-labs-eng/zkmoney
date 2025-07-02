@@ -1,4 +1,4 @@
-import { IWebAuthnAuthenticatorServiceStorage } from "@obsidion/kernel"
+import { IWebAuthnAuthenticatorServiceStorage } from "@obsidion/sdk"
 import { AccountStorage } from "../../storages"
 
 export const SECRET_KEY_STORAGE_KEY = "obsidion_secret_keys_in_passkey"

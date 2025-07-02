@@ -11,9 +11,9 @@ import {
   FunctionCall,
   ContractArtifact,
 } from "@aztec/aztec.js"
-import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { KernelAccountInterface } from "./KernelAccount.js"
-import { KernelAccountContract } from "../artifacts/KernelAccount.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ObsidionAccountInterface } from "./ObsidionAccount.js"
+import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { computeAddressSecret } from "@aztec/stdlib/keys"
 import { createTxFromPublicCalls, simulatePublicCall } from "../utils/simulatePublic.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
@@ -24,13 +24,13 @@ import { isValidBool } from "../utils/index.js"
  * implementing the wallet interface but useful for testing purposes or exporting
  * an account to another pxe.
  */
-export class KernelAccountWalletWithKey extends AccountWallet {
+export class ObsidionAccountWalletWithKey extends AccountWallet {
   constructor(
     pxe: PXE,
-    account: KernelAccountInterface,
+    account: ObsidionAccountInterface,
     private secretKey: Fr,
     private aztecNode: AztecNode,
-    private kernelContractArtifact: ContractArtifact,
+    private obsidionContractArtifact: ContractArtifact,
     /** Deployment salt for this account contract. */
     public readonly salt?: Salt,
   ) {
@@ -56,29 +56,29 @@ export class KernelAccountWalletWithKey extends AccountWallet {
   }
 
   public getAuthType() {
-    return (this.account as KernelAccountInterface).getAuthWitnessProvider().getAuthType()
+    return (this.account as ObsidionAccountInterface).getAuthWitnessProvider().getAuthType()
   }
 
-  public getAuthenticator(): KernelAuthenticatorInterface {
-    return (this.account as KernelAccountInterface).getAuthWitnessProvider().getAuthenticator()
+  public getAuthenticator(): ObsidionAuthenticatorInterface {
+    return (this.account as ObsidionAccountInterface).getAuthWitnessProvider().getAuthenticator()
   }
 
   public getAuthWitnessProvider() {
-    return (this.account as KernelAccountInterface).getAuthWitnessProvider()
+    return (this.account as ObsidionAccountInterface).getAuthWitnessProvider()
   }
 
   public async installAuthenticator(
-    authenticator: KernelAuthenticatorInterface,
+    authenticator: ObsidionAuthenticatorInterface,
     switchToAuthenticator: boolean = false,
     options?: SendMethodOptions,
   ): Promise<TxReceipt | undefined> {
     try {
-      const kernelAccountContract = await KernelAccountContract.at(
+      const obsidionAccountContract = await ObsidionAccountContract.at(
         this.getAddress(),
-        this.kernelContractArtifact,
+        this.obsidionContractArtifact,
         this,
       )
-      const tx = await kernelAccountContract.methods
+      const tx = await obsidionAccountContract.methods
         .install_authenticator(
           authenticator.getAddress(),
           (
@@ -97,7 +97,7 @@ export class KernelAccountWalletWithKey extends AccountWallet {
         throw new Error("Install failed")
       }
     } catch (error) {
-      console.error("Error installing authenticator in kernel account: ", error)
+      console.error("Error installing authenticator in obsidion account: ", error)
       return undefined
     }
   }
@@ -105,12 +105,12 @@ export class KernelAccountWalletWithKey extends AccountWallet {
   public async uninstallAuthenticator(options?: SendMethodOptions): Promise<TxReceipt | undefined> {
     try {
       const authenticator = this.getAuthWitnessProvider().getAuthenticator()
-      const kernelAccountContract = await KernelAccountContract.at(
+      const obsidionAccountContract = await ObsidionAccountContract.at(
         this.getAddress(),
-        this.kernelContractArtifact,
+        this.obsidionContractArtifact,
         this,
       )
-      const tx = await kernelAccountContract.methods
+      const tx = await obsidionAccountContract.methods
         .uninstall_authenticator(authenticator.getAddress())
         .send(options)
         .wait()
@@ -122,19 +122,19 @@ export class KernelAccountWalletWithKey extends AccountWallet {
         throw new Error("Uninstall failed")
       }
     } catch (error) {
-      console.error("Error uninstalling authenticator in kernel account: ", error)
+      console.error("Error uninstalling authenticator in obsidion account: ", error)
       return undefined
     }
   }
 
-  public async isAuthenticatorEnabled(wallet: KernelAccountWalletWithKey) {
+  public async isAuthenticatorEnabled(wallet: ObsidionAccountWalletWithKey) {
     try {
       //TODO: Public simulation version
       const args = [this.getAuthenticator().getAddress().toField()]
       const functionSignature = "is_authenticator_enabled()"
       const response = await simulatePublicCall(
         wallet,
-        this.kernelContractArtifact,
+        this.obsidionContractArtifact,
         functionSignature,
         this.getAddress(),
         args,
@@ -143,7 +143,7 @@ export class KernelAccountWalletWithKey extends AccountWallet {
 
       return isEnabled
     } catch (error) {
-      console.error("Error checking if authenticator is enabled in kernel account: ", error)
+      console.error("Error checking if authenticator is enabled in obsidion account: ", error)
       return false
     }
   }

@@ -35,9 +35,9 @@ import {
 } from "@aztec/aztec.js"
 
 /**
- * Type-safe interface for contract KernelAccount;
+ * Type-safe interface for contract ObsidionAccount;
  */
-export class KernelAccountContract extends ContractBase {
+export class ObsidionAccountContract extends ContractBase {
   private constructor(
     instance: ContractInstanceWithAddress,
     artifact: ContractArtifact,
@@ -53,19 +53,19 @@ export class KernelAccountContract extends ContractBase {
    * @returns A promise that resolves to a new Contract instance.
    */
   public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return Contract.at(address, artifact, wallet) as Promise<KernelAccountContract>
+    return Contract.at(address, artifact, wallet) as Promise<ObsidionAccountContract>
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, artifact: ContractArtifact) {
-    return new DeployMethod<KernelAccountContract>(
+    return new DeployMethod<ObsidionAccountContract>(
       PublicKeys.default(),
       wallet,
       artifact,
-      // KernelAccountContract.at,
-      (address) => KernelAccountContract.at(address, artifact, wallet),
+      // ObsidionAccountContract.at,
+      (address) => ObsidionAccountContract.at(address, artifact, wallet),
       Array.from(arguments).slice(1),
     )
   }
@@ -78,12 +78,12 @@ export class KernelAccountContract extends ContractBase {
     wallet: Wallet,
     artifact: ContractArtifact,
   ) {
-    return new DeployMethod<KernelAccountContract>(
+    return new DeployMethod<ObsidionAccountContract>(
       publicKeys,
       wallet,
       artifact,
-      // KernelAccountContract.at,
-      (address) => KernelAccountContract.at(address, artifact, wallet),
+      // ObsidionAccountContract.at,
+      (address) => ObsidionAccountContract.at(address, artifact, wallet),
       Array.from(arguments).slice(2),
     )
   }
@@ -91,16 +91,16 @@ export class KernelAccountContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof KernelAccountContract["methods"]>(
+  public static deployWithOpts<M extends keyof ObsidionAccountContract["methods"]>(
     opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
-    ...args: Parameters<KernelAccountContract["methods"][M]>
+    ...args: Parameters<ObsidionAccountContract["methods"][M]>
   ) {
-    return new DeployMethod<KernelAccountContract>(
+    return new DeployMethod<ObsidionAccountContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      // KernelAccountContract.at,
-      (address) => KernelAccountContract.at(address, opts.artifact, opts.wallet),
+      // ObsidionAccountContract.at,
+      (address) => ObsidionAccountContract.at(address, opts.artifact, opts.wallet),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )

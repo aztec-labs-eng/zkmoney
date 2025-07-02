@@ -20,7 +20,7 @@ import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchI
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
+import { ObsidionAccountWalletWithKey } from "../../src/obsidion/ObsidionAccountWalletWithKey.js"
 import { createAztecNode } from "../helper.js"
 import { SendMethodOptions } from "@aztec/aztec.js"
 import { JwtInput } from "../../src/email/utils.js"
@@ -48,7 +48,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: KernelAccountWalletWithKey | AccountWalletWithSecretKey,
+  account: ObsidionAccountWalletWithKey | AccountWalletWithSecretKey,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,

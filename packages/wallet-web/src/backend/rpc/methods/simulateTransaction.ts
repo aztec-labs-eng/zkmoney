@@ -19,7 +19,7 @@ import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
 import {
   getObsidionDeployerFPCWallet,
-  KernelAccountWalletWithKey,
+  ObsidionAccountWalletWithKey,
   NetworkStorage,
 } from "src/backend"
 import { registerContracts } from "./registerContract"
@@ -73,7 +73,7 @@ export const simulateTransaction = z
     ]),
     z.object({
       pxe: z.any(),
-      account: z.instanceof(KernelAccountWalletWithKey),
+      account: z.instanceof(ObsidionAccountWalletWithKey),
     }),
   )
   .implement(async ([requestParam], extraParams) => {

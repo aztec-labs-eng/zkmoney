@@ -19,7 +19,7 @@ import {
   EventHandlerNode,
   IEventHandler,
   IWebAuthnAPI,
-  KernelAccountService,
+  ObsidionAccountService,
   WebAuthnAPINode,
   WebAuthnAuthenticatorService,
 } from "../../src/services"
@@ -28,7 +28,7 @@ import { sendEmptyTxs } from "../../src/utils/helper.js"
 
 describe("WebAuthn Authenticator", () => {
   let pxe: PXE
-  let kernelAccountService: KernelAccountService
+  let obsidionAccountService: ObsidionAccountService
   let user: AccountWalletWithSecretKey
   let deployer: AccountWalletWithSecretKey
   let contractService: ContractService
@@ -48,11 +48,11 @@ describe("WebAuthn Authenticator", () => {
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    user = (await getDeployedTestAccountsWallets(pxe))[1] // TODO has to be kernel acc
+    user = (await getDeployedTestAccountsWallets(pxe))[1] // TODO has to be obsidion acc
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     contractService = ContractService.getInstance(node, pxe, "sandbox")
-    kernelAccountService = new KernelAccountService(pxe, node)
+    obsidionAccountService = new ObsidionAccountService(pxe, node)
     deployerAddress = deployer.getAddress()
     eventHandler = new EventHandlerNode()
 

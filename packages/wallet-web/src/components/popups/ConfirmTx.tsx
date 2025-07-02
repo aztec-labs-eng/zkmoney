@@ -1,4 +1,10 @@
-import { DEFAULT_DECIMALS, FEE_JUICE_DECIMALS, KernelAccountWalletWithKey, LoadingStatus, UIManager } from "src/backend"
+import {
+  DEFAULT_DECIMALS,
+  FEE_JUICE_DECIMALS,
+  ObsidionAccountWalletWithKey,
+  LoadingStatus,
+  UIManager,
+} from "src/backend"
 import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."

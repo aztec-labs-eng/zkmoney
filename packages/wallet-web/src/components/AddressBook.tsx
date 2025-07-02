@@ -22,13 +22,13 @@ import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
 import { useNetworkContext } from "src/contexts"
 import { useEmail, useIdentityRegistry, useAddressBook } from "src/hooks"
-import { processBatch } from "@obsidion/kernel"
+import { processBatch } from "@obsidion/sdk"
 
 const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
 const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 
 export function AddressBook() {
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const { addContact, getContacts, removeContact, addressBookService } = useAddressBook()
   const [searchTerm, setSearchTerm] = useState("")
@@ -478,7 +478,7 @@ export function AddressBook() {
         updatedEntry.email = getEmailForAddress(updatedEntry.address) || undefined
       }
       // If the email has changed, try to fetch the associated address
-      else if (updatedEntry.email !== addresses[index].email && kernelAccount) {
+      else if (updatedEntry.email !== addresses[index].email && obsidionAccount) {
         if (updatedEntry.email) {
           const lookupResult = await lookupEmailAddress(updatedEntry.email)
           if (lookupResult.success && lookupResult.address) {

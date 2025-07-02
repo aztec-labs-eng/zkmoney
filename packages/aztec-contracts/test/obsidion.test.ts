@@ -16,10 +16,10 @@ import { EasyPrivateVotingContract } from "@aztec/noir-contracts.js/EasyPrivateV
 import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
   EcdsaKAuthenticator,
-  KernelAccountWalletWithKey,
-  KernelAuthenticatorInterface,
-} from "../src/kernel/index.js"
-import { KernelAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
+  ObsidionAccountWalletWithKey,
+  ObsidionAuthenticatorInterface,
+} from "../src/obsidion/index.js"
+import { ObsidionAccountContract, EcdsaK256ModuleContract } from "../src/artifacts/index.js"
 import { DepositContract } from "../src/artifacts/Deposit.js"
 import { padDeploymentArgs, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/utils/index.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
@@ -33,25 +33,25 @@ import { createAztecNode, deployToken } from "./helper.js"
 import { createLogger } from "@aztec/foundation/log"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { simulatePublicCall } from "../src/utils/simulatePublic.js"
-import { ContractService, KernelAccountService } from "../src/services/index.js"
+import { ContractService, ObsidionAccountService } from "../src/services/index.js"
 import {
   TokenContract,
   TokenContractArtifact,
 } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
-// pnpm test test/kernel.test.ts
+// pnpm test test/obsidion.test.ts
 
 //start the sandbox normally with "aztec start --sandbox"
 
 let pxe: PXE
 let feePaymentMethod: SponsoredFeePaymentMethod
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
-let ecdsaAuthWitnessProvider: KernelAuthenticatorInterface
+let ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 let deployer: AccountWalletWithSecretKey
-let kernelAccount: KernelAccountWalletWithKey
-let kernelAccountContract: KernelAccountContract
+let obsidionAccount: ObsidionAccountWalletWithKey
+let obsidionAccountContract: ObsidionAccountContract
 let aztecNode: AztecNode
-let kernelAccountService: KernelAccountService
+let obsidionAccountService: ObsidionAccountService
 let ecdsaSigningKey: Buffer
 let secretKey: Fr
 let contractService: ContractService
@@ -69,7 +69,7 @@ beforeAll(async () => {
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-  kernelAccountService = new KernelAccountService(pxe, aztecNode)
+  obsidionAccountService = new ObsidionAccountService(pxe, aztecNode)
 
   const pre_artifact = await import(
     "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
@@ -95,12 +95,12 @@ beforeAll(async () => {
   console.log("secretKey: ", secretKey.toString())
   console.log("SALT: ", SALT.toString())
 
-  // instantiate and deploy KernelAccount contract
+  // instantiate and deploy ObsidionAccount contract
   const {
-    kernelAccount: kernelAccountWallet,
+    obsidionAccount: obsidionAccountWallet,
     txHash,
     txPromise,
-  } = await kernelAccountService.createKernelAccountWallet(
+  } = await obsidionAccountService.createObsidionAccountWallet(
     secretKey,
     ecdsaAuthWitnessProvider,
     deployer,
@@ -111,43 +111,43 @@ beforeAll(async () => {
   )
   await txHash
   await txPromise
-  kernelAccount = kernelAccountWallet
+  obsidionAccount = obsidionAccountWallet
 
-  console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+  console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())
 
-  //load kernelAccountartifact
-  const kernelAccountArtifact = await contractService.getArtifactForContract("kernelAccount")
+  //load obsidionAccountartifact
+  const obsidionAccountArtifact = await contractService.getArtifactForContract("kernelAccount")
 
-  kernelAccountContract = await KernelAccountContract.at(
-    kernelAccount.getAddress(),
-    kernelAccountArtifact,
-    kernelAccount,
+  obsidionAccountContract = await ObsidionAccountContract.at(
+    obsidionAccount.getAddress(),
+    obsidionAccountArtifact,
+    obsidionAccount,
   )
-  console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
+  console.log("obsidionAccountContract: ", obsidionAccountContract.address.toString())
 }, TIMEOUT)
 
 describe("E2E Batcher setup", () => {
   it("should successfully installed ecdsa authenticator", async () => {
-    const isInstalled_Acc = await kernelAccountContract.methods
+    const isInstalled_Acc = await obsidionAccountContract.methods
       .is_authenticator_enabled(ecdsaAuthenticatorContract.address)
       .simulate()
     expect(isInstalled_Acc).toBe(true)
 
-    const isInitialized_Acc = await kernelAccountContract.methods.is_initialized().simulate()
+    const isInitialized_Acc = await obsidionAccountContract.methods.is_initialized().simulate()
     expect(isInitialized_Acc).toBe(true)
 
-    const currentDelay = await kernelAccountContract.methods
+    const currentDelay = await obsidionAccountContract.methods
       .get_current_authenticator_enabled_delay(ecdsaAuthenticatorContract.address)
       .simulate()
     expect(currentDelay).toBe(BigInt(SHARED_MUTABLE_DELAY))
 
     const isInstalled_Mod = await ecdsaAuthenticatorContract.methods
-      .is_installed(kernelAccount.getAddress())
+      .is_installed(obsidionAccount.getAddress())
       .simulate()
     expect(isInstalled_Mod).toBe(true)
 
     const currentDelay_Mod = await ecdsaAuthenticatorContract.methods
-      .get_current_pubkey_index_delay(kernelAccount.getAddress())
+      .get_current_pubkey_index_delay(obsidionAccount.getAddress())
       .simulate()
     expect(currentDelay_Mod).toBe(BigInt(SHARED_MUTABLE_DELAY))
 
@@ -156,12 +156,12 @@ describe("E2E Batcher setup", () => {
     console.log("signingPublicKey: ", signingPublicKey)
 
     const public_keys = await ecdsaAuthenticatorContract.methods
-      .view_public_keys(kernelAccount.getAddress())
+      .view_public_keys(obsidionAccount.getAddress())
       .simulate()
 
     console.log("public_keys: ", public_keys)
 
-    const contractMetadata = await pxe.getContractMetadata(kernelAccount.getAddress())
+    const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
     console.log("contractMetadata: ", contractMetadata)
     if (
       contractMetadata.contractInstance &&
@@ -185,10 +185,10 @@ describe("E2E Batcher setup", () => {
     expect(contractMetadata.isContractInitialized).toBe(false)
   })
 
-  it("should fail to re-initialize the kernel account", async () => {
-    console.log("try re-initializing the kernel account..")
+  it("should fail to re-initialize the obsidion account", async () => {
+    console.log("try re-initializing the obsidion account..")
     await expect(
-      kernelAccountContract.methods
+      obsidionAccountContract.methods
         .constructor_no_email(ecdsaAuthenticatorContract.address, padDeploymentArgs([Fr.ZERO]))
         .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait(),
@@ -198,26 +198,26 @@ describe("E2E Batcher setup", () => {
   it("transact with ecdsa authenticator", async () => {
     // 1. deployment tx
     const voting = (
-      await EasyPrivateVotingContract.deploy(kernelAccount, kernelAccount.getAddress())
+      await EasyPrivateVotingContract.deploy(obsidionAccount, obsidionAccount.getAddress())
         .send({ fee: { paymentMethod: feePaymentMethod } })
         .wait()
     ).contract
 
     console.log("voting: ", voting.address)
 
-    const voteBefore = await voting.methods.get_vote(kernelAccount.getAddress()).simulate()
+    const voteBefore = await voting.methods.get_vote(obsidionAccount.getAddress()).simulate()
     console.log("voteBefore: ", voteBefore)
 
     // 2. normal tx
     const tx = await voting
-      .withWallet(kernelAccount)
-      .methods.cast_vote(kernelAccount.getAddress())
+      .withWallet(obsidionAccount)
+      .methods.cast_vote(obsidionAccount.getAddress())
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
 
-    const voteAfter = await voting.methods.get_vote(kernelAccount.getAddress()).simulate()
+    const voteAfter = await voting.methods.get_vote(obsidionAccount.getAddress()).simulate()
     console.log("voteAfter: ", voteAfter)
 
     expect(voteAfter).toBe(voteBefore + 1n)
@@ -238,7 +238,7 @@ describe("E2E Batcher setup", () => {
     console.log("depositContract: ", depositContract.address)
 
     const { contract: tokenContract } = await deployToken(
-      kernelAccount,
+      obsidionAccount,
       BigInt(MONEY),
       undefined,
       "Token",
@@ -250,24 +250,24 @@ describe("E2E Batcher setup", () => {
     console.log("token: ", tokenContract.address)
 
     await tokenContract.methods
-      .mint_to_private(kernelAccount.getAddress(), kernelAccount.getAddress(), 1000e18)
+      .mint_to_private(obsidionAccount.getAddress(), obsidionAccount.getAddress(), 1000e18)
       .send({ fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
-    const kernel_balance = await tokenContract.methods
-      .balance_of_private(kernelAccount.getAddress())
+    const obsidion_balance = await tokenContract.methods
+      .balance_of_private(obsidionAccount.getAddress())
       .simulate()
-    console.log("kernel_balance: ", kernel_balance)
+    console.log("obsidion_balance: ", obsidion_balance)
 
     const nonce = Fr.random()
     const depositCall = depositContract
-      .withWallet(kernelAccount)
-      .methods.deposit_private(kernelAccount.getAddress(), 1e18, nonce, tokenContract.address)
+      .withWallet(obsidionAccount)
+      .methods.deposit_private(obsidionAccount.getAddress(), 1e18, nonce, tokenContract.address)
 
     const intentAction = {
       caller: depositContract.address,
       action: tokenContract.methods.transfer_private_to_private(
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
         depositContract.address,
         1e18,
         nonce,
@@ -275,8 +275,8 @@ describe("E2E Batcher setup", () => {
     }
 
     const requestHash = await computeAuthWitMessageHash(intentAction, {
-      chainId: kernelAccount.getChainId(),
-      version: kernelAccount.getVersion(),
+      chainId: obsidionAccount.getChainId(),
+      version: obsidionAccount.getVersion(),
     })
 
     console.log("requestHash: ", requestHash.toString())
@@ -293,18 +293,18 @@ describe("E2E Batcher setup", () => {
       nonce: Fr.random(),
     })
 
-    const tx = await new SentTx(kernelAccount, kernelAccount.sendTx(provenTx)).wait()
+    const tx = await new SentTx(obsidionAccount, obsidionAccount.sendTx(provenTx)).wait()
     console.log("tx: ", tx!.txHash.toString())
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
 
     const balanceAfter = await tokenContract
-      .withWallet(kernelAccount)
-      .methods.balance_of_private(kernelAccount.getAddress())
+      .withWallet(obsidionAccount)
+      .methods.balance_of_private(obsidionAccount.getAddress())
       .simulate()
     console.log("balanceAfter: ", balanceAfter)
 
-    expect(balanceAfter).toBe(kernel_balance - BigInt(1e18))
+    expect(balanceAfter).toBe(obsidion_balance - BigInt(1e18))
   })
 
   it("simulate public calls", async () => {
@@ -316,25 +316,25 @@ describe("E2E Batcher setup", () => {
       contract,
       instance: bananaCoinInstance,
       artifact: bananaCoinArtifact,
-    } = await deployToken(kernelAccount, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
+    } = await deployToken(obsidionAccount, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
     const bananaCoin = contract
     console.log("deployed banana coin x")
 
-    const bananaInstance = await TokenContract.at(bananaCoin.address, kernelAccount)
+    const bananaInstance = await TokenContract.at(bananaCoin.address, obsidionAccount)
 
     await bananaInstance.methods
-      .mint_to_public(kernelAccount.getAddress(), MONEY)
+      .mint_to_public(obsidionAccount.getAddress(), MONEY)
       .send({ fee: { paymentMethod } })
       .wait()
 
-    const args = [kernelAccount.getAddress().toField()]
+    const args = [obsidionAccount.getAddress().toField()]
     const functionSignature = "balance_of_public((Field))"
 
     // wait 3 seconds
     await new Promise((resolve) => setTimeout(resolve, 3000))
 
     const result = await simulatePublicCall(
-      kernelAccount,
+      obsidionAccount,
       TokenContractArtifact,
       functionSignature,
       bananaCoin.address,
@@ -346,13 +346,13 @@ describe("E2E Batcher setup", () => {
   })
 
   it("uninstall", async () => {
-    await kernelAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
+    await obsidionAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
 
     await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
 
     const zeroPubKeys = await ecdsaAuthenticatorContract
-      .withWallet(kernelAccount)
-      .methods.view_public_keys(kernelAccount.getAddress())
+      .withWallet(obsidionAccount)
+      .methods.view_public_keys(obsidionAccount.getAddress())
       .simulate()
     // should be empty key values
     console.log("zeroPubKeys: ", zeroPubKeys)
@@ -368,7 +368,7 @@ describe("E2E Batcher setup", () => {
   // TODO: rotate with auth mod service.
 
   it.skip("install different authenticator", async () => {
-    // await kernelAccount.installAuthenticator()
+    // await obsidionAccount.installAuthenticator()
     // // process 1 block to make sure the change is reflected
     // await advanceBlock()
   })
@@ -382,14 +382,14 @@ describe("E2E Batcher setup", () => {
       ecdsaAuthenticatorContract.address,
       ecdsaSigningKey,
     )
-    await kernelAccount.installAuthenticator(ecdsaAuthWitnessProvider)
+    await obsidionAccount.installAuthenticator(ecdsaAuthWitnessProvider)
 
     // process 1 block to make sure the change is reflected
     // await sendEmptyTxs(deployer, pxe, 3)
 
     const signingPubKeys = await ecdsaAuthenticatorContract
-      .withWallet(kernelAccount)
-      .methods.view_public_keys(kernelAccount.getAddress())
+      .withWallet(obsidionAccount)
+      .methods.view_public_keys(obsidionAccount.getAddress())
       .simulate()
 
     const _originalPubKeys = await new Ecdsa().computePublicKey(

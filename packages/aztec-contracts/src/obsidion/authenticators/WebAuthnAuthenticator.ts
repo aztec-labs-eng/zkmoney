@@ -2,7 +2,7 @@ import { AuthWitness, AztecAddress, Fr } from "@aztec/aztec.js"
 import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../../utils/index.js"
 import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
-import { KernelAuthenticatorInterface } from "./interfaces.js"
+import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { assert } from "ts-essentials"
 
 export type WebauthnData = {
@@ -10,7 +10,7 @@ export type WebauthnData = {
   publicKey: Buffer
 }
 
-export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
+export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
   private authKey: WebauthnData | null = null
 
   constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer) {

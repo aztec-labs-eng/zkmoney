@@ -11,7 +11,7 @@ import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum"
 import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
-import { L1_CHAIN_ID } from "@obsidion/kernel"
+import { L1_CHAIN_ID } from "@obsidion/sdk"
 
 interface NetworkContextProps {
   pxe: PXE | null

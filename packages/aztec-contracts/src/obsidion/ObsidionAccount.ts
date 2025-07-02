@@ -1,8 +1,8 @@
-import { KernelAuthWitnessProviderInterface } from "./KernelAccountContractClass.js"
-import { KernelAuthWitnessProvider } from "./KernelAuthWitnessProvider.js"
+import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractClass.js"
+import { ObsidionAuthWitnessProvider } from "./ObsidionAuthWitnessProvider.js"
 import { AccountInterface } from "@aztec/aztec.js/account"
-import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { KernelAccountEntrypoint } from "./KernelAccountEntrypoint.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
 import { Fr } from "@aztec/foundation/fields"
 import {
   AuthWitness,
@@ -14,9 +14,9 @@ import {
 import { EntrypointInterface, FeeOptions, TxExecutionOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 
-export interface KernelAccountInterface extends AccountInterface, EntrypointInterface {
+export interface ObsidionAccountInterface extends AccountInterface, EntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
-  getAuthWitnessProvider(): KernelAuthWitnessProviderInterface
+  getAuthWitnessProvider(): ObsidionAuthWitnessProviderInterface
 }
 
 /**
@@ -24,24 +24,24 @@ export interface KernelAccountInterface extends AccountInterface, EntrypointInte
  * entrypoint signature, which accept an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
  */
 
-export class KernelAccount implements KernelAccountInterface {
-  private entrypoint: KernelAccountEntrypoint
+export class ObsidionAccount implements ObsidionAccountInterface {
+  private entrypoint: ObsidionAccountEntrypoint
   private chainId: Fr
   private version: Fr
-  private authWitnessProvider: KernelAuthWitnessProviderInterface
+  private authWitnessProvider: ObsidionAuthWitnessProviderInterface
 
   constructor(
-    authenticator: KernelAuthenticatorInterface,
+    authenticator: ObsidionAuthenticatorInterface,
     private address: CompleteAddress,
-    nodeInfo: Pick<NodeInfo, 'l1ChainId' | 'rollupVersion'>,
+    nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.rollupVersion)
 
     // wrapper for the authenticator
-    this.authWitnessProvider = new KernelAuthWitnessProvider(authenticator)
+    this.authWitnessProvider = new ObsidionAuthWitnessProvider(authenticator)
 
-    this.entrypoint = new KernelAccountEntrypoint(
+    this.entrypoint = new ObsidionAccountEntrypoint(
       address.address,
       this.authWitnessProvider,
       nodeInfo.l1ChainId,

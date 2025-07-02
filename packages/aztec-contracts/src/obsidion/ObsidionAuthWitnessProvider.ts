@@ -1,10 +1,10 @@
 import { Fr } from "@aztec/foundation/fields"
 import { AuthWitness } from "@aztec/aztec.js"
-import { KernelAuthWitnessProviderInterface } from "./KernelAccountContractClass.js"
-import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractClass.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 
-export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInterface {
-  constructor(private authenticator: KernelAuthenticatorInterface) {}
+export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderInterface {
+  constructor(private authenticator: ObsidionAuthenticatorInterface) {}
 
   getAddress() {
     return this.authenticator.getAddress()
@@ -23,11 +23,11 @@ export class KernelAuthWitnessProvider implements KernelAuthWitnessProviderInter
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-    console.log("[KernelAuthWitnessProvider] createAuthWit...")
+    console.log("[ObsidionAuthWitnessProvider] createAuthWit...")
     return this.authenticator.createAuthWit(messageHash)
   }
 
-  public setAuthenticator(authenticator: KernelAuthenticatorInterface) {
+  public setAuthenticator(authenticator: ObsidionAuthenticatorInterface) {
     this.authenticator = authenticator
   }
 }

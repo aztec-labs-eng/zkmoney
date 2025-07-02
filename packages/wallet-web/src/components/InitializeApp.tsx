@@ -13,7 +13,7 @@ import {
   PayToEmailService,
   TokenService,
   getPaymentOptions,
-} from "@obsidion/kernel"
+} from "@obsidion/sdk"
 import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {

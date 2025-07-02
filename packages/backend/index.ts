@@ -26,7 +26,7 @@ import {
   TESTNET_TIMEOUT,
   AccountEscrowContract,
   FEE_MULTIPLIER,
-} from "@obsidion/kernel"
+} from "@obsidion/sdk"
 import dotenv from "dotenv"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import { type ExtendedViemWalletClient } from "@aztec/ethereum"

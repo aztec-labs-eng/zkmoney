@@ -72,7 +72,7 @@ export type EmailPaymentTransaction = BaseTransaction & {
   from?: string
   to?: string
   escrowSecret?: string
-  kernelAccountAddress?: string
+  obsidionAccountAddress?: string
   partialAddress?: string
   tokenAddress?: string
   paylink?: string

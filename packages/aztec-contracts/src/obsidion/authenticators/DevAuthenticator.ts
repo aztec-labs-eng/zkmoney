@@ -1,12 +1,12 @@
 import { AUTH_TYPE, padDeploymentArgs, padWitness } from "../../utils/index.js"
-import { KernelAuthenticatorInterface } from "./interfaces.js"
-import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
+import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { ObsidionAccountWalletWithKey } from "../ObsidionAccountWalletWithKey.js"
 import { assert } from "ts-essentials"
 import { AuthWitness, AztecAddress } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
 import { ContractService } from "../../services/ContractService.js"
 
-export class DevAuthenticator implements KernelAuthenticatorInterface {
+export class DevAuthenticator implements ObsidionAuthenticatorInterface {
   private contractService: ContractService | undefined
 
   constructor(private address: AztecAddress, private authKey: Buffer) {
@@ -48,7 +48,7 @@ export class DevAuthenticator implements KernelAuthenticatorInterface {
     return Promise.resolve(new AuthWitness(messageHash, padWitness([this.address.toField()])))
   }
 
-  // async rotate(wallet: KernelAccountWalletWithKey, newAuthKey: Buffer) {
+  // async rotate(wallet: ObsidionAccountWalletWithKey, newAuthKey: Buffer) {
   //   throw new Error("DevAuthenticator does not support rotation")
   // }
 

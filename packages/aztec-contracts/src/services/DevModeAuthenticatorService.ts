@@ -1,7 +1,10 @@
 import { AztecAddress, Fr, AccountWallet } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import { IDevModeAuthenticatorServiceStorage, KernelAuthenticatorService } from "./interfaces.js"
-import { DevAuthenticator, KernelAuthenticatorInterface } from "../kernel/authenticators/index.js"
+import { IDevModeAuthenticatorServiceStorage, ObsidionAuthenticatorService } from "./interfaces.js"
+import {
+  DevAuthenticator,
+  ObsidionAuthenticatorInterface,
+} from "../obsidion/authenticators/index.js"
 import { ContractService } from "./ContractService.js"
 import { DevModuleContract } from "../artifacts/DevModule.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
@@ -9,7 +12,7 @@ import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 let contractRegistrationInProgress = false
 
-export class DevModeAuthenticatorService implements KernelAuthenticatorService {
+export class DevModeAuthenticatorService implements ObsidionAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
   private deployer: AccountWallet | undefined
   private devModuleAddress: AztecAddress | undefined
@@ -114,7 +117,7 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
   public async createAuthenticator(
     addressIndex: string,
     secretKey: string,
-  ): Promise<KernelAuthenticatorInterface | undefined> {
+  ): Promise<ObsidionAuthenticatorInterface | undefined> {
     const devModuleAddress = await this.getModuleAddress()
     assert(devModuleAddress, "No dev module address found")
 
@@ -124,7 +127,7 @@ export class DevModeAuthenticatorService implements KernelAuthenticatorService {
 
   /// only used in import flow
   public async recoverAuthenticator(): Promise<
-    { authenticator: KernelAuthenticatorInterface; secretkey?: string } | undefined
+    { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
   > {
     const devModuleAddress = await this.getModuleAddress()
     assert(devModuleAddress, "No dev module address found")

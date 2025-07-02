@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/kernel",
+  "name": "@obsidion/sdk",
   "version": "1.0.0",
   "main": "dist/src/index.js",
   "author": "porco",

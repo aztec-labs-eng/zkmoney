@@ -167,9 +167,9 @@ export function Transactions() {
       return
     }
 
-    if (!emailTx.kernelAccountAddress) {
-      console.error("[Transactions] Cannot regenerate paylink: missing kernel account address")
-      alert("Cannot regenerate payment link: missing kernel account address")
+    if (!emailTx.obsidionAccountAddress) {
+      console.error("[Transactions] Cannot regenerate paylink: missing obsidion account address")
+      alert("Cannot regenerate payment link: missing obsidion account address")
       return
     }
 
@@ -201,7 +201,7 @@ export function Transactions() {
       emailPaymentAction: emailTx.emailPaymentAction,
       to: emailTx.to,
       escrowSecret: emailTx.escrowSecret ? "exists" : "missing",
-      kernelAccountAddress: emailTx.kernelAccountAddress ? "exists" : "missing",
+      obsidionAccountAddress: emailTx.obsidionAccountAddress ? "exists" : "missing",
       partialAddress: emailTx.partialAddress ? "exists" : "missing",
     })
 
@@ -212,9 +212,9 @@ export function Transactions() {
       return
     }
 
-    if (!emailTx.kernelAccountAddress) {
-      console.error("[Transactions] Cannot refund payment: missing kernel account address")
-      alert("Cannot refund payment: missing kernel account address")
+    if (!emailTx.obsidionAccountAddress) {
+      console.error("[Transactions] Cannot refund payment: missing obsidion account address")
+      alert("Cannot refund payment: missing obsidion account address")
       return
     }
 
@@ -235,7 +235,7 @@ export function Transactions() {
       txHash: tx.txHash,
       to: emailTx.to,
       escrowSecret: emailTx.escrowSecret,
-      kernelAccountAddress: emailTx.kernelAccountAddress,
+      obsidionAccountAddress: emailTx.obsidionAccountAddress,
       partialAddress: emailTx.partialAddress,
       tokenInfo: "token" in tx ? tx.token : null,
     }
@@ -386,7 +386,7 @@ export function Transactions() {
                 <RefundDeposit
                   emailHash={refundData.to || ""}
                   escrowSecret={refundData.escrowSecret}
-                  kernelAccountAddress={refundData.kernelAccountAddress}
+                  obsidionAccountAddress={refundData.obsidionAccountAddress}
                   partialAddress={refundData.partialAddress}
                   tokenInfo={refundData.tokenInfo}
                   onSuccess={() => {

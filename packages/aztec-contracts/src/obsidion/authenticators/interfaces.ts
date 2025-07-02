@@ -1,9 +1,9 @@
 import { Fr } from "@aztec/foundation/fields"
 import { AuthWitness, AuthWitnessProvider, AztecAddress, SendMethodOptions } from "@aztec/aztec.js"
 import { AUTH_TYPE } from "../../utils/types.js"
-import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
+import { ObsidionAccountWalletWithKey } from "../ObsidionAccountWalletWithKey.js"
 
-export interface KernelAuthenticatorInterface extends AuthWitnessProvider {
+export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getAddress(): AztecAddress
   getAuthKey(): any
   getAuthType(): AUTH_TYPE
@@ -14,7 +14,7 @@ export interface KernelAuthenticatorInterface extends AuthWitnessProvider {
     constructorArgs: any[]
   }>
   // rotate(
-  //   wallet: KernelAccountWalletWithKey,
+  //   wallet: ObsidionAccountWalletWithKey,
   //   authKey: any,
   //   options?: SendMethodOptions,
   // ): Promise<void>

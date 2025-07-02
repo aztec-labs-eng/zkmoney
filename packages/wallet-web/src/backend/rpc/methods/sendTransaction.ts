@@ -11,8 +11,8 @@ import {
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import { getPaymentOptions } from "@obsidion/kernel"
-import { AccountStorage, KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
+import { getPaymentOptions } from "@obsidion/sdk"
+import { AccountStorage, ObsidionAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
@@ -86,7 +86,7 @@ export const sendTransaction = z
     ]),
     z.object({
       pxeInitPromise: z.instanceof(Promise<PXE>),
-      accountPromise: z.instanceof(Promise<KernelAccountWalletWithKey>),
+      accountPromise: z.instanceof(Promise<ObsidionAccountWalletWithKey>),
       uiManager: z.instanceof(UIManager),
     }),
   )

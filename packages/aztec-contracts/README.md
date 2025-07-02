@@ -1,9 +1,9 @@
 ## Testing
 
-### Kernel test
+### Obsidion test
 
 ```shell
-pnpm test test/kernel.test.ts
+pnpm test test/obsidion.test.ts
 ```
 
 ### Fee Payment test

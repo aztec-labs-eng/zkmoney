@@ -22,7 +22,7 @@ import { AccountStorage } from "src/backend"
 
 export function AccountDisplay() {
   const { pxe } = useNetworkContext()
-  const { showUnlockModal, kernelAccount } = useAccountContext()
+  const { showUnlockModal, obsidionAccount } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
   const { showAccountCreateModal } = useAccountModal()
 
@@ -51,8 +51,8 @@ export function AccountDisplay() {
 
     loadAccount()
 
-    // kernelAccount just to reflect account changes
-  }, [kernelAccount, showUnlockModal])
+    // obsidionAccount just to reflect account changes
+  }, [obsidionAccount, showUnlockModal])
 
   useEffect(() => {
     if (!assets) return
@@ -91,7 +91,7 @@ export function AccountDisplay() {
   }, [totalBalanceValue])
 
   const handleRename = async (newName: string) => {
-    if (!kernelAccount) return
+    if (!obsidionAccount) return
     const currentIndex = AccountStorage.getCurrentIndex()
     if (currentIndex === undefined) return
 

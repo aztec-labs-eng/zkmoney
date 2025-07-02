@@ -9,12 +9,7 @@ import {
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
-import {
-  AUTH_TYPE,
-  ContractService,
-  PublicKeyRegistry,
-  prepareJwtFromGoogle,
-} from "@obsidion/kernel"
+import { AUTH_TYPE, ContractService, PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/sdk"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
 import { EmailStorage, TransactionService } from "src/backend"

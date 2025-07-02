@@ -11,7 +11,7 @@ import {
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
 import { type DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
-import { KernelAccountWalletWithKey } from "../kernel/index.js"
+import { ObsidionAccountWalletWithKey } from "../obsidion/index.js"
 import {
   simulatePublicCall,
   createAsyncTransaction,
@@ -46,7 +46,7 @@ export class TokenService extends EventEmitter {
   private constructor(
     public pxe: PXE,
     public node: AztecNode,
-    public userWallet: KernelAccountWalletWithKey | AccountWallet,
+    public userWallet: ObsidionAccountWalletWithKey | AccountWallet,
   ) {
     super()
   }
@@ -61,7 +61,7 @@ export class TokenService extends EventEmitter {
   public static async create(
     pxe: PXE,
     node: AztecNode,
-    userWallet: KernelAccountWalletWithKey | AccountWallet,
+    userWallet: ObsidionAccountWalletWithKey | AccountWallet,
   ): Promise<TokenService> {
     const instance = new TokenService(pxe, node, userWallet)
 
@@ -96,7 +96,7 @@ export class TokenService extends EventEmitter {
   }
 
   public async deployToken(
-    deployerWallet: KernelAccountWalletWithKey | AccountWallet,
+    deployerWallet: ObsidionAccountWalletWithKey | AccountWallet,
     name: string,
     symbol: string,
     decimals: number,
@@ -208,7 +208,7 @@ export class TokenService extends EventEmitter {
     amount: string,
     sourceView: "public" | "private",
     destinationView: "public" | "private",
-    // senderWallet: KernelAccountWalletWithKey | AccountWallet,
+    // senderWallet: ObsidionAccountWalletWithKey | AccountWallet,
     options?: SendMethodOptions,
     useRawAmount: boolean = false,
   ) {
@@ -457,7 +457,7 @@ export class TokenService extends EventEmitter {
    * @returns Async transaction with transaction hash
    */
   public async mintTokensPublic(
-    userWallet: KernelAccountWalletWithKey | AccountWallet,
+    userWallet: ObsidionAccountWalletWithKey | AccountWallet,
     tokenAddress: AztecAddress,
     amount: number | string,
     recipient: AztecAddress,
@@ -553,7 +553,7 @@ export class TokenService extends EventEmitter {
    * @returns Async transaction with transaction hash
    */
   public async mintTokensPrivate(
-    userWallet: KernelAccountWalletWithKey | AccountWallet,
+    userWallet: ObsidionAccountWalletWithKey | AccountWallet,
     tokenAddress: AztecAddress,
     amount: number | string,
     recipient: AztecAddress,
@@ -644,7 +644,7 @@ export class TokenService extends EventEmitter {
 
   public async fetchTokenInformation(token: Token | string) {
     if (!this.pxe || !this.node || !this.userWallet) {
-      throw new Error("PXE or Aztec Node or Kernel Account not initialized")
+      throw new Error("PXE or Aztec Node or Obsidion Account not initialized")
     }
 
     let tokenAddress: AztecAddress
@@ -688,11 +688,11 @@ export class TokenService extends EventEmitter {
     const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
     // Handle different wallet types
-    if (this.userWallet instanceof KernelAccountWalletWithKey) {
-      // For KernelAccountWalletWithKey, use simulatePublicCall
+    if (this.userWallet instanceof ObsidionAccountWalletWithKey) {
+      // For ObsidionAccountWalletWithKey, use simulatePublicCall
       const tokenNameFunctionSignature = "name()"
       const tokenNameFr = await simulatePublicCall(
-        this.userWallet as KernelAccountWalletWithKey,
+        this.userWallet as ObsidionAccountWalletWithKey,
         artifact,
         tokenNameFunctionSignature,
         tokenAddress,
@@ -731,11 +731,11 @@ export class TokenService extends EventEmitter {
     const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
     // Handle different wallet types
-    if (this.userWallet instanceof KernelAccountWalletWithKey) {
-      // For KernelAccountWalletWithKey, use simulatePublicCall
+    if (this.userWallet instanceof ObsidionAccountWalletWithKey) {
+      // For ObsidionAccountWalletWithKey, use simulatePublicCall
       const tokenSymbolFunctionSignature = "symbol()"
       const tokenSymbolFr = await simulatePublicCall(
-        this.userWallet as KernelAccountWalletWithKey,
+        this.userWallet as ObsidionAccountWalletWithKey,
         artifact,
         tokenSymbolFunctionSignature,
         tokenAddress,
@@ -774,11 +774,11 @@ export class TokenService extends EventEmitter {
     const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
     // Handle different wallet types
-    if (this.userWallet instanceof KernelAccountWalletWithKey) {
-      // For KernelAccountWalletWithKey, use simulatePublicCall
+    if (this.userWallet instanceof ObsidionAccountWalletWithKey) {
+      // For ObsidionAccountWalletWithKey, use simulatePublicCall
       const tokenDecimalsFunctionSignature = "decimals()"
       const tokenDecimalsFr = await simulatePublicCall(
-        this.userWallet as KernelAccountWalletWithKey,
+        this.userWallet as ObsidionAccountWalletWithKey,
         artifact,
         tokenDecimalsFunctionSignature,
         tokenAddress,
@@ -805,7 +805,7 @@ export class TokenService extends EventEmitter {
   }
 
   public async getBalances(
-    wallet: KernelAccountWalletWithKey | AccountWallet,
+    wallet: ObsidionAccountWalletWithKey | AccountWallet,
     tokens: Token[],
     signal: AbortSignal,
   ): Promise<Balances | undefined> {
@@ -928,9 +928,9 @@ export class TokenService extends EventEmitter {
         throw new Error("Token instance not found")
       }
 
-      // Check if the user wallet is KernelAccountWalletWithKey or regular AccountWallet
-      if (this.userWallet instanceof KernelAccountWalletWithKey) {
-        // For KernelAccountWalletWithKey, use simulatePublicCall
+      // Check if the user wallet is ObsidionAccountWalletWithKey or regular AccountWallet
+      if (this.userWallet instanceof ObsidionAccountWalletWithKey) {
+        // For ObsidionAccountWalletWithKey, use simulatePublicCall
         const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
         const args = [userAddress.toField()]
@@ -939,7 +939,7 @@ export class TokenService extends EventEmitter {
         const rawPublicBalance = BigInt(
           (
             await simulatePublicCall(
-              this.userWallet as KernelAccountWalletWithKey,
+              this.userWallet as ObsidionAccountWalletWithKey,
               artifact,
               functionSignature,
               tokenAddress,

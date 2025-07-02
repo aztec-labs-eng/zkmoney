@@ -367,7 +367,7 @@ const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
   const dirPath = "../../src/artifacts/target"
   let artifactJson = null
   if (contract === "kernelAccount") {
-    artifactJson = await dynamicImport(`${dirPath}/account/kernel_account-KernelAccount.json`)
+    artifactJson = await dynamicImport(`${dirPath}/account/obsidion_account-ObsidionAccount.json`)
   }
   if (contract === "obsidionDeployerFPC") {
     artifactJson = await dynamicImport(

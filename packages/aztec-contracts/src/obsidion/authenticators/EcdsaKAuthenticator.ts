@@ -9,12 +9,12 @@ import {
 } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
 import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../../utils/index.js"
-import { KernelAuthenticatorInterface } from "./interfaces.js"
+import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
-import { KernelAccountWalletWithKey } from "../KernelAccountWalletWithKey.js"
+import { ObsidionAccountWalletWithKey } from "../ObsidionAccountWalletWithKey.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 
-export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
+export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
   constructor(private address: AztecAddress, private authKey: Buffer) {}
 
   getAddress(): AztecAddress {
@@ -53,7 +53,7 @@ export class EcdsaKAuthenticator implements KernelAuthenticatorInterface {
   }
 
   // async rotate(
-  //   wallet: KernelAccountWalletWithKey,
+  //   wallet: ObsidionAccountWalletWithKey,
   //   newAuthKey: Buffer,
   //   options?: SendMethodOptions,
   // ) {

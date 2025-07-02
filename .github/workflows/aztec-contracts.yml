@@ -137,10 +137,10 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- identityRegistry.test.ts
 
-      - name: Run Kernel Test
+      - name: Run Obsidion Test
         run: |
           cd packages/aztec-contracts
-          pnpm test -- kernel.test.ts
+          pnpm test -- obsidion.test.ts
 
       - name: Run Token Service Tests
         run: |

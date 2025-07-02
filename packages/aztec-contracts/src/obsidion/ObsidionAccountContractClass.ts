@@ -1,5 +1,5 @@
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
-import { KernelAccountContract } from "../artifacts/KernelAccount.js"
+import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import {
   Fr,
   AuthWitness,
@@ -9,11 +9,11 @@ import {
   AccountWallet,
 } from "@aztec/aztec.js"
 import { AuthWitnessProvider } from "@aztec/aztec.js"
-import { KernelAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { EmailParams } from "../utils/types.js"
 import { ContractService } from "../services/ContractService.js"
 
-export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider {
+export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthType(): number
   getDeploymentFunctionAndArgs(): Promise<{
@@ -23,34 +23,34 @@ export interface KernelAuthWitnessProviderInterface extends AuthWitnessProvider 
     constructorArgs: any[]
   }>
   getAddress(): AztecAddress
-  getAuthenticator(): KernelAuthenticatorInterface
-  setAuthenticator(authenticator: KernelAuthenticatorInterface): void
+  getAuthenticator(): ObsidionAuthenticatorInterface
+  setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void
 }
 
-export class KernelAccountContractClass extends DefaultAccountContract {
+export class ObsidionAccountContractClass extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
   private artifact: ContractArtifact | null = null
 
   public static async create(
-    authWitnessProvider: KernelAuthenticatorInterface,
+    authWitnessProvider: ObsidionAuthenticatorInterface,
     emailParams?: EmailParams,
     address?: AztecAddress,
     secretKey?: Fr,
   ) {
     try {
-      const classInstance = new KernelAccountContractClass(authWitnessProvider, emailParams)
+      const classInstance = new ObsidionAccountContractClass(authWitnessProvider, emailParams)
       if (address && secretKey) {
         await classInstance.contractService.registerUserAccount(address, secretKey)
       }
       return classInstance
     } catch (error) {
-      console.error("Error registering kernel account contract:", error)
+      console.error("Error registering obsidion account contract:", error)
       throw error
     }
   }
 
   private constructor(
-    private authWitnessProvider: KernelAuthenticatorInterface,
+    private authWitnessProvider: ObsidionAuthenticatorInterface,
     private emailParams?: EmailParams,
   ) {
     super()
@@ -72,18 +72,18 @@ export class KernelAccountContractClass extends DefaultAccountContract {
     const args = await this.authWitnessProvider.getDeploymentFunctionAndArgs()
 
     const artifact = await this.getContractArtifact()
-    const kernelAccounctContract = await KernelAccountContract.at(address, artifact, wallet)
+    const obsidionAccounctContract = await ObsidionAccountContract.at(address, artifact, wallet)
 
     let sudoContractorCall
     if (this.emailParams) {
-      sudoContractorCall = kernelAccounctContract.methods.constructor_email(
+      sudoContractorCall = obsidionAccounctContract.methods.constructor_email(
         args.constructorArgs[0],
         args.constructorArgs[1],
         this.emailParams.emailRegistryAddr,
         this.emailParams.processedJwt as any,
       )
     } else {
-      sudoContractorCall = kernelAccounctContract.methods.constructor_no_email(
+      sudoContractorCall = obsidionAccounctContract.methods.constructor_no_email(
         args.constructorArgs[0],
         args.constructorArgs[1],
       )
@@ -92,7 +92,7 @@ export class KernelAccountContractClass extends DefaultAccountContract {
     return sudoContractorCall
   }
 
-  getAuthWitnessProvider(address: CompleteAddress): KernelAuthenticatorInterface {
+  getAuthWitnessProvider(address: CompleteAddress): ObsidionAuthenticatorInterface {
     return this.authWitnessProvider
   }
 }

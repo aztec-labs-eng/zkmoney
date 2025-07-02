@@ -1,5 +1,5 @@
 //goal is to patch the fee pay contract so that it can be used to deploy the
-//batched kernel account contract.
+//batched obsidion account contract.
 
 import { beforeAll, it, describe, expect } from "vitest"
 import {
@@ -24,8 +24,8 @@ import {
   ObsidionSponsorContractArtifact,
   ObsidionSponsorContract,
 } from "../../src/artifacts/ObsidionSponsor.js"
-import { EcdsaKAuthenticator } from "../../src/kernel/authenticators/EcdsaKAuthenticator.js"
-import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
+import { EcdsaKAuthenticator } from "../../src/obsidion/authenticators/EcdsaKAuthenticator.js"
+import { ObsidionAccountWalletWithKey } from "../../src/obsidion/ObsidionAccountWalletWithKey.js"
 import {
   EcdsaK256ModuleContract,
   EcdsaK256ModuleContractArtifact,
@@ -33,15 +33,17 @@ import {
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { setupSandbox, createAccount, FeesTest, createAztecNode, getAccount } from "../helper.js"
 import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
-import { createKernelAccountWallet } from "../../src/kernel/index.js"
+import { createObsidionAccountWallet } from "../../src/obsidion/index.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { computePartialAddress } from "@aztec/stdlib/contract"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../../src/fee/sponsored_feepayment_method.js"
 import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 const LITTLEMONEY = 1000
 const MONEYMONEY = 1000000000000000000
-
 
 describe("SponsorBatch", () => {
   let pxe1: PXE
@@ -62,7 +64,7 @@ describe("SponsorBatch", () => {
   let gasSettings: GasSettings
   let feeJuiceBridgeTestHarness: GasBridgingTestHarness
   let fpcContractInstance: ContractInstanceWithAddress
-  let kernelAccount: KernelAccountWalletWithKey
+  let obsidionAccount: ObsidionAccountWalletWithKey
   let sponsor: SponsoredFeePaymentMethod
 
   const t = new FeesTest()
@@ -320,7 +322,7 @@ describe("SponsorBatch", () => {
 
     //expect to throw an error
     await expect(
-      createKernelAccountWallet(
+      createObsidionAccountWallet(
         pxe1,
         secretKey,
         ecdsaAuthWitnessProvider,
@@ -333,14 +335,14 @@ describe("SponsorBatch", () => {
       ),
     ).rejects.toThrow()
 
-    // console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+    // console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())
 
     //check FPC balance
     const fpcBalance = await t.getFeeJuiceBalance(fpcAddress_once)
     expect(fpcBalance).toBe(fpcBalance0)
   })
 
-  it("deploy kernel account", async () => {
+  it("deploy obsidion account", async () => {
     //changed from the batch to non-batching.
     // Get initial FPC balance
     const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress_once)
@@ -367,7 +369,7 @@ describe("SponsorBatch", () => {
     const secretKey = Fr.random()
 
     //added flags to chose between public and private fees.
-    kernelAccount = await createKernelAccountWallet(
+    obsidionAccount = await createObsidionAccountWallet(
       pxe1,
       secretKey,
       ecdsaAuthWitnessProvider,
@@ -378,9 +380,9 @@ describe("SponsorBatch", () => {
       },
       false,
     )
-    console.log("created kernel account")
+    console.log("created obsidion account")
 
-    console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+    console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())
 
     await obsidianFeeJuiceContract.methods
       .check_balance(0n)
@@ -395,8 +397,8 @@ describe("SponsorBatch", () => {
       .send({ fee: { paymentMethod: sponsor } })
       .wait()
 
-    // const userfpcinstance = await FPC_SponsorContract.at(fpcAddress, kernelAccount)
-    // // const counter = await userfpcinstance.methods.get_counter(kernelAccount.getAddress()).simulate()
+    // const userfpcinstance = await FPC_SponsorContract.at(fpcAddress, obsidionAccount)
+    // // const counter = await userfpcinstance.methods.get_counter(obsidionAccount.getAddress()).simulate()
     // console.log("counter: ", counter)
 
     //check FPC balance
@@ -408,17 +410,17 @@ describe("SponsorBatch", () => {
     //deploy a token contract on pxe1
     const secretKey = Fr.random()
     const publicKeys = (await deriveKeys(secretKey)).publicKeys
-    const kernelAddress = kernelAccount.getAddress()
+    const obsidionAddress = obsidionAccount.getAddress()
     const deployment = TokenContract.deployWithPublicKeys(
       publicKeys,
-      kernelAccount,
-      kernelAddress,
+      obsidionAccount,
+      obsidionAddress,
       "TEST",
       "TEST",
       18,
     )
 
-    const paymentMethod = new PublicFeePaymentMethod(fpcAddress_once, kernelAccount)
+    const paymentMethod = new PublicFeePaymentMethod(fpcAddress_once, obsidionAccount)
 
     const options: SendMethodOptions = {
       fee: { paymentMethod },
@@ -428,7 +430,7 @@ describe("SponsorBatch", () => {
     await expect(deployment.send(options).deployed()).rejects.toThrow()
   })
 
-  it("deploy kernel account with sponsor private", async () => {
+  it("deploy obsidion account with sponsor private", async () => {
     //changed from the batch to non-batching.
     // Get initial FPC balance
     const fpcBalance0 = await t.getFeeJuiceBalance(fpcAddress_sponsor)
@@ -450,7 +452,7 @@ describe("SponsorBatch", () => {
 
     const secretKey = Fr.random()
 
-    kernelAccount = await createKernelAccountWallet(
+    obsidionAccount = await createObsidionAccountWallet(
       pxe1,
       secretKey,
       ecdsaAuthWitnessProvider,
@@ -462,12 +464,12 @@ describe("SponsorBatch", () => {
       },
       false,
     )
-    console.log("created kernel account")
+    console.log("created obsidion account")
 
-    console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+    console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())
 
-    // const userfpcinstance = await FPC_SponsorContract.at(fpcAddress, kernelAccount)
-    // // const counter = await userfpcinstance.methods.get_counter(kernelAccount.getAddress()).simulate()
+    // const userfpcinstance = await FPC_SponsorContract.at(fpcAddress, obsidionAccount)
+    // // const counter = await userfpcinstance.methods.get_counter(obsidionAccount.getAddress()).simulate()
     // console.log("counter: ", counter)
 
     //check FPC balance

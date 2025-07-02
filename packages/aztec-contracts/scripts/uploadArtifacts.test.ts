@@ -9,7 +9,7 @@ import { describe, it } from "vitest"
 import {
   AccountEscrowContractArtifact,
   IdentityRegistryContractArtifact,
-} from "../src/target/index.ts"
+} from "../src/artifacts/target/index.ts"
 import { TokenContractArtifact as MonorepoTokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 
 const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
@@ -61,8 +61,8 @@ export async function uploadArtifacts() {
     // },
     // {
     //   address: AztecAddress.ZERO,
-    //   artifact: KernelAccountContractArtifact,
-    //   name: "kernelAccount",
+    //   artifact: ObsidionAccountContractArtifact,
+    //   name: "obsidionAccount",
     // },
     // {
     //   address: AztecAddress.ZERO,

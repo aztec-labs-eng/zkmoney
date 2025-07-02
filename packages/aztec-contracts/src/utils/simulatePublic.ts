@@ -9,7 +9,7 @@ import {
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 import { ContractClassLogFields } from "@aztec/stdlib/logs"
 
 /**
@@ -25,7 +25,7 @@ export function extractMethodName(functionSignature: string): string {
 }
 
 export async function simulatePublicCall(
-  account: KernelAccountWalletWithKey,
+  account: ObsidionAccountWalletWithKey,
   artifact: ContractArtifact,
   functionSignature: string,
   contractAddress: AztecAddress,

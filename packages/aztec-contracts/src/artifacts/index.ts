@@ -1,5 +1,5 @@
 // place artifacts used in the wallet-web here
-export * from "./KernelAccount.js"
+export * from "./ObsidionAccount.js"
 export * from "./EcdsaK256Module.js"
 export * from "./WebauthnModule.js"
 export * from "./ObsidionDeployerFPC.js"

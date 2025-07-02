@@ -17,11 +17,11 @@ import {
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { type Salt } from "@aztec/aztec.js/account"
-import { KernelAccountContractClass } from "../kernel/KernelAccountContractClass.js"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
-import { KernelAccount } from "../kernel/KernelAccount.js"
-import { KernelAccountContract } from "../artifacts/KernelAccount.js"
-import { KernelAuthenticatorInterface } from "../kernel/authenticators/index.js"
+import { ObsidionAccountContractClass } from "../obsidion/ObsidionAccountContractClass.js"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
+import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
+import { ObsidionAuthenticatorInterface } from "../obsidion/authenticators/index.js"
 import { AUTH_TYPE, EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { createAsyncTransaction } from "../utils/helper.js"
@@ -31,7 +31,7 @@ type FeeOps = {
   privateFees?: boolean
 }
 
-type CreateKernelAccountWalletOptions = {
+type CreateObsidionAccountWalletOptions = {
   emailParams?: EmailParams
   salt?: Salt
   feeOps?: FeeOps
@@ -39,7 +39,7 @@ type CreateKernelAccountWalletOptions = {
   updateStatus?: (status: string) => void
 }
 
-type GetKernelAccountWalletOptions = {
+type GetObsidionAccountWalletOptions = {
   completeAddress?: CompleteAddress
   register?: boolean
   emailParams?: EmailParams // TODO: not sure if this is needed anymore
@@ -53,7 +53,7 @@ type GetKernelAccountWalletOptions = {
  * @param salt - Deployment salt. optional.
  */
 
-export class KernelAccountService {
+export class ObsidionAccountService {
   private pxe: PXE
   private aztecNode: AztecNode
 
@@ -62,20 +62,20 @@ export class KernelAccountService {
     this.aztecNode = aztecNode
   }
 
-  public async createKernelAccountWallet(
+  public async createObsidionAccountWallet(
     secretKey: Fr,
-    authWitnessProvider: KernelAuthenticatorInterface,
+    authWitnessProvider: ObsidionAuthenticatorInterface,
     deployer: AccountWallet,
-    options: CreateKernelAccountWalletOptions,
+    options: CreateObsidionAccountWalletOptions,
   ): Promise<{
-    kernelAccount: KernelAccountWalletWithKey
+    obsidionAccount: ObsidionAccountWalletWithKey
     txHash: Promise<string>
     txPromise: Promise<any>
   }> {
     options.updateStatus?.(`Crafting deployment transaction...`)
     const SALT = options.salt ? new Fr(options.salt) : Fr.random()
 
-    console.log("Creating kernel account with params:", {
+    console.log("Creating obsidion account with params:", {
       secretKey: secretKey.toString(),
       authWitnessProvider: {
         type: authWitnessProvider.constructor.name,
@@ -86,7 +86,7 @@ export class KernelAccountService {
       emailParams: options.emailParams,
     })
 
-    const kernelAccountContractClass = await KernelAccountContractClass.create(
+    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
       options.emailParams,
     )
@@ -94,24 +94,24 @@ export class KernelAccountService {
     const accountManager = await AccountManager.create(
       this.pxe,
       secretKey,
-      kernelAccountContractClass,
+      obsidionAccountContractClass,
       SALT,
     )
 
     console.log("accountManager: ", accountManager.getAddress().toString())
     await accountManager.register()
 
-    // Instanciate KernelAccountWalletWithKey
-    const kernelAccount = new KernelAccountWalletWithKey(
+    // Instanciate ObsidionAccountWalletWithKey
+    const obsidionAccount = new ObsidionAccountWalletWithKey(
       this.pxe,
-      new KernelAccount(
+      new ObsidionAccount(
         authWitnessProvider,
         await accountManager.getCompleteAddress(),
         await this.pxe.getNodeInfo(),
       ),
       secretKey,
       this.aztecNode,
-      await kernelAccountContractClass.getContractArtifact(),
+      await obsidionAccountContractClass.getContractArtifact(),
       SALT,
     )
 
@@ -124,16 +124,16 @@ export class KernelAccountService {
     // once we get rid of obsidion deployer, we can uncomment this again
 
     try {
-      const artifact = await kernelAccountContractClass.getContractArtifact()
+      const artifact = await obsidionAccountContractClass.getContractArtifact()
       const deployMethod = new DeployMethod(
         accountManager.getInstance().publicKeys,
         deployer,
         artifact,
-        (address) => KernelAccountContract.at(address, artifact, deployer),
+        (address) => ObsidionAccountContract.at(address, artifact, deployer),
       )
 
-      const deployArgsResult = await kernelAccountContractClass.getSudoConstructorCall(
-        kernelAccount.getAddress(),
+      const deployArgsResult = await obsidionAccountContractClass.getSudoConstructorCall(
+        obsidionAccount.getAddress(),
         deployer,
       )
 
@@ -173,7 +173,7 @@ export class KernelAccountService {
       )
 
       return {
-        kernelAccount,
+        obsidionAccount,
         txHash: asyncTx.txHash,
         txPromise: asyncTx.txPromise,
       }
@@ -186,15 +186,15 @@ export class KernelAccountService {
     }
   }
 
-  public async getKernelAccountWallet(
+  public async getObsidionAccountWallet(
     secretKey: Fr,
-    authWitnessProvider: KernelAuthenticatorInterface,
+    authWitnessProvider: ObsidionAuthenticatorInterface,
     salt: Salt,
-    options: GetKernelAccountWalletOptions,
-  ): Promise<KernelAccountWalletWithKey> {
+    options: GetObsidionAccountWalletOptions,
+  ): Promise<ObsidionAccountWalletWithKey> {
     const precomputedAddress = await this.precomputeAccountAddress(this.pxe, secretKey, salt)
 
-    const kernelAccountContractClass = await KernelAccountContractClass.create(
+    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
       options.emailParams,
       precomputedAddress,
@@ -204,7 +204,7 @@ export class KernelAccountService {
     const accountManager = await AccountManager.create(
       this.pxe,
       secretKey,
-      kernelAccountContractClass,
+      obsidionAccountContractClass,
       salt,
     )
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
@@ -213,12 +213,12 @@ export class KernelAccountService {
       await accountManager.register()
     }
 
-    return new KernelAccountWalletWithKey(
+    return new ObsidionAccountWalletWithKey(
       this.pxe,
-      new KernelAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo()),
+      new ObsidionAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo()),
       secretKey,
       this.aztecNode,
-      await kernelAccountContractClass.getContractArtifact(),
+      await obsidionAccountContractClass.getContractArtifact(),
       salt,
     )
   }
@@ -287,14 +287,14 @@ export class KernelAccountService {
     const accountManager = await AccountManager.create(
       pxe,
       secretKey,
-      await KernelAccountContractClass.create(mockKernelAuthenticator),
+      await ObsidionAccountContractClass.create(mockObsidionAuthenticator),
       salt,
     )
     return accountManager.getAddress()
   }
 }
 
-export const mockKernelAuthenticator: KernelAuthenticatorInterface = {
+export const mockObsidionAuthenticator: ObsidionAuthenticatorInterface = {
   getAddress(): AztecAddress {
     return AztecAddress.ZERO
   },
@@ -306,7 +306,7 @@ export const mockKernelAuthenticator: KernelAuthenticatorInterface = {
   },
   getDeploymentFunctionAndArgs() {
     return Promise.resolve({
-      constructorName: "KernelAccount",
+      constructorName: "ObsidionAccount",
       constructorArgs: [],
     })
   },

@@ -1,6 +1,6 @@
 //similar to the happypath test but using the paytoEmailService
 
-import { KernelAccountService } from "../../src/services/KernelAccountService"
+import { ObsidionAccountService } from "../../src/services/ObsidionAccountService"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -25,9 +25,9 @@ import { EcdsaK256ModuleContract } from "../../src/artifacts/EcdsaK256Module"
 import {
   AccountEscrowContract,
   EmailRegistryContract,
-  KernelAccountContract,
+  ObsidionAccountContract,
 } from "../../src/artifacts"
-import { EcdsaKAuthenticator, KernelAccountWalletWithKey } from "../../src/kernel"
+import { EcdsaKAuthenticator, ObsidionAccountWalletWithKey } from "../../src/obsidion"
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
 import {
@@ -47,7 +47,7 @@ import { sendEmptyTxs } from "../../src/utils"
 
 //will need to test the direct transfer using this too
 
-//test it using the ecdsa kernel account
+//test it using the ecdsa obsidion account
 
 export type Asset = {
   name: string
@@ -76,7 +76,7 @@ describe("Account Escrow Contract Happy Path", () => {
   let processedJwt1: any
   let preEmailHash1: bigint
   let subHash1: bigint
-  let sender: KernelAccountWalletWithKey | AccountWalletWithSecretKey
+  let sender: ObsidionAccountWalletWithKey | AccountWalletWithSecretKey
   let receiver: AccountWalletWithSecretKey
   let tokenOwner: AccountWalletWithSecretKey
   let token: AztecAddress
@@ -91,14 +91,14 @@ describe("Account Escrow Contract Happy Path", () => {
   let contractService: ContractService
   let tokenService: TokenService
   let node: AztecNode
-  let kernelAccount: KernelAccountWalletWithKey
-  let kernelAccountContract: KernelAccountContract
+  let obsidionAccount: ObsidionAccountWalletWithKey
+  let obsidionAccountContract: ObsidionAccountContract
   let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
   let ecdsaAuthWitnessProvider: EcdsaKAuthenticator
   let secretKey: Fr
   let ecdsaSigningKey: Buffer
   let deployer: AccountWalletWithSecretKey
-  let kernelAccountService: KernelAccountService
+  let obsidionAccountService: ObsidionAccountService
   let SALT = Fr.random()
   let paytoEmailService: PayToEmailService
   let options: SendMethodOptions
@@ -182,7 +182,7 @@ describe("Account Escrow Contract Happy Path", () => {
 
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-    kernelAccountService = new KernelAccountService(pxe, node)
+    obsidionAccountService = new ObsidionAccountService(pxe, node)
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
@@ -220,18 +220,18 @@ describe("Account Escrow Contract Happy Path", () => {
     // console.log("secretKey: ", secretKey.toString())
     // console.log("SALT: ", SALT.toString())
 
-    // // instantiate and deploy KernelAccount contract
+    // // instantiate and deploy ObsidionAccount contract
     // const {
-    //   kernelAccount: kernelAccountWallet,
+    //   obsidionAccount: obsidionAccountWallet,
     //   txHash,
     //   txPromise,
-    // } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
+    // } = await obsidionAccountService.createObsidionAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
     //   salt: SALT,
     //   feeOps: { fpcAddress: await getSponsoredFPCAddress() },
     // })
     // await txHash
     // await txPromise
-    // kernelAccount = kernelAccountWallet
+    // obsidionAccount = obsidionAccountWallet
 
     const { wallet: SenderWallet, secretKey: senderSecretKey } = await createAccount(pxe)
     sender = SenderWallet
@@ -268,13 +268,13 @@ describe("Account Escrow Contract Happy Path", () => {
     )
     await mint.txPromise
 
-    // console.log("kernelAccount: ", kernelAccount.getAddress().toString())
+    // console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())
 
-    // kernelAccountContract = await KernelAccountContract.at(
-    //   kernelAccount.getAddress(),
-    //   kernelAccount,
+    // obsidionAccountContract = await ObsidionAccountContract.at(
+    //   obsidionAccount.getAddress(),
+    //   obsidionAccount,
     // )
-    // console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
+    // console.log("obsidionAccountContract: ", obsidionAccountContract.address.toString())
 
     networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
 

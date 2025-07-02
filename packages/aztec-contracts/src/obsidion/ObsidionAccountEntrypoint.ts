@@ -24,7 +24,7 @@ export const DEFAULT_VERSION = 1
  * Implementation for an entrypoint interface that follows the default entrypoint signature
  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
  */
-export class KernelAccountEntrypoint implements EntrypointInterface {
+export class ObsidionAccountEntrypoint implements EntrypointInterface {
   constructor(
     private address: AztecAddress,
     private auth: AuthWitnessProvider,

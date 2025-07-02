@@ -1,4 +1,4 @@
-import { AUTH_TYPE } from "@obsidion/kernel"
+import { AUTH_TYPE } from "@obsidion/sdk"
 
 export const L1_LOKAL_PRIVATE_kEY =
   "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"

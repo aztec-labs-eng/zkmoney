@@ -23,9 +23,9 @@ import {
 import { SANDBOX_URL } from "../constants.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { KernelAccountContract } from "../../src/artifacts/KernelAccount.js"
+import { ObsidionAccountContract } from "../../src/artifacts/ObsidionAccount.js"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
-import { ContractService, EmailRegistryService, KernelAccountService } from "../../src/services"
+import { ContractService, EmailRegistryService, ObsidionAccountService } from "../../src/services"
 import { bytesToFields } from "../../src/email/index.js"
 import { restoreFetch } from "../utils/customizableFetchInterceptor.js"
 import { prepareJwtFromGoogle } from "../../src/email/utils.js"
@@ -41,8 +41,8 @@ import {
 import {
   DevAuthenticator,
   EcdsaKAuthenticator,
-  KernelAccountWalletWithKey,
-} from "../../src/kernel/index.js"
+  ObsidionAccountWalletWithKey,
+} from "../../src/obsidion/index.js"
 import dotenv from "dotenv"
 import { EmailParams } from "../../src/utils/types.js"
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
@@ -94,12 +94,12 @@ describe("deploy email in account constructor", () => {
   let emailHash1: bigint
   let options: SendMethodOptions | undefined = undefined
   let emailParams: EmailParams
-  let kernelAccount: KernelAccountWalletWithKey
-  let kernelAccountContract: KernelAccountContract
-  let kernelAccount2: KernelAccountWalletWithKey
-  let kernelAccountContract2: KernelAccountContract
+  let obsidionAccount: ObsidionAccountWalletWithKey
+  let obsidionAccountContract: ObsidionAccountContract
+  let obsidionAccount2: ObsidionAccountWalletWithKey
+  let obsidionAccountContract2: ObsidionAccountContract
   let contractService: ContractService
-  let kernelAccountService: KernelAccountService
+  let obsidionAccountService: ObsidionAccountService
   let artifact: ContractArtifact
 
   const GOOGLE_CLIENT_ID =
@@ -230,7 +230,7 @@ describe("deploy email in account constructor", () => {
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
 
-    kernelAccountService = new KernelAccountService(pxe, node)
+    obsidionAccountService = new ObsidionAccountService(pxe, node)
 
     devModuleContract = (await DevModuleContract.deploy(deployer, artifact).send().wait()).contract
 
@@ -248,12 +248,12 @@ describe("deploy email in account constructor", () => {
     secretKey = Fr.random()
     const SALT = Fr.random()
 
-    // instantiate and deploy KernelAccount contract
+    // instantiate and deploy ObsidionAccount contract
     const {
-      kernelAccount: kernelAccountWallet,
+      obsidionAccount: obsidionAccountWallet,
       txHash,
       txPromise,
-    } = await kernelAccountService.createKernelAccountWallet(
+    } = await obsidionAccountService.createObsidionAccountWallet(
       secretKey,
       devAuthWitnessProvider,
       deployer,
@@ -264,10 +264,10 @@ describe("deploy email in account constructor", () => {
     )
     await txHash
     await txPromise
-    kernelAccount = kernelAccountWallet
+    obsidionAccount = obsidionAccountWallet
 
-    console.log("kernelAccount: ", kernelAccount.getAddress().toString())
-    expect(kernelAccount).toBeDefined()
+    console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())
+    expect(obsidionAccount).toBeDefined()
     console.log("=== Account Deployment Without Email Completed ===\n")
   })
 
@@ -294,12 +294,12 @@ describe("deploy email in account constructor", () => {
     let secretKey2 = Fr.random()
     const SALT2 = Fr.random()
 
-    // instantiate and deploy KernelAccount contract with email
+    // instantiate and deploy ObsidionAccount contract with email
     const {
-      kernelAccount: kernelAccountWallet,
+      obsidionAccount: obsidionAccountWallet,
       txHash,
       txPromise,
-    } = await kernelAccountService.createKernelAccountWallet(
+    } = await obsidionAccountService.createObsidionAccountWallet(
       secretKey2,
       ecdsaAuthWitnessProviderEmail,
       deployer,
@@ -311,10 +311,10 @@ describe("deploy email in account constructor", () => {
     )
     await txHash
     await txPromise
-    kernelAccount2 = kernelAccountWallet
+    obsidionAccount2 = obsidionAccountWallet
 
-    console.log("Deployed account address:", kernelAccount2.getAddress().toString())
-    expect(kernelAccount2).toBeDefined()
+    console.log("Deployed account address:", obsidionAccount2.getAddress().toString())
+    expect(obsidionAccount2).toBeDefined()
   })
 
   it("checks the email in the registry is linked to the correct address", async () => {
@@ -348,8 +348,8 @@ describe("deploy email in account constructor", () => {
       .get_associated_address(emailHash1)
       .simulate()
 
-    // Get the kernel account's address that we just deployed
-    const expectedAddress = await kernelAccount2.getAddress().toString()
+    // Get the obsidion account's address that we just deployed
+    const expectedAddress = await obsidionAccount2.getAddress().toString()
 
     //make sure it is not the deployer address
     expect(associatedAddress.toString()).not.toBe(deployer.getAddress().toString())
@@ -361,7 +361,7 @@ describe("deploy email in account constructor", () => {
     console.log("\n=== Starting email change test ===")
 
     // Check that the deployed account exists
-    if (!kernelAccount2) {
+    if (!obsidionAccount2) {
       throw new Error("Account not deployed successfully in previous test")
     }
 
@@ -375,7 +375,7 @@ describe("deploy email in account constructor", () => {
     console.log("Using deployed account for email change...")
 
     const tx = await emailRegistryContract
-      .withWallet(kernelAccount2) // Use the deployed account with email
+      .withWallet(obsidionAccount2) // Use the deployed account with email
       .methods.change_email(emailHash1, processedJwt3)
       .send({ fee: { paymentMethod: paymentMethod } })
       .wait()
@@ -387,11 +387,11 @@ describe("deploy email in account constructor", () => {
 
     // Verify the email was registered correctly
     const newAddress = await emailRegistryContract
-      .withWallet(kernelAccount2)
+      .withWallet(obsidionAccount2)
       .methods.get_associated_address(newEmailHash)
       .simulate()
 
-    expect(newAddress.toString()).toBe(kernelAccount2.getAddress().toString())
+    expect(newAddress.toString()).toBe(obsidionAccount2.getAddress().toString())
   })
 
   it("removes the email", async () => {
@@ -408,7 +408,7 @@ describe("deploy email in account constructor", () => {
     console.log("Using deployed account for email removal...")
 
     const tx = await emailRegistryContract
-      .withWallet(kernelAccount2)
+      .withWallet(obsidionAccount2)
       .methods.remove_email(emailHash)
       .send({ fee: { paymentMethod: paymentMethod } })
       .wait()
@@ -421,7 +421,7 @@ describe("deploy email in account constructor", () => {
     // Check the email is removed
     await expect(async () => {
       await emailRegistryContract
-        .withWallet(kernelAccount2)
+        .withWallet(obsidionAccount2)
         .methods.get_associated_address(emailHash)
         .simulate()
     }).rejects.toThrow("address does not exist")

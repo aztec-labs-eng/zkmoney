@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { Token, TokenService } from "../../src/services/TokenService"
-import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey"
+import { ObsidionAccountWalletWithKey } from "../../src/obsidion/ObsidionAccountWalletWithKey"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -21,7 +21,7 @@ import {
 import {
   ContractName,
   ContractService,
-  KernelAccountService,
+  ObsidionAccountService,
   NodeContractServiceStorage,
 } from "../../src/services"
 import { createAztecNode } from "../helper"
@@ -29,7 +29,7 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { formatUnits, parseUnits } from "viem"
 import { EcdsaK256ModuleContract } from "../../src/artifacts"
-import { EcdsaKAuthenticator } from "../../src/kernel"
+import { EcdsaKAuthenticator } from "../../src/obsidion"
 import { Fr } from "@aztec/aztec.js"
 import { getDeployedSponsoredFPCAddress, getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
 import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
@@ -770,18 +770,18 @@ describe("TokenService", () => {
     })
   })
 
-  describe("KernelAccountWalletWithKey tests", () => {
-    let kernelAccount: KernelAccountWalletWithKey
-    let kernelAccountTokenTransactionService: TokenService
+  describe("ObsidionAccountWalletWithKey tests", () => {
+    let obsidionAccount: ObsidionAccountWalletWithKey
+    let obsidionAccountTokenTransactionService: TokenService
     let usdcContract: TokenContract
     let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
-    let kernelPaymentMethod: SponsoredFeePaymentMethod
-    let kernelAccountService: KernelAccountService
+    let obsidionPaymentMethod: SponsoredFeePaymentMethod
+    let obsidionAccountService: ObsidionAccountService
     const tokenDecimalsnew = 6
 
     beforeAll(async () => {
-      // Get the payment method for kernel tests
-      kernelPaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+      // Get the payment method for obsidion tests
+      obsidionPaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
       const preartifact = await import(
         "../../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
@@ -791,7 +791,7 @@ describe("TokenService", () => {
       // Deploy the authenticator contract first
       ecdsaAuthenticatorContract = (
         await (await EcdsaK256ModuleContract.deploy(deployerWallet, artifact))
-          .send({ fee: { paymentMethod: kernelPaymentMethod } })
+          .send({ fee: { paymentMethod: obsidionPaymentMethod } })
           .wait()
       ).contract
 
@@ -809,15 +809,15 @@ describe("TokenService", () => {
       // Create a random secret key and salt
       const secretKey = Fr.random()
       const salt = Fr.random()
-      kernelAccountService = new KernelAccountService(pxe, node)
+      obsidionAccountService = new ObsidionAccountService(pxe, node)
 
-      // Create the kernel account wallet
+      // Create the obsidion account wallet
 
       const {
-        kernelAccount: kernelAccountWallet,
+        obsidionAccount: obsidionAccountWallet,
         txHash,
         txPromise,
-      } = await kernelAccountService.createKernelAccountWallet(
+      } = await obsidionAccountService.createObsidionAccountWallet(
         secretKey,
         ecdsaAuthWitnessProvider,
         deployerWallet,
@@ -831,8 +831,8 @@ describe("TokenService", () => {
       await txHash
       await txPromise
 
-      // Store the kernel account wallet
-      kernelAccount = kernelAccountWallet
+      // Store the obsidion account wallet
+      obsidionAccount = obsidionAccountWallet
 
       const gasSettings = GasSettings.default({
         maxFeesPerGas: await pxe.getCurrentBaseFees(),
@@ -840,22 +840,22 @@ describe("TokenService", () => {
       options = {
         fee: {
           gasSettings,
-          paymentMethod: kernelPaymentMethod,
+          paymentMethod: obsidionPaymentMethod,
         },
       }
 
-      console.log("Kernel Account: ", kernelAccount.getAddress().toString())
+      console.log("Obsidion Account: ", obsidionAccount.getAddress().toString())
 
-      // Create a token transaction service using the kernel account
-      kernelAccountTokenTransactionService = await TokenService.create(pxe, node, kernelAccount)
+      // Create a token transaction service using the obsidion account
+      obsidionAccountTokenTransactionService = await TokenService.create(pxe, node, obsidionAccount)
 
-      // Deploy a token contract using the kernel account for testing
+      // Deploy a token contract using the obsidion account for testing
       usdcContract = (await tokenService.deployToken(
         deployerWallet,
         "USDC Coin",
         "USDC",
         tokenDecimalsnew,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
         options,
       )) as TokenContract
 
@@ -868,20 +868,20 @@ describe("TokenService", () => {
 
       console.log("Token Contract: ", usdcContract.address.toString())
 
-      // Mint some tokens to the kernel account
+      // Mint some tokens to the obsidion account
       await usdcContract
-        .withWallet(kernelAccount)
+        .withWallet(obsidionAccount)
         .methods.mint_to_public(
-          kernelAccount.getAddress(),
+          obsidionAccount.getAddress(),
           parseUnits(mintAmount, tokenDecimalsnew),
         )
-        .send({ fee: { paymentMethod: kernelPaymentMethod } })
+        .send({ fee: { paymentMethod: obsidionPaymentMethod } })
         .wait()
     })
 
-    it("should fetch token information with KernelAccountWalletWithKey", async () => {
-      // Test getting token information with the kernel account
-      const tokenInfo = await kernelAccountTokenTransactionService.fetchTokenInformation(
+    it("should fetch token information with ObsidionAccountWalletWithKey", async () => {
+      // Test getting token information with the obsidion account
+      const tokenInfo = await obsidionAccountTokenTransactionService.fetchTokenInformation(
         usdcContract.address.toString(),
       )
       console.log("tokenInfo: ", tokenInfo)
@@ -892,40 +892,40 @@ describe("TokenService", () => {
       expect(tokenInfo.decimals).toBe(tokenDecimalsnew)
     })
 
-    it("should get balance with KernelAccountWalletWithKey", async () => {
-      // Test getting public balance with the kernel account
-      const publicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+    it("should get balance with ObsidionAccountWalletWithKey", async () => {
+      // Test getting public balance with the obsidion account
+      const publicBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const formattedBalance = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedBalance = await obsidionAccountTokenTransactionService.formatAmount(
         publicBalance,
         usdcContract.address,
       )
 
-      console.log("Kernel Account Balance: ", formattedBalance)
+      console.log("Obsidion Account Balance: ", formattedBalance)
       expect(formattedBalance).toBe(mintAmount)
     })
 
-    it("should send tokens with KernelAccountWalletWithKey", async () => {
-      // Test sending tokens from the kernel account
+    it("should send tokens with ObsidionAccountWalletWithKey", async () => {
+      // Test sending tokens from the obsidion account
       const sendAmount = "10"
       const recipientAddress = recipientWallet.getAddress()
 
       // Get initial balances
-      const initialSenderBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const initialSenderBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const initialRecipientBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const initialRecipientBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
         recipientAddress,
       )
 
       // Send tokens
-      const result = await kernelAccountTokenTransactionService.sendToken(
+      const result = await obsidionAccountTokenTransactionService.sendToken(
         token,
         recipientAddress,
         sendAmount,
@@ -937,38 +937,38 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Get final balances
-      const finalSenderBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const finalSenderBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const finalRecipientBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const finalRecipientBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
         recipientAddress,
       )
 
       // Format balances for comparison
-      const formattedInitialSender = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedInitialSender = await obsidionAccountTokenTransactionService.formatAmount(
         initialSenderBalance,
         usdcContract.address,
       )
 
-      const formattedInitialRecipient = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedInitialRecipient = await obsidionAccountTokenTransactionService.formatAmount(
         initialRecipientBalance,
         usdcContract.address,
       )
 
-      const formattedFinalSender = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedFinalSender = await obsidionAccountTokenTransactionService.formatAmount(
         finalSenderBalance,
         usdcContract.address,
       )
 
-      const formattedFinalRecipient = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedFinalRecipient = await obsidionAccountTokenTransactionService.formatAmount(
         finalRecipientBalance,
         usdcContract.address,
       )
 
-      console.log("Send transaction with Kernel Account:", {
+      console.log("Send transaction with Obsidion Account:", {
         initialSender: formattedInitialSender,
         initialRecipient: formattedInitialRecipient,
         finalSender: formattedFinalSender,
@@ -991,45 +991,45 @@ describe("TokenService", () => {
       )
     })
 
-    it("should mint tokens with KernelAccountWalletWithKey", async () => {
-      // Test minting tokens with the kernel account
+    it("should mint tokens with ObsidionAccountWalletWithKey", async () => {
+      // Test minting tokens with the obsidion account
       const mintAmount = "50"
 
       // Get initial balance
-      const initialBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const initialBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
       // Mint tokens
-      const mintResult = await kernelAccountTokenTransactionService.mintTokensPublic(
-        kernelAccount,
+      const mintResult = await obsidionAccountTokenTransactionService.mintTokensPublic(
+        obsidionAccount,
         usdcContract.address,
         mintAmount,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
         options,
       )
 
       await mintResult.txPromise
 
       // Get final balance
-      const finalBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const finalBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
       // Format balances for comparison
-      const formattedInitial = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedInitial = await obsidionAccountTokenTransactionService.formatAmount(
         initialBalance,
         usdcContract.address,
       )
 
-      const formattedFinal = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedFinal = await obsidionAccountTokenTransactionService.formatAmount(
         finalBalance,
         usdcContract.address,
       )
 
-      console.log("Mint transaction with Kernel Account:", {
+      console.log("Mint transaction with Obsidion Account:", {
         initialBalance: formattedInitial,
         finalBalance: formattedFinal,
       })
@@ -1043,45 +1043,45 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinal)).toBeCloseTo(parseFloat(expectedBalance), 5)
     })
 
-    it("should mint tokens to private balance with KernelAccountWalletWithKey", async () => {
-      // Test minting tokens to private balance with the kernel account
+    it("should mint tokens to private balance with ObsidionAccountWalletWithKey", async () => {
+      // Test minting tokens to private balance with the obsidion account
       const mintAmount = "75"
 
       // Get initial private balance
-      const initialPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const initialPrivateBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
       // Mint tokens to private balance
-      const mintResult = await kernelAccountTokenTransactionService.mintTokensPrivate(
-        kernelAccount,
+      const mintResult = await obsidionAccountTokenTransactionService.mintTokensPrivate(
+        obsidionAccount,
         usdcContract.address,
         mintAmount,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
         options,
       )
 
       await mintResult.txPromise
 
       // Get final private balance
-      const finalPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const finalPrivateBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
       // Format balances for comparison
-      const formattedInitial = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedInitial = await obsidionAccountTokenTransactionService.formatAmount(
         initialPrivateBalance,
         usdcContract.address,
       )
 
-      const formattedFinal = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedFinal = await obsidionAccountTokenTransactionService.formatAmount(
         finalPrivateBalance,
         usdcContract.address,
       )
 
-      console.log("Private mint transaction with Kernel Account:", {
+      console.log("Private mint transaction with Obsidion Account:", {
         initialBalance: formattedInitial,
         finalBalance: formattedFinal,
       })
@@ -1095,24 +1095,25 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinal)).toBeCloseTo(parseFloat(expectedBalance), 5)
     })
 
-    it("should send tokens privately with KernelAccountWalletWithKey", async () => {
-      // Test sending tokens privately from the kernel account
+    it("should send tokens privately with ObsidionAccountWalletWithKey", async () => {
+      // Test sending tokens privately from the obsidion account
       const sendAmount = "15"
       const recipientAddress = recipientWallet.getAddress()
 
       // Get initial balances
-      const initialSenderBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const initialSenderBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const initialRecipientBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
-        usdcContract.address,
-        recipientAddress,
-      )
+      const initialRecipientBalance =
+        await obsidionAccountTokenTransactionService.getPrivateBalance(
+          usdcContract.address,
+          recipientAddress,
+        )
 
       // Send tokens privately
-      const result = await kernelAccountTokenTransactionService.sendToken(
+      const result = await obsidionAccountTokenTransactionService.sendToken(
         token,
         recipientAddress,
         sendAmount,
@@ -1124,38 +1125,38 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Get final balances
-      const finalSenderBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const finalSenderBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const finalRecipientBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const finalRecipientBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
         recipientAddress,
       )
 
       // Format balances for comparison
-      const formattedInitialSender = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedInitialSender = await obsidionAccountTokenTransactionService.formatAmount(
         initialSenderBalance,
         usdcContract.address,
       )
 
-      const formattedInitialRecipient = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedInitialRecipient = await obsidionAccountTokenTransactionService.formatAmount(
         initialRecipientBalance,
         usdcContract.address,
       )
 
-      const formattedFinalSender = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedFinalSender = await obsidionAccountTokenTransactionService.formatAmount(
         finalSenderBalance,
         usdcContract.address,
       )
 
-      const formattedFinalRecipient = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedFinalRecipient = await obsidionAccountTokenTransactionService.formatAmount(
         finalRecipientBalance,
         usdcContract.address,
       )
 
-      console.log("Private send transaction with Kernel Account:", {
+      console.log("Private send transaction with Obsidion Account:", {
         initialSender: formattedInitialSender,
         initialRecipient: formattedInitialRecipient,
         finalSender: formattedFinalSender,
@@ -1178,36 +1179,36 @@ describe("TokenService", () => {
       )
     })
 
-    it("should transfer between private and public balances with KernelAccountWalletWithKey", async () => {
+    it("should transfer between private and public balances with ObsidionAccountWalletWithKey", async () => {
       // Test transferring between own private and public balances
       const transferAmount = "10"
 
       // Get initial balances
-      const initialPublicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const initialPublicBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const initialPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const initialPrivateBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
       // Format initial balances
-      const formattedInitialPublic = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedInitialPublic = await obsidionAccountTokenTransactionService.formatAmount(
         initialPublicBalance,
         usdcContract.address,
       )
 
-      const formattedInitialPrivate = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedInitialPrivate = await obsidionAccountTokenTransactionService.formatAmount(
         initialPrivateBalance,
         usdcContract.address,
       )
 
       // Transfer from private to public
-      const result = await kernelAccountTokenTransactionService.sendToken(
+      const result = await obsidionAccountTokenTransactionService.sendToken(
         token,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
         transferAmount,
         "private",
         "public",
@@ -1217,23 +1218,23 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Get balances after first transfer
-      const midPublicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const midPublicBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const midPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const midPrivateBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
       // Format mid balances
-      const formattedMidPublic = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedMidPublic = await obsidionAccountTokenTransactionService.formatAmount(
         midPublicBalance,
         usdcContract.address,
       )
 
-      const formattedMidPrivate = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedMidPrivate = await obsidionAccountTokenTransactionService.formatAmount(
         midPrivateBalance,
         usdcContract.address,
       )
@@ -1250,9 +1251,9 @@ describe("TokenService", () => {
       expect(parseFloat(formattedMidPrivate)).toBeCloseTo(parseFloat(expectedMidPrivate), 5)
 
       // Now transfer back from public to private
-      const reverseResult = await kernelAccountTokenTransactionService.sendToken(
+      const reverseResult = await obsidionAccountTokenTransactionService.sendToken(
         token,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
         transferAmount,
         "public",
         "private",
@@ -1262,28 +1263,28 @@ describe("TokenService", () => {
       await reverseResult.txPromise
 
       // Get final balances
-      const finalPublicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const finalPublicBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const finalPrivateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const finalPrivateBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
       // Format final balances
-      const formattedFinalPublic = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedFinalPublic = await obsidionAccountTokenTransactionService.formatAmount(
         finalPublicBalance,
         usdcContract.address,
       )
 
-      const formattedFinalPrivate = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedFinalPrivate = await obsidionAccountTokenTransactionService.formatAmount(
         finalPrivateBalance,
         usdcContract.address,
       )
 
-      console.log("Cross-view transfers with Kernel Account:", {
+      console.log("Cross-view transfers with Obsidion Account:", {
         initialPublic: formattedInitialPublic,
         initialPrivate: formattedInitialPrivate,
         midPublic: formattedMidPublic,
@@ -1298,24 +1299,24 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinalPrivate)).toBeCloseTo(parseFloat(formattedInitialPrivate), 5)
     })
 
-    it("should get both public and private balances with KernelAccountWalletWithKey", async () => {
+    it("should get both public and private balances with ObsidionAccountWalletWithKey", async () => {
       // Test getting both balances at once
-      const bothBalances = await kernelAccountTokenTransactionService.getBalancesForAddress(
+      const bothBalances = await obsidionAccountTokenTransactionService.getBalancesForAddress(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const formattedPublic = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedPublic = await obsidionAccountTokenTransactionService.formatAmount(
         bothBalances.publicBalance,
         usdcContract.address,
       )
 
-      const formattedPrivate = await kernelAccountTokenTransactionService.formatAmount(
+      const formattedPrivate = await obsidionAccountTokenTransactionService.formatAmount(
         bothBalances.privateBalance,
         usdcContract.address,
       )
 
-      console.log("Kernel account both balances:", {
+      console.log("Obsidion account both balances:", {
         public: formattedPublic,
         private: formattedPrivate,
       })
@@ -1325,14 +1326,14 @@ describe("TokenService", () => {
       expect(bothBalances.privateBalance).toBeDefined()
 
       // Verify that the balances match individual queries
-      const publicBalance = await kernelAccountTokenTransactionService.getPublicBalance(
+      const publicBalance = await obsidionAccountTokenTransactionService.getPublicBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
-      const privateBalance = await kernelAccountTokenTransactionService.getPrivateBalance(
+      const privateBalance = await obsidionAccountTokenTransactionService.getPrivateBalance(
         usdcContract.address,
-        kernelAccount.getAddress(),
+        obsidionAccount.getAddress(),
       )
 
       expect(bothBalances.publicBalance).toBe(publicBalance)

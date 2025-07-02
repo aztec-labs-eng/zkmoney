@@ -387,7 +387,7 @@ export const resetStorageForNetwork = async (networkName: string) => {
 
 //           await pxe.registerContract({
 //             instance: fetchedContract,
-//             artifact: KernelAccountContractArtifact,
+//             artifact: ObsidionAccountContractArtifact,
 //           })
 
 //           const completeAddress = await CompleteAddress.fromString(account.completeAddress)

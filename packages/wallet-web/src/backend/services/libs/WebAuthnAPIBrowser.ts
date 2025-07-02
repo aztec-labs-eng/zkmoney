@@ -1,4 +1,4 @@
-import { IWebAuthnAPI } from "@obsidion/kernel"
+import { IWebAuthnAPI } from "@obsidion/sdk"
 import { NetworkStorage } from "src/backend/storages"
 import { p256, secp256r1 } from "@noble/curves/p256"
 import { createWebAuthnCredential, type P256Credential } from "viem/account-abstraction"

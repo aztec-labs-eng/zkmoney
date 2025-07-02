@@ -146,7 +146,7 @@ importers:
       '@aztec/stdlib':
         specifier: 0.87.2
         version: 0.87.2(typescript@5.7.3)
-      '@obsidion/kernel':
+      '@obsidion/sdk':
         specifier: workspace:*
         version: link:../aztec-contracts
       '@types/node':
@@ -364,7 +364,7 @@ importers:
       '@obsidion/bridge':
         specifier: 0.10.2
         version: 0.10.2(typescript@5.7.3)
-      '@obsidion/kernel':
+      '@obsidion/sdk':
         specifier: workspace:*
         version: link:../aztec-contracts
       '@react-oauth/google':

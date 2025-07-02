@@ -6,8 +6,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "pnpm clean && pnpm build:kernel",
-    "build:kernel": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/kernel",
+    "build": "pnpm clean && pnpm build:sdk",
+    "build:sdk": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/sdk",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "deploy": "vite-node --config vite.config.ts --env-file=.env ./index.ts",
     "test": "vitest run"
@@ -19,7 +19,7 @@
     "@aztec/foundation": "0.87.2",
     "@aztec/noir-contracts.js": "0.87.2",
     "@aztec/stdlib": "0.87.2",
-    "@obsidion/kernel": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

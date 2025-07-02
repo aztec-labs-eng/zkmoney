@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/aztec.js"
-import { IDevModeAuthenticatorServiceStorage } from "@obsidion/kernel"
+import { IDevModeAuthenticatorServiceStorage } from "@obsidion/sdk"
 import { AccountStorage } from "src/backend/storages"
 
 export class DevModeAuthenticatorServiceStorageBrowser
