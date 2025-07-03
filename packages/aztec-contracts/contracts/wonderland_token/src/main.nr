@@ -1,7 +1,7 @@
-mod types;
-mod test;
+// mod test;
 
 use aztec::macros::aztec;
+use balance_set;
 
 #[aztec]
 pub contract Token {
@@ -13,7 +13,6 @@ pub contract Token {
             storage::storage,
         },
         messages::logs::note::encode_and_encrypt_note,
-        // prelude::{AztecAddress, Map, PublicContext, PublicImmutable, PublicMutable},
         state_vars::{Map, PublicImmutable, PublicMutable},
 
         protocol_types::{

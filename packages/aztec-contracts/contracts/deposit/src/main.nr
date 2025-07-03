@@ -6,13 +6,14 @@ use dep::aztec::macros::aztec;
 #[aztec]
 pub contract Deposit {
     use dep::aztec::{
+        context::PrivateContext,
         messages::logs::note::encode_and_encrypt_note,
-        prelude::{AztecAddress, PrivateContext, PrivateImmutable, PrivateMutable, SharedMutable},
         macros::{functions::{private, public, internal}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         note::note_getter::get_note,
         note::retrieved_note::RetrievedNote,
-        state_vars::storage::Storage::get_storage_slot,
+        state_vars::{PrivateImmutable, PrivateMutable, SharedMutable},
+        protocol_types::address::AztecAddress,
     };
 
     use dep::token::Token;

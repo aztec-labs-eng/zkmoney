@@ -15,13 +15,13 @@ contract EscrowForSTS {
             storage::storage,
             events::event,
         },
-        messages::logs::{note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained},
-        event::{encode_and_encrypt_event_unconstrained}},
+        messages::logs::{note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained}},
         event::event_interface::EventInterface,
-        note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
+        note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note, note_getter_options::NoteGetterOptions, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable, NoteGetterOptions, RetrievedNote},
-        protocol_types::{traits::{ToField, FromField, Serialize}, constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL},
+        context::PrivateContext,
+        state_vars::{Map, SharedMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable},
+        protocol_types::{traits::{ToField, FromField, Serialize}, address::AztecAddress, constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL},
     };
 
     use dep::token::Token;
@@ -150,7 +150,7 @@ contract EscrowForSTS {
       storage.sts_notes.at(emailhash).insert(sts_note).emit(encode_and_encrypt_note(&mut context, this, this));
 
       //5. do i need to emit an event here?
-      Deposit { emailhash, amount, token, sender }.emit(encode_and_encrypt_event_unconstrained(&mut context, this, this));
+      // Deposit { emailhash, amount, token, sender }.emit(encode_and_encrypt_event_unconstrained(&mut context, this, this));
 
       //and this should be before the note is emitted. 
       //am authwit for this is needed
