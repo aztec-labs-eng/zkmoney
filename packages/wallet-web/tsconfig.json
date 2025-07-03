@@ -27,6 +27,6 @@
     }
   },
 
-  "include": ["src", "src/**/*.json"],
+  "include": ["src", "src/**/*.json", "pino-browser.d.ts"],
   "exclude": ["node_modules", "trash", "**/*.svelte", "**/*.svelte-*", "**/.svelte*"]
 }

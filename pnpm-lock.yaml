@@ -421,6 +421,9 @@ importers:
       ox:
         specifier: ^0.6.9
         version: 0.6.12(typescript@5.7.3)(zod@3.25.30)
+      pino:
+        specifier: ^9.7.0
+        version: 9.7.0
       plausible-tracker:
         specifier: ^0.3.9
         version: 0.3.9

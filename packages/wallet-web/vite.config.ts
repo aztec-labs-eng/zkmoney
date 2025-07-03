@@ -11,6 +11,10 @@ const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
       if (m) {
         return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
       }
+
+      if (source === "pino" || source === "pino/browser") {
+        return require.resolve("pino/browser")
+      }
     },
   }
 }
@@ -53,7 +57,9 @@ export default defineConfig(() => {
     resolve: {
       alias: {
         src: path.resolve(__dirname, "src"),
+        pino: "pino/browser",
       },
+      dedupe: ["pino"],
     },
     define: {
       // ...(isDev
@@ -72,14 +78,19 @@ export default defineConfig(() => {
       // https://github.com/vitejs/vite/issues/15618
       // These dependencies have to also be included in devDependencies for this to work!
       exclude: ["@aztec/bb.js", "@aztec/noir-noirc_abi", "@aztec/noir-acvm_js"],
+      include: ["pino"],
     },
     server: {
       port: 5173,
     },
     build: {
       commonjsOptions: {
+        include: [/node_modules\/pino/], // ensure CJS → ESM conversion
         transformMixedEsModules: true,
       },
+    },
+    ssr: {
+      noExternal: ["pino"], // if you ever SSR-bundle, don’t externalize it
     },
   }
 })
