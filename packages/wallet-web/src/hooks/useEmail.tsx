@@ -483,6 +483,13 @@ export const useEmail = () => {
         if (associatedAddress) {
           // Register the address with PXE
           const aztecAddress = AztecAddress.fromString(associatedAddress)
+          if (!(await aztecAddress.isValid())) {
+            return {
+              success: false,
+              message: "Invalid address format",
+              isChecking: false,
+            }
+          }
           await pxe.registerSender(aztecAddress)
 
           return {
@@ -570,6 +577,13 @@ export const useEmail = () => {
         if (associatedAddress) {
           // Register the address with PXE
           const aztecAddress = AztecAddress.fromString(associatedAddress)
+          if (!(await aztecAddress.isValid())) {
+            return {
+              success: false,
+              message: "Invalid address format",
+              isChecking: false,
+            }
+          }
           await pxe.registerSender(aztecAddress)
 
           return {

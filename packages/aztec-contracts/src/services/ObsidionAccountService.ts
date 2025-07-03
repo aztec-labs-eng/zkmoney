@@ -9,7 +9,6 @@ import {
   FeeJuicePaymentMethod,
   DeployMethod,
   CompleteAddress,
-  SentTx,
   AztecNode,
   AuthWitness,
   BatchCall,

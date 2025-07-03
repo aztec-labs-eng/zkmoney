@@ -75,6 +75,7 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     const obsidionAccounctContract = await ObsidionAccountContract.at(address, artifact, wallet)
 
     let sudoContractorCall
+
     if (this.emailParams) {
       sudoContractorCall = obsidionAccounctContract.methods.constructor_email(
         args.constructorArgs[0],

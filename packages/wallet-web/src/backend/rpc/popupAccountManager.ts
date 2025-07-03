@@ -36,11 +36,6 @@ export const popupAccountManager = () => {
   useEffect(() => {
     if (!pxe && !pxeInitPromise && currentNetwork) {
       console.time("initPopup")
-      const uri = window.location.search
-        ? new URLSearchParams(window.location.search).get("uri")
-        : null
-      console.log("uri: ", uri)
-      if (uri) return
       const promise = initializePXE()
       setPxeInitPromise(promise)
     }

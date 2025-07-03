@@ -21,7 +21,7 @@ export function WarningModal({ isOpen, onConfirm }: WarningModalProps) {
         <div className="mb-6">
           <p className="text-gray-700 dark:text-gray-300 leading-relaxed">
             Keep <span className="font-medium">Obsidion Wallet tab</span> open while using the app.
-            If it's closed, state-reading (e.g. token balance reading) won't work!!
+            If it's closed, view operations (e.g. token balance reading) won't work!!
           </p>
         </div>
 
@@ -30,7 +30,7 @@ export function WarningModal({ isOpen, onConfirm }: WarningModalProps) {
             onClick={() => onConfirm(false)}
             className="px-6 py-2.5 bg-gray-500 dark:bg-gray-600 text-white rounded-lg hover:bg-gray-600 dark:hover:bg-gray-700 transition-colors font-medium"
           >
-            Skip
+            Already Open
           </button>
           <button
             onClick={() => onConfirm(true)}
