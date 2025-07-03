@@ -290,10 +290,10 @@ describe("E2E Batcher setup", () => {
           maxFeesPerGas: await pxe.getCurrentBaseFees(),
         }),
       },
-      nonce: Fr.random(),
+      txNonce: Fr.random(),
     })
 
-    const tx = await new SentTx(kernelAccount, kernelAccount.sendTx(provenTx)).wait()
+    const tx = await new SentTx(kernelAccount, () => kernelAccount.sendTx(provenTx)).wait()
     console.log("tx: ", tx!.txHash.toString())
 
     expect(tx.status).toBe(TxStatus.SUCCESS)

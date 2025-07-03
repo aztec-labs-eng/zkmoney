@@ -625,7 +625,7 @@ export class PayToEmailService extends EventEmitter {
       await pxe.registerAccount(secret, partialAddress)
 
       const deployOptions: SendMethodOptions = {
-        nonce: options?.nonce,
+        txNonce: options?.txNonce,
         fee: options?.fee
           ? {
               gasSettings: options.fee.gasSettings,

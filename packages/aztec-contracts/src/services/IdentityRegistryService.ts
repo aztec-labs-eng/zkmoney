@@ -567,7 +567,7 @@ export class IdentityRegistryService extends EventEmitter {
           maxFeesPerGas: (await this.admin.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
         }),
       },
-      nonce: Fr.random(),
+      txNonce: Fr.random(),
       cancellable: true,
     }
 

@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aztec/stdlib": "1.0.0-nightly.20250628",
+    "@aztec/stdlib": "1.0.0-nightly.20250703",
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",
     "express": "^4.21.2",
