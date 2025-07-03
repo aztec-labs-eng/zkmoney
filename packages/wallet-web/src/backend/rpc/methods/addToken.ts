@@ -12,6 +12,7 @@ export const addToken = z
           z.object({
             type: z.literal("ARC20"),
             options: z.object({
+              chainId: z.string(),
               address: z.string(),
               name: z.string(),
               symbol: z.string(),
@@ -33,9 +34,7 @@ export const addToken = z
     console.log("extraParams: ", extraParams)
 
     const currentAccount = AccountStorage.getCurrentAccount()
-    console.log("currentAccount in requestAccounts: ", currentAccount)
-
-    console.log("add asset backend service")
+    console.log("currentAccount in addToken: ", currentAccount)
 
     assert(currentAccount && currentAccount.completeAddress, "No accounts found")
 

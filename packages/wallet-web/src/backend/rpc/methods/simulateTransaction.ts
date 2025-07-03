@@ -24,6 +24,8 @@ import {
 } from "src/backend"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
+import { registerSenders } from "./registerSenders"
+import { validateChain } from "./validateChain"
 
 export const simulateTransaction = z
   .function()
@@ -38,6 +40,8 @@ export const simulateTransaction = z
             args: z.array(z.string()),
           }),
         ),
+        chainId: z.string(),
+        registerSenders: z.array(z.string()),
         registerContracts: z
           .array(
             z.object({
@@ -79,7 +83,10 @@ export const simulateTransaction = z
   .implement(async ([requestParam], extraParams) => {
     console.log("aztec_call...")
 
-    const { pxe, account } = extraParams
+    validateChain(requestParam.chainId)
+
+    let { pxe, account } = extraParams
+
     console.log("account: ", account.getAddress().toString())
     console.log("requestParam.from: ", requestParam.from)
 
@@ -97,6 +104,11 @@ export const simulateTransaction = z
       const contractsRegistered = requestParam.registerContracts.length > 0
       if (contractsRegistered) {
         await registerContracts(aztecNode, pxe, requestParam.registerContracts)
+      }
+
+      const sendersRegistered = requestParam.registerSenders.length > 0
+      if (sendersRegistered) {
+        await registerSenders(pxe, requestParam.registerSenders)
       }
 
       const deserializedCalls = await Promise.all(

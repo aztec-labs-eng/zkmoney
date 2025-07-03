@@ -31,9 +31,12 @@ export function WalletPopup() {
     setUiState,
     currentNetworkName,
     obsidionRpcService,
+    error,
+    sendErrorWhenNoConnection,
     handleSendResponseToHost,
     destroyAll,
   } = useObsidionBridge(true)
+
   const [accountNotFoundInfo, setAccountNotFoundInfo] = useState<{
     connectionString: string
     connectionReqId: string
@@ -43,18 +46,18 @@ export function WalletPopup() {
     ((openObsidionApp: boolean) => void) | null
   >(null)
 
-  console.log("uiState in WalletPopup: ", uiState)
-
   useEffect(() => {
-    console.log("useEffect in WalletPopup: ", bridges, obsidionRpcService)
-
+    if (error) return
+    if (!isDefined(uiManager, "uiManager")) return
     if (!isDefined(obsidionRpcService, "obsidionRpcService")) return
+    if (bridges.size === 0) {
+      console.log("No bridges found")
+      return
+    }
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
       console.log("Queue updated:", queue)
-
-      if (!isDefined(uiManager, "uiManager")) return
 
       if (queue.length === 0) {
         console.log("queue is empty")
@@ -138,8 +141,6 @@ export function WalletPopup() {
           extraParams,
         )
 
-        console.log("methodResult: ", methodResult)
-
         if (connectCall) {
           // Create promise that will be resolved when warning modal is confirmed
           const warningModalPromise = new Promise<boolean>((resolve) => {
@@ -150,9 +151,7 @@ export function WalletPopup() {
           setShowWarningModal(true)
 
           // Wait for warning modal confirmation
-          const openObsidionApp = await warningModalPromise
-
-          console.log("Warning modal confirmed, openObsidionApp:", openObsidionApp)
+          await warningModalPromise
 
           // Send response to the correct connection AFTER modal confirmation
           const responseSent = await handleSendResponseToHost(
@@ -168,8 +167,6 @@ export function WalletPopup() {
 
           // Also resolve the promise
           latestRequest.promise.resolve(methodResult)
-
-          console.log("Connection call completed for", connectionString)
 
           // Remove from queue after successful processing
           obsidionRpcService.removeFromQueue(latestRequest.requestId)
@@ -228,21 +225,9 @@ export function WalletPopup() {
 
         // Send error response to app via the bridge
         try {
-          const errorResponseSent = await handleSendResponseToHost(
-            connectionString,
-            latestRequest.requestId as string,
-            {
-              error: errorResponse,
-            },
-          )
-          if (errorResponseSent) {
-            console.log("Error response sent to app")
-          } else {
-            console.error(
-              "Failed to send error response - no bridge found for connection:",
-              connectionString,
-            )
-          }
+          await handleSendResponseToHost(connectionString, latestRequest.requestId as string, {
+            error: errorResponse,
+          })
         } catch (sendError) {
           console.error("Failed to send error response:", sendError)
         }
@@ -264,14 +249,11 @@ export function WalletPopup() {
     // Subscribe to the 'queueUpdated' event
     obsidionRpcService.on("queueUpdated", handleQueueUpdate)
 
-    // Initialize with the current queue state
-    handleQueueUpdate(obsidionRpcService.queue)
-
     // Cleanup the event listener on unmount or when rpcService changes
     return () => {
       obsidionRpcService.off("queueUpdated", handleQueueUpdate)
     }
-  }, [obsidionRpcService, bridges, uiManager, pxeInitPromise])
+  }, [obsidionRpcService, bridges, uiManager, pxeInitPromise, error])
 
   const handleVisitObsidionApp = async (destroyConnection: boolean = false) => {
     if (
@@ -361,6 +343,15 @@ export function WalletPopup() {
     }
   }
 
+  const handleNoConnection = async () => {
+    console.log("handleNoConnection")
+    await sendErrorWhenNoConnection("Connection failed. Please try again.")
+    // wait 1.5 seconds before closing
+    setTimeout(() => {
+      window.close()
+    }, 1500)
+  }
+
   return (
     <div className="w-full min-h-[100svh] h-full flex flex-col overflow-hidden bg-gradient-to-br from-white to-gray-50 dark:from-gray-900 dark:to-gray-800 shadow-2xl">
       {/* Header - always visible */}
@@ -385,14 +376,33 @@ export function WalletPopup() {
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm">
             {!fetchSecretKeyTimeout ? (
               <>
-                <div className="w-16 h-16 mb-4 relative">
-                  <div className="absolute inset-0 rounded-full border-4 border-purple-200 dark:border-blue-900"></div>
-                  <div className="absolute inset-0 rounded-full border-4 border-t-purple-600 dark:border-t-blue-500 animate-spin"></div>
-                </div>
+                {error ? (
+                  <div className="flex flex-col items-center justify-center gap-4">
+                    <p className="text-gray-600 dark:text-gray-400 text-center text-lg">
+                      <strong className="text-xl">{error}</strong>
+                    </p>
 
-                <p className="text-gray-600 dark:text-gray-400 text-lg">
-                  Loading wallet on popup...
-                </p>
+                    <p className="text-gray-600 dark:text-gray-400 text-center text-sm">
+                      Please try reconnecting
+                    </p>
+                    <button
+                      onClick={() => handleNoConnection()}
+                      className="text-gray-600 dark:text-gray-200 text-center text-sm bg-purple-600 dark:bg-blue-500 text-white px-4 py-2 rounded-md hover:bg-purple-700 dark:hover:bg-blue-600 transition-colors"
+                    >
+                      Close
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="w-16 h-16 mb-4 relative">
+                      <div className="absolute inset-0 rounded-full border-4 border-purple-200 dark:border-blue-900"></div>
+                      <div className="absolute inset-0 rounded-full border-4 border-t-purple-600 dark:border-t-blue-500 animate-spin"></div>
+                    </div>
+                    <p className="text-gray-600 dark:text-gray-400 text-lg">
+                      Loading wallet on popup...
+                    </p>
+                  </>
+                )}
               </>
             ) : (
               <p className="text-center text-gray-600 dark:text-gray-400 text-lg">

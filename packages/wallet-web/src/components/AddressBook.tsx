@@ -474,11 +474,12 @@ export function AddressBook() {
       assert(aztecAddress, "Invalid Aztec Address")
 
       // If the address has changed, fetch the new email
-      if (updatedEntry.address !== addresses[index].address) {
+      if (updatedEntry.address !== currentEntry.address) {
         updatedEntry.email = getEmailForAddress(updatedEntry.address) || undefined
       }
+
       // If the email has changed, try to fetch the associated address
-      else if (updatedEntry.email !== addresses[index].email && kernelAccount) {
+      else if (updatedEntry.email !== currentEntry.email && kernelAccount) {
         if (updatedEntry.email) {
           const lookupResult = await lookupEmailAddress(updatedEntry.email)
           if (lookupResult.success && lookupResult.address) {
@@ -487,22 +488,22 @@ export function AddressBook() {
             throw new Error("No address found for this email in the registry")
           }
         }
+      }
 
-        try {
-          // Pass the original address to identify which entry to modify
-          addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-          setAddresses(getContacts())
-          setEditingIndex(null)
-          setEditedName("")
-          setEditedAddress("")
-          setEditedEmail("")
-          setEditedVerified(undefined)
-        } catch (error) {
-          if (error instanceof Error && error.message.includes("nickname already exists")) {
-            throw new Error("A contact with this nickname already exists")
-          }
-          throw error
+      try {
+        // Pass the original address to identify which entry to modify
+        addressBookService.modifyEntry(updatedEntry, currentEntry.address)
+        setAddresses(getContacts())
+        setEditingIndex(null)
+        setEditedName("")
+        setEditedAddress("")
+        setEditedEmail("")
+        setEditedVerified(undefined)
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("nickname already exists")) {
+          throw new Error("A contact with this nickname already exists")
         }
+        throw error
       }
     } catch (error) {
       console.error(error)

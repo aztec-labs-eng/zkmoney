@@ -75,6 +75,7 @@ export class KernelAccountContractClass extends DefaultAccountContract {
     const kernelAccounctContract = await KernelAccountContract.at(address, artifact, wallet)
 
     let sudoContractorCall
+
     if (this.emailParams) {
       sudoContractorCall = kernelAccounctContract.methods.constructor_email(
         args.constructorArgs[0],

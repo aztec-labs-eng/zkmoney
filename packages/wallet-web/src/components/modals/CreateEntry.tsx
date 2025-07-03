@@ -3,7 +3,6 @@ import { useState, useEffect } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "src/hooks"
-import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -31,9 +30,7 @@ export function CreateEntry(
   const [addressInputError, setAddressInputError] = useState<string | null>(null)
   const [nameInputError, setNameInputError] = useState<string | null>(null)
   const { emailRegistryService } = useEmail()
-  const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
-  const { identityRegistryService, checkOtherUserZkID } = useIdentityRegistry()
   const { kernelAccount } = useAccountContext()
   const [isEmailVerified, setIsEmailVerified] = useState(false)
 
@@ -46,7 +43,6 @@ export function CreateEntry(
     setIsVerified(null)
     setIsEmailVerified(false)
     setIsSearching(false)
-    setIsVerifyingIdentity(false)
   }
 
   // Handle modal close with reset
@@ -84,63 +80,6 @@ export function CreateEntry(
     }
   }, [addressError, emailError, nameError])
 
-  const handleVerifyIdentity = async () => {
-    if (!address || !identityRegistryService || !pxe) {
-      setError("Missing required data to verify identity")
-      return
-    }
-
-    setIsVerifyingIdentity(true)
-    setError(null)
-    setAddressInputError(null)
-
-    try {
-      // Convert string address to AztecAddress
-      let aztecAddress
-      try {
-        aztecAddress = AztecAddress.fromString(address)
-      } catch (error) {
-        console.error("Invalid address format:", error)
-        setAddressInputError("Invalid address format")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      if (!aztecAddress) {
-        setAddressInputError("Invalid address")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      if (!pxe) {
-        setError("PXE not found")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      try {
-        // Use the checkOtherUserZkID method to check if the address is verified
-        // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
-        const isValid = await checkOtherUserZkID(address)
-        console.log("Address verification status:", isValid)
-        setIsVerified(isValid)
-      } catch (error) {
-        console.error("Failed to check verification status:", error)
-        setError("Failed to verify identity. The identity registry may not be available.")
-        setIsVerified(null)
-      }
-    } catch (error) {
-      console.error("Error in verification check:", error)
-      setError("An unexpected error occurred during verification")
-      setIsVerified(null)
-    } finally {
-      setIsVerifyingIdentity(false)
-    }
-  }
-
   if (!opened) return null
 
   const handleFindAddress = async () => {
@@ -157,6 +96,10 @@ export function CreateEntry(
       )
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)
+        if (!(await aztecAddress.isValid())) {
+          setAddressInputError("Invalid address format")
+          return
+        }
         await pxe.registerSender(aztecAddress)
         setAddress(associatedAddress)
         setIsEmailVerified(true)
@@ -192,7 +135,12 @@ export function CreateEntry(
     setNameInputError(null)
 
     try {
-      await pxe.registerSender(AztecAddress.fromString(address))
+      const aztecAddress = AztecAddress.fromString(address)
+      if (!(await aztecAddress.isValid())) {
+        setAddressInputError("Invalid address format")
+        return
+      }
+      await pxe.registerSender(aztecAddress)
       onSave(name, address, email || undefined, isVerified || undefined)
       setName("")
       setAddress("")
@@ -202,7 +150,6 @@ export function CreateEntry(
       console.error("Failed to submit:", error)
       if (error instanceof Error) {
         if (error.message.includes("address")) {
-          setAddressInputError("Invalid address format")
         } else {
           setError(error.message)
         }

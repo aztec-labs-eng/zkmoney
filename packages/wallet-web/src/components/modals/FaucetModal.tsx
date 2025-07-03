@@ -169,8 +169,8 @@ export function FaucetModal(
           {/* Action Button */}
           <div className="pt-2">
             {loading ? (
-              <div className="w-full h-12 rounded-lg bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
-                <div className="w-5 h-5 border-t-2 border-b-2 border-blue-500 dark:border-blue-500 rounded-full animate-spin" />
+              <div className="w-full h-12 rounded-lg bg-purple-100 dark:bg-blue-900/30 flex items-center justify-center">
+                <div className="w-5 h-5 border-t-2 border-b-2 border-purple-500 dark:border-blue-500 rounded-full animate-spin" />
               </div>
             ) : success === true ? (
               <div className="w-full h-12 rounded-lg bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
@@ -180,7 +180,7 @@ export function FaucetModal(
               <button
                 type="submit"
                 disabled={!selectedToken}
-                className="w-full h-12 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-medium transition-colors dark:bg-blue-600 dark:hover:bg-blue-700 dark:disabled:bg-gray-600"
+                className="w-full h-12 rounded-lg bg-purple-600 hover:bg-purple-700 disabled:bg-purple-300 disabled:cursor-not-allowed text-white font-medium transition-colors dark:bg-blue-600 dark:hover:bg-blue-700 dark:disabled:bg-blue-800/50"
               >
                 Claim Asset
               </button>
