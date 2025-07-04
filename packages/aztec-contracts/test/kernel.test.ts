@@ -38,6 +38,8 @@ import {
   TokenContract,
   TokenContractArtifact,
 } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import { profile } from "./utils/profiler.js"
+import { shouldProfile } from "./utils/testFlags.js"
 
 // pnpm test test/kernel.test.ts
 
@@ -107,6 +109,7 @@ beforeAll(async () => {
     {
       salt: SALT,
       feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+      profile: shouldProfile() ? profile : undefined,
     },
   )
   await txHash
@@ -209,11 +212,11 @@ describe("E2E Batcher setup", () => {
     console.log("voteBefore: ", voteBefore)
 
     // 2. normal tx
-    const tx = await voting
-      .withWallet(kernelAccount)
-      .methods.cast_vote(kernelAccount.getAddress())
-      .send({ fee: { paymentMethod: feePaymentMethod } })
-      .wait()
+    const func = voting.withWallet(kernelAccount).methods.cast_vote(kernelAccount.getAddress())
+
+    if (shouldProfile()) await profile(func)
+
+    const tx = await func.send({ fee: { paymentMethod: feePaymentMethod } }).wait()
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
 

@@ -48,6 +48,8 @@ import { EmailParams } from "../../src/utils/types.js"
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
 import { createAztecNode } from "../helper.js"
 import { sendEmptyTxs } from "../../src/utils/index.js"
+import { profile } from "../utils/profiler.js"
+import { shouldProfile } from "../utils/testFlags.js"
 dotenv.config()
 
 //there is new version of this test coming
@@ -260,6 +262,7 @@ describe("deploy email in account constructor", () => {
       {
         salt: SALT,
         feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+        profile: shouldProfile() ? profile : undefined,
       },
     )
     await txHash

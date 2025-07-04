@@ -25,6 +25,8 @@ import {
 } from "../../src/services"
 import { padDeploymentArgs, SHARED_MUTABLE_DELAY } from "../../src/utils/index.js"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
+import { shouldProfile } from "../utils/testFlags.js"
+import { profile } from "../utils/profiler.js"
 
 describe("WebAuthn Authenticator", () => {
   let pxe: PXE
@@ -49,9 +51,12 @@ describe("WebAuthn Authenticator", () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
     user = (await getDeployedTestAccountsWallets(pxe))[1] // TODO has to be kernel acc
-
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
+
     contractService = ContractService.getInstance(node, pxe, "sandbox")
+    // cheating here. setting test acc as obsidion deployer fpc
+    contractService.setContractAddress("obsidionDeployerFPC", deployer.getAddress())
+
     kernelAccountService = new KernelAccountService(pxe, node)
     deployerAddress = deployer.getAddress()
     eventHandler = new EventHandlerNode()
@@ -90,7 +95,9 @@ describe("WebAuthn Authenticator", () => {
     const contract = await contractService.getContract("webauthnModule", user)
     const parsedPubkey = Buffer.from(pubkey, "hex")
     const paddedPubkey = padDeploymentArgs(parsedPubkey)
-    const result = await contract.methods.install(paddedPubkey).send().wait()
+    const func = contract.methods.install(paddedPubkey)
+    if (shouldProfile()) await profile(func)
+    const result = await func.send().wait()
     console.log("Result: ", result)
   })
 
@@ -98,12 +105,11 @@ describe("WebAuthn Authenticator", () => {
     const contract = await contractService.getContract("webauthnModule", user)
     let authWitness = await getMockAuthWitness()
     authWitness.witness[0] = contract.address.toField()
-    const result = await contract.methods
-      .validate(authWitness.requestHash)
-      .send({
-        authWitnesses: [authWitness],
-      })
-      .wait()
+    const func = contract.methods.validate(authWitness.requestHash)
+
+    if (shouldProfile()) await profile(func, { authWitnesses: [authWitness] })
+    const result = await func.send({ authWitnesses: [authWitness] }).wait()
+
     console.log("Result: ", result)
   })
 
@@ -114,7 +120,9 @@ describe("WebAuthn Authenticator", () => {
     const pabkeyBuffer = Buffer.from(pubkey, "hex")
     const pubkeyBufferX = new Uint8Array(pabkeyBuffer.slice(0, 32))
     const pubkeyBufferY = new Uint8Array(pabkeyBuffer.slice(32, 64))
-    const result = await contract.methods.rotate(pubkeyBufferX, pubkeyBufferY).send().wait()
+    const func = contract.methods.rotate(pubkeyBufferX, pubkeyBufferY)
+    if (shouldProfile()) await profile(func)
+    const result = await func.send().wait()
     console.log("Result: ", result)
 
     let newPubkey: PubKey = await contract.methods.view_public_keys(user.getAddress()).simulate()

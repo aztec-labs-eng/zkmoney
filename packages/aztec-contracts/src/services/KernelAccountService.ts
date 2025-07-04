@@ -12,6 +12,7 @@ import {
   AztecNode,
   AuthWitness,
   BatchCall,
+  ContractFunctionInteraction,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
@@ -36,6 +37,7 @@ type CreateKernelAccountWalletOptions = {
   feeOps?: FeeOps
   timeout?: number
   updateStatus?: (status: string) => void
+  profile?: (deployMethod: ContractFunctionInteraction | DeployMethod) => Promise<void>
 }
 
 type GetKernelAccountWalletOptions = {
@@ -149,6 +151,11 @@ export class KernelAccountService {
             skipPublicDeployment: false,
             skipClassRegistration: false,
           })
+
+          if (options.profile) {
+            await options.profile(deployMethod)
+            await options.profile(deployArgsResult)
+          }
 
           const batchTx = new BatchCall(deployer, [deployMethod, deployArgsResult])
 

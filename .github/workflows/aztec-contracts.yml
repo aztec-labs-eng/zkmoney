@@ -142,6 +142,11 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- kernel.test.ts
 
+      - name: Run Webauthn Test
+        run: |
+          cd packages/aztec-contracts
+          pnpm test -- webauthn.test.ts
+
       - name: Run Token Service Tests
         run: |
           cd packages/aztec-contracts
