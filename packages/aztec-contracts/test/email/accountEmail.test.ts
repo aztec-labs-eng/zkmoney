@@ -262,7 +262,6 @@ describe("deploy email in account constructor", () => {
       {
         salt: SALT,
         feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-        profile: shouldProfile() ? profile : undefined,
       },
     )
     await txHash
@@ -310,6 +309,7 @@ describe("deploy email in account constructor", () => {
         emailParams: emailParams,
         salt: SALT2,
         feeOps: { fpcAddress: await getSponsoredFPCAddress() },
+        profile: shouldProfile() ? profile : undefined,
       },
     )
     await txHash
