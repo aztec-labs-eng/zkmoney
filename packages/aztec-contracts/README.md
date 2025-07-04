@@ -1,12 +1,10 @@
 ## Testing
 
-### Kernel test
+### How to run tests
 
 ```shell
 pnpm test test/kernel.test.ts
 ```
-
-### Fee Payment test
 
 #### Run mulitple PXEs
 
@@ -22,12 +20,8 @@ run this in terminal 2
 aztec start --port 8081 --pxe --pxe.nodeUrl=http://host.docker.internal:8080/
 ```
 
-#### Run test
+### Profiler
 
 ```shell
-pnpm test test/sponsoredDeployment.test.ts
-```
-
-```shell
-pnpm test test/FeePay.test.ts
+PROFILE=true pnpm test test/kernel.test.ts
 ```
