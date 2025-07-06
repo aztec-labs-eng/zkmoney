@@ -43,7 +43,19 @@ export const useContractService = () => {
       try {
         const network = await NetworkStorage.getNetwork()
         console.log("initializing contract service: ", network)
-        setContractService(ContractService.getInstance(aztecNode, pxe, network.type as any))
+        setContractService(
+          ContractService.getInstance(
+            aztecNode,
+            pxe,
+            network.type as any,
+            import.meta.env.VITE_USE_HARDCODED_ARTIFACTS === "true"
+              ? {
+                  useHardcodedArtifact: true,
+                  useLocalArtifactForToken: true,
+                }
+              : undefined,
+          ),
+        )
       } catch (err) {
         console.error("Initialization failed:", err)
         setContractService(null)

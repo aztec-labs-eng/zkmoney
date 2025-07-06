@@ -10,7 +10,6 @@ import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
 import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
-import { ContractClassLogFields } from "@aztec/stdlib/logs"
 
 /**
  * Extracts the method name from a function signature
@@ -60,7 +59,6 @@ export async function createTxFromPublicCalls(
   const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
   const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
   const { ContractClassLogFields } = await import("@aztec/stdlib/logs")
-  const { RollupValidationRequests } = await import("@aztec/stdlib/kernel")
   const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
   const { TxConstantData, TxContext } = await import("@aztec/stdlib/tx")
   const { makeTuple } = await import("@aztec/foundation/array")
@@ -123,9 +121,9 @@ export async function createTxFromPublicCalls(
   return new Tx(
     new PrivateKernelTailCircuitPublicInputs(
       constants,
-      RollupValidationRequests.empty(),
       Gas.empty(),
       AztecAddress.zero(),
+      0n,
       forPublic,
     ),
     ClientIvcProof.empty(),

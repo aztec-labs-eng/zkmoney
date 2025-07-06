@@ -28,12 +28,13 @@ interface MyscContractData {
   burnerContract: boolean
 }
 
-type NetworkType = "testnet" | "sandbox"
-type ArtifactType = "hardcoded" | "remote"
-type GetArtifactOptions = {
-  type: ArtifactType
-  hardcodeArtifactPath?: string
+interface ArtifactOptions {
+  useHardcodedArtifact: boolean
+  useLocalArtifactForToken: boolean
+  dirPath?: string
 }
+
+type NetworkType = "testnet" | "sandbox"
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {
@@ -358,18 +359,17 @@ export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
 }
 
-const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
-  console.log("getHardcodedArtifact", contract, path)
-  if (path) {
-    return loadContractArtifact(await dynamicImport(path))
-  }
+const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOptions) => {
+  console.log("getHardcodedArtifact", contract, options)
 
-  const dirPath = "../../src/artifacts/target"
+  const dirPath = options?.dirPath || "../../src/artifacts/target"
   let artifactJson = null
+
   if (contract === "kernelAccount") {
     artifactJson = await dynamicImport(`${dirPath}/account/kernel_account-KernelAccount.json`)
   }
   if (contract === "obsidionDeployerFPC") {
+    console.log("loading obsidion deployer fpc artifact")
     artifactJson = await dynamicImport(
       `${dirPath}/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
     )
@@ -393,14 +393,24 @@ const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
     )
   }
   if (contract === "USDC" || contract === "DAI" || contract === "ETH") {
-    artifactJson = (
-      await dynamicImport(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`)
-    ).TokenContractArtifact as ContractArtifact
+    if (options?.useLocalArtifactForToken) {
+      artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
+    } else {
+      artifactJson = (
+        await dynamicImport(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`)
+      ).TokenContractArtifact as ContractArtifact
+    }
   }
   if (contract === "tokenDripper") {
-    artifactJson = (
-      await dynamicImport(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`)
-    ).DripperContractArtifact as ContractArtifact
+    if (options?.useLocalArtifactForToken) {
+      artifactJson = await dynamicImport(`${dirPath}/dripper/dripper-Dripper.json`)
+    } else {
+      artifactJson = (
+        await dynamicImport(
+          `@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`,
+        )
+      ).DripperContractArtifact as ContractArtifact
+    }
   }
   if (contract === "accountEscrow") {
     artifactJson = await dynamicImport(
@@ -432,6 +442,7 @@ export class ContractService {
   private addressRegistryURL: string
   private artifactRegistryURL: string
   private contracts: ContractName[]
+  private artifactOptions: ArtifactOptions
   // Singleton instance
   private static instance: ContractService | null = null
 
@@ -442,6 +453,7 @@ export class ContractService {
     node?: AztecNode,
     pxe?: PXE,
     network?: NetworkType,
+    artifactOptions?: ArtifactOptions,
     addressRegistryURL: string = ADDRESS_REGISTRY_URL,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
@@ -465,6 +477,7 @@ export class ContractService {
         addressRegistryURL,
         artifactRegistryURL,
         contracts,
+        artifactOptions,
       )
       console.log("ContractService instance created")
     }
@@ -486,6 +499,7 @@ export class ContractService {
     addressRegistryURL: string,
     artifactRegistryURL: string,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
+    artifactOptions?: ArtifactOptions,
   ) {
     this.storage = storage
     this.node = node
@@ -494,6 +508,10 @@ export class ContractService {
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
     this.contracts = contracts
+    this.artifactOptions = artifactOptions || {
+      useHardcodedArtifact: false,
+      useLocalArtifactForToken: false,
+    }
   }
 
   /**
@@ -552,6 +570,22 @@ export class ContractService {
 
   public setVersion(version: string): void {
     this.storage.setLocalVersion(version)
+  }
+
+  /**
+   * Get the current artifact options
+   */
+  public getArtifactOptions(): ArtifactOptions {
+    return { ...this.artifactOptions }
+  }
+
+  /**
+   * Set the artifact options
+   */
+  public setArtifactOptions(options: ArtifactOptions): void {
+    this.artifactOptions = { ...options }
+    // Clear artifact cache when options change
+    this.clearArtifactCache()
   }
 
   /**
@@ -746,11 +780,8 @@ export class ContractService {
   // also, in sandbox, you wanna load the artifact with the class id deployed on testnet.
   // how to handle this?
 
-  public async getArtifactForContract(
-    contract: ContractName,
-    options?: GetArtifactOptions,
-  ): Promise<ContractArtifact> {
-    console.log("getting artifact for contract", contract, "on netwrok", this.network)
+  public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
+    console.log("getting artifact for contract", contract, "on network", this.network)
     // Check if already cached
     const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
     if (cachedArtifactPromise) {
@@ -758,14 +789,13 @@ export class ContractService {
       return await cachedArtifactPromise
     }
 
-    const { type, hardcodeArtifactPath } = options || {}
-
-    // if its node env, e.g. testing, we load the artifact from the local path
-    if (this.storage instanceof NodeContractServiceStorage && type === "hardcoded") {
-      const artifact = await getHardcodedArtifact(contract, hardcodeArtifactPath)
+    // if useHardcodedArtifact is true, load the artifact from the local path
+    if (this.artifactOptions.useHardcodedArtifact) {
+      const artifact = await getHardcodedArtifact(contract, this.artifactOptions)
       if (!artifact) {
         throw new Error(`No hardcoded artifact found for contract ${contract}`)
       }
+      console.log("setting artifact cache for", contract, artifact.name)
       this.storage.setArtifactCache(contract, Promise.resolve(artifact))
       return artifact
     }

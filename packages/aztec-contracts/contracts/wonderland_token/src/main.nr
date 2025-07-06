@@ -736,7 +736,7 @@ pub contract Token {
     #[contract_library_method]
     fn _validate_from_private(context: &mut PrivateContext, from: AztecAddress) {
         if (!from.eq(context.msg_sender())) {
-            assert_current_call_valid_authwit(context, from);
+            assert_current_call_valid_authwit::<2>(context, from);
         }
     }
 

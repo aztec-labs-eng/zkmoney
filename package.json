@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion 1.0.0-nightly.20250628 --newVersion 1.0.0-nightly.20250703",
+    "update-versions": "scripts/update_versions.sh --oldVersion 1.0.0-nightly.20250703 --newVersion 1.0.0-nightly.20250706",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "preview:wallet-web": "pnpm --filter ./packages/wallet-web preview",
