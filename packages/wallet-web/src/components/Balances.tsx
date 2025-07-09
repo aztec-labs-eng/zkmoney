@@ -51,11 +51,6 @@ export function Balance() {
 
   useEffect(() => {
     if (!tokenService) return
-    loadAssets()
-  }, [tokenService])
-
-  useEffect(() => {
-    if (!tokenService) return
 
     const faucetService = new FaucetService(tokenService)
     setFaucetService(faucetService)
@@ -107,7 +102,7 @@ export function Balance() {
         symbol: tokenInfo.symbol,
         decimals: tokenInfo.decimals,
       })
-      
+
       loadAssets(true)
     } catch (error) {
       console.error("Error adding asset:", error)

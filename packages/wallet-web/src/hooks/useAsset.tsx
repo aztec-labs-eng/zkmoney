@@ -69,7 +69,11 @@ export const useAsset = () => {
 
     initializeTokenService()
   }, [pxe, aztecNode, kernelAccount, tokenService])
-  // }, [pxe, aztecNode, kernelAccount])
+
+  useEffect(() => {
+    if (!tokenService) return
+    loadAssets()
+  }, [tokenService])
 
   // Keep track of all tokens
   useEffect(() => {
