@@ -418,11 +418,21 @@ const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOp
     )
   }
 
-  return artifactJson
-    ? isContractArtifact(artifactJson)
-      ? artifactJson
-      : loadContractArtifact(artifactJson as NoirCompiledContract)
-    : null
+  // console.log("artifactJson", artifactJson.name)
+  // console.log("isContractArtifact(artifactJson)", isContractArtifact(artifactJson))
+  // console.log(
+  //   "loadContractArtifact(artifactJson as NoirCompiledContract)",
+  //   loadContractArtifact(artifactJson as NoirCompiledContract).name,
+  //   // loadContractArtifact(artifactJson as NoirCompiledContract).functions[0],
+  //   // loadContractArtifact(artifactJson as NoirCompiledContract).functions,
+  // )
+
+  // return artifactJson
+  //   ? isContractArtifact(artifactJson)
+  //     ? (artifactJson as ContractArtifact)
+  //     : loadContractArtifact(artifactJson as NoirCompiledContract)
+  //   : null
+  return loadContractArtifact(artifactJson as NoirCompiledContract)
 }
 
 const dynamicImport = async (path: string) => {

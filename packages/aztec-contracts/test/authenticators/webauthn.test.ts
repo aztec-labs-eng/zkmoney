@@ -25,6 +25,8 @@ import {
 } from "../../src/services"
 import { padDeploymentArgs, SHARED_MUTABLE_DELAY } from "../../src/utils/index.js"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
+import dotenv from "dotenv"
+dotenv.config()
 
 describe("WebAuthn Authenticator", () => {
   let pxe: PXE
@@ -51,7 +53,18 @@ describe("WebAuthn Authenticator", () => {
     user = (await getDeployedTestAccountsWallets(pxe))[1] // TODO has to be kernel acc
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-    contractService = ContractService.getInstance(node, pxe, "sandbox")
+    // contractService = ContractService.getInstance(node, pxe, "sandbox")
+    contractService = ContractService.getInstance(
+      node,
+      pxe,
+      "sandbox",
+      process.env.USE_LOCAL_ARTIFACT === "true"
+        ? {
+            useHardcodedArtifact: true,
+            useLocalArtifactForToken: true,
+          }
+        : undefined,
+    )
     kernelAccountService = new KernelAccountService(pxe, node)
     deployerAddress = deployer.getAddress()
     eventHandler = new EventHandlerNode()

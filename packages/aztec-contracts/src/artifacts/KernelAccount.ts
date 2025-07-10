@@ -64,8 +64,7 @@ export class KernelAccountContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      // KernelAccountContract.at,
-      (address) => KernelAccountContract.at(address, artifact, wallet),
+      (address, w) => KernelAccountContract.at(address, artifact, w),
       Array.from(arguments).slice(1),
     )
   }
@@ -82,8 +81,7 @@ export class KernelAccountContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      // KernelAccountContract.at,
-      (address) => KernelAccountContract.at(address, artifact, wallet),
+      (address, w) => KernelAccountContract.at(address, artifact, w),
       Array.from(arguments).slice(2),
     )
   }
@@ -99,8 +97,7 @@ export class KernelAccountContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      // KernelAccountContract.at,
-      (address) => KernelAccountContract.at(address, opts.artifact, opts.wallet),
+      (address, w) => KernelAccountContract.at(address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -147,7 +144,7 @@ export class KernelAccountContract extends ContractBase {
       signing_pubkeys: FieldLike[],
       emailRegistryAddress: AztecAddressLike,
       jwt: {
-        header_and_payload: { storage: (bigint | number)[]; len: bigint | number }
+        header_and_payload: (bigint | number)[]
         payload_json: (bigint | number)[]
         signature_limbs: (bigint | number)[]
         jwt_iat: bigint | number
@@ -178,7 +175,7 @@ export class KernelAccountContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        nonce: FieldLike
+        tx_nonce: FieldLike
       },
       fee_payload: {
         function_calls: {
@@ -188,7 +185,7 @@ export class KernelAccountContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        nonce: FieldLike
+        tx_nonce: FieldLike
         is_fee_payer: boolean
       },
       intent_hashes: FieldLike[],
@@ -216,6 +213,18 @@ export class KernelAccountContract extends ContractBase {
     /** is_initialized() */
     is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
+    /** process_message(message_ciphertext: struct, message_context: struct) */
+    process_message: ((
+      message_ciphertext: FieldLike[],
+      message_context: {
+        tx_hash: FieldLike
+        unique_note_hashes_in_tx: FieldLike[]
+        first_nullifier_in_tx: FieldLike
+        recipient: AztecAddressLike
+      },
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -227,8 +236,8 @@ export class KernelAccountContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** uninstall_authenticator(authenticator_address: struct) */
     uninstall_authenticator: ((

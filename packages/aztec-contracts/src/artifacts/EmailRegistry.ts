@@ -52,7 +52,7 @@ export class EmailRegistryContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
-  public static async at(address: AztecAddress, wallet: Wallet, artifact: ContractArtifact) {
+  public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     return Contract.at(address, artifact, wallet) as Promise<EmailRegistryContract>
   }
 
@@ -64,8 +64,8 @@ export class EmailRegistryContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      (address, w) => EmailRegistryContract.at(address, w, artifact),
-      [admin],
+      (address, w) => EmailRegistryContract.at(address, artifact, w),
+      Array.from(arguments).slice(1),
     )
   }
 
@@ -82,8 +82,8 @@ export class EmailRegistryContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      (address, w) => EmailRegistryContract.at(address, w, artifact),
-      [admin],
+      (address, w) => EmailRegistryContract.at(address, artifact, w),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -98,7 +98,7 @@ export class EmailRegistryContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (address, w) => EmailRegistryContract.at(address, w, opts.artifact),
+      (address, w) => EmailRegistryContract.at(address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -144,7 +144,7 @@ export class EmailRegistryContract extends ContractBase {
 
     /** add_email(jwt: struct) */
     add_email: ((jwt: {
-      header_and_payload: { storage: (bigint | number)[]; len: bigint | number }
+      header_and_payload: (bigint | number)[]
       payload_json: (bigint | number)[]
       signature_limbs: (bigint | number)[]
       jwt_iat: bigint | number
@@ -164,7 +164,7 @@ export class EmailRegistryContract extends ContractBase {
     change_email: ((
       old_email_hash: FieldLike,
       jwt: {
-        header_and_payload: { storage: (bigint | number)[]; len: bigint | number }
+        header_and_payload: (bigint | number)[]
         payload_json: (bigint | number)[]
         signature_limbs: (bigint | number)[]
         jwt_iat: bigint | number
@@ -201,6 +201,18 @@ export class EmailRegistryContract extends ContractBase {
     is_valid_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** process_message(message_ciphertext: struct, message_context: struct) */
+    process_message: ((
+      message_ciphertext: FieldLike[],
+      message_context: {
+        tx_hash: FieldLike
+        unique_note_hashes_in_tx: FieldLike[]
+        first_nullifier_in_tx: FieldLike
+        recipient: AztecAddressLike
+      },
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -214,7 +226,7 @@ export class EmailRegistryContract extends ContractBase {
 
     /** remove_email_with_proof(jwt: struct) */
     remove_email_with_proof: ((jwt: {
-      header_and_payload: { storage: (bigint | number)[]; len: bigint | number }
+      header_and_payload: (bigint | number)[]
       payload_json: (bigint | number)[]
       signature_limbs: (bigint | number)[]
       jwt_iat: bigint | number

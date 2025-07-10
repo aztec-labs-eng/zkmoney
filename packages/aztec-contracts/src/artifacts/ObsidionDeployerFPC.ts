@@ -69,8 +69,7 @@ export class ObsidionDeployerFPCContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      // ObsidionDeployerFPCContract.at,
-      (address) => ObsidionDeployerFPCContract.at(address, artifact, wallet),
+      (address, w) => ObsidionDeployerFPCContract.at(address, artifact, w),
       Array.from(arguments).slice(1),
     )
   }
@@ -89,8 +88,7 @@ export class ObsidionDeployerFPCContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      // ObsidionDeployerFPCContract.at,
-      (address) => ObsidionDeployerFPCContract.at(address, artifact, wallet),
+      (address, w) => ObsidionDeployerFPCContract.at(address, artifact, w),
       Array.from(arguments).slice(2),
     )
   }
@@ -106,8 +104,7 @@ export class ObsidionDeployerFPCContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      // ObsidionDeployerFPCContract.at,
-      (address) => ObsidionDeployerFPCContract.at(address, opts.artifact, opts.wallet),
+      (address, w) => ObsidionDeployerFPCContract.at(address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -162,7 +159,7 @@ export class ObsidionDeployerFPCContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        nonce: FieldLike
+        tx_nonce: FieldLike
       },
       fee_payload: {
         function_calls: {
@@ -172,7 +169,7 @@ export class ObsidionDeployerFPCContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        nonce: FieldLike
+        tx_nonce: FieldLike
         is_fee_payer: boolean
       },
       cancellable: boolean,
@@ -203,12 +200,24 @@ export class ObsidionDeployerFPCContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** process_message(message_ciphertext: struct, message_context: struct) */
+    process_message: ((
+      message_ciphertext: FieldLike[],
+      message_context: {
+        tx_hash: FieldLike
+        unique_note_hashes_in_tx: FieldLike[]
+        first_nullifier_in_tx: FieldLike
+        recipient: AztecAddressLike
+      },
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) &

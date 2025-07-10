@@ -149,6 +149,7 @@ export class KernelAccountService {
             universalDeploy: true,
             skipPublicDeployment: false,
             skipClassRegistration: false,
+            skipInitialization: false,
           })
 
           const batchTx = new BatchCall(deployer, [deployMethod, deployArgsResult])

@@ -6,7 +6,7 @@ use aztec::{
         note_viewer_options::NoteViewerOptions, note_getter_options::NoteGetterOptions,
     },
     protocol_types::{address::AztecAddress, constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL},
-    state_vars::{PrivateSet, storage::HasStorageSlot},
+    state_vars::{PrivateSet, storage::Storage},
 };
 
 use std::ops::Add;
@@ -17,7 +17,7 @@ pub struct BalanceSet<Context> {
 }
 
 // TODO(#13824): remove this impl once we allow structs to hold state variables.
-impl<Context> HasStorageSlot<1> for BalanceSet<Context> {
+impl<Context> Storage<1> for BalanceSet<Context> {
     fn get_storage_slot(self) -> Field {
         self.set.get_storage_slot()
     }

@@ -65,25 +65,25 @@ contract KernelAccount {
         debug_log("[KernelAccount] enable authenticator done");
     }
 
-    // #[private]
-    // #[noinitcheck]
-    // fn constructor_email(
-    //     authenticator_address: AztecAddress,
-    //     signing_pubkeys: [Field; INSTALL_KEYS_LEN],
-    //     emailRegistryAddress: AztecAddress,
-    //     jwt: JWTInput,
-    // ) {
-    //     debug_log("[KernelAccount] constructor...");
+    #[private]
+    #[noinitcheck]
+    fn constructor_email(
+        authenticator_address: AztecAddress,
+        signing_pubkeys: [Field; INSTALL_KEYS_LEN],
+        emailRegistryAddress: AztecAddress,
+        jwt: JWTInput,
+    ) {
+        debug_log("[KernelAccount] constructor...");
 
-    //     let this = context.this_address();
-    //     initialize(&mut context, this);
+        let this = context.this_address();
+        initialize(&mut context, this);
 
-    //     Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
-    //     KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
-    //     EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
+        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+        KernelAccount::at(this)._enable_authenticator(authenticator_address, true).enqueue(&mut context);
+        EmailRegistry::at(emailRegistryAddress).add_email(jwt).call(&mut context);
         
-    //     debug_log("[KernelAccount] enable authenticator done");
-    // }
+        debug_log("[KernelAccount] enable authenticator done");
+    }
 
     #[contract_library_method]
     fn initialize(context: &mut PrivateContext, this: AztecAddress) {

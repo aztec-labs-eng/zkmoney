@@ -260,7 +260,7 @@ export class PayToEmailService extends EventEmitter {
           )
 
           // Set the artifact on the AccountEscrowContract class
-          AccountEscrowContract.artifact = artifacta
+          // AccountEscrowContract.artifact = artifacta
 
           // Initialize the deployment method
           const deployMethod = AccountEscrowContract.deployWithPublicKeys(
@@ -398,7 +398,7 @@ export class PayToEmailService extends EventEmitter {
             "accountEscrow" as ContractName,
           )
 
-          AccountEscrowContract.artifact = artifact
+          // AccountEscrowContract.artifact = artifact
 
           // Register account and sender with PXE
           const escrowAddress = await this.getEscrowContractData(secret, sender, paddy, artifact)
@@ -409,7 +409,8 @@ export class PayToEmailService extends EventEmitter {
           console.log("escrowAddress: ", escrowAddress.toString())
 
           // Initialize the escrow contract
-          const escrowInstance = await AccountEscrowContract.at(escrowAddress, recipient, artifact)
+          // const escrowInstance = await AccountEscrowContract.at(escrowAddress, recipient, artifact)
+          const escrowInstance = await AccountEscrowContract.at(escrowAddress, artifact, recipient)
           this.emit("status", "proving and sending", 40)
 
           // Prepare the claim transaction
@@ -500,12 +501,12 @@ export class PayToEmailService extends EventEmitter {
           )
 
           // Set the artifact on the AccountEscrowContract class
-          AccountEscrowContract.artifact = artifact
+          // AccountEscrowContract.artifact = artifact
 
           const escrowContract = await AccountEscrowContract.at(
             escrowAddress,
-            this.sender,
             artifact,
+            this.sender,
           )
 
           try {
@@ -594,7 +595,7 @@ export class PayToEmailService extends EventEmitter {
       )
 
       // Set the artifact on the AccountEscrowContract class
-      AccountEscrowContract.artifact = artifact
+      // AccountEscrowContract.artifact = artifact
 
       // Create the deployment method with clearly defined parameters
       const escrow = AccountEscrowContract.deployWithPublicKeys(
