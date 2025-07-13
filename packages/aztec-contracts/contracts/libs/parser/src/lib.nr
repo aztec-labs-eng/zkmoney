@@ -1,11 +1,22 @@
 // use dep::aztec::prelude::{AztecAddress, PrivateContext};
 // use dep::aztec::protocol_types::grumpkin_point::GrumpkinPoint;
 // use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
+use dep::aztec::{
+    keys::getters::get_public_keys,
+    protocol_types::{
+        address::{AztecAddress, PartialAddress}, 
+        traits::{ToField, FromField}, 
+        hash::poseidon2_hash_with_separator,
+        contract_class_id::ContractClassId
+    },
+};
+
+use dep::constants::MAX_WITNESS_LEN;
 
 global SIGNATURE_LEN: u32 = 64;
 global KEY_LEN: u32 = 32;
 
-pub fn extract_pubkeys_32(witness: [Field; 500]) -> ([u8; KEY_LEN], [u8; KEY_LEN]) {
+pub fn extract_pubkeys_32(witness: [Field; MAX_WITNESS_LEN]) -> ([u8; KEY_LEN], [u8; KEY_LEN]) {
     let mut x: [u8; KEY_LEN] = [0; KEY_LEN];
     let mut y: [u8; KEY_LEN] = [0; KEY_LEN];
 
@@ -19,13 +30,28 @@ pub fn extract_pubkeys_32(witness: [Field; 500]) -> ([u8; KEY_LEN], [u8; KEY_LEN
     (x, y)
 }
 
+pub fn extract_pubkeys_32_with_offset(witness: [Field; MAX_WITNESS_LEN], offset: u32) -> ([u8; KEY_LEN], [u8; KEY_LEN]) {
+    let mut x: [u8; KEY_LEN] = [0; KEY_LEN];
+    let mut y: [u8; KEY_LEN] = [0; KEY_LEN];
+
+    for i in 0..witness.len() {
+        if i < KEY_LEN {
+            x[i] = witness[i + offset] as u8;
+            y[i] = witness[i + offset + KEY_LEN] as u8;
+        }
+    }
+
+    (x, y)
+}
+
+
 // 0: is_init
 // 1: auth address
 // 2 - 65: signature (64 bytes)
 // 66 - 97: pubkey x (32 bytes)
 // 98 - 129: pubkey y (32 bytes)
 
-pub fn parse_witness_to_key(witness: [Field; 500]) -> ([u8; 32], [u8; 32]) {
+pub fn parse_witness_to_key(witness: [Field; MAX_WITNESS_LEN]) -> ([u8; 32], [u8; 32]) {
     let mut x: [u8; 32] = [0; 32];
     let mut y: [u8; 32] = [0; 32];
 
@@ -42,7 +68,7 @@ pub fn parse_witness_to_key(witness: [Field; 500]) -> ([u8; 32], [u8; 32]) {
 // 2 - 34: pubkey x (32 bytes)
 // 35 - 67: pubkey y (32 bytes)
 // 68 ~: signature (unknown len bytes)
-pub fn parse_witness_to_key_webauthn(witness: [Field; 500]) -> ([u8; 32], [u8; 32]) {
+pub fn parse_witness_to_key_webauthn(witness: [Field; MAX_WITNESS_LEN]) -> ([u8; 32], [u8; 32]) {
     let mut x: [u8; 32] = [0; 32];
     let mut y: [u8; 32] = [0; 32];
 
@@ -186,3 +212,63 @@ pub fn u8_43_to_field_array(arr: [u8; 43]) -> [Field; 43] {
 //     // }
 
 // }
+
+pub fn parse_field_64_pubkey_to_u8_32(pubkeys: [Field; 64]) -> ([u8; KEY_LEN], [u8; KEY_LEN]) {
+    let mut x: [u8; 32] = [0; 32];
+    let mut y: [u8; 32] = [0; 32];
+
+    for i in 0..32 {
+        x[i] = pubkeys[i] as u8;
+        y[i] = pubkeys[i + 32] as u8;
+    }
+
+    (x, y)
+}
+
+
+pub fn compute_ecdsa_constructor_hash(authmod_address: AztecAddress, pubkeys: [Field; 64]) -> Field {
+    // assert(authmod_address !== AztecAddress::zero(), "authmod_address shouldn't be 0");
+
+    let selector = 0xc0772efc; // 0xc0772efc ( constructor(Field) )
+    let mut constructor_args = [0; 65];
+    constructor_args[0] = authmod_address.to_field();
+    for i in 0..64 {
+        constructor_args[i + 1] = pubkeys[i];
+    }
+
+    // 44: GeneratorIndex.FUNCTION_ARGS
+    let args_hash = poseidon2_hash_with_separator(constructor_args, 44);
+
+    // 14: GeneratorIndex.CONSTRUCTOR
+    poseidon2_hash_with_separator([selector, args_hash], 14)
+}
+
+
+// 0: first_pubkey_flag
+// 1: authmod_address
+// 2 - 65: pubkeys (64 bytes)
+// 66: class_id
+// 67: salt
+// 68: deployer
+// 69 - 132: signature (64 bytes)
+
+
+pub fn compute_address_from_witness(account: AztecAddress, constructor_hash: Field, witness: [Field; MAX_WITNESS_LEN]) -> bool {
+    let class_id = ContractClassId::from_field(witness[66]);
+    let salt = witness[67];
+    let deployer = AztecAddress::from_field(witness[68]);
+
+    let partial_address = PartialAddress::compute(class_id, salt, constructor_hash, deployer);
+    let pubkey = aztec::keys::getters::get_public_keys(account);
+
+    /// From aztec.js:
+    // Given public keys and a partial address, we can compute our address in the following steps.
+    // 1. preaddress = poseidon2([publicKeysHash, partialAddress], GeneratorIndex.CONTRACT_ADDRESS_V1);
+    // 2. addressPoint = (preaddress * G) + ivpk_m
+    // 3. address = addressPoint.x
+
+    let computed_address = AztecAddress::compute(pubkey, partial_address);
+
+    computed_address.eq(account)
+}
+

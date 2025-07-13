@@ -22,4 +22,7 @@ contract Authenticator {
     #[private]
     fn validate(outer_hash: Field) -> bool {}
 
+    #[private]
+    fn validate_with_initial_pubkeys(outer_hash: Field) -> bool {}
+
 }

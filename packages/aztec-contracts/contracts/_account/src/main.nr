@@ -1,0 +1,199 @@
+use dep::aztec::macros::aztec;
+mod account_actions;
+mod bool_note;
+
+// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
+// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+
+// witness format:
+// witness[0] = authenticator_address
+// witness[1..] = authenticator_signature
+
+// the number of blocks required for the change to be reflected.
+// given increasing the chance of leakage whether the authenticator is enabled or not is consiedered fine,
+// we set this to 1 block, the minimum possible value.
+
+#[aztec]
+contract ObsidionAccount {   
+    use dep::aztec::{
+        macros::{
+            functions::{initializer, internal, noinitcheck, private, public, utility, view},
+            storage::storage,
+        },
+        messages::logs::note::encode_and_encrypt_note_unconstrained,
+        note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
+        oracle::debug_log::{debug_log, debug_log_format},
+        prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable},
+        protocol_types::traits::{ToField, FromField},
+    };
+
+    use dep::authwit::{
+        auth_witness::get_auth_witness,
+        entrypoint::{app::AppPayload, fee::FeePayload},
+    };
+
+    use crate::bool_note::BoolNote;
+    use crate::account_actions::AccountActions;
+    use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN};
+    use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
+
+    #[storage]
+    struct Storage<Context> {
+        authenticator_enabled: Map<AztecAddress, SharedMutable<bool, INITIAL_DELAY_BLOCKS, Context>, Context>,
+        initialized: PrivateImmutable<BoolNote, Context>,
+    }
+
+    #[private]
+    #[initializer]
+    fn constructor(constructor_hash: Field) {}
+
+    #[private]
+    #[noinitcheck]
+    #[view]
+    fn verify_private_authwit(inner_hash: Field) -> Field {
+        debug_log("verify_private_authwit()...");
+        let actions = AccountActions::init(&mut context, is_valid_impl);
+        actions.verify_private_authwit(inner_hash)
+    }
+
+    #[private]
+    #[noinitcheck]
+    fn entrypoint(
+        app_payload: AppPayload,
+        fee_payload: FeePayload,
+        intent_hashes: [Field; 4],
+        cancellable: bool,
+    ) {
+        debug_log("[ObsidionAccount] entrypoint...");
+        let actions = AccountActions::init(&mut context, is_valid_impl);
+        debug_log("[ObsidionAccount] actions initialized");
+
+        actions.entrypoint(app_payload, fee_payload, intent_hashes, cancellable);
+        debug_log("[ObsidionAccount] actions entrypoint done");
+    }
+
+    #[contract_library_method]
+    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field) -> bool {
+        debug_log("[ObsidionAccount] is_valid_impl...");
+        debug_log_format("outer_hash: {}", [outer_hash]);
+
+        let storage = Storage::init(context);
+
+        // Load auth witness
+        // witness[0] = is_initial_pubkeys
+        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
+        let authenticator_address = AztecAddress::from_field(witness[1]);
+
+        let mut verification = false;
+        if (witness[0] == 0) {
+            // 0 -> validate_with_initial_pubkeys()
+            verification = Authenticator::at(authenticator_address).validate_with_initial_pubkeys(outer_hash).call(context);
+        } else {
+            // 1 -> validate()
+            let is_enabled = storage.authenticator_enabled.at(authenticator_address).get_current_value();
+            assert(is_enabled, "authenticator not installed");
+            verification = Authenticator::at(authenticator_address).validate(outer_hash).call(context);
+        }
+
+        verification
+    }
+
+    #[private]
+    fn install_authenticator(
+        authenticator_address: AztecAddress,
+        signing_pubkeys: [Field; INSTALL_KEYS_LEN],
+    ) {
+        debug_log("[ObsidionAccount] install_authenticator...");
+        assert(
+            context.msg_sender() == context.this_address(),
+            "only obsidion account can install authenticator",
+        );
+
+        let is_enabled =
+            storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(!is_enabled, "authenticator already installed");
+
+        Authenticator::at(authenticator_address).install(signing_pubkeys).call(&mut context);
+        ObsidionAccount::at(context.this_address())
+            ._enable_authenticator(authenticator_address, false)
+            .enqueue(&mut context);
+    }
+
+
+    // used when you want to reinstall an authenticator after uninstalling
+    #[private]
+    fn reinstall_authenticator(
+        authenticator_address: AztecAddress,
+        signing_pubkeys: [Field; INSTALL_KEYS_LEN],
+    ) {
+        debug_log("[ObsidionAccount] reinstall_authenticator...");
+        assert(
+            context.msg_sender() == context.this_address(),
+            "only obsidion account can reinstall authenticator",
+        );
+
+        let is_enabled =
+            storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(!is_enabled, "authenticator already installed");
+
+        Authenticator::at(authenticator_address).reinstall(signing_pubkeys).call(&mut context);
+        ObsidionAccount::at(context.this_address())
+            ._enable_authenticator(authenticator_address, false)
+            .enqueue(&mut context);
+    }
+
+    #[private]
+    fn uninstall_authenticator(authenticator_address: AztecAddress) {
+        debug_log("[ObsidionAccount] uninstall_authenticator...");
+        assert(
+            context.msg_sender() == context.this_address(),
+            "only obsidion account can uninstall authenticator",
+        );
+
+        let is_enabled =
+            storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(is_enabled, "authenticator not installed");
+
+        Authenticator::at(authenticator_address).uninstall().call(&mut context);
+        ObsidionAccount::at(context.this_address())
+            ._disable_authenticator(authenticator_address)
+            .enqueue(&mut context);
+    }
+
+    #[public]
+    #[internal]
+    fn _enable_authenticator(authenticator: AztecAddress, deployment: bool) {
+        debug_log("[ObsidionAccount] _enable_authenticator...");
+        storage.authenticator_enabled.at(authenticator).schedule_value_change(true);
+
+        if (deployment) {
+            storage.authenticator_enabled.at(authenticator).schedule_delay_change(CHANGE_AUTHORIZED_DELAY_BLOCKS);
+        }
+    }
+
+    #[public]
+    #[internal]
+    fn _disable_authenticator(authenticator: AztecAddress) {
+        debug_log("[ObsidionAccount] _disable_authenticator...");
+        storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
+    }
+
+    /// ---- View functions ---- ///
+
+    #[public]
+    #[view]
+    fn get_current_authenticator_enabled_delay(authenticator: AztecAddress) -> pub u32 {
+        storage.authenticator_enabled.at(authenticator).get_current_delay()
+    }
+
+    #[utility]
+    unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
+        storage.authenticator_enabled.at(authenticator).get_current_value()
+    }
+
+    #[utility]
+    unconstrained fn is_initialized() -> pub bool {
+        storage.initialized.is_initialized()
+    }
+
+}
