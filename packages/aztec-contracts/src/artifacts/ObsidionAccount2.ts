@@ -133,6 +133,7 @@ export class ObsidionAccount2Contract extends ContractBase {
   }
   
 
+
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
@@ -157,6 +158,9 @@ export class ObsidionAccount2Contract extends ContractBase {
     /** reinstall_authenticator(authenticator_address: struct, signing_pubkeys: array) */
     reinstall_authenticator: ((authenticator_address: AztecAddressLike, signing_pubkeys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** rotate(authenticator_address: struct, pub_key_x: array, pub_key_y: array) */
+    rotate: ((authenticator_address: AztecAddressLike, pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -167,5 +171,4 @@ export class ObsidionAccount2Contract extends ContractBase {
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
-  
 }

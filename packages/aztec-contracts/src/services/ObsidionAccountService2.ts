@@ -197,18 +197,17 @@ export class ObsidionAccountService2 {
     salt: Salt,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccountWalletWithKey> {
-    const precomputedAddress = await this.precomputeAccountAddress(
-      this.pxe,
-      secretKey,
-      salt,
-      authWitnessProvider,
-    )
+    // const precomputedAddress = await this.precomputeAccountAddress(
+    //   this.pxe,
+    //   secretKey,
+    //   salt,
+    //   authWitnessProvider,
+    // )
 
     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
-      // options.emailParams,
-      precomputedAddress,
-      secretKey,
+      // precomputedAddress,
+      // secretKey,
     )
 
     const accountManager = await AccountManager.create(

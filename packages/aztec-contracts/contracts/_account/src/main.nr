@@ -80,9 +80,9 @@ contract ObsidionAccount2 {
             // 0 -> validate_with_initial_pubkeys()
             verification = Authenticator::at(authenticator_address).validate_with_initial_pubkeys(outer_hash).call(context);
         } else {
-            // 1 -> validate()
-            // If not deployed but only intiialized, this will fail, meaning that acc has to be publicly deployed or 
-            // this check should be removed. To make this work w/o public deployment, we gotta use DelayedPrivateMutable instead of SharedMutable.
+            /// 1 -> validate()
+            /// If not deployed but only intiialized, this will fail, meaning that acc has to be publicly deployed or 
+            /// this check should be removed. To make this work w/o public deployment, we gotta use DelayedPrivateMutable instead of SharedMutable.
             let is_enabled = storage.authenticator_enabled.at(authenticator_address).get_current_value();
             assert(is_enabled, "authenticator not installed");
 
@@ -91,6 +91,29 @@ contract ObsidionAccount2 {
 
         verification
     }
+
+    #[private]
+    fn rotate(
+        authenticator_address: AztecAddress,
+        pub_key_x: [u8; 32],
+        pub_key_y: [u8; 32]
+    ) {
+        debug_log("[ObsidionAccount2] install_authenticator...");
+        assert(
+            context.msg_sender() == context.this_address(),
+            "only obsidion account can install authenticator",
+        );
+
+        let is_enabled =
+            storage.authenticator_enabled.at(authenticator_address).get_current_value();
+        assert(!is_enabled, "authenticator already installed");
+
+        Authenticator::at(authenticator_address).rotate(pub_key_x, pub_key_y).call(&mut context);
+        ObsidionAccount2::at(context.this_address())
+            ._enable_authenticator(authenticator_address, false)
+            .enqueue(&mut context);
+    }
+
 
     /// As long as shared mutable is used and the acc is not publicly deployed, this will fail.
     #[private]

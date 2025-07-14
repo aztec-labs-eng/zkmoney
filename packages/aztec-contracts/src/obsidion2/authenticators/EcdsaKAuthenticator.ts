@@ -101,13 +101,3 @@ export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
     this.authKey = Buffer.from("")
   }
 }
-
-function getContractFunctionAbi(
-  functionName: string,
-  contractArtifact: ContractArtifact,
-): FunctionAbi | undefined {
-  return (
-    contractArtifact.functions.find((f) => f.name === functionName) ??
-    contractArtifact.nonDispatchPublicFunctions.find((f) => f.name === functionName)
-  )
-}

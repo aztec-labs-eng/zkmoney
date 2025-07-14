@@ -8,6 +8,7 @@ global INSTALL_KEYS_LEN: u32 = 500;
 #[aztec]
 contract Authenticator {
     use dep::aztec::macros::functions::private;
+    use dep::aztec::protocol_types::address::AztecAddress;
     use crate::{INSTALL_KEYS_LEN};
 
     #[private]
@@ -18,6 +19,12 @@ contract Authenticator {
     
     #[private]
     fn uninstall() {}
+
+    #[private]
+    fn rotate(
+        pub_key_x: [u8; 32],
+        pub_key_y: [u8; 32]
+    ) {}
 
     #[private]
     fn validate(outer_hash: Field) -> bool {}

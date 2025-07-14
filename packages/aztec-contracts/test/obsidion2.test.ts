@@ -272,44 +272,6 @@ describe("E2E Batcher setup", () => {
     expect(contractMetadata.isContractInitialized).toBe(true)
   })
 
-  it("rotate", async () => {
-    const prevPubkey = await new Ecdsa().computePublicKey(ecdsaSigningKey)
-    const prevPubKeys = {
-      x: Array.from(new Uint8Array(prevPubkey.subarray(0, 32))).map((x) => BigInt(x)),
-      y: Array.from(new Uint8Array(prevPubkey.subarray(32, 64))).map((x) => BigInt(x)),
-    }
-
-    console.log("prevPubKeys: ", prevPubKeys)
-
-    ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    const pubkey = await new Ecdsa().computePublicKey(ecdsaSigningKey)
-    const pubkeyBufferX = Array.from(new Uint8Array(pubkey.subarray(0, 32)))
-    const pubkeyBufferY = Array.from(new Uint8Array(pubkey.subarray(32, 64)))
-
-    const newPubKeys = {
-      x: Array.from(new Uint8Array(pubkey.subarray(0, 32))).map((x) => BigInt(x)),
-      y: Array.from(new Uint8Array(pubkey.subarray(32, 64))).map((x) => BigInt(x)),
-    }
-
-    const tx = await ecdsaAuthenticatorContract
-      .withWallet(obsidionAccount)
-      .methods.rotate(pubkeyBufferX, pubkeyBufferY)
-      .send({ fee: { paymentMethod: feePaymentMethod } })
-      .wait()
-    console.log("tx: ", tx)
-
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
-
-    const fetchedNewPubKeys = await ecdsaAuthenticatorContract
-      .withWallet(obsidionAccount)
-      .methods.view_public_keys(obsidionAccount.getAddress())
-      .simulate()
-    console.log("fetchedNewPubKeys: ", fetchedNewPubKeys)
-
-    expect(arePubkeysEqual(fetchedNewPubKeys, newPubKeys)).toBe(true)
-    expect(arePubkeysEqual(prevPubKeys, fetchedNewPubKeys)).toBe(false)
-  })
-
   it("should be able to deploy the obsidion account publicly", async () => {
     let contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
     console.log("contractMetadata before: ", contractMetadata)
@@ -344,23 +306,84 @@ describe("E2E Batcher setup", () => {
     }
   })
 
-  // it("uninstall", async () => {
-  //   await obsidionAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
+  it("rotate", async () => {
+    // If you rotate key before publicly-deloying the account, ur account is locked.
+    // account.rotate() should be called after public deployment, as it touches shared mutable state, i.e. authenticator_enabled
 
-  //   await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+    const prevPubkey = await new Ecdsa().computePublicKey(ecdsaSigningKey)
+    const prevPubKeys = {
+      x: Array.from(new Uint8Array(prevPubkey.subarray(0, 32))).map((x) => BigInt(x)),
+      y: Array.from(new Uint8Array(prevPubkey.subarray(32, 64))).map((x) => BigInt(x)),
+    }
 
-  //   const zeroPubKeys = await ecdsaAuthenticatorContract
-  //     .withWallet(obsidionAccount)
-  //     .methods.view_public_keys(obsidionAccount.getAddress())
-  //     .simulate()
-  //   // should be empty key values
-  //   console.log("zeroPubKeys: ", zeroPubKeys)
+    console.log("prevPubKeys: ", prevPubKeys)
 
-  //   const expectedZeroPubKeys = {
-  //     x: Array(32).fill(BigInt(0)),
-  //     y: Array(32).fill(BigInt(0)),
-  //   }
-  // })
+    ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    const pubkey = await new Ecdsa().computePublicKey(ecdsaSigningKey)
+    const pubkeyBufferX = Array.from(new Uint8Array(pubkey.subarray(0, 32)))
+    const pubkeyBufferY = Array.from(new Uint8Array(pubkey.subarray(32, 64)))
+
+    const newPubKeys = {
+      x: Array.from(new Uint8Array(pubkey.subarray(0, 32))).map((x) => BigInt(x)),
+      y: Array.from(new Uint8Array(pubkey.subarray(32, 64))).map((x) => BigInt(x)),
+    }
+
+    obsidionAccountContract = await ObsidionAccount2Contract.at(
+      obsidionAccount.getAddress(),
+      obsidionAccount,
+    )
+
+    const tx = await obsidionAccountContract.methods
+      .rotate(ecdsaAuthenticatorContract.address, pubkeyBufferX, pubkeyBufferY)
+      .send({ fee: { paymentMethod: feePaymentMethod } })
+      .wait()
+    console.log("tx: ", tx)
+
+    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+
+    const fetchedNewPubKeys = await ecdsaAuthenticatorContract
+      .withWallet(obsidionAccount)
+      .methods.view_public_keys(obsidionAccount.getAddress())
+      .simulate()
+    console.log("fetchedNewPubKeys: ", fetchedNewPubKeys)
+
+    expect(arePubkeysEqual(fetchedNewPubKeys, newPubKeys)).toBe(true)
+    expect(arePubkeysEqual(prevPubKeys, fetchedNewPubKeys)).toBe(false)
+
+    ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+      ecdsaAuthenticatorContract.address,
+      ecdsaSigningKey,
+    )
+
+    obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
+      secretKey,
+      ecdsaAuthWitnessProvider,
+      ACCOUNT_ADDRESS_SALT,
+      {
+        completeAddress: obsidionAccount.getCompleteAddress(),
+      },
+    )
+  })
+
+  it("uninstall", async () => {
+    await obsidionAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
+
+    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+
+    const zeroPubKeys = await ecdsaAuthenticatorContract
+      .withWallet(obsidionAccount)
+      .methods.view_public_keys(obsidionAccount.getAddress())
+      .simulate()
+    // should be empty key values
+    console.log("zeroPubKeys: ", zeroPubKeys)
+
+    const expectedZeroPubKeys = {
+      x: Array(32).fill(BigInt(0)),
+      y: Array(32).fill(BigInt(0)),
+    }
+
+    expect(arePubkeysEqual(zeroPubKeys, expectedZeroPubKeys)).toBe(true)
+  })
 
   // it("simulate public calls", async () => {
   //   const logger = createLogger("sim_pub")

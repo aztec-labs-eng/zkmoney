@@ -26,7 +26,7 @@ contract EcdsaK256Module2 {
     use dep::std;
     use dep::sha256::sha256_var;
 
-    use dep::parser::{extract_pubkeys_32, verify_computed_address_from_witness, compute_ecdsa_init_args_hash, parse_field_64_pubkey_to_u8_32};
+    use dep::parser::{extract_pubkeys_32, verify_computed_address_from_witness, compute_ecdsa_init_args_hash, parse_field_64_pubkey_to_u8_32, u8_32_to_field_array};
     use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN, PUBKEY_MAX_INDEX};
     use dep::authenticator_interface::INSTALL_KEYS_LEN;
 
@@ -100,7 +100,6 @@ contract EcdsaK256Module2 {
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
-        assert(pubkey_index as u32 > 0, "module is not installed");
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
         pubkey_index = pubkey_index + PUBKEY_MAX_INDEX;
 
@@ -109,6 +108,8 @@ contract EcdsaK256Module2 {
         debug_log("[EcdsaK256Module2] uninstall done");
     }
 
+    // NOTE: Now this method has to be called from "rotate()" in ObsidionAccount2 contract.
+    // If directly called, subsequent validation will fail as authenticator_enabled remains false.
     #[private]
     fn rotate(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
         debug_log("[EcdsaK256Module2] rotate...");
@@ -148,18 +149,21 @@ contract EcdsaK256Module2 {
         assert(witness[0] == 1, "invalid flag");
         assert(witness[1] == context.this_address().to_field(), "invalid module address");
 
-        let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        let pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         assert(pubkey_index as u32 > 0, "module is not installed");
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
 
         let public_key = storage.public_keys.at(sender).at(pubkey_index).get_note();
+        debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
+        debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
         let mut signature: [u8; 64] = [0; 64];
         for i in 0..64 {
             signature[i] = witness[i + 2] as u8;
         }
 
-        validate_signature(public_key, outer_hash, witness, signature)
+        validate_signature(public_key, outer_hash, signature)
     }
 
     #[private]
@@ -179,8 +183,10 @@ contract EcdsaK256Module2 {
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         assert(pubkey_index == 0, "pubkey index has to be 0");
 
-        let mut pubkeys: [Field; 64] = [0; 64];
+        // TODO: if initialization, should call update pubkey index plus init flag..?
+
         let mut signature: [u8; 64] = [0; 64];
+        let mut pubkeys: [Field; 64] = [0; 64];
         for i in 0..64 {
             signature[i] = witness[i + 2] as u8;
             pubkeys[i] = witness[i + 66];
@@ -194,14 +200,13 @@ contract EcdsaK256Module2 {
         let (pub_key_x, pub_key_y) = parse_field_64_pubkey_to_u8_32(pubkeys);
         let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
-        validate_signature(pubkey_note, outer_hash, witness, signature)
+        validate_signature(pubkey_note, outer_hash, signature)
     }
 
     #[contract_library_method] 
     fn validate_signature(
         public_key: EcdsaPublicKeyNote, 
-        outer_hash: Field, 
-        witness: [Field; MAX_WITNESS_LEN],
+        outer_hash: Field,
         signature: [u8; 64]
     ) -> bool {
         debug_log("[EcdsaK256Module2] validate_signature...");   
@@ -211,12 +216,15 @@ contract EcdsaK256Module2 {
         let outer_hash_bytes: [u8; 32] = outer_hash.to_be_bytes();
         let hashed_message: [u8; 32] = sha256_var(outer_hash_bytes, outer_hash_bytes.len() as u64);
 
-        std::ecdsa_secp256k1::verify_signature(
+        let ret = std::ecdsa_secp256k1::verify_signature(
             public_key.x,
             public_key.y,
             signature,
             hashed_message,
-        )
+        );
+
+        debug_log_format("ret: {}", [ret.to_field()]);
+        ret
     }
 
     #[public]

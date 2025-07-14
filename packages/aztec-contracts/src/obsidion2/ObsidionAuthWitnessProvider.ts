@@ -68,4 +68,8 @@ export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderI
   public setAuthenticator(authenticator: ObsidionAuthenticatorInterface) {
     this.authenticator = authenticator
   }
+
+  // public setRotated() {
+  //   this.accountClassId = undefined
+  // }
 }

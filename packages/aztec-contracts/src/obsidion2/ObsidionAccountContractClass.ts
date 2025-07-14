@@ -26,6 +26,7 @@ export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvide
   getAddress(): AztecAddress
   getAuthenticator(): ObsidionAuthenticatorInterface
   setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void
+  // setRotated(): void
 }
 
 export class ObsidionAccountContractClass extends DefaultAccountContract {
