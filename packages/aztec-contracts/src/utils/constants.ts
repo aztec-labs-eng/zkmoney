@@ -13,6 +13,9 @@ export const DEFAULT_DECIMALS = 18
 export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0
 
+// TODO: figure out a way to make this index so that users can create multiple accs with the same secret key and auth module
+export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
+
 export const RETRY_TRANSACTION_WAIT_OPTIONS = {
   maxRetries: 10,
   delayMs: 1000,

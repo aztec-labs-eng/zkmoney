@@ -3,11 +3,15 @@
 // use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
 use dep::aztec::{
     keys::getters::get_public_keys,
+     oracle::debug_log::{debug_log, debug_log_format},
     protocol_types::{
         address::{AztecAddress, PartialAddress}, 
         traits::{ToField, FromField}, 
         hash::poseidon2_hash_with_separator,
-        contract_class_id::ContractClassId
+        contract_class_id::ContractClassId,
+        constants::{
+        GENERATOR_INDEX__CONSTRUCTOR, GENERATOR_INDEX__CONSTRUCTOR_ARGS, GENERATOR_INDEX__FUNCTION_ARGS,
+    },
     },
 };
 
@@ -225,49 +229,57 @@ pub fn parse_field_64_pubkey_to_u8_32(pubkeys: [Field; 64]) -> ([u8; KEY_LEN], [
     (x, y)
 }
 
-
-pub fn compute_ecdsa_constructor_hash(authmod_address: AztecAddress, pubkeys: [Field; 64]) -> Field {
-    // assert(authmod_address !== AztecAddress::zero(), "authmod_address shouldn't be 0");
-
-    let selector = 0xc0772efc; // 0xc0772efc ( constructor(Field) )
-    let mut constructor_args = [0; 65];
-    constructor_args[0] = authmod_address.to_field();
+// TODO: simplify this. doesnt have to mimick how init hash is computed.
+pub fn compute_ecdsa_init_args_hash(authmod_address: AztecAddress, pubkeys: [Field; 64]) -> Field {
+    let mut serialized_args = [0; 65];
+    serialized_args[0] = authmod_address.to_field();
     for i in 0..64 {
-        constructor_args[i + 1] = pubkeys[i];
+        serialized_args[i + 1] = pubkeys[i];
     }
+    debug_log_format("args {}", serialized_args);
 
-    // 44: GeneratorIndex.FUNCTION_ARGS
-    let args_hash = poseidon2_hash_with_separator(constructor_args, 44);
-
-    // 14: GeneratorIndex.CONSTRUCTOR
-    poseidon2_hash_with_separator([selector, args_hash], 14)
+    // idk 14 is unused but CONSTRUCTOR_ARGS is perfect name for this method 
+    poseidon2_hash_with_separator(serialized_args, GENERATOR_INDEX__CONSTRUCTOR_ARGS)
 }
 
 
 // 0: first_pubkey_flag
 // 1: authmod_address
-// 2 - 65: pubkeys (64 bytes)
-// 66: class_id
-// 67: salt
-// 68: deployer
-// 69 - 132: signature (64 bytes)
+// 2 - 65: signatures
+// 66 - 130: pubkeys (64 bytes)
+// 131: class_id
 
+pub fn verify_computed_address_from_witness(account: AztecAddress, init_args_hash: Field, class_id: Field) -> bool {
+    debug_log_format("init_args_hash {}", [init_args_hash]);
+ 
+    let args_hash = poseidon2_hash_with_separator([init_args_hash], GENERATOR_INDEX__FUNCTION_ARGS);
+    debug_log_format("args_hash {}", [args_hash.to_field()]);
+    let initialization_hash = poseidon2_hash_with_separator([0xc0772efc, args_hash], GENERATOR_INDEX__CONSTRUCTOR);
+    debug_log_format("initialization_hash {}", [initialization_hash.to_field()]);
 
-pub fn compute_address_from_witness(account: AztecAddress, constructor_hash: Field, witness: [Field; MAX_WITNESS_LEN]) -> bool {
-    let class_id = ContractClassId::from_field(witness[66]);
-    let salt = witness[67];
-    let deployer = AztecAddress::from_field(witness[68]);
+    let class_id = ContractClassId::from_field(class_id);
+    debug_log_format("class_id {}", [class_id.to_field()]);
 
-    let partial_address = PartialAddress::compute(class_id, salt, constructor_hash, deployer);
+    let salt = 1;
+    let deployer = AztecAddress::zero();
+
+    let partial_address = PartialAddress::compute(class_id, salt, initialization_hash, deployer);
+    debug_log_format("partial_address {}", [partial_address.to_field()]);
+
+    // is this doable even if acc not publicly deployed?
     let pubkey = aztec::keys::getters::get_public_keys(account);
+    let pubkey_hash = pubkey.hash();
+    debug_log_format("pubkey_hash {}", [pubkey_hash.to_field()]);
 
     /// From aztec.js:
     // Given public keys and a partial address, we can compute our address in the following steps.
     // 1. preaddress = poseidon2([publicKeysHash, partialAddress], GeneratorIndex.CONTRACT_ADDRESS_V1);
     // 2. addressPoint = (preaddress * G) + ivpk_m
     // 3. address = addressPoint.x
-
     let computed_address = AztecAddress::compute(pubkey, partial_address);
+
+    debug_log_format("computed_address {}", [computed_address.to_field()]);
+    debug_log_format("account {}", [account.to_field()]);
 
     computed_address.eq(account)
 }

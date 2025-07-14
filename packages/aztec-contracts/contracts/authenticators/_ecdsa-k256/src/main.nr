@@ -4,8 +4,10 @@ use dep::sha256;
 // VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
 
+// global PUBKEY_OFFSET: u32 = 66;
+
 #[aztec]
-contract EcdsaK256Module {
+contract EcdsaK256Module2 {
     use dep::aztec::{
         messages::logs::note::encode_and_encrypt_note_unconstrained,
         keys::getters::get_public_keys,
@@ -24,19 +26,19 @@ contract EcdsaK256Module {
     use dep::std;
     use dep::sha256::sha256_var;
 
-    use dep::parser::{extract_pubkeys_32, compute_address_from_witness, compute_ecdsa_constructor_hash, parse_field_64_pubkey_to_u8_32};
+    use dep::parser::{extract_pubkeys_32, verify_computed_address_from_witness, compute_ecdsa_init_args_hash, parse_field_64_pubkey_to_u8_32};
     use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN, PUBKEY_MAX_INDEX};
     use dep::authenticator_interface::INSTALL_KEYS_LEN;
 
     #[storage]
     struct Storage<Context> {
         public_keys: Map<AztecAddress, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
-        pubkey_index: Map<AztecAddress, SharedMutable<Field, INITIAL_DELAY_BLOCKS, Context>, Context>,
+        pubkey_index: Map<AztecAddress, SharedMutable<Field, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
     }
 
     #[private]
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {
-        debug_log("[EcdsaK256Module] install...");
+        debug_log("[EcdsaK256Module2] install...");
         let sender = context.msg_sender();
         debug_log_format("keys {}", keys);
 
@@ -53,14 +55,14 @@ contract EcdsaK256Module {
         );
 
         // update the pubkey_index in the storage
-        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index, true).enqueue(&mut context);
+        EcdsaK256Module2::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
 
-        debug_log("[EcdsaK256Module] install done");
+        debug_log("[EcdsaK256Module2] install done");
     }
 
     #[private]
     fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {
-        debug_log("[EcdsaK256Module] reinstall...");
+        debug_log("[EcdsaK256Module2] reinstall...");
         let sender = context.msg_sender();
         debug_log_format("keys {}", keys);
 
@@ -85,13 +87,13 @@ contract EcdsaK256Module {
         );
 
         // update the pubkey_index in the storage
-        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
+        EcdsaK256Module2::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
 
-        debug_log("[EcdsaK256Module] reinstall done");
+        debug_log("[EcdsaK256Module2] reinstall done");
     }
     #[private]
     fn uninstall() {
-        debug_log("[EcdsaK256Module] uninstall...");
+        debug_log("[EcdsaK256Module2] uninstall...");
         // Load public key from storage
         let sender = context.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
@@ -102,20 +104,20 @@ contract EcdsaK256Module {
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
         pubkey_index = pubkey_index + PUBKEY_MAX_INDEX;
 
-        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
+        EcdsaK256Module2::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
 
-        debug_log("[EcdsaK256Module] uninstall done");
+        debug_log("[EcdsaK256Module2] uninstall done");
     }
 
     #[private]
     fn rotate(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
-        debug_log("[EcdsaK256Module] rotate...");
+        debug_log("[EcdsaK256Module2] rotate...");
         // Load public key from storage
         let sender = context.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
-        assert(pubkey_index as u32 > 0, "module is not installed");
+        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
         pubkey_index = pubkey_index + 1;
 
@@ -128,15 +130,14 @@ contract EcdsaK256Module {
         );
 
         // update the pubkey_index in the storage
-        EcdsaK256Module::at(context.this_address())._update_pubkey_index(sender, pubkey_index, false).enqueue(&mut context);
+        EcdsaK256Module2::at(context.this_address())._update_pubkey_index(sender, pubkey_index).enqueue(&mut context);
 
-        debug_log("[EcdsaK256Module] rotate done");
+        debug_log("[EcdsaK256Module2] rotate done");
     }
-
 
     #[private]
     fn validate(outer_hash: Field) -> bool {
-        debug_log("[EcdsaK256Module] validate...");
+        debug_log("[EcdsaK256Module2] validate...");
 
         // Load public key from storage
         let sender = context.msg_sender();
@@ -152,12 +153,18 @@ contract EcdsaK256Module {
         assert(pubkey_index as u32 < PUBKEY_MAX_INDEX as u32, "this module has been uninstalled");
 
         let public_key = storage.public_keys.at(sender).at(pubkey_index).get_note();
-        validate_signature(public_key, outer_hash, witness, 2)
+
+        let mut signature: [u8; 64] = [0; 64];
+        for i in 0..64 {
+            signature[i] = witness[i + 2] as u8;
+        }
+
+        validate_signature(public_key, outer_hash, witness, signature)
     }
 
     #[private]
     fn validate_with_initial_pubkeys(outer_hash: Field) -> bool {
-        debug_log("[EcdsaK256Module] validate_with_initial_pubkeys...");
+        debug_log("[EcdsaK256Module2] validate_with_initial_pubkeys...");
         // Load public key from storage
         let sender = context.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
@@ -169,22 +176,25 @@ contract EcdsaK256Module {
 
         // Validation fails if a new pubkey has been installed already.
         let pubkey_index = storage.pubkey_index.at(sender).get_current_value();
+        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         assert(pubkey_index == 0, "pubkey index has to be 0");
 
         let mut pubkeys: [Field; 64] = [0; 64];
+        let mut signature: [u8; 64] = [0; 64];
         for i in 0..64 {
-            pubkeys[i] = witness[i + 2];
+            signature[i] = witness[i + 2] as u8;
+            pubkeys[i] = witness[i + 66];
         }
 
-        let constructor_hash = compute_ecdsa_constructor_hash(AztecAddress::from_field(witness[1]), pubkeys);
+        let init_args_hash = compute_ecdsa_init_args_hash(AztecAddress::from_field(witness[1]), pubkeys);
 
-        let is_valid = compute_address_from_witness(sender, constructor_hash, witness);
+        let is_valid = verify_computed_address_from_witness(sender, init_args_hash, witness[131]);
         assert(is_valid, "invalid sender address");
 
         let (pub_key_x, pub_key_y) = parse_field_64_pubkey_to_u8_32(pubkeys);
         let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
-        validate_signature(pubkey_note, outer_hash, witness, 69)
+        validate_signature(pubkey_note, outer_hash, witness, signature)
     }
 
     #[contract_library_method] 
@@ -192,13 +202,9 @@ contract EcdsaK256Module {
         public_key: EcdsaPublicKeyNote, 
         outer_hash: Field, 
         witness: [Field; MAX_WITNESS_LEN],
-        base_index: u32
+        signature: [u8; 64]
     ) -> bool {
-        debug_log("[EcdsaK256Module] validate_signature...");   
-        let mut signature: [u8; 64] = [0; 64];
-        for i in 0..64 {
-            signature[i] = witness[base_index + i] as u8;
-        }
+        debug_log("[EcdsaK256Module2] validate_signature...");   
 
         // Verify payload signature using Ethereum's signing scheme
         // Note that noir expects the hash of the message/challenge as input to the ECDSA verification.
@@ -215,15 +221,10 @@ contract EcdsaK256Module {
 
     #[public]
     #[internal]
-    fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field, deployment: bool) {
-        debug_log("[EcdsaK256Module] _update_pubkey_index...");
+    fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field) {
+        debug_log("[EcdsaK256Module2] _update_pubkey_index...");
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
-
-        let current_delay = storage.pubkey_index.at(account).get_current_delay();
-        if ((deployment) & (current_delay == INITIAL_DELAY_BLOCKS)) {
-            storage.pubkey_index.at(account).schedule_delay_change(CHANGE_AUTHORIZED_DELAY_BLOCKS);
-        }
     }
 
 
@@ -246,7 +247,7 @@ contract EcdsaK256Module {
 
     #[utility]
     unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
-        debug_log("[EcdsaK256Module] view_public_keys...");
+        debug_log("[EcdsaK256Module2] view_public_keys...");
         let pubkey_index = storage.pubkey_index.at(account).get_current_value();
         if ((pubkey_index as u32 > 0) & (pubkey_index as u32 < PUBKEY_MAX_INDEX as u32)) {
             let index = storage.pubkey_index.at(account).get_current_value();

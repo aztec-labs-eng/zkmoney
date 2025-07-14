@@ -1,0 +1,219 @@
+import {
+  AztecAddress,
+  encodeArguments,
+  FunctionAbi,
+  FunctionSelector,
+  HashedValues,
+  Fr,
+  TxExecutionRequest,
+} from "@aztec/aztec.js"
+import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
+import { EncodedCallsForEntrypoint } from "@aztec/entrypoints/encoding"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { Capsule, TxContext } from "@aztec/stdlib/tx"
+import { GeneratorIndex } from "@aztec/constants"
+import { EntrypointInterface, FeeOptions, TxExecutionOptions } from "@aztec/entrypoints/interfaces"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { CAPSULE_SLOT } from "../utils/constants.js"
+
+/** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */
+export const DEFAULT_CHAIN_ID = 31337
+/** Default protocol version to use. */
+export const DEFAULT_VERSION = 1
+/**
+ * Implementation for an entrypoint interface that follows the default entrypoint signature
+ * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
+ */
+export class ObsidionAccountEntrypoint implements EntrypointInterface {
+  constructor(
+    private address: AztecAddress,
+    private auth: AuthWitnessProvider,
+    private chainId: number = DEFAULT_CHAIN_ID,
+    private version: number = DEFAULT_VERSION,
+  ) {}
+
+  async createTxExecutionRequest(
+    exec: ExecutionPayload,
+    fee: FeeOptions,
+    options: TxExecutionOptions,
+  ): Promise<TxExecutionRequest> {
+    // Initial request with calls, authWitnesses and capsules
+    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
+    // Global tx options
+    const { cancellable, nonce } = options
+    // Encode the calls for the app
+    const appEncodedCalls = await EncodedCallsForEntrypoint.fromAppExecution(calls, nonce)
+    // Get the execution payload for the fee, it includes the calls and potentially authWitnesses
+    const { calls: feeCalls, authWitnesses: feeAuthwitnesses } =
+      await fee.paymentMethod.getExecutionPayload(fee.gasSettings)
+    // Encode the calls for the fee
+    const feePayer = await fee.paymentMethod.getFeePayer(fee.gasSettings)
+    const isFeePayer = feePayer.equals(this.address)
+    const feeEncodedCalls = await EncodedCallsForEntrypoint.fromFeeCalls(feeCalls, isFeePayer)
+
+    // Obtain the entrypoint hashed args, built from the app and fee encoded calls
+    const abi = this.getEntrypointAbi()
+    const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
+    const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
+
+    const entrypointHashedArgs = await HashedValues.fromArgs(
+      encodeArguments(abi, [appEncodedCalls, feeEncodedCalls, intentHashes, !!cancellable]),
+    )
+
+    const appEncodedCallsHash = await appEncodedCalls.hash()
+    const feeEncodedCallsHash = await feeEncodedCalls.hash()
+
+    capsules.push(
+      new Capsule(this.address, new Fr(CAPSULE_SLOT), [
+        appEncodedCallsHash,
+        feeEncodedCallsHash,
+        ...intentHashes,
+        ...Array(4 - intentHashes.length).fill(Fr.ONE),
+      ]),
+    )
+
+    const combinedPayloadHash = await poseidon2HashWithSeparator(
+      [appEncodedCallsHash, feeEncodedCallsHash, ...intentHashes],
+      GeneratorIndex.COMBINED_PAYLOAD,
+    )
+
+    const combinedPayloadAuthWitness = await this.auth.createAuthWit(combinedPayloadHash)
+
+    console.log(
+      "combinedPayloadAuthWitness requestHash: ",
+      combinedPayloadAuthWitness.requestHash.toString(),
+    )
+
+    // Assemble the tx request
+    const txRequest = TxExecutionRequest.from({
+      firstCallArgsHash: entrypointHashedArgs.hash,
+      origin: this.address,
+      functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
+      txContext: new TxContext(this.chainId, this.version, fee.gasSettings),
+      argsOfCalls: [
+        ...appEncodedCalls.hashedArguments,
+        ...feeEncodedCalls.hashedArguments,
+        entrypointHashedArgs,
+        ...extraHashedArgs,
+      ],
+      authWitnesses: [...authWitnesses, ...feeAuthwitnesses, combinedPayloadAuthWitness],
+      capsules,
+      salt: Fr.random(),
+    })
+
+    return txRequest
+  }
+
+  private getEntrypointAbi() {
+    return {
+      name: "entrypoint",
+      isInitializer: false,
+      functionType: "private",
+      isInternal: false,
+      isStatic: false,
+      parameters: [
+        {
+          name: "app_payload",
+          type: {
+            kind: "struct",
+            path: "authwit::entrypoint::app::AppPayload",
+            fields: [
+              {
+                name: "function_calls",
+                type: {
+                  kind: "array",
+                  length: 4,
+                  type: {
+                    kind: "struct",
+                    path: "authwit::entrypoint::function_call::FunctionCall",
+                    fields: [
+                      { name: "args_hash", type: { kind: "field" } },
+                      {
+                        name: "function_selector",
+                        type: {
+                          kind: "struct",
+                          path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
+                          fields: [
+                            {
+                              name: "inner",
+                              type: { kind: "integer", sign: "unsigned", width: 32 },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        name: "target_address",
+                        type: {
+                          kind: "struct",
+                          path: "authwit::aztec::protocol_types::address::AztecAddress",
+                          fields: [{ name: "inner", type: { kind: "field" } }],
+                        },
+                      },
+                      { name: "is_public", type: { kind: "boolean" } },
+                      { name: "is_static", type: { kind: "boolean" } },
+                    ],
+                  },
+                },
+              },
+              { name: "nonce", type: { kind: "field" } },
+            ],
+          },
+          visibility: "public",
+        },
+        {
+          name: "fee_payload",
+          type: {
+            kind: "struct",
+            path: "authwit::entrypoint::fee::FeePayload",
+            fields: [
+              {
+                name: "function_calls",
+                type: {
+                  kind: "array",
+                  length: 2,
+                  type: {
+                    kind: "struct",
+                    path: "authwit::entrypoint::function_call::FunctionCall",
+                    fields: [
+                      { name: "args_hash", type: { kind: "field" } },
+                      {
+                        name: "function_selector",
+                        type: {
+                          kind: "struct",
+                          path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
+                          fields: [
+                            {
+                              name: "inner",
+                              type: { kind: "integer", sign: "unsigned", width: 32 },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        name: "target_address",
+                        type: {
+                          kind: "struct",
+                          path: "authwit::aztec::protocol_types::address::AztecAddress",
+                          fields: [{ name: "inner", type: { kind: "field" } }],
+                        },
+                      },
+                      { name: "is_public", type: { kind: "boolean" } },
+                      { name: "is_static", type: { kind: "boolean" } },
+                    ],
+                  },
+                },
+              },
+              { name: "nonce", type: { kind: "field" } },
+              { name: "is_fee_payer", type: { kind: "boolean" } },
+            ],
+          },
+          visibility: "public",
+        },
+        { name: "intent_hashes", type: { kind: "array", length: 4, type: { kind: "field" } } },
+        { name: "cancellable", type: { kind: "boolean" } },
+      ],
+      returnTypes: [],
+      errorTypes: {},
+    } as FunctionAbi
+  }
+}
