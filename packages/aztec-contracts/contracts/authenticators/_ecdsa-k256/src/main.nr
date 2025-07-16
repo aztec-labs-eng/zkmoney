@@ -7,7 +7,7 @@ use dep::sha256;
 // global PUBKEY_OFFSET: u32 = 66;
 
 #[aztec]
-contract EcdsaK256Module2 {
+contract EcdsaK256Module2 {sss
     use dep::aztec::{
         messages::logs::note::encode_and_encrypt_note_unconstrained,
         keys::getters::get_public_keys,

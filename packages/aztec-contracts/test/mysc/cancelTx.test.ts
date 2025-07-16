@@ -19,7 +19,7 @@ import {
   SentTx,
   EthAddress,
 } from "@aztec/aztec.js"
-import { ObsidionAccountContract } from "../src/artifacts/ObsidionAccount.js"
+import { ObsidionAccountContract } from "../../src/artifacts/ObsidionAccount.js"
 import { FPCContract } from "@aztec/noir-contracts.js/FPC"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import {
@@ -30,16 +30,16 @@ import {
   mintTokensToPrivate,
   createSchnorrAccount,
   createAztecNode,
-} from "./helper.js"
+} from "../helper.js"
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
-} from "./aztec/gas_portal_test_harness.js"
+} from "../aztec/gas_portal_test_harness.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../src/fee/sponsored_feepayment_method.js"
+} from "../../src/fee/sponsored_feepayment_method.js"
 import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 //test for the fee paying contract, will be similar to the tests in the main repo.
 const LITTLEMONEY = 1000

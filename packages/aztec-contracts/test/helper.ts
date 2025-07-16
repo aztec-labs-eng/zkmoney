@@ -18,17 +18,21 @@ import {
   FeeJuicePaymentMethod,
   AccountManager,
   Contract,
+  DeployAccountOptions,
+  WaitOpts,
 } from "@aztec/aztec.js"
 import { beforeAll, it, describe, expect } from "vitest"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import {
+  TokenContract,
+  TokenContractArtifact,
+} from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
-
 } from "./aztec/gas_portal_test_harness.js"
 import { mnemonicToAccount } from "viem/accounts"
 import { waitForPXE } from "@aztec/aztec.js"
@@ -36,12 +40,15 @@ import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import { ViemPublicClient, type ExtendedViemWalletClient } from "@aztec/ethereum"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../src/fee/sponsored_feepayment_method.js"
 import type {
   AztecNodeAdmin,
   GetContractClassLogsResponse,
   GetPublicLogsResponse,
-} from '@aztec/stdlib/interfaces/client';
+} from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
 const SPONSORED_FPC_SALT = new Fr(0)
 
@@ -131,6 +138,23 @@ export const createSchnorrAccount = async (pxe: PXE) => {
   return { wallet, secretKey }
 }
 
+export const DefaultWaitOpts: WaitOpts = {
+  ignoreDroppedReceiptsFor: 5,
+  timeout: 60,
+  interval: 1,
+}
+
+export const createSchnorrAccountWithOpts = async (
+  pxe: PXE,
+  opts: DeployAccountOptions & WaitOpts = DefaultWaitOpts,
+) => {
+  const secretKey = Fr.random()
+  const signingPrivateKey = GrumpkinScalar.random()
+  const wallet = (await getSchnorrAccount(pxe, secretKey, signingPrivateKey)).waitSetup(opts)
+
+  return { wallet, secretKey }
+}
+
 //token utils
 
 export async function deployToken(
@@ -148,8 +172,15 @@ export async function deployToken(
   const deployment = Contract.deploy(
     adminWallet,
     TokenContractArtifact,
-    [name, symbol, decimals, adminWallet.getAddress(), adminWallet.getAddress(), adminWallet.getAddress()],
-    'constructor_with_minter',
+    [
+      name,
+      symbol,
+      decimals,
+      adminWallet.getAddress(),
+      adminWallet.getAddress(),
+      adminWallet.getAddress(),
+    ],
+    "constructor_with_minter",
   )
   const tokenInstance = await deployment.getInstance()
   const artifact = TokenContractArtifact
@@ -198,17 +229,17 @@ export async function mintTokensToPrivate(
 }
 
 export function calculateTotalGates(profileResult: any): number {
-  let totalGates = 0;
-  
+  let totalGates = 0
+
   if (profileResult && profileResult.executionSteps) {
     for (const step of profileResult.executionSteps) {
       if (step.gateCount) {
-        totalGates += step.gateCount;
+        totalGates += step.gateCount
       }
     }
   }
-  
-  return totalGates;
+
+  return totalGates
 }
 
 export async function expectTokenBalance(
@@ -271,7 +302,7 @@ export class FeesTest {
       l1Client: l1Clients,
       wallet: this.aliceWallet,
       logger: this.logger,
-    });
+    })
 
     // Initialize FeeJuice contract instance with the wallet
     this.feeJuiceContract = await FeeJuiceContract.at(this.feeJuiceAddress, this.aliceWallet)
@@ -285,11 +316,7 @@ export class FeesTest {
     interval = 5000,
   ) {
     // Create portal manager for L1 interactions
-    const portal = await L1FeeJuicePortalManager.new(
-      this.pxe,
-      this.l1Client,
-      this.logger,
-    )
+    const portal = await L1FeeJuicePortalManager.new(this.pxe, this.l1Client, this.logger)
 
     // Bridge tokens from L1 to L2
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =

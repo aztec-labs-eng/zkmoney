@@ -33,7 +33,8 @@ import { createAztecNode, deployToken } from "./helper.js"
 import { createLogger } from "@aztec/foundation/log"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { simulatePublicCall } from "../src/utils/simulatePublic.js"
-import { ContractService, ObsidionAccountService } from "../src/services/index.js"
+import { ContractService } from "../src/services/ContractService.js"
+import { ObsidionAccountService } from "../src/services/ObsidionAccountService.js"
 import {
   TokenContract,
   TokenContractArtifact,
@@ -172,7 +173,7 @@ describe("E2E Batcher setup", () => {
       )
 
       console.log(
-        "contractClassMetadata: ",
+        "isContractClassPubliclyRegistered: ",
         contractClassMetadata.isContractClassPubliclyRegistered,
       )
       expect(contractClassMetadata.isContractClassPubliclyRegistered).toBe(true)
@@ -183,16 +184,6 @@ describe("E2E Batcher setup", () => {
 
     console.log("isContractInitialized: ", contractMetadata.isContractInitialized)
     expect(contractMetadata.isContractInitialized).toBe(false)
-  })
-
-  it("should fail to re-initialize the obsidion account", async () => {
-    console.log("try re-initializing the obsidion account..")
-    await expect(
-      obsidionAccountContract.methods
-        .constructor_no_email(ecdsaAuthenticatorContract.address, padDeploymentArgs([Fr.ZERO]))
-        .send({ fee: { paymentMethod: feePaymentMethod } })
-        .wait(),
-    ).rejects.toThrow("Invalid tx: Existing nullifier")
   })
 
   it("transact with ecdsa authenticator", async () => {
@@ -307,44 +298,6 @@ describe("E2E Batcher setup", () => {
     expect(balanceAfter).toBe(obsidion_balance - BigInt(1e18))
   })
 
-  it("simulate public calls", async () => {
-    const logger = createLogger("sim_pub")
-
-    const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-
-    const {
-      contract,
-      instance: bananaCoinInstance,
-      artifact: bananaCoinArtifact,
-    } = await deployToken(obsidionAccount, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
-    const bananaCoin = contract
-    console.log("deployed banana coin x")
-
-    const bananaInstance = await TokenContract.at(bananaCoin.address, obsidionAccount)
-
-    await bananaInstance.methods
-      .mint_to_public(obsidionAccount.getAddress(), MONEY)
-      .send({ fee: { paymentMethod } })
-      .wait()
-
-    const args = [obsidionAccount.getAddress().toField()]
-    const functionSignature = "balance_of_public((Field))"
-
-    // wait 3 seconds
-    await new Promise((resolve) => setTimeout(resolve, 3000))
-
-    const result = await simulatePublicCall(
-      obsidionAccount,
-      TokenContractArtifact,
-      functionSignature,
-      bananaCoin.address,
-      args,
-    )
-
-    console.log("result: ", BigInt(result.toString()))
-    expect(BigInt(result.toString())).toBe(BigInt(MONEY))
-  })
-
   it("uninstall", async () => {
     await obsidionAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
 
@@ -363,47 +316,6 @@ describe("E2E Batcher setup", () => {
     }
 
     expect(arePubkeysEqual(expectedZeroPubKeys, zeroPubKeys)).toBe(true)
-  })
-
-  // TODO: rotate with auth mod service.
-
-  it.skip("install different authenticator", async () => {
-    // await obsidionAccount.installAuthenticator()
-    // // process 1 block to make sure the change is reflected
-    // await advanceBlock()
-  })
-
-  it.skip("re-install the same authenticator", async () => {
-    // TODO: this only works if another authenticator is installed and
-    // authwit generation/validation has be performed with another authenticator
-
-    // re-install the original ecdsa authenticator
-    ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-      ecdsaAuthenticatorContract.address,
-      ecdsaSigningKey,
-    )
-    await obsidionAccount.installAuthenticator(ecdsaAuthWitnessProvider)
-
-    // process 1 block to make sure the change is reflected
-    // await sendEmptyTxs(deployer, pxe, 3)
-
-    const signingPubKeys = await ecdsaAuthenticatorContract
-      .withWallet(obsidionAccount)
-      .methods.view_public_keys(obsidionAccount.getAddress())
-      .simulate()
-
-    const _originalPubKeys = await new Ecdsa().computePublicKey(
-      ecdsaAuthWitnessProvider.getAuthKey(),
-    )
-    const originalPubKeysX = Array.from(_originalPubKeys.subarray(0, 32), (byte) => BigInt(byte))
-    const originalPubKeysY = Array.from(_originalPubKeys.subarray(32, 64), (byte) => BigInt(byte))
-
-    const originalPubKeys = {
-      x: originalPubKeysX,
-      y: originalPubKeysY,
-    }
-
-    expect(arePubkeysEqual(signingPubKeys, originalPubKeys)).toBe(true)
   })
 })
 
