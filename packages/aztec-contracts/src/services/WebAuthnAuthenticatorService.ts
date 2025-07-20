@@ -1,5 +1,5 @@
 import { hexToBytes } from "viem"
-import { type SignReturnType, SignParameters } from "webauthn-p256"
+import type { SignReturnType, SignParameters } from "webauthn-p256"
 import { assert } from "ts-essentials"
 import { AccountWallet, AztecAddress, Fr, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
 import { KernelAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
