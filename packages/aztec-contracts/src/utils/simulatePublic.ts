@@ -9,9 +9,7 @@ import {
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
-// import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
-import { ObsidionAccountWalletWithKey } from "../obsidion4/ObsidionAccountWalletWithKey.js"
-import { ContractClassLogFields } from "@aztec/stdlib/logs"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 /**
  * Extracts the method name from a function signature

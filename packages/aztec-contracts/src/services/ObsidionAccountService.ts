@@ -3,37 +3,21 @@ import {
   PXE,
   AccountManager,
   AztecAddress,
-  PrivateFeePaymentMethod,
-  PublicFeePaymentMethod,
-  AccountWallet,
-  FeeJuicePaymentMethod,
-  DeployMethod,
   CompleteAddress,
   AztecNode,
-  AuthWitness,
-  BatchCall,
+  DeployMethod,
 } from "@aztec/aztec.js"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { type Salt } from "@aztec/aztec.js/account"
-import { ObsidionAccountContractClass } from "../obsidion/ObsidionAccountContractClass.js"
-import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import {
+  ObsidionAccountContractClass,
+  ObsidionAccountWalletWithKey,
+  ObsidionAccount,
+  ObsidionAuthenticatorInterface,
+} from "../obsidion/index.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
-import { ObsidionAuthenticatorInterface } from "../obsidion/authenticators/index.js"
-import { AUTH_TYPE, EmailParams, FEE_MULTIPLIER } from "../utils/index.js"
-import { getDeployedSponsoredFPCAddress, getSponsoredFeePaymentMethod } from "../fee/index.js"
-import { createAsyncTransaction } from "../utils/helper.js"
-
-type FeeOps = {
-  fpcAddress: AztecAddress
-  privateFees?: boolean
-}
 
 type CreateObsidionAccountWalletOptions = {
-  emailParams?: EmailParams
-  salt?: Salt
-  feeOps?: FeeOps
   timeout?: number
   updateStatus?: (status: string) => void
 }
@@ -41,7 +25,6 @@ type CreateObsidionAccountWalletOptions = {
 type GetObsidionAccountWalletOptions = {
   completeAddress?: CompleteAddress
   register?: boolean
-  emailParams?: EmailParams // TODO: not sure if this is needed anymore
 }
 /**
  * Creates an Account that relies on an ECDSA signing key for authentication.
@@ -64,30 +47,24 @@ export class ObsidionAccountService {
   public async createObsidionAccountWallet(
     secretKey: Fr,
     authWitnessProvider: ObsidionAuthenticatorInterface,
-    deployer: AccountWallet,
-    options: CreateObsidionAccountWalletOptions,
-  ): Promise<{
-    obsidionAccount: ObsidionAccountWalletWithKey
-    txHash: Promise<string>
-    txPromise: Promise<any>
-  }> {
-    options.updateStatus?.(`Crafting deployment transaction...`)
-    const SALT = options.salt ? new Fr(options.salt) : Fr.random()
+    options?: CreateObsidionAccountWalletOptions,
+  ): Promise<ObsidionAccountWalletWithKey> {
+    const { updateStatus } = options ?? {}
+
+    updateStatus?.(`Crafting account...`)
+    // const SALT = (await authWitnessProvider.getDeploymentFunctionAndArgs())?.constructorArgs[0]
+    const SALT = await authWitnessProvider.getSalt()
 
     console.log("Creating obsidion account with params:", {
       secretKey: secretKey.toString(),
       authWitnessProvider: {
         type: authWitnessProvider.constructor.name,
       },
-      deployer: deployer.getAddress().toString(),
-      fpcAddress: options.feeOps?.fpcAddress?.toString(),
       salt: SALT?.toString(),
-      emailParams: options.emailParams,
     })
 
     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
-      options.emailParams,
     )
 
     const accountManager = await AccountManager.create(
@@ -97,7 +74,10 @@ export class ObsidionAccountService {
       SALT,
     )
 
-    console.log("accountManager: ", accountManager.getAddress().toString())
+    console.log("accountManager address: ", accountManager.getAddress().toString())
+
+    // Note: wonder if this registration is needed here when registerAccount is done in getDeployPayloadPromise
+    // If registerContract is also done under the hood, we can remove this
     await accountManager.register()
 
     // Instanciate ObsidionAccountWalletWithKey
@@ -107,6 +87,13 @@ export class ObsidionAccountService {
         authWitnessProvider,
         await accountManager.getCompleteAddress(),
         await this.pxe.getNodeInfo(),
+        {
+          deployPayloadPromise: this.getDeployPayloadPromise(
+            accountManager,
+            obsidionAccountContractClass,
+          ),
+          accountClassId: accountManager.getInstance().currentContractClassId,
+        },
       ),
       secretKey,
       this.aztecNode,
@@ -114,90 +101,26 @@ export class ObsidionAccountService {
       SALT,
     )
 
-    // Make options undefined on devnet for now.
-    // when FPC === deployer, we get a "Cannot overwrite non-empty fee_payer" error only on devnet.
-    // skipEmptyTx === true means it's on Devnet and so in that case we don't define options
-    // it's totally fine as obsidion deployer has Fee Juice, essentially paying for the deployment.
-
-    // TODO: now that deployer is always obsidion deployer regardless of the network, we don't pass feeOps
-    // once we get rid of obsidion deployer, we can uncomment this again
-
-    try {
-      const artifact = await obsidionAccountContractClass.getContractArtifact()
-      const deployMethod = new DeployMethod(
-        accountManager.getInstance().publicKeys,
-        deployer,
-        artifact,
-        (address) => ObsidionAccountContract.at(address, artifact, deployer),
-      )
-
-      const deployArgsResult = await obsidionAccountContractClass.getSudoConstructorCall(
-        obsidionAccount.getAddress(),
-        deployer,
-      )
-
-      options.updateStatus?.(`Applying fee sponsorship...`)
-      let feeOptions = await this.constructFeeOptions(deployer, options.feeOps)
-      console.log("feeOptions: ", feeOptions)
-
-      const asyncTx = createAsyncTransaction(
-        async () => {
-          await deployMethod.register({
-            fee: feeOptions,
-            contractAddressSalt: SALT,
-            universalDeploy: true,
-            skipPublicDeployment: false,
-            skipClassRegistration: false,
-          })
-
-          const batchTx = new BatchCall(deployer, [deployMethod, deployArgsResult])
-
-          options.updateStatus?.(`Proving transaction...`)
-          const provenTx = await batchTx.prove()
-
-          options.updateStatus?.(`Sending transaction...`)
-          const sentTx = provenTx.send()
-
-          const txHash = await sentTx.getTxHash()
-          return { sentTx, txHash: txHash.toString() }
-        },
-        async ({ sentTx }) => {
-          const deployTx = await sentTx.wait({
-            timeout: options.timeout,
-          })
-
-          console.log("deployTx: ", deployTx.txHash.toString())
-          return deployTx
-        },
-      )
-
-      return {
-        obsidionAccount,
-        txHash: asyncTx.txHash,
-        txPromise: asyncTx.txPromise,
-      }
-    } catch (error: any) {
-      console.error("Deploy failed with error:", error)
-      if (error.response) {
-        console.error("Response details:", error.response)
-      }
-      throw error
-    }
+    return obsidionAccount
   }
 
   public async getObsidionAccountWallet(
     secretKey: Fr,
     authWitnessProvider: ObsidionAuthenticatorInterface,
-    salt: Salt,
+    salt: Salt, // now this is init arg hash but still called salt
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccountWalletWithKey> {
-    const precomputedAddress = await this.precomputeAccountAddress(this.pxe, secretKey, salt)
+    // const precomputedAddress = await this.precomputeAccountAddress(
+    //   this.pxe,
+    //   secretKey,
+    //   salt,
+    //   authWitnessProvider,
+    // )
 
     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
-      options.emailParams,
-      precomputedAddress,
-      secretKey,
+      // precomputedAddress,
+      // secretKey,
     )
 
     const accountManager = await AccountManager.create(
@@ -206,15 +129,35 @@ export class ObsidionAccountService {
       obsidionAccountContractClass,
       salt,
     )
+
+    console.log("accountManager: ", accountManager.getAddress().toString())
+
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
 
     if (options.register) {
       await accountManager.register()
     }
 
+    const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.aztecNode, [
+      accountManager.getAddress().toField(),
+    ])
+
+    console.log("isInitialPubkeys: ", isInitialPubkeys)
+
     return new ObsidionAccountWalletWithKey(
       this.pxe,
-      new ObsidionAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo()),
+      new ObsidionAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo(), {
+        // if the contract is publicly deployed, we don't need to deploy it again
+        deployPayloadPromise: (await this.pxe.getContractMetadata(accountManager.getAddress()))
+          .isContractPubliclyDeployed
+          ? undefined
+          : this.getDeployPayloadPromise(accountManager, obsidionAccountContractClass),
+
+        /// TODO: isInitialPubkeys === true -> pass accountClassId
+        accountClassId: isInitialPubkeys
+          ? accountManager.getInstance().currentContractClassId
+          : undefined,
+      }),
       secretKey,
       this.aztecNode,
       await obsidionAccountContractClass.getContractArtifact(),
@@ -222,53 +165,26 @@ export class ObsidionAccountService {
     )
   }
 
-  /**
-   * Constructs the options for the deploy transaction.
-   * @param pxe - An PXE server instance.
-   * @param deployer - The deployer account.
-   * @param feeOps - The fee options.
-   * @param skipEmptyTx - Whether to skip the empty transaction.
-   */
-  public async constructFeeOptions(
-    deployer: AccountWallet,
-    feeOps?: FeeOps,
-    isDevnet?: boolean,
-  ): Promise<FeeOptions | undefined> {
-    if (!feeOps) {
-      console.log("constructFeeOptions: No fee options provided, using default fee payment method")
-      return undefined
-    }
+  private async getDeployPayloadPromise(
+    accountManager: AccountManager,
+    accContractClass: ObsidionAccountContractClass,
+  ): Promise<ExecutionPayload> {
+    const artifact = await accContractClass.getContractArtifact()
+    const wallet = await accountManager.getWallet()
+    const deployMethod = new DeployMethod(
+      accountManager.getInstance().publicKeys,
+      wallet,
+      artifact,
+      (address) => ObsidionAccountContract.at(address, wallet),
+    )
 
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+    return deployMethod.request({
+      skipInitialization: true,
+      skipPublicDeployment: false,
+      skipClassRegistration: false,
+      universalDeploy: true,
+      contractAddressSalt: new Fr(accountManager.salt),
     })
-
-    // if fpc address is the same as the deployer, use the fee juice payment method
-    // e.g. obsidion deployer fpc
-    if (feeOps.fpcAddress.equals(deployer.getAddress())) {
-      return {
-        gasSettings,
-        paymentMethod: new FeeJuicePaymentMethod(feeOps.fpcAddress),
-      }
-      // if fpc address is the same as the deployed sponsored fpc, use the sponsored fee payment method
-    } else if (
-      feeOps.fpcAddress.equals(await getDeployedSponsoredFPCAddress(this.pxe)) &&
-      !isDevnet
-    ) {
-      return {
-        gasSettings,
-        paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
-      }
-    }
-
-    // otherwise, use the private or public fee payment method
-    // as long as obsidion deployer == our fpc, we probably don't reach here
-    const fpcAddress = feeOps.fpcAddress
-    const paymentMethod = feeOps.privateFees
-      ? new PrivateFeePaymentMethod(fpcAddress, deployer)
-      : new PublicFeePaymentMethod(fpcAddress, deployer)
-
-    return { gasSettings, paymentMethod }
   }
 
   /**
@@ -282,40 +198,18 @@ export class ObsidionAccountService {
     pxe: PXE,
     secretKey: Fr,
     salt: Salt,
+    authWitnessProvider: ObsidionAuthenticatorInterface,
   ): Promise<AztecAddress> {
+    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
+      authWitnessProvider,
+    )
+
     const accountManager = await AccountManager.create(
       pxe,
       secretKey,
-      await ObsidionAccountContractClass.create(mockObsidionAuthenticator),
+      obsidionAccountContractClass,
       salt,
     )
     return accountManager.getAddress()
   }
-}
-
-export const mockObsidionAuthenticator: ObsidionAuthenticatorInterface = {
-  getAddress(): AztecAddress {
-    return AztecAddress.ZERO
-  },
-  getAuthKey() {
-    return Fr.random()
-  },
-  getAuthType() {
-    return AUTH_TYPE.WEB_AUTHN
-  },
-  getDeploymentFunctionAndArgs() {
-    return Promise.resolve({
-      constructorName: "ObsidionAccount",
-      constructorArgs: [],
-    })
-  },
-  rotate() {
-    return Promise.resolve()
-  },
-  uninstall() {
-    return Promise.resolve()
-  },
-  createAuthWit(messageHash: Fr) {
-    return Promise.resolve(new AuthWitness(messageHash, [Fr.ZERO]))
-  },
 }

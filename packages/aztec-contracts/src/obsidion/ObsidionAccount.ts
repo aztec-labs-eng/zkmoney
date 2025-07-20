@@ -19,6 +19,11 @@ export interface ObsidionAccountInterface extends AccountInterface, EntrypointIn
   getAuthWitnessProvider(): ObsidionAuthWitnessProviderInterface
 }
 
+export interface ObsidionAccountOptions {
+  deployPayloadPromise?: Promise<ExecutionPayload>
+  accountClassId?: Fr
+}
+
 /**
  * Default implementation for an account interface. Requires that the account uses the default
  * entrypoint signature, which accept an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
@@ -34,18 +39,23 @@ export class ObsidionAccount implements ObsidionAccountInterface {
     authenticator: ObsidionAuthenticatorInterface,
     private address: CompleteAddress,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
+    options?: ObsidionAccountOptions,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.rollupVersion)
 
     // wrapper for the authenticator
-    this.authWitnessProvider = new ObsidionAuthWitnessProvider(authenticator)
+    this.authWitnessProvider = new ObsidionAuthWitnessProvider(
+      authenticator,
+      options?.accountClassId,
+    )
 
     this.entrypoint = new ObsidionAccountEntrypoint(
       address.address,
       this.authWitnessProvider,
       nodeInfo.l1ChainId,
       nodeInfo.rollupVersion,
+      options?.deployPayloadPromise,
     )
   }
 

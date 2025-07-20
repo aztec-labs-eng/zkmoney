@@ -2,20 +2,35 @@ import { assert } from "ts-essentials"
 import {
   AuthWitness,
   AztecAddress,
-  loadContractArtifact,
-  NoirCompiledContract,
-  SendMethodOptions,
-  TxStatus,
+  AztecNode,
+  FunctionCall,
+  FunctionSelector,
+  FunctionType,
+  Wallet,
 } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
-import { padDeploymentArgs, padWitness, Witness, AUTH_TYPE } from "../../utils/index.js"
+import {
+  padWitness,
+  Witness,
+  AUTH_TYPE,
+  createTxFromPublicCalls,
+  padDeploymentArgs,
+} from "../../utils/index.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
-import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
-import { ObsidionAccountWalletWithKey } from "../ObsidionAccountWalletWithKey.js"
-import { Ecdsa } from "@aztec/foundation/crypto"
+import { Ecdsa, poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { GeneratorIndex } from "@aztec/constants"
+import {
+  EcdsaK256ModuleContract,
+  EcdsaK256ModuleContractArtifact,
+} from "../../artifacts/EcdsaK256Module.js"
+import { ContractService } from "../../services/ContractService.js"
 
 export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
-  constructor(private address: AztecAddress, private authKey: Buffer) {}
+  private isInitialPubkeys: boolean | undefined = undefined
+
+  constructor(private address: AztecAddress, private authKey: Buffer) {
+    console.log("EcdsaKAuthenticator constructor: ", authKey)
+  }
 
   getAddress(): AztecAddress {
     return this.address
@@ -30,11 +45,70 @@ export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
     return AUTH_TYPE.ECDSA_K256
   }
 
+  async getPubkeys(): Promise<Buffer> {
+    return await new Ecdsa().computePublicKey(this.getAuthKey())
+  }
+
+  async getInstallKeys(): Promise<Fr[]> {
+    const signingPublicKey = await this.getPubkeys()
+    return padDeploymentArgs(signingPublicKey)
+  }
+
+  async getSalt() {
+    const signingPublicKey = await this.getPubkeys()
+    const args = [this.address.toField(), ...signingPublicKey]
+    const saltHash = await poseidon2HashWithSeparator(args, 83657684)
+    return saltHash
+  }
+
+  public async getIsInitialPubkeys(aztecNode: AztecNode, args: Fr[]) {
+    if (this.isInitialPubkeys === true) {
+      return this.isInitialPubkeys
+    }
+
+    const functionName = "get_current_pubkey_index"
+    const artifact = EcdsaK256ModuleContractArtifact
+    const funcCall = new FunctionCall(
+      functionName,
+      this.getAddress(),
+      await FunctionSelector.fromSignature(functionName + "((Field))"),
+      FunctionType.PUBLIC,
+      true,
+      args,
+      artifact.functions.find((f) => f.name === functionName)?.returnTypes ?? [],
+    )
+
+    const info = await aztecNode.getNodeInfo()
+    const blockHeader = (await aztecNode.getBlockHeader())!
+
+    const tx = await createTxFromPublicCalls({ info, blockHeader }, [funcCall])
+    const result = await aztecNode.simulatePublicCalls(tx)
+    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
+
+    if (!returnValues || !returnValues[0] || !returnValues[0][0]) {
+      this.isInitialPubkeys = false
+      return false
+    }
+
+    console.log("returnValues: ", returnValues)
+
+    this.isInitialPubkeys = returnValues[0][0].isZero()
+    return this.isInitialPubkeys
+  }
+
+  // // probably better rename this into "getInstallParams" or getSaltHash
   async getDeploymentFunctionAndArgs() {
-    const signingPublicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
+    console.log("[ECDSA K256] getDeploymentFunctionAndArgs...")
+    const signingPublicKey = await this.getPubkeys()
+
+    const args = [this.address.toField(), ...signingPublicKey]
+    // salt in ASCII is 11597108116 in decimal
+    const saltHash = await poseidon2HashWithSeparator(args, 83657684)
+
+    console.log("salt hash: ", saltHash.toString())
     return {
       constructorName: "constructor",
-      constructorArgs: [this.address.toField(), padDeploymentArgs(signingPublicKey)],
+      constructorArgs: [saltHash],
     }
   }
 
@@ -51,36 +125,6 @@ export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
   rotate(newAuthKey: Buffer) {
     this.authKey = newAuthKey
   }
-
-  // async rotate(
-  //   wallet: ObsidionAccountWalletWithKey,
-  //   newAuthKey: Buffer,
-  //   options?: SendMethodOptions,
-  // ) {
-  //   const signingPubKeys = await new Ecdsa().computePublicKey(newAuthKey)
-  //   const signingPubKeysX = Array.from(signingPubKeys.subarray(0, 32), (byte) => BigInt(byte))
-  //   const signingPubKeysY = Array.from(signingPubKeys.subarray(32, 64), (byte) => BigInt(byte))
-
-  //   //this is just used for testing so can do direct import
-  //   const artifactfetch = await (await import("../../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"))
-  //   const artifact = loadContractArtifact(artifactfetch as unknown as NoirCompiledContract)
-
-  //   const ecdsaK256Module = await EcdsaK256ModuleContract.at(this.address, wallet, artifact)
-  //   try {
-  //     const tx = await ecdsaK256Module.methods
-  //       .rotate(signingPubKeysX, signingPubKeysY)
-  //       .send(options)
-  //       .wait()
-  //     console.log("Rotation tx: ", tx.txHash.toString())
-  //     if (tx.status === TxStatus.SUCCESS) {
-  //       this.authKey = newAuthKey
-  //     } else {
-  //       throw new Error("Rotation failed")
-  //     }
-  //   } catch (error) {
-  //     console.error("Error rotating auth key: ", error)
-  //   }
-  // }
 
   uninstall() {
     this.authKey = Buffer.from("")

@@ -34,21 +34,21 @@ import {
   type U128Like,
   type WrappedFieldLike,
 } from '@aztec/aztec.js';
-import ObsidionAccount2ContractArtifactJson from 'target/_obsidion_account-ObsidionAccount2.json' with { type: 'json' };
-export const ObsidionAccount2ContractArtifact = loadContractArtifact(ObsidionAccount2ContractArtifactJson as NoirCompiledContract);
+import ObsidionAccountContractArtifactJson from 'target/obsidion_account-ObsidionAccount.json' with { type: 'json' };
+export const ObsidionAccountContractArtifact = loadContractArtifact(ObsidionAccountContractArtifactJson as NoirCompiledContract);
 
 
 
 /**
- * Type-safe interface for contract ObsidionAccount2;
+ * Type-safe interface for contract ObsidionAccount;
  */
-export class ObsidionAccount2Contract extends ContractBase {
+export class ObsidionAccountContract extends ContractBase {
   
   private constructor(
     instance: ContractInstanceWithAddress,
     wallet: Wallet,
   ) {
-    super(instance, ObsidionAccount2ContractArtifact, wallet);
+    super(instance, ObsidionAccountContractArtifact, wallet);
   }
   
 
@@ -63,36 +63,36 @@ export class ObsidionAccount2Contract extends ContractBase {
     address: AztecAddress,
     wallet: Wallet,
   ) {
-    return Contract.at(address, ObsidionAccount2Contract.artifact, wallet) as Promise<ObsidionAccount2Contract>;
+    return Contract.at(address, ObsidionAccountContract.artifact, wallet) as Promise<ObsidionAccountContract>;
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, init_args_hash: FieldLike) {
-    return new DeployMethod<ObsidionAccount2Contract>(PublicKeys.default(), wallet, ObsidionAccount2ContractArtifact, ObsidionAccount2Contract.at, Array.from(arguments).slice(1));
+  public static deploy(wallet: Wallet, ) {
+    return new DeployMethod<ObsidionAccountContract>(PublicKeys.default(), wallet, ObsidionAccountContractArtifact, ObsidionAccountContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, init_args_hash: FieldLike) {
-    return new DeployMethod<ObsidionAccount2Contract>(publicKeys, wallet, ObsidionAccount2ContractArtifact, ObsidionAccount2Contract.at, Array.from(arguments).slice(2));
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
+    return new DeployMethod<ObsidionAccountContract>(publicKeys, wallet, ObsidionAccountContractArtifact, ObsidionAccountContract.at, Array.from(arguments).slice(2));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof ObsidionAccount2Contract['methods']>(
+  public static deployWithOpts<M extends keyof ObsidionAccountContract['methods']>(
     opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet },
-    ...args: Parameters<ObsidionAccount2Contract['methods'][M]>
+    ...args: Parameters<ObsidionAccountContract['methods'][M]>
   ) {
-    return new DeployMethod<ObsidionAccount2Contract>(
+    return new DeployMethod<ObsidionAccountContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
-      ObsidionAccount2ContractArtifact,
-      ObsidionAccount2Contract.at,
+      ObsidionAccountContractArtifact,
+      ObsidionAccountContract.at,
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -104,23 +104,26 @@ export class ObsidionAccount2Contract extends ContractBase {
    * Returns this contract's artifact.
    */
   public static get artifact(): ContractArtifact {
-    return ObsidionAccount2ContractArtifact;
+    return ObsidionAccountContractArtifact;
   }
 
   /**
    * Returns this contract's artifact with public bytecode.
    */
   public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(ObsidionAccount2ContractArtifactJson as NoirCompiledContract);
+    return loadContractArtifactForPublic(ObsidionAccountContractArtifactJson as NoirCompiledContract);
   }
   
 
-  public static get storage(): ContractStorageLayout<'authenticator_enabled'> {
+  public static get storage(): ContractStorageLayout<'authenticator_enabled' | 'authwits'> {
       return {
         authenticator_enabled: {
       slot: new Fr(1n),
+    },
+authwits: {
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'authenticator_enabled'>;
+      } as ContractStorageLayout<'authenticator_enabled' | 'authwits'>;
     }
     
 
@@ -136,11 +139,11 @@ export class ObsidionAccount2Contract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** constructor(init_args_hash: field) */
-    constructor: ((init_args_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
+    entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** entrypoint(app_payload: struct, fee_payload: struct, intent_hashes: array, cancellable: boolean) */
-    entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, intent_hashes: FieldLike[], cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** entrypoint_with_intent(app_payload: struct, fee_payload: struct, intent_hashes: array, cancellable: boolean) */
+    entrypoint_with_intent: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike }, fee_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, is_static: boolean }[], nonce: FieldLike, is_fee_payer: boolean }, intent_hashes: FieldLike[], cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** get_current_authenticator_enabled_delay(authenticator: struct) */
     get_current_authenticator_enabled_delay: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
