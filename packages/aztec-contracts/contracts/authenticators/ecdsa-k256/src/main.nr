@@ -1,11 +1,6 @@
 use dep::aztec::macros::aztec;
 use dep::sha256;
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
-
-// global PUBKEY_OFFSET: u32 = 66;
-
 #[aztec]
 contract EcdsaK256Module {
     use dep::aztec::{
@@ -21,7 +16,6 @@ contract EcdsaK256Module {
         protocol_types::{traits::{ToField, FromField}, address::AztecAddress},
     };
 
-    use dep::authwit::auth_witness::get_auth_witness;
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::std;
     use dep::sha256::sha256_var;
@@ -29,6 +23,7 @@ contract EcdsaK256Module {
     use dep::parser::{extract_pubkeys_32, verify_computed_address_from_witness, compute_ecdsa_salt, parse_field_64_pubkey_to_u8_32, u8_32_to_field_array};
     use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN, PUBKEY_MAX_INDEX};
     use dep::authenticator_interface::INSTALL_KEYS_LEN;
+    use dep::ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
 
     #[storage]
     struct Storage<Context> {
@@ -145,9 +140,9 @@ contract EcdsaK256Module {
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
-        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
-        assert(witness[0] == 1, "invalid flag");
-        assert(witness[1] == context.this_address().to_field(), "invalid module address");
+        let witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
+        assert(!witness.is_stateless, "invalid flag");
+        assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
 
         let pubkey_index = storage.pubkey_index.at(sender).get_current_value();
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
@@ -158,12 +153,7 @@ contract EcdsaK256Module {
         debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
         debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
-        let mut signature: [u8; 64] = [0; 64];
-        for i in 0..64 {
-            signature[i] = witness[i + 2] as u8;
-        }
-
-        validate_signature(public_key, outer_hash, signature)
+        validate_signature(public_key, outer_hash, witness.signature)
     }
 
     #[private]
@@ -174,33 +164,25 @@ contract EcdsaK256Module {
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
-        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
-        assert(witness[0] == 0, "invalid flag");
-        assert(witness[1] == context.this_address().to_field(), "invalid module address");
+        let witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
+        assert(witness.is_stateless, "invalid flag");
+        assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
+
 
         // Validation fails if a new pubkey has been installed already.
         let pubkey_index = storage.pubkey_index.at(sender).get_current_value();
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         assert(pubkey_index == 0, "pubkey index has to be 0");
 
-        // TODO: if initialization, should call update pubkey index plus init flag..?
+        let salt = compute_ecdsa_salt(witness.authmod_address, witness.pubkeys);
 
-        let mut signature: [u8; 64] = [0; 64];
-        let mut pubkeys: [Field; 64] = [0; 64];
-        for i in 0..64 {
-            signature[i] = witness[i + 2] as u8;
-            pubkeys[i] = witness[i + 66];
-        }
-
-        let salt = compute_ecdsa_salt(AztecAddress::from_field(witness[1]), pubkeys);
-
-        let is_valid = verify_computed_address_from_witness(sender, salt, witness[131]);
+        let is_valid = verify_computed_address_from_witness(sender, salt, witness.class_id);
         assert(is_valid, "invalid sender address");
 
-        let (pub_key_x, pub_key_y) = parse_field_64_pubkey_to_u8_32(pubkeys);
+        let (pub_key_x, pub_key_y) = parse_field_64_pubkey_to_u8_32(witness.pubkeys);
         let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
-        validate_signature(pubkey_note, outer_hash, signature)
+        validate_signature(pubkey_note, outer_hash, witness.signature)
     }
 
     #[contract_library_method] 

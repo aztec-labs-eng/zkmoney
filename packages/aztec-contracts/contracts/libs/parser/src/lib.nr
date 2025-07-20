@@ -298,10 +298,8 @@ pub fn compute_ecdsa_salt(authmod_address: AztecAddress, pubkeys: [Field; 64]) -
 // }
 
 
-pub fn verify_computed_address_from_witness(account: AztecAddress, salt: Field, _class_id: Field) -> bool {
+pub fn verify_computed_address_from_witness(account: AztecAddress, salt: Field, class_id: ContractClassId) -> bool {
     debug_log_format("salt {}", [salt]);
-    debug_log_format("class_id {}", [_class_id]);
-    let class_id = ContractClassId::from_field(_class_id);
 
     let initialization_hash = 0;
     let deployer = AztecAddress::zero();
