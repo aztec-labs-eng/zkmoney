@@ -7,7 +7,7 @@ use dep::sha256;
 // global PUBKEY_OFFSET: u32 = 66;
 
 #[aztec]
-contract EcdsaK256Module2 {sss
+contract EcdsaK256Module2 {
     use dep::aztec::{
         messages::logs::note::encode_and_encrypt_note_unconstrained,
         keys::getters::get_public_keys,
@@ -242,10 +242,16 @@ contract EcdsaK256Module2 {sss
         storage.pubkey_index.at(account).get_current_delay()
     }
 
-    #[utility]
-    unconstrained fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
+    #[public]
+    #[view]
+    fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
         storage.pubkey_index.at(account).get_current_value()
     }
+
+    // #[utility]
+    // unconstrained fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
+    //     storage.pubkey_index.at(account).get_current_value()
+    // }
 
     #[utility]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {

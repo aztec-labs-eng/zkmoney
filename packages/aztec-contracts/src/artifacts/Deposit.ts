@@ -34,6 +34,13 @@ import {
   type WrappedFieldLike,
 } from "@aztec/aztec.js"
 
+import DepositContractArtifactJson from "./target/deposit/deposit_contract-Deposit.json" with {
+  type: "json",
+}
+export const DepositContractArtifact = loadContractArtifact(
+  DepositContractArtifactJson as NoirCompiledContract,
+)
+
 /**
  * Type-safe interface for contract Deposit;
  */

@@ -9,7 +9,6 @@ import {
   FeeJuicePaymentMethod,
   CompleteAddress,
   AztecNode,
-  AuthWitness,
   BatchCall,
   ContractFunctionInteraction,
   ContractArtifact,
@@ -135,6 +134,9 @@ export class ObsidionAccountService2 {
     try {
       const artifact = await obsidionAccountContractClass.getContractArtifact()
 
+      // TODO: this is not needed anymore,
+      // Instead, we should call "deploy()" on ContractInstanceDeployer,
+      // which will also be unnecessary once we have DelayedPrivateMutbale btw
       const constructorAbi = getContractFunctionAbi("constructor", artifact)
       const constructorCall = new ContractFunctionInteraction(
         obsidionAccount,

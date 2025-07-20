@@ -243,40 +243,82 @@ pub fn compute_ecdsa_init_args_hash(authmod_address: AztecAddress, pubkeys: [Fie
 }
 
 
+pub fn compute_ecdsa_salt(authmod_address: AztecAddress, pubkeys: [Field; 64]) -> Field {
+    let mut serialized_args = [0; 65];
+    serialized_args[0] = authmod_address.to_field();
+    for i in 0..64 {
+        serialized_args[i + 1] = pubkeys[i];
+    }
+    debug_log_format("args {}", serialized_args);
+
+    // salt in ASCII is 11597108116 in decimal
+    poseidon2_hash_with_separator(serialized_args, 83657684)
+}
+
+
 // 0: first_pubkey_flag
 // 1: authmod_address
 // 2 - 65: signatures
 // 66 - 130: pubkeys (64 bytes)
 // 131: class_id
 
-pub fn verify_computed_address_from_witness(account: AztecAddress, init_args_hash: Field, class_id: Field) -> bool {
-    debug_log_format("init_args_hash {}", [init_args_hash]);
+// pub fn verify_computed_address_from_witness(account: AztecAddress, init_args_hash: Field, class_id: Field) -> bool {
+//     debug_log_format("init_args_hash {}", [init_args_hash]);
  
-    let args_hash = poseidon2_hash_with_separator([init_args_hash], GENERATOR_INDEX__FUNCTION_ARGS);
-    debug_log_format("args_hash {}", [args_hash.to_field()]);
-    let initialization_hash = poseidon2_hash_with_separator([0xc0772efc, args_hash], GENERATOR_INDEX__CONSTRUCTOR);
-    debug_log_format("initialization_hash {}", [initialization_hash.to_field()]);
+//     let args_hash = poseidon2_hash_with_separator([init_args_hash], GENERATOR_INDEX__FUNCTION_ARGS);
+//     debug_log_format("args_hash {}", [args_hash.to_field()]);
+//     let initialization_hash = poseidon2_hash_with_separator([0xc0772efc, args_hash], GENERATOR_INDEX__CONSTRUCTOR);
+//     debug_log_format("initialization_hash {}", [initialization_hash.to_field()]);
 
-    let class_id = ContractClassId::from_field(class_id);
-    debug_log_format("class_id {}", [class_id.to_field()]);
+//     let class_id = ContractClassId::from_field(class_id);
+//     debug_log_format("class_id {}", [class_id.to_field()]);
 
-    let salt = 1;
+//     let salt = 1;
+//     let deployer = AztecAddress::zero();
+
+//     let partial_address = PartialAddress::compute(class_id, salt, initialization_hash, deployer);
+//     debug_log_format("partial_address {}", [partial_address.to_field()]);
+
+//     // is this doable even if acc not publicly deployed?
+//     let pubkey = aztec::keys::getters::get_public_keys(account);
+//     let pubkey_hash = pubkey.hash();
+//     debug_log_format("pubkey_hash {}", [pubkey_hash.to_field()]);
+
+//     /// From aztec.js:
+//     // Given public keys and a partial address, we can compute our address in the following steps.
+//     // 1. preaddress = poseidon2([publicKeysHash, partialAddress], GeneratorIndex.CONTRACT_ADDRESS_V1);
+//     // 2. addressPoint = (preaddress * G) + ivpk_m
+//     // 3. address = addressPoint.x
+//     let computed_address = AztecAddress::compute(pubkey, partial_address);
+
+//     debug_log_format("computed_address {}", [computed_address.to_field()]);
+//     debug_log_format("account {}", [account.to_field()]);
+
+//     computed_address.eq(account)
+// }
+
+
+pub fn verify_computed_address_from_witness(account: AztecAddress, salt: Field, _class_id: Field) -> bool {
+    debug_log_format("salt {}", [salt]);
+    debug_log_format("class_id {}", [_class_id]);
+    let class_id = ContractClassId::from_field(_class_id);
+
+    let initialization_hash = 0;
     let deployer = AztecAddress::zero();
 
     let partial_address = PartialAddress::compute(class_id, salt, initialization_hash, deployer);
     debug_log_format("partial_address {}", [partial_address.to_field()]);
 
     // is this doable even if acc not publicly deployed?
-    let pubkey = aztec::keys::getters::get_public_keys(account);
-    let pubkey_hash = pubkey.hash();
-    debug_log_format("pubkey_hash {}", [pubkey_hash.to_field()]);
+    let account_pubkeys = aztec::keys::getters::get_public_keys(account);
+    debug_log_format("pubkey_hash {}", [account_pubkeys.hash().to_field()]);
 
     /// From aztec.js:
     // Given public keys and a partial address, we can compute our address in the following steps.
     // 1. preaddress = poseidon2([publicKeysHash, partialAddress], GeneratorIndex.CONTRACT_ADDRESS_V1);
     // 2. addressPoint = (preaddress * G) + ivpk_m
     // 3. address = addressPoint.x
-    let computed_address = AztecAddress::compute(pubkey, partial_address);
+    let computed_address = AztecAddress::compute(account_pubkeys, partial_address);
 
     debug_log_format("computed_address {}", [computed_address.to_field()]);
     debug_log_format("account {}", [account.to_field()]);

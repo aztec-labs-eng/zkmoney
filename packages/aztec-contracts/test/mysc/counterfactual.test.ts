@@ -87,4 +87,6 @@ describe("E2E counterfactual setup", () => {
 
     expect(senderAddress).toBe(sender.getAddress().toString())
   })
+
+  // TODO: Test calling non-init-check methods without initializing contract.
 })

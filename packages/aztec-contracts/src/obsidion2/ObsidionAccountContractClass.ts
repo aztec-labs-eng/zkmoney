@@ -7,6 +7,7 @@ import {
   CompleteAddress,
   type ContractArtifact,
   AccountWallet,
+  AztecNode,
 } from "@aztec/aztec.js"
 import { AuthWitnessProvider } from "@aztec/aztec.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
@@ -17,6 +18,7 @@ import { ObsidionAccount2ContractArtifact } from "../artifacts/ObsidionAccount2.
 export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthType(): number
+  getIsAuthKeyEverRotated(aztecNode: AztecNode, args: Fr[]): Promise<boolean>
   getDeploymentFunctionAndArgs(): Promise<{
     /** The name of the function used to deploy the contract */
     constructorName: string

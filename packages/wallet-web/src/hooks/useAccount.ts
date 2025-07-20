@@ -202,7 +202,7 @@ export const useAccount = () => {
       obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
         secretKey,
         obsidionAuthenticator,
-        ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
+        ACCOUNT_ADDRESS_SALT,
         {
           emailParams,
           register: true,

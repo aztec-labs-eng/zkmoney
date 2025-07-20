@@ -3,7 +3,6 @@ mod account_actions;
 mod bool_note;
 
 // TODO: use DelayedPrivateMutable instead of SharedMutable in the future. 
-// Q: with shared mutable used, is this even initializable?
 
 #[aztec]
 contract ObsidionAccount2 {   
@@ -31,7 +30,8 @@ contract ObsidionAccount2 {
 
     #[storage]
     struct Storage<Context> {
-        authenticator_enabled: Map<AztecAddress, SharedMutable<bool, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>    }
+        authenticator_enabled: Map<AztecAddress, SharedMutable<bool, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>   
+    }
 
     // Experimental: Passing constructor_hash to constructor binds it to this account address
     // so that constructor params, e.g. authmod address and signing pubkeys, are safely used in validate_with_initial_pubkeys().
@@ -39,7 +39,7 @@ contract ObsidionAccount2 {
     #[private]
     #[initializer]
     fn constructor(init_args_hash: Field) {}
-
+    
     #[private]
     #[noinitcheck]
     #[view]
@@ -91,7 +91,7 @@ contract ObsidionAccount2 {
 
         verification
     }
-
+    
     #[private]
     fn rotate(
         authenticator_address: AztecAddress,
@@ -178,6 +178,7 @@ contract ObsidionAccount2 {
             .enqueue(&mut context);
     }
 
+    /// ---- Internal functions ---- ///
     #[public]
     #[internal]
     fn _enable_authenticator(authenticator: AztecAddress, deployment: bool) {
@@ -197,13 +198,13 @@ contract ObsidionAccount2 {
     }
 
     /// ---- View functions ---- ///
-
     #[public]
     #[view]
     fn get_current_authenticator_enabled_delay(authenticator: AztecAddress) -> pub u32 {
         storage.authenticator_enabled.at(authenticator).get_current_delay()
     }
 
+    /// ---- Utility functions ---- ///
     #[utility]
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         storage.authenticator_enabled.at(authenticator).get_current_value()

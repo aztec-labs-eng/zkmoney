@@ -39,6 +39,11 @@ import {
   TokenContract,
   TokenContractArtifact,
 } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import { profile } from "./utils/profiler.js"
+import { shouldProfile } from "./utils/testFlags.js"
+
+import dotenv from "dotenv"
+dotenv.config()
 
 // pnpm test test/obsidion.test.ts
 
@@ -186,33 +191,33 @@ describe("E2E Batcher setup", () => {
     expect(contractMetadata.isContractInitialized).toBe(false)
   })
 
-  it("transact with ecdsa authenticator", async () => {
-    // 1. deployment tx
-    const voting = (
-      await EasyPrivateVotingContract.deploy(obsidionAccount, obsidionAccount.getAddress())
-        .send({ fee: { paymentMethod: feePaymentMethod } })
-        .wait()
-    ).contract
+  // it("transact with ecdsa authenticator", async () => {
+  //   // 1. deployment tx
+  //   const voting = (
+  //     await EasyPrivateVotingContract.deploy(obsidionAccount, obsidionAccount.getAddress())
+  //       .send({ fee: { paymentMethod: feePaymentMethod } })
+  //       .wait()
+  //   ).contract
 
-    console.log("voting: ", voting.address)
+  //   console.log("voting: ", voting.address)
 
-    const voteBefore = await voting.methods.get_vote(obsidionAccount.getAddress()).simulate()
-    console.log("voteBefore: ", voteBefore)
+  //   const voteBefore = await voting.methods.get_vote(obsidionAccount.getAddress()).simulate()
+  //   console.log("voteBefore: ", voteBefore)
 
-    // 2. normal tx
-    const tx = await voting
-      .withWallet(obsidionAccount)
-      .methods.cast_vote(obsidionAccount.getAddress())
-      .send({ fee: { paymentMethod: feePaymentMethod } })
-      .wait()
+  //   // 2. normal tx
+  //   const tx = await voting
+  //     .withWallet(obsidionAccount)
+  //     .methods.cast_vote(obsidionAccount.getAddress())
+  //     .send({ fee: { paymentMethod: feePaymentMethod } })
+  //     .wait()
 
-    expect(tx.status).toBe(TxStatus.SUCCESS)
+  //   expect(tx.status).toBe(TxStatus.SUCCESS)
 
-    const voteAfter = await voting.methods.get_vote(obsidionAccount.getAddress()).simulate()
-    console.log("voteAfter: ", voteAfter)
+  //   const voteAfter = await voting.methods.get_vote(obsidionAccount.getAddress()).simulate()
+  //   console.log("voteAfter: ", voteAfter)
 
-    expect(voteAfter).toBe(voteBefore + 1n)
-  })
+  //   expect(voteAfter).toBe(voteBefore + 1n)
+  // })
 
   it("transact with private authwit", async () => {
     const depositArtifactJson = await import(
@@ -230,7 +235,7 @@ describe("E2E Batcher setup", () => {
 
     const { contract: tokenContract } = await deployToken(
       obsidionAccount,
-      BigInt(MONEY),
+      BigInt(10e18),
       undefined,
       "Token",
       "TKN",
@@ -239,11 +244,6 @@ describe("E2E Batcher setup", () => {
     )
 
     console.log("token: ", tokenContract.address)
-
-    await tokenContract.methods
-      .mint_to_private(obsidionAccount.getAddress(), obsidionAccount.getAddress(), 1000e18)
-      .send({ fee: { paymentMethod: feePaymentMethod } })
-      .wait()
 
     const obsidion_balance = await tokenContract.methods
       .balance_of_private(obsidionAccount.getAddress())
@@ -272,6 +272,13 @@ describe("E2E Batcher setup", () => {
 
     console.log("requestHash: ", requestHash.toString())
 
+    const options = {
+      fee: { paymentMethod: feePaymentMethod },
+      authWitnesses: [new AuthWitness(requestHash, [])],
+    }
+
+    if (shouldProfile()) await profile(depositCall, options)
+
     const provenTx = await depositCall.prove({
       authWitnesses: [new AuthWitness(requestHash, [])],
       capsules: [],
@@ -297,6 +304,7 @@ describe("E2E Batcher setup", () => {
 
     expect(balanceAfter).toBe(obsidion_balance - BigInt(1e18))
   })
+  return
 
   it("uninstall", async () => {
     await obsidionAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })

@@ -39,6 +39,7 @@ export const EcdsaK256Module2ContractArtifact = loadContractArtifact(EcdsaK256Mo
 
 
 
+
 /**
  * Type-safe interface for contract EcdsaK256Module2;
  */

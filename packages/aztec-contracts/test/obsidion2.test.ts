@@ -385,46 +385,49 @@ describe("E2E Batcher setup", () => {
     expect(arePubkeysEqual(zeroPubKeys, expectedZeroPubKeys)).toBe(true)
   })
 
-  // it("simulate public calls", async () => {
-  //   const logger = createLogger("sim_pub")
+  /// TODO: what about not calling constructor forever...? there is no need lol
+  /// also, wonder what happens if u dont call constructor but set skipInitialization to false.
 
-  //   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+  it("simulate public calls", async () => {
+    const logger = createLogger("sim_pub")
 
-  //   const {
-  //     contract,
-  //     instance: bananaCoinInstance,
-  //     artifact: bananaCoinArtifact,
-  //   } = await deployToken(obsidionAccount, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
-  //   const bananaCoin = contract
-  //   console.log("deployed banana coin x")
+    const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-  //   const bananaInstance = await TokenContract.at(bananaCoin.address, obsidionAccount)
+    const {
+      contract,
+      instance: bananaCoinInstance,
+      artifact: bananaCoinArtifact,
+    } = await deployToken(obsidionAccount, BigInt(10e18), logger, "Banana", "BAN", 18, pxe)
+    const bananaCoin = contract
+    console.log("deployed banana coin x")
 
-  //   await bananaInstance.methods
-  //     .mint_to_public(obsidionAccount.getAddress(), MONEY)
-  //     .send({ fee: { paymentMethod } })
-  //     .wait()
+    const bananaInstance = await TokenContract.at(bananaCoin.address, obsidionAccount)
 
-  //   const args = [obsidionAccount.getAddress().toField()]
-  //   const functionSignature = "balance_of_public((Field))"
+    await bananaInstance.methods
+      .mint_to_public(obsidionAccount.getAddress(), MONEY)
+      .send({ fee: { paymentMethod } })
+      .wait()
 
-  //   // wait 3 seconds
-  //   await new Promise((resolve) => setTimeout(resolve, 3000))
+    const args = [obsidionAccount.getAddress().toField()]
+    const functionSignature = "balance_of_public((Field))"
 
-  //   const result = await simulatePublicCall(
-  //     obsidionAccount,
-  //     TokenContractArtifact,
-  //     functionSignature,
-  //     bananaCoin.address,
-  //     args,
-  //   )
+    // wait 3 seconds
+    await new Promise((resolve) => setTimeout(resolve, 3000))
 
-  //   console.log("result: ", BigInt(result.toString()))
-  //   expect(BigInt(result.toString())).toBe(BigInt(MONEY))
-  // })
+    const result = await simulatePublicCall(
+      obsidionAccount,
+      TokenContractArtifact,
+      functionSignature,
+      bananaCoin.address,
+      args,
+    )
 
-  //   expect(arePubkeysEqual(expectedZeroPubKeys, zeroPubKeys)).toBe(true)
-  // })
+    console.log("result: ", BigInt(result.toString()))
+    expect(BigInt(result.toString())).toBe(BigInt(MONEY))
+  })
+
+    expect(arePubkeysEqual(expectedZeroPubKeys, zeroPubKeys)).toBe(true)
+  })
 
   // TODO: rotate with auth mod service.
 
