@@ -54,19 +54,26 @@ describe("WebAuthn Authenticator", () => {
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     // contractService = ContractService.getInstance(node, pxe, "sandbox")
+    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
     contractService = ContractService.getInstance(
       node,
       pxe,
       "sandbox",
-      process.env.USE_LOCAL_ARTIFACT === "true"
+      isLocalArtifact
         ? {
             useHardcodedArtifact: true,
             useLocalArtifactForToken: true,
           }
         : undefined,
     )
+
     kernelAccountService = new KernelAccountService(pxe, node)
     deployerAddress = deployer.getAddress()
+
+    if (isLocalArtifact) {
+      contractService.setContractAddress("obsidionDeployerFPC", deployerAddress)
+    }
+
     eventHandler = new EventHandlerNode()
 
     //new identity registry service

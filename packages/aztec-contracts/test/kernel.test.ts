@@ -142,8 +142,6 @@ beforeAll(async () => {
 
 describe("E2E Batcher setup", () => {
   it("should successfully installed ecdsa authenticator", async () => {
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
-
     const isInstalled_Acc = await kernelAccountContract.methods
       .is_authenticator_enabled(ecdsaAuthenticatorContract.address)
       .simulate()
@@ -154,10 +152,10 @@ describe("E2E Batcher setup", () => {
     console.log("isInitialized_Acc: ", isInitialized_Acc)
     expect(isInitialized_Acc).toBe(true)
 
-    // const currentDelay = await kernelAccountContract.methods
-    //   .get_current_authenticator_enabled_delay(ecdsaAuthenticatorContract.address)
-    //   .simulate()
-    // expect(currentDelay).toBe(BigInt(SHARED_MUTABLE_DELAY))
+    const currentDelay = await kernelAccountContract.methods
+      .get_current_authenticator_enabled_delay(ecdsaAuthenticatorContract.address)
+      .simulate()
+    expect(currentDelay).toBe(BigInt(SHARED_MUTABLE_DELAY))
 
     const isInstalled_Mod = await ecdsaAuthenticatorContract.methods
       .is_installed(kernelAccount.getAddress())
