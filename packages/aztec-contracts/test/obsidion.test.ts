@@ -97,6 +97,7 @@ describe("E2E obsidion account setup", () => {
       ecdsaSigningKey,
     )
 
+    // salt = hash( authmod + signing pubkeys )
     salt = await ecdsaAuthWitnessProvider.getSalt()
 
     // create a new secret key

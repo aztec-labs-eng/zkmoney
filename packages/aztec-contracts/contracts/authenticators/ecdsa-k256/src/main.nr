@@ -5,29 +5,22 @@ use dep::sha256;
 contract EcdsaK256Module {
     use dep::aztec::{
         messages::logs::note::encode_and_encrypt_note_unconstrained,
-        keys::getters::get_public_keys,
-        macros::{functions::{initializer, noinitcheck, private, public, view, internal, utility}, storage::storage},
-        note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
+        macros::{functions::{private, public, view, internal, utility}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{
-            FunctionSelector, Map, NoteGetterOptions, PublicContext, PrivateContext,
-            PrivateMutable, SharedMutable, PrivateImmutable,
-        },
+        prelude::{Map, PublicContext, PrivateContext, SharedMutable, PrivateImmutable},
         protocol_types::{traits::{ToField, FromField}, address::AztecAddress},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
-    use dep::std;
     use dep::sha256::sha256_var;
 
     use dep::parser::{extract_pubkeys_32, verify_computed_address_from_witness, compute_ecdsa_salt, parse_field_64_pubkey_to_u8_32, u8_32_to_field_array};
-    use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN, PUBKEY_MAX_INDEX};
-    use dep::authenticator_interface::INSTALL_KEYS_LEN;
+    use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, MAX_WITNESS_LEN, INSTALL_KEYS_LEN, PUBKEY_MAX_INDEX};
     use dep::ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
 
     #[storage]
     struct Storage<Context> {
-        public_keys: Map<AztecAddress, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
+        public_keys: Map<AztecAddress, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>, 
         pubkey_index: Map<AztecAddress, SharedMutable<Field, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
     }
 
@@ -167,7 +160,6 @@ contract EcdsaK256Module {
         let witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
         assert(witness.is_stateless, "invalid flag");
         assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
-
 
         // Validation fails if a new pubkey has been installed already.
         let pubkey_index = storage.pubkey_index.at(sender).get_current_value();

@@ -7,15 +7,11 @@ mod bool_note;
 #[aztec]
 contract ObsidionAccount {   
     use dep::aztec::{
-        macros::{
-            functions::{initializer, internal, noinitcheck, private, public, utility, view},
-            storage::storage,
-        },
+        macros::{functions::{internal, private, public, utility, view},storage::storage},
         messages::logs::note::encode_and_encrypt_note_unconstrained,
-        note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateContext, SharedMutable, PrivateImmutable},
-        protocol_types::traits::{ToField, FromField},
+        prelude::{Map, PrivateContext, SharedMutable, PrivateImmutable},
+        protocol_types::{address::AztecAddress, traits::{ToField, FromField}},
     };
 
     use dep::authwit::{
@@ -24,21 +20,17 @@ contract ObsidionAccount {
         entrypoint::{app::AppPayload, fee::FeePayload},
     };
 
+    use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INSTALL_KEYS_LEN, MAX_WITNESS_LEN};
+    use dep::authenticator_interface::Authenticator;
+
     use crate::bool_note::BoolNote;
     use crate::account_actions::AccountActions;
-    use dep::constants::{CHANGE_AUTHORIZED_DELAY_BLOCKS, INITIAL_DELAY_BLOCKS, MAX_WITNESS_LEN};
-    use dep::authenticator_interface::{Authenticator, INSTALL_KEYS_LEN};
 
     #[storage]
     struct Storage<Context> {
         authenticator_enabled: Map<AztecAddress, SharedMutable<bool, CHANGE_AUTHORIZED_DELAY_BLOCKS, Context>, Context>,
-        authwits: Map<Field, PrivateImmutable<BoolNote, Context>, Context>
+        used_meta_payloads_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>
     }
-
-    /// Random thoughts:
-    /// since tx and token authwits are batched, we can store it in entrypoint() and just check it in this method
-    /// to avoid running signature verification two times in the same tx.
-    /// q is if its secure to permanently set true for a combined payload hash. 
 
     #[private]
     #[view]
@@ -48,8 +40,8 @@ contract ObsidionAccount {
 
         let meta_payloads_hash = actions.compute_payload_hash_for_authwit(inner_hash);
 
-        let authwit_exists = storage.authwits.at(meta_payloads_hash).get_note();
-        assert(authwit_exists.boolean, "Authwit not found");
+        let authwit_exists = storage.used_meta_payloads_hashes.at(meta_payloads_hash).get_note();
+        assert(authwit_exists.boolean, "Meta payloads hash not found");
 
         IS_VALID_SELECTOR
     }
@@ -77,20 +69,24 @@ contract ObsidionAccount {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
         let actions = AccountActions::init(&mut context, is_valid_impl);
 
+        // 1. compute meta_payloads_hash
         let meta_payloads_hash = actions.compute_meta_payloads_hash(app_payload, fee_payload, intent_hashes);
         debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
-        // save meta_payloads_hash in storage
+
+        // 2. save meta_payloads_hash in storage
         // so that verify_private_authwit() can check if the authwit is valid in _entrypoint_with_intent().
         let note = BoolNote::new(true, context.this_address());
-        storage.authwits.at(meta_payloads_hash).initialize(note).emit(
+        storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(note).emit(
             encode_and_encrypt_note_unconstrained(&mut context, context.this_address(), context.this_address()),
         );
 
+        // 3. verify authwit and execute payloads()
         actions._entrypoint_with_intent(app_payload, fee_payload, meta_payloads_hash, cancellable);
 
-        // consideration: here should i push meta_payloads_hash as nullifier?
-        // otherwise, this authwit will be replayable.
+        // 4. push meta_payloads_hash as nullifier. otherwise, this authwit will be replayable.
         context.push_nullifier(meta_payloads_hash);
+
+        debug_log("[ObsidionAccount] entrypoint_with_intent done");
     }
 
     #[contract_library_method]
@@ -110,8 +106,7 @@ contract ObsidionAccount {
             verification = Authenticator::at(authenticator_address).validate_with_initial_pubkeys(outer_hash).call(context);
         } else {
             // 1 -> validate()
-            // If not deployed but only intiialized, this will fail, meaning that acc has to be publicly deployed or 
-            // this check should be removed. To make this work w/o public deployment, we gotta use DelayedPrivateMutable instead of SharedMutable.
+            // If this account is not publicly deployed, this will fail. 
             let is_enabled = storage.authenticator_enabled.at(authenticator_address).get_current_value();
             assert(is_enabled, "authenticator not installed");
 
@@ -220,13 +215,6 @@ contract ObsidionAccount {
     fn _disable_authenticator(authenticator: AztecAddress) {
         debug_log("[ObsidionAccount] _disable_authenticator...");
         storage.authenticator_enabled.at(authenticator).schedule_value_change(false);
-    }
-
-    /// ---- View functions ---- ///
-    #[public]
-    #[view]
-    fn get_current_authenticator_enabled_delay(authenticator: AztecAddress) -> pub u32 {
-        storage.authenticator_enabled.at(authenticator).get_current_delay()
     }
 
     /// ---- Utility functions ---- ///

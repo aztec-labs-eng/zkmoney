@@ -5,6 +5,8 @@ use dep::aztec::{
 use aztec::protocol_types::traits::Deserialize;
 use dep::constants::MAX_WITNESS_LEN;
 
+// NOTE: this is in lib as this'll be used for EcdsaP256Module ( for mobile )
+
 pub struct EcdsaAuthWitness {
     is_stateless: bool,
     authmod_address: AztecAddress,

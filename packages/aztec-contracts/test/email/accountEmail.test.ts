@@ -47,7 +47,6 @@ import dotenv from "dotenv"
 import { EmailParams } from "../../src/utils/types.js"
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
 import { createAztecNode } from "../helper.js"
-import { sendEmptyTxs } from "../../src/utils/index.js"
 dotenv.config()
 
 //there is new version of this test coming
@@ -249,22 +248,12 @@ describe("deploy email in account constructor", () => {
     const SALT = Fr.random()
 
     // instantiate and deploy ObsidionAccount contract
-    const {
-      obsidionAccount: obsidionAccountWallet,
-      txHash,
-      txPromise,
-    } = await obsidionAccountService.createObsidionAccountWallet(
+    obsidionAccount = await obsidionAccountService.createObsidionAccountWallet(
       secretKey,
       devAuthWitnessProvider,
       deployer,
-      {
-        salt: SALT,
-        feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-      },
+      { salt: SALT },
     )
-    await txHash
-    await txPromise
-    obsidionAccount = obsidionAccountWallet
 
     console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())
     expect(obsidionAccount).toBeDefined()
@@ -275,9 +264,8 @@ describe("deploy email in account constructor", () => {
     let deployer = (await getDeployedTestAccountsWallets(pxe))[0]
 
     // Deploy authenticator
-    let ecdsaAuthenticatorContract2 = (
-      await EcdsaK256ModuleContract.deploy(deployer, artifact).send().wait()
-    ).contract
+    let ecdsaAuthenticatorContract2 = (await EcdsaK256ModuleContract.deploy(deployer).send().wait())
+      .contract
 
     emailParams = {
       emailRegistryAddr: emailRegistryAddress,
