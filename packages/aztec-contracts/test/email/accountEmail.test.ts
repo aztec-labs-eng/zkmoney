@@ -251,8 +251,8 @@ describe("deploy email in account constructor", () => {
     obsidionAccount = await obsidionAccountService.createObsidionAccountWallet(
       secretKey,
       devAuthWitnessProvider,
-      deployer,
-      { salt: SALT },
+      // deployer,
+      // { salt: SALT },
     )
 
     console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())

@@ -17,16 +17,9 @@ import { ObsidionAccountContractArtifact } from "../artifacts/ObsidionAccount.js
 export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthType(): number
-  // getDeploymentFunctionAndArgs(): Promise<{
-  //   /** The name of the function used to deploy the contract */
-  //   constructorName: string
-  //   /** The args to the function used to deploy the contract */
-  //   constructorArgs: any[]
-  // }>
   getAddress(): AztecAddress
   getAuthenticator(): ObsidionAuthenticatorInterface
   setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void
-  // setRotated(): void
 }
 
 export class ObsidionAccountContractClass extends DefaultAccountContract {

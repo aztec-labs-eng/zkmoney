@@ -1,29 +1,10 @@
 import { assert } from "ts-essentials"
-import {
-  AuthWitness,
-  AztecAddress,
-  AztecNode,
-  FunctionCall,
-  FunctionSelector,
-  FunctionType,
-  Wallet,
-} from "@aztec/aztec.js"
+import { AuthWitness, AztecAddress, AztecNode } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
-import {
-  padWitness,
-  Witness,
-  AUTH_TYPE,
-  createTxFromPublicCalls,
-  padDeploymentArgs,
-} from "../../utils/index.js"
+import { padWitness, Witness, AUTH_TYPE, padDeploymentArgs } from "../../utils/index.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { Ecdsa, poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
-import { GeneratorIndex } from "@aztec/constants"
-import {
-  EcdsaK256ModuleContract,
-  EcdsaK256ModuleContractArtifact,
-} from "../../artifacts/EcdsaK256Module.js"
-import { ContractService } from "../../services/ContractService.js"
+import { getCurrentPubkeyIndex } from "./utils.js"
 
 export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
   private isInitialPubkeys: boolean | undefined = undefined
@@ -66,50 +47,8 @@ export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
       return this.isInitialPubkeys
     }
 
-    const functionName = "get_current_pubkey_index"
-    const artifact = EcdsaK256ModuleContractArtifact
-    const funcCall = new FunctionCall(
-      functionName,
-      this.getAddress(),
-      await FunctionSelector.fromSignature(functionName + "((Field))"),
-      FunctionType.PUBLIC,
-      true,
-      args,
-      artifact.functions.find((f) => f.name === functionName)?.returnTypes ?? [],
-    )
-
-    const info = await aztecNode.getNodeInfo()
-    const blockHeader = (await aztecNode.getBlockHeader())!
-
-    const tx = await createTxFromPublicCalls({ info, blockHeader }, [funcCall])
-    const result = await aztecNode.simulatePublicCalls(tx)
-    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
-
-    if (!returnValues || !returnValues[0] || !returnValues[0][0]) {
-      this.isInitialPubkeys = false
-      return false
-    }
-
-    console.log("returnValues: ", returnValues)
-
-    this.isInitialPubkeys = returnValues[0][0].isZero()
+    this.isInitialPubkeys = await getCurrentPubkeyIndex(this.getAddress(), aztecNode, args)
     return this.isInitialPubkeys
-  }
-
-  // // probably better rename this into "getInstallParams" or getSaltHash
-  async getDeploymentFunctionAndArgs() {
-    console.log("[ECDSA K256] getDeploymentFunctionAndArgs...")
-    const signingPublicKey = await this.getPubkeys()
-
-    const args = [this.address.toField(), ...signingPublicKey]
-    // salt in ASCII is 11597108116 in decimal
-    const saltHash = await poseidon2HashWithSeparator(args, 83657684)
-
-    console.log("salt hash: ", saltHash.toString())
-    return {
-      constructorName: "constructor",
-      constructorArgs: [saltHash],
-    }
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {

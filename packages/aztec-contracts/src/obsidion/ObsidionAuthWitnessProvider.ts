@@ -3,6 +3,7 @@ import { AuthWitness } from "@aztec/aztec.js"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractClass.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { getSigOffset } from "./authenticators/utils.js"
 
 export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderInterface {
   // accountClassId acts as a flag to indicate that the witness is for a deployment
@@ -44,13 +45,15 @@ export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderI
       )
       console.log("[ObsidionAuthWitnessProvider] authKeyFrArray length: ", authKeyFrArray.length)
 
-      // Insert authKey at index 66
+      const sigOffset = getSigOffset(this.getAuthType())
+
+      // Insert pubkey
       for (let i = 0; i < 64; i++) {
-        authWitness.witness[66 + i] = authKeyFrArray[i]!
+        authWitness.witness[sigOffset + i] = authKeyFrArray[i]!
       }
 
-      // Insert classId after authKey (at index 66 + 64 = 130)
-      authWitness.witness[131] = this.accountClassId
+      // Insert classId
+      authWitness.witness[sigOffset + 65] = this.accountClassId
       console.log("[ObsidionAuthWitnessProvider] authWitness length: ", authWitness.witness.length)
 
       // Create a new AuthWitness with the modified witness
