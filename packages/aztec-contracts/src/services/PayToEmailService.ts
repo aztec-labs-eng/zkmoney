@@ -15,7 +15,13 @@ import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { EventEmitter } from "eventemitter3"
 import { AccountEscrowContract } from "../artifacts/AccountEscrow.js"
-import { bytesToFields, EMAIL_LEN, stringToFixedByteArray, JwtInput } from "../email/utils.js"
+import {
+  bytesToFields,
+  EMAIL_LEN,
+  stringToFixedByteArray,
+  JwtInput,
+  encodeJwtInput,
+} from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { createAsyncTransaction } from "../utils/helper.js"
@@ -414,7 +420,7 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", "proving and sending", 40)
 
           // Prepare the claim transaction
-          const claimTx = escrowInstance.methods.claim(jwt as any, emailRegistryAddress)
+          const claimTx = escrowInstance.methods.claim(encodeJwtInput(jwt), emailRegistryAddress)
 
           // Execute the transaction
           const claimTxSend = claimTx.send({ ...options })

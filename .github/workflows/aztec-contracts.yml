@@ -167,6 +167,11 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- escrow_ac_two_pxe.test.ts
 
+      - name: Run Pay to Email Service Tests
+        run: |
+          cd packages/aztec-contracts
+          pnpm test -- paytoEmailService.test.ts
+
       - name: Stop Background Processes
         if: always()
         run: |
