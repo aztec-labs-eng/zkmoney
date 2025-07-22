@@ -9,40 +9,42 @@ import {
   AztecAddress,
   AuthWitness,
   computeAuthWitMessageHash,
-  SentTx,
   loadContractArtifact,
   NoirCompiledContract,
 } from "@aztec/aztec.js"
+import { Ecdsa } from "@aztec/foundation/crypto"
 import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import { SANDBOX_URL, TIMEOUT } from "./constants.js"
 import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+  simulatePublicCall,
+  ContractService,
+  ObsidionAccountService,
   EcdsaKAuthenticator,
   ObsidionAccount,
   ObsidionAccountContractClass,
   ObsidionAccountWalletWithKey,
   ObsidionAuthenticatorInterface,
-} from "../src/obsidion/index.js"
-import { EcdsaK256ModuleContract } from "../src/artifacts/index.js"
-import { sendEmptyTx, sendEmptyTxs, SHARED_MUTABLE_DELAY } from "../src/utils/index.js"
-import { Ecdsa } from "@aztec/foundation/crypto"
+  EcdsaK256ModuleContract,
+  sendEmptyTx,
+  sendEmptyTxs,
+  SHARED_MUTABLE_DELAY,
+  TokenContract,
+  DepositContract,
+} from "../src/index.js"
 import {
-  getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
-} from "../src/fee/sponsored_feepayment_method.js"
-import { createAztecNode, deployToken } from "./helper.js"
-import { simulatePublicCall } from "../src/utils/simulatePublic.js"
-import { ContractService, ObsidionAccountService } from "../src/services/index.js"
+  SANDBOX_URL,
+  TIMEOUT,
+  createAztecNode,
+  deployToken,
+  getContractService,
+  profile,
+  shouldProfile,
+} from "./utils/index.js"
 // import {
 //   TokenContract,
 //   TokenContractArtifact,
 // } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
-import { TokenContract } from "../src/artifacts/Token.js"
-import { DepositContract } from "../src/artifacts/Deposit.js"
-import { profile } from "./utils/profiler.js"
-import { shouldProfile } from "./utils/testFlags.js"
-
-import dotenv from "dotenv"
-dotenv.config()
 
 // pnpm test test/obsidion.test.ts
 
@@ -70,31 +72,14 @@ let secondNewPubKeys: { x: bigint[]; y: bigint[] }
 beforeAll(async () => {
   pxe = createPXEClient(SANDBOX_URL)
   aztecNode = await createAztecNode(SANDBOX_URL)
-
   deployer = (await getInitialTestAccountsWallets(pxe))[0]
   console.log("deployer address: ", deployer.getAddress().toString())
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-
-  contractService = ContractService.getInstance(
-    aztecNode,
-    pxe,
-    "sandbox",
-    isLocalArtifact
-      ? {
-          useHardcodedArtifact: true,
-          useLocalArtifactForToken: true,
-        }
-      : undefined,
-  )
+  contractService = getContractService(pxe, aztecNode, deployer.getAddress())
 
   obsidionAccountService = new ObsidionAccountService(pxe, aztecNode)
-
-  if (isLocalArtifact) {
-    contractService.setContractAddress("obsidionDeployerFPC", deployer.getAddress())
-  }
 
   const pre_artifact = await import(
     "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"

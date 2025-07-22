@@ -1,5 +1,4 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { EmailRegistryContract, EcdsaK256ModuleContract } from "../../src/artifacts/index.js"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -12,25 +11,37 @@ import {
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
-import { SANDBOX_URL } from "../constants.js"
-import { bytesToFields, prepareJwtFromGoogle, JwtInput, PublicKeyRegistry } from "../../src/email"
-import { EmailRegistryService, ContractService, ObsidionAccountService } from "../../src/services"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
-import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
-import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { ObsidionAccountWalletWithKey, EcdsaKAuthenticator } from "../../src/obsidion/index.js"
-import { createAztecNode } from "../helper.js"
 import { GasSettings } from "@aztec/stdlib/gas"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import path from "path"
 import {
+  EmailRegistryContract,
+  EcdsaK256ModuleContract,
+  bytesToFields,
+  prepareJwtFromGoogle,
+  JwtInput,
+  PublicKeyRegistry,
+  EmailRegistryService,
+  ContractService,
+  ObsidionAccountService,
+  ObsidionAccountWalletWithKey,
+  EcdsaKAuthenticator,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method.js"
-import { EmailTransactionResult } from "../../src/utils/types.js"
-import dotenv from "dotenv"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
-dotenv.config()
+  EmailTransactionResult,
+  sendEmptyTxs,
+} from "../../src"
+import {
+  SANDBOX_URL,
+  setupFetchInterceptor,
+  restoreFetch,
+  generateJwks,
+  generateJwt,
+  loadKeyPairs,
+  createAztecNode,
+  getContractService,
+} from "../utils"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -185,10 +196,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     deployerWallet = wallets[1]
 
     // Setup contract service
-    contractService = ContractService.getInstance(node, pxe, "sandbox", {
-      useHardcodedArtifact: true,
-      useLocalArtifactForToken: false,
-    })
+    contractService = getContractService(pxe, node)
 
     const networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
 

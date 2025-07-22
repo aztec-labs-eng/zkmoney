@@ -1,7 +1,6 @@
 //test to make account, simulate the load of the pxe
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { ContractName, ContractService, isContractArtifact } from "../../src/services/index.js"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -12,20 +11,20 @@ import {
   deriveKeys,
   Fr,
   makeFetch,
+  PXE,
 } from "@aztec/aztec.js"
-import { PXE } from "@aztec/aztec.js"
 import {
+  ContractService,
+  isContractArtifact,
   getSponsoredFeePaymentMethod,
   OBSIDION_DEPLOYER_SECRET_KEY,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/index.js"
-import {
   ADDRESS_REGISTRY_URL,
   ARTIFACT_REGISTRY_URL,
   TESTNET_TIMEOUT,
-} from "../../src/utils/constants.js"
-import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry.js"
-import { createAccount } from "../helper.js"
+  IdentityRegistryContract,
+} from "../../src"
+import { createAccount } from "../utils/helper.js"
 
 // command to start a pxe that is connected to testnet node
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io

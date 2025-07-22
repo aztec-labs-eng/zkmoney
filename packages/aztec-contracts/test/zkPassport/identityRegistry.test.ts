@@ -2,8 +2,7 @@
 //will use my own originally
 //can have a test later that includes the helper functions
 //that process the data.
-
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { beforeAll, describe, expect, it } from "vitest"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -16,22 +15,20 @@ import {
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
-import { beforeAll, describe, expect, it } from "vitest"
-import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
-import { ContractProofData, ContractService } from "../../src/services"
-import { createAztecNode } from "../helper"
-import { IdentityRegistryService } from "../../src/services"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import {
+  IdentityRegistryContract,
+  ContractProofData,
+  ContractService,
+  IdentityRegistryService,
+  ZKPassportHelper,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method"
-import { sendEmptyTxs } from "../../src/utils"
+} from "../../src/index.js"
+import { createAztecNode, getContractService } from "../utils"
+import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { assert } from "ts-essentials"
-import dotenv from "dotenv"
-dotenv.config()
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -59,22 +56,8 @@ describe("ZkPassport Proof Verification", () => {
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
+    contractService = getContractService(pxe, node)
     user = (await getDeployedTestAccountsWallets(pxe))[1]
-
-    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-
-    contractService = ContractService.getInstance(
-      node,
-      pxe,
-      "sandbox",
-      isLocalArtifact
-        ? {
-            useHardcodedArtifact: true,
-            useLocalArtifactForToken: true,
-          }
-        : undefined,
-    )
-
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     deployerAddress = deployer.getAddress()
 

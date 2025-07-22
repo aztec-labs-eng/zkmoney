@@ -15,22 +15,26 @@ import {
   Fq,
   AccountWalletWithSecretKey,
 } from "@aztec/aztec.js"
-
-import { FPCContract, FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { setupSandbox, createAccount, FeesTest, deployToken, createAztecNode } from "../helper.js"
-import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { getDeployedSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
+import { FPCContract, FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
+import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method.js"
-import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment_method.js"
-import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+  getDeployedSponsoredFPCAddress,
+} from "../../src/fee/index.js"
+import {
+  setupSandbox,
+  createAccount,
+  FeesTest,
+  deployToken,
+  createAztecNode,
+} from "../utils/helper.js"
 
 //test for aztecs fee paying contract
 
@@ -382,7 +386,7 @@ describe("FeePay", () => {
 
     const options: SendMethodOptions = {
       fee: { gasSettings, paymentMethod: paymentMethodbob },
-      nonce: Fr.random(),
+      txNonce: Fr.random(),
     }
 
     //fee juice balance of the fee pay contract

@@ -1,6 +1,6 @@
 //similar to the happypath test but using the paytoEmailService
 
-import { ObsidionAccountService } from "../../src/services/ObsidionAccountService"
+import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -8,42 +8,42 @@ import {
   createLogger,
   createPXEClient,
   Fr,
-  loadContractArtifact,
-  NoirCompiledContract,
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
-import { SANDBOX_URL, TIMEOUT } from "../constants"
-import { createAccount, createAccountWithoutSecretKey, createAztecNode } from "../helper"
+import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import path from "path"
 import {
   ContractService,
   EmailRegistryService,
   TokenService,
   PayToEmailService,
-} from "../../src/services"
-import { EcdsaK256ModuleContract } from "../../src/artifacts/EcdsaK256Module"
-import {
+  EcdsaK256ModuleContract,
   AccountEscrowContract,
   EmailRegistryContract,
   ObsidionAccountContract,
-} from "../../src/artifacts"
-import { EcdsaKAuthenticator, ObsidionAccountWalletWithKey } from "../../src/obsidion"
-import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import {
+  EcdsaKAuthenticator,
+  ObsidionAccountWalletWithKey,
+  ObsidionAccountService,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method"
-import { prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
-import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { generateJwks } from "../utils/jwt"
-import { loadKeyPairs } from "../utils/jwt"
-import { generateJwt } from "../utils/jwt"
-import path from "path"
-import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { sendEmptyTxs } from "../../src/utils"
+  prepareJwtFromGoogle,
+  PublicKeyRegistry,
+  sendEmptyTxs,
+} from "../../src"
+import {
+  SANDBOX_URL,
+  createAccount,
+  createAccountWithoutSecretKey,
+  createAztecNode,
+  generateJwks,
+  loadKeyPairs,
+  generateJwt,
+  setupFetchInterceptor,
+  restoreFetch,
+} from "../utils"
 
 //will need to test the direct transfer using this too
 

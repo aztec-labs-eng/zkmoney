@@ -1,5 +1,4 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -12,31 +11,30 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
-import { SANDBOX_URL } from "../constants.js"
 import {
+  EmailRegistryContract,
   bytesToFields,
   emailToFixedByteArray,
   prepareJwtFromGoogle,
   JwtInput,
   PublicKeyRegistry,
-} from "../../src/email/index.js"
-import { ContractService, EmailRegistryService } from "../../src/services"
+  ContractService,
+  EmailRegistryService,
+  ObsidionAccountWalletWithKey,
+  EmailTransactionResult,
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../../src"
 import {
   setupFetchInterceptor,
   restoreFetch,
   generateJwks,
   generateJwt,
   loadKeyPairs,
-} from "../utils/index.js"
-import { ObsidionAccountWalletWithKey } from "../../src/obsidion/ObsidionAccountWalletWithKey.js"
-import { createAztecNode } from "../helper.js"
-import { EmailTransactionResult } from "../../src/utils/types.js"
-import {
-  getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method.js"
-import dotenv from "dotenv"
-dotenv.config()
+  createAztecNode,
+  SANDBOX_URL,
+  getContractService,
+} from "../utils"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -185,11 +183,7 @@ describe("EmailRegistryContract", () => {
     registryDeployer = wallets[0]
     user = wallets[1]
 
-    contractService = ContractService.getInstance(node, pxe, "sandbox", {
-      useHardcodedArtifact: true,
-      useLocalArtifactForToken: false,
-    })
-
+    contractService = getContractService(pxe, node)
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
     })

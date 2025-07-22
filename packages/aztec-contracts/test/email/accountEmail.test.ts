@@ -1,11 +1,7 @@
 //This is a test with a modified kernal account to have the option to add the email during creation of the account.
 
-import { beforeAll, it, describe, expect, beforeEach, afterAll } from "vitest"
-import {
-  DevModuleContract,
-  EcdsaK256ModuleContract,
-  EmailRegistryContract,
-} from "../../src/artifacts/index.js"
+import { beforeAll, it, describe, expect, afterAll } from "vitest"
+import path from "path"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -17,36 +13,34 @@ import {
 } from "@aztec/aztec.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import path from "path"
-
-import { ContractService, EmailRegistryService, ObsidionAccountService } from "../../src/services"
 import {
+  DevModuleContract,
+  EcdsaK256ModuleContract,
+  EmailRegistryContract,
+  ContractService,
+  EmailRegistryService,
+  ObsidionAccountService,
   bytesToFields,
   PublicKeyRegistry,
   prepareJwtFromGoogle,
   JwtInput,
   encodeJwtInput,
-} from "../../src/email/index.js"
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+  DevAuthenticator,
+  EcdsaKAuthenticator,
+  ObsidionAccountWalletWithKey,
+} from "../../src"
 import {
   restoreFetch,
   loadKeyPairs,
   generateJwks,
   generateJwt,
   setupFetchInterceptor,
-} from "../utils/index.js"
-import {
-  getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method.js"
-import {
-  DevAuthenticator,
-  EcdsaKAuthenticator,
-  ObsidionAccountWalletWithKey,
-} from "../../src/obsidion/index.js"
-import { SANDBOX_URL } from "../constants.js"
-import { createAztecNode } from "../helper.js"
-import dotenv from "dotenv"
-dotenv.config()
+  SANDBOX_URL,
+  createAztecNode,
+  getContractService,
+} from "../utils"
 
 //there is new version of this test coming
 
@@ -129,17 +123,7 @@ describe("deploy email in account constructor", () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
 
-    contractService = ContractService.getInstance(
-      node,
-      pxe,
-      "sandbox",
-      process.env.USE_LOCAL_ARTIFACT === "true"
-        ? {
-            useHardcodedArtifact: true,
-            useLocalArtifactForToken: false,
-          }
-        : undefined,
-    )
+    contractService = getContractService(pxe, node)
 
     wallets = await getDeployedTestAccountsWallets(pxe)
     registryDeployer = wallets[0]

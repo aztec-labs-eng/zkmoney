@@ -5,7 +5,6 @@ import {
   Fr,
   GrumpkinScalar,
   PXE,
-  Schnorr,
   Logger,
   type Wallet,
   createLogger,
@@ -14,41 +13,52 @@ import {
   L1FeeJuicePortalManager,
   AccountWallet,
   createAztecNodeClient,
-  deriveKeys,
-  FeeJuicePaymentMethod,
   AccountManager,
   Contract,
   loadContractArtifact,
   NoirCompiledContract,
 } from "@aztec/aztec.js"
-import { beforeAll, it, describe, expect } from "vitest"
+import { expect } from "vitest"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 // import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
-import { TokenContract } from "../src/artifacts/Token.js"
+import { TokenContract } from "../../src/artifacts/Token.js"
 
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
-} from "./aztec/gas_portal_test_harness.js"
+} from "../aztec/gas_portal_test_harness.js"
 import { mnemonicToAccount } from "viem/accounts"
 import { waitForPXE } from "@aztec/aztec.js"
 import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
-import { computePartialAddress } from "@aztec/stdlib/contract"
-import { ViemPublicClient, type ExtendedViemWalletClient } from "@aztec/ethereum"
-import {
-  getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
-} from "../src/fee/sponsored_feepayment_method.js"
-import type {
-  AztecNodeAdmin,
-  GetContractClassLogsResponse,
-  GetPublicLogsResponse,
-} from "@aztec/stdlib/interfaces/client"
-import assert from "assert"
-const SPONSORED_FPC_SALT = new Fr(0)
+import { type ExtendedViemWalletClient } from "@aztec/ethereum"
+import { getSponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
+import type { AztecNodeAdmin } from "@aztec/stdlib/interfaces/client"
+import { assert } from "ts-essentials"
+import { ContractService } from "../../src/index.js"
+import dotenv from "dotenv"
+dotenv.config()
+
+export const getContractService = (
+  pxe: PXE,
+  node: AztecNode,
+  obsidionDeployerFPC?: AztecAddress,
+) => {
+  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+
+  const contractService = ContractService.getInstance(node, pxe, "sandbox", {
+    useHardcodedArtifact: isLocalArtifact,
+    useLocalArtifactForToken: isLocalArtifact,
+  })
+
+  if (obsidionDeployerFPC) {
+    contractService.setContractAddress("obsidionDeployerFPC", obsidionDeployerFPC)
+  }
+
+  return contractService
+}
 
 const MNEMONIC = "test test test test test test test test test test test junk"
 
@@ -152,7 +162,7 @@ export async function deployToken(
   }
 
   const pre_artifact = await import(
-    "../src/artifacts/target/wonderland_token/token_contract-Token.json"
+    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
   )
   const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
@@ -203,7 +213,7 @@ export async function mintTokensToPrivate(
   pxe: PXE,
 ) {
   const pre_artifact = await import(
-    "../src/artifacts/target/wonderland_token/token_contract-Token.json"
+    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
   )
   const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   const tokenAsMinter = await Contract.at(token.address, tokenArtifact, minterWallet)
@@ -241,7 +251,7 @@ export async function expectTokenBalance(
   logger: Logger,
 ) {
   const pre_artifact = await import(
-    "../src/artifacts/target/wonderland_token/token_contract-Token.json"
+    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
   )
   const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   // Then check the balance

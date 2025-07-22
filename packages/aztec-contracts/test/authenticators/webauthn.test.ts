@@ -1,6 +1,6 @@
 //deploy the webauthn module, create an account with it
 //use all of the things
-
+import { beforeAll, describe, expect, it } from "vitest"
 import {
   AccountWalletWithSecretKey,
   AuthWitness,
@@ -10,8 +10,6 @@ import {
   Fr,
   PXE,
 } from "@aztec/aztec.js"
-import { beforeAll, describe, expect, it } from "vitest"
-import { createAztecNode } from "../helper"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import {
   ContractService,
@@ -22,11 +20,10 @@ import {
   ObsidionAccountService,
   WebAuthnAPINode,
   WebAuthnAuthenticatorService,
-} from "../../src/services"
-import { padDeploymentArgs, SHARED_MUTABLE_DELAY } from "../../src/utils/index.js"
-import { sendEmptyTx, sendEmptyTxs } from "../../src/utils/helper.js"
-import dotenv from "dotenv"
-dotenv.config()
+  padDeploymentArgs,
+  sendEmptyTx,
+} from "../../src"
+import { createAztecNode, getContractService } from "../utils"
 
 describe("WebAuthn Authenticator", () => {
   let pxe: PXE
@@ -51,28 +48,11 @@ describe("WebAuthn Authenticator", () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
     user = (await getDeployedTestAccountsWallets(pxe))[1] // TODO has to be obsidion acc
-
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-    // contractService = ContractService.getInstance(node, pxe, "sandbox")
-    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    contractService = ContractService.getInstance(
-      node,
-      pxe,
-      "sandbox",
-      isLocalArtifact
-        ? {
-            useHardcodedArtifact: true,
-            useLocalArtifactForToken: true,
-          }
-        : undefined,
-    )
+    contractService = getContractService(pxe, node, deployer.getAddress())
 
     obsidionAccountService = new ObsidionAccountService(pxe, node)
     deployerAddress = deployer.getAddress()
-
-    if (isLocalArtifact) {
-      contractService.setContractAddress("obsidionDeployerFPC", deployerAddress)
-    }
 
     eventHandler = new EventHandlerNode()
 

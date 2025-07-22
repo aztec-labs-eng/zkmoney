@@ -1,7 +1,6 @@
 //same as the happy path, but use two pxes
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { AccountEscrowContract, EmailRegistryContract } from "../../src/artifacts/index.js"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -14,27 +13,36 @@ import {
   Fr,
   PXE,
 } from "@aztec/aztec.js"
-import { encodeJwtInput, prepareJwtFromGoogle } from "../../src/email/utils.js"
-import { PublicKeyRegistry } from "../../src/email"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
-import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
-import path from "path"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { createAccount, createAztecNode, deployToken } from "../helper.js"
+import { ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import path from "path"
 import {
+  AccountEscrowContract,
+  EmailRegistryContract,
+  encodeJwtInput,
+  prepareJwtFromGoogle,
+  PublicKeyRegistry,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method.js"
-import { ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
-// import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
-import { TokenContract } from "../../src/artifacts/Token.js"
-import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
-import { ContractService } from "../../src/services/ContractService.js"
-import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import dotenv from "dotenv"
-dotenv.config()
+  TokenContract,
+  EmailRegistryService,
+  ContractService,
+  getSponsoredFPCAddress,
+} from "../../src"
+
+import {
+  setupFetchInterceptor,
+  restoreFetch,
+  generateJwks,
+  generateJwt,
+  loadKeyPairs,
+  createAccount,
+  createAztecNode,
+  deployToken,
+  getContractService,
+} from "../utils"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -47,14 +55,12 @@ describe("Account Escrow Contract Happy Path", () => {
   let pxe2: PXE
   let emailRegistryContract: EmailRegistryContract
   let registryDeployer: AccountWalletWithSecretKey
-  let user: AccountWalletWithSecretKey
   let jwt: string
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
   let emailRegistryAddress: AztecAddress
   let processedJwt: any
   let preEmailHash1: bigint
-  let subHash: bigint
   let sender: AccountWalletWithSecretKey
   let receiver: AccountWalletWithSecretKey
   let tokenOwner: AccountWalletWithSecretKey
@@ -120,18 +126,7 @@ describe("Account Escrow Contract Happy Path", () => {
     pxe2 = createPXEClient(PXE_URL2)
     node = await createAztecNode(PXE_URL)
 
-    contractService = ContractService.getInstance(
-      node,
-      pxe1,
-      "sandbox",
-      process.env.USE_LOCAL_ARTIFACT === "true"
-        ? {
-            useHardcodedArtifact: true,
-            useLocalArtifactForToken: true,
-          }
-        : undefined,
-    )
-
+    contractService = getContractService(pxe1, node)
     paymentMethod1 = await getSponsoredFeePaymentMethod(pxe1)
 
     // register sponsorred fpc into pxe2
@@ -174,19 +169,17 @@ describe("Account Escrow Contract Happy Path", () => {
     const processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
     processedJwt = processedJwt1.input
     preEmailHash1 = processedJwt1.emailHash
-    subHash = processedJwt1.subHash
     const block1 = await pxe1.getBlockNumber()
     console.log("block1", block1)
 
-    const { wallet: deployedAccountwallet, secretKey: deployedAccountSecretKey } =
-      await createAccount(pxe1)
+    const { wallet: deployedAccountwallet } = await createAccount(pxe1)
     sender = deployedAccountwallet
 
-    const { wallet: receiverwallet, secretKey: receiverSecretKey } = await createAccount(pxe2)
+    const { wallet: receiverwallet } = await createAccount(pxe2)
     console.log("receiverwallet created on pxe2")
     receiver = receiverwallet
 
-    const { wallet: tokenOwnerwallet, secretKey: tokenOwnerSecretKey } = await createAccount(pxe1)
+    const { wallet: tokenOwnerwallet } = await createAccount(pxe1)
     tokenOwner = tokenOwnerwallet
 
     const {

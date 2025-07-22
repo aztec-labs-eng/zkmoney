@@ -15,30 +15,19 @@ import {
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { formatUnits, parseUnits } from "viem"
-import { EcdsaKAuthenticator, ObsidionAccountWalletWithKey } from "../../src/obsidion"
-import { EcdsaK256ModuleContract, TokenContract } from "../../src/artifacts"
 import {
+  EcdsaKAuthenticator,
+  ObsidionAccountWalletWithKey,
+  EcdsaK256ModuleContract,
+  TokenContract,
   ContractService,
   ObsidionAccountService,
-  NodeContractServiceStorage,
   Token,
   TokenService,
-} from "../../src/services"
-import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method"
-import { createAztecNode } from "../helper"
-import dotenv from "dotenv"
-dotenv.config()
-
-//command to start a pxe that is connected to testnet node
-// aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
-
-//also need to have a local pxe running
-// aztec --start sandbox
-
-//THIS JUST TESTS OUR USDC CONTRACT ARTIFACT WILL NEED TO ADD MORE TESTS FOR THE OTHER ONES
+} from "../../src/index.js"
+import { getContractService, createAztecNode } from "../utils"
 
 describe("TokenService", () => {
   let pxe: PXE
@@ -64,20 +53,7 @@ describe("TokenService", () => {
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-
-    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-
-    contractService = ContractService.getInstance(
-      node,
-      pxe,
-      "sandbox",
-      isLocalArtifact
-        ? {
-            useHardcodedArtifact: true,
-            useLocalArtifactForToken: true,
-          }
-        : undefined,
-    )
+    contractService = getContractService(pxe, node)
 
     userWallet = (await getDeployedTestAccountsWallets(pxe))[0]
     deployerWallet = (await getDeployedTestAccountsWallets(pxe))[1]

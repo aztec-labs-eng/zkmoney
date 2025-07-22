@@ -1,23 +1,16 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { ObsidionAccountWalletWithKey } from "../../src/obsidion/ObsidionAccountWalletWithKey"
 import {
-  AccountWallet,
   AccountWalletWithSecretKey,
-  AztecAddress,
   AztecNode,
   Contract,
   ContractArtifact,
   createPXEClient,
-  loadContractArtifact,
-  NoirCompiledContract,
   PXE,
-  readFieldCompressedString,
   SendMethodOptions,
 } from "@aztec/aztec.js"
-import {
-  DripperContract,
-  DripperContractArtifact,
-} from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
 import {
   TokenContract,
   TokenContractArtifact,
@@ -26,14 +19,7 @@ import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
 } from "../../src/fee/sponsored_feepayment_method"
-import { createAztecNode } from "../helper"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { formatUnits, parseUnits } from "viem"
-import { EcdsaK256ModuleContract } from "../../src/artifacts"
-import { EcdsaKAuthenticator } from "../../src/obsidion"
-import { Fr } from "@aztec/aztec.js"
-import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
+import { createAztecNode } from "../utils"
 
 //command to start a pxe that is connected to testnet node
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
