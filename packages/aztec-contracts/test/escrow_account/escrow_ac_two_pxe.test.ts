@@ -14,7 +14,7 @@ import {
   Fr,
   PXE,
 } from "@aztec/aztec.js"
-import { prepareJwtFromGoogle } from "../../src/email/utils.js"
+import { encodeJwtInput, prepareJwtFromGoogle } from "../../src/email/utils.js"
 import { PublicKeyRegistry } from "../../src/email"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
@@ -27,11 +27,14 @@ import {
   SponsoredFeePaymentMethod,
 } from "../../src/fee/sponsored_feepayment_method.js"
 import { ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
-import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+// import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import { TokenContract } from "../../src/artifacts/Token.js"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
 import { ContractService } from "../../src/services/ContractService.js"
 import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import dotenv from "dotenv"
+dotenv.config()
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -116,7 +119,19 @@ describe("Account Escrow Contract Happy Path", () => {
     pxe1 = createPXEClient(PXE_URL)
     pxe2 = createPXEClient(PXE_URL2)
     node = await createAztecNode(PXE_URL)
-    contractService = ContractService.getInstance(node, pxe1, "sandbox")
+
+    contractService = ContractService.getInstance(
+      node,
+      pxe1,
+      "sandbox",
+      process.env.USE_LOCAL_ARTIFACT === "true"
+        ? {
+            useHardcodedArtifact: true,
+            useLocalArtifactForToken: true,
+          }
+        : undefined,
+    )
+
     paymentMethod1 = await getSponsoredFeePaymentMethod(pxe1)
 
     // register sponsorred fpc into pxe2
@@ -286,14 +301,16 @@ describe("Account Escrow Contract Happy Path", () => {
     //!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! we need to know who the sender is, this is probably the same for the other escrow
     //for some intuition, these makes the paylink more desirable with all of it in there.
 
+    console.log("escrowContract.address", escrowContract.address)
     const escrowInstanceReceiver = await AccountEscrowContract.at(
       escrowContract.address,
-      receiver,
       accountEscrowArtifact,
+      receiver,
     )
 
+    console.log("claim...")
     const claimMethod = await escrowInstanceReceiver.methods
-      .claim(processedJwt, emailRegistryAddress)
+      .claim(encodeJwtInput(processedJwt), emailRegistryAddress)
       .send({ fee: { paymentMethod: paymentMethod2 } })
       .wait()
     expect(claimMethod).toBeDefined()

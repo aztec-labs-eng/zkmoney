@@ -43,24 +43,21 @@ dotenv.config()
 describe("TokenService", () => {
   let pxe: PXE
   let node: AztecNode
+  let contractService: ContractService
   let tokenService: TokenService
+  let paymentMethod: SponsoredFeePaymentMethod
+
   let userWallet: AccountWalletWithSecretKey
   let deployerWallet: AccountWalletWithSecretKey
   let recipientWallet: AccountWalletWithSecretKey
+
   let tokenContract: TokenContract
-  // let dripperContract: DripperContract
-  let paymentMethod: SponsoredFeePaymentMethod
-  let contractService: ContractService
-  let options: SendMethodOptions
-  let artifact: ContractArtifact
-  let tokenDecimals: number
-  let storage: NodeContractServiceStorage
   let token: Token
+  let tokenDecimals: number
+  let options: SendMethodOptions
+
   const SANDBOX_URL = "http://localhost:8080"
-  const tokenType = "USDC"
-  // Use human-readable amounts
   const mintAmount = "1000"
-  const transferAmount = "100"
   const smallTransferAmount = "25"
   const mediumTransferAmount = "50"
 
@@ -117,8 +114,6 @@ describe("TokenService", () => {
     const tokenAddress = tokenContract.address
     console.log("tokenAddress: ", tokenAddress)
     expect(tokenAddress).toBeDefined()
-
-    contractService.setContractAddress("DAI", tokenAddress)
 
     // Store token decimals for later use
     tokenDecimals = decimals
@@ -421,9 +416,6 @@ describe("TokenService", () => {
         "public",
       )
     })
-
-    // Porco: below is commented out because it's not working
-    // WHY: cuz token service's send token doesn't accept arbitry sender wallet anymore
 
     // Test round trip transfer
     it("should correctly handle round-trip transfers", async () => {
@@ -858,8 +850,6 @@ describe("TokenService", () => {
         obsidionAccount.getAddress(),
         options,
       )) as TokenContract
-
-      contractService.setContractAddress("USDC", usdcContract.address)
 
       token = {
         address: usdcContract.address.toString(),

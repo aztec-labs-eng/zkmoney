@@ -367,7 +367,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async is_valid_zkID(
-    account: ObsidionAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     zk_id: bigint,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -376,7 +376,7 @@ export class IdentityRegistryService extends EventEmitter {
     }
     try {
       let isValid: boolean
-      if (account instanceof AccountWallet) {
+      if (account instanceof ObsidionAccountWalletWithKey) {
         //turn zkid from string to 0x bigint
         const args = [Fr.fromString(zk_id.toString())]
         isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
@@ -392,7 +392,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async get_address_from_zkID(
-    account: ObsidionAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     zk_id: bigint,
   ): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -402,7 +402,7 @@ export class IdentityRegistryService extends EventEmitter {
 
     try {
       let address: AztecAddress
-      if (account instanceof AccountWallet) {
+      if (account instanceof ObsidionAccountWalletWithKey) {
         const args = [Fr.fromString(zk_id.toString())]
         const response = await this.simulatePublicGetAddressFromZkID(
           args,
@@ -428,7 +428,9 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async get_zkID_from_address(account: ObsidionAccountWalletWithKey): Promise<any> {
+  public async get_zkID_from_address(
+    account: ObsidionAccountWalletWithKey | AccountWallet,
+  ): Promise<any> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
@@ -437,7 +439,7 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       let zkID: Fr
       const address = account.getAddress()
-      if (account instanceof AccountWallet) {
+      if (account instanceof ObsidionAccountWalletWithKey) {
         const args = [address.toField()]
         const response = await this.simulatePublicGetZkIDFromAddress(
           args,

@@ -239,7 +239,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const { wallet: receiverwallet, secretKey: receiverSecretKey } = await createAccount(pxe)
     receiver = receiverwallet
 
-    const tokenContract = await tokenService.deployToken(deployer, "USDC", "USDC", 9)
+    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, deployer)
     token = tokenContract.address
 
     asset.address = token.toString()
@@ -259,10 +259,10 @@ describe("Account Escrow Contract Happy Path", () => {
       )} raw tokens`,
     )
     const mint = await tokenService.mintTokensPrivate(
-      sender,
       token,
       mint_amount,
       sender.getAddress(),
+      sender,
       options,
       true,
     )
@@ -307,15 +307,7 @@ describe("Account Escrow Contract Happy Path", () => {
     await sendEmptyTxs(deployer, pxe, 2)
 
     //check the balance of the sender
-    paytoEmailService = new PayToEmailService(
-      sender,
-      node,
-      pxe,
-      tokenType,
-      tokenService,
-      undefined,
-      emailRegistryAddress,
-    )
+    paytoEmailService = new PayToEmailService(sender, node, pxe, tokenService)
 
     //transfer some tokens to the sender
     // const transfer = await tokenService.sendToken(deployer, AztecAddress.fromString(asset.address), sender.getAddress(), sendAmount, "private", "private", options)
@@ -352,10 +344,10 @@ describe("Account Escrow Contract Happy Path", () => {
       console.log(`Initial balance too low (${initialBalance}), minting more tokens...`)
       const mintAmount = requiredAmount * 2
       const mint = await tokenService.mintTokensPrivate(
-        sender,
         token,
         mintAmount,
         sender.getAddress(),
+        sender,
         options,
         true,
       )

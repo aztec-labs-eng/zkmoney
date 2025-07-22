@@ -18,7 +18,7 @@ import {
   PXE,
 } from "@aztec/aztec.js"
 import { SANDBOX_URL } from "../constants.js"
-import { prepareJwtFromGoogle } from "../../src/email/utils.js"
+import { encodeJwtInput, prepareJwtFromGoogle } from "../../src/email/utils.js"
 import { PublicKeyRegistry } from "../../src/email"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
@@ -36,7 +36,11 @@ import { ContractName, ContractService } from "../../src/services/ContractServic
 import { TokenService } from "../../src/services/TokenService.js"
 
 //@ts-ignore
-import { TokenContract } from "@defi-wonderland/aztec-standards"
+// import { TokenContract } from "@defi-wonderland/aztec-standards"
+import { TokenContract } from "../../src/artifacts/Token.js"
+
+import dotenv from "dotenv"
+dotenv.config()
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -125,7 +129,17 @@ describe("Account Escrow Contract Happy Path", () => {
 
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    contractService = ContractService.getInstance(node, pxe, "sandbox")
+    contractService = ContractService.getInstance(
+      node,
+      pxe,
+      "sandbox",
+      process.env.USE_LOCAL_ARTIFACT === "true"
+        ? {
+            useHardcodedArtifact: true,
+            useLocalArtifactForToken: true,
+          }
+        : undefined,
+    )
     tokenService = await TokenService.create(pxe, node, registryDeployer)
 
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
@@ -183,7 +197,7 @@ describe("Account Escrow Contract Happy Path", () => {
       instance: tokenInstance,
       artifact: tokenArtifact,
     } = await deployToken(tokenOwner, BigInt(MONEY), logger, "Banana", "BAN", 18, pxe)
-    token = TokenContract
+    token = TokenContract as TokenContract
 
     //mint tokens to the sender
     mint_amount = 1000000n
@@ -212,11 +226,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const escrowSecret = Fr.random()
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
 
-    // let preartifact = await import("../../contracts/account_escrow/target/account_escrow-AccountEscrow.json")
-    // const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
     const artifact = await contractService.getArtifactForContract("accountEscrow")
-
-    AccountEscrowContract.artifact = artifact
 
     console.log("deploying")
     // Initialize the deployment method
@@ -277,7 +287,7 @@ describe("Account Escrow Contract Happy Path", () => {
     await expect(
       escrowContract
         .withWallet(wrongPerson)
-        .methods.claim(processedJwt2, emailRegistryAddress)
+        .methods.claim(encodeJwtInput(processedJwt2), emailRegistryAddress)
         .send({ fee: { paymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
@@ -289,7 +299,7 @@ describe("Account Escrow Contract Happy Path", () => {
     //claim profile
     const claimProfile = await escrowContract
       .withWallet(receiver)
-      .methods.claim(processedJwt, emailRegistryAddress)
+      .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
       .profile({ profileMode: "gates" })
     console.log("claimProfile", claimProfile)
     const claimTotalGates = calculateTotalGates(claimProfile)
@@ -298,7 +308,7 @@ describe("Account Escrow Contract Happy Path", () => {
     //receiver calls the claim method
     const claimMethod = await escrowContract
       .withWallet(receiver)
-      .methods.claim(processedJwt, emailRegistryAddress)
+      .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
       .send({ fee: { paymentMethod } })
       .wait()
     expect(claimMethod).toBeDefined()
@@ -319,7 +329,7 @@ describe("Account Escrow Contract Happy Path", () => {
     await expect(
       escrowContract
         .withWallet(receiver)
-        .methods.claim(processedJwt, emailRegistryAddress)
+        .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
         .send({ fee: { paymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")

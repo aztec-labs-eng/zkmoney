@@ -134,6 +134,8 @@ export class TokenService extends EventEmitter {
           timeout: TESTNET_TIMEOUT,
         })
 
+      this.contractService.setContractAddress(symbol as ContractName, deploy.contract.address)
+
       return deploy.contract as TokenContract
     } catch (error) {
       console.error("Error deploying contract:", error)

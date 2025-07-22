@@ -30,6 +30,8 @@ import {
 } from "../../src/fee/sponsored_feepayment_method"
 import { sendEmptyTxs } from "../../src/utils"
 import { assert } from "ts-essentials"
+import dotenv from "dotenv"
+dotenv.config()
 
 //or maybe can grab from the packaged circuit on the server
 
@@ -58,7 +60,20 @@ describe("ZkPassport Proof Verification", () => {
     pxe = await createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
     user = (await getDeployedTestAccountsWallets(pxe))[1]
-    contractService = ContractService.getInstance(node, pxe, "sandbox")
+
+    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+
+    contractService = ContractService.getInstance(
+      node,
+      pxe,
+      "sandbox",
+      isLocalArtifact
+        ? {
+            useHardcodedArtifact: true,
+            useLocalArtifactForToken: true,
+          }
+        : undefined,
+    )
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     deployerAddress = deployer.getAddress()
