@@ -340,7 +340,7 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
 }
 
 const DEFAULT_CONTRACTS_NAME = [
-  "kernelAccount",
+  "obsidionAccount",
   "obsidionDeployerFPC",
   "webauthnModule",
   "devModule",
@@ -365,8 +365,8 @@ const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOp
   const dirPath = options?.dirPath || "../../src/artifacts/target"
   let artifactJson = null
 
-  if (contract === "kernelAccount") {
-    artifactJson = await dynamicImport(`${dirPath}/account/kernel_account-KernelAccount.json`)
+  if (contract === "obsidionAccount") {
+    artifactJson = await dynamicImport(`${dirPath}/account/obsidion_account-ObsidionAccount.json`)
   }
   if (contract === "obsidionDeployerFPC") {
     console.log("loading obsidion deployer fpc artifact")
@@ -821,33 +821,56 @@ export class ContractService {
     }
   }
 
-  // how to optionally load hardcoded artifacts?
-  public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
-    const addressString = address.toString()
-    try {
-      const instance = await this.getContractInstanceWithAddress(address)
-      const classId = instance.currentContractClassId
-      const artifactHash = await this.getArtifactHashByClassId(classId)
-      return await this.getArtifactByHash(artifactHash)
-    } catch (error) {
-      console.error(`Error getting artifact for address ${addressString}:`, error)
-      throw error
-    }
-  }
+  // Add a cache for artifacts by address
+  private artifactByAddressCache: Map<string, Promise<ContractArtifact>> = new Map()
 
   // how to optionally load hardcoded artifacts?
-  public async getArtifactForClassId(classId: Fr): Promise<ContractArtifact> {
-    const classIdString = classId.toString()
-    console.log(
-      `Downloading artifact for class ID ${classIdString} from ${this.artifactRegistryURL}/${classIdString}.json`,
-    )
-    try {
-      const artifactHash = await this.getArtifactHashByClassId(classId)
-      return await this.getArtifactByHash(artifactHash)
-    } catch (error) {
-      console.error(`Error getting artifact for class ID ${classId}:`, error)
-      throw error
+  public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
+    const addressKey = address.toString()
+    // Check cache first
+    if (this.artifactByAddressCache.has(addressKey)) {
+      return await this.artifactByAddressCache.get(addressKey)!
     }
+
+    // Otherwise, load and cache
+    const artifactPromise = (async () => {
+      console.log("getting artifact for address", addressKey)
+      try {
+        // Reverse lookup: find contract name by address
+        const contractAddressMap = this.storage.getContractAddressMap()
+        let contractName: ContractName | undefined = undefined
+        for (const [name, addr] of contractAddressMap.entries()) {
+          console.log("name", name, "addr", addr.toString())
+          if (addr.equals(address)) {
+            contractName = name
+            break
+          }
+        }
+
+        console.log("contractName", contractName)
+
+        // If useHardcodedArtifact and contract name found, use getHardcodedArtifact
+        if (this.artifactOptions.useHardcodedArtifact && contractName) {
+          const artifact = await getHardcodedArtifact(contractName, this.artifactOptions)
+          if (!artifact) {
+            throw new Error(`No hardcoded artifact found for contract at address ${addressKey}`)
+          }
+          return artifact
+        }
+
+        // Fallback to existing logic
+        const instance = await this.getContractInstanceWithAddress(address)
+        const classId = instance.currentContractClassId
+        const artifactHash = await this.getArtifactHashByClassId(classId)
+        return await this.getArtifactByHash(artifactHash)
+      } catch (error) {
+        console.error(`Error getting artifact for address ${addressKey}:`, error)
+        throw error
+      }
+    })()
+
+    this.artifactByAddressCache.set(addressKey, artifactPromise)
+    return artifactPromise
   }
 
   private async getArtifactByHash(artifactHash: string): Promise<ContractArtifact> {
@@ -1074,7 +1097,7 @@ export class ContractService {
 
       const contractMetadata = await this.pxe.getContractMetadata(address)
       if (!contractMetadata || !contractMetadata.contractInstance) {
-        const artifact = await this.getArtifactForContract("kernelAccount")
+        const artifact = await this.getArtifactForContract("obsidionAccount")
         // Register the contract
         await this.pxe.registerContract({
           instance: instance,

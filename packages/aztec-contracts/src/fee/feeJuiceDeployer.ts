@@ -166,7 +166,7 @@ export class FeeJuiceDeployer {
 
     //TODO: test, version using simualte public
     //this is an initializer function and not user facing
-    //not using a kernelaccount so dont think i can simualte public here
+    //not using a obsidionaccount so dont think i can simualte public here
 
     // const args = [address.toField()]
     // const functionSignature = "balance_of_public((Field))"

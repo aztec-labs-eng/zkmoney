@@ -1,4 +1,4 @@
-import { AUTH_TYPE, JwtInput } from "@obsidion/kernel"
+import { AUTH_TYPE, JwtInput } from "@obsidion/sdk"
 import { Transaction } from "./transactions"
 import { AztecAddress } from "@aztec/aztec.js"
 

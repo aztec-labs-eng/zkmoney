@@ -1,17 +1,17 @@
 import { AztecAddress, Fr } from "@aztec/aztec.js"
-import { KernelAuthenticatorInterface } from "../kernel/authenticators/index.js"
+import { ObsidionAuthenticatorInterface } from "../obsidion/authenticators/index.js"
 
-export interface KernelAuthenticatorService {
+export interface ObsidionAuthenticatorService {
   getModuleAddress(): Promise<AztecAddress | undefined>
-  getAuthenticator(): Promise<KernelAuthenticatorInterface | undefined>
+  getAuthenticator(): Promise<ObsidionAuthenticatorInterface | undefined>
   getSecretKey(): Promise<Fr | undefined>
   recoverAuthenticator(): Promise<
-    { authenticator: KernelAuthenticatorInterface; secretkey?: string } | undefined
+    { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
   >
   createAuthenticator(
     addressIndex: string,
     secretKey: string,
-  ): Promise<KernelAuthenticatorInterface | undefined>
+  ): Promise<ObsidionAuthenticatorInterface | undefined>
   clearAuthenticator(): void
 }
 

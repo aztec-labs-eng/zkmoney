@@ -6,7 +6,7 @@ import {
   ContractName,
   ContractService,
   getObsidionDeployerFPCWallet,
-} from "@obsidion/kernel"
+} from "@obsidion/sdk"
 import {
   BalanceStorage,
   EmailStorage,

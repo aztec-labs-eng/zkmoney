@@ -1,17 +1,20 @@
-import { AuthWitness, AztecAddress, Fr } from "@aztec/aztec.js"
+import { AuthWitness, AztecAddress, AztecNode, Fr } from "@aztec/aztec.js"
 import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../../utils/index.js"
 import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
-import { KernelAuthenticatorInterface } from "./interfaces.js"
+import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { assert } from "ts-essentials"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { getCurrentPubkeyIndex } from "./utils.js"
 
 export type WebauthnData = {
   credentialId: string
   publicKey: Buffer
 }
 
-export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
+export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
   private authKey: WebauthnData | null = null
+  private isInitialPubkeys: boolean | undefined = undefined
 
   constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer) {
     this.authKey = {
@@ -33,12 +36,29 @@ export class WebAuthnAuthenticator implements KernelAuthenticatorInterface {
     return AUTH_TYPE.WEB_AUTHN
   }
 
-  async getDeploymentFunctionAndArgs() {
-    const authKey = this.getAuthKey()
-    return {
-      constructorName: "constructor",
-      constructorArgs: [this.address.toField(), padDeploymentArgs(authKey.publicKey)],
+  async getPubkeys(): Promise<Buffer> {
+    return this.getAuthKey().publicKey
+  }
+
+  async getInstallKeys(): Promise<Fr[]> {
+    const signingPublicKey = await this.getPubkeys()
+    return padDeploymentArgs(signingPublicKey)
+  }
+
+  async getSalt() {
+    const signingPublicKey = await this.getPubkeys()
+    const args = [this.address.toField(), ...signingPublicKey]
+    const saltHash = await poseidon2HashWithSeparator(args, 83657684)
+    return saltHash
+  }
+
+  public async getIsInitialPubkeys(aztecNode: AztecNode, args: Fr[]) {
+    if (this.isInitialPubkeys === true) {
+      return this.isInitialPubkeys
     }
+
+    this.isInitialPubkeys = await getCurrentPubkeyIndex(this.getAddress(), aztecNode, args)
+    return this.isInitialPubkeys
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {

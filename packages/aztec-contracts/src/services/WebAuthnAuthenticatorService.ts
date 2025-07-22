@@ -2,21 +2,21 @@ import { hexToBytes } from "viem"
 import { type SignReturnType, SignParameters } from "webauthn-p256"
 import { assert } from "ts-essentials"
 import { AccountWallet, AztecAddress, Fr, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
-import { KernelAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
+import { ObsidionAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
 import {
   WebAuthnAuthenticator,
-  KernelAuthenticatorInterface,
-} from "../kernel/authenticators/index.js"
+  ObsidionAuthenticatorInterface,
+} from "../obsidion/authenticators/index.js"
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
 import { ContractService } from "./ContractService.js"
-import { WebauthnData } from "../kernel/authenticators/WebAuthnAuthenticator.js"
+import { WebauthnData } from "../obsidion/authenticators/WebAuthnAuthenticator.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
 let webAuthnLoginInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 let contractRegistrationInProgress = false
 
-export class WebAuthnAuthenticatorService implements KernelAuthenticatorService {
+export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
   private webauthnModuleAddress: AztecAddress | undefined
   private authenticator: WebAuthnAuthenticator | undefined
@@ -177,7 +177,7 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
   public async createAuthenticator(
     secretKey: string,
     address: string,
-  ): Promise<KernelAuthenticatorInterface | undefined> {
+  ): Promise<ObsidionAuthenticatorInterface | undefined> {
     // Create new WebAuthn account
     const webauthnCredential = await this.webauthnAPI.createNewWebauthnCredential(
       secretKey,
@@ -204,7 +204,7 @@ export class WebAuthnAuthenticatorService implements KernelAuthenticatorService 
 
   /// only used in import flow
   public async recoverAuthenticator(): Promise<
-    { authenticator: KernelAuthenticatorInterface; secretkey?: string } | undefined
+    { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
   > {
     const credential = await this.webauthnAPI.recoverWebauthnCredential()
 

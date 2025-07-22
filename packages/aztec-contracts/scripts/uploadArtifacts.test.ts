@@ -61,8 +61,8 @@ export async function uploadArtifacts() {
     // },
     // {
     //   address: AztecAddress.ZERO,
-    //   artifact: KernelAccountContractArtifact,
-    //   name: "kernelAccount",
+    //   artifact: ObsidionAccountContractArtifact,
+    //   name: "obsidionAccount",
     // },
     // {
     //   address: AztecAddress.ZERO,

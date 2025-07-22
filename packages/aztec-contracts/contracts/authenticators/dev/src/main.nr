@@ -1,25 +1,24 @@
 use dep::aztec::macros::aztec;
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
-
-global MAX_WITNESS_LEN: u32 = 500;
-
 #[aztec]
 contract DevModule {
     use dep::aztec::{
         macros::{functions::{initializer, private, public, view, internal, utility}},
         oracle::debug_log::{debug_log, debug_log_format},
-        protocol_types::address::AztecAddress,
-        context::PrivateContext,
+        prelude::{AztecAddress,  NoteGetterOptions, PrivateContext},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
-    use crate::MAX_WITNESS_LEN;
+    use dep::constants::INSTALL_KEYS_LEN;
 
     #[private]
-    fn install(keys: [Field; MAX_WITNESS_LEN]) {
+    fn install(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[DevModule] install...");
+    }
+
+    #[private]
+    fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {
+        debug_log("[DevModule] reinstall...");
     }
 
     #[private]
@@ -38,6 +37,20 @@ contract DevModule {
 
         true
     }
+
+    #[private]
+    fn validate_stateless(outer_hash: Field) -> bool {
+        debug_log("[DevModule] validate_stateless...");
+
+        true
+    }
+
+    #[public]
+    #[view]
+    fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
+        0
+    }
+
 
     #[utility]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {

@@ -5,10 +5,12 @@ use dep::aztec::{
         hash::poseidon2_hash_with_separator,
         traits::Hash,
     },
+    messages::logs::note::encode_and_encrypt_note_unconstrained,
     oracle::debug_log::{debug_log, debug_log_format},
+    macros::storage::storage,
     authwit::{
-        auth::{compute_authwit_message_hash, IS_VALID_SELECTOR},
-        entrypoint::{app::AppPayload, fee::FeePayload},
+    auth::compute_authwit_message_hash,
+    entrypoint::{app::AppPayload, fee::FeePayload},
     },
 };
 
@@ -18,7 +20,7 @@ global CAPSULE_SLOT: Field = 1234;
 
 pub struct AccountActions<Context> {
     context: Context,
-    is_valid_impl: fn(&mut PrivateContext, Field) -> bool,
+    is_valid_impl: fn(&mut PrivateContext, Field) -> bool
 }
 
 impl<Context> AccountActions<Context> {
@@ -43,11 +45,61 @@ impl AccountActions<&mut PrivateContext> {
      * @param app_payload The payload that contains the calls to be executed in the app phase.
      * @param fee_payload The payload that contains the calls to be executed in the setup phase.
      */
-    // docs:start:entrypoint
-    pub fn entrypoint(self, app_payload: AppPayload, fee_payload: FeePayload, intent_hashes: [Field; 4], cancellable: bool) {
-        debug_log("action.entrypoint()...");
+
+    pub fn _entrypoint(self, app_payload: AppPayload, fee_payload: FeePayload, cancellable: bool) {
+        debug_log("action._entrypoint()...");
         let valid_fn = self.is_valid_impl;
 
+        let combined_payload_hash = poseidon2_hash_with_separator(
+            [app_payload.hash(), fee_payload.hash()],
+            GENERATOR_INDEX__COMBINED_PAYLOAD,
+        );
+        assert(valid_fn(self.context, combined_payload_hash));
+
+        self.execute_payloads(app_payload, fee_payload, cancellable);
+    }
+
+    /**
+     * Verifies that the `app_hash` and `fee_hash` are authorized and then executes them.
+        *
+        * Executes the `fee_payload` and `app_payload` in sequence.
+        * Will execute the `fee_payload` as part of the setup, and then enter the app phase.
+        *
+        * @param app_payload The payload that contains the calls to be executed in the app phase.
+        * @param fee_payload The payload that contains the calls to be executed in the setup phase.
+        * @param intent_hashes The hashes of the intents to be executed.
+        * @param cancellable Whether the transaction is cancellable.
+     */
+    pub fn _entrypoint_with_intent(
+        self, 
+        app_payload: AppPayload, 
+        fee_payload: FeePayload, 
+        meta_payloads_hash: Field, 
+        cancellable: bool
+    ) {
+        debug_log("action._entrypoint_with_intent()...");
+        let valid_fn = self.is_valid_impl;
+
+        assert(valid_fn(self.context, meta_payloads_hash));
+
+        self.execute_payloads(app_payload, fee_payload, cancellable);
+    }
+    // docs:end:entrypoint
+
+    pub fn execute_payloads(self, app_payload: AppPayload, fee_payload: FeePayload, cancellable: bool) {
+        fee_payload.execute_calls(self.context);
+        self.context.end_setup();
+        app_payload.execute_calls(self.context);
+        if cancellable {
+            let tx_nullifier = poseidon2_hash_with_separator(
+                [app_payload.tx_nonce],
+                GENERATOR_INDEX__TX_NULLIFIER,
+            );
+            self.context.push_nullifier(tx_nullifier);
+        }
+    }
+
+    pub fn compute_meta_payloads_hash(self, app_payload: AppPayload, fee_payload: FeePayload, intent_hashes: [Field; 4]) -> Field {
         let mut hashes: [Field; 6] = [0;6];
         hashes[0] = app_payload.hash();
         hashes[1] = fee_payload.hash();
@@ -55,26 +107,8 @@ impl AccountActions<&mut PrivateContext> {
             hashes[2 + i] = intent_hashes[i];
         }
 
-        debug_log_format("hashes {}", hashes);
-
-        let combined_payload_hash = poseidon2_hash_with_separator(
-            hashes,
-            GENERATOR_INDEX__COMBINED_PAYLOAD,
-        );
-        assert(valid_fn(self.context, combined_payload_hash));
-
-        debug_log_format("combined_payload_hash {}", [combined_payload_hash]);
-
-        fee_payload.execute_calls(self.context);
-        self.context.end_setup();
-        app_payload.execute_calls(self.context);
-        if cancellable {
-            let tx_nullifier =
-                poseidon2_hash_with_separator([app_payload.tx_nonce], GENERATOR_INDEX__TX_NULLIFIER);
-            self.context.push_nullifier(tx_nullifier);
-        }
+        poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
     }
-    // docs:end:entrypoint
 
     /**
      * Verifies that the `msg_sender` is authorized to consume `inner_hash` by the account.
@@ -87,8 +121,8 @@ impl AccountActions<&mut PrivateContext> {
      * @param inner_hash The hash of the message that the `msg_sender` is trying to consume.
      */
     // docs:start:verify_private_authwit
-    pub fn verify_private_authwit(self, inner_hash: Field) -> Field {
-        debug_log("action.verify_private_authwit()...");
+    pub fn compute_payload_hash_for_authwit(self, inner_hash: Field) -> Field {
+        debug_log("action.compute_payload_hash_for_authwit()...");
         // The `inner_hash` is "siloed" with the `msg_sender` to ensure that only it can
         // consume the message.
         // This ensures that contracts cannot consume messages that are not intended for them.
@@ -102,6 +136,7 @@ impl AccountActions<&mut PrivateContext> {
         debug_log_format("message_hash {}", [message_hash]);
 
         // fetch the hashes through capsule
+        // concern: does pxe even clear used capsules stored at the same slot...?
         let mut hashes: [Field; 6] = unsafe { capsules::load(self.context.this_address(), CAPSULE_SLOT).unwrap() };
         debug_log_format("hashes {}", hashes);
         let mut message_hash_exists = false;
@@ -110,6 +145,7 @@ impl AccountActions<&mut PrivateContext> {
                 message_hash_exists = true;
             }
 
+            // just pad the rest of the elements with 0s
             if hashes[i] == 1 {
                 hashes[i] = 0;
             }
@@ -121,15 +157,14 @@ impl AccountActions<&mut PrivateContext> {
         assert(message_hash_exists, "Message not authorized by account");
         debug_log_format("hashes after {}", hashes);
 
-        let meta_hash = poseidon2_hash_with_separator(
+        /// TODO: check meta_payloads_hash in storage instead of running validation. 
+        let meta_payloads_hash = poseidon2_hash_with_separator(
             hashes,
             GENERATOR_INDEX__COMBINED_PAYLOAD,
         );
-        debug_log_format("meta_hash {}", [meta_hash]);
+        debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
 
-        let valid_fn = self.is_valid_impl;
-        assert(valid_fn(self.context, meta_hash) == true, "Message not authorized by account");
-        IS_VALID_SELECTOR
+        meta_payloads_hash
     }
     // docs:end:verify_private_authwit
 }

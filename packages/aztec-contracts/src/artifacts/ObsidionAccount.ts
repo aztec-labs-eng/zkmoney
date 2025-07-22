@@ -35,9 +35,9 @@ import {
 } from "@aztec/aztec.js"
 
 /**
- * Type-safe interface for contract KernelAccount;
+ * Type-safe interface for contract ObsidionAccount;
  */
-export class KernelAccountContract extends ContractBase {
+export class ObsidionAccountContract extends ContractBase {
   private constructor(
     instance: ContractInstanceWithAddress,
     artifact: ContractArtifact,
@@ -53,18 +53,18 @@ export class KernelAccountContract extends ContractBase {
    * @returns A promise that resolves to a new Contract instance.
    */
   public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return Contract.at(address, artifact, wallet) as Promise<KernelAccountContract>
+    return Contract.at(address, artifact, wallet) as Promise<ObsidionAccountContract>
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, artifact: ContractArtifact) {
-    return new DeployMethod<KernelAccountContract>(
+    return new DeployMethod<ObsidionAccountContract>(
       PublicKeys.default(),
       wallet,
       artifact,
-      (address, w) => KernelAccountContract.at(address, artifact, w),
+      (address, w) => ObsidionAccountContract.at(address, artifact, w),
       Array.from(arguments).slice(1),
     )
   }
@@ -77,11 +77,11 @@ export class KernelAccountContract extends ContractBase {
     wallet: Wallet,
     artifact: ContractArtifact,
   ) {
-    return new DeployMethod<KernelAccountContract>(
+    return new DeployMethod<ObsidionAccountContract>(
       publicKeys,
       wallet,
       artifact,
-      (address, w) => KernelAccountContract.at(address, artifact, w),
+      (address, w) => ObsidionAccountContract.at(address, artifact, w),
       Array.from(arguments).slice(2),
     )
   }
@@ -89,15 +89,15 @@ export class KernelAccountContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof KernelAccountContract["methods"]>(
+  public static deployWithOpts<M extends keyof ObsidionAccountContract["methods"]>(
     opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
-    ...args: Parameters<KernelAccountContract["methods"][M]>
+    ...args: Parameters<ObsidionAccountContract["methods"][M]>
   ) {
-    return new DeployMethod<KernelAccountContract>(
+    return new DeployMethod<ObsidionAccountContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (address, w) => KernelAccountContract.at(address, opts.artifact, w),
+      (address, w) => ObsidionAccountContract.at(address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -138,34 +138,7 @@ export class KernelAccountContract extends ContractBase {
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
-    /** constructor_email(authenticator_address: struct, signing_pubkeys: array, emailRegistryAddress: struct, jwt: struct) */
-    constructor_email: ((
-      authenticator_address: AztecAddressLike,
-      signing_pubkeys: FieldLike[],
-      emailRegistryAddress: AztecAddressLike,
-      jwt: {
-        header_and_payload: (bigint | number)[]
-        payload_json: (bigint | number)[]
-        signature_limbs: (bigint | number)[]
-        jwt_iat: bigint | number
-        public_key_e: bigint | number
-        public_key_limbs: (bigint | number)[]
-        public_key_redc_limbs: (bigint | number)[]
-        jwk_id: FieldLike
-        jwt_nonce: (bigint | number)[]
-        email_bytes: (bigint | number)[]
-      },
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** constructor_no_email(authenticator_address: struct, signing_pubkeys: array) */
-    constructor_no_email: ((
-      authenticator_address: AztecAddressLike,
-      signing_pubkeys: FieldLike[],
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** entrypoint(app_payload: struct, fee_payload: struct, intent_hashes: array, cancellable: boolean) */
+    /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
     entrypoint: ((
       app_payload: {
         function_calls: {
@@ -175,7 +148,7 @@ export class KernelAccountContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        tx_nonce: FieldLike
+        nonce: FieldLike
       },
       fee_payload: {
         function_calls: {
@@ -185,7 +158,34 @@ export class KernelAccountContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        tx_nonce: FieldLike
+        nonce: FieldLike
+        is_fee_payer: boolean
+      },
+      cancellable: boolean,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** entrypoint_with_intent(app_payload: struct, fee_payload: struct, intent_hashes: array, cancellable: boolean) */
+    entrypoint_with_intent: ((
+      app_payload: {
+        function_calls: {
+          args_hash: FieldLike
+          function_selector: FunctionSelectorLike
+          target_address: AztecAddressLike
+          is_public: boolean
+          is_static: boolean
+        }[]
+        nonce: FieldLike
+      },
+      fee_payload: {
+        function_calls: {
+          args_hash: FieldLike
+          function_selector: FunctionSelectorLike
+          target_address: AztecAddressLike
+          is_public: boolean
+          is_static: boolean
+        }[]
+        nonce: FieldLike
         is_fee_payer: boolean
       },
       intent_hashes: FieldLike[],
@@ -210,21 +210,6 @@ export class KernelAccountContract extends ContractBase {
     is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** is_initialized() */
-    is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** process_message(message_ciphertext: struct, message_context: struct) */
-    process_message: ((
-      message_ciphertext: FieldLike[],
-      message_context: {
-        tx_hash: FieldLike
-        unique_note_hashes_in_tx: FieldLike[]
-        first_nullifier_in_tx: FieldLike
-        recipient: AztecAddressLike
-      },
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -233,6 +218,14 @@ export class KernelAccountContract extends ContractBase {
     reinstall_authenticator: ((
       authenticator_address: AztecAddressLike,
       signing_pubkeys: FieldLike[],
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** rotate(authenticator_address: struct, pub_key_x: array, pub_key_y: array) */
+    rotate: ((
+      authenticator_address: AztecAddressLike,
+      pub_key_x: (bigint | number)[],
+      pub_key_y: (bigint | number)[],
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 

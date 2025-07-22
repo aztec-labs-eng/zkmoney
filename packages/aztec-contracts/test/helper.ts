@@ -18,17 +18,19 @@ import {
   FeeJuicePaymentMethod,
   AccountManager,
   Contract,
+  loadContractArtifact,
+  NoirCompiledContract,
 } from "@aztec/aztec.js"
 import { beforeAll, it, describe, expect } from "vitest"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+// import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import { TokenContract } from "../src/artifacts/Token.js"
 
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
-
 } from "./aztec/gas_portal_test_harness.js"
 import { mnemonicToAccount } from "viem/accounts"
 import { waitForPXE } from "@aztec/aztec.js"
@@ -36,12 +38,15 @@ import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { computePartialAddress } from "@aztec/stdlib/contract"
 import { ViemPublicClient, type ExtendedViemWalletClient } from "@aztec/ethereum"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../src/fee/sponsored_feepayment_method.js"
 import type {
   AztecNodeAdmin,
   GetContractClassLogsResponse,
   GetPublicLogsResponse,
-} from '@aztec/stdlib/interfaces/client';
+} from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
 const SPONSORED_FPC_SALT = new Fr(0)
 
@@ -145,14 +150,27 @@ export async function deployToken(
   if (logger) {
     logger.info(`Deploying Token contract...`)
   }
+
+  const pre_artifact = await import(
+    "../src/artifacts/target/wonderland_token/token_contract-Token.json"
+  )
+  const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+
   const deployment = Contract.deploy(
     adminWallet,
-    TokenContractArtifact,
-    [name, symbol, decimals, adminWallet.getAddress(), adminWallet.getAddress(), adminWallet.getAddress()],
-    'constructor_with_minter',
+    tokenArtifact,
+    [
+      name,
+      symbol,
+      decimals,
+      adminWallet.getAddress(),
+      adminWallet.getAddress(),
+      adminWallet.getAddress(),
+    ],
+    "constructor_with_minter",
   )
   const tokenInstance = await deployment.getInstance()
-  const artifact = TokenContractArtifact
+  const artifact = tokenArtifact
 
   // Create payment method using feeMan parameter
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
@@ -184,7 +202,11 @@ export async function mintTokensToPrivate(
   amount: bigint,
   pxe: PXE,
 ) {
-  const tokenAsMinter = await Contract.at(token.address, TokenContractArtifact, minterWallet)
+  const pre_artifact = await import(
+    "../src/artifacts/target/wonderland_token/token_contract-Token.json"
+  )
+  const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+  const tokenAsMinter = await Contract.at(token.address, tokenArtifact, minterWallet)
   assert(tokenAsMinter, "Token contract not found")
   if (!tokenAsMinter.methods) {
     throw new Error("Token contract methods not available")
@@ -198,17 +220,17 @@ export async function mintTokensToPrivate(
 }
 
 export function calculateTotalGates(profileResult: any): number {
-  let totalGates = 0;
-  
+  let totalGates = 0
+
   if (profileResult && profileResult.executionSteps) {
     for (const step of profileResult.executionSteps) {
       if (step.gateCount) {
-        totalGates += step.gateCount;
+        totalGates += step.gateCount
       }
     }
   }
-  
-  return totalGates;
+
+  return totalGates
 }
 
 export async function expectTokenBalance(
@@ -218,8 +240,12 @@ export async function expectTokenBalance(
   expectedBalance: bigint,
   logger: Logger,
 ) {
+  const pre_artifact = await import(
+    "../src/artifacts/target/wonderland_token/token_contract-Token.json"
+  )
+  const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
   // Then check the balance
-  const contractWithWallet = await TokenContract.at(token.address, wallet)
+  const contractWithWallet = await TokenContract.at(token.address, tokenArtifact, wallet)
   const balance = await contractWithWallet.methods
     .balance_of_private(owner)
     .simulate({ from: owner })
@@ -271,7 +297,7 @@ export class FeesTest {
       l1Client: l1Clients,
       wallet: this.aliceWallet,
       logger: this.logger,
-    });
+    })
 
     // Initialize FeeJuice contract instance with the wallet
     this.feeJuiceContract = await FeeJuiceContract.at(this.feeJuiceAddress, this.aliceWallet)
@@ -285,11 +311,7 @@ export class FeesTest {
     interval = 5000,
   ) {
     // Create portal manager for L1 interactions
-    const portal = await L1FeeJuicePortalManager.new(
-      this.pxe,
-      this.l1Client,
-      this.logger,
-    )
+    const portal = await L1FeeJuicePortalManager.new(this.pxe, this.l1Client, this.logger)
 
     // Bridge tokens from L1 to L2
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =

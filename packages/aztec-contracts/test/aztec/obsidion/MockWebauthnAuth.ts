@@ -5,7 +5,7 @@
 // import * as viemAa from "viem/account-abstraction"
 // import { AuthWitnessProvider } from "@aztec/aztec.js"
 
-// export interface KernelAuthenticatorInterface extends AuthWitnessProvider {
+// export interface ObsidionAuthenticatorService extends AuthWitnessProvider {
 //   getAddress(): AztecAddress
 //   getSigningPrivateKey(): any
 //   getSigningType(): number
@@ -13,7 +13,7 @@
 //   createAuthWit(messageHash: Fr): Promise<AuthWitness>
 // }
 
-// export class WebauthnAuthenticator implements KernelAuthenticatorInterface {
+// export class WebauthnAuthenticator implements ObsidionAuthenticatorService {
 //   constructor(
 //     private address: AztecAddress,
 //     private credentialId: string,

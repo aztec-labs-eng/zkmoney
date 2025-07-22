@@ -1,7 +1,7 @@
 import { AccountState, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
 import { NetworkStorage } from "./NetworkStorage"
-import { AUTH_TYPE } from "@obsidion/kernel"
+import { AUTH_TYPE } from "@obsidion/sdk"
 
 export const ACCOUNT_STORAGE_KEY = "obsidion_accounts"
 

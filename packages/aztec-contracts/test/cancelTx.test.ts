@@ -19,7 +19,7 @@ import {
   SentTx,
   EthAddress,
 } from "@aztec/aztec.js"
-import { KernelAccountContract } from "../src/artifacts/KernelAccount.js"
+import { ObsidionAccountContract } from "../src/artifacts/ObsidionAccount.js"
 import { FPCContract } from "@aztec/noir-contracts.js/FPC"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import {
@@ -36,7 +36,10 @@ import {
   GasBridgingTestHarness,
 } from "./aztec/gas_portal_test_harness.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../src/fee/sponsored_feepayment_method.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+} from "../src/fee/sponsored_feepayment_method.js"
 import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 //test for the fee paying contract, will be similar to the tests in the main repo.
 const LITTLEMONEY = 1000
@@ -283,7 +286,12 @@ describe("FeePay", () => {
     }
     console.log("sendOptions", sendOptions)
 
-    const call = aliceBananaInstance.methods.transfer_private_to_private(aliceAddress, bobAddress, LITTLEMONEY, 0)
+    const call = aliceBananaInstance.methods.transfer_private_to_private(
+      aliceAddress,
+      bobAddress,
+      LITTLEMONEY,
+      0,
+    )
     const gasLimits = await call.estimateGas(sendOptions)
     console.log("gasLimits", gasLimits)
 

@@ -19,18 +19,18 @@ import {
   EventHandlerNode,
   IEventHandler,
   IWebAuthnAPI,
-  KernelAccountService,
+  ObsidionAccountService,
   WebAuthnAPINode,
   WebAuthnAuthenticatorService,
 } from "../../src/services"
 import { padDeploymentArgs, SHARED_MUTABLE_DELAY } from "../../src/utils/index.js"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
+import { sendEmptyTx, sendEmptyTxs } from "../../src/utils/helper.js"
 import dotenv from "dotenv"
 dotenv.config()
 
 describe("WebAuthn Authenticator", () => {
   let pxe: PXE
-  let kernelAccountService: KernelAccountService
+  let obsidionAccountService: ObsidionAccountService
   let user: AccountWalletWithSecretKey
   let deployer: AccountWalletWithSecretKey
   let contractService: ContractService
@@ -50,7 +50,7 @@ describe("WebAuthn Authenticator", () => {
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    user = (await getDeployedTestAccountsWallets(pxe))[1] // TODO has to be kernel acc
+    user = (await getDeployedTestAccountsWallets(pxe))[1] // TODO has to be obsidion acc
 
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     // contractService = ContractService.getInstance(node, pxe, "sandbox")
@@ -67,7 +67,7 @@ describe("WebAuthn Authenticator", () => {
         : undefined,
     )
 
-    kernelAccountService = new KernelAccountService(pxe, node)
+    obsidionAccountService = new ObsidionAccountService(pxe, node)
     deployerAddress = deployer.getAddress()
 
     if (isLocalArtifact) {
@@ -112,12 +112,13 @@ describe("WebAuthn Authenticator", () => {
     const paddedPubkey = padDeploymentArgs(parsedPubkey)
     const result = await contract.methods.install(paddedPubkey).send().wait()
     console.log("Result: ", result)
+
+    await sendEmptyTx(user, pxe)
   })
 
   it("validate the signature", async () => {
     const contract = await contractService.getContract("webauthnModule", user)
-    let authWitness = await getMockAuthWitness()
-    authWitness.witness[0] = contract.address.toField()
+    let authWitness = await getMockAuthWitness(false, contract.address)
     const result = await contract.methods
       .validate(authWitness.requestHash)
       .send({
@@ -143,7 +144,7 @@ describe("WebAuthn Authenticator", () => {
     let newPubkeyHex = pubKeyToHex(newPubkey)
     console.log("New pubkeyHex: ", newPubkeyHex)
 
-    await sendEmptyTxs(user, pxe, SHARED_MUTABLE_DELAY)
+    await sendEmptyTx(user, pxe)
 
     newPubkey = await contract.methods.view_public_keys(user.getAddress()).simulate()
     newPubkeyHex = pubKeyToHex(newPubkey)
@@ -171,13 +172,19 @@ function pubKeyToHex(pk: PubKey): string {
   return xHex + yHex
 }
 
-async function getMockAuthWitness(): Promise<AuthWitness> {
+async function getMockAuthWitness(
+  isStateless: boolean,
+  authmodAddress: AztecAddress,
+): Promise<AuthWitness> {
   // TODO: implement with constants values
   const messageHash = Fr.fromString(
     "0x05f7ddd7ba004e6f4d7647f160dd0b7148b49e93cf7624f384cc125e2ea09e06",
   )
   const rawAuthwit = [
-    "0x2f8af00a07cde86f223f0c63edd8c8d346ee2b70c7ae6ff8e07333c5d3e08f61",
+    isStateless
+      ? "0x0000000000000000000000000000000000000000000000000000000000000000"
+      : "0x0000000000000000000000000000000000000000000000000000000000000001",
+    authmodAddress.toString(),
     "0x00000000000000000000000000000000000000000000000000000000000000a5",
     "0x00000000000000000000000000000000000000000000000000000000000000e0",
     "0x000000000000000000000000000000000000000000000000000000000000009f",
@@ -526,7 +533,6 @@ async function getMockAuthWitness(): Promise<AuthWitness> {
     "0x0000000000000000000000000000000000000000000000000000000000000078",
     "0x0000000000000000000000000000000000000000000000000000000000000022",
     "0x000000000000000000000000000000000000000000000000000000000000007d",
-    "0x0000000000000000000000000000000000000000000000000000000000000000",
     "0x0000000000000000000000000000000000000000000000000000000000000000",
     "0x0000000000000000000000000000000000000000000000000000000000000000",
     "0x0000000000000000000000000000000000000000000000000000000000000000",

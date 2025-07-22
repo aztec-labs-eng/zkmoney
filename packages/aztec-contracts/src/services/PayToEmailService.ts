@@ -26,12 +26,12 @@ import {
   PayToEmailRefundTransactionResult,
 } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
 import { TokenService } from "./TokenService.js"
 import { ContractName, ContractService } from "./ContractService.js"
 import { EmailRegistryService } from "./EmailRegistryService.js"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the escrow information is not in the contract service, this should be ok for now
@@ -380,7 +380,7 @@ export class PayToEmailService extends EventEmitter {
     tokenAddressStr: string,
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
-    recipient: KernelAccountWalletWithKey | AccountWallet,
+    recipient: AccountWallet,
     options?: SendMethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emit("status", "initializing", 10)
@@ -468,7 +468,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     partialAddressStr: string,
     emailHash: string,
-    account: KernelAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emit("status", "initializing", 10)

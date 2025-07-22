@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@aztec/stdlib": "v1.0.0-staging.4",
+    "@aztec/stdlib": "v1.1.0",
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",
     "express": "^4.21.2",

@@ -167,6 +167,10 @@ export class DevModuleContract extends ContractBase {
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** validate_stateless(outer_hash: field) */
+    validate_stateless: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** view_public_keys(account: struct) */
     view_public_keys: ((account: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">

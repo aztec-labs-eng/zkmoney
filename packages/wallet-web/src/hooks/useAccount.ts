@@ -2,16 +2,16 @@ import { useEffect, useState, useRef, useCallback } from "react"
 import { CompleteAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
-  KernelAccountWalletWithKey,
+  ObsidionAccountWalletWithKey,
   NetworkStorage,
   TESTNET_TIMEOUT,
   TransactionService,
   RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,
-  KernelAccountService,
+  ObsidionAccountService,
   AUTH_TYPE,
-  KernelAuthenticatorService,
+  ObsidionAuthenticatorService,
 } from "src/backend"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
@@ -31,7 +31,7 @@ import { assert } from "ts-essentials"
 export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
-  const [kernelAccount, setKernelAccount] = useState<KernelAccountWalletWithKey | undefined>()
+  const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWalletWithKey | undefined>()
   const [queueId, setQueueId] = useState<string | undefined>()
   const [deploymentStatus, setDeploymentStatus] = useState<string>("")
   const [accountCreated, setAccountCreated] = useState(false)
@@ -60,20 +60,20 @@ export const useAccount = () => {
       if (
         pxe &&
         authenticatorService &&
-        kernelAccount === undefined &&
+        obsidionAccount === undefined &&
         accountExists &&
         !showUnlockModal
       ) {
-        const recoveredKernelAccount = await getAccountContract()
-        if (!isDefined(recoveredKernelAccount, "kernelAccount")) return
-        setKernelAccount(recoveredKernelAccount)
+        const recoveredObsidionAccount = await getAccountContract()
+        if (!isDefined(recoveredObsidionAccount, "obsidionAccount")) return
+        setObsidionAccount(recoveredObsidionAccount)
       }
     }
 
     _getAccountContract()
-  }, [pxe, kernelAccount, showUnlockModal, authenticatorService])
+  }, [pxe, obsidionAccount, showUnlockModal, authenticatorService])
 
-  const getAccountContract = async (authService?: KernelAuthenticatorService) => {
+  const getAccountContract = async (authService?: ObsidionAuthenticatorService) => {
     console.log("getAccountContract...")
     const currentAccount = AccountStorage.getCurrentAccount()
 
@@ -96,13 +96,13 @@ export const useAccount = () => {
       return
     }
 
-    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
+    const obsidionAccountService = new ObsidionAccountService(pxe, aztecNode)
 
     try {
       const secretKey = await authService.getSecretKey()
       if (!isDefined(secretKey, "secretKey")) return
 
-      const kernelAccount = await kernelAccountService.getKernelAccountWallet(
+      const obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
         secretKey,
         authenticator,
         ACCOUNT_ADDRESS_SALT,
@@ -110,11 +110,14 @@ export const useAccount = () => {
           completeAddress: await CompleteAddress.fromString(currentAccount.completeAddress),
         },
       )
-      console.log("kernelAccount in getAccountContract: ", kernelAccount?.getAddress().toString())
+      console.log(
+        "obsidionAccount in getAccountContract: ",
+        obsidionAccount?.getAddress().toString(),
+      )
 
-      return kernelAccount
+      return obsidionAccount
     } catch (error) {
-      console.error("Failed to get kernel account: ", error)
+      console.error("Failed to get obsidion account: ", error)
       return
     }
   }
@@ -150,9 +153,9 @@ export const useAccount = () => {
 
     authenticatorService.clearAuthenticator()
 
-    const newKernelAccount = await getAccountContract(authenticatorService)
-    if (!isDefined(newKernelAccount, "newKernelAccount")) return
-    setKernelAccount(newKernelAccount)
+    const newObsidionAccount = await getAccountContract(authenticatorService)
+    if (!isDefined(newObsidionAccount, "newObsidionAccount")) return
+    setObsidionAccount(newObsidionAccount)
   }
 
   const createAccount = async (
@@ -183,9 +186,9 @@ export const useAccount = () => {
     const authenticatorService = await getAuthenticatorService(authType, pxe, aztecNode)
     assert(authenticatorService, "authenticatorService not found")
 
-    const kernelAccountService = new KernelAccountService(pxe, aztecNode)
+    const obsidionAccountService = new ObsidionAccountService(pxe, aztecNode)
 
-    let kernelAccount
+    let obsidionAccount
     if (isImport) {
       const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
       assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
@@ -193,12 +196,12 @@ export const useAccount = () => {
 
       updateStatus(`Creating imported account...`)
 
-      const kernelAuthenticator = await authenticatorService.getAuthenticator()
-      assert(kernelAuthenticator, "kernelAuthenticator not found")
+      const obsidionAuthenticator = await authenticatorService.getAuthenticator()
+      assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
-      kernelAccount = await kernelAccountService.getKernelAccountWallet(
+      obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
         secretKey,
-        kernelAuthenticator,
+        obsidionAuthenticator,
         ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
         {
           emailParams,
@@ -206,10 +209,10 @@ export const useAccount = () => {
         },
       )
 
-      await storeAccount(kernelAccount, accountName, authType, latestIndex)
-      setKernelAccount(kernelAccount)
+      await storeAccount(obsidionAccount, accountName, authType, latestIndex)
+      setObsidionAccount(obsidionAccount)
       setAccountCreated(true)
-      return kernelAccount.getAddress().toString()
+      return obsidionAccount.getAddress().toString()
     } else {
       updateStatus(`Creating new account...`)
 
@@ -219,18 +222,18 @@ export const useAccount = () => {
         const secretKey = Fr.random()
         console.log("secretKey in createSecretKey: ", secretKey.toString())
 
-        const precomputedAddress = await kernelAccountService.precomputeAccountAddress(
+        const precomputedAddress = await obsidionAccountService.precomputeAccountAddress(
           pxe,
           secretKey,
           ACCOUNT_ADDRESS_SALT,
         )
 
-        const kernelAuthenticator = await authenticatorService.createAuthenticator(
+        const obsidionAuthenticator = await authenticatorService.createAuthenticator(
           secretKey.toString(),
           precomputedAddress.toString(),
         )
 
-        assert(kernelAuthenticator, "kernelAuthenticator not found")
+        assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
         const isProd = NetworkStorage.isProd()
 
@@ -240,9 +243,9 @@ export const useAccount = () => {
           console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
         }
 
-        const result = await kernelAccountService.createKernelAccountWallet(
+        const result = await obsidionAccountService.createObsidionAccountWallet(
           secretKey,
-          kernelAuthenticator,
+          obsidionAuthenticator,
           obsidionDeployer,
           {
             emailParams,
@@ -263,8 +266,8 @@ export const useAccount = () => {
           },
         )
 
-        kernelAccount = result.kernelAccount
-        console.log("Account created at:", kernelAccount.getAddress().toString())
+        obsidionAccount = result.obsidionAccount
+        console.log("Account created at:", obsidionAccount.getAddress().toString())
 
         // Get the transaction hash right away
         const txHash = await result.txHash
@@ -284,8 +287,8 @@ export const useAccount = () => {
         transactionQueueService.updateStatus(txQueueId, "mining", 80, undefined, txHash)
 
         // Now, create and set up the account
-        if (kernelAccount) {
-          await storeAccount(kernelAccount, accountName, authType, latestIndex)
+        if (obsidionAccount) {
+          await storeAccount(obsidionAccount, accountName, authType, latestIndex)
           // Now the transaction will be added to the new account
           // Create an entry in transaction history with the new specialized method
           TransactionService.addAccountCreationTransaction(
@@ -293,7 +296,7 @@ export const useAccount = () => {
             txHash,
             "pending",
             txQueueId,
-            kernelAccount.getAddress().toString(),
+            obsidionAccount.getAddress().toString(),
             authType === AUTH_TYPE.DEV,
             !!emailParams,
             "mining",
@@ -329,15 +332,15 @@ export const useAccount = () => {
               // remove account from account storage if deployment eventually failed
               // or should we retry the deployment?
               AccountStorage.removeAccount(latestIndex)
-              setKernelAccount(undefined)
+              setObsidionAccount(undefined)
             })
 
-          setKernelAccount(kernelAccount)
+          setObsidionAccount(obsidionAccount)
           setAccountCreated(true)
-          return kernelAccount.getAddress().toString()
+          return obsidionAccount.getAddress().toString()
         }
       } catch (error) {
-        console.error("Failed to create kernel account:", error)
+        console.error("Failed to create obsidion account:", error)
 
         // If we've started monitoring a transaction, update its status
         if (queueId) {
@@ -366,12 +369,12 @@ export const useAccount = () => {
   }
 
   const storeAccount = async (
-    kernelAccount: KernelAccountWalletWithKey,
+    obsidionAccount: ObsidionAccountWalletWithKey,
     accountName: string,
     authType: AUTH_TYPE,
     latestIndex: number,
   ) => {
-    const authKey = kernelAccount.getAuthenticator().getAuthKey()
+    const authKey = obsidionAccount.getAuthenticator().getAuthKey()
     console.log("authKey in createAccount: ", authKey)
     console.log("authType in createAccount: ", authType)
 
@@ -379,7 +382,7 @@ export const useAccount = () => {
       console.log("addWebauthnAccount...")
       AccountStorage.addWebauthnAccount(
         accountName,
-        kernelAccount.getCompleteAddress().toString(),
+        obsidionAccount.getCompleteAddress().toString(),
         {
           credentialId: authKey.credentialId,
           pubkey: authKey.publicKey.toString("hex"),
@@ -390,8 +393,8 @@ export const useAccount = () => {
 
       AccountStorage.addDevAccount(
         accountName,
-        kernelAccount.getCompleteAddress().toString(),
-        kernelAccount.getSecretKey().toString(),
+        obsidionAccount.getCompleteAddress().toString(),
+        obsidionAccount.getSecretKey().toString(),
       )
     }
 
@@ -401,13 +404,13 @@ export const useAccount = () => {
 
   const removeAccount = async () => {
     console.log("removeAccount...")
-    setKernelAccount(undefined)
+    setObsidionAccount(undefined)
 
     // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
 
   useEffect(() => {
-    if (!obsidionRpcService || !kernelAccount) return
+    if (!obsidionRpcService || !obsidionAccount) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
@@ -425,7 +428,7 @@ export const useAccount = () => {
         // if method is aztec_call, handle it (this is the non-popup version)
         case "aztec_call":
           extraParams = {
-            account: kernelAccount,
+            account: obsidionAccount,
             pxe: pxe,
           } as ExtraSimulateTxParams
           break
@@ -487,7 +490,7 @@ export const useAccount = () => {
           "Executing method:",
           latestRequest.rpcRequest.method,
           "with current account:",
-          kernelAccount.getAddress().toString(),
+          obsidionAccount.getAddress().toString(),
         )
 
         const methodResult = await obsidionRpcService.executeMethod(
@@ -572,7 +575,7 @@ export const useAccount = () => {
     }
   }, [
     obsidionRpcService,
-    kernelAccount,
+    obsidionAccount,
     getConnectionForRequest,
     handleSendResponseToHost,
     getBridge,
@@ -614,15 +617,15 @@ export const useAccount = () => {
 
         case POPUP_MESSAGE_TYPES.FETCH_KEY_REQ_POPUP:
           console.log("Received FETCH_KEY_REQ_POPUP request")
-          if (kernelAccount) {
+          if (obsidionAccount) {
             sendMessage({
               from: "original",
               type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-              payload: { secretKey: kernelAccount.getSecretKey().toString() },
+              payload: { secretKey: obsidionAccount.getSecretKey().toString() },
             } as PopupMessage)
-            console.log("Sent FETCH_KEY_RES_POPUP with kernelAccount")
+            console.log("Sent FETCH_KEY_RES_POPUP with obsidionAccount")
           } else {
-            console.warn("kernelAccount is undefined")
+            console.warn("obsidionAccount is undefined")
             sendMessage({
               from: "original",
               type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
@@ -658,7 +661,7 @@ export const useAccount = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [accountExists, kernelAccount, obsidionRpcService])
+  }, [accountExists, obsidionAccount, obsidionRpcService])
 
   // Auto-close when account is created
   useEffect(() => {
@@ -704,7 +707,7 @@ export const useAccount = () => {
     accountExists,
     accountCreated,
     deploymentStatus,
-    kernelAccount,
+    obsidionAccount,
     createAccount,
     removeAccount,
     switchAccount,
