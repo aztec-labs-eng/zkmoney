@@ -6,14 +6,12 @@ import {
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
   faucetAssets,
-} from "src/backend"
-import { useNetworkContext, useContractServiceContext } from "src/contexts"
-import {
   createFeeJuiceDeployer,
   PayToEmailService,
   TokenService,
   getPaymentOptions,
-} from "@obsidion/kernel"
+} from "src/backend"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -67,26 +65,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [pxe, aztecNode, contractService])
 
   useEffect(() => {
-    // if (isObsidionDeployerInitialized && initPhase < 2) {
-    //   setInitPhase(2)
-    // }
-
-    // if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase < 3) {
-    //   setInitPhase(3)
-    // }
-
-    // if (isBurnerContractInitialized && isFaucetInitialized && initPhase < 4) {
-    //   setInitPhase(4)
-    // }
-
-    // if (isAuthenticatorModulesInitialized && initPhase < 5) {
-    //   setInitPhase(5)
-
-    //   if (currentNetwork) {
-    //     currentNetwork.isInitialized = true
-    //     NetworkStorage.updateNetwork(currentNetwork.name, currentNetwork)
-    //   }
-    // }
     if (isObsidionDeployerInitialized && initPhase === 1) {
       setInitPhase(2)
     }
@@ -315,10 +293,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
             console.log("Deploying new Dripper contract...")
             const options = await getPaymentOptions(true)
-            const { DripperContract } = await import(
-              "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
-            )
-            const dripper = await DripperContract.deploy(obsidionDeployer).send(options).deployed()
+            const { DripperContract } = await import("@obsidion/sdk")
+            const dripperArtifact = await contractService.getArtifactForContract("tokenDripper")
+
+            const dripper = await DripperContract.deploy(obsidionDeployer, dripperArtifact)
+              .send(options)
+              .deployed()
 
             contractService.setContractAddress("tokenDripper", dripper.address)
           }
@@ -333,10 +313,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
             const token = faucetAssets[2]
             const usdcContract = await tokenService.deployToken(
-              obsidionDeployer,
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
             contractService.setContractAddress("USDC", usdcContract.address)
           }
@@ -349,10 +329,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
             const token = faucetAssets[1]
             const daiContract = await tokenService.deployToken(
-              obsidionDeployer,
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
             contractService.setContractAddress("DAI", daiContract.address)
           }
@@ -365,10 +345,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
             const token = faucetAssets[0]
             const ethContract = await tokenService.deployToken(
-              obsidionDeployer,
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
             contractService.setContractAddress("ETH", ethContract.address)
           }

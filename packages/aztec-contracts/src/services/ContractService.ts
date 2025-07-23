@@ -396,7 +396,7 @@ const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOp
     if (options?.useLocalArtifactForToken) {
       artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
     } else {
-      artifactJson = (
+      return (
         await dynamicImport(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`)
       ).TokenContractArtifact as ContractArtifact
     }
@@ -405,7 +405,7 @@ const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOp
     if (options?.useLocalArtifactForToken) {
       artifactJson = await dynamicImport(`${dirPath}/dripper/dripper-Dripper.json`)
     } else {
-      artifactJson = (
+      return (
         await dynamicImport(
           `@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`,
         )
@@ -589,7 +589,12 @@ export class ContractService {
    */
   public async fetchAddressesForRegistry(): Promise<void> {
     console.log(`fetchAddressesForRegistry...`)
+
+    // useHardcodedArtifact true means we are using local contracts and artifacts
+    if (this.artifactOptions.useHardcodedArtifact) return
+
     try {
+      // TODO: make this promise
       const response = await fetch(this.addressRegistryURL)
 
       if (!response.ok) {
@@ -605,6 +610,7 @@ export class ContractService {
       // Set the contract addresses into map
       for (const contract of this.contracts) {
         const contractData = contractsData[contract]
+
         // address is a nested object in the registry
         const rawAddress = contractData.address?.[this.network]
         if (rawAddress && typeof rawAddress === "string") {
@@ -615,6 +621,7 @@ export class ContractService {
             console.error(`Error parsing address for ${contract}:`, error)
           }
         }
+
         const artifactHash = contractData.artifactHash
         if (artifactHash) {
           this.storage.setArtifactHashCache(contract, artifactHash)

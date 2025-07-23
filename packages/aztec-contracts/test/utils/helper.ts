@@ -1,3 +1,4 @@
+import { expect } from "vitest"
 import {
   AztecAddress,
   createPXEClient,
@@ -15,29 +16,29 @@ import {
   createAztecNodeClient,
   AccountManager,
   Contract,
-  loadContractArtifact,
-  NoirCompiledContract,
+  waitForPXE,
 } from "@aztec/aztec.js"
-import { expect } from "vitest"
+import type { AztecNodeAdmin } from "@aztec/stdlib/interfaces/client"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
-import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
+import { getSchnorrAccount, SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-// import { TokenContract, TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
-import { TokenContract } from "../../src/artifacts/Token.js"
-
+import {
+  createEthereumChain,
+  createExtendedL1Client,
+  type ExtendedViemWalletClient,
+} from "@aztec/ethereum"
+import { mnemonicToAccount } from "viem/accounts"
 import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
 } from "../aztec/gas_portal_test_harness.js"
-import { mnemonicToAccount } from "viem/accounts"
-import { waitForPXE } from "@aztec/aztec.js"
-import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
-import { getSchnorrAccount } from "@aztec/accounts/schnorr"
-import { type ExtendedViemWalletClient } from "@aztec/ethereum"
-import { getSponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
-import type { AztecNodeAdmin } from "@aztec/stdlib/interfaces/client"
+import {
+  ContractService,
+  getTokenArtifact,
+  TokenContract,
+  getSponsoredFeePaymentMethod,
+} from "../../src/index.js"
 import { assert } from "ts-essentials"
-import { ContractService } from "../../src/index.js"
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -161,10 +162,7 @@ export async function deployToken(
     logger.info(`Deploying Token contract...`)
   }
 
-  const pre_artifact = await import(
-    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-  )
-  const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+  const tokenArtifact = await getTokenArtifact()
 
   const deployment = Contract.deploy(
     adminWallet,
@@ -212,10 +210,7 @@ export async function mintTokensToPrivate(
   amount: bigint,
   pxe: PXE,
 ) {
-  const pre_artifact = await import(
-    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-  )
-  const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+  const tokenArtifact = await getTokenArtifact()
   const tokenAsMinter = await Contract.at(token.address, tokenArtifact, minterWallet)
   assert(tokenAsMinter, "Token contract not found")
   if (!tokenAsMinter.methods) {
@@ -250,10 +245,7 @@ export async function expectTokenBalance(
   expectedBalance: bigint,
   logger: Logger,
 ) {
-  const pre_artifact = await import(
-    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-  )
-  const tokenArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+  const tokenArtifact = await getTokenArtifact()
   // Then check the balance
   const contractWithWallet = await TokenContract.at(token.address, tokenArtifact, wallet)
   const balance = await contractWithWallet.methods

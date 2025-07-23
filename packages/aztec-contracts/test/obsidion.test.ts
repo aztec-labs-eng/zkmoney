@@ -41,10 +41,6 @@ import {
   profile,
   shouldProfile,
 } from "./utils/index.js"
-// import {
-//   TokenContract,
-//   TokenContractArtifact,
-// } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
 
 // pnpm test test/obsidion.test.ts
 
@@ -243,10 +239,7 @@ describe("E2E obsidion account setup", () => {
     const args = [obsidionAccount.getAddress().toField()]
     const functionSignature = "balance_of_public((Field))"
 
-    const pre_artifact = await import(
-      "../src/artifacts/target/wonderland_token/token_contract-Token.json"
-    )
-    const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+    const artifact = await contractService.getArtifactForContract("USDC")
     const result = await simulatePublicCall(
       obsidionAccount,
       artifact,

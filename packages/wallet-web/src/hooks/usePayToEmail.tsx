@@ -7,7 +7,7 @@ import {
   PayToEmailRefundTransactionResult,
   TokenService,
   getPaymentOptions,
-} from "@obsidion/kernel"
+} from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { TransactionService, AccountStorage } from "src/backend"

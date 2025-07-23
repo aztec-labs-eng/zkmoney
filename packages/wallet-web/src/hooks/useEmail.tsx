@@ -18,9 +18,9 @@ import {
   ContractService,
   getPaymentOptions,
   JwtInput,
-} from "@obsidion/kernel"
+} from "@obsidion/sdk"
 import { CredentialResponse } from "@react-oauth/google"
-import { prepareJwtFromGoogle } from "@obsidion/kernel"
+import { prepareJwtFromGoogle } from "@obsidion/sdk"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { AztecAddress } from "@aztec/aztec.js"
 import { debounce } from "lodash-es"

@@ -108,21 +108,7 @@ describe("ZkPassport Proof Verification", () => {
 
   it("instanciates the contract to use", async () => {
     //this allows up to test the contract when it changes locally
-    // if (contractService.getActiveNetwork() === "sandbox") {
-    //   try {
-    //     // const IdentityRegistryContractArtifactJson = await import(
-    //     //   "../../src/artifacts/target/identity_registry/identity_registry-IdentityRegistry.json"
-    //     // )
-    //     // artifact = loadContractArtifact(
-    //     //   IdentityRegistryContractArtifactJson as NoirCompiledContract,
-    //     // )
-    //     // console.log("artifact fetched locally")
-    //   } catch (error) {
-    //     console.error("Error loading artifact: ", error)
-    //   }
-    // } else {
     artifact = await contractService.getArtifactForContract("identityRegistry")
-    // }
 
     userContract = await contractService.getContractWithArtifactAndAddress(
       identityRegistryAddress,

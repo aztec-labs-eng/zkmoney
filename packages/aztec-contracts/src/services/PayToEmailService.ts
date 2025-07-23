@@ -498,16 +498,9 @@ export class PayToEmailService extends EventEmitter {
           // Initialize the escrow contract instance
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
-          // const preartifact = await import(
-          //   "../../contracts/account_escrow/target/account_escrow-AccountEscrow.json"
-          // )
-          // const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
           const artifact = await this.contractService.getArtifactForContract(
             "accountEscrow" as ContractName,
           )
-
-          // Set the artifact on the AccountEscrowContract class
-          // AccountEscrowContract.artifact = artifact
 
           const escrowContract = await AccountEscrowContract.at(
             escrowAddress,
@@ -518,10 +511,6 @@ export class PayToEmailService extends EventEmitter {
           try {
             // Check if the waiting period has passed
             this.emit("status", "checking", 30)
-
-            const artifact = await this.contractService.getArtifactForContract(
-              "accountEscrow" as ContractName,
-            )
 
             //TODO: Turn this into a publicsimulation call directly with the account
             const functionSignature = "check_timestamp()"

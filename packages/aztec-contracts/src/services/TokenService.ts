@@ -10,8 +10,6 @@ import {
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
-// import { type DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js"
-import { DripperContract } from "../artifacts/Dripper.js"
 import {
   simulatePublicCall,
   createAsyncTransaction,
@@ -21,8 +19,8 @@ import {
 import { ContractName, ContractService } from "./ContractService.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 import { assert } from "ts-essentials"
-import { TokenContract } from "../artifacts/Token.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { DripperContract, TokenContract } from "../utils/tokenImport.js"
 
 const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
 

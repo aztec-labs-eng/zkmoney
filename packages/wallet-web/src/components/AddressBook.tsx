@@ -22,7 +22,7 @@ import { CopyIconButton } from "./CopyIconButton"
 import { assert } from "ts-essentials"
 import { useNetworkContext } from "src/contexts"
 import { useEmail, useIdentityRegistry, useAddressBook } from "src/hooks"
-import { processBatch } from "@obsidion/kernel"
+import { processBatch } from "@obsidion/sdk"
 
 const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
 const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"

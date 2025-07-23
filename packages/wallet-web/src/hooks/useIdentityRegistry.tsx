@@ -8,7 +8,7 @@ import {
   IdentityTransactionResult,
   ContractService,
   getPaymentOptions,
-} from "@obsidion/kernel"
+} from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { KernelAccountWalletWithKey } from "src/backend"

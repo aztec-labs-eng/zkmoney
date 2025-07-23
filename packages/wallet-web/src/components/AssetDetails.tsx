@@ -26,7 +26,7 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail } from "src/hooks"
 import { AddressInput, CopyIconButton } from "."
 import { useServiceStatus } from "src/hooks"
-import { getPaymentOptions, TokenTransactionResult } from "@obsidion/kernel"
+import { getPaymentOptions, TokenTransactionResult } from "@obsidion/sdk"
 import { useTokenAction } from "src/hooks/useTokenAction"
 import { usePaymentLinkContext } from "src/contexts/PaymentLinkContext"
 import { AssetDropdown } from "./AssetDropdown"

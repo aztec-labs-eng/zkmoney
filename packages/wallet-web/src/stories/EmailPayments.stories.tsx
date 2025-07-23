@@ -1,21 +1,21 @@
 import type { Meta, StoryObj } from "@storybook/react"
-import { AccountProvider, UIConfigProvider, AssetProvider, NetworkProvider } from 'src/contexts';
-import { GoogleOAuthProvider } from "@react-oauth/google";
+import { AccountProvider, UIConfigProvider, AssetProvider, NetworkProvider } from "src/contexts"
+import { GoogleOAuthProvider } from "@react-oauth/google"
 import { EmailPayments } from "../components/PayToEmail/EmailPayments"
 import { BrowserRouter } from "react-router-dom"
-import React from "react";
-import { DEFAULT_DECIMALS } from "@obsidion/kernel";
+import React from "react"
+import { DEFAULT_DECIMALS } from "@obsidion/sdk"
 
 // Mock data for the necessary contexts
 const mockAccountContext = {
   accountExists: true,
   kernelAccount: {
-    getAddress: () => ({ 
-      toString: () => "0x1234567890123456789012345678901234567890" 
-    })
+    getAddress: () => ({
+      toString: () => "0x1234567890123456789012345678901234567890",
+    }),
   },
-  showUnlockModal: false
-};
+  showUnlockModal: false,
+}
 
 // Mock asset context
 const mockAssetContext = {
@@ -29,7 +29,7 @@ const mockAssetContext = {
       publicBalance: "500000000000000000",
       privateBalance: "500000000000000000",
       price: 2000,
-      usdValue: "2000"
+      usdValue: "2000",
     },
     {
       symbol: "USDC",
@@ -40,27 +40,27 @@ const mockAssetContext = {
       publicBalance: "500000",
       privateBalance: "500000",
       price: 1,
-      usdValue: "1000"
-    }
+      usdValue: "1000",
+    },
   ],
   loadAssets: async () => {},
   assetsLoading: false,
-  saveSelectedAsset: () => {}
-};
+  saveSelectedAsset: () => {},
+}
 
 // Mock network context
 const mockNetworkContext = {
-  pxe: { 
+  pxe: {
     getBlockNumber: async () => 12345,
     registerAccount: async () => {},
-    registerSender: async () => {}
-  }
-};
+    registerSender: async () => {},
+  },
+}
 
 // Mock email context - handled by the EmailProvider
 
 // Use a Google mock client ID
-const CLIENT_ID = "mock-client-id";
+const CLIENT_ID = "mock-client-id"
 
 // Create the story
 const meta = {
@@ -76,7 +76,7 @@ const meta = {
           <UIConfigProvider>
             <NetworkProvider>
               <AccountProvider>
-                <AssetProvider >
+                <AssetProvider>
                   <GoogleOAuthProvider clientId={CLIENT_ID}>
                     <BrowserRouter>
                       <Story />
@@ -98,7 +98,7 @@ type Story = StoryObj<typeof meta>
 
 // Default story with the "send" tab active
 export const Default: Story = {
-  name: "Send Tab"
+  name: "Send Tab",
 }
 
 // Story with the "claim" tab active
@@ -108,10 +108,10 @@ export const ClaimTab: Story = {
     reactRouter: {
       routePath: "/*",
       location: {
-        search: "?tab=claim"
-      }
-    }
-  }
+        search: "?tab=claim",
+      },
+    },
+  },
 }
 
 // Story that simulates a claim link
@@ -121,8 +121,8 @@ export const ClaimLink: Story = {
     reactRouter: {
       routePath: "/*",
       location: {
-        hash: "#?secret=1234567890&sender=0x1234567890123456789012345678901234567890&partial=0x5678901234567890"
-      }
-    }
-  }
-} 
+        hash: "#?secret=1234567890&sender=0x1234567890123456789012345678901234567890&partial=0x5678901234567890",
+      },
+    },
+  },
+}
