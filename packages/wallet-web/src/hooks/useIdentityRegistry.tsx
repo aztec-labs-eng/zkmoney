@@ -42,7 +42,7 @@ export const useIdentityRegistry = () => {
   const [isRemovingZkID, setIsRemovingZkID] = useState(false)
   const [removalSuccess, setRemovalSuccess] = useState(false)
   const [queueId, setQueueId] = useState<string | null>(null)
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
 
   // Use refs to store proofs to avoid state update issues
   const proofsRef = useRef<ProofResult[]>([])
@@ -186,10 +186,13 @@ export const useIdentityRegistry = () => {
 
   const checkOtherUserZkID = useCallback(
     async (address: string) => {
-      if (!identityRegistryService || !address || !kernelAccount) return false
+      if (!identityRegistryService || !address || !obsidionAccount) return false
       try {
         const aztecAddress = AztecAddress.fromString(address)
-        const result = await identityRegistryService.checkOtherUserZkID(kernelAccount, aztecAddress)
+        const result = await identityRegistryService.checkOtherUserZkID(
+          obsidionAccount,
+          aztecAddress,
+        )
         return result
       } catch (error) {
         console.error("Error checking other user ZKID:", error)
@@ -200,17 +203,17 @@ export const useIdentityRegistry = () => {
   )
 
   const checkExistingZkID = useCallback(
-    async (kernelAccount?: KernelAccountWalletWithKey) => {
+    async (obsidionAccount?: KernelAccountWalletWithKey) => {
       try {
-        if (!identityRegistryService || !kernelAccount || !pxe) {
+        if (!identityRegistryService || !obsidionAccount || !pxe) {
           setZkIDAdded(false)
           return false
         }
 
-        const accountAddress = kernelAccount.getAddress().toString()
+        const accountAddress = obsidionAccount.getAddress().toString()
 
         // Always check on-chain state to verify it actually exists
-        const existsOnChain = await identityRegistryService.checkExistingzkID(kernelAccount)
+        const existsOnChain = await identityRegistryService.checkExistingzkID(obsidionAccount)
 
         if (existsOnChain) {
           // ZK ID exists on-chain, update local storage and UI
@@ -235,21 +238,21 @@ export const useIdentityRegistry = () => {
   )
 
   const addZkIDtoRegistry = useCallback(
-    async (kernelAccount?: KernelAccountWalletWithKey) => {
+    async (obsidionAccount?: KernelAccountWalletWithKey) => {
       let queueService: TransactionQueueService | undefined
       let newQueueId: string | undefined
 
       try {
-        if (!kernelAccount) return false
+        if (!obsidionAccount) return false
 
         setIsAddingZkID(true)
-        if (!identityRegistryService || !contractProofData || !kernelAccount || !pxe) {
+        if (!identityRegistryService || !contractProofData || !obsidionAccount || !pxe) {
           console.error("Identity registry service or contract proof data not found")
           setError(
             "Missing required data: " +
               (!identityRegistryService ? "Identity registry service not found. " : "") +
               (!contractProofData ? "Contract proof data not found. " : "") +
-              (!kernelAccount ? "Kernel account not found. " : "") +
+              (!obsidionAccount ? "Kernel account not found. " : "") +
               (!pxe ? "PXE not found. " : ""),
           )
           setIsAddingZkID(false)
@@ -272,7 +275,7 @@ export const useIdentityRegistry = () => {
         const paymentOptions = await getPaymentOptions(false)
 
         const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
-          kernelAccount,
+          obsidionAccount,
           contractProofData,
           verificationStatus.zkID,
           paymentOptions,
@@ -298,7 +301,7 @@ export const useIdentityRegistry = () => {
 
         if (addZKID) {
           // Update local cache
-          const accountAddress = kernelAccount.getAddress().toString()
+          const accountAddress = obsidionAccount.getAddress().toString()
           IdentityStorage.saveIdentityToCache(accountAddress, true, verificationStatus.zkID)
 
           setZkIDAdded(true)
@@ -339,17 +342,17 @@ export const useIdentityRegistry = () => {
   )
 
   const removeZkIDWithAddress = useCallback(
-    async (kernelAccount?: KernelAccountWalletWithKey) => {
+    async (obsidionAccount?: KernelAccountWalletWithKey) => {
       let queueService: TransactionQueueService | undefined
       let newQueueId: string | undefined
 
       try {
-        if (!kernelAccount) return false
+        if (!obsidionAccount) return false
 
         setIsRemovingZkID(true)
         setRemovalSuccess(false)
 
-        if (!identityRegistryService || !kernelAccount || !pxe) {
+        if (!identityRegistryService || !obsidionAccount || !pxe) {
           console.error("Identity registry service not found")
           setError("Missing required data for removal")
           setIsRemovingZkID(false)
@@ -375,7 +378,7 @@ export const useIdentityRegistry = () => {
         const paymentOptions = await getPaymentOptions(false)
 
         const removeZKID: IdentityTransactionResult =
-          await identityRegistryService.remove_zkID_with_address(kernelAccount, paymentOptions)
+          await identityRegistryService.remove_zkID_with_address(obsidionAccount, paymentOptions)
         console.log("ZKPassport ID removed from registry:", removeZKID)
         const txHash = (await removeZKID.txHash).toString()
         // Create transaction record
@@ -398,7 +401,7 @@ export const useIdentityRegistry = () => {
 
         if (removeZKID) {
           // Update local cache
-          const accountAddress = kernelAccount.getAddress().toString()
+          const accountAddress = obsidionAccount.getAddress().toString()
           IdentityStorage.clearIdentityCache(accountAddress)
 
           setZkIDAdded(false)
@@ -439,17 +442,17 @@ export const useIdentityRegistry = () => {
   )
 
   const removeZkIDWithProof = useCallback(
-    async (kernelAccount?: KernelAccountWalletWithKey) => {
+    async (obsidionAccount?: KernelAccountWalletWithKey) => {
       let queueService: TransactionQueueService | undefined
       let newQueueId: string | undefined
 
       try {
-        if (!kernelAccount) return false
+        if (!obsidionAccount) return false
 
         setIsRemovingZkID(true)
         setRemovalSuccess(false)
 
-        if (!identityRegistryService || !kernelAccount || !pxe || !contractProofData) {
+        if (!identityRegistryService || !obsidionAccount || !pxe || !contractProofData) {
           console.error("Missing required data for removal with proof")
           setError("Missing required data for removal with proof")
           setIsRemovingZkID(false)
@@ -475,7 +478,7 @@ export const useIdentityRegistry = () => {
 
         // Call the actual removal function with proof
         const removeZKID = await identityRegistryService.remove_zkID_with_proof(
-          kernelAccount,
+          obsidionAccount,
           contractProofData,
           verificationStatus.zkID,
           paymentOptions,
@@ -502,7 +505,7 @@ export const useIdentityRegistry = () => {
 
         if (removeZKID) {
           // Update local cache
-          const accountAddress = kernelAccount.getAddress().toString()
+          const accountAddress = obsidionAccount.getAddress().toString()
           IdentityStorage.clearIdentityCache(accountAddress)
 
           setZkIDAdded(false)

@@ -35,10 +35,11 @@ export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderI
       console.log("[ObsidionAuthWitnessProvider] accountClassId: ", this.accountClassId.toString())
 
       // TODO: shouldn't do this here. pubkey should be passed to this class
-      const authKey = this.authenticator.getAuthKey()
-      const signingPublicKey = await new Ecdsa().computePublicKey(authKey)
-      console.log("[ObsidionAuthWitnessProvider] signingPublicKey: ", signingPublicKey)
+      // const authKey = this.authenticator.getAuthKey()
+      // const signingPublicKey = await new Ecdsa().computePublicKey(authKey)
+      // console.log("[ObsidionAuthWitnessProvider] signingPublicKey: ", signingPublicKey)
 
+      const signingPublicKey = await this.authenticator.getPubkeys()
       // Convert authKey Buffer to Fr array with length 64
       const authKeyFrArray: Fr[] = Array.from(signingPublicKey as Buffer).map(
         (byte) => new Fr(byte),
@@ -53,8 +54,13 @@ export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderI
       }
 
       // Insert classId
-      authWitness.witness[sigOffset + 65] = this.accountClassId
+      authWitness.witness[sigOffset + 64] = this.accountClassId
       console.log("[ObsidionAuthWitnessProvider] authWitness length: ", authWitness.witness.length)
+
+      console.log(
+        "authWitness in createAuthWit: ",
+        authWitness.witness.map((w) => w.toString()),
+      )
 
       // Create a new AuthWitness with the modified witness
       return Promise.resolve(new AuthWitness(messageHash, authWitness.witness))

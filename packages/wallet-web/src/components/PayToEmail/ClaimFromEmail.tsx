@@ -21,7 +21,7 @@ export function ClaimFromEmail() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const { kernelAccount, accountExists } = useAccountContext()
+  const { obsidionAccount, accountExists } = useAccountContext()
   const { pxe, aztecNode } = useNetworkContext()
   const { showAccountCreateModal } = useAccountModal()
   const [copiedTxId, setCopiedTxId] = useState(false)
@@ -142,7 +142,7 @@ export function ClaimFromEmail() {
       return
     }
 
-    if (!kernelAccount || !pxe) {
+    if (!obsidionAccount || !pxe) {
       setError("Wallet not initialized")
       return
     }
@@ -224,7 +224,7 @@ export function ClaimFromEmail() {
       return
     }
 
-    if (!emailRegistryService || !payToEmailService || !kernelAccount || !pxe || !jwt) {
+    if (!emailRegistryService || !payToEmailService || !obsidionAccount || !pxe || !jwt) {
       setError("Service not initialized or missing email verification")
       return
     }
@@ -258,7 +258,7 @@ export function ClaimFromEmail() {
 
       // fetch token information
       if (tokenAddress) {
-        const tokenService = await TokenService.create(pxe, aztecNode, kernelAccount)
+        const tokenService = await TokenService.create(pxe, aztecNode, obsidionAccount)
         const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress)
         TokenStorage.addToken({
           address: tokenAddress,

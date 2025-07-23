@@ -47,8 +47,11 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
 
   async getSalt() {
     const signingPublicKey = await this.getPubkeys()
+    console.log("signingPublicKey: ", ...signingPublicKey)
     const args = [this.address.toField(), ...signingPublicKey]
+    console.log("args: ", args)
     const saltHash = await poseidon2HashWithSeparator(args, 83657684)
+    console.log("saltHash: ", saltHash.toString())
     return saltHash
   }
 
@@ -87,6 +90,11 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
     }
 
     const webauthnInput: Fr[] = []
+
+    console.log(
+      "signature.signature: ",
+      signature.signature.map((s) => s.toString()),
+    )
     let lenEach = 0
     for (const value of signature.signature) {
       webauthnInput.push(new Fr(value))
@@ -94,14 +102,23 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
     }
     lenEach = 0
 
+    console.log(
+      "signature.authenticatorData: ",
+      signature.authenticatorData.map((s) => s.toString()),
+    )
     for (const value of signature.authenticatorData) {
       webauthnInput.push(new Fr(value))
       lenEach++
     }
     lenEach = 0
 
+    console.log("signature.clientDataJSON.length: ", signature.clientDataJSON.length)
     webauthnInput.push(new Fr(signature.clientDataJSON.length))
 
+    console.log(
+      "signature.clientDataJSON: ",
+      signature.clientDataJSON.map((s) => s.toString()),
+    )
     for (const value of signature.clientDataJSON) {
       webauthnInput.push(new Fr(value))
       lenEach++
@@ -109,7 +126,6 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
 
     const witness: Witness = padWitness([this.address.toField(), ...webauthnInput])
 
-    console.log("padded witness in createAuthWit: ", witness)
     return Promise.resolve(new AuthWitness(messageHash, witness))
   }
 

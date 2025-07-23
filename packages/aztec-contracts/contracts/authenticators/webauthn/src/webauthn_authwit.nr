@@ -1,10 +1,14 @@
 
 use dep::aztec::{
     protocol_types::{address::AztecAddress, contract_class_id::ContractClassId, traits::{FromField, ToField}},
-    oracle::auth_witness::get_auth_witness,
+    oracle::{
+        auth_witness::get_auth_witness,
+        debug_log::debug_log_format
+    },
 };
 use aztec::protocol_types::traits::Deserialize;
 use dep::constants::MAX_WITNESS_LEN;
+use dep::parser::{u8_64_to_field_array, u8_256_to_field_array};
 
 global SIGNATURE_LEN: u32 = 64;
 global AUTHENTICATOR_DATA_LEN: u32 = 37;
@@ -33,6 +37,8 @@ impl WebauthnAuthWitness {
         for i in 0..64 {
             signature[i] = witness[i + 2] as u8;
         }
+
+        debug_log_format("signature: {}", u8_64_to_field_array(signature));
         // authenticator_data: witness[66..103]
         for i in 0..37 {
             authenticator_data[i] = witness[i + 66] as u8;
@@ -40,7 +46,7 @@ impl WebauthnAuthWitness {
         // client_data_json_len: witness[103] (not stored, but used for valid length)
         let client_data_json_len = witness[103] as u32;
         // client_data_json: witness[104..360]
-        for i in 0..256 {
+        for i in 0..MAX_CLIENT_DATA_JSON_LEN {
             let value = witness[i + 104] as u8;
             if i < client_data_json_len {
                 client_data_json[i] = value;
@@ -51,8 +57,13 @@ impl WebauthnAuthWitness {
         for i in 0..64 {
             pubkeys[i] = witness[i + 360];
         }
+
+        debug_log_format("pubkeys: {}", pubkeys);
+
         // class_id: witness[424]
         let class_id = ContractClassId::from_field(witness[424]);
+
+        debug_log_format("class_id: {}", [witness[424]]);
 
         Self {
             is_stateless: witness[0] == 0,

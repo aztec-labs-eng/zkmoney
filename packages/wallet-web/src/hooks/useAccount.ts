@@ -5,7 +5,6 @@ import {
   ObsidionAccountWalletWithKey,
   NetworkStorage,
   TESTNET_TIMEOUT,
-  TransactionService,
   RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,
@@ -13,7 +12,6 @@ import {
   AUTH_TYPE,
   ObsidionAuthenticatorService,
 } from "src/backend"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import {
   useAuthenticator,
@@ -25,14 +23,12 @@ import {
   useObsidionBridge,
 } from "./index"
 import { isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
-import { EmailParams } from "src/types"
 import { assert } from "ts-essentials"
 
 export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWalletWithKey | undefined>()
-  const [queueId, setQueueId] = useState<string | undefined>()
   const [deploymentStatus, setDeploymentStatus] = useState<string>("")
   const [accountCreated, setAccountCreated] = useState(false)
 
@@ -162,8 +158,8 @@ export const useAccount = () => {
     isImport: boolean,
     authType: AUTH_TYPE,
     updateStatus: (status: string) => void,
-    emailParams?: EmailParams,
-  ) => {
+    accountName?: string,
+  ): Promise<ObsidionAccountWalletWithKey> => {
     updateStatus(
       `${isImport ? "Recovering" : "Creating"} ${
         authType === AUTH_TYPE.DEV ? "signer" : "passkey"
@@ -174,11 +170,8 @@ export const useAccount = () => {
     const latestIndex = AccountStorage.getTotalAccountLen()
     console.log("latestIndex in createAccount: ", latestIndex)
 
-    let accountName
-    if (latestIndex === 0) {
-      accountName = "Account 1"
-    } else {
-      accountName = "Account " + (latestIndex + 1)
+    if (!accountName) {
+      accountName = latestIndex === 0 ? "Account 1" : "Account " + (latestIndex + 1)
     }
 
     assert(pxe, "pxe not found")
@@ -188,7 +181,7 @@ export const useAccount = () => {
 
     const obsidionAccountService = new ObsidionAccountService(pxe, aztecNode)
 
-    let obsidionAccount
+    let obsidionAccount: ObsidionAccountWalletWithKey
     if (isImport) {
       const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
       assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
@@ -199,20 +192,21 @@ export const useAccount = () => {
       const obsidionAuthenticator = await authenticatorService.getAuthenticator()
       assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
+      const salt = await recoveredAuthenticator.authenticator.getSalt()
+
       obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
         secretKey,
         obsidionAuthenticator,
-        ACCOUNT_ADDRESS_SALT, // TODO: use secret key as salt?
+        salt, // TODO: use secret key as salt?
         {
-          emailParams,
           register: true,
         },
       )
 
-      await storeAccount(obsidionAccount, accountName, authType, latestIndex)
+      await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
       setObsidionAccount(obsidionAccount)
       setAccountCreated(true)
-      return obsidionAccount.getAddress().toString()
+      return obsidionAccount
     } else {
       updateStatus(`Creating new account...`)
 
@@ -222,147 +216,32 @@ export const useAccount = () => {
         const secretKey = Fr.random()
         console.log("secretKey in createSecretKey: ", secretKey.toString())
 
-        const precomputedAddress = await obsidionAccountService.precomputeAccountAddress(
-          pxe,
-          secretKey,
-          ACCOUNT_ADDRESS_SALT,
-        )
-
         const obsidionAuthenticator = await authenticatorService.createAuthenticator(
           secretKey.toString(),
-          precomputedAddress.toString(),
+          accountName,
         )
 
         assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
-        const isProd = NetworkStorage.isProd()
-
-        // Log email registry info to help debug
-        if (emailParams) {
-          console.log("Creating account with email registry integration")
-          console.log("Email registry address:", emailParams.emailRegistryAddr.toString())
-        }
-
-        const result = await obsidionAccountService.createObsidionAccountWallet(
+        const salt = await obsidionAuthenticator.getSalt()
+        obsidionAccount = await obsidionAccountService.createObsidionAccountWallet(
           secretKey,
           obsidionAuthenticator,
-          obsidionDeployer,
           {
-            emailParams,
-            feeOps: obsidionDeployer ? { fpcAddress: obsidionDeployer.getAddress() } : undefined,
-            salt: ACCOUNT_ADDRESS_SALT,
-            timeout: isProd ? TESTNET_TIMEOUT : undefined,
-            updateStatus: (status: string) => {
-              if (isProd) {
-                if (status === "Simulating transaction...") {
-                  setDeploymentStatus(status + " ( This may take more than 30 seconds )")
-                } else if (status === "Proving transaction...") {
-                  setDeploymentStatus(status + " ( This may take more than a minute )")
-                }
-                return
-              }
-              setDeploymentStatus(status)
-            },
+            salt: salt,
+            timeout: NetworkStorage.isProd() ? TESTNET_TIMEOUT : undefined,
           },
         )
 
-        obsidionAccount = result.obsidionAccount
         console.log("Account created at:", obsidionAccount.getAddress().toString())
 
-        // Get the transaction hash right away
-        const txHash = await result.txHash
-        const txPromiseRef = result.txPromise
-
-        // At this point we start monitoring the transaction
-        // Initialize transaction monitoring
-        const transactionQueueService = TransactionQueueService.getInstance()
-        const description = isImport ? "Importing account" : "Creating account"
-        const txQueueId = transactionQueueService.addToQueue(
-          description,
-          120000, // 2 minutes estimated time
-        )
-        setQueueId(txQueueId)
-
-        // Update to mining state with the transaction hash
-        transactionQueueService.updateStatus(txQueueId, "mining", 80, undefined, txHash)
-
         // Now, create and set up the account
-        if (obsidionAccount) {
-          await storeAccount(obsidionAccount, accountName, authType, latestIndex)
-          // Now the transaction will be added to the new account
-          // Create an entry in transaction history with the new specialized method
-          TransactionService.addAccountCreationTransaction(
-            isImport ? "import_account" : "create_account",
-            txHash,
-            "pending",
-            txQueueId,
-            obsidionAccount.getAddress().toString(),
-            authType === AUTH_TYPE.DEV,
-            !!emailParams,
-            "mining",
-            80,
-          )
-
-          // Monitor the transaction completion
-          txPromiseRef
-            .then((latestIndex) => {
-              console.log("Transaction completed")
-              // Update queue status to success
-              transactionQueueService.updateStatus(txQueueId, "success", 100)
-              // Mark transaction as complete in the correct account
-              TransactionService.updateTransactionCompletionForAccount(
-                latestIndex,
-                txQueueId,
-                "success",
-                Date.now(),
-              )
-            })
-            .catch((error) => {
-              console.error("Transaction failed:", error)
-              // Update queue status to failed
-              const errorMsg = error instanceof Error ? error.message : "Unknown error"
-              transactionQueueService.updateStatus(txQueueId, "failed", 100, errorMsg)
-              // Mark transaction as failed in the correct account
-              TransactionService.updateTransactionCompletionForAccount(
-                latestIndex,
-                txQueueId,
-                "failed",
-              )
-
-              // remove account from account storage if deployment eventually failed
-              // or should we retry the deployment?
-              AccountStorage.removeAccount(latestIndex)
-              setObsidionAccount(undefined)
-            })
-
-          setObsidionAccount(obsidionAccount)
-          setAccountCreated(true)
-          return obsidionAccount.getAddress().toString()
-        }
+        await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
+        setObsidionAccount(obsidionAccount)
+        setAccountCreated(true)
+        return obsidionAccount
       } catch (error) {
         console.error("Failed to create obsidion account:", error)
-
-        // If we've started monitoring a transaction, update its status
-        if (queueId) {
-          const transactionQueueService = TransactionQueueService.getInstance()
-          const errorMsg = error instanceof Error ? error.message : "Unknown error"
-          transactionQueueService.updateStatus(queueId, "failed", 100, errorMsg)
-
-          // Get the index of the account being created
-          const newAccountIndex = AccountStorage.getTotalAccountLen() - 1
-          if (newAccountIndex >= 0) {
-            // If the account exists, update the transaction in that account
-            TransactionService.updateTransactionCompletionForAccount(
-              newAccountIndex,
-              queueId,
-              "failed",
-            )
-          } else {
-            // If the account doesn't exist yet, fall back to the current account
-            TransactionService.updateTransactionCompletion(queueId, "failed")
-          }
-        }
-
         throw error
       }
     }
@@ -371,6 +250,7 @@ export const useAccount = () => {
   const storeAccount = async (
     obsidionAccount: ObsidionAccountWalletWithKey,
     accountName: string,
+    salt: string,
     authType: AUTH_TYPE,
     latestIndex: number,
   ) => {
@@ -387,6 +267,7 @@ export const useAccount = () => {
           credentialId: authKey.credentialId,
           pubkey: authKey.publicKey.toString("hex"),
         },
+        salt,
       )
     } else if (authType === AUTH_TYPE.DEV) {
       console.log("addDevAccount...")
@@ -711,7 +592,6 @@ export const useAccount = () => {
     createAccount,
     removeAccount,
     switchAccount,
-    queueId,
     registerAutoCloseCallback,
     resetAccountCreated,
   }

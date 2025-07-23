@@ -193,6 +193,7 @@ contract WebauthnModule {
         let salt = compute_ecdsa_salt(witness.authmod_address, witness.pubkeys);
 
         let is_valid = verify_computed_address_from_witness(sender, salt, witness.class_id);
+        debug_log_format("is_valid: {}", [is_valid as Field]);
         assert(is_valid, "invalid sender address");
 
         let (pub_key_x, pub_key_y) = parse_field_64_pubkey_to_u8_32(witness.pubkeys);

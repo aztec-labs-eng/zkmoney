@@ -97,10 +97,12 @@ export class AccountStorage {
     name: string,
     completeAddress: string,
     webauthnData: WebAuthnData,
+    salt: string,
   ) {
     const accountState: AccountState = {
       name,
       completeAddress,
+      salt,
       signKeyConfig: {
         type: AUTH_TYPE.WEB_AUTHN,
         webauthnData,
@@ -118,6 +120,7 @@ export class AccountStorage {
     const accountState: AccountState = {
       name,
       completeAddress,
+      salt: "",
       signKeyConfig: {
         type: AUTH_TYPE.DEV,
         webauthnData: {
@@ -249,17 +252,6 @@ export class AccountStorage {
     return currentAccount.name
   }
 
-  //TODO: Need to reimplement this, once we have a better solution for tokens
-  // public static async removeToken(tokenToRemove: string) {
-  //   console.log("removeToken...: ", tokenToRemove)
-  //   const currentAccount = this.getCurrentAccount()
-  //   assert(currentAccount, "No account selected")
-  //   const updatedTokens = currentAccount.tokens.filter((token) => token !== tokenToRemove)
-  //   currentAccount.tokens = updatedTokens
-
-  //   this.updateAccount(currentAccount.completeAddress, currentAccount)
-  // }
-
   public static getWebAuthnDataForCurrentAccount(): WebAuthnData | undefined {
     const currentAccount = this.getCurrentAccount()
     if (!currentAccount) return undefined
@@ -270,5 +262,11 @@ export class AccountStorage {
     const currentAccount = this.getCurrentAccount()
     if (!currentAccount) return undefined
     return currentAccount.signKeyConfig.devKey
+  }
+
+  public static getSaltForCurrentAccount(): string | undefined {
+    const currentAccount = this.getCurrentAccount()
+    if (!currentAccount) return undefined
+    return currentAccount.salt
   }
 }

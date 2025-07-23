@@ -10,7 +10,7 @@ import { UnlinkIdentity } from "./modals/UnlinkIdentity"
 import { useEmail } from "src/hooks"
 
 export function Identity() {
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
   const [isLoadingEmail, setIsLoadingEmail] = useState(true)
@@ -62,7 +62,7 @@ export function Identity() {
       }
     }
     loadCurrentAccount()
-  }, [showAccountsModal, kernelAccount])
+  }, [showAccountsModal, obsidionAccount])
 
   // Load email for selected account
   useEffect(() => {
@@ -93,15 +93,15 @@ export function Identity() {
       const email = getEmailForAddress(currentAccount.address)
 
       //check if email actually exists
-      if (email && kernelAccount) {
-        const isEmail = await emailRegistryService?.getRegisteredAddress(email, kernelAccount)
-        if (isEmail == kernelAccount.getAddress().toString()) {
+      if (email && obsidionAccount) {
+        const isEmail = await emailRegistryService?.getRegisteredAddress(email, obsidionAccount)
+        if (isEmail == obsidionAccount.getAddress().toString()) {
           setRegisteredEmail(email)
         } else {
           setRegisteredEmail(null)
         }
       } else {
-        // If no email in local storage or no kernel account, set to null
+        // If no email in local storage or no obsidion account, set to null
         setRegisteredEmail(null)
       }
     } catch (error) {

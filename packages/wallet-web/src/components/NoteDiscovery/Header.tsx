@@ -1,20 +1,20 @@
-import React from 'react'
-import { KernelAccountWalletWithKey } from '@obsidion/kernel'
+import React from "react"
+import { KernelAccountWalletWithKey } from "@obsidion/kernel"
 
 interface HeaderProps {
-  kernelAccount: KernelAccountWalletWithKey | undefined | null
+  obsidionAccount: KernelAccountWalletWithKey | undefined | null
   onSwitchAccount: () => void
 }
 
-export const Header: React.FC<HeaderProps> = ({ kernelAccount, onSwitchAccount }) => {
+export const Header: React.FC<HeaderProps> = ({ obsidionAccount, onSwitchAccount }) => {
   return (
     <div className="flex justify-between items-center mb-6">
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Assets</h1>
-        {kernelAccount && (
+        {obsidionAccount && (
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            Account: {kernelAccount.getAddress().toString().slice(0, 6)}...
-            {kernelAccount.getAddress().toString().slice(-4)}
+            Account: {obsidionAccount.getAddress().toString().slice(0, 6)}...
+            {obsidionAccount.getAddress().toString().slice(-4)}
           </p>
         )}
       </div>
@@ -29,4 +29,4 @@ export const Header: React.FC<HeaderProps> = ({ kernelAccount, onSwitchAccount }
       </div>
     </div>
   )
-} 
+}

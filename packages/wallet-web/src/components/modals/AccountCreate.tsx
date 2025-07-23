@@ -1,15 +1,16 @@
 import { useState, useEffect, useRef } from "react"
 import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
 import { GoogleLogin } from "@react-oauth/google"
-import {
-  useAccountContext,
-  useAssetContext,
-  useNetworkContext,
-  useContractServiceContext,
-} from "src/contexts"
+import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
-import { AUTH_TYPE, ContractService, PublicKeyRegistry, prepareJwtFromGoogle } from "@obsidion/sdk"
+import {
+  AUTH_TYPE,
+  ContractService,
+  PublicKeyRegistry,
+  getPaymentOptions,
+  prepareJwtFromGoogle,
+} from "@obsidion/sdk"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
 import { EmailStorage, TransactionService } from "src/backend"
@@ -21,7 +22,6 @@ import { EmailParams, HashParams } from "src/types/account"
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const {
     createAccount,
-    queueId,
     deploymentStatus,
     accountCreated,
     registerAutoCloseCallback,
@@ -29,8 +29,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   } = useAccountContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
-  const { obsidionDeployer } = useContractServiceContext()
-  const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
+  const { queueId, emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
 
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -90,23 +89,32 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       }
 
       // 2. Create account
-      const address = await createAccount(
+      const obsidionAccount = await createAccount(
         isImportAccount,
         devMode ? AUTH_TYPE.DEV : AUTH_TYPE.WEB_AUTHN,
         setStatus,
-        currentEmailParams, // Use ref value
       )
 
-      if (!address) {
-        throw new Error("Failed to create account")
-      }
-
       // 3. Register email if provided
-      if (currentEmailParams && emailRegistryService) {
+      if (currentEmailParams && currentHashParams && emailRegistryService) {
+        const resultPromise = await emailRegistryService.registerEmail(
+          obsidionAccount,
+          currentEmailParams.processedJwt,
+          currentHashParams.preEmailHash,
+          currentHashParams.subHash,
+          await getPaymentOptions(false),
+        )
+
+        const result = await resultPromise.txPromise
+
         setStatus("Registering email...")
-        const email = await decodeEmail(currentEmailParams.processedJwt)
-        console.log("Saving email to cache for address:", address.toString(), "email:", email)
-        EmailStorage.saveEmailToCache(address.toString(), email)
+        console.log(
+          "Saving email to cache for address:",
+          obsidionAccount.getAddress().toString(),
+          "email:",
+          result.email,
+        )
+        EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), result.email)
 
         // Add the sub to the backend
         if (currentHashParams) {
@@ -128,7 +136,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       loadAssets()
 
       // 5. Mark as successful
-      setAccountAddress(address)
+      setAccountAddress(obsidionAccount.getAddress().toString())
 
       // Mark account as created and clear status
       setStatus("")
@@ -420,7 +428,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             {/* Create Account Button */}
             <button
               onClick={handleCreateAccount}
-              disabled={isLoading || !obsidionDeployer}
               className="w-full px-4 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mt-6"
             >
               {isLoading ? (

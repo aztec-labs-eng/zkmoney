@@ -397,7 +397,7 @@ type SendTokenInput = {
 
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const {
     loadAssets,
@@ -565,15 +565,15 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   useEffect(() => {
-    if (!kernelAccount || !recipient.value) return
-    const address = kernelAccount.getAddress().toString()
+    if (!obsidionAccount || !recipient.value) return
+    const address = obsidionAccount.getAddress().toString()
 
     if (address === recipient.value) {
       setIsShieldOrUnshield(true)
     } else {
       setIsShieldOrUnshield(false)
     }
-  }, [kernelAccount, recipient])
+  }, [obsidionAccount, recipient])
 
   // Add effect to force private-to-private for unregistered emails
   useEffect(() => {
@@ -741,7 +741,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     let txResult: TokenTransactionResult | undefined
     let transactionType = "send"
 
-    const currentAccount = kernelAccount?.getAddress().toString()
+    const currentAccount = obsidionAccount?.getAddress().toString()
     const email = isEmailRecipient ? recipient.value : ""
 
     try {

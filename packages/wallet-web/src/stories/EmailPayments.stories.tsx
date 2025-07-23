@@ -9,7 +9,7 @@ import { DEFAULT_DECIMALS } from "@obsidion/sdk"
 // Mock data for the necessary contexts
 const mockAccountContext = {
   accountExists: true,
-  kernelAccount: {
+  obsidionAccount: {
     getAddress: () => ({
       toString: () => "0x1234567890123456789012345678901234567890",
     }),

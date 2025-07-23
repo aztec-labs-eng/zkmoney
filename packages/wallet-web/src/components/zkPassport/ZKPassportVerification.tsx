@@ -8,7 +8,7 @@ import { useServiceStatus } from "src/hooks"
 import { EventEmitter } from "eventemitter3"
 
 export function ZKPassportVerification() {
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const [showQRCode, setShowQRCode] = useState(false)
   const [showInfoModal, setShowInfoModal] = useState(false)
   const { pxe } = useNetworkContext()
@@ -45,10 +45,10 @@ export function ZKPassportVerification() {
 
   // Check if the user already has a zkID when component loads and validate against on-chain state
   useEffect(() => {
-    if (kernelAccount) {
-      checkExistingZkID(kernelAccount)
+    if (obsidionAccount) {
+      checkExistingZkID(obsidionAccount)
     }
-  }, [identityRegistryService, kernelAccount, pxe, checkExistingZkID])
+  }, [identityRegistryService, obsidionAccount, pxe, checkExistingZkID])
 
   // Auto-close QR code on successful verification
   useEffect(() => {
@@ -66,21 +66,21 @@ export function ZKPassportVerification() {
 
   // Function to handle refresh button click
   const handleRefresh = async () => {
-    if (kernelAccount) {
+    if (obsidionAccount) {
       resetError()
-      await checkExistingZkID(kernelAccount)
+      await checkExistingZkID(obsidionAccount)
     }
   }
 
   const handleAddZkID = async () => {
-    if (kernelAccount) {
-      await addZkIDtoRegistry(kernelAccount)
+    if (obsidionAccount) {
+      await addZkIDtoRegistry(obsidionAccount)
     }
   }
 
   const handleRemoveZkID = async () => {
-    if (kernelAccount) {
-      await removeZkIDWithAddress(kernelAccount)
+    if (obsidionAccount) {
+      await removeZkIDWithAddress(obsidionAccount)
     }
   }
 

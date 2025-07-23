@@ -21,7 +21,7 @@ import { compAddrToAztecAddr } from "src/utils"
 
 export const useAsset = () => {
   const { pxe, aztecNode } = useNetworkContext()
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { channelRef, validateEvent } = useBroadCastChannel()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
@@ -56,20 +56,23 @@ export const useAsset = () => {
 
   // Initialize services and load global tokens
   useEffect(() => {
-    if (!pxe || !aztecNode || !kernelAccount) return
+    if (!pxe || !aztecNode || !obsidionAccount) return
 
     const initializeTokenService = async () => {
-      if (tokenService && tokenService.userWallet.getAddress().equals(kernelAccount.getAddress())) {
+      if (
+        tokenService &&
+        tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())
+      ) {
         return
       }
 
-      const newTokenService = await TokenService.create(pxe, aztecNode, kernelAccount)
+      const newTokenService = await TokenService.create(pxe, aztecNode, obsidionAccount)
       setTokenService(newTokenService)
     }
 
     initializeTokenService()
-  }, [pxe, aztecNode, kernelAccount, tokenService])
-  // }, [pxe, aztecNode, kernelAccount])
+  }, [pxe, aztecNode, obsidionAccount, tokenService])
+  // }, [pxe, aztecNode, obsidionAccount])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -113,8 +116,8 @@ export const useAsset = () => {
       return
     }
 
-    if (!kernelAccount) {
-      console.log("No kernelAccount found in getAssets")
+    if (!obsidionAccount) {
+      console.log("No obsidionAccount found in getAssets")
       return
     }
 
@@ -135,7 +138,7 @@ export const useAsset = () => {
 
       const address = await compAddrToAztecAddr(currentAccount.completeAddress)
 
-      if (!address.equals(kernelAccount.getAddress())) {
+      if (!address.equals(obsidionAccount.getAddress())) {
         console.log("Current account address does not match")
         setAssetsLoading(false)
         return
@@ -159,7 +162,7 @@ export const useAsset = () => {
           return
         }
 
-        balances = await tokenService.getBalances(kernelAccount, tokens, signal)
+        balances = await tokenService.getBalances(obsidionAccount, tokens, signal)
         console.log("fetchedBalances: ", balances)
 
         if (!balances) {
@@ -411,7 +414,7 @@ export const useAsset = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [kernelAccount, tokenService, pxe])
+  }, [obsidionAccount, tokenService, pxe])
 
   return {
     // services

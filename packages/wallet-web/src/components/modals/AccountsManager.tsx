@@ -39,7 +39,7 @@ export function AccountsManager({
   onDeleteAllAccounts,
   canAddAccount = true,
 }: AccountsManagerProps) {
-  const { kernelAccount, switchAccount } = useAccountContext()
+  const { obsidionAccount, switchAccount } = useAccountContext()
   const { abortBalanceLoading } = useAssetContext()
 
   const [accounts, setAccounts] = useState<AccountItem[]>([])
@@ -53,7 +53,7 @@ export function AccountsManager({
 
   useEffect(() => {
     ;(async () => {
-      if (!kernelAccount) return
+      if (!obsidionAccount) return
 
       const loadedAccounts = AccountStorage.getAccounts()
       const accounts = await Promise.all(
@@ -68,7 +68,7 @@ export function AccountsManager({
       setCurrentIndex(index)
       setSelectedIndex(index)
     })()
-  }, [opened, kernelAccount])
+  }, [opened, obsidionAccount])
 
   const handleConfirm = async () => {
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {

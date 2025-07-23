@@ -18,6 +18,7 @@ import {
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 
 type CreateObsidionAccountWalletOptions = {
+  salt?: Fr
   timeout?: number
   updateStatus?: (status: string) => void
 }
@@ -52,7 +53,7 @@ export class ObsidionAccountService {
     const { updateStatus } = options ?? {}
 
     updateStatus?.(`Crafting account...`)
-    const SALT = await authWitnessProvider.getSalt()
+    const SALT = options?.salt ?? (await authWitnessProvider.getSalt())
 
     console.log("Creating obsidion account with params:", {
       secretKey: secretKey.toString(),

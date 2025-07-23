@@ -168,8 +168,8 @@ export function Transactions() {
     }
 
     if (!emailTx.kernelAccountAddress) {
-      console.error("[Transactions] Cannot regenerate paylink: missing kernel account address")
-      alert("Cannot regenerate payment link: missing kernel account address")
+      console.error("[Transactions] Cannot regenerate paylink: missing obsidion account address")
+      alert("Cannot regenerate payment link: missing obsidion account address")
       return
     }
 
@@ -213,8 +213,8 @@ export function Transactions() {
     }
 
     if (!emailTx.kernelAccountAddress) {
-      console.error("[Transactions] Cannot refund payment: missing kernel account address")
-      alert("Cannot refund payment: missing kernel account address")
+      console.error("[Transactions] Cannot refund payment: missing obsidion account address")
+      alert("Cannot refund payment: missing obsidion account address")
       return
     }
 

@@ -33,7 +33,7 @@ export function RefundDeposit({
 }: RefundDepositProps) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const {
     payToEmailService,
@@ -50,7 +50,7 @@ export function RefundDeposit({
   const handleRefundDeposit = async () => {
     console.log("[RefundDeposit] Refund button clicked")
 
-    if (!kernelAccount || !pxe) {
+    if (!obsidionAccount || !pxe) {
       const errorMsg = "Wallet not connected. Please connect your wallet and try again."
       console.error(`[RefundDeposit] ${errorMsg}`)
       setError(errorMsg)

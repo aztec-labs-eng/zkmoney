@@ -14,7 +14,6 @@ export class WebAuthnAuthenticatorServiceStorageWeb
   }
 
   setSecretKeyForWebAuthn(credentialId: string, secretKey: string): void {
-    // storeSecretKeyToLocalStorage(credentialId, secretKey)
     const existingKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
     const secretKeys = existingKeys ? JSON.parse(existingKeys) : {}
     secretKeys[credentialId] = secretKey

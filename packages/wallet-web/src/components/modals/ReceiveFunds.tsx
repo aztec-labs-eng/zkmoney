@@ -19,7 +19,7 @@ export function ReceiveFunds(
     onClose: () => {},
   },
 ) {
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { networkStatus } = useNetworkContext()
   const { tokenService, loadAssets } = useAssetContext()
   const { addContact } = useAddressBook()
@@ -33,7 +33,7 @@ export function ReceiveFunds(
     emailError?: string
     nameError?: string
   }>({})
-  const address = kernelAccount?.getAddress().toString() || ""
+  const address = obsidionAccount?.getAddress().toString() || ""
 
   // Format address for better readability (first 6 and last 4 chars)
   const formatAddressForDisplay = (addr: string) => {
