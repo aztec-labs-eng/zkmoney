@@ -1,23 +1,8 @@
 {
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
     "outDir": "dist",
-    "tsBuildInfoFile": ".tsbuildinfo",
-    "target": "ES2022",
     "lib": ["ES2022", "dom", "DOM.Iterable"],
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "strict": true,
-    "declaration": true,
-    "allowSyntheticDefaultImports": true,
-    "allowJs": true,
-    "esModuleInterop": true,
-    "downlevelIteration": true,
-    "inlineSourceMap": true,
-    "declarationMap": true,
-    "importHelpers": true,
-    "resolveJsonModule": true,
-    "composite": true,
-    "skipLibCheck": true,
     "jsx": "react-jsx",
     "baseUrl": ".",
     "paths": {
@@ -26,7 +11,6 @@
       "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
     }
   },
-
   "include": ["src", "src/**/*.json", "pino-browser.d.ts"],
   "exclude": ["node_modules", "trash", "**/*.svelte", "**/*.svelte-*", "**/.svelte*"]
 }

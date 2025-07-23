@@ -33,7 +33,6 @@ import {
   loadKeyPairs,
   createAztecNode,
   SANDBOX_URL,
-  getContractService,
 } from "../utils"
 
 // Set up handlers for unhandled rejections
@@ -69,7 +68,7 @@ const expectEmailRegistrationToFail = async (
       options,
     )
     return { success: true, result }
-  } catch (error) {
+  } catch (error: any) {
     // Log the error but don't re-throw - this is expected to fail in test
     console.log("Email registration failed as expected:", error.message)
     return { success: false, error }
@@ -183,7 +182,11 @@ describe("EmailRegistryContract", () => {
     registryDeployer = wallets[0]
     user = wallets[1]
 
-    contractService = getContractService(pxe, node)
+    contractService = ContractService.getInstance(node, pxe, "sandbox", {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: false,
+    })
+
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
     })

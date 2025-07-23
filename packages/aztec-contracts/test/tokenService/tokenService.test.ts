@@ -3,7 +3,6 @@ import {
   AccountWalletWithSecretKey,
   AztecAddress,
   AztecNode,
-  ContractArtifact,
   createPXEClient,
   loadContractArtifact,
   NoirCompiledContract,
@@ -565,7 +564,7 @@ describe("TokenService", () => {
 
           // If we get here without an error, the test failed
           return { success: true, result }
-        } catch (error) {
+        } catch (error: any) {
           // This is expected - transaction should fail
           console.log("Transfer failed as expected:", error.message)
           return { success: false, error }
@@ -647,7 +646,7 @@ describe("TokenService", () => {
         await tokenService.parseAmount("not-a-number", tokenContract.address, tokenDecimals)
         // Should not reach here
         expect(true).toBe(false)
-      } catch (error) {
+      } catch (error: any) {
         expect(error).toBeDefined()
         expect(error.message).toContain("Invalid amount format")
       }
@@ -657,7 +656,7 @@ describe("TokenService", () => {
         await tokenService.formatAmount("not-a-number" as any, tokenContract.address, tokenDecimals)
         // Should not reach here
         expect(true).toBe(false)
-      } catch (error) {
+      } catch (error: any) {
         expect(error).toBeDefined()
         expect(error.message).toContain("Invalid amount format")
       }

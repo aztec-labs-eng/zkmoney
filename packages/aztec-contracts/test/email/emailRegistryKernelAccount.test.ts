@@ -76,7 +76,7 @@ const expectEmailRegistrationToFail = async (
       options,
     )
     return { success: true, result }
-  } catch (error) {
+  } catch (error: any) {
     // Log the error but don't re-throw - this is expected to fail in test
     console.log("Email registration failed as expected:", error.message)
     return { success: false, error }
