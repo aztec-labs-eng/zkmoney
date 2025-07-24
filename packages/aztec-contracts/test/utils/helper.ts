@@ -17,6 +17,8 @@ import {
   AccountManager,
   Contract,
   waitForPXE,
+  loadContractArtifact,
+  NoirCompiledContract,
 } from "@aztec/aztec.js"
 import type { AztecNodeAdmin } from "@aztec/stdlib/interfaces/client"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
@@ -32,15 +34,26 @@ import {
   FeeJuicePortalTestingHarnessFactory,
   GasBridgingTestHarness,
 } from "../aztec/gas_portal_test_harness.js"
-import {
-  ContractService,
-  getTokenArtifact,
-  TokenContract,
-  getSponsoredFeePaymentMethod,
-} from "../../src/index.js"
+import { ContractService, TokenContract, getSponsoredFeePaymentMethod } from "../../src/index.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 dotenv.config()
+
+// Local imports
+const getTokenArtifact = async () => {
+  const artifactJson = await import(
+    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
+  )
+
+  const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+  return artifact
+}
+
+const getDripperArtifact = async () => {
+  const artifactJson = await import("../../src/artifacts/target/dripper/dripper-Dripper.json")
+  const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+  return artifact
+}
 
 export const getContractService = (
   pxe: PXE,

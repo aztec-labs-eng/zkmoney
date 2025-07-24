@@ -18,20 +18,5 @@ import { TokenContract } from "../artifacts/Token.js"
 //     .DripperContractArtifact as ContractArtifact
 // }
 
-// Local imports
-const getTokenArtifact = async () => {
-  const artifactJson = await import(
-    "../artifacts/target/wonderland_token/token_contract-Token.json"
-  )
-
-  const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-  return artifact
-}
-
-const getDripperArtifact = async () => {
-  const artifactJson = await import("../artifacts/target/dripper/dripper-Dripper.json")
-  const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-  return artifact
-}
-
-export { DripperContract, TokenContract, getTokenArtifact, getDripperArtifact }
+// export { DripperContract, TokenContract, getTokenArtifact, getDripperArtifact }
+export { DripperContract, TokenContract }

@@ -56,14 +56,14 @@ importers:
         specifier: 0.1.0
         version: 0.1.0(typescript@5.7.3)
       '@zkpassport/poseidon2':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^0.6.2
+        version: 0.6.2
       '@zkpassport/registry':
         specifier: ^0.5.2
         version: 0.5.2(typescript@5.7.3)
       '@zkpassport/utils':
-        specifier: 0.16.0
-        version: 0.16.0(typescript@5.7.3)
+        specifier: ^0.18.0
+        version: 0.18.0(typescript@5.7.3)
       dotenv:
         specifier: ^16.4.7
         version: 16.5.0
@@ -383,14 +383,14 @@ importers:
         specifier: ^4.17.12
         version: 4.17.12
       '@zkpassport/poseidon2':
-        specifier: ^0.6.1
-        version: 0.6.1
+        specifier: ^0.6.2
+        version: 0.6.2
       '@zkpassport/sdk':
-        specifier: ^0.5.6
-        version: 0.5.6(typescript@5.7.3)(zod@3.25.30)
+        specifier: ^0.6.0
+        version: 0.6.0(typescript@5.7.3)(zod@3.25.30)
       '@zkpassport/utils':
-        specifier: 0.16.0
-        version: 0.16.0(typescript@5.7.3)
+        specifier: ^0.18.0
+        version: 0.18.0(typescript@5.7.3)
       autoprefixer:
         specifier: ^10.4.20
         version: 10.4.21(postcss@8.5.3)
@@ -615,12 +615,12 @@ packages:
     engines: {node: '>=20.10'}
     hasBin: true
 
-  '@aztec/bb.js@0.82.3':
-    resolution: {integrity: sha512-jtnCqf+/QLw5yJGOmy818RMQqzHzHqcROtTdQZJybSxp0z3h76xpLSwoDQUBmZZVbP9e46FJjOLqB6gM9gY5cw==}
-    hasBin: true
-
   '@aztec/bb.js@0.87.2':
     resolution: {integrity: sha512-+n4Qe85920K8bXMz6fnyXw7yBvAb9mwMdVNtlcp35yJjymgPniYKnvzoG+R8nf7P20U2+jrM2gJKWXTCih6H6w==}
+    hasBin: true
+
+  '@aztec/bb.js@1.0.0-nightly.20250712':
+    resolution: {integrity: sha512-jRybpb49geZwvJrO1EqNAx2j/tEWdrgFgW/eu50s2fxEbPVcGXqGXJj8XW+sCYpptj1YO8nYN2us6s/3WlOASA==}
     hasBin: true
 
   '@aztec/bb.js@1.1.0':
@@ -1911,6 +1911,11 @@ packages:
     peerDependencies:
       typescript: ^5.0.0
 
+  '@obsidion/bridge@0.10.4':
+    resolution: {integrity: sha512-V5lTAIJ4lchodcwLJoXTtEllbpqy7GFx+IGXTPeRRNdRc4HeNEewbj2QDONWYUJiuqcahkDnxngWS3TSnBC5IQ==}
+    peerDependencies:
+      typescript: ^5.0.0
+
   '@opentelemetry/api-logs@0.55.0':
     resolution: {integrity: sha512-3cpa+qI45VHYcA5c0bHM6VHo9gicv3p5mlLHNG3rLyjQU8b7e0st1rWtrUn3JbZ3DwwCfhKop4eQ9UuYlC6Pkg==}
     engines: {node: '>=14'}
@@ -3176,29 +3181,34 @@ packages:
   '@zk-kit/utils@1.4.1':
     resolution: {integrity: sha512-IoXzy3ElfkvRfC/s6uk3eFQO8uxkCdAOVxKlJlaEjM7pgckX5AK46Q+7n5yMQD/v/o6OL0mMtet065o5EpUocA==}
 
-  '@zkpassport/poseidon2@0.6.1':
-    resolution: {integrity: sha512-9jDOgCvZvrfZAoobPjDVKnBmcjE9HP2HwlCc/dpwAr87ERzGyV0WqY6y0AkomtlYEJIaAtAEjLeRgmKKNIqFCg==}
+  '@zkpassport/poseidon2@0.6.2':
+    resolution: {integrity: sha512-6sFHX9kAcrmDmBEEndvjZ8DA9FomunirQ5oCV6oD7bqr/lP0n0OBSRn86SZgQBXwRR+vq7sk16y31OgRBIOJ5Q==}
 
   '@zkpassport/registry@0.5.2':
     resolution: {integrity: sha512-CsYCh5qVAn9SblPev8jzCLiRXO6PhWPWiGDrleS55tGQe/j9ssCYI6iQQ+x6DoUY8l4HUTKVVGI5W8JLifqsBQ==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/sdk@0.5.6':
-    resolution: {integrity: sha512-wrdiqb1X3hhQmaVUx63J8wpIbX4yr+azkqO8VacO6cCDOlJy+psRvX4SR6l4kl8aay3DT+sKNlvtwOhb7fgaEA==}
+  '@zkpassport/registry@0.6.1':
+    resolution: {integrity: sha512-VWpaWwOvi1jNHrq/0tXp43TOg+yQn40jsLCzdRAW4V48Ff3hjlbIMZYIlvHtQE+cfwlCWdoi43EpRuU7Vjeiew==}
+    peerDependencies:
+      typescript: ^5.0.0
+
+  '@zkpassport/sdk@0.6.0':
+    resolution: {integrity: sha512-ZVpYiAUkZg2VZ+cZoCgBBHgSpkMSIeNEM0dPZqv1cVr6pIWsV5nQjNDu9dQnBEG0hE2IxrWlcQFStuX3Q356Ng==}
 
   '@zkpassport/utils@0.12.0':
     resolution: {integrity: sha512-o4ez4NgeUcIUm10SWK4QScRQMlkPOp2UHH+0gPLOorDYchOdWHHRThq1bxZG/0czHcJWuYhTKdq1knlwiq/Lrg==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/utils@0.15.5':
-    resolution: {integrity: sha512-WG8jtBqqxEezfR1XChp5a5IyaNtnJGPbX74W35AzYl35AuPkSi9ZxvakxJeLZ26BEWngITOvusokKl90p4EGJw==}
+  '@zkpassport/utils@0.17.1':
+    resolution: {integrity: sha512-0GND10FFmHq6RcqgJovVzOxwSMv6MRzdUOMwF35IJ/z4htEXZPGOZvvlOhHkbb3L9Uwub08t5H0OD9DzBRrbxg==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/utils@0.16.0':
-    resolution: {integrity: sha512-50gckCmBa7fVaeodr6TNcVzukZjvr6cVfHP+GNFCzbWrFpASE4hh8Xh1Cxa24lPf5KPuU09/JfEFcp1VD2Z7XQ==}
+  '@zkpassport/utils@0.18.0':
+    resolution: {integrity: sha512-fBxo/IQj1knaBBO9Qh7+5M0BkCB9zU3qdRRWXNgZ5VPnRAyqf+BN5WTKuM+TKb/gdoNebK5Lb9otgAf8XLhyIA==}
     peerDependencies:
       typescript: ^5.0.0
 
@@ -9227,17 +9237,6 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb.js@0.82.3':
-    dependencies:
-      comlink: 4.4.2
-      commander: 12.1.0
-      debug: 4.4.1
-      fflate: 0.8.2
-      pako: 2.1.0
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - supports-color
-
   '@aztec/bb.js@0.87.2':
     dependencies:
       comlink: 4.4.2
@@ -9249,6 +9248,16 @@ snapshots:
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
+
+  '@aztec/bb.js@1.0.0-nightly.20250712':
+    dependencies:
+      comlink: 4.4.2
+      commander: 12.1.0
+      idb-keyval: 6.2.2
+      msgpackr: 1.11.4
+      pako: 2.1.0
+      pino: 9.7.0
+      tslib: 2.8.1
 
   '@aztec/bb.js@1.1.0':
     dependencies:
@@ -11014,6 +11023,21 @@ snapshots:
       - supports-color
       - utf-8-validate
 
+  '@obsidion/bridge@0.10.4(typescript@5.7.3)':
+    dependencies:
+      '@noble/ciphers': 1.3.0
+      '@noble/hashes': 1.8.0
+      '@noble/secp256k1': 2.2.3
+      '@types/pako': 2.0.3
+      debug: 4.4.1
+      pako: 2.1.0
+      typescript: 5.7.3
+      ws: 8.18.2
+    transitivePeerDependencies:
+      - bufferutil
+      - supports-color
+      - utf-8-validate
+
   '@opentelemetry/api-logs@0.55.0':
     dependencies:
       '@opentelemetry/api': 1.9.0
@@ -12745,7 +12769,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@zkpassport/poseidon2@0.6.1': {}
+  '@zkpassport/poseidon2@0.6.2': {}
 
   '@zkpassport/registry@0.5.2(typescript@5.7.3)':
     dependencies:
@@ -12757,15 +12781,25 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@zkpassport/sdk@0.5.6(typescript@5.7.3)(zod@3.25.30)':
+  '@zkpassport/registry@0.6.1(typescript@5.7.3)':
     dependencies:
-      '@aztec/bb.js': 0.82.3
+      '@zkpassport/utils': 0.17.1(typescript@5.7.3)
+      debug: 4.4.1
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - bufferutil
+      - supports-color
+      - utf-8-validate
+
+  '@zkpassport/sdk@0.6.0(typescript@5.7.3)(zod@3.25.30)':
+    dependencies:
+      '@aztec/bb.js': 1.0.0-nightly.20250712
       '@noble/ciphers': 1.3.0
       '@noble/hashes': 1.8.0
       '@noble/secp256k1': 2.2.3
-      '@obsidion/bridge': 0.10.2(typescript@5.7.3)
-      '@zkpassport/registry': 0.5.2(typescript@5.7.3)
-      '@zkpassport/utils': 0.15.5(typescript@5.7.3)
+      '@obsidion/bridge': 0.10.4(typescript@5.7.3)
+      '@zkpassport/registry': 0.6.1(typescript@5.7.3)
+      '@zkpassport/utils': 0.17.1(typescript@5.7.3)
       buffer: 6.0.3
       i18n-iso-countries: 7.14.0
       pako: 2.1.0
@@ -12792,7 +12826,7 @@ snapshots:
       '@peculiar/asn1-x509': 2.3.15
       '@peculiar/x509': 1.12.3
       '@zk-kit/utils': 1.4.1
-      '@zkpassport/poseidon2': 0.6.1
+      '@zkpassport/poseidon2': 0.6.2
       date-fns: 4.1.0
       i18n-iso-countries: 7.14.0
       typescript: 5.7.3
@@ -12800,7 +12834,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@zkpassport/utils@0.15.5(typescript@5.7.3)':
+  '@zkpassport/utils@0.17.1(typescript@5.7.3)':
     dependencies:
       '@lapo/asn1js': 2.0.5
       '@noble/ciphers': 1.3.0
@@ -12814,7 +12848,7 @@ snapshots:
       '@peculiar/asn1-x509': 2.3.15
       '@peculiar/x509': 1.12.3
       '@zk-kit/utils': 1.4.1
-      '@zkpassport/poseidon2': 0.6.1
+      '@zkpassport/poseidon2': 0.6.2
       date-fns: 4.1.0
       i18n-iso-countries: 7.14.0
       typescript: 5.7.3
@@ -12822,7 +12856,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@zkpassport/utils@0.16.0(typescript@5.7.3)':
+  '@zkpassport/utils@0.18.0(typescript@5.7.3)':
     dependencies:
       '@lapo/asn1js': 2.0.5
       '@noble/ciphers': 1.3.0
@@ -12836,7 +12870,7 @@ snapshots:
       '@peculiar/asn1-x509': 2.3.15
       '@peculiar/x509': 1.12.3
       '@zk-kit/utils': 1.4.1
-      '@zkpassport/poseidon2': 0.6.1
+      '@zkpassport/poseidon2': 0.6.2
       date-fns: 4.1.0
       i18n-iso-countries: 7.14.0
       typescript: 5.7.3
