@@ -3,6 +3,12 @@
   "compilerOptions": {
     "outDir": "dist",
     "lib": ["ES2022", "dom", "DOM.Iterable"],
+    "allowJs": true,
+    "sourceMap": false,
+    "inlineSourceMap": true,
+    "importHelpers": true,
+    "composite": true,
+
     "jsx": "react-jsx",
     "baseUrl": ".",
     "paths": {
@@ -12,5 +18,5 @@
     }
   },
   "include": ["src", "src/**/*.json", "pino-browser.d.ts"],
-  "exclude": ["node_modules", "trash", "**/*.svelte", "**/*.svelte-*", "**/.svelte*"]
+  "exclude": ["node_modules", "trash"]
 }

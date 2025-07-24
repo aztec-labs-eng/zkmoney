@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  AZTEC_VERSION: 1.1.0
+  AZTEC_VERSION: 1.1.2
 
 jobs:
   test:
