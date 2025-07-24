@@ -7,7 +7,7 @@ import { usePayToEmail, useServiceStatus } from "src/hooks"
 interface RefundDepositProps {
   emailHash: string
   escrowSecret?: string
-  kernelAccountAddress?: string
+  obsidionAccountAddress?: string
   partialAddress?: string
   tokenInfo?: {
     symbol: string
@@ -25,7 +25,7 @@ interface RefundDepositProps {
 export function RefundDeposit({
   emailHash,
   escrowSecret,
-  kernelAccountAddress,
+  obsidionAccountAddress,
   partialAddress,
   tokenInfo,
   onSuccess,
@@ -110,13 +110,13 @@ export function RefundDeposit({
       // Check if the error indicates that the payment has already been claimed
       if (
         errorMessage.includes("No notes to claim for this email hash") &&
-        kernelAccountAddress &&
+        obsidionAccountAddress &&
         escrowSecret
       ) {
         console.log("[RefundDeposit] Error indicates payment has already been claimed")
 
         // Mark the transaction as claimed in the account storage
-        const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, kernelAccountAddress)
+        const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, obsidionAccountAddress)
 
         if (wasMarkedAsClaimed) {
           setError("This payment has already been claimed by the recipient. It cannot be refunded.")

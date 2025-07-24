@@ -269,8 +269,9 @@ contract WebauthnModule {
         storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
     }
 
-    #[utility]
-    unconstrained fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
+    #[public]
+    #[view]
+    fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
         storage.pubkey_index.at(account).get_current_value()
     }
 

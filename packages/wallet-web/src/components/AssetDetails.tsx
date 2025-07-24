@@ -815,7 +815,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
         const paymentData = {
           escrowSecret,
-          kernelAccountAddress: senderAddress,
+          obsidionAccountAddress: senderAddress,
           partialAddress,
           generatedPaylink: paylink,
           timestamp: Date.now(),

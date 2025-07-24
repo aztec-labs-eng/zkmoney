@@ -101,7 +101,13 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       const options = await getPaymentOptions(true)
 
       const webauthnModuleAddress = (
-        await WebauthnModuleContract.deploy(this.deployer, artifact).send(options).wait()
+        await WebauthnModuleContract.deploy(this.deployer, artifact)
+          .send({
+            ...options,
+            skipPublicDeployment: false,
+            skipInitialization: false,
+          })
+          .wait()
       ).contract.address
 
       return webauthnModuleAddress

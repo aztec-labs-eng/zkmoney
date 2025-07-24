@@ -20,16 +20,14 @@ import {
 } from "@obsidion/sdk"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
-import { EmailStorage, TransactionService } from "src/backend"
+import { EmailStorage, TransactionQueueService, TransactionService } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { createAccount, accountExists } = useAccountContext()
-  const { obsidionDeployer } = useContractServiceContext()
-  const { loadAssets } = useAssetContext()
+  const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const { queueId, emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
 
@@ -161,18 +159,32 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     setIsLoading(true)
     setStatus("Creating account...")
 
-    // Use ref values instead of state values for the logs and the rest of the function
-    const currentEmailParams = emailParamsRef.current
-    const currentHashParams = hashParamsRef.current
     // Enable transaction monitoring to ensure we capture account creation transactions
     TransactionService.enableMonitoring()
 
+    // Use ref values instead of state values for the logs and the rest of the function
+    const currentEmailParams = emailParamsRef.current
+    const currentHashParams = hashParamsRef.current
+
     //check if the email has already been registered to improve ux, fail if already found
+    let email: string = ""
     if (currentEmailParams) {
-      const email = await decodeEmail(currentEmailParams.processedJwt)
-      const result = await autoLookupEmailAddress(email)
-      if (result.success) {
-        throw new Error("Email already registered")
+      try {
+        email = await decodeEmail(currentEmailParams.processedJwt)
+        const result = await autoLookupEmailAddress(email)
+        if (result.success) {
+          throw new Error("This email has already been registered")
+        }
+      } catch (err) {
+        setError(
+          `Failed to create account: ${err instanceof Error ? err.message : "Unknown error"}`,
+        )
+        emailParamsRef.current = undefined
+        hashParamsRef.current = undefined
+        setDevMode(false)
+        setIsLoading(false)
+        setStatus("")
+        return
       }
     }
 
@@ -198,13 +210,15 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     }
 
     if (currentEmailParams && currentHashParams && emailRegistryService) {
+      const queueService = TransactionQueueService.getInstance()
+      const actionType = "Register Email"
+      const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 240000)
+
+      // TODO: how to make the tx service popup run in background...?
+      // so then users dont have to wait seeing popup till tx is mined.
       try {
         // 3. Register email if provided
         setStatus("Registering email...")
-
-        if (obsidionDeployer && pxe) {
-          await sendEmptyTxs(obsidionDeployer, pxe, 1)
-        }
 
         const resultPromise = await emailRegistryService.registerEmail(
           obsidionAccount,
@@ -214,7 +228,19 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
           await getPaymentOptions(false),
         )
 
+        const txHash = await resultPromise.txHash
+
+        TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
+
+        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+
         const result = await resultPromise.txPromise
+
+        // Update status to completed
+        queueService.updateStatus(newQueueId, "success", 100, undefined, result.txHash)
+
+        // Update transaction with completion information
+        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
         console.log(
           "Saving email to cache for address:",
@@ -233,6 +259,14 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
         setAccountCreationStatus(ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED)
       } catch (err) {
+        queueService.updateStatus(
+          newQueueId,
+          "failed",
+          100,
+          err instanceof Error ? err.message : "Unknown error",
+        )
+        TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+
         console.error("Failed to register email: ", err)
         setError(
           `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
@@ -243,6 +277,10 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         return
       } finally {
         setAccountAddress(obsidionAccount.getAddress().toString())
+        setObsidionAccount(obsidionAccount)
+
+        setDevMode(false)
+        setIsLoading(false)
         setStatus("")
       }
     } else {
@@ -251,10 +289,13 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       // setStatus("Finalizing...")
 
       setAccountAddress(obsidionAccount.getAddress().toString())
+      setObsidionAccount(obsidionAccount)
       setAccountCreationStatus(ACCOUNT_CREATION_STATUS.CREATED_WITHOUT_EMAIL)
-    }
 
-    // loadAssets()
+      setDevMode(false)
+      setIsLoading(false)
+      setStatus("")
+    }
   }
 
   const handleGoogleSuccess = async (credentialResponse: any) => {
@@ -313,6 +354,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     emailParamsRef.current = undefined
     hashParamsRef.current = undefined
     setStatus("")
+    setAccountCreationStatus(ACCOUNT_CREATION_STATUS.NULL)
+
     // statusRef.current = ""
     resetAccountCreated()
     onClose()

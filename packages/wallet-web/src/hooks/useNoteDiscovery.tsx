@@ -111,7 +111,7 @@ export const useNoteDiscovery = () => {
                 storageSlot: note.storageSlot.toString(),
                 recipient: note.recipient.toString(),
                 txHash: note.txHash.toString(),
-                nonce: note.nonce.toString(),
+                nonce: note.noteNonce.toString(),
                 items: note.note?.items.map((item) => item.toString()) || [],
               },
               blockNumber: blockNumber ?? 0,

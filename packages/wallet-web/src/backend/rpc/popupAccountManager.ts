@@ -13,7 +13,6 @@ import {
   AUTH_TYPE,
   ContractService,
 } from "src/backend"
-import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
 import { CompleteAddress, createAztecNodeClient, Fr, type PXE } from "@aztec/aztec.js"
@@ -83,10 +82,11 @@ export const popupAccountManager = () => {
 
       const obsidionAccountService = new ObsidionAccountService(currentPXE, aztecNode)
 
+      const salt = await obsidionAuthenticator.getSalt()
       const account = await obsidionAccountService.getObsidionAccountWallet(
         Fr.fromString(secretKey),
         obsidionAuthenticator,
-        ACCOUNT_ADDRESS_SALT,
+        salt,
         {
           completeAddress: await CompleteAddress.fromString(accountState.completeAddress),
         },

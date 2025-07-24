@@ -11,7 +11,7 @@ import {
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { KernelAccountWalletWithKey } from "src/backend"
+import { ObsidionAccountWalletWithKey } from "src/backend"
 import assert from "assert"
 import { AztecAddress } from "@aztec/aztec.js"
 
@@ -203,7 +203,7 @@ export const useIdentityRegistry = () => {
   )
 
   const checkExistingZkID = useCallback(
-    async (obsidionAccount?: KernelAccountWalletWithKey) => {
+    async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
       try {
         if (!identityRegistryService || !obsidionAccount || !pxe) {
           setZkIDAdded(false)
@@ -238,7 +238,7 @@ export const useIdentityRegistry = () => {
   )
 
   const addZkIDtoRegistry = useCallback(
-    async (obsidionAccount?: KernelAccountWalletWithKey) => {
+    async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
       let queueService: TransactionQueueService | undefined
       let newQueueId: string | undefined
 
@@ -342,7 +342,7 @@ export const useIdentityRegistry = () => {
   )
 
   const removeZkIDWithAddress = useCallback(
-    async (obsidionAccount?: KernelAccountWalletWithKey) => {
+    async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
       let queueService: TransactionQueueService | undefined
       let newQueueId: string | undefined
 
@@ -442,7 +442,7 @@ export const useIdentityRegistry = () => {
   )
 
   const removeZkIDWithProof = useCallback(
-    async (obsidionAccount?: KernelAccountWalletWithKey) => {
+    async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
       let queueService: TransactionQueueService | undefined
       let newQueueId: string | undefined
 

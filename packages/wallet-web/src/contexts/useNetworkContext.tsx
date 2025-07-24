@@ -10,7 +10,7 @@ import { createContext, useContext, ReactNode, useEffect, useState } from "react
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage, L1_CHAIN_ID } from "src/backend"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum"
-import { getPXEServiceConfig } from "@aztec/pxe/client/lazy"
+import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
 
 interface NetworkContextProps {
   pxe: PXE | null
@@ -105,7 +105,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         }
 
         console.log("creating pxe with config: ", config)
-        newPxe = createPXEClient("http://localhost:8080")
+        newPxe = await createPXEService(node, config)
       }
 
       // Create a promise that rejects after 10 seconds

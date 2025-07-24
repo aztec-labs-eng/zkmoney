@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 import { CopyIconButton } from ".."
 import { useAccountContext, useNetworkContext, useAssetContext } from "src/contexts"
 import { QRCodeSVG } from "qrcode.react"
-import { NetworkStorage } from "src/backend"
+import { NetworkStorage, Token } from "src/backend"
 import { CreateEntry } from "./CreateEntry"
 import { AddTokenModal } from "./AddToken"
 import { useAddressBook, useTokenAction } from "src/hooks"
@@ -20,7 +20,6 @@ export function ReceiveFunds(
   },
 ) {
   const { obsidionAccount } = useAccountContext()
-  const { networkStatus } = useNetworkContext()
   const { tokenService, loadAssets } = useAssetContext()
   const { addContact } = useAddressBook()
   const { addToken } = useTokenAction(tokenService)
@@ -79,11 +78,11 @@ export function ReceiveFunds(
     setAddTokenOpened(false)
   }
 
-  const handleAddToken = async (address: string) => {
-    console.log("Adding token...", address)
+  const handleAddToken = async (tokenData: { address: string; tokenInfo?: Token }) => {
+    console.log("Adding token...", tokenData.address)
 
     try {
-      await addToken(address)
+      await addToken(tokenData.address)
       // Refresh assets to show the new token
       loadAssets(true)
     } catch (error) {

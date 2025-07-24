@@ -14,11 +14,18 @@ export const getCurrentPubkeyIndex = async (
   aztecNode: AztecNode,
   args: Fr[],
 ): Promise<boolean> => {
+  console.log("address: ", address.toString())
+  console.log(
+    "args: ",
+    args.map((a) => a.toString()),
+  )
   const functionName = "get_current_pubkey_index"
+  const selector = await FunctionSelector.fromSignature(functionName + "((Field))")
+  console.log("selector: ", selector.toString())
   const funcCall = new FunctionCall(
     functionName,
     address,
-    await FunctionSelector.fromSignature(functionName + "((Field))"),
+    selector,
     FunctionType.PUBLIC,
     true,
     args,
@@ -29,12 +36,18 @@ export const getCurrentPubkeyIndex = async (
   const blockHeader = (await aztecNode.getBlockHeader())!
 
   const tx = await createTxFromPublicCalls({ info, blockHeader }, [funcCall])
-  const result = await aztecNode.simulatePublicCalls(tx)
+  const result = await aztecNode.simulatePublicCalls(tx, true)
   const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
+
+  console.log("returnValues: ", returnValues)
 
   if (!returnValues || !returnValues[0] || !returnValues[0][0]) {
     return false
   }
+
+  console.log("returnValues[0][0]: ", returnValues[0][0])
+  console.log("returnValues[0][0] str: ", returnValues[0][0].toString())
+  console.log("returnValues[0][0] map: ", returnValues[0][0].toString())
 
   return returnValues[0][0].isZero()
 }

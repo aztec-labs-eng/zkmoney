@@ -312,13 +312,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new USDC contract...")
 
             const token = faucetAssets[2]
-            const usdcContract = await tokenService.deployToken(
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
               obsidionDeployer,
             )
-            contractService.setContractAddress("USDC", usdcContract.address)
           }
 
           if (!storedDAIAddress) {
@@ -328,13 +327,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new DAI contract...")
 
             const token = faucetAssets[1]
-            const daiContract = await tokenService.deployToken(
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
               obsidionDeployer,
             )
-            contractService.setContractAddress("DAI", daiContract.address)
           }
 
           if (!storedETHAddress) {
@@ -344,13 +342,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new ETH contract...")
 
             const token = faucetAssets[0]
-            const ethContract = await tokenService.deployToken(
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
               obsidionDeployer,
             )
-            contractService.setContractAddress("ETH", ethContract.address)
           }
 
           setIsFaucetInitialized(true)

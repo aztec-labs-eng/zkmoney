@@ -135,6 +135,8 @@ export class ObsidionAccountService {
     ])
 
     console.log("isInitialPubkeys: ", isInitialPubkeys)
+    const isPubliclyDeployed = await this.pxe.getContractMetadata(authWitnessProvider.getAddress())
+    console.log("isPubliclyDeployed: ", isPubliclyDeployed)
 
     return new ObsidionAccountWalletWithKey(
       this.pxe,

@@ -22,7 +22,7 @@ export const AUTO_CLOSE_TIME = 15000 // 15 seconds
 export const ANIMATION_TIMEOUT = 1000 // 1 second safety timeout
 
 // TODO: figure out a way to make this index so that users can create multiple accs with the same secret key and auth module
-export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
+// export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
 
 export const COIN_GECKO_API_URL = "https://api.coingecko.com/api/v3"
 

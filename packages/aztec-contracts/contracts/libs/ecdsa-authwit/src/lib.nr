@@ -31,7 +31,7 @@ impl EcdsaAuthWitness {
             authmod_address: AztecAddress::from_field(witness[1]),
             signature,
             pubkeys,
-            class_id: ContractClassId::from_field(witness[131]),
+            class_id: ContractClassId::from_field(witness[130]),
         }
     }
 }

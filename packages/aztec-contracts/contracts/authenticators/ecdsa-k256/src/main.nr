@@ -224,7 +224,6 @@ contract EcdsaK256Module {
         storage.pubkey_index.at(account).get_current_value()
     }
 
-
     #[utility]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
         let index = storage.pubkey_index.at(account).get_current_value();

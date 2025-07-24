@@ -6,11 +6,12 @@ import { describe, it } from "vitest"
 // pnpm test scripts/getContractClass.test.ts
 
 // const pxe = createPXEClient("https://pxe.alpha-testnet.aztec.network")
-const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
+// const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
+const node = createAztecNodeClient("http://localhost:8080")
 
 export async function getArtifactHashByAddress() {
   const address = AztecAddress.fromString(
-    "0x0150ca41abef8cf86a912a00572536dbc61733f33bbcaf622ce0a9f5ca68cfa0",
+    "0x034d28b22413f33f8a9e1410178d392554daaf1e1250df1e5b473ab563d0c83c",
   )
 
   const instance = await node.getContract(address)

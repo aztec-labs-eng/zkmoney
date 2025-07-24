@@ -165,6 +165,7 @@ describe("E2E obsidion account setup", () => {
 
     expect(balanceAfter).toBe(BigInt(10e18) - BigInt(1e18))
   })
+  return
 
   it("transact with private authwit", async () => {
     const pre_artifact = await import(

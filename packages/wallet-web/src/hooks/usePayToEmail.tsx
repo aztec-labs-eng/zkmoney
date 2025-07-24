@@ -51,7 +51,7 @@ export interface PaymentData {
 
 export interface EscrowData {
   escrowSecret: string | null
-  kernelAccountAddress: string | null
+  obsidionAccountAddress: string | null
   partialAddress: string
   tokenAddress: string | null
   generatedPaylink: string | null
@@ -95,7 +95,7 @@ export const usePayToEmail = (wait?: boolean) => {
   // Helper to mark a transaction as claimed
   const markTransactionAsClaimed = (
     escrowSecret: string,
-    kernelAccountAddress: string,
+    obsidionAccountAddress: string,
   ): boolean => {
     try {
       console.log("[usePayToEmail] Marking transaction as claimed")
@@ -108,8 +108,8 @@ export const usePayToEmail = (wait?: boolean) => {
             tx.emailPaymentAction === "Pay To Email" &&
             "escrowSecret" in tx &&
             tx.escrowSecret === escrowSecret &&
-            "kernelAccountAddress" in tx &&
-            tx.kernelAccountAddress === kernelAccountAddress,
+            "obsidionAccountAddress" in tx &&
+            tx.obsidionAccountAddress === obsidionAccountAddress,
         )
 
         if (originalTxIndex >= 0) {
@@ -142,7 +142,7 @@ export const usePayToEmail = (wait?: boolean) => {
   // Helper to mark a transaction as refunded
   const markTransactionAsRefunded = (
     escrowSecret: string,
-    kernelAccountAddress: string,
+    obsidionAccountAddress: string,
   ): boolean => {
     try {
       const currentAccount = AccountStorage.getCurrentAccount()
@@ -154,8 +154,8 @@ export const usePayToEmail = (wait?: boolean) => {
             tx.emailPaymentAction === "Pay To Email" &&
             "escrowSecret" in tx &&
             tx.escrowSecret === escrowSecret &&
-            "kernelAccountAddress" in tx &&
-            tx.kernelAccountAddress === kernelAccountAddress,
+            "obsidionAccountAddress" in tx &&
+            tx.obsidionAccountAddress === obsidionAccountAddress,
         )
 
         if (originalTxIndex >= 0) {
@@ -321,7 +321,7 @@ export const usePayToEmail = (wait?: boolean) => {
             const emailTx = currentAccount.transactions[txIndex] as EmailPaymentTransaction
             emailTx.txHash = txHash
             emailTx.escrowSecret = escrowSecret
-            emailTx.kernelAccountAddress = senderAddress
+            emailTx.obsidionAccountAddress = senderAddress
             emailTx.partialAddress = partialAddress
             emailTx.tokenAddress = resultTokenAddress
             emailTx.paylink = paylink
@@ -536,9 +536,9 @@ export const usePayToEmail = (wait?: boolean) => {
       TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now())
 
       // Mark the transaction as refunded in storage
-      const kernelAccountAddress = obsidionAccount.getAddress().toString()
-      if (escrowSecret && kernelAccountAddress) {
-        markTransactionAsRefunded(escrowSecret, kernelAccountAddress)
+      const obsidionAccountAddress = obsidionAccount.getAddress().toString()
+      if (escrowSecret && obsidionAccountAddress) {
+        markTransactionAsRefunded(escrowSecret, obsidionAccountAddress)
       }
 
       return {

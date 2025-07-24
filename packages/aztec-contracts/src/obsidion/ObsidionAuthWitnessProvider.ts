@@ -51,11 +51,6 @@ export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderI
       authWitness.witness[sigOffset + 64] = this.accountClassId
       console.log("[ObsidionAuthWitnessProvider] authWitness length: ", authWitness.witness.length)
 
-      console.log(
-        "authWitness in createAuthWit: ",
-        authWitness.witness.map((w) => w.toString()),
-      )
-
       // Create a new AuthWitness with the modified witness
       return Promise.resolve(new AuthWitness(messageHash, authWitness.witness))
     }

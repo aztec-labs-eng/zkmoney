@@ -132,10 +132,10 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- emailRegistry.test.ts
 
-      - name: Run Email Registry Kernel Account Tests
+      - name: Run Email Registry Obsidion Account Tests
         run: |
           cd packages/aztec-contracts
-          pnpm test -- emailRegistryKernelAccount.test.ts
+          pnpm test -- emailRegistryObsidionAccount.test.ts
 
       - name: Run Account Email Tests
         run: |
@@ -147,10 +147,10 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- identityRegistry.test.ts
 
-      - name: Run Kernel Test
+      - name: Run Obsidion Test
         run: |
           cd packages/aztec-contracts
-          pnpm test -- kernel.test.ts
+          pnpm test -- obsidion.test.ts
 
       - name: Run Token Service Tests
         run: |

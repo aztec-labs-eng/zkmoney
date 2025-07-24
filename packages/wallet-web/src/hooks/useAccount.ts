@@ -22,7 +22,7 @@ import {
   PopupMessageIndex,
   useObsidionBridge,
 } from "./index"
-import { isDefined, ACCOUNT_ADDRESS_SALT } from "src/utils"
+import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 
 export const useAccount = () => {
@@ -93,10 +93,11 @@ export const useAccount = () => {
       const secretKey = await authService.getSecretKey()
       if (!isDefined(secretKey, "secretKey")) return
 
+      const salt = await authenticator.getSalt()
       const obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
         secretKey,
         authenticator,
-        ACCOUNT_ADDRESS_SALT,
+        salt,
         {
           completeAddress: await CompleteAddress.fromString(currentAccount.completeAddress),
         },
@@ -229,7 +230,7 @@ export const useAccount = () => {
 
         // Now, create and set up the account
         await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
-        setObsidionAccount(obsidionAccount)
+        // setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
         console.error("Failed to create obsidion account:", error)
@@ -539,6 +540,7 @@ export const useAccount = () => {
     showUnlockModal,
     accountExists,
     obsidionAccount,
+    setObsidionAccount,
     createAccount,
     removeAccount,
     switchAccount,

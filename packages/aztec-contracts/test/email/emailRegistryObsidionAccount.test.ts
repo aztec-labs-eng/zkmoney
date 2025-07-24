@@ -332,16 +332,16 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     console.log("Registering email with obsidion account...")
 
     // Register the email
-    const result = await emailRegistryService.registerEmail(
+    const resultPromise = await emailRegistryService.registerEmail(
       obsidionAccount,
       processedJwt,
       preEmailHash1,
       subHash,
       options,
     )
-    await result.txPromise
+    const result = await resultPromise.txPromise
 
-    email1 = (await result.txPromise).email
+    email1 = result.email
 
     console.log("Registration result:", result)
     expect(result).toBeDefined()
@@ -402,7 +402,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
   it("should change email with obsidion account", async () => {
     console.log("Changing email with obsidion account...")
 
-    await sendEmptyTxs(registryDeployer!, pxe, 1)
+    // await sendEmptyTxs(registryDeployer!, pxe, 1)
 
     // First verify the current email is registered correctly
     const currentAddress = await emailRegistryService.getRegisteredAddress(email1, obsidionAccount)
