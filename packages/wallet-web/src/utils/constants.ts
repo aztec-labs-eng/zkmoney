@@ -56,7 +56,7 @@ export const getAuthTypeIdToName = (authTypeId: AUTH_TYPE) => {
   }
 }
 
-export function getEmailRegistryURL() {
+export function getEmailRegistryURL(): string {
   if (import.meta.env.VITE_EMAIL_REGISTRY_URL) {
     return import.meta.env.VITE_EMAIL_REGISTRY_URL
   } else {

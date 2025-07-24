@@ -158,13 +158,16 @@ export const validateContractExists = async (
       return { isValid: false, error: `${contractType} contract not found` }
     }
 
-    if (contractType === "Escrow") {
-      if (contractInstance.currentContractClassId?.toString() !== EXPECTED_ESCROW_CLASS_ID) {
-        return { isValid: false, error: "Escrow contract has invalid class ID" }
-      }
-    } else if (contractType === "Token") {
-      if (contractInstance.currentContractClassId?.toString() !== EXPECTED_TOKEN_CLASS_ID) {
-        return { isValid: false, error: "Token contract has invalid class ID" }
+    // skip this in development as class ids could be different from the production ones
+    if (process.env.NODE_ENV === "production") {
+      if (contractType === "Escrow") {
+        if (contractInstance.currentContractClassId?.toString() !== EXPECTED_ESCROW_CLASS_ID) {
+          return { isValid: false, error: "Escrow contract has invalid class ID" }
+        }
+      } else if (contractType === "Token") {
+        if (contractInstance.currentContractClassId?.toString() !== EXPECTED_TOKEN_CLASS_ID) {
+          return { isValid: false, error: "Token contract has invalid class ID" }
+        }
       }
     }
 

@@ -265,9 +265,6 @@ export class PayToEmailService extends EventEmitter {
             "accountEscrow" as ContractName,
           )
 
-          // Set the artifact on the AccountEscrowContract class
-          // AccountEscrowContract.artifact = artifacta
-
           // Initialize the deployment method
           const deployMethod = AccountEscrowContract.deployWithPublicKeys(
             escrowPublicKeys,
@@ -404,10 +401,10 @@ export class PayToEmailService extends EventEmitter {
             "accountEscrow" as ContractName,
           )
 
-          // AccountEscrowContract.artifact = artifact
-
           // Register account and sender with PXE
           const escrowAddress = await this.getEscrowContractData(secret, sender, paddy, artifact)
+
+          this.contractService.setContractAddress("accountEscrow", escrowAddress)
 
           console.log("importing token")
           await this.tokenService.fetchTokenInformation(tokenAddressStr)

@@ -4,6 +4,7 @@ import {
   TransactionService,
   EmailStorage,
   AddressBookService,
+  TransactionQueueService,
 } from "src/backend"
 import {
   useAccountContext,
@@ -21,11 +22,10 @@ import {
 } from "@obsidion/sdk"
 import { CredentialResponse } from "@react-oauth/google"
 import { prepareJwtFromGoogle } from "@obsidion/sdk"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
 import { AztecAddress } from "@aztec/aztec.js"
 import { debounce } from "lodash-es"
+import { getEmailRegistryURL } from "src/utils"
 
-const backendUrl = import.meta.env.VITE_BACKEND_URL || "https://registry.obsidion.xyz/email"
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
 export interface GoogleAuthResult {
@@ -78,14 +78,14 @@ export const useEmail = () => {
         if (!emailRegistryAddress) {
           emailRegistryService = new EmailRegistryService(
             admin,
-            backendUrl,
+            getEmailRegistryURL(),
             googleClientId,
             networkId,
           )
         } else {
           emailRegistryService = new EmailRegistryService(
             admin,
-            backendUrl,
+            getEmailRegistryURL(),
             googleClientId,
             networkId,
             emailRegistryAddress,

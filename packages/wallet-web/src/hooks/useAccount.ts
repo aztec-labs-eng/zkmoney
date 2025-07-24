@@ -100,6 +100,7 @@ export const useAccount = () => {
         salt,
         {
           completeAddress: await CompleteAddress.fromString(currentAccount.completeAddress),
+          register: true,
         },
       )
       console.log(

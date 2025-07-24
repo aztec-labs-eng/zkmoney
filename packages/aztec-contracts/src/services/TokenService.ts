@@ -667,7 +667,11 @@ export class TokenService extends EventEmitter {
       tokenAddress = AztecAddress.fromString(token)
     }
 
-    await this.contractService.registerContractWithAddress(tokenAddress)
+    try {
+      await this.contractService.registerContractWithAddress(tokenAddress)
+    } catch (error) {
+      console.error("Error registering token contract:", error)
+    }
 
     // Execute all calls in parallel
     const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([

@@ -10,10 +10,10 @@ import {
 } from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService, AccountStorage } from "src/backend"
+import { TransactionService, AccountStorage, NetworkStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
-import { getEmailRegistryURL } from "src/utils/constants"
+import { getEmailRegistryURL } from "src/utils"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -576,12 +576,14 @@ export const usePayToEmail = (wait?: boolean) => {
     txHash: string,
     networkId: string,
   ): Promise<boolean> => {
-    console.log("Sending paylink email to:", getEmailRegistryURL())
+    const emailRegistryURL = getEmailRegistryURL()
+    console.log("Sending paylink email to:", emailRegistryURL)
     console.log("Paylink:", paylink)
     console.log("TxHash:", txHash)
     console.log("Email:", email)
+
     try {
-      const response = await fetch(`${getEmailRegistryURL()}/api/mailgun/send-paylink`, {
+      const response = await fetch(`${emailRegistryURL}/api/mailgun/send-paylink`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

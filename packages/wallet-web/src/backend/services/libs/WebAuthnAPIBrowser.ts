@@ -20,12 +20,12 @@ import { assert } from "ts-essentials"
 export class WebAuthnAPIBrowser implements IWebAuthnAPI {
   async createNewWebauthnCredential(
     secretKey: string,
-    address: string,
+    name: string,
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
     console.log("createNewWebauthnCredential...: ")
 
     const network = NetworkStorage.getNetworkSync().type.toUpperCase()
-    const username = "OBSIDION:" + network + ":" + address?.slice(0, 6) + "..." + address?.slice(-4)
+    const username = "OBSIDION:" + network + ":" + getFormattedDate() + ":" + name.toUpperCase()
 
     const credential: P256Credential = await createWebAuthnCredential({
       user: {
@@ -192,4 +192,14 @@ export class WebAuthnAPIBrowser implements IWebAuthnAPI {
       .join("")
     return hexString
   }
+}
+
+function getFormattedDate(): string {
+  const date = new Date()
+
+  const year = date.getFullYear()
+  const month = (date.getMonth() + 1).toString().padStart(2, "0") // Months are 0-based
+  const day = date.getDate().toString().padStart(2, "0")
+
+  return `${year}/${month}/${day}`
 }
