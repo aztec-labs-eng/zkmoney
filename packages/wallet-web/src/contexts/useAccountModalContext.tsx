@@ -34,7 +34,7 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
   // Only handle route changes, not initialization
   useEffect(() => {
     // Skip if we're still initializing or on the home page
-    if (accountExists === undefined || accountExists === true) {
+    if (accountExists !== false) {
       return
     }
 

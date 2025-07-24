@@ -29,11 +29,6 @@ export const useAccount = () => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWalletWithKey | undefined>()
-  const [deploymentStatus, setDeploymentStatus] = useState<string>("")
-  const [accountCreated, setAccountCreated] = useState(false)
-
-  // Auto-close callback ref
-  const autoCloseCallbackRef = useRef<(() => void) | null>(null)
 
   // hooks
   const { pxe, aztecNode } = useNetworkContext()
@@ -205,11 +200,8 @@ export const useAccount = () => {
 
       await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
       setObsidionAccount(obsidionAccount)
-      setAccountCreated(true)
       return obsidionAccount
     } else {
-      updateStatus(`Creating new account...`)
-
       try {
         assert(obsidionDeployer, "obsidionDeployer not found")
 
@@ -238,7 +230,6 @@ export const useAccount = () => {
         // Now, create and set up the account
         await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
         setObsidionAccount(obsidionAccount)
-        setAccountCreated(true)
         return obsidionAccount
       } catch (error) {
         console.error("Failed to create obsidion account:", error)
@@ -544,55 +535,12 @@ export const useAccount = () => {
     }
   }, [accountExists, obsidionAccount, obsidionRpcService])
 
-  // Auto-close when account is created
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>
-    if (accountCreated && autoCloseCallbackRef.current) {
-      timer = setTimeout(() => {
-        if (autoCloseCallbackRef.current) {
-          autoCloseCallbackRef.current()
-        }
-      }, 10000)
-    }
-    return () => clearTimeout(timer)
-  }, [accountCreated])
-
-  // Auto-close when account exists (created in another window)
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>
-    if (accountExists && !accountCreated && autoCloseCallbackRef.current) {
-      timer = setTimeout(() => {
-        if (autoCloseCallbackRef.current) {
-          autoCloseCallbackRef.current()
-        }
-      }, 1000)
-    }
-    return () => clearTimeout(timer)
-  }, [accountExists, accountCreated])
-
-  // Register auto-close callback
-  const registerAutoCloseCallback = useCallback((callback: () => void) => {
-    autoCloseCallbackRef.current = callback
-    return () => {
-      autoCloseCallbackRef.current = null
-    }
-  }, [])
-
-  // Reset account created state
-  const resetAccountCreated = useCallback(() => {
-    setAccountCreated(false)
-  }, [])
-
   return {
     showUnlockModal,
     accountExists,
-    accountCreated,
-    deploymentStatus,
     obsidionAccount,
     createAccount,
     removeAccount,
     switchAccount,
-    registerAutoCloseCallback,
-    resetAccountCreated,
   }
 }

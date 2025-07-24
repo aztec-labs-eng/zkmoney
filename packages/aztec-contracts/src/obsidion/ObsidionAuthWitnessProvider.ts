@@ -26,18 +26,12 @@ export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderI
 
     let authWitness = await this.authenticator.createAuthWit(messageHash)
     authWitness.witness.pop()
-    // console.log("[ObsidionAuthWitnessProvider] authWitness: ", authWitness.witness)
 
     // If accountClassId is set, we need to create a new auth witness for the deployment
     if (this.accountClassId) {
       authWitness.witness.unshift(Fr.ZERO)
 
       console.log("[ObsidionAuthWitnessProvider] accountClassId: ", this.accountClassId.toString())
-
-      // TODO: shouldn't do this here. pubkey should be passed to this class
-      // const authKey = this.authenticator.getAuthKey()
-      // const signingPublicKey = await new Ecdsa().computePublicKey(authKey)
-      // console.log("[ObsidionAuthWitnessProvider] signingPublicKey: ", signingPublicKey)
 
       const signingPublicKey = await this.authenticator.getPubkeys()
       // Convert authKey Buffer to Fr array with length 64

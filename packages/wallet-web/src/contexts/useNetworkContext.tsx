@@ -1,7 +1,6 @@
 import {
   type AztecNode,
   createAztecNodeClient,
-  createLogger,
   createPXEClient,
   makeFetch,
   type PXE,
@@ -9,11 +8,9 @@ import {
 } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
-import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
+import { NETWORK, NetworkConfig, NetworkStorage, L1_CHAIN_ID } from "src/backend"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum"
-import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
-import { L1_CHAIN_ID } from "@obsidion/sdk"
-import { Log, WebLogger } from "./logger"
+import { getPXEServiceConfig } from "@aztec/pxe/client/lazy"
 
 interface NetworkContextProps {
   pxe: PXE | null
@@ -108,13 +105,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         }
 
         console.log("creating pxe with config: ", config)
-        // newPxe = await createPXEService(node, config, {
-        //   loggers: {
-        //     store: WebLogger.getInstance().createLogger("pxe:data:idb"),
-        //     pxe: WebLogger.getInstance().createLogger("pxe:service"),
-        //     prover: WebLogger.getInstance().createLogger("bb:wasm:lazy"),
-        //   },
-        // })
         newPxe = createPXEClient("http://localhost:8080")
       }
 

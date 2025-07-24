@@ -1,15 +1,22 @@
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useCallback } from "react"
 import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
 import { GoogleLogin } from "@react-oauth/google"
-import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
+import {
+  useAccountContext,
+  useAssetContext,
+  useContractServiceContext,
+  useNetworkContext,
+} from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
 import {
   AUTH_TYPE,
   ContractService,
+  ObsidionAccountWalletWithKey,
   PublicKeyRegistry,
   getPaymentOptions,
   prepareJwtFromGoogle,
+  sendEmptyTxs,
 } from "@obsidion/sdk"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
@@ -20,13 +27,8 @@ import { EmailParams, HashParams } from "src/types/account"
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const {
-    createAccount,
-    deploymentStatus,
-    accountCreated,
-    registerAutoCloseCallback,
-    resetAccountCreated,
-  } = useAccountContext()
+  const { createAccount, accountExists } = useAccountContext()
+  const { obsidionDeployer } = useContractServiceContext()
   const { loadAssets } = useAssetContext()
   const { pxe } = useNetworkContext()
   const { queueId, emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
@@ -38,8 +40,67 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const [isImportAccount, setIsImportAccount] = useState(false)
   const [devMode, setDevMode] = useState(false)
 
+  // const statusRef = useRef<string>("")
   const emailParamsRef = useRef<EmailParams | undefined>(undefined)
   const hashParamsRef = useRef<HashParams | undefined>(undefined)
+
+  enum ACCOUNT_CREATION_STATUS {
+    NULL,
+    IMPORTED,
+    CREATED_WITHOUT_EMAIL,
+    CREATED_BUT_FAILED_TO_REGISTER_EMAIL,
+    CREATED_AND_EMAIL_REGISTERED,
+  }
+
+  const [accountCreationStatus, setAccountCreationStatus] = useState<ACCOUNT_CREATION_STATUS>(
+    ACCOUNT_CREATION_STATUS.NULL,
+  )
+
+  // const [accountCreated, setAccountCreated] = useState(false)
+  const autoCloseCallbackRef = useRef<(() => void) | null>(null)
+
+  // Auto-close when account is created
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    if (accountCreationStatus !== ACCOUNT_CREATION_STATUS.NULL && autoCloseCallbackRef.current) {
+      timer = setTimeout(() => {
+        if (autoCloseCallbackRef.current) {
+          autoCloseCallbackRef.current()
+        }
+      }, 10000)
+    }
+    return () => clearTimeout(timer)
+  }, [accountCreationStatus])
+
+  // Auto-close when account exists (created in another window)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    if (
+      accountExists &&
+      accountCreationStatus === ACCOUNT_CREATION_STATUS.NULL &&
+      autoCloseCallbackRef.current
+    ) {
+      timer = setTimeout(() => {
+        if (autoCloseCallbackRef.current) {
+          autoCloseCallbackRef.current()
+        }
+      }, 1000)
+    }
+    return () => clearTimeout(timer)
+  }, [accountExists, accountCreationStatus])
+
+  // Register auto-close callback
+  const registerAutoCloseCallback = useCallback((callback: () => void) => {
+    autoCloseCallbackRef.current = callback
+    return () => {
+      autoCloseCallbackRef.current = null
+    }
+  }, [])
+
+  // Reset account created state
+  const resetAccountCreated = useCallback(() => {
+    setAccountCreationStatus(ACCOUNT_CREATION_STATUS.NULL)
+  }, [])
 
   // Register the auto-close callback
   useEffect(() => {
@@ -53,50 +114,98 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     }
   }, [opened, resetAccountCreated])
 
+  const handleImportAccount = async () => {
+    if (isLoading) return
+    setError(null)
+    setIsLoading(true)
+    setStatus("Importing account...")
+
+    const currentEmailParams = emailParamsRef.current
+    if (currentEmailParams) {
+      setError("Importing accounts with email is not supported yet")
+      setIsLoading(false)
+      return
+    }
+
+    if (devMode) {
+      setError("Importing dev accounts is not supported yet")
+      setIsLoading(false)
+      return
+    }
+
+    try {
+      // 2. Create account
+      const obsidionAccount = await createAccount(
+        true,
+        devMode ? AUTH_TYPE.DEV : AUTH_TYPE.WEB_AUTHN,
+        setStatus,
+      )
+
+      setAccountAddress(obsidionAccount.getAddress().toString())
+      setAccountCreationStatus(ACCOUNT_CREATION_STATUS.IMPORTED)
+    } catch (err) {
+      console.error("Failed to import account: ", err)
+      setError(`Failed to import account: ${err instanceof Error ? err.message : "Unknown error"}`)
+      return
+    } finally {
+      setDevMode(false)
+      setIsLoading(false)
+      setStatus("")
+    }
+  }
+
   const handleCreateAccount = async () => {
     if (isLoading) return
 
     setError(null)
     setIsLoading(true)
+    setStatus("Creating account...")
+
     // Use ref values instead of state values for the logs and the rest of the function
     const currentEmailParams = emailParamsRef.current
     const currentHashParams = hashParamsRef.current
+    // Enable transaction monitoring to ensure we capture account creation transactions
+    TransactionService.enableMonitoring()
 
-    if (isImportAccount) {
-      if (devMode) {
-        setError("Importing dev accounts is not supported yet")
-        setIsLoading(false)
-        return
-      }
-      if (currentEmailParams) {
-        setError("Importing accounts with email is not supported yet")
-        setIsLoading(false)
-        return
+    //check if the email has already been registered to improve ux, fail if already found
+    if (currentEmailParams) {
+      const email = await decodeEmail(currentEmailParams.processedJwt)
+      const result = await autoLookupEmailAddress(email)
+      if (result.success) {
+        throw new Error("Email already registered")
       }
     }
 
+    let obsidionAccount: ObsidionAccountWalletWithKey | null = null
     try {
-      // Enable transaction monitoring to ensure we capture account creation transactions
-      TransactionService.enableMonitoring()
-
-      //check if the email has already been registered to improve ux, fail if already found
-      if (currentEmailParams) {
-        const email = await decodeEmail(currentEmailParams.processedJwt)
-        const result = await autoLookupEmailAddress(email)
-        if (result.success) {
-          throw new Error("Email already registered")
-        }
-      }
-
       // 2. Create account
-      const obsidionAccount = await createAccount(
+      obsidionAccount = await createAccount(
         isImportAccount,
         devMode ? AUTH_TYPE.DEV : AUTH_TYPE.WEB_AUTHN,
         setStatus,
       )
 
-      // 3. Register email if provided
-      if (currentEmailParams && currentHashParams && emailRegistryService) {
+      // Mark account as created and clear status
+    } catch (err) {
+      console.error("Failed to create account: ", err)
+      setError(`Failed to create account: ${err instanceof Error ? err.message : "Unknown error"}`)
+      emailParamsRef.current = undefined
+      hashParamsRef.current = undefined
+      setDevMode(false)
+      setIsLoading(false)
+      setStatus("")
+      return
+    }
+
+    if (currentEmailParams && currentHashParams && emailRegistryService) {
+      try {
+        // 3. Register email if provided
+        setStatus("Registering email...")
+
+        if (obsidionDeployer && pxe) {
+          await sendEmptyTxs(obsidionDeployer, pxe, 1)
+        }
+
         const resultPromise = await emailRegistryService.registerEmail(
           obsidionAccount,
           currentEmailParams.processedJwt,
@@ -107,7 +216,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
         const result = await resultPromise.txPromise
 
-        setStatus("Registering email...")
         console.log(
           "Saving email to cache for address:",
           obsidionAccount.getAddress().toString(),
@@ -117,38 +225,36 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), result.email)
 
         // Add the sub to the backend
-        if (currentHashParams) {
-          console.log("adding subhash to backend")
-          try {
-            await emailRegistryService.sendSubHashToBackend(
-              currentHashParams.preEmailHash,
-              currentHashParams.subHash,
-            )
-            console.log("Successfully sent subhash to backend")
-          } catch (err) {
-            console.error("Error sending subhash to backend:", err)
-          }
-        }
+        console.log("adding subhash to backend")
+        await emailRegistryService.sendSubHashToBackend(
+          currentHashParams.preEmailHash,
+          currentHashParams.subHash,
+        )
+
+        setAccountCreationStatus(ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED)
+      } catch (err) {
+        console.error("Failed to register email: ", err)
+        setError(
+          `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
+        )
+        emailParamsRef.current = undefined
+        hashParamsRef.current = undefined
+        setAccountCreationStatus(ACCOUNT_CREATION_STATUS.CREATED_BUT_FAILED_TO_REGISTER_EMAIL)
+        return
+      } finally {
+        setAccountAddress(obsidionAccount.getAddress().toString())
+        setStatus("")
       }
+    } else {
+      // need this duplication as somehow "if" executes email ops synchronously,
+      // which calls setAccountAddress(true) too early, closing modal before email op is finished.
+      // setStatus("Finalizing...")
 
-      // 4. Load assets to update the state
-      setStatus("Finalizing...")
-      loadAssets()
-
-      // 5. Mark as successful
       setAccountAddress(obsidionAccount.getAddress().toString())
-
-      // Mark account as created and clear status
-      setStatus("")
-    } catch (err) {
-      console.error("Failed to create account: ", err)
-      setError(`Failed to create account: ${err instanceof Error ? err.message : "Unknown error"}`)
-      emailParamsRef.current = undefined
-      hashParamsRef.current = undefined
-    } finally {
-      setDevMode(false)
-      setIsLoading(false)
+      setAccountCreationStatus(ACCOUNT_CREATION_STATUS.CREATED_WITHOUT_EMAIL)
     }
+
+    // loadAssets()
   }
 
   const handleGoogleSuccess = async (credentialResponse: any) => {
@@ -207,6 +313,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     emailParamsRef.current = undefined
     hashParamsRef.current = undefined
     setStatus("")
+    // statusRef.current = ""
     resetAccountCreated()
     onClose()
   }
@@ -221,13 +328,13 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
           <div className="flex items-center">
             <img src={obsidionLogoDark3} alt="Obsidion Logo" className="h-10 w-auto mr-4" />
             <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
-              {accountCreated
+              {accountCreationStatus === ACCOUNT_CREATION_STATUS.NULL
                 ? isImportAccount
-                  ? "Account Imported!"
-                  : "Account Created!"
-                : isImportAccount
-                ? "Import Account"
-                : "Create Account"}
+                  ? "Import Account"
+                  : "Create Account"
+                : accountCreationStatus === ACCOUNT_CREATION_STATUS.IMPORTED
+                ? "Account Imported!"
+                : "Account Created!"}
             </h2>
           </div>
           <button
@@ -239,17 +346,29 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         </div>
 
         {/* Success Message */}
-        {accountCreated ? (
+        {accountCreationStatus !== ACCOUNT_CREATION_STATUS.NULL ? (
           <div className="flex flex-col items-center text-center p-6">
-            <PartyPopper className="h-16 w-16 text-green-500 mb-4" />
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">
-              {isImportAccount ? "Account Imported!" : "Account Created!"}
-            </h3>
-            <p className="text-gray-600 dark:text-gray-300 mb-6">
-              {emailParamsRef.current
-                ? "Your account has been created and your email has been registered successfully. Others can now send assets to you using your email address!"
-                : "Your account has been created successfully. You can now start using Obsidion Wallet!"}
+            <PartyPopper className="h-16 w-16 text-green-500 mb-6" />
+            <p className="text-gray-600 dark:text-gray-300 mb-2">
+              {"Your account has been " +
+                (accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_WITHOUT_EMAIL
+                  ? "created successfully. You can now start using Obsidion Wallet!"
+                  : accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED
+                  ? "created and your email has been registered successfully. Others can now send assets to you using your email address!"
+                  : accountCreationStatus === ACCOUNT_CREATION_STATUS.IMPORTED
+                  ? "imported successfully. You can now start using Obsidion Wallet!"
+                  : accountCreationStatus ===
+                    ACCOUNT_CREATION_STATUS.CREATED_BUT_FAILED_TO_REGISTER_EMAIL
+                  ? "created successfully. You can now start using Obsidion Wallet! However, we were unable to register your email. You can still try again in the Identity page."
+                  : null)}
             </p>
+            {accountCreationStatus ===
+              ACCOUNT_CREATION_STATUS.CREATED_BUT_FAILED_TO_REGISTER_EMAIL &&
+              error && (
+                <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300 rounded-lg">
+                  {error}
+                </div>
+              )}
             {accountAddress && (
               <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg w-full mb-6">
                 <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">Account Address</p>
@@ -257,7 +376,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                   <span className="font-mono text-gray-800 dark:text-gray-200">
                     {shortenAddress(accountAddress)}
                   </span>
-                  <CopyIconButton text={accountAddress} size={8} />
+                  <CopyIconButton text={accountAddress} size={6} />
                 </div>
               </div>
             )}
@@ -427,13 +546,34 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
             {/* Create Account Button */}
             <button
-              onClick={handleCreateAccount}
+              onClick={() => {
+                if (isImportAccount) {
+                  handleImportAccount()
+                } else {
+                  handleCreateAccount()
+                }
+              }}
               className="w-full px-4 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mt-6"
             >
-              {isLoading ? (
+              {/* {isLoading ? (
                 <>
                   <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                  {deploymentStatus || status || "Creating account..."}
+                  {status || "Creating account..."}
+                </>
+              ) : (
+                <>
+                  <Key className="w-5 h-5 mr-2" />
+                  {isImportAccount
+                    ? "Import Account"
+                    : devMode
+                    ? "Create Dev Account"
+                    : "Create Account with Passkey"}
+                </>
+              )} */}
+              {isLoading && status ? (
+                <>
+                  <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                  {status}
                 </>
               ) : (
                 <>

@@ -14,6 +14,7 @@ import { ContractArtifact, ContractArtifactSchema, loadContractArtifact } from "
 import {
   CompleteAddress,
   computePartialAddress,
+  ContractInstance,
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
@@ -1097,11 +1098,17 @@ export class ContractService {
   /**
    * Register a user account contract
    */
-  public async registerUserAccount(address: AztecAddress, secretKey: Fr): Promise<void> {
+
+  // TODO: stop relying on node to get contract instance, instead, reconstruct or make it a param.
+  public async registerUserAccount(
+    instance: ContractInstanceWithAddress,
+    secretKey: Fr,
+  ): Promise<void> {
     try {
       // Get the contract instance
-      const instance = await this.getContractInstanceWithAddress(address)
+      // const instance = await this.getContractInstanceWithAddress(address)
 
+      const address = instance.address
       const contractMetadata = await this.pxe.getContractMetadata(address)
       if (!contractMetadata || !contractMetadata.contractInstance) {
         const artifact = await this.getArtifactForContract("obsidionAccount")

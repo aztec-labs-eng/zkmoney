@@ -6,6 +6,9 @@ import {
   CompleteAddress,
   AztecNode,
   DeployMethod,
+  deriveKeys,
+  getContractClassFromArtifact,
+  ContractArtifact,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
@@ -16,6 +19,7 @@ import {
   ObsidionAuthenticatorInterface,
 } from "../obsidion/index.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
+import { computeContractAddressFromInstance, ContractInstance } from "@aztec/stdlib/contract"
 
 type CreateObsidionAccountWalletOptions = {
   salt?: Fr
@@ -110,17 +114,9 @@ export class ObsidionAccountService {
     salt: Salt, // now this is init arg hash but still called salt
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccountWalletWithKey> {
-    // const precomputedAddress = await this.precomputeAccountAddress(
-    //   this.pxe,
-    //   secretKey,
-    //   salt,
-    //   authWitnessProvider,
-    // )
-
     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
-      // precomputedAddress,
-      // secretKey,
+      options.register ? secretKey : undefined,
     )
 
     const accountManager = await AccountManager.create(
@@ -133,10 +129,6 @@ export class ObsidionAccountService {
     console.log("accountManager: ", accountManager.getAddress().toString())
 
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
-
-    if (options.register) {
-      await accountManager.register()
-    }
 
     const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.aztecNode, [
       accountManager.getAddress().toField(),
@@ -195,21 +187,15 @@ export class ObsidionAccountService {
    * @param salt - Deployment salt.
    */
   public async precomputeAccountAddress(
-    pxe: PXE,
     secretKey: Fr,
-    salt: Salt,
     authWitnessProvider: ObsidionAuthenticatorInterface,
   ): Promise<AztecAddress> {
     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
     )
 
-    const accountManager = await AccountManager.create(
-      pxe,
-      secretKey,
-      obsidionAccountContractClass,
-      salt,
-    )
-    return accountManager.getAddress()
+    const contractInstance = await obsidionAccountContractClass.getContractInstance(secretKey)
+
+    return computeContractAddressFromInstance(contractInstance)
   }
 }
