@@ -282,7 +282,6 @@ export const useAccount = () => {
 
     // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
-
   useEffect(() => {
     if (!obsidionRpcService || !obsidionAccount) return
 
@@ -380,6 +379,7 @@ export const useAccount = () => {
           requestId,
           methodResult,
         )
+        console.log("responseSent: ", responseSent)
         if (!responseSent) {
           throw new Error(
             `Failed to send response - no bridge found for connection: ${connectionString}`,

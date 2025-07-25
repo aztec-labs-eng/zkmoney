@@ -35,11 +35,6 @@ export const popupAccountManager = () => {
   useEffect(() => {
     if (!pxe && !pxeInitPromise && currentNetwork) {
       console.time("initPopup")
-      const uri = window.location.search
-        ? new URLSearchParams(window.location.search).get("uri")
-        : null
-      console.log("uri: ", uri)
-      if (uri) return
       const promise = initializePXE()
       setPxeInitPromise(promise)
     }
@@ -49,6 +44,7 @@ export const popupAccountManager = () => {
     secretKey: string,
     pxeInitPromise: Promise<PXE | undefined>,
   ) => {
+    console.log("fetched secret key in recoverObsidionAccount: ", secretKey)
     try {
       console.log("pxeInitPromise in recoverObsidionAccount: ", pxeInitPromise)
       let currentPXE
@@ -59,16 +55,20 @@ export const popupAccountManager = () => {
       console.log("currentPXE in recoverObsidionAccount: ", currentPXE)
       assert(currentPXE, "PXE not found")
 
-      assert(secretKey, "Secret key not found")
+      // assert(secretKey, "Secret key not found")
 
       const accountState = AccountStorage.getCurrentAccount()
       assert(accountState, "Current account not found")
 
-      // const nodeURL = NetworkStorage.getNetworkSync().nodeUrl
       const network = NetworkStorage.getNetworkSync()
       const aztecNode = createAztecNodeClient(network.nodeUrl)
 
-      ContractService.getInstance(aztecNode, currentPXE, network.type as any)
+      const isHardcodedArtifact = import.meta.env.VITE_USE_HARDCODED_ARTIFACTS === "true"
+      console.log("isHardcodedArtifact: ", isHardcodedArtifact)
+      ContractService.getInstance(aztecNode, currentPXE, network.type as any, {
+        useHardcodedArtifact: isHardcodedArtifact,
+        useLocalArtifactForToken: isHardcodedArtifact,
+      })
 
       const authenticatorService = await getAuthenticatorService(
         accountState.signKeyConfig.type,
@@ -77,6 +77,10 @@ export const popupAccountManager = () => {
       )
       assert(authenticatorService, "Authenticator service not found")
 
+      const secretKey = await authenticatorService.getSecretKey()
+      console.log("secretKey from authenticatorService: ", secretKey)
+      assert(secretKey, "Secret key not found")
+
       const obsidionAuthenticator = await authenticatorService.getAuthenticator()
       assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
@@ -84,11 +88,12 @@ export const popupAccountManager = () => {
 
       const salt = await obsidionAuthenticator.getSalt()
       const account = await obsidionAccountService.getObsidionAccountWallet(
-        Fr.fromString(secretKey),
+        secretKey,
         obsidionAuthenticator,
         salt,
         {
           completeAddress: await CompleteAddress.fromString(accountState.completeAddress),
+          register: false,
         },
       )
 
@@ -108,34 +113,12 @@ export const popupAccountManager = () => {
     if (account.signKeyConfig.type === AUTH_TYPE.DEV) {
       return account.signKeyConfig.devKey
     } else if (account.signKeyConfig.type === AUTH_TYPE.WEB_AUTHN) {
-      const credentialId = account.signKeyConfig.webauthnData.credentialId
-      // return getSecretKeyFromLocalStorage(credentialId)
-      // TOODO: store secret key in account state
       return account.signKeyConfig.webauthnData.secretKey
+      return
     } else {
       return undefined
     }
   }
-
-  // const handleSendSecretKey = async (secretKey: string) => {
-  //   console.log("handleLogin...")
-  //   if (secretKey === "") {
-  //     console.error("secret key is empty")
-  //     return
-  //   }
-
-  //   // Prepare the message
-  //   const message = {
-  //     from: "popup",
-  //     type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-  //     payload: { secretKey },
-  //   } as PopupMessageSecretKey
-
-  //   console.log("message in handleLogin: ", message)
-  //   sendMessage(message)
-
-  //   AccountStorage.refreshAccounts()
-  // }
 
   const handleGetAccount = async (pxeInitPromise: Promise<PXE | undefined>) => {
     console.log("handleFetchSecretKey...")
@@ -154,6 +137,7 @@ export const popupAccountManager = () => {
       try {
         // First try to get the secret key from localStorage
         const secretKeyFromLocalStorage = fetchSecretKeyFromLocalStorage()
+        console.log("secretKeyFromLocalStorage: ", secretKeyFromLocalStorage)
 
         if (secretKeyFromLocalStorage) {
           console.log("Secret key found in localStorage, recovering account...")

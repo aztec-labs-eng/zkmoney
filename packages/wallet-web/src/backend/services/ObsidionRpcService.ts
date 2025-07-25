@@ -72,7 +72,7 @@ export class ObsidionRpcService extends EventEmitter {
         console.log(`Ignoring duplicate request ${requestId}`)
         return
       }
-      //   const id = request.id as string
+
       const { promise, resolve, reject } = promiseWithResolvers<RpcResponse>()
 
       const queueItem: RpcQueueRequest = {

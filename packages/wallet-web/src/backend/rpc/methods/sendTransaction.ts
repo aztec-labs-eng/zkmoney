@@ -17,6 +17,7 @@ import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
 import { TransactionStatus, ContractCallTransaction } from "src/types"
+import { validateChain } from "./validateChain"
 
 export const sendTransaction = z
   .function()
@@ -31,6 +32,7 @@ export const sendTransaction = z
             args: z.array(z.string()),
           }),
         ),
+        chainId: z.string(),
         authWitnesses: z.array(
           z.object({
             caller: z.string(),
@@ -93,6 +95,8 @@ export const sendTransaction = z
   .implement(async ([requestParam], extraParams) => {
     console.log("sendTransaction...")
     console.log("requestParam: ", requestParam)
+
+    validateChain(requestParam.chainId)
 
     const { pxeInitPromise, accountPromise, uiManager } = extraParams
     assert(accountPromise, "Account promise not provided")
@@ -194,10 +198,10 @@ export const sendTransaction = z
 
       const daFees =
         simulatedTx.gasUsed.totalGas.daGas *
-        (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas?.toNumber() ?? 0)
+        (Number(options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas) ?? 0)
       const l2Fees =
         simulatedTx.gasUsed.totalGas.l2Gas *
-        (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
+        (Number(options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas) ?? 0)
 
       await uiManager.feesEstimated({ daFees, l2Fees })
 
