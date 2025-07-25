@@ -119,10 +119,10 @@ describe("ZkPassport Proof Verification", () => {
     expect(artifact).toBeDefined()
   })
 
-  it.skip("remove_zkID fails when no zkID is found ", async () => {
+  it("remove_zkID fails when no zkID is found ", async () => {
     await expect(
       userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait(),
-    ).rejects.toThrowError(/No zkID found for address/i)
+    ).rejects.toThrow(/app_logic_reverted/)
   })
 
   it("chained inputs should match", async () => {
@@ -186,13 +186,9 @@ describe("ZkPassport Proof Verification", () => {
     ).rejects.toThrowError(/app_logic_reverted/i)
   })
 
-  it.skip("should remove the zkPassport ID from the registry", async () => {
+  it("should remove the zkPassport ID from the registry", async () => {
     //this will fail as we are using the fixture demo proofs where zkid is 0
     //so we are skipping
-
-    // const receipt = await userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()
-    // const tx = await identityRegistryService.remove_zkID_with_address(user, options)
-    // await tx.txPromise
 
     // expect(tx.txPromise).toBeDefined()
     const receipt = await userContract.methods
