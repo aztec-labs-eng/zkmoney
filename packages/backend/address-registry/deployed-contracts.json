@@ -1,20 +1,4 @@
 {
-  "testnet": {
-    "obsidionDeployerFPC": "0x2fe01a457da0c29a3a54a4b5cd5075eb6a7b76a3fcd648fa08dc61e25b170dec",
-    "obsidionDeployerFPCSigningKey": "0x1c1f9443bebd53517e9fe3c5f2fa88bce12399da244ebeb6de3fd719a126ffa0",
-    "webauthnModule": "0x0150ca41abef8cf86a912a00572536dbc61733f33bbcaf622ce0a9f5ca68cfa0",
-    "devModule": "0x179d22ce568f0bb9ce1017b748ec9f7a1e70fb2ab30dff81c8f84420a50e17ef",
-    "dripper": "0x1b9bce2b757c23f74aac7cec435c7f0d8a552ba364da1b04b1574682aaa0eadc",
-    "tokens": {
-      "USDC": "0x0cd9912580b900c3685c6fa2f7098eae9eae222eb4f3cf7724eb9bfb1a038297",
-      "DAI": "0x0c68f1e7e15af4d8138b3e48ef013dd1948728aee5d2806586becd5696ec96a1",
-      "ETH": "0x1848f4a84947391632f106de66335b649b8356b05f64feed80889d899ee82187"
-    },
-    "fpcAddress": "0x2fe01a457da0c29a3a54a4b5cd5075eb6a7b76a3fcd648fa08dc61e25b170dec",
-    "emailRegistry": "0x1472cba2ec17626d93d5c8a9332a5c410a90ff9d3c551a16e574b20da909eba9",
-    "identityRegistry": "0x1d9e384fbca397bc04508758e1811dbac74a83da28a2565ccb130c854d5c7040",
-    "burnerContract": true
-  },
   "0.0.1" : {
     "obsidionDeployerFPC": {
       "address": {

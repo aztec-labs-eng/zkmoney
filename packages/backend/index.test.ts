@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest"
-import { deployContracts, deployIdentity } from "./index.js"
+import { describe, it } from "vitest"
+import { deployContracts } from "./index.js"
 import {
   AccountManager,
   AztecAddress,
@@ -14,6 +14,8 @@ import { deriveSigningKey } from "@aztec/stdlib/keys"
 import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { sepolia } from "viem/chains"
 import { privateKeyToAccount } from "viem/accounts"
+import dotenv from "dotenv"
+dotenv.config()
 
 // pnpm test index.test.ts
 
@@ -23,15 +25,14 @@ import { privateKeyToAccount } from "viem/accounts"
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://full-node.alpha-testnet.aztec.network --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
 //for the pxe running for the deployment
 
-describe("Backend", async () => {
-  it("should be able to deploy contracts with cli wallet", async () => {
-    const PXE_URL = "http://localhost:8080"
-    const pxe = createPXEClient(PXE_URL)
+const PXE_URL = "http://localhost:8080"
+const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
+const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
+const NETWORK_NAME = "testnet"
 
-    // const NODE_URL = "https://registry.obsidion.xyz/node"
-    const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
-    const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
-    const NETWORK_NAME = "testnet"
+describe("Backend", async () => {
+  it.skip("should be able to deploy contracts with cli wallet", async () => {
+    const pxe = createPXEClient(PXE_URL)
 
     const deployerWallet = await AccountManager.create(
       pxe,
@@ -68,26 +69,17 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployIdentity(
-      pxe,
-      node,
-      NODE_URL,
-      L1_RPC_URL,
-      NETWORK_NAME,
-      await deployerWallet.getWallet(),
+    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, {
+      deployer: await deployerWallet.getWallet(),
       l1Clients,
-    )
+    })
   })
 })
 
-it.skip("should be able to deploy contracts on testnet", async () => {
-  const PXE_URL = "http://localhost:8080"
+it("should be able to deploy contracts on testnet", async () => {
   const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
   const pxe = createPXEClient(PXE_URL)
-  const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
   const node = createAztecNodeClient(NODE_URL, {}, fetch)
-  const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
-  const NETWORK_NAME = "testnet"
 
   const privateKey = process.env.L1_PRIVATE_KEY
   if (!privateKey) {
@@ -102,18 +94,10 @@ it.skip("should be able to deploy contracts on testnet", async () => {
     createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
   )
 
-  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME, undefined, l1Clients)
-})
-
-it.skip("should be able to deploy contracts on remote sandbox", async () => {
-  const PXE_URL = "https://pxe.obsidion.xyz/sandbox"
-  const pxe = createPXEClient(PXE_URL)
-
-  const NODE_URL = "https://pxe.obsidion.xyz/sandbox"
-  const node = createAztecNodeClient(NODE_URL)
-  const L1_RPC_URL = "https://pxe.obsidion.xyz/sandbox-l1"
-  const NETWORK_NAME = "obsidion_devnet"
-  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, {
+    l1Clients,
+    uploadArtifacts: true,
+  })
 })
 
 it.skip("should be able to deploy contracts on local sandbox", async () => {
@@ -123,7 +107,7 @@ it.skip("should be able to deploy contracts on local sandbox", async () => {
   const node = createAztecNodeClient(NODE_URL)
   const L1_RPC_URL = "http://localhost:8545"
   const NETWORK_NAME = "sandbox"
-  await deployContracts(pxe, node, NODE_URL, L1_RPC_URL, NETWORK_NAME)
+  await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME)
 })
 
 const cliWallet = {
