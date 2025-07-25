@@ -262,14 +262,8 @@ export async function deployContracts(
     const webauthnModuleArtifactHash = await computeArtifactHash(webauthnModuleArtifact)
     const devModuleArtifactHash = await computeArtifactHash(devModuleArtifact)
     const escrowArtifactHash = await computeArtifactHash(escrowArtifact)
-
-    // Get obsidionDeployerFPC artifact hash
     const obsidionDeployerFPCArtifactHash = await computeArtifactHash(obsidionDeployerFPCArtifact)
-
-    // Get kernel account artifact hash - using a placeholder since it's not in the service
     const obsidionAccountArtifactHash = await computeArtifactHash(obsidionAccountArtifact)
-
-    // compute artifact hashes for email registry and identity registry
     const emailRegistryArtifactHash = await computeArtifactHash(emailRegistryArtifact)
     const identityRegistryArtifactHash = await computeArtifactHash(identityRegistryArtifact)
 
@@ -321,14 +315,14 @@ export async function deployContracts(
           testnet: emailRegistryContract.address.toString(),
           mainnet: "",
         },
-        artifactHash: "", // Email registry artifact hash would need to be computed from the service
+        artifactHash: emailRegistryArtifactHash.toString(),
       },
       identityRegistry: {
         address: {
           testnet: identityRegistryAddress,
           mainnet: "",
         },
-        artifactHash: "", // Identity registry artifact hash would need to be computed from the service
+        artifactHash: identityRegistryArtifactHash.toString(),
       },
       USDC: {
         address: {
