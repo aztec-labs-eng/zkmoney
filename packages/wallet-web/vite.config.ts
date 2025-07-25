@@ -78,6 +78,7 @@ export default defineConfig(() => {
       // https://github.com/vitejs/vite/issues/15618
       // These dependencies have to also be included in devDependencies for this to work!
       // exclude: ["@aztec/bb.js", "@aztec/noir-noirc_abi", "@aztec/noir-acvm_js"],
+      exclude: ["@aztec/noir-noirc_abi", "@aztec/noir-acvm_js"],
       // include: ["pino"],
     },
     server: {

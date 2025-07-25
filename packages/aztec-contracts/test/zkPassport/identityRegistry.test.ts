@@ -167,7 +167,7 @@ describe("ZkPassport Proof Verification", () => {
 
     const zkID = await identityRegistryService.get_zkID_from_address(user)
     console.log("zkID: ", zkID)
-    expect(zkID).toEqual(BigInt(0)) //this is due to zkrepublic nullifier
+    expect(zkID).toEqual(BigInt(1))
   })
 
   it("should fail to add the same zkid for different addresse", async () => {

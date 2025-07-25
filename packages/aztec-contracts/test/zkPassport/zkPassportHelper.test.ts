@@ -1,4 +1,4 @@
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { beforeAll, describe, expect, it } from "vitest"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -9,17 +9,18 @@ import {
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
-import { beforeAll, describe, expect, it } from "vitest"
-import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { sendEmptyTxs } from "../../src/utils"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import {
+  ContractProofData,
+  ContractService,
+  IdentityRegistryService,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method"
-import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
+  ZKPassportHelper,
+} from "../../src"
+import { createAccountWithoutSecretKey, createAztecNode, getContractService } from "../utils"
+import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import assert from "assert"
-import { createAccountWithoutSecretKey, createAztecNode, deployToken } from "../helper"
-import { ContractProofData, ContractService, IdentityRegistryService } from "../../src/services"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let pxe: PXE
@@ -44,7 +45,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     admin = (await getDeployedTestAccountsWallets(pxe))[0]
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-    contractService = ContractService.getInstance(node, pxe, "sandbox")
+    contractService = getContractService(pxe, node)
   })
 
   it("should deploy the identity registry contract", async () => {
@@ -74,7 +75,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
       fee: { paymentMethod },
-      nonce: Fr.random(),
+      txNonce: Fr.random(),
       cancellable: true,
     }
 
@@ -120,7 +121,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
       fee: { paymentMethod },
-      nonce: Fr.random(),
+      txNonce: Fr.random(),
       cancellable: true,
     }
 

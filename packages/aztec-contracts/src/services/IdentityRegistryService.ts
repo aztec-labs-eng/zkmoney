@@ -189,7 +189,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async add_zkID(
-    account: ObsidionAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
@@ -257,7 +257,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async remove_zkID_with_proof(
-    account: ObsidionAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
