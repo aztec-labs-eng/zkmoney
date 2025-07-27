@@ -31,6 +31,45 @@ const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 const NETWORK_NAME = "testnet"
 
 describe("Backend", async () => {
+  it("should be able to deploy contracts on testnet", async () => {
+    const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
+    const pxe = createPXEClient(PXE_URL)
+    const node = createAztecNodeClient(NODE_URL, {}, fetch)
+
+    const privateKey = process.env.L1_PRIVATE_KEY
+    if (!privateKey) {
+      throw new Error("L1_PRIVATE_KEY is not set")
+    }
+
+    const account = privateKeyToAccount(`0x${privateKey}`)
+
+    const l1Clients = createExtendedL1Client(
+      [L1_RPC_URL],
+      account,
+      createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
+    )
+
+    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, {
+      l1Clients,
+      uploadArtifacts: true,
+      includes: [
+        "obsidionDeployerFPC",
+        "webauthnModule",
+        "devModule",
+        "identityRegistry",
+        "emailRegistry",
+        "obsidionAccount",
+        "accountEscrow",
+      ],
+      tokenAddresses: {
+        ETH: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
+        DAI: "0x0e681c896f114ed3c8e31eca23b5741b8f1c48895e636b916daee0ce4f18deb2",
+        USDC: "0x0d08d064f85c5aeee7e6792d863ad6fbf4c4eae99c3d2fa784c02fbebd02dc5d",
+        tokenDripper: "0x0515cc4e5f58ebff5566873d125cd7d054976b07af1cdbb93c3217e27f7c324b",
+      },
+    })
+  })
+
   it.skip("should be able to deploy contracts with cli wallet", async () => {
     const pxe = createPXEClient(PXE_URL)
 
@@ -70,33 +109,24 @@ describe("Backend", async () => {
     )
 
     await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, {
-      deployer: await deployerWallet.getWallet(),
+      deployerOfDeployerFPC: await deployerWallet.getWallet(),
       l1Clients,
+      uploadArtifacts: true,
+      includes: [
+        "obsidionAccount",
+        "emailRegistry",
+        "identityRegistry",
+        "accountEscrow",
+        "webauthnModule",
+        "devModule",
+      ],
+      tokenAddresses: {
+        ETH: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
+        DAI: "0x0e681c896f114ed3c8e31eca23b5741b8f1c48895e636b916daee0ce4f18deb2",
+        USDC: "0x0d08d064f85c5aeee7e6792d863ad6fbf4c4eae99c3d2fa784c02fbebd02dc5d",
+        tokenDripper: "0x0515cc4e5f58ebff5566873d125cd7d054976b07af1cdbb93c3217e27f7c324b",
+      },
     })
-  })
-})
-
-it("should be able to deploy contracts on testnet", async () => {
-  const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
-  const pxe = createPXEClient(PXE_URL)
-  const node = createAztecNodeClient(NODE_URL, {}, fetch)
-
-  const privateKey = process.env.L1_PRIVATE_KEY
-  if (!privateKey) {
-    throw new Error("L1_PRIVATE_KEY is not set")
-  }
-
-  const account = privateKeyToAccount(`0x${privateKey}`)
-
-  const l1Clients = createExtendedL1Client(
-    [L1_RPC_URL],
-    account,
-    createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
-  )
-
-  await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, {
-    l1Clients,
-    uploadArtifacts: true,
   })
 })
 
