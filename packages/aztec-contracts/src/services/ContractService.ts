@@ -841,20 +841,16 @@ export class ContractService {
 
     // Otherwise, load and cache
     const artifactPromise = (async () => {
-      console.log("getting artifact for address", addressKey)
       try {
         // Reverse lookup: find contract name by address
         const contractAddressMap = this.storage.getContractAddressMap()
         let contractName: ContractName | undefined = undefined
         for (const [name, addr] of contractAddressMap.entries()) {
-          console.log("name", name, "addr", addr.toString())
           if (addr.equals(address)) {
             contractName = name
             break
           }
         }
-
-        console.log("contractName", contractName)
 
         // If useHardcodedArtifact and contract name found, use getHardcodedArtifact
         if (this.artifactOptions.useHardcodedArtifact && contractName) {
@@ -1103,10 +1099,8 @@ export class ContractService {
     instance: ContractInstanceWithAddress,
     secretKey: Fr,
   ): Promise<void> {
+    console.log("registerUserAccount...")
     try {
-      // Get the contract instance
-      // const instance = await this.getContractInstanceWithAddress(address)
-
       const address = instance.address
       const contractMetadata = await this.pxe.getContractMetadata(address)
       if (!contractMetadata || !contractMetadata.contractInstance) {

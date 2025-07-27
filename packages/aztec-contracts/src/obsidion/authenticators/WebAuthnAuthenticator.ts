@@ -47,11 +47,8 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
 
   async getSalt() {
     const signingPublicKey = await this.getPubkeys()
-    console.log("signingPublicKey: ", ...signingPublicKey)
     const args = [this.address.toField(), ...signingPublicKey]
-    console.log("args: ", args)
     const saltHash = await poseidon2HashWithSeparator(args, 83657684)
-    console.log("saltHash: ", saltHash.toString())
     return saltHash
   }
 
