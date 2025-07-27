@@ -198,10 +198,14 @@ export const sendTransaction = z
 
       const daFees =
         simulatedTx.gasUsed.totalGas.daGas *
-        (Number(options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas) ?? 0)
+        (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas
+          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerDaGas)
+          : 0)
       const l2Fees =
         simulatedTx.gasUsed.totalGas.l2Gas *
-        (Number(options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas) ?? 0)
+        (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas
+          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerL2Gas)
+          : 0)
 
       await uiManager.feesEstimated({ daFees, l2Fees })
 

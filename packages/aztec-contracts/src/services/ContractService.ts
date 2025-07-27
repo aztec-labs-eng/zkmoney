@@ -14,14 +14,13 @@ import { ContractArtifact, ContractArtifactSchema, loadContractArtifact } from "
 import {
   CompleteAddress,
   computePartialAddress,
-  ContractInstance,
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
 import { assert } from "ts-essentials"
 
-export const CONTRACT_SERVICE_VERSION = "0.0.1"
+export const CONTRACT_SERVICE_VERSION = "0.0.2"
 const networks = ["testnet", "sandbox"]
 
 interface MyscContractData {

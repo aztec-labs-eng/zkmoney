@@ -335,6 +335,9 @@ export async function deployContracts(
   if (options?.uploadArtifacts) {
     console.log("Uploading artifacts to server...")
     try {
+      if (options?.includes?.includes("obsidionDeployerFPC")) {
+        await uploadArtifactsToServer(obsidionDeployerFPCArtifact)
+      }
       if (options?.includes?.includes("webauthnModule")) {
         await uploadArtifactsToServer(webauthnModuleArtifact)
       }

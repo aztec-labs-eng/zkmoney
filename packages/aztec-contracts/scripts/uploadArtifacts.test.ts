@@ -6,12 +6,9 @@ import {
 } from "@aztec/aztec.js"
 import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { describe, it } from "vitest"
-import {
-  AccountEscrowContractArtifact,
-  IdentityRegistryContractArtifact,
-} from "../src/target/index.ts"
-import { TokenContractArtifact as MonorepoTokenContractArtifact } from "@aztec/noir-contracts.js/Token"
-
+// import TokenDripperContractArtifact from "./dripper-Dripper.json"
+// import TokenContractArtifact from "./token_contract-Token.json"
+import ObsidionDeployerFPCContractArtifact from "../src/artifacts/target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json"
 const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
 
 // pnpm test scripts/uploadArtifacts.test.ts
@@ -40,13 +37,13 @@ export async function uploadArtifacts() {
     //     "0x1472cba2ec17626d93d5c8a9332a5c410a90ff9d3c551a16e574b20da909eba9",
     //   ),
     // },
-    {
-      artifact: IdentityRegistryContractArtifact,
-      name: "identityRegistry",
-      address: AztecAddress.fromString(
-        "0x1d9e384fbca397bc04508758e1811dbac74a83da28a2565ccb130c854d5c7040",
-      ),
-    },
+    // {
+    //   artifact: IdentityRegistryContractArtifact,
+    //   name: "identityRegistry",
+    //   address: AztecAddress.fromString(
+    //     "0x1d9e384fbca397bc04508758e1811dbac74a83da28a2565ccb130c854d5c7040",
+    //   ),
+    // },
     // {
     //   artifact: ObsidionDeployerFPCContractArtifact,
     //   name: "obsidionDeployerFPC",
@@ -69,6 +66,24 @@ export async function uploadArtifacts() {
     //   artifact: MonorepoTokenContractArtifact,
     //   name: "monorepoToken",
     // },
+
+    // {
+    //   artifact: TokenContractArtifact,
+    //   name: "token",
+    //   address: AztecAddress.ZERO,
+    // },
+    // {
+    //   artifact: TokenDripperContractArtifact,
+    //   name: "tokenDripper",
+    //   address: AztecAddress.ZERO,
+    // },
+    {
+      artifact: ObsidionDeployerFPCContractArtifact,
+      name: "obsidionDeployerFPC",
+      address: AztecAddress.fromString(
+        "0x1ab7ebf539a9fef642fab871fb8da1516d1843947284458853a0b212672e6d3d",
+      ),
+    },
   ]
   for (const contract of contracts) {
     // const artifactHash = await computeArtifactHash(contract.artifact)
