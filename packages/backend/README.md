@@ -65,7 +65,7 @@ node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings
 upload email registry to our server
 
 ```shell
-rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude'.env' --exclude='*.log' -e "ssh -i ~/.ssh/id_ed25519" ./email-registry/ ubuntu@35.223.207.154:/home/ubuntu/email-registry/
+rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='.env' --exclude='*.log' -e "ssh -i ~/.ssh/id_ed25519" ./email-registry/ ubuntu@35.223.207.154:/home/ubuntu/email-registry/
 ```
 
 ### run the script on the server

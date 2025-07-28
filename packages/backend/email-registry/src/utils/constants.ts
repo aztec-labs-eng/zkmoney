@@ -2,9 +2,9 @@ export const AZTEC_NODE_URL = process.env.NODE_URL ?? "https://aztec-alpha-testn
 
 //TODO: Make these env variables
 export const EXPECTED_ESCROW_CLASS_ID =
-  "0x0ddf1c242bff5569ca9b18f6614a72695f4dae166cda4ad9b61b64af8b80ff28"
+  "0x1ee65d2a23c1bf2d865c856bd7fe70d4122b27bea69160b2d815f18f5bbb3f4c"
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x1d7e0214484f375fd04f15478f20c9274d7ac7d9c3e6ce4efa690743e31cf258"
+  "0x0a8170ea2c5f7cfe77cff017e1ffb13d17fd8fb9d88e8446b41d997b73272148"
 //TODO: make this dynamic so we do not have to update everytime
 
 // Security Configuration
