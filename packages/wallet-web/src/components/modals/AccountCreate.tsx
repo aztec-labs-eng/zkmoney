@@ -3,9 +3,9 @@ import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
 import { GoogleLogin } from "@react-oauth/google"
 import {
   useAccountContext,
-  useAssetContext,
   useContractServiceContext,
   useNetworkContext,
+  useEmailRegistration,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
@@ -14,13 +14,13 @@ import {
   ContractService,
   ObsidionAccountWalletWithKey,
   PublicKeyRegistry,
+  encodeJwtInput,
   getPaymentOptions,
   prepareJwtFromGoogle,
-  sendEmptyTxs,
 } from "@obsidion/sdk"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
-import { EmailStorage, TransactionQueueService, TransactionService } from "src/backend"
+import { TransactionService } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
@@ -31,6 +31,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const { queueId, emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
+  const { registerEmailInBackground } = useEmailRegistration()
 
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -210,63 +211,40 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     }
 
     if (currentEmailParams && currentHashParams && emailRegistryService) {
-      const queueService = TransactionQueueService.getInstance()
-      const actionType = "Register Email"
-      const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 240000)
-
-      // TODO: how to make the tx service popup run in background...?
-      // so then users dont have to wait seeing popup till tx is mined.
       try {
-        // 3. Register email if provided
+        // Register email and wait for transaction hash
         setStatus("Registering email...")
+        const emailRegistry = await emailRegistryService.getEmailRegistry()
+        if (!emailRegistry) {
+          throw new Error("Email registry not found")
+        }
 
-        const resultPromise = await emailRegistryService.registerEmail(
+        const sendOptions = await getPaymentOptions(false)
+        const emailTxRequest = await emailRegistry
+          .withWallet(obsidionAccount)
+          .methods.add_email(encodeJwtInput(currentEmailParams.processedJwt))
+          .create(sendOptions)
+
+        // Modal will be closed but the email registration will continue in the background
+        registerEmailInBackground(
           obsidionAccount,
           currentEmailParams.processedJwt,
           currentHashParams.preEmailHash,
           currentHashParams.subHash,
-          await getPaymentOptions(false),
+          emailRegistryService,
+          email,
+          emailTxRequest,
         )
 
-        const txHash = await resultPromise.txHash
-
-        TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
-
-        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
-        const result = await resultPromise.txPromise
-
-        // Update status to completed
-        queueService.updateStatus(newQueueId, "success", 100, undefined, result.txHash)
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
-
-        console.log(
-          "Saving email to cache for address:",
-          obsidionAccount.getAddress().toString(),
-          "email:",
-          result.email,
-        )
-        EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), result.email)
-
-        // Add the sub to the backend
-        console.log("adding subhash to backend")
-        await emailRegistryService.sendSubHashToBackend(
-          currentHashParams.preEmailHash,
-          currentHashParams.subHash,
-        )
-
+        // Transaction submitted successfully - close modal
+        setAccountAddress(obsidionAccount.getAddress().toString())
+        setObsidionAccount(obsidionAccount)
         setAccountCreationStatus(ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED)
-      } catch (err) {
-        queueService.updateStatus(
-          newQueueId,
-          "failed",
-          100,
-          err instanceof Error ? err.message : "Unknown error",
-        )
-        TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
 
+        setDevMode(false)
+        setIsLoading(false)
+        setStatus("")
+      } catch (err) {
         console.error("Failed to register email: ", err)
         setError(
           `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
@@ -274,14 +252,10 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         emailParamsRef.current = undefined
         hashParamsRef.current = undefined
         setAccountCreationStatus(ACCOUNT_CREATION_STATUS.CREATED_BUT_FAILED_TO_REGISTER_EMAIL)
-        return
-      } finally {
-        setAccountAddress(obsidionAccount.getAddress().toString())
-        setObsidionAccount(obsidionAccount)
-
         setDevMode(false)
         setIsLoading(false)
         setStatus("")
+        return
       }
     } else {
       // need this duplication as somehow "if" executes email ops synchronously,
@@ -397,7 +371,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 (accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_WITHOUT_EMAIL
                   ? "created successfully. You can now start using Obsidion Wallet!"
                   : accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED
-                  ? "created and your email has been registered successfully. Others can now send assets to you using your email address!"
+                  ? "created successfully! Your email registration transaction is being processed. You can start using Obsidion Wallet now, and others will be able to send assets to you using your email address once the transaction is confirmed."
                   : accountCreationStatus === ACCOUNT_CREATION_STATUS.IMPORTED
                   ? "imported successfully. You can now start using Obsidion Wallet!"
                   : accountCreationStatus ===
@@ -423,10 +397,12 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                 </div>
               </div>
             )}
+
             <p className="text-gray-500 dark:text-gray-400 text-sm">
               This window will close automatically in a few seconds.
             </p>
-            {queueId && (
+            {(queueId ||
+              accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED) && (
               <p className="text-sm text-blue-500 dark:text-blue-400 mt-2">
                 You can track the status of your transaction in the transactions page.
               </p>

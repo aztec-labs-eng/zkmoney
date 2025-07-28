@@ -5,6 +5,8 @@ import {
   deriveKeys,
   Fr,
   SendMethodOptions,
+  SentTx,
+  TxExecutionRequest,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
@@ -123,6 +125,7 @@ export class EmailRegistryService extends EventEmitter {
     subHash: bigint,
     options?: SendMethodOptions,
     emailRegistryAddress?: AztecAddress,
+    emailTxRequest?: TxExecutionRequest,
   ): Promise<EmailTransactionResult> {
     let emailRegistry: EmailRegistryContract | undefined
 
@@ -211,12 +214,22 @@ export class EmailRegistryService extends EventEmitter {
         async () => {
           try {
             this.emit("status", "constructing", 40)
-            const call = emailRegistry.withWallet(account).methods.add_email(encodeJwtInput(input))
+
+            let txResponse: SentTx
 
             // Emit proving status
             this.emit("status", "proving and sending", 60)
+            if (emailTxRequest) {
+              const simulated = await account.simulateTx(emailTxRequest, true)
+              const proven = await account.proveTx(emailTxRequest, simulated.privateExecutionResult)
+              txResponse = new SentTx(account, () => account.sendTx(proven.toTx()))
+            } else {
+              const call = emailRegistry
+                .withWallet(account)
+                .methods.add_email(encodeJwtInput(input))
 
-            const txResponse = call.send({ ...sendOptions })
+              txResponse = call.send({ ...sendOptions })
+            }
 
             // Get transaction hash immediately
             const txHash = (await txResponse.getTxHash()).toString()
