@@ -74,7 +74,7 @@
       "artifactHash": "0x2a13b4a30f5e0d514e88d80e32c3409c312b858d6f6ca75343ddf84189df88fc"
     }
   },
-  "0.0.2": {
+  "0.1.0": {
     "obsidionDeployerFPC": {
       "address": {
         "testnet": "0x1ab7ebf539a9fef642fab871fb8da1516d1843947284458853a0b212672e6d3d",

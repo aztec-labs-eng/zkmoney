@@ -32,7 +32,7 @@ import { computeArtifactHash, computePartialAddress } from "@aztec/stdlib/contra
 import { type ExtendedViemWalletClient } from "@aztec/ethereum"
 dotenv.config()
 
-const newVersion = "0.0.2"
+const newVersion = "0.1.0"
 const artifactRegistryURL = "https://registry.obsidion.xyz/artifacts"
 
 type DeployContractOptions = {
