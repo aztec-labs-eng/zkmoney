@@ -457,7 +457,18 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [error])
 
   if (error) {
-    return <div>Error initializing app: {error}</div>
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
+        <div className="flex flex-col items-center justify-center space-y-4 text-center">
+          <div className="text-red-600 dark:text-red-400 text-lg font-medium">
+            Error initializing app: {error}
+          </div>
+          <div className="text-gray-600 dark:text-gray-400 text-sm">
+            Reload the page to re-try initializing the app
+          </div>
+        </div>
+      </div>
+    )
   }
 
   if (currentNetwork && currentNetwork?.type == NETWORK.SANDBOX && initPhase !== 5) {

@@ -15,7 +15,6 @@ export function Identity() {
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
   const [isLoadingEmail, setIsLoadingEmail] = useState(true)
   const [showAccountsModal, setShowAccountsModal] = useState(false)
-  const [selectedAccountIndex, setSelectedAccountIndex] = useState<number | undefined>()
   const [showRemoveEmailModal, setShowRemoveEmailModal] = useState(false)
   const [currentAccount, setCurrentAccount] = useState<{ name: string; address: string } | null>(
     null,
@@ -33,7 +32,6 @@ export function Identity() {
 
       if (currentIndex !== undefined) {
         const account = AccountStorage.getAccount(currentIndex)
-        console.log("Found account:", account)
 
         if (account) {
           try {
@@ -43,7 +41,6 @@ export function Identity() {
               name: account.name,
               address: address,
             })
-            setSelectedAccountIndex(currentIndex)
           } catch (error) {
             console.error("Error parsing complete address:", error)
             // If we can't parse the address, at least show the account name
@@ -67,7 +64,7 @@ export function Identity() {
   // Load email for selected account
   useEffect(() => {
     loadEmail()
-  }, [currentAccount, showEmailModal])
+  }, [currentAccount, showEmailModal, obsidionAccount, emailRegistryService])
 
   const handleEmailModalClose = () => {
     setShowEmailModal(false)
@@ -82,7 +79,7 @@ export function Identity() {
   }
 
   const loadEmail = async () => {
-    if (!currentAccount) {
+    if (!currentAccount || !emailRegistryService) {
       setRegisteredEmail(null)
       setIsLoadingEmail(false)
       return
@@ -94,7 +91,7 @@ export function Identity() {
 
       //check if email actually exists
       if (email && obsidionAccount) {
-        const isEmail = await emailRegistryService?.getRegisteredAddress(email, obsidionAccount)
+        const isEmail = await emailRegistryService.getRegisteredAddress(email, obsidionAccount)
         if (isEmail == obsidionAccount.getAddress().toString()) {
           setRegisteredEmail(email)
         } else {

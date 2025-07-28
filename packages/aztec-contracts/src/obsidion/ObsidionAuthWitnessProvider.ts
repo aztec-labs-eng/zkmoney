@@ -31,14 +31,11 @@ export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderI
     if (this.accountClassId) {
       authWitness.witness.unshift(Fr.ZERO)
 
-      console.log("[ObsidionAuthWitnessProvider] accountClassId: ", this.accountClassId.toString())
-
       const signingPublicKey = await this.authenticator.getPubkeys()
       // Convert authKey Buffer to Fr array with length 64
       const authKeyFrArray: Fr[] = Array.from(signingPublicKey as Buffer).map(
         (byte) => new Fr(byte),
       )
-      console.log("[ObsidionAuthWitnessProvider] authKeyFrArray length: ", authKeyFrArray.length)
 
       const sigOffset = getSigOffset(this.getAuthType())
 
@@ -49,7 +46,6 @@ export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderI
 
       // Insert classId
       authWitness.witness[sigOffset + 64] = this.accountClassId
-      console.log("[ObsidionAuthWitnessProvider] authWitness length: ", authWitness.witness.length)
 
       // Create a new AuthWitness with the modified witness
       return Promise.resolve(new AuthWitness(messageHash, authWitness.witness))

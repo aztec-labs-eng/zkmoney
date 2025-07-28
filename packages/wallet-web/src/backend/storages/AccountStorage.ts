@@ -63,13 +63,8 @@ export class AccountStorage {
     )
     assert(accountIndex !== -1, "Account not found")
 
-    // Log transaction information specifically
     const previousTxCount = accounts[accountIndex].transactions.length
     const newTxCount = accountState.transactions.length
-
-    if (previousTxCount !== newTxCount) {
-      console.log(`[AccountStorage] Transaction count changed: ${previousTxCount} -> ${newTxCount}`)
-    }
 
     // Log active transactions (those with queueId)
     const activeTxs = accountState.transactions.filter((tx) => tx.queueId)
@@ -83,7 +78,14 @@ export class AccountStorage {
     accounts[accountIndex] = accountState
     this.saveAccounts(new Map(accounts.map((account, index) => [index, account])))
 
-    console.log("[AccountStorage] Account updated successfully")
+    // Log transaction information specifically
+    console.log(
+      `[AccountStorage] Account updated successfully${
+        previousTxCount !== newTxCount
+          ? `, transaction count changed: ${previousTxCount} -> ${newTxCount}`
+          : ""
+      }`,
+    )
 
     // Broadcast an event that the account was updated
     // This can help components react to changes

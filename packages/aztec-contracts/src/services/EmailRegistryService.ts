@@ -475,6 +475,7 @@ export class EmailRegistryService extends EventEmitter {
     email: string,
     account: ObsidionAccountWalletWithKey | AccountWallet,
   ): Promise<string | null> {
+    console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {
       const emailRegistry = await this.getEmailRegistry()
       if (!emailRegistry) {
@@ -484,6 +485,7 @@ export class EmailRegistryService extends EventEmitter {
       // Hash the email using the same method as in the contract
       const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
       //TODO: This is gross and there is no way it works
+      console.log("emailHash: ", emailHash.toString())
 
       let associatedAddress: string | null = null
 
@@ -500,8 +502,11 @@ export class EmailRegistryService extends EventEmitter {
           args,
         )
 
+        console.log("preassociatedAddress: ", preassociatedAddress)
+
         // Check if address has 10 or more leading zeros
         const addrStr = preassociatedAddress.toString()
+        console.log("addrStr: ", addrStr)
         if (addrStr.startsWith("0x") && addrStr.slice(2).startsWith("0".repeat(10))) {
           return null
         }
@@ -580,9 +585,14 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async checkEmailHash(email: string): Promise<boolean> {
-    const preEmailHash = await this.getPreEmailHash(email)
-    const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
-    return subHash !== undefined
+    try {
+      const preEmailHash = await this.getPreEmailHash(email)
+      const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
+      return subHash !== undefined
+    } catch (error) {
+      console.error("Failed to check email hash:", error)
+      return false
+    }
   }
 
   public async sendSubHashToBackend(preEmailHash: bigint, subHash: bigint) {
@@ -774,7 +784,7 @@ export class EmailRegistryService extends EventEmitter {
     return emailRegistry
   }
 
-  async getEmailHash(email: string) {
+  private async getEmailHash(email: string) {
     const preEmailHash = await this.getPreEmailHash(email)
     const subHash = await this.emailRegistryStoreClient.getSubHashFromBackend(preEmailHash)
     assert(subHash !== null, "Sub hash not found")

@@ -88,10 +88,6 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
 
     const webauthnInput: Fr[] = []
 
-    console.log(
-      "signature.signature: ",
-      signature.signature.map((s) => s.toString()),
-    )
     let lenEach = 0
     for (const value of signature.signature) {
       webauthnInput.push(new Fr(value))
@@ -99,10 +95,6 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
     }
     lenEach = 0
 
-    console.log(
-      "signature.authenticatorData: ",
-      signature.authenticatorData.map((s) => s.toString()),
-    )
     for (const value of signature.authenticatorData) {
       webauthnInput.push(new Fr(value))
       lenEach++
@@ -112,10 +104,6 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
     console.log("signature.clientDataJSON.length: ", signature.clientDataJSON.length)
     webauthnInput.push(new Fr(signature.clientDataJSON.length))
 
-    console.log(
-      "signature.clientDataJSON: ",
-      signature.clientDataJSON.map((s) => s.toString()),
-    )
     for (const value of signature.clientDataJSON) {
       webauthnInput.push(new Fr(value))
       lenEach++

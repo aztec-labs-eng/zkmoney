@@ -479,6 +479,7 @@ export const useEmail = () => {
           email,
           obsidionAccount,
         )
+        console.log("associatedAddress: ", associatedAddress)
 
         if (associatedAddress) {
           // Register the address with PXE

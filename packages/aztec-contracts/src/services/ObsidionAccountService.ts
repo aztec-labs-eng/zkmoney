@@ -134,8 +134,6 @@ export class ObsidionAccountService {
       accountManager.getAddress().toField(),
     ])
 
-    console.log("isInitialPubkeys: ", isInitialPubkeys)
-
     return new ObsidionAccountWalletWithKey(
       this.pxe,
       new ObsidionAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo(), {
