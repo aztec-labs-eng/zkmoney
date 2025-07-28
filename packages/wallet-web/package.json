@@ -33,6 +33,7 @@
     "@obsidion/sdk": "workspace:*",
     "@react-oauth/google": "^0.12.1",
     "@shield-labs/utils": "0.1.0",
+    "@sentry/react": "^9.15.0",
     "@types/lodash-es": "^4.17.12",
     "@zkpassport/poseidon2": "^0.6.2",
     "@zkpassport/sdk": "^0.6.0",
