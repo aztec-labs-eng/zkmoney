@@ -11,13 +11,12 @@ import {
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import { getPaymentOptions } from "@obsidion/kernel"
-import { AccountStorage, KernelAccountWalletWithKey, NetworkStorage } from "src/backend"
+import { getPaymentOptions } from "@obsidion/sdk"
+import { AccountStorage, ObsidionAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
 import { TransactionStatus, ContractCallTransaction } from "src/types"
-import { chains } from "@nemi-fi/wallet-sdk"
 import { validateChain } from "./validateChain"
 
 export const sendTransaction = z
@@ -89,7 +88,7 @@ export const sendTransaction = z
     ]),
     z.object({
       pxeInitPromise: z.instanceof(Promise<PXE>),
-      accountPromise: z.instanceof(Promise<KernelAccountWalletWithKey>),
+      accountPromise: z.instanceof(Promise<ObsidionAccountWalletWithKey>),
       uiManager: z.instanceof(UIManager),
     }),
   )
@@ -199,10 +198,14 @@ export const sendTransaction = z
 
       const daFees =
         simulatedTx.gasUsed.totalGas.daGas *
-        (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas?.toNumber() ?? 0)
+        (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas
+          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerDaGas)
+          : 0)
       const l2Fees =
         simulatedTx.gasUsed.totalGas.l2Gas *
-        (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas?.toNumber() ?? 0)
+        (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas
+          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerL2Gas)
+          : 0)
 
       await uiManager.feesEstimated({ daFees, l2Fees })
 
@@ -216,7 +219,7 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("sending")
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      const txHash = await new SentTx(pxe, account.sendTx(tx.toTx())).getTxHash()
+      const txHash = await new SentTx(pxe, () => account.sendTx(tx.toTx())).getTxHash()
       const txHashStr = txHash.toString()
 
       console.log("txHashStr: ", txHashStr)

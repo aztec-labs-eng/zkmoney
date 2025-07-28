@@ -5,7 +5,7 @@ import { PXE } from "@aztec/aztec.js"
 import {
   ExtraParams,
   AccountStorage,
-  KernelAccountWalletWithKey,
+  ObsidionAccountWalletWithKey,
   popupAccountManager,
   RpcQueueRequest,
   ConnectionStorage,
@@ -122,7 +122,7 @@ export function WalletPopup() {
           extraParams = {
             ...extraParams,
             pxeInitPromise: pxeInitPromise as Promise<PXE>,
-            accountPromise: accountPromise as Promise<KernelAccountWalletWithKey>,
+            accountPromise: accountPromise as Promise<ObsidionAccountWalletWithKey>,
           }
 
           break

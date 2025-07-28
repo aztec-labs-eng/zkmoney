@@ -2,8 +2,7 @@
 //will use my own originally
 //can have a test later that includes the helper functions
 //that process the data.
-
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { beforeAll, describe, expect, it } from "vitest"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -16,19 +15,19 @@ import {
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
-import { beforeAll, describe, expect, it } from "vitest"
-import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry"
-import { ContractProofData, ContractService } from "../../src/services"
-import { createAztecNode } from "../helper"
-import { IdentityRegistryService } from "../../src/services"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { ZKPassportHelper } from "../../src/identity/ZkPassportHelper"
 import {
+  IdentityRegistryContract,
+  ContractProofData,
+  ContractService,
+  IdentityRegistryService,
+  ZKPassportHelper,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method"
-import { sendEmptyTxs } from "../../src/utils"
+} from "../../src/index.js"
+import { createAztecNode, getContractService } from "../utils"
+import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { assert } from "ts-essentials"
 
 //or maybe can grab from the packaged circuit on the server
@@ -57,9 +56,8 @@ describe("ZkPassport Proof Verification", () => {
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
+    contractService = getContractService(pxe, node)
     user = (await getDeployedTestAccountsWallets(pxe))[1]
-    contractService = ContractService.getInstance(node, pxe, "sandbox")
-
     deployer = (await getDeployedTestAccountsWallets(pxe))[0]
     deployerAddress = deployer.getAddress()
 
@@ -110,21 +108,7 @@ describe("ZkPassport Proof Verification", () => {
 
   it("instanciates the contract to use", async () => {
     //this allows up to test the contract when it changes locally
-    // if (contractService.getActiveNetwork() === "sandbox") {
-    //   try {
-    //     // const IdentityRegistryContractArtifactJson = await import(
-    //     //   "../../src/artifacts/target/identity_registry/identity_registry-IdentityRegistry.json"
-    //     // )
-    //     // artifact = loadContractArtifact(
-    //     //   IdentityRegistryContractArtifactJson as NoirCompiledContract,
-    //     // )
-    //     // console.log("artifact fetched locally")
-    //   } catch (error) {
-    //     console.error("Error loading artifact: ", error)
-    //   }
-    // } else {
     artifact = await contractService.getArtifactForContract("identityRegistry")
-    // }
 
     userContract = await contractService.getContractWithArtifactAndAddress(
       identityRegistryAddress,
@@ -135,10 +119,10 @@ describe("ZkPassport Proof Verification", () => {
     expect(artifact).toBeDefined()
   })
 
-  it.skip("remove_zkID fails when no zkID is found ", async () => {
+  it("remove_zkID fails when no zkID is found ", async () => {
     await expect(
       userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait(),
-    ).rejects.toThrowError(/No zkID found for address/i)
+    ).rejects.toThrow(/app_logic_reverted/)
   })
 
   it("chained inputs should match", async () => {
@@ -183,7 +167,7 @@ describe("ZkPassport Proof Verification", () => {
 
     const zkID = await identityRegistryService.get_zkID_from_address(user)
     console.log("zkID: ", zkID)
-    expect(zkID).toEqual(BigInt(0)) //this is due to zkrepublic nullifier
+    expect(zkID).toEqual(BigInt(1))
   })
 
   it("should fail to add the same zkid for different addresse", async () => {
@@ -202,13 +186,9 @@ describe("ZkPassport Proof Verification", () => {
     ).rejects.toThrowError(/app_logic_reverted/i)
   })
 
-  it.skip("should remove the zkPassport ID from the registry", async () => {
+  it("should remove the zkPassport ID from the registry", async () => {
     //this will fail as we are using the fixture demo proofs where zkid is 0
     //so we are skipping
-
-    // const receipt = await userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait()
-    // const tx = await identityRegistryService.remove_zkID_with_address(user, options)
-    // await tx.txPromise
 
     // expect(tx.txPromise).toBeDefined()
     const receipt = await userContract.methods

@@ -9,9 +9,13 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract IdentityRegistry {
     use dep::aztec::{
-        prelude::{AztecAddress, Map, PublicMutable, SharedMutable},
+        state_vars::{Map, PublicMutable},
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
-        protocol_types::{abis::function_selector::FunctionSelector, traits::{Deserialize, Serialize, FromField, ToField}},
+        protocol_types::{
+            address::AztecAddress,
+            abis::function_selector::FunctionSelector, 
+            traits::{Deserialize, Serialize, FromField, ToField}
+        },
     };
     use std::{verify_proof_with_type};
     use crate::types::{SubProofInputs, HONK_IDENTIFIER, KEY_HASH};

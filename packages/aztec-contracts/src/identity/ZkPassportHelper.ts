@@ -18,8 +18,8 @@ import { RegistryClient } from "@zkpassport/registry"
 import assert from "assert"
 
 const ZKPASSPORT_CONFIG = {
-  PROOF_SIZE: 456,
-  VKEY_SIZE: 128,
+  PROOF_SIZE: 507,
+  VKEY_SIZE: 112,
   CHAIN_ID: 11155111,
   PROOF_KEYWORDS: {
     A: "dsc", // Document Signer Certificate check

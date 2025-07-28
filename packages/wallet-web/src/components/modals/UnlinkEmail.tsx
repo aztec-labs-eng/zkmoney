@@ -12,16 +12,16 @@ interface UnlinkEmailModalProps {
 }
 
 export function UnlinkEmailModal({ opened, onClose, accountAddress }: UnlinkEmailModalProps) {
-  const { kernelAccount } = useAccountContext()
-  const { 
-    emailRegistryService, 
-    nonce, 
-    isProcessing, 
-    error, 
-    queueId, 
+  const { obsidionAccount } = useAccountContext()
+  const {
+    emailRegistryService,
+    nonce,
+    isProcessing,
+    error,
+    queueId,
     success,
     handleUnlinkEmailSuccess,
-    resetState
+    resetState,
   } = useEmail()
 
   // Use our hook to track transaction status
@@ -44,11 +44,11 @@ export function UnlinkEmailModal({ opened, onClose, accountAddress }: UnlinkEmai
   }
 
   const handleGoogleSuccess = async (credentialResponse: CredentialResponse) => {
-    await handleUnlinkEmailSuccess(credentialResponse);
+    await handleUnlinkEmailSuccess(credentialResponse)
   }
 
   const handleGoogleError = () => {
-    console.error("Google login failed");
+    console.error("Google login failed")
   }
 
   if (!opened) return null
@@ -105,7 +105,8 @@ export function UnlinkEmailModal({ opened, onClose, accountAddress }: UnlinkEmai
               Unlink Email from Registry
             </h3>
             <p className="text-gray-600 dark:text-gray-300 max-w-sm">
-              By providing proof of ownership of an email address through Google Sign-In, you can unlink it from another account.
+              By providing proof of ownership of an email address through Google Sign-In, you can
+              unlink it from another account.
             </p>
 
             <div className="flex items-center mt-2 p-3 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg w-full max-w-md">

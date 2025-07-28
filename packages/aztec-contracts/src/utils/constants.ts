@@ -4,7 +4,7 @@ export const MAX_INSTALL_KEYS_LEN = 500
 export const VALIDATE_SELECTOR = 0xdd0526f3
 export const INSTALL_SELECTOR = 0x7b42afcc
 export const UNINSTALL_SELECTOR = 0x0d638f30
-export const SHARED_MUTABLE_DELAY = 10
+export const SHARED_MUTABLE_DELAY = 2 // 2 blocks == 72 secs, should be 10 which is ~300 secs
 export const INITIAL_DELAY_BLOCKS = 0
 export const CAPSULE_SLOT = 1234
 export const TESTNET_TIMEOUT = 300000

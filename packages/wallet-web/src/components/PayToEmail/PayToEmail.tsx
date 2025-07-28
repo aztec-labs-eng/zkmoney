@@ -46,7 +46,7 @@ export function PayToEmail() {
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({
     escrowSecret: null,
-    kernelAccountAddress: null,
+    obsidionAccountAddress: null,
     partialAddress: "",
     tokenAddress: null,
     generatedPaylink: null,
@@ -266,7 +266,7 @@ export function PayToEmail() {
     })
     setEscrowData({
       escrowSecret: null,
-      kernelAccountAddress: null,
+      obsidionAccountAddress: null,
       partialAddress: "",
       tokenAddress: null,
       generatedPaylink: null,
@@ -389,7 +389,7 @@ export function PayToEmail() {
         // Store escrow details for UI display
         setEscrowData({
           escrowSecret: result.escrowSecret,
-          kernelAccountAddress: result.senderAddress,
+          obsidionAccountAddress: result.senderAddress,
           partialAddress: result.partialAddress,
           tokenAddress: result.tokenAddress,
           generatedPaylink: result.paymentLink || null,
@@ -407,7 +407,7 @@ export function PayToEmail() {
       setError("Failed to send payment. Please try again.")
       setEscrowData({
         escrowSecret: null,
-        kernelAccountAddress: null,
+        obsidionAccountAddress: null,
         partialAddress: "",
         tokenAddress: null,
         generatedPaylink: null,

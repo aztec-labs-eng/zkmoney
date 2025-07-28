@@ -1,11 +1,9 @@
 import { z } from "zod"
 import {
   ABIParameter,
-  AccountWallet,
   createAztecNodeClient,
   decodeFromAbi,
   encodeArguments,
-  FeeJuicePaymentMethod,
   Fr,
   FunctionAbi,
   FunctionCall,
@@ -13,19 +11,12 @@ import {
   PXE,
   Wallet,
 } from "@aztec/aztec.js"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { TxSimulationResult } from "@aztec/stdlib/tx"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
-import {
-  getObsidionDeployerFPCWallet,
-  KernelAccountWalletWithKey,
-  NetworkStorage,
-} from "src/backend"
+import { ObsidionAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
-import { registerSenders } from "./registerSenders"
 import { validateChain } from "./validateChain"
+import { registerSenders } from "./registerSenders"
 
 export const simulateTransaction = z
   .function()
@@ -77,7 +68,7 @@ export const simulateTransaction = z
     ]),
     z.object({
       pxe: z.any(),
-      account: z.instanceof(KernelAccountWalletWithKey),
+      account: z.instanceof(ObsidionAccountWalletWithKey),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
@@ -85,8 +76,7 @@ export const simulateTransaction = z
 
     validateChain(requestParam.chainId)
 
-    let { pxe, account } = extraParams
-
+    const { pxe, account } = extraParams
     console.log("account: ", account.getAddress().toString())
     console.log("requestParam.from: ", requestParam.from)
 
@@ -116,108 +106,30 @@ export const simulateTransaction = z
       )
 
       console.log("deserializedCalls: ", deserializedCalls)
-      const { indexedCalls, unconstrained } = deserializedCalls.reduce<{
-        /** Keep track of the number of private calls to retrieve the return values */
-        privateIndex: 0
-        /** Keep track of the number of public calls to retrieve the return values */
-        publicIndex: 0
-        /** The public and private function calls in the batch */
-        indexedCalls: [FunctionCall, number, number][]
-        /** The unconstrained function calls in the batch. */
-        unconstrained: [FunctionCall, number][]
-      }>(
-        (acc, current, index) => {
-          if (current.type === FunctionType.UTILITY) {
-            acc.unconstrained.push([current, index])
-          } else {
-            acc.indexedCalls.push([
-              current,
-              index,
-              current.type === FunctionType.PRIVATE ? acc.privateIndex++ : acc.publicIndex++,
-            ])
-          }
-          return acc
-        },
-        {
-          indexedCalls: [],
-          unconstrained: [],
-          publicIndex: 0,
-          privateIndex: 0,
-        },
-      )
 
-      const unconstrainedCalls = unconstrained.map(async ([call, index]) => {
+      const utility: [FunctionCall, number][] = []
+
+      deserializedCalls.forEach((call, index) => {
+        if (call.type === FunctionType.UTILITY) {
+          utility.push([call, index])
+        }
+      })
+
+      console.log("utility: ", utility)
+
+      const unconstrainedCalls = utility.map(async ([call, index]) => {
         const result = await simulateUtilityEncoded(pxe, account, call)
         return [result, index] as const
       })
 
-      let simulatedTxPromise: Promise<TxSimulationResult> | undefined
-      if (indexedCalls.length !== 0) {
-        // temp solution: use obsidion deployer fpc to simulate tx
-        // so as to avoid invoking passkey popup.
-        const simulationAccount = await getObsidionDeployerFPCWallet(pxe, aztecNode)
-        if (!simulationAccount) {
-          throw new Error("simulationAccount not found")
-        }
-
-        const payload = new ExecutionPayload(
-          indexedCalls.map(([call]) => call),
-          [],
-          [],
-        )
-
-        const txRequest = await simulationAccount.createTxExecutionRequest(
-          payload,
-          await getDefaultFee(simulationAccount),
-          {},
-        )
-        simulatedTxPromise = account.simulateTx(
-          txRequest,
-          true, // simulatePublic
-          undefined, // TODO: use account.getAddress() when fixed https://github.com/AztecProtocol/aztec-packages/issues/11278
-          false,
-        )
-      }
-
-      const [unconstrainedResults, simulatedTx] = await Promise.all([
-        Promise.all(unconstrainedCalls),
-        simulatedTxPromise,
-      ])
-
-      const results: Fr[][] = []
-
-      for (const [result, index] of unconstrainedResults) {
-        results[index] = result
-      }
-      if (simulatedTx) {
-        for (const [call, callIndex, resultIndex] of indexedCalls) {
-          // As account entrypoints are private, for private functions we retrieve the return values from the first nested call
-          // since we're interested in the first set of values AFTER the account entrypoint
-          // For public functions we retrieve the first values directly from the public output.
-          const rawReturnValues =
-            call.type == FunctionType.PRIVATE
-              ? simulatedTx.getPrivateReturnValues()?.nested?.[
-                  resultIndex + 1 // +1 to skip the account entrypoint
-                ]?.values
-              : simulatedTx.getPublicReturnValues()[resultIndex]?.values
-          results[callIndex] = rawReturnValues ?? []
-        }
-      }
+      const results = await Promise.all(unconstrainedCalls)
+      console.log("unconstrainedCalls: ", results)
       return results.map((result) => result.map((x) => x.toString()))
     } catch (e) {
       console.error("Error in simulateTransaction: ", e)
       throw e
     }
   })
-
-async function getDefaultFee(wallet: AccountWallet) {
-  return {
-    gasSettings: GasSettings.default({
-      maxFeesPerGas: await wallet.getCurrentBaseFees(),
-    }),
-    paymentMethod: new FeeJuicePaymentMethod(wallet.getAddress()),
-  }
-}
 
 async function simulateUtilityEncoded(pxe: PXE, account: Wallet, call: FunctionCall) {
   // TODO: remove encoding logic when fixed https://github.com/AztecProtocol/aztec-packages/issues/11275

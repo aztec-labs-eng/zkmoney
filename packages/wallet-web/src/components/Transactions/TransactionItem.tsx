@@ -255,7 +255,7 @@ export function TransactionItem({
   // Generate payment link using PayToEmailService
   const generatePaylink = (
     escrowSecret: string,
-    kernelAccountAddress: string,
+    obsidionAccountAddress: string,
     partialAddress: string,
     tokenAddress: string,
   ): string | null => {
@@ -267,7 +267,7 @@ export function TransactionItem({
     try {
       return payToEmailService.generatePaymentLink(
         escrowSecret,
-        kernelAccountAddress,
+        obsidionAccountAddress,
         partialAddress,
         tokenAddress,
       )
@@ -290,7 +290,7 @@ export function TransactionItem({
               // Generate and copy the payment link directly
               if (
                 tx.escrowSecret &&
-                tx.kernelAccountAddress &&
+                tx.obsidionAccountAddress &&
                 tx.partialAddress &&
                 tx.tokenAddress
               ) {
@@ -300,7 +300,7 @@ export function TransactionItem({
                 if (payToEmailService) {
                   paylink = generatePaylink(
                     tx.escrowSecret,
-                    tx.kernelAccountAddress,
+                    tx.obsidionAccountAddress,
                     tx.partialAddress,
                     tx.tokenAddress,
                   )
@@ -309,7 +309,7 @@ export function TransactionItem({
                   const baseUrl = window.location.origin
                   const params = new URLSearchParams()
                   params.append("secret", tx.escrowSecret)
-                  params.append("sender", tx.kernelAccountAddress)
+                  params.append("sender", tx.obsidionAccountAddress)
                   params.append("partial", tx.partialAddress)
                   const queryString = params.toString()
                   paylink = `${baseUrl}/email_payments?${queryString}`
@@ -356,7 +356,7 @@ export function TransactionItem({
                 txHash: tx.txHash,
                 hasEscrowSecret: !!tx.escrowSecret,
                 hasPartialAddress: !!tx.partialAddress,
-                hasKernelAccountAddress: !!tx.kernelAccountAddress,
+                hasKernelAccountAddress: !!tx.obsidionAccountAddress,
               })
               handleRefundPaymentClick(tx)
             }}

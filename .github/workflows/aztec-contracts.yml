@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  AZTEC_VERSION: 0.87.2
+  AZTEC_VERSION: 1.1.2
 
 jobs:
   test:
@@ -132,15 +132,25 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- emailRegistry.test.ts
 
+      - name: Run Email Registry Obsidion Account Tests
+        run: |
+          cd packages/aztec-contracts
+          pnpm test -- emailRegistryObsidionAccount.test.ts
+
+      - name: Run Account Email Tests
+        run: |
+          cd packages/aztec-contracts
+          pnpm test -- accountEmail.test.ts
+
       - name: Run Identity Registry Tests
         run: |
           cd packages/aztec-contracts
           pnpm test -- identityRegistry.test.ts
 
-      - name: Run Kernel Test
+      - name: Run Obsidion Test
         run: |
           cd packages/aztec-contracts
-          pnpm test -- kernel.test.ts
+          pnpm test -- obsidion.test.ts
 
       - name: Run Token Service Tests
         run: |
@@ -151,6 +161,16 @@ jobs:
         run: |
           cd packages/aztec-contracts
           pnpm test -- escrow_ac_hp.test.ts
+
+      - name: Run Two PXE Escrow Tests
+        run: |
+          cd packages/aztec-contracts
+          pnpm test -- escrow_ac_two_pxe.test.ts
+
+      - name: Run Pay to Email Service Tests
+        run: |
+          cd packages/aztec-contracts
+          pnpm test -- paytoEmailService.test.ts
 
       - name: Stop Background Processes
         if: always()

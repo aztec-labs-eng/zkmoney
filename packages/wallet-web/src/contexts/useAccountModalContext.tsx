@@ -34,7 +34,7 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
   // Only handle route changes, not initialization
   useEffect(() => {
     // Skip if we're still initializing or on the home page
-    if (accountExists === undefined || accountExists === true) {
+    if (accountExists !== false) {
       return
     }
 
@@ -50,6 +50,7 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
     // Only show modal on navigation to new routes (not including initial load)
     if ((isNewRoute && !hasBeenDismissedOnThisRoute) || !refreshed) {
       refreshed = true
+      console.log("setAccountCreateModalOpen 1")
       setAccountCreateModalOpen(true)
     }
 
@@ -65,6 +66,10 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
 
   // Function to show the modal and reset the dismissed state
   const showAccountCreateModal = () => {
+    console.log("setAccountCreateModalOpen 2")
+
+    const currentNetwork = NetworkStorage.getNetworkSync()
+    if (!currentNetwork.isInitialized) return
     // Clear all dismissed routes
     dismissedRoutes.current.clear()
     setAccountCreateModalOpen(true)

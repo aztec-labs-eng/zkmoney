@@ -6,14 +6,12 @@ import {
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
   faucetAssets,
-} from "src/backend"
-import { useNetworkContext, useContractServiceContext } from "src/contexts"
-import {
   createFeeJuiceDeployer,
   PayToEmailService,
   TokenService,
   getPaymentOptions,
-} from "@obsidion/kernel"
+} from "src/backend"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -295,10 +293,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
             console.log("Deploying new Dripper contract...")
             const options = await getPaymentOptions(true)
-            const { DripperContract } = await import(
-              "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
-            )
-            const dripper = await DripperContract.deploy(obsidionDeployer).send(options).deployed()
+            const { DripperContract } = await import("@obsidion/sdk")
+            const dripperArtifact = await contractService.getArtifactForContract("tokenDripper")
+
+            const dripper = await DripperContract.deploy(obsidionDeployer, dripperArtifact)
+              .send(options)
+              .deployed()
 
             contractService.setContractAddress("tokenDripper", dripper.address)
           }
@@ -312,13 +312,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new USDC contract...")
 
             const token = faucetAssets[2]
-            const usdcContract = await tokenService.deployToken(
-              obsidionDeployer,
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
-            contractService.setContractAddress("USDC", usdcContract.address)
           }
 
           if (!storedDAIAddress) {
@@ -328,13 +327,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new DAI contract...")
 
             const token = faucetAssets[1]
-            const daiContract = await tokenService.deployToken(
-              obsidionDeployer,
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
-            contractService.setContractAddress("DAI", daiContract.address)
           }
 
           if (!storedETHAddress) {
@@ -344,13 +342,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new ETH contract...")
 
             const token = faucetAssets[0]
-            const ethContract = await tokenService.deployToken(
-              obsidionDeployer,
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
-            contractService.setContractAddress("ETH", ethContract.address)
           }
 
           setIsFaucetInitialized(true)
@@ -460,7 +457,18 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [error])
 
   if (error) {
-    return <div>Error initializing app: {error}</div>
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
+        <div className="flex flex-col items-center justify-center space-y-4 text-center">
+          <div className="text-red-600 dark:text-red-400 text-lg font-medium">
+            Error initializing app: {error}
+          </div>
+          <div className="text-gray-600 dark:text-gray-400 text-sm">
+            Reload the page to re-try initializing the app
+          </div>
+        </div>
+      </div>
+    )
   }
 
   if (currentNetwork && currentNetwork?.type == NETWORK.SANDBOX && initPhase !== 5) {

@@ -1,4 +1,4 @@
-import { AUTH_TYPE } from "@obsidion/kernel"
+import { AUTH_TYPE } from "@obsidion/sdk"
 
 export const L1_LOKAL_PRIVATE_kEY =
   "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -22,7 +22,7 @@ export const AUTO_CLOSE_TIME = 15000 // 15 seconds
 export const ANIMATION_TIMEOUT = 1000 // 1 second safety timeout
 
 // TODO: figure out a way to make this index so that users can create multiple accs with the same secret key and auth module
-export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
+// export const ACCOUNT_ADDRESS_SALT = 1 // shouldn't be zero
 
 export const COIN_GECKO_API_URL = "https://api.coingecko.com/api/v3"
 
@@ -56,7 +56,7 @@ export const getAuthTypeIdToName = (authTypeId: AUTH_TYPE) => {
   }
 }
 
-export function getEmailRegistryURL() {
+export function getEmailRegistryURL(): string {
   if (import.meta.env.VITE_EMAIL_REGISTRY_URL) {
     return import.meta.env.VITE_EMAIL_REGISTRY_URL
   } else {

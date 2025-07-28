@@ -32,7 +32,7 @@ export function Balance() {
   const { pxe } = useNetworkContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
-  const { kernelAccount, accountExists } = useAccountContext()
+  const { obsidionAccount, accountExists } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
   const { addToken } = useTokenAction(tokenService)
 
@@ -107,7 +107,7 @@ export function Balance() {
         symbol: tokenInfo.symbol,
         decimals: tokenInfo.decimals,
       })
-      
+
       loadAssets(true)
     } catch (error) {
       console.error("Error adding asset:", error)
@@ -132,7 +132,7 @@ export function Balance() {
 
   return (
     <>
-      {!pxe || !obsidionDeployer || (accountExists && !kernelAccount) ? (
+      {!pxe || !obsidionDeployer || (accountExists && !obsidionAccount) ? (
         <div className="px-6 py-4 flex justify-center items-center h-80">
           <div className="flex flex-col items-center animate-fadeIn">
             <p className="text-lg text-gray-600 dark:text-gray-400 my-15">

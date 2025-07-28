@@ -7,13 +7,13 @@ import {
   PayToEmailRefundTransactionResult,
   TokenService,
   getPaymentOptions,
-} from "@obsidion/kernel"
+} from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService, AccountStorage } from "src/backend"
+import { TransactionService, AccountStorage, NetworkStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
-import { getEmailRegistryURL } from "src/utils/constants"
+import { getEmailRegistryURL } from "src/utils"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -51,14 +51,14 @@ export interface PaymentData {
 
 export interface EscrowData {
   escrowSecret: string | null
-  kernelAccountAddress: string | null
+  obsidionAccountAddress: string | null
   partialAddress: string
   tokenAddress: string | null
   generatedPaylink: string | null
 }
 
 export const usePayToEmail = (wait?: boolean) => {
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { pxe, aztecNode } = useNetworkContext()
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -67,13 +67,13 @@ export const usePayToEmail = (wait?: boolean) => {
 
   useEffect(() => {
     const initPayToEmailService = async () => {
-      if (!pxe || !kernelAccount || wait || !aztecNode) return
+      if (!pxe || !obsidionAccount || wait || !aztecNode) return
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        const tokenTransactionService = await TokenService.create(pxe, aztecNode, kernelAccount)
+        const tokenTransactionService = await TokenService.create(pxe, aztecNode, obsidionAccount)
         const service = new PayToEmailService(
-          kernelAccount,
+          obsidionAccount,
           aztecNode,
           pxe,
           tokenTransactionService,
@@ -90,12 +90,12 @@ export const usePayToEmail = (wait?: boolean) => {
     }
 
     initPayToEmailService()
-  }, [pxe, kernelAccount, wait, aztecNode])
+  }, [pxe, obsidionAccount, wait, aztecNode])
 
   // Helper to mark a transaction as claimed
   const markTransactionAsClaimed = (
     escrowSecret: string,
-    kernelAccountAddress: string,
+    obsidionAccountAddress: string,
   ): boolean => {
     try {
       console.log("[usePayToEmail] Marking transaction as claimed")
@@ -108,8 +108,8 @@ export const usePayToEmail = (wait?: boolean) => {
             tx.emailPaymentAction === "Pay To Email" &&
             "escrowSecret" in tx &&
             tx.escrowSecret === escrowSecret &&
-            "kernelAccountAddress" in tx &&
-            tx.kernelAccountAddress === kernelAccountAddress,
+            "obsidionAccountAddress" in tx &&
+            tx.obsidionAccountAddress === obsidionAccountAddress,
         )
 
         if (originalTxIndex >= 0) {
@@ -142,7 +142,7 @@ export const usePayToEmail = (wait?: boolean) => {
   // Helper to mark a transaction as refunded
   const markTransactionAsRefunded = (
     escrowSecret: string,
-    kernelAccountAddress: string,
+    obsidionAccountAddress: string,
   ): boolean => {
     try {
       const currentAccount = AccountStorage.getCurrentAccount()
@@ -154,8 +154,8 @@ export const usePayToEmail = (wait?: boolean) => {
             tx.emailPaymentAction === "Pay To Email" &&
             "escrowSecret" in tx &&
             tx.escrowSecret === escrowSecret &&
-            "kernelAccountAddress" in tx &&
-            tx.kernelAccountAddress === kernelAccountAddress,
+            "obsidionAccountAddress" in tx &&
+            tx.obsidionAccountAddress === obsidionAccountAddress,
         )
 
         if (originalTxIndex >= 0) {
@@ -190,7 +190,7 @@ export const usePayToEmail = (wait?: boolean) => {
     isRegistered: boolean,
     registeredAddress?: string,
   ): Promise<EmailPaymentResult> => {
-    if (!payToEmailService || !pxe || !kernelAccount) {
+    if (!payToEmailService || !pxe || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -321,7 +321,7 @@ export const usePayToEmail = (wait?: boolean) => {
             const emailTx = currentAccount.transactions[txIndex] as EmailPaymentTransaction
             emailTx.txHash = txHash
             emailTx.escrowSecret = escrowSecret
-            emailTx.kernelAccountAddress = senderAddress
+            emailTx.obsidionAccountAddress = senderAddress
             emailTx.partialAddress = partialAddress
             emailTx.tokenAddress = resultTokenAddress
             emailTx.paylink = paylink
@@ -395,7 +395,7 @@ export const usePayToEmail = (wait?: boolean) => {
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
   ): Promise<EmailClaimResult> => {
-    if (!payToEmailService || !pxe || !kernelAccount) {
+    if (!payToEmailService || !pxe || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -420,7 +420,7 @@ export const usePayToEmail = (wait?: boolean) => {
         tokenAddress,
         jwt,
         emailRegistryAddress,
-        kernelAccount,
+        obsidionAccount,
         paymentOptions,
       )
       const txHash = (await result.txHash).toString()
@@ -487,7 +487,7 @@ export const usePayToEmail = (wait?: boolean) => {
     emailHash: string,
     tokenInfo?: any,
   ): Promise<EmailRefundResult> => {
-    if (!payToEmailService || !pxe || !kernelAccount) {
+    if (!payToEmailService || !pxe || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -509,7 +509,7 @@ export const usePayToEmail = (wait?: boolean) => {
         escrowSecret,
         partialAddress,
         emailHash,
-        kernelAccount,
+        obsidionAccount,
         paymentOptions,
       )
       const txHash = (await result.txHash).toString()
@@ -522,7 +522,7 @@ export const usePayToEmail = (wait?: boolean) => {
         tokenInfo, // Include token info if available
         undefined, // No recipient for refund (sent back to sender)
         escrowSecret,
-        kernelAccount.getAddress().toString(),
+        obsidionAccount.getAddress().toString(),
         partialAddress,
         undefined,
       )
@@ -536,9 +536,9 @@ export const usePayToEmail = (wait?: boolean) => {
       TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now())
 
       // Mark the transaction as refunded in storage
-      const kernelAccountAddress = kernelAccount.getAddress().toString()
-      if (escrowSecret && kernelAccountAddress) {
-        markTransactionAsRefunded(escrowSecret, kernelAccountAddress)
+      const obsidionAccountAddress = obsidionAccount.getAddress().toString()
+      if (escrowSecret && obsidionAccountAddress) {
+        markTransactionAsRefunded(escrowSecret, obsidionAccountAddress)
       }
 
       return {
@@ -576,12 +576,14 @@ export const usePayToEmail = (wait?: boolean) => {
     txHash: string,
     networkId: string,
   ): Promise<boolean> => {
-    console.log("Sending paylink email to:", getEmailRegistryURL())
+    const emailRegistryURL = getEmailRegistryURL()
+    console.log("Sending paylink email to:", emailRegistryURL)
     console.log("Paylink:", paylink)
     console.log("TxHash:", txHash)
     console.log("Email:", email)
+
     try {
-      const response = await fetch(`${getEmailRegistryURL()}/api/mailgun/send-paylink`, {
+      const response = await fetch(`${emailRegistryURL}/api/mailgun/send-paylink`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

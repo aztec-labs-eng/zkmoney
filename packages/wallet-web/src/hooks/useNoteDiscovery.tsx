@@ -13,7 +13,7 @@ import { TokenStorage } from "src/backend"
 
 export const useNoteDiscovery = () => {
   const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()
-  const { kernelAccount, switchAccount } = useAccountContext()
+  const { obsidionAccount, switchAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const { showNotes } = useUIConfigContext()
 
@@ -26,14 +26,14 @@ export const useNoteDiscovery = () => {
 
   // Track account changes
   useEffect(() => {
-    if (kernelAccount) {
-      const newAddress = kernelAccount.getAddress().toString()
+    if (obsidionAccount) {
+      const newAddress = obsidionAccount.getAddress().toString()
       if (newAddress !== currentAccountAddress) {
         setCurrentAccountAddress(newAddress)
         setShouldRefetch(true)
       }
     }
-  }, [kernelAccount, currentAccountAddress])
+  }, [obsidionAccount, currentAccountAddress])
 
   const linkNoteWithAsset = useCallback(
     (note: NoteStore) => {
@@ -82,7 +82,7 @@ export const useNoteDiscovery = () => {
   )
 
   const fetchNotes = useCallback(async () => {
-    if (!kernelAccount || !pxe || !showNotes || !tokenService) {
+    if (!obsidionAccount || !pxe || !showNotes || !tokenService) {
       return
     }
 
@@ -91,7 +91,7 @@ export const useNoteDiscovery = () => {
 
     try {
       const filter: NotesFilter = {
-        recipient: kernelAccount.getAddress(),
+        recipient: obsidionAccount.getAddress(),
       }
       const newNotes = await pxe.getNotes(filter)
 
@@ -105,34 +105,36 @@ export const useNoteDiscovery = () => {
           try {
             const blockNumber = await pxe.getBlockNumber()
             const noteRecord = {
-              owner: kernelAccount.getAddress().toString(),
+              owner: obsidionAccount.getAddress().toString(),
               note: {
                 contractAddress: note.contractAddress.toString(),
                 storageSlot: note.storageSlot.toString(),
                 recipient: note.recipient.toString(),
                 txHash: note.txHash.toString(),
-                nonce: note.nonce.toString(),
+                nonce: note.noteNonce.toString(),
                 items: note.note?.items.map((item) => item.toString()) || [],
               },
               blockNumber: blockNumber ?? 0,
             } as NoteStore
 
             const contractAddress = noteRecord.note.contractAddress
-            
+
             // Check if this token exists in the global token list
-            const existingToken = TokenStorage.getTokens().find(token => token.address === contractAddress);
-            
+            const existingToken = TokenStorage.getTokens().find(
+              (token) => token.address === contractAddress,
+            )
+
             // If not found, register it globally (without adding to account.tokens)
             if (!existingToken) {
               console.log("Registering new token in global registry:", contractAddress)
-              
+
               // Add a basic token definition that can be enhanced later
               TokenStorage.addToken({
                 address: contractAddress,
                 name: "Unknown Token", // Placeholder name
-                symbol: "???",         // Placeholder symbol
-                decimals: 18,         // Default decimals
-              });
+                symbol: "???", // Placeholder symbol
+                decimals: 18, // Default decimals
+              })
             }
 
             return noteRecord
@@ -161,7 +163,7 @@ export const useNoteDiscovery = () => {
     } finally {
       setIsLoading(false)
     }
-  }, [kernelAccount, pxe, showNotes, tokenService, loadAssets, linkNoteWithAsset])
+  }, [obsidionAccount, pxe, showNotes, tokenService, loadAssets, linkNoteWithAsset])
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -213,7 +215,7 @@ export const useNoteDiscovery = () => {
   }, [tokenService])
 
   useEffect(() => {
-    if (shouldRefetch && kernelAccount && tokenService) {
+    if (shouldRefetch && obsidionAccount && tokenService) {
       fetchNotes().catch((error) => {
         console.error("Error in notes fetch:", error)
         setError("Failed to fetch notes. Please try refreshing.")
@@ -221,7 +223,7 @@ export const useNoteDiscovery = () => {
       })
       setShouldRefetch(false)
     }
-  }, [kernelAccount, tokenService, assets, fetchNotes, shouldRefetch])
+  }, [obsidionAccount, tokenService, assets, fetchNotes, shouldRefetch])
 
   const handleSwitchAccount = async (newAccountIndex: number) => {
     if (!AccountStorage.getCurrentAccount()) return
@@ -253,6 +255,6 @@ export const useNoteDiscovery = () => {
     handleSwitchAccount,
     pxe,
     tokenService,
-    kernelAccount,
+    obsidionAccount,
   }
 }

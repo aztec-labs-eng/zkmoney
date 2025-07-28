@@ -1,4 +1,5 @@
 import {
+  AccountWallet,
   AztecAddress,
   ContractArtifact,
   Fr,
@@ -9,8 +10,8 @@ import {
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
-import { ContractClassLogFields } from "@aztec/stdlib/logs"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { RollupValidationRequests } from "@aztec/stdlib/kernel"
 
 /**
  * Extracts the method name from a function signature
@@ -25,7 +26,7 @@ export function extractMethodName(functionSignature: string): string {
 }
 
 export async function simulatePublicCall(
-  account: KernelAccountWalletWithKey,
+  account: ObsidionAccountWalletWithKey,
   artifact: ContractArtifact,
   functionSignature: string,
   contractAddress: AztecAddress,
@@ -60,7 +61,6 @@ export async function createTxFromPublicCalls(
   const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
   const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
   const { ContractClassLogFields } = await import("@aztec/stdlib/logs")
-  const { RollupValidationRequests } = await import("@aztec/stdlib/kernel")
   const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
   const { TxConstantData, TxContext } = await import("@aztec/stdlib/tx")
   const { makeTuple } = await import("@aztec/foundation/array")
@@ -111,8 +111,8 @@ export async function createTxFromPublicCalls(
       info.rollupVersion,
       GasSettings.default({
         maxFeesPerGas: GasFees.from({
-          feePerDaGas: new Fr(Fr.MODULUS - 1n),
-          feePerL2Gas: new Fr(Fr.MODULUS - 1n),
+          feePerDaGas: Fr.MODULUS - 1n,
+          feePerL2Gas: Fr.MODULUS - 1n,
         }),
       }),
     ),
@@ -124,9 +124,10 @@ export async function createTxFromPublicCalls(
     new PrivateKernelTailCircuitPublicInputs(
       constants,
       RollupValidationRequests.empty(),
-      Gas.empty(),
+      new Gas(0, 0),
       AztecAddress.zero(),
       forPublic,
+      undefined,
     ),
     ClientIvcProof.empty(),
     [ContractClassLogFields.empty()],

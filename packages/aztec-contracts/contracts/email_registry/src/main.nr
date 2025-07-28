@@ -6,9 +6,6 @@
 mod jwt;
 use dep::aztec::macros::aztec;
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
-
 #[aztec]
 contract EmailRegistry {
     use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verify_public_key};
@@ -17,8 +14,12 @@ contract EmailRegistry {
     use dep::aztec::{
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PublicImmutable, PublicMutable, SharedMutable},
-        protocol_types::traits::{ToField, FromField},
+        state_vars::{Map, PublicMutable, PrivateImmutable},
+        context::PrivateContext,
+        protocol_types::{
+            address::AztecAddress,
+            traits::{ToField, FromField},
+        },
     };
     use std::hash::poseidon2;
 

@@ -233,6 +233,7 @@ export function useObsidionBridge(isPopup: boolean) {
     result: any,
     _bridge?: BridgeInterface,
   ) => {
+    console.log("handleSendResponseToHost for ", connectionString, "requestId", requestId)
     const bridge = _bridge ?? bridges.get(connectionString)
 
     if (!bridge) {
@@ -243,7 +244,7 @@ export function useObsidionBridge(isPopup: boolean) {
     const params = {
       id: requestId,
       jsonrpc: "2.0",
-      result,
+      result: result,
     } satisfies RpcResponse
 
     const message = {
@@ -258,7 +259,9 @@ export function useObsidionBridge(isPopup: boolean) {
     )
 
     try {
-      return await bridge.sendMessage(message.method, message.params)
+      const res = await bridge.sendMessage(message.method, message.params)
+      console.log("res: ", res)
+      return res
     } catch (error) {
       console.error("Error sending response:", error)
       return false

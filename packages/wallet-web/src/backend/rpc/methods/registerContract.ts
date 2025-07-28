@@ -100,7 +100,10 @@ export async function registerContracts(
 
     console.log("calling getContractClassFromArtifact...")
     const contractClass = await getContractClassFromArtifact(contract.artifact)
-    console.log("contractClass: ", contractClass.artifactHash.toString())
+    console.log("contractClass requested: ", contractClass.id.toString())
+    console.log("contractClass contract.instance: ", contract.instance)
+    console.log("contractClass fetched: ", contract.instance.currentContractClassId.toString())
+    console.log("contractClass fetched: ", contract.instance.originalContractClassId.toString())
 
     // check if the give artifact corresponds to the given contract class in the instance
     assert(

@@ -1,29 +1,10 @@
 {
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "target": "es2020",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "allowSyntheticDefaultImports": true,
-    "esModuleInterop": true,
-    "downlevelIteration": true,
-    "importHelpers": true,
-    "resolveJsonModule": true,
-    "composite": true,
-    "skipLibCheck": true,
     "noImplicitOverride": true,
     "allowArbitraryExtensions": true,
-
-    // lib
-    "sourceMap": true,
-    "declaration": true,
-    "declarationMap": true,
-
-    "forceConsistentCasingInFileNames": true,
-    "noUncheckedIndexedAccess": true,
-
-    // strictness
-    "strict": true,
-    // Add this to handle @zkpassport modules
     "paths": {
       "@zkpassport/*": ["./node_modules/@zkpassport/*"],
       "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]

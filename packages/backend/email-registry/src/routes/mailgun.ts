@@ -1,6 +1,5 @@
 import FormData from "form-data" // form-data v4.0.1
 import Mailgun from "mailgun.js" // mailgun.js v11.1.0
-import dotenv from "dotenv"
 import express, { type Router, type RequestHandler } from "express"
 import {
   createAztecNodeClient,
@@ -22,6 +21,8 @@ import {
   sanitizeEmail,
   validateContractExists,
 } from "../utils/mailHelper"
+import dotenv from "dotenv"
+dotenv.config()
 
 const router: Router = express.Router()
 
@@ -144,12 +145,13 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
       return
     }
 
+    // To Nail: we can't do this anymore as obsidion accounts are mostly not publicly-deployed.
     // Validate sender contract exists and is deployed
-    const senderValidation = await validateContractExists(aztecNode, paylinkParams.sender, "Sender")
-    if (!senderValidation.isValid) {
-      res.status(400).json({ error: senderValidation.error })
-      return
-    }
+    // const senderValidation = await validateContractExists(aztecNode, paylinkParams.sender, "Sender")
+    // if (!senderValidation.isValid) {
+    //   res.status(400).json({ error: senderValidation.error })
+    //   return
+    // }
 
     // Validate token contract exists and is deployed
     const tokenValidation = await validateContractExists(aztecNode, paylinkParams.token, "Token")
@@ -196,9 +198,12 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
       return
     }
 
-    if (classID?.toString() !== EXPECTED_ESCROW_CLASS_ID) {
-      res.status(400).json({ error: "Contract class ID does not match expected class ID" })
-      return
+    // skip this in development as class ids could be different from the production ones
+    if (process.env.NODE_ENV === "production") {
+      if (classID?.toString() !== EXPECTED_ESCROW_CLASS_ID) {
+        res.status(400).json({ error: "Contract class ID does not match expected class ID" })
+        return
+      }
     }
 
     // Check if this contract address has already been used (with proper error handling)

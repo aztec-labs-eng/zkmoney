@@ -1,7 +1,6 @@
 //test to make account, simulate the load of the pxe
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { ContractName, ContractService, isContractArtifact } from "../../src/services/index.js"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
@@ -12,20 +11,20 @@ import {
   deriveKeys,
   Fr,
   makeFetch,
+  PXE,
 } from "@aztec/aztec.js"
-import { PXE } from "@aztec/aztec.js"
 import {
+  ContractService,
+  isContractArtifact,
   getSponsoredFeePaymentMethod,
   OBSIDION_DEPLOYER_SECRET_KEY,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/index.js"
-import {
   ADDRESS_REGISTRY_URL,
   ARTIFACT_REGISTRY_URL,
   TESTNET_TIMEOUT,
-} from "../../src/utils/constants.js"
-import { IdentityRegistryContract } from "../../src/artifacts/IdentityRegistry.js"
-import { createAccount } from "../helper.js"
+  IdentityRegistryContract,
+} from "../../src"
+import { createAccount } from "../utils/helper.js"
 
 // command to start a pxe that is connected to testnet node
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
@@ -136,6 +135,41 @@ describe("Contract Service Tests", () => {
     await expect(contractService.fetchAddressesForRegistry()).rejects.toThrow()
 
     contractService.setVersion(currentVersion)
+  })
+
+  it("should handle artifact options management correctly", async () => {
+    // Test default options
+    const defaultOptions = contractService.getArtifactOptions()
+    expect(defaultOptions.useHardcodedArtifact).toBe(false)
+    expect(defaultOptions.useLocalArtifactForToken).toBe(false)
+    expect(defaultOptions.dirPath).toBeUndefined()
+
+    // Test setting new options
+    const newOptions = {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: true,
+      dirPath: "/custom/path",
+    }
+    contractService.setArtifactOptions(newOptions)
+
+    const updatedOptions = contractService.getArtifactOptions()
+    expect(updatedOptions.useHardcodedArtifact).toBe(true)
+    expect(updatedOptions.useLocalArtifactForToken).toBe(true)
+    expect(updatedOptions.dirPath).toBe("/custom/path")
+
+    // Test that artifact cache is cleared when options change
+    const consoleSpy = vi.spyOn(console, "log")
+    contractService.setArtifactOptions({
+      useHardcodedArtifact: false,
+      useLocalArtifactForToken: false,
+    })
+    consoleSpy.mockRestore()
+
+    // Reset to default
+    contractService.setArtifactOptions({
+      useHardcodedArtifact: false,
+      useLocalArtifactForToken: false,
+    })
   })
 
   it("fetches specific contract addresses", async () => {
@@ -282,63 +316,95 @@ describe("Contract Service Tests", () => {
     // clear
     contractService.clearArtifactCache()
 
-    const options = {
-      type: "hardcoded" as const,
-    }
+    // Set artifact options to use hardcoded artifacts
+    contractService.setArtifactOptions({
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: false,
+    })
+
     const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
       "obsidionDeployerFPC",
-      options,
     )
     // console.log("Obsidion Deployer FPC Artifact:", obsidionDeployerFPCArtifact)
     expect(isContractArtifact(obsidionDeployerFPCArtifact)).toBe(true)
     expect(obsidionDeployerFPCArtifact).toHaveProperty("functions")
 
-    const webauthnModuleArtifact = await contractService.getArtifactForContract(
-      "webauthnModule",
-      options,
-    )
+    const webauthnModuleArtifact = await contractService.getArtifactForContract("webauthnModule")
     // console.log("Webauthn Module Artifact:", webauthnModuleArtifact)
     expect(isContractArtifact(webauthnModuleArtifact)).toBe(true)
     expect(webauthnModuleArtifact).toHaveProperty("functions")
 
     const identityRegistryArtifact = await contractService.getArtifactForContract(
       "identityRegistry",
-      options,
     )
     //console.log("Identity Registry Artifact:", identityRegistryArtifact)
     expect(isContractArtifact(identityRegistryArtifact)).toBe(true)
     expect(identityRegistryArtifact).toHaveProperty("functions")
 
-    const emailRegistryArtifact = await contractService.getArtifactForContract(
-      "emailRegistry",
-      options,
-    )
+    const emailRegistryArtifact = await contractService.getArtifactForContract("emailRegistry")
     //console.log("Email Registry Artifact:", emailRegistryArtifact)
     expect(isContractArtifact(emailRegistryArtifact)).toBe(true)
     expect(emailRegistryArtifact).toHaveProperty("functions")
 
-    const devModuleArtifact = await contractService.getArtifactForContract("devModule", options)
+    const devModuleArtifact = await contractService.getArtifactForContract("devModule")
     // console.log("Dev Module Artifact:", devModuleArtifact)
     expect(isContractArtifact(devModuleArtifact)).toBe(true)
     expect(devModuleArtifact).toHaveProperty("functions")
-    const ethTokenAddressArtifact = await contractService.getArtifactForContract("ETH", options)
+    const ethTokenAddressArtifact = await contractService.getArtifactForContract("ETH")
     expect(isContractArtifact(ethTokenAddressArtifact)).toBe(true)
     expect(ethTokenAddressArtifact).toHaveProperty("functions")
 
-    const daiTokenAddressArtifact = await contractService.getArtifactForContract("DAI", options)
+    const daiTokenAddressArtifact = await contractService.getArtifactForContract("DAI")
     expect(isContractArtifact(daiTokenAddressArtifact)).toBe(true)
     expect(daiTokenAddressArtifact).toHaveProperty("functions")
 
-    const usdcTokenArtifact = await contractService.getArtifactForContract("USDC", options)
+    const usdcTokenArtifact = await contractService.getArtifactForContract("USDC")
     expect(isContractArtifact(usdcTokenArtifact)).toBe(true)
     expect(usdcTokenArtifact).toHaveProperty("functions")
 
-    const tokenDripperArtifact = await contractService.getArtifactForContract(
-      "tokenDripper",
-      options,
-    )
+    const tokenDripperArtifact = await contractService.getArtifactForContract("tokenDripper")
     expect(isContractArtifact(tokenDripperArtifact)).toBe(true)
     expect(tokenDripperArtifact).toHaveProperty("functions")
+
+    // Reset to default options
+    contractService.setArtifactOptions({
+      useHardcodedArtifact: false,
+      useLocalArtifactForToken: false,
+    })
+  })
+
+  it("should use local token artifacts when useLocalArtifactForToken is true", async () => {
+    // clear cache
+    contractService.clearArtifactCache()
+
+    // Set options to use hardcoded artifacts with local token artifacts
+    contractService.setArtifactOptions({
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: true,
+    })
+
+    // Test that token contracts use local artifacts
+    const ethTokenArtifact = await contractService.getArtifactForContract("ETH")
+    expect(isContractArtifact(ethTokenArtifact)).toBe(true)
+    expect(ethTokenArtifact).toHaveProperty("functions")
+
+    const daiTokenArtifact = await contractService.getArtifactForContract("DAI")
+    expect(isContractArtifact(daiTokenArtifact)).toBe(true)
+    expect(daiTokenArtifact).toHaveProperty("functions")
+
+    const usdcTokenArtifact = await contractService.getArtifactForContract("USDC")
+    expect(isContractArtifact(usdcTokenArtifact)).toBe(true)
+    expect(usdcTokenArtifact).toHaveProperty("functions")
+
+    const tokenDripperArtifact = await contractService.getArtifactForContract("tokenDripper")
+    expect(isContractArtifact(tokenDripperArtifact)).toBe(true)
+    expect(tokenDripperArtifact).toHaveProperty("functions")
+
+    // Reset to default options
+    contractService.setArtifactOptions({
+      useHardcodedArtifact: false,
+      useLocalArtifactForToken: false,
+    })
   })
 
   let obsidionDeployerFPCArtifact: ContractArtifact

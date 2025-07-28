@@ -9,20 +9,27 @@ use dep::aztec::macros::aztec;
 
 #[aztec]
 contract ObsidionDeployerFPC {
-    use dep::authwit::{
-        account::AccountActions,
-        auth::{compute_authwit_message_hash, compute_authwit_nullifier},
-        auth_witness::get_auth_witness,
-        entrypoint::{app::AppPayload, fee::FeePayload},
+
+    use dep::aztec::{
+        messages::logs::note::encode_and_encrypt_note,
+        hash::compute_siloed_nullifier,
+        macros::{
+            functions::{initializer, noinitcheck, private, view, utility},
+            storage::storage,
+        },
+        authwit::{
+            entrypoint::{app::AppPayload, fee::FeePayload},
+            auth::{compute_authwit_message_hash, compute_authwit_nullifier},
+            account::AccountActions,
+        },
+        oracle::{
+            get_nullifier_membership_witness::get_low_nullifier_membership_witness,
+             auth_witness::get_auth_witness,
+        },
+        state_vars::{Map, PrivateImmutable},
+        context::PrivateContext,
+        protocol_types::address::AztecAddress,
     };
-    use dep::aztec::messages::logs::note::encode_and_encrypt_note;
-    use dep::aztec::hash::compute_siloed_nullifier;
-    use dep::aztec::macros::{
-        functions::{initializer, noinitcheck, private, view, utility},
-        storage::storage,
-    };
-    use dep::aztec::oracle::get_nullifier_membership_witness::get_low_nullifier_membership_witness;
-    use dep::aztec::prelude::{AztecAddress, PrivateContext, PrivateImmutable};
 
     use crate::public_key_note::PublicKeyNote;
 
@@ -67,29 +74,6 @@ contract ObsidionDeployerFPC {
 
     #[contract_library_method]
     fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field) -> bool {
-        // docs:start:is_valid_impl
-        // Load public key from storage
-        // let storage = Storage::init(context);
-        // let public_key = storage.signing_public_key.get_note();
-
-        // // Load auth witness
-        // // Safety: The witness is only used as a "magical value" that makes the signature verification below pass.
-        // // Hence it's safe.
-        // let witness: [Field; 64] = unsafe { get_auth_witness(outer_hash) };
-        // let mut signature: [u8; 64] = [0; 64];
-        // for i in 0..64 {
-        //     signature[i] = witness[i] as u8;
-        // }
-
-        // let pub_key = std::embedded_curve_ops::EmbeddedCurvePoint {
-        //     x: public_key.x,
-        //     y: public_key.y,
-        //     is_infinite: false,
-        // };
-        // // Verify signature of the payload bytes
-        // schnorr::verify_signature(pub_key, signature, outer_hash.to_be_bytes::<32>())
-        // docs:end:is_valid_impl
-
         true
     }
 

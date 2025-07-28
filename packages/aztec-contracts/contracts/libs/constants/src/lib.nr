@@ -1,6 +1,5 @@
-
-global CHANGE_AUTHORIZED_DELAY_BLOCKS: u32 = 10;
-global INITIAL_DELAY_BLOCKS: u32 = 0;
+global SHARED_MUTABLE_DELAY: u64 = 360; // 360 secs (10 blocks) 
+global INITIAL_DELAY_BLOCKS: u64 = 0;
 global MAX_WITNESS_LEN: u32 = 500;
 global INSTALL_KEYS_LEN: u32 = 500;
 global PUBKEY_MAX_INDEX: Field = 1000;

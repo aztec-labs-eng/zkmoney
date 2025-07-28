@@ -1,31 +1,17 @@
 {
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "resolveJsonModule": true,
-    "esModuleInterop": true,
-    "skipLibCheck": true,
-
-    // lib
-    "sourceMap": true,
-    "declaration": true,
-    "declarationMap": true,
-
-    // strictness
-    "strict": true,
-    "forceConsistentCasingInFileNames": true,
-    "noUncheckedIndexedAccess": true,
-
     "rootDir": "src",
     "outDir": "./dist",
-
-    // Add this to handle @zkpassport modules
+    "forceConsistentCasingInFileNames": true,
+    "noUncheckedIndexedAccess": true,
     "paths": {
       "@zkpassport/*": ["./node_modules/@zkpassport/*"],
       "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
     }
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["node_modules", "dist", "no-commit", "trash"]
+  "exclude": ["node_modules", "dist"]
 }

@@ -8,10 +8,9 @@ import {
 } from "@aztec/aztec.js"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
-import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
+import { NETWORK, NetworkConfig, NetworkStorage, L1_CHAIN_ID } from "src/backend"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum"
 import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
-import { L1_CHAIN_ID } from "@obsidion/kernel"
 
 interface NetworkContextProps {
   pxe: PXE | null
@@ -91,6 +90,9 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         newPxe = createPXEClient(network.pxeUrl)
       } else {
         const config = getPXEServiceConfig()
+        config.l1Contracts = await node.getL1ContractAddresses()
+        config.rollupVersion = await node.getVersion()
+
         config.dataDirectory = network.name
         config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
 

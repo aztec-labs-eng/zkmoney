@@ -1,4 +1,4 @@
-import { IWebAuthnAuthenticatorServiceStorage } from "@obsidion/kernel"
+import { IWebAuthnAuthenticatorServiceStorage } from "@obsidion/sdk"
 import { AccountStorage } from "../../storages"
 
 export const SECRET_KEY_STORAGE_KEY = "obsidion_secret_keys_in_passkey"
@@ -14,7 +14,6 @@ export class WebAuthnAuthenticatorServiceStorageWeb
   }
 
   setSecretKeyForWebAuthn(credentialId: string, secretKey: string): void {
-    // storeSecretKeyToLocalStorage(credentialId, secretKey)
     const existingKeys = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
     const secretKeys = existingKeys ? JSON.parse(existingKeys) : {}
     secretKeys[credentialId] = secretKey

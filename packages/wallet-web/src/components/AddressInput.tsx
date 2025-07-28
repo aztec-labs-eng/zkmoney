@@ -20,7 +20,7 @@ export const AddressInput: React.FC<{
   onSuggestionSelect,
   isValidating = false,
 }) => {
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const [accounts, setAccounts] = useState<{ address: string; name: string }[]>([])
 
   // Get address book suggestions (all entries, not just emails)
@@ -45,7 +45,7 @@ export const AddressInput: React.FC<{
 
   useEffect(() => {
     const loadAccounts = async () => {
-      if (!kernelAccount) return
+      if (!obsidionAccount) return
 
       const loadedAccounts = AccountStorage.getAccounts()
       const accounts = await Promise.all(
@@ -57,7 +57,7 @@ export const AddressInput: React.FC<{
       setAccounts(accounts)
     }
     loadAccounts()
-  }, [kernelAccount])
+  }, [obsidionAccount])
 
   return (
     <AutocompleteInput

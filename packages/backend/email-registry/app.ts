@@ -1,6 +1,5 @@
 import express from "express"
 import type { Express } from "express"
-import dotenv from "dotenv"
 import cors from "cors"
 import cron from "node-cron"
 import googlePubKeyRouter from "./src/routes/googlePubKey.js"
@@ -8,10 +7,11 @@ import emailRegistryRouter from "./src/routes/emailRegistry.js"
 import priceRouter from "./src/routes/priceRouter.js"
 import mailgunRouter from "./src/routes/mailgun.js"
 import { fetchPrices } from "./src/services/priceService.js"
+import { AZTEC_NODE_URL } from "./src/utils/constants.js"
+import dotenv from "dotenv"
+dotenv.config()
 
 // rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry/
-
-dotenv.config()
 
 const app: Express = express()
 const PORT = process.env.PORT || 5010
@@ -53,6 +53,7 @@ fetchPrices().catch((err) => {
 
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`)
+  console.log("AZTEC_NODE_URL:", AZTEC_NODE_URL)
 })
 
 export default app

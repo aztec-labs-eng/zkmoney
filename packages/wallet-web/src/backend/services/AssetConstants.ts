@@ -1,4 +1,4 @@
-import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
+import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/sdk"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 
 export const ASSET_CONSTANTS = {
@@ -42,4 +42,4 @@ export const ASSET_CONSTANTS = {
     changeAmount: 0,
     decimals: DEFAULT_DECIMALS,
   },
-} 
+}

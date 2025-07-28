@@ -171,7 +171,7 @@ export class NetworkStorage {
       // Check if any default networks don't have network.id
       const networksWithIds = await Promise.all(
         defaultNetworks.map(async (network) => {
-          if (!network.id) {
+          if (network.current && !network.id) {
             // Get network id if it doesn't exist
             network.id = await this.getNetworkId(network.nodeUrl)
           }

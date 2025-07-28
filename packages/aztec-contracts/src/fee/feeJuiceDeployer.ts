@@ -26,12 +26,12 @@ import {
 } from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
+import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
 //everything is done on one pxe for now.
 
-const MONEYMONEY = 1000000000000000000000n
+const MONEYMONEY = 1000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const logger = createLogger("FeeJuice")
@@ -117,7 +117,6 @@ export class FeeJuiceDeployer {
       this.aztecNode,
     )
 
-    console.log("accountContract:", accountContract)
     console.log("secretKey:", secretKey.toString())
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
     console.log("accountManager:", this.accountManager)
@@ -167,7 +166,7 @@ export class FeeJuiceDeployer {
 
     //TODO: test, version using simualte public
     //this is an initializer function and not user facing
-    //not using a kernelaccount so dont think i can simualte public here
+    //not using a obsidionaccount so dont think i can simualte public here
 
     // const args = [address.toField()]
     // const functionSignature = "balance_of_public((Field))"
@@ -182,6 +181,10 @@ export class FeeJuiceDeployer {
     claimSecret: Fr,
     interval = 5000,
   ) {
+    if (this.obsidionDeployerFPC && !this.isTestnet) {
+      await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
+    }
+
     let witness
     while (!witness) {
       await new Promise((resolve) => setTimeout(resolve, interval))
@@ -215,21 +218,6 @@ export class FeeJuiceDeployer {
         currentBlock = await this.pxe.getBlockNumber()
         this.logger.info(`Waiting for blocks: current=${currentBlock}, target=${targetBlock}`)
       }
-    } else {
-      if (!this.obsidionDeployerFPC) {
-        throw new Error("Obsidion account not initialized")
-      }
-      // await sendEmptyTxs(this.obsidionDeployerFPC, this.pxe, 2)
-
-      const { protocolContractAddresses } = await this.pxe.getNodeInfo()
-      const feeJuiceContract = await FeeJuiceContract.at(
-        protocolContractAddresses.feeJuice,
-        this.obsidionDeployerFPC,
-      )
-
-      const paymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
-      await feeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod } }).wait()
-      await feeJuiceContract.methods.check_balance(0n).send({ fee: { paymentMethod } }).wait()
     }
   }
 

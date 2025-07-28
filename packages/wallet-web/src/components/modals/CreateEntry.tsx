@@ -31,7 +31,7 @@ export function CreateEntry(
   const [nameInputError, setNameInputError] = useState<string | null>(null)
   const { emailRegistryService } = useEmail()
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const [isEmailVerified, setIsEmailVerified] = useState(false)
 
   // Reset all form state
@@ -83,7 +83,7 @@ export function CreateEntry(
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!emailRegistryService || !email || !pxe || !kernelAccount) return
+    if (!emailRegistryService || !email || !pxe || !obsidionAccount) return
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
@@ -92,7 +92,7 @@ export function CreateEntry(
     try {
       const associatedAddress = await emailRegistryService.getRegisteredAddress(
         email,
-        kernelAccount,
+        obsidionAccount,
       )
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)

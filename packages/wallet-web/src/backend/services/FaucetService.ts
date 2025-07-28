@@ -12,7 +12,7 @@ import {
   DEFAULT_DECIMALS,
   TokenService,
   USDC_DECIMALS,
-} from "@obsidion/kernel"
+} from "@obsidion/sdk"
 export class FaucetService {
   private tokenService: TokenService
 

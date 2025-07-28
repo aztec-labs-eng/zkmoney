@@ -1,6 +1,6 @@
 import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { EventEmitter } from "events"
-import { KernelAccountWalletWithKey } from "src/backend"
+import { ObsidionAccountWalletWithKey } from "src/backend"
 export type UIState = {
   component:
     | "ConnectWallet"
@@ -11,7 +11,7 @@ export type UIState = {
     | "ConfirmAuthWit"
     | null
   params?: any // TODO: type this
-  account?: KernelAccountWalletWithKey
+  account?: ObsidionAccountWalletWithKey
 }
 
 export type LoadingStatus =

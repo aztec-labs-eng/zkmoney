@@ -1,7 +1,7 @@
 use dep::aztec::protocol_types::traits::{Deserialize, Serialize};
 
-global VKEY_SIZE: u32 = 128;
-global PROOF_SIZE: u32 = 456;
+global VKEY_SIZE: u32 = 112;
+global PROOF_SIZE: u32 = 507;
 global PUBLIC_INPUT_A_SIZE: u32 = 2;
 global PUBLIC_INPUT_B_SIZE: u32 = 2;
 global PUBLIC_INPUT_C_SIZE: u32 = 10;

@@ -5,6 +5,7 @@ import { z } from "zod"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
+import { FieldLike, Fr } from "@aztec/aztec.js"
 
 const JWT_NONCE_LEN = 64
 
@@ -15,6 +16,19 @@ const JWT_SUB_MAX_LEN = 64
 const JWT_AUD_MAX_LEN = 128
 const JWT_ISS_MAX_LEN = 32
 export const EMAIL_LEN = 64
+
+export type EncodedJwtInput = {
+  header_and_payload: (bigint | number)[]
+  payload_json: (bigint | number)[]
+  signature_limbs: (bigint | number)[]
+  jwt_iat: bigint | number
+  public_key_e: bigint | number
+  public_key_limbs: (bigint | number)[]
+  public_key_redc_limbs: (bigint | number)[]
+  jwk_id: FieldLike
+  jwt_nonce: (bigint | number)[]
+  email_bytes: (bigint | number)[]
+}
 
 export interface JwtInput {
   header_and_payload: { storage: number[]; len: number }
@@ -27,6 +41,24 @@ export interface JwtInput {
   jwk_id: `0x${string}`
   jwt_nonce: number[]
   email_bytes: Uint8Array
+}
+
+export /**
+ * Converts a JwtInput from utils.ts to the test's JwtInput type.
+ */
+function encodeJwtInput(input: JwtInput): EncodedJwtInput {
+  return {
+    header_and_payload: input.header_and_payload.storage.slice(0, input.header_and_payload.len),
+    payload_json: input.payload_json.map(Number),
+    signature_limbs: input.signature_limbs.map((x) => BigInt(x)),
+    jwt_iat: BigInt(input.jwt_iat),
+    public_key_e: BigInt(input.public_key_e),
+    public_key_limbs: input.public_key_limbs.map((x) => BigInt(x)),
+    public_key_redc_limbs: input.public_key_redc_limbs.map((x) => BigInt(x)),
+    jwk_id: Fr.fromHexString(input.jwk_id), // If FieldLike is just a hex string, this is fine
+    jwt_nonce: input.jwt_nonce.map(Number),
+    email_bytes: Array.from(input.email_bytes).map(Number),
+  }
 }
 
 export async function prepareJwtFromGoogle(

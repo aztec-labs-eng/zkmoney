@@ -1,35 +1,39 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
   AztecNode,
   createPXEClient,
   PXE,
+  SendMethodOptions,
 } from "@aztec/aztec.js"
-import { SANDBOX_URL } from "../constants.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import path from "path"
 import {
+  EmailRegistryContract,
   bytesToFields,
   emailToFixedByteArray,
   prepareJwtFromGoogle,
-} from "../../src/email/utils.js"
-import { PublicKeyRegistry } from "../../src/email"
-import { ContractService, EmailRegistryService } from "../../src/services"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
-import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
-import path from "path"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
-import { createAztecNode } from "../helper.js"
-import { SendMethodOptions } from "@aztec/aztec.js"
-import { JwtInput } from "../../src/email/utils.js"
-import { EmailTransactionResult } from "../../src/utils/types.js"
-import { GasSettings } from "@aztec/stdlib/gas"
-import {
+  JwtInput,
+  PublicKeyRegistry,
+  ContractService,
+  EmailRegistryService,
+  ObsidionAccountWalletWithKey,
+  EmailTransactionResult,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method.js"
+} from "../../src"
+import {
+  setupFetchInterceptor,
+  restoreFetch,
+  generateJwks,
+  generateJwt,
+  loadKeyPairs,
+  createAztecNode,
+  SANDBOX_URL,
+} from "../utils"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -48,7 +52,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: KernelAccountWalletWithKey | AccountWalletWithSecretKey,
+  account: ObsidionAccountWalletWithKey | AccountWalletWithSecretKey,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
@@ -64,7 +68,7 @@ const expectEmailRegistrationToFail = async (
       options,
     )
     return { success: true, result }
-  } catch (error) {
+  } catch (error: any) {
     // Log the error but don't re-throw - this is expected to fail in test
     console.log("Email registration failed as expected:", error.message)
     return { success: false, error }
@@ -74,8 +78,6 @@ const expectEmailRegistrationToFail = async (
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 const BACKEND_URL = "http://localhost:5010/email"
-const ADDRESS_REGISTRY_ADDRESS =
-  "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
 
 // pnpm test test/email/emailRegistry.test.ts
 
@@ -180,7 +182,10 @@ describe("EmailRegistryContract", () => {
     registryDeployer = wallets[0]
     user = wallets[1]
 
-    contractService = ContractService.getInstance(node, pxe, "sandbox")
+    contractService = ContractService.getInstance(node, pxe, "sandbox", {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: false,
+    })
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
@@ -202,7 +207,6 @@ describe("EmailRegistryContract", () => {
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
-      AztecAddress.fromString(ADDRESS_REGISTRY_ADDRESS),
     )
 
     emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()

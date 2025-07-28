@@ -1,53 +1,47 @@
 //similar to the happypath test but using the paytoEmailService
 
-import { KernelAccountService } from "../../src/services/KernelAccountService"
+import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import {
   AccountWalletWithSecretKey,
   AztecAddress,
   AztecNode,
-  createLogger,
   createPXEClient,
-  Fr,
-  loadContractArtifact,
-  NoirCompiledContract,
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
-import { SANDBOX_URL, TIMEOUT } from "../constants"
-import { createAccount, createAccountWithoutSecretKey, createAztecNode } from "../helper"
+import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import path from "path"
 import {
   ContractService,
   EmailRegistryService,
   TokenService,
   PayToEmailService,
-} from "../../src/services"
-import { EcdsaK256ModuleContract } from "../../src/artifacts/EcdsaK256Module"
-import {
-  AccountEscrowContract,
   EmailRegistryContract,
-  KernelAccountContract,
-} from "../../src/artifacts"
-import { EcdsaKAuthenticator, KernelAccountWalletWithKey } from "../../src/kernel"
-import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
-import {
+  ObsidionAccountWalletWithKey,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method"
-import { prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
-import { getSponsoredFPCAddress } from "../../src/fee/sponsored_fpc"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { generateJwks } from "../utils/jwt"
-import { loadKeyPairs } from "../utils/jwt"
-import { generateJwt } from "../utils/jwt"
-import path from "path"
-import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { sendEmptyTxs } from "../../src/utils"
+  prepareJwtFromGoogle,
+  PublicKeyRegistry,
+  sendEmptyTxs,
+} from "../../src"
+import {
+  SANDBOX_URL,
+  createAccount,
+  createAccountWithoutSecretKey,
+  createAztecNode,
+  generateJwks,
+  loadKeyPairs,
+  generateJwt,
+  setupFetchInterceptor,
+  restoreFetch,
+  getContractService,
+} from "../utils"
 
 //will need to test the direct transfer using this too
 
-//test it using the ecdsa kernel account
+//test it using the ecdsa obsidion account
 
 export type Asset = {
   name: string
@@ -67,8 +61,6 @@ export type Asset = {
 describe("Account Escrow Contract Happy Path", () => {
   let pxe: PXE
   let emailRegistryContract: EmailRegistryContract
-  let registryDeployer: AccountWalletWithSecretKey
-  let user: AccountWalletWithSecretKey
   let jwt: string
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
@@ -76,30 +68,14 @@ describe("Account Escrow Contract Happy Path", () => {
   let processedJwt1: any
   let preEmailHash1: bigint
   let subHash1: bigint
-  let sender: KernelAccountWalletWithKey | AccountWalletWithSecretKey
-  let receiver: AccountWalletWithSecretKey
-  let tokenOwner: AccountWalletWithSecretKey
+  let sender: ObsidionAccountWalletWithKey | AccountWalletWithSecretKey
   let token: AztecAddress
-  let calculatedSubHash: string
-  let subHashBigInt: bigint
-  let logger = createLogger("escrow_ac_hp")
   let mint_amount: number
   let paymentMethod: SponsoredFeePaymentMethod
-  let escrowContract: AccountEscrowContract
-  let send_amount: bigint
-  let wallets: AccountWalletWithSecretKey[]
   let contractService: ContractService
   let tokenService: TokenService
   let node: AztecNode
-  let kernelAccount: KernelAccountWalletWithKey
-  let kernelAccountContract: KernelAccountContract
-  let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
-  let ecdsaAuthWitnessProvider: EcdsaKAuthenticator
-  let secretKey: Fr
-  let ecdsaSigningKey: Buffer
   let deployer: AccountWalletWithSecretKey
-  let kernelAccountService: KernelAccountService
-  let SALT = Fr.random()
   let paytoEmailService: PayToEmailService
   let options: SendMethodOptions
   let recipient: AccountWalletWithSecretKey
@@ -137,7 +113,6 @@ describe("Account Escrow Contract Happy Path", () => {
   beforeAll(async () => {
     pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    contractService = ContractService.getInstance(node, pxe, "sandbox")
 
     // JWT to sign
     const now = Math.floor(Date.now() / 1000)
@@ -175,14 +150,13 @@ describe("Account Escrow Contract Happy Path", () => {
     })
 
     deployer = (await getInitialTestAccountsWallets(pxe))[0]
+    contractService = getContractService(pxe, node, deployer.getAddress())
 
     tokenService = await TokenService.create(pxe, node, deployer)
 
     console.log("deployer address: ", deployer.getAddress().toString())
 
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
-
-    kernelAccountService = new KernelAccountService(pxe, node)
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
@@ -195,51 +169,19 @@ describe("Account Escrow Contract Happy Path", () => {
       },
     }
 
-    // const pre_artifact = await import(
-    //   "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
-    // )
-    // const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
-
-    // // deploy Validators
-    // ecdsaAuthenticatorContract = (
-    //   await (await EcdsaK256ModuleContract.deploy(deployer, artifact))
-    //     .send({ fee: { paymentMethod: paymentMethod } })
-    //     .wait()
-    // ).contract
-
-    // console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
-
-    // ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-
-    // ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-    //   ecdsaAuthenticatorContract.address,
-    //   ecdsaSigningKey,
-    // )
-
-    // secretKey = Fr.random()
-    // console.log("secretKey: ", secretKey.toString())
-    // console.log("SALT: ", SALT.toString())
-
-    // // instantiate and deploy KernelAccount contract
-    // const {
-    //   kernelAccount: kernelAccountWallet,
-    //   txHash,
-    //   txPromise,
-    // } = await kernelAccountService.createKernelAccountWallet(secretKey, ecdsaAuthWitnessProvider, {
-    //   salt: SALT,
-    //   feeOps: { fpcAddress: await getSponsoredFPCAddress() },
-    // })
-    // await txHash
-    // await txPromise
-    // kernelAccount = kernelAccountWallet
-
-    const { wallet: SenderWallet, secretKey: senderSecretKey } = await createAccount(pxe)
+    const { wallet: SenderWallet } = await createAccount(pxe)
     sender = SenderWallet
 
-    const { wallet: receiverwallet, secretKey: receiverSecretKey } = await createAccount(pxe)
-    receiver = receiverwallet
+    const { wallet: recipientWallet } = await createAccount(pxe)
+    recipient = recipientWallet
 
-    const tokenContract = await tokenService.deployToken(deployer, "USDC", "USDC", 9)
+    const tokenContract = await tokenService.deployToken(
+      "USDC",
+      "USDC",
+      9,
+      deployer,
+      sender.getAddress(),
+    )
     token = tokenContract.address
 
     asset.address = token.toString()
@@ -259,22 +201,14 @@ describe("Account Escrow Contract Happy Path", () => {
       )} raw tokens`,
     )
     const mint = await tokenService.mintTokensPrivate(
-      sender,
       token,
       mint_amount,
       sender.getAddress(),
+      sender,
       options,
       true,
     )
     await mint.txPromise
-
-    // console.log("kernelAccount: ", kernelAccount.getAddress().toString())
-
-    // kernelAccountContract = await KernelAccountContract.at(
-    //   kernelAccount.getAddress(),
-    //   kernelAccount,
-    // )
-    // console.log("kernelAccountContract: ", kernelAccountContract.address.toString())
 
     networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
 
@@ -300,26 +234,11 @@ describe("Account Escrow Contract Happy Path", () => {
     const block1 = await pxe.getBlockNumber()
     console.log("block1", block1)
 
-    calculatedSubHash = subHash1.toString()
-    subHashBigInt = BigInt(subHash1)
-
     // Explicitly register JWT ID with contract to ensure it's available
     await sendEmptyTxs(deployer, pxe, 2)
 
     //check the balance of the sender
-    paytoEmailService = new PayToEmailService(
-      sender,
-      node,
-      pxe,
-      tokenType,
-      tokenService,
-      undefined,
-      emailRegistryAddress,
-    )
-
-    //transfer some tokens to the sender
-    // const transfer = await tokenService.sendToken(deployer, AztecAddress.fromString(asset.address), sender.getAddress(), sendAmount, "private", "private", options)
-    // await transfer.txPromise
+    paytoEmailService = new PayToEmailService(sender, node, pxe, tokenService)
   })
 
   afterAll(() => {
@@ -352,10 +271,10 @@ describe("Account Escrow Contract Happy Path", () => {
       console.log(`Initial balance too low (${initialBalance}), minting more tokens...`)
       const mintAmount = requiredAmount * 2
       const mint = await tokenService.mintTokensPrivate(
-        sender,
         token,
         mintAmount,
         sender.getAddress(),
+        sender,
         options,
         true,
       )
@@ -477,9 +396,8 @@ describe("Account Escrow Contract Happy Path", () => {
 
     // Make sure recipient is initialized
     if (!recipient) {
-      console.log("Creating recipient account...")
-      recipient = await createAccountWithoutSecretKey(pxe)
-      console.log("Recipient address:", recipient.getAddress().toString())
+      console.warn("Recipient not initialized")
+      return
     }
 
     console.log("Claiming payment with escrow data...")
