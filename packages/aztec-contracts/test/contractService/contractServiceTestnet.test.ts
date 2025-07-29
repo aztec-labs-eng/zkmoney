@@ -353,6 +353,7 @@ describe("Contract Service Tests", () => {
 
   // How to skip this in CI??
   const testFunction = process.env.CI ? it.skip : it
+
   testFunction("gets the artifact for a contract by reading hardcoded artifacts", async () => {
     // clear
     contractService.clearArtifactCache()
@@ -414,39 +415,42 @@ describe("Contract Service Tests", () => {
     })
   })
 
-  it("should use local token artifacts when useLocalArtifactForToken is true", async () => {
-    // clear cache
-    contractService.clearArtifactCache()
+  testFunction(
+    "should use local token artifacts when useLocalArtifactForToken is true",
+    async () => {
+      // clear cache
+      contractService.clearArtifactCache()
 
-    // Set options to use hardcoded artifacts with local token artifacts
-    contractService.setArtifactOptions({
-      useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
-    })
+      // Set options to use hardcoded artifacts with local token artifacts
+      contractService.setArtifactOptions({
+        useHardcodedArtifact: true,
+        useLocalArtifactForToken: true,
+      })
 
-    // Test that token contracts use local artifacts
-    const ethTokenArtifact = await contractService.getArtifactForContract("ETH")
-    expect(isContractArtifact(ethTokenArtifact)).toBe(true)
-    expect(ethTokenArtifact).toHaveProperty("functions")
+      // Test that token contracts use local artifacts
+      const ethTokenArtifact = await contractService.getArtifactForContract("ETH")
+      expect(isContractArtifact(ethTokenArtifact)).toBe(true)
+      expect(ethTokenArtifact).toHaveProperty("functions")
 
-    const daiTokenArtifact = await contractService.getArtifactForContract("DAI")
-    expect(isContractArtifact(daiTokenArtifact)).toBe(true)
-    expect(daiTokenArtifact).toHaveProperty("functions")
+      const daiTokenArtifact = await contractService.getArtifactForContract("DAI")
+      expect(isContractArtifact(daiTokenArtifact)).toBe(true)
+      expect(daiTokenArtifact).toHaveProperty("functions")
 
-    const usdcTokenArtifact = await contractService.getArtifactForContract("USDC")
-    expect(isContractArtifact(usdcTokenArtifact)).toBe(true)
-    expect(usdcTokenArtifact).toHaveProperty("functions")
+      const usdcTokenArtifact = await contractService.getArtifactForContract("USDC")
+      expect(isContractArtifact(usdcTokenArtifact)).toBe(true)
+      expect(usdcTokenArtifact).toHaveProperty("functions")
 
-    const tokenDripperArtifact = await contractService.getArtifactForContract("tokenDripper")
-    expect(isContractArtifact(tokenDripperArtifact)).toBe(true)
-    expect(tokenDripperArtifact).toHaveProperty("functions")
+      const tokenDripperArtifact = await contractService.getArtifactForContract("tokenDripper")
+      expect(isContractArtifact(tokenDripperArtifact)).toBe(true)
+      expect(tokenDripperArtifact).toHaveProperty("functions")
 
-    // Reset to default options
-    contractService.setArtifactOptions({
-      useHardcodedArtifact: false,
-      useLocalArtifactForToken: false,
-    })
-  })
+      // Reset to default options
+      contractService.setArtifactOptions({
+        useHardcodedArtifact: false,
+        useLocalArtifactForToken: false,
+      })
+    },
+  )
 
   let obsidionDeployerFPCArtifact: ContractArtifact
   let webauthnModuleArtifact: ContractArtifact

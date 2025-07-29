@@ -33,6 +33,7 @@ import {
   loadKeyPairs,
   createAztecNode,
   SANDBOX_URL,
+  getContractService,
 } from "../utils"
 
 // Set up handlers for unhandled rejections
@@ -182,10 +183,7 @@ describe("EmailRegistryContract", () => {
     registryDeployer = wallets[0]
     user = wallets[1]
 
-    contractService = ContractService.getInstance(node, pxe, "sandbox", {
-      useHardcodedArtifact: true,
-      useLocalArtifactForToken: false,
-    })
+    contractService = getContractService(pxe, node)
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
