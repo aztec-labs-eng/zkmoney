@@ -8,6 +8,7 @@ import priceRouter from "./src/routes/priceRouter.js"
 import mailgunRouter from "./src/routes/mailgun.js"
 import { fetchPrices } from "./src/services/priceService.js"
 import { AZTEC_NODE_URL } from "./src/utils/constants.js"
+import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -42,18 +43,18 @@ app.use("/email/api/mailgun", mailgunRouter)
 
 // Schedule cron job to update prices every 10 minutes
 cron.schedule("*/10 * * * *", async () => {
-  console.log("Running scheduled price update")
+  logger.log("Running scheduled price update")
   await fetchPrices()
 })
 
 // Initial price fetch on startup
 fetchPrices().catch((err) => {
-  console.error("Error during initial price fetch:", err)
+  logger.error("Error during initial price fetch:", err)
 })
 
 app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`)
-  console.log("AZTEC_NODE_URL:", AZTEC_NODE_URL)
+  logger.log(`Server is running on port ${PORT}`)
+  logger.log("AZTEC_NODE_URL:", AZTEC_NODE_URL)
 })
 
 export default app

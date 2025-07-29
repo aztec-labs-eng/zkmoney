@@ -1,5 +1,4 @@
 import {
-  AccountWallet,
   AztecAddress,
   ContractArtifact,
   Fr,
@@ -9,9 +8,9 @@ import {
 } from "@aztec/aztec.js"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
-import { assert } from "ts-essentials"
-import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 import { RollupValidationRequests } from "@aztec/stdlib/kernel"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { assert } from "ts-essentials"
 
 /**
  * Extracts the method name from a function signature

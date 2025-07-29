@@ -75,14 +75,14 @@ jobs:
 
       - name: Start PXE on Testnet
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
           # Wait for pxe to be ready (adjust sleep time if needed)
           sleep 10
 
       - name: Setup Node.js
         uses: actions/setup-node@v3
         with:
-          node-version: "20"
+          node-version: "20.10"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v2
@@ -121,6 +121,19 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- contractServiceTestnet.test.ts
 
+      - name: Stop Testnet PXE
+        run: |
+          # Stop the testnet PXE process
+          pkill -f "aztec start.*8082" || true
+          # Wait a moment for the process to stop
+          sleep 5
+
+      - name: Start PXE on Sandbox
+        run: |
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8081 --pxe --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=http://localhost:8545 &
+          # Wait for pxe to be ready (adjust sleep time if needed)
+          sleep 10
+
       - name: Start email registry backend
         run: |
           cd packages/backend/email-registry
@@ -151,6 +164,11 @@ jobs:
         run: |
           cd packages/aztec-contracts
           pnpm test -- obsidion.test.ts
+
+      - name: Run Webauthn Module Tests
+        run: |
+          cd packages/aztec-contracts
+          pnpm test -- webauthn.test.ts
 
       - name: Run Token Service Tests
         run: |

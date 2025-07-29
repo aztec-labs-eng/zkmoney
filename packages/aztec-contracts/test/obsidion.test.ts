@@ -26,9 +26,8 @@ import {
   ObsidionAccountWalletWithKey,
   ObsidionAuthenticatorInterface,
   EcdsaK256ModuleContract,
-  sendEmptyTx,
   sendEmptyTxs,
-  SHARED_MUTABLE_DELAY,
+  SHARED_MUTABLE_DELAY_BLOCKS,
   TokenContract,
   DepositContract,
 } from "../src/index.js"
@@ -73,7 +72,7 @@ beforeAll(async () => {
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-  contractService = getContractService(pxe, aztecNode, deployer.getAddress())
+  contractService = getContractService(pxe, aztecNode)
 
   obsidionAccountService = new ObsidionAccountService(pxe, aztecNode)
 
@@ -165,7 +164,6 @@ describe("E2E obsidion account setup", () => {
 
     expect(balanceAfter).toBe(BigInt(10e18) - BigInt(1e18))
   })
-  return
 
   it("transact with private authwit", async () => {
     const pre_artifact = await import(
@@ -316,7 +314,7 @@ describe("E2E obsidion account setup", () => {
       fee: { paymentMethod: feePaymentMethod },
     })
 
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
 
     expect(await isAuthenticatorInstalled(ecdsaAuthenticatorContract, obsidionAccount)).toBe(true)
 
@@ -401,7 +399,7 @@ describe("E2E obsidion account setup", () => {
 
     console.log("installTxRequest: ", installTxRequest)
 
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
 
     expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
       true,
@@ -430,7 +428,7 @@ describe("E2E obsidion account setup", () => {
   it("successfully uninstall the second authenticator", async () => {
     await obsidionAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
 
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
 
     const expectedZeroPubKeys = {
       x: Array(32).fill(BigInt(0)),
@@ -470,7 +468,7 @@ describe("E2E obsidion account setup", () => {
 
     expect(reinstallTxRequest?.status).toBe(TxStatus.SUCCESS)
 
-    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY)
+    await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
 
     expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
       true,

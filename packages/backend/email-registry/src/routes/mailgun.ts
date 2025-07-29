@@ -21,6 +21,8 @@ import {
   sanitizeEmail,
   validateContractExists,
 } from "../utils/mailHelper"
+import { logger } from "../utils/logger.js"
+
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -128,7 +130,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     let receipt
     try {
       receipt = await aztecNode.getTxReceipt(TxHash.fromString(txHash))
-      console.log("Receipt:", receipt)
+      logger.log("Receipt:", receipt)
     } catch (error) {
       console.error("Failed to get transaction receipt:", error)
       res.status(400).json({ error: "Invalid transaction hash or transaction not found" })
@@ -160,8 +162,8 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
       return
     }
 
-    console.log("Sender contract validated:", paylinkParams.sender)
-    console.log("Token contract validated:", paylinkParams.token)
+    logger.log("Sender contract validated:", paylinkParams.sender)
+    logger.log("Token contract validated:", paylinkParams.token)
 
     // Derive keys and compute address with error handling
     let escrowPublicKeys, escrowAddress
@@ -178,7 +180,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     let contractInstance
     try {
       contractInstance = await aztecNode.getContract(escrowAddress)
-      console.log("Contract instance:", contractInstance)
+      logger.log("Contract instance:", contractInstance)
     } catch (error) {
       console.error("Failed to get contract instance:", error)
       res.status(400).json({ error: "Contract not found or invalid" })
@@ -191,7 +193,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     }
 
     const classID = contractInstance?.currentContractClassId
-    console.log("Class ID:", classID)
+    logger.log("Class ID:", classID)
 
     if (!classID) {
       res.status(400).json({ error: "Contract class ID not found" })
@@ -285,7 +287,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
                </html>`,
       })
 
-      console.log("Email sent successfully:", data)
+      logger.log("Email sent successfully:", data)
       res.status(200).json({ success: true, message: "Email sent successfully", data })
     } catch (error) {
       console.error("Error sending email:", error)

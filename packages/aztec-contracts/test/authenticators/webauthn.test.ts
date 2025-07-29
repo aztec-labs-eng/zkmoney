@@ -21,7 +21,8 @@ import {
   WebAuthnAPINode,
   WebAuthnAuthenticatorService,
   padDeploymentArgs,
-  sendEmptyTx,
+  SHARED_MUTABLE_DELAY_BLOCKS,
+  sendEmptyTxs,
 } from "../../src"
 import { createAztecNode, getContractService } from "../utils"
 
@@ -93,7 +94,7 @@ describe("WebAuthn Authenticator", () => {
     const result = await contract.methods.install(paddedPubkey).send().wait()
     console.log("Result: ", result)
 
-    await sendEmptyTx(user, pxe)
+    await sendEmptyTxs(user, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
   })
 
   it("validate the signature", async () => {
@@ -124,7 +125,7 @@ describe("WebAuthn Authenticator", () => {
     let newPubkeyHex = pubKeyToHex(newPubkey)
     console.log("New pubkeyHex: ", newPubkeyHex)
 
-    await sendEmptyTx(user, pxe)
+    await sendEmptyTxs(user, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
 
     newPubkey = await contract.methods.view_public_keys(user.getAddress()).simulate()
     newPubkeyHex = pubKeyToHex(newPubkey)

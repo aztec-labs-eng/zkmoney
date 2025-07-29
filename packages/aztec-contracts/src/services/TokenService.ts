@@ -15,14 +15,13 @@ import {
   createAsyncTransaction,
   TokenTransactionResult,
   TESTNET_TIMEOUT,
+  EMAIL_REGISTRY_URL,
 } from "../utils/index.js"
 import { ContractName, ContractService } from "./ContractService.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 import { assert } from "ts-essentials"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
-import { DripperContract, TokenContract } from "../utils/tokenImport.js"
-
-const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
+import { DripperContract, TokenContract } from "../artifacts/index.js"
 
 export type Balance = {
   privateBalance: number

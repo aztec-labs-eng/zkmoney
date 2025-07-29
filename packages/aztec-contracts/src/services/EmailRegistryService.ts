@@ -10,17 +10,19 @@ import {
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import {
+  EmailRegistryStoreClient,
+  PublicKeyRegistry,
   stringToFixedByteArray,
   bytesToFields,
   EMAIL_LEN,
   processAud,
   JwtInput,
   encodeJwtInput,
-} from "../email/utils.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { EmailRegistryStoreClient, PublicKeyRegistry } from "../email/index.js"
+} from "../email/index.js"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 import {
   FEE_MULTIPLIER,
   TESTNET_TIMEOUT,
@@ -32,7 +34,6 @@ import {
 } from "../utils/index.js"
 import { ContractService } from "./ContractService.js"
 import assert from "assert"
-import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 let contractRegistrationInProgress = false

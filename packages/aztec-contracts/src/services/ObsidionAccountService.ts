@@ -6,12 +6,10 @@ import {
   CompleteAddress,
   AztecNode,
   DeployMethod,
-  deriveKeys,
-  getContractClassFromArtifact,
-  ContractArtifact,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { computeContractAddressFromInstance } from "@aztec/stdlib/contract"
 import {
   ObsidionAccountContractClass,
   ObsidionAccountWalletWithKey,
@@ -19,7 +17,6 @@ import {
   ObsidionAuthenticatorInterface,
 } from "../obsidion/index.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
-import { computeContractAddressFromInstance, ContractInstance } from "@aztec/stdlib/contract"
 
 type CreateObsidionAccountWalletOptions = {
   salt?: Fr

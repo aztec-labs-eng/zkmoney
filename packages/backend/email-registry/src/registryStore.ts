@@ -2,6 +2,7 @@
 
 import * as fs from "fs"
 import * as path from "path"
+import { logger } from "./utils/logger"
 
 type JwkId = {
   id: `0x${string}`
@@ -40,7 +41,7 @@ class RegistryStore {
       JSON.stringify(subHashMappingsByNetworkData, null, 2),
     )
 
-    console.log("Registry data saved to disk")
+    logger.log("Registry data saved to disk")
   }
 
   // Load data from disk
@@ -76,7 +77,7 @@ class RegistryStore {
         }
       }
 
-      console.log("Registry data loaded from disk")
+      logger.log("Registry data loaded from disk")
       this.initialized = true
     } catch (error) {
       console.error("Error loading registry data from disk:", error)
@@ -161,7 +162,7 @@ class RegistryStore {
     const normalizedEmailHash = this.normalizeToHexString(emailHash)
     const normalizedSubHash = this.normalizeToHexString(subHash)
 
-    console.log(`Adding subHash mapping to store for network ${networkId.slice(0, 8)}:`, {
+    logger.log(`Adding subHash mapping to store for network ${networkId.slice(0, 8)}:`, {
       emailHash: normalizedEmailHash,
       subHash: normalizedSubHash,
     })
@@ -169,7 +170,7 @@ class RegistryStore {
     const networkMappings = this.subHashMappingsByNetwork.get(networkId)!
     const existingMapping = networkMappings.get(normalizedEmailHash)
     if (existingMapping) {
-      console.log("Updating existing mapping:", {
+      logger.log("Updating existing mapping:", {
         oldSubHash: existingMapping.subHash,
         newSubHash: normalizedSubHash,
       })
@@ -180,7 +181,7 @@ class RegistryStore {
       subHash: normalizedSubHash,
       timestamp: Date.now(),
     })
-    console.log(`Current store size for network ${networkId.slice(0, 8)}:`, networkMappings.size)
+    logger.log(`Current store size for network ${networkId.slice(0, 8)}:`, networkMappings.size)
 
     this.saveToDisk()
   }
@@ -191,7 +192,7 @@ class RegistryStore {
   ): SubHashMapping | undefined {
     this.initializeNetworkStorage(networkId)
     const normalizedEmailHash = this.normalizeToHexString(emailHash)
-    console.log(
+    logger.log(
       `Looking up subHash mapping for emailHash on network ${networkId.slice(0, 8)}:`,
       normalizedEmailHash,
     )
@@ -199,9 +200,9 @@ class RegistryStore {
     const networkMappings = this.subHashMappingsByNetwork.get(networkId)!
     const mapping = networkMappings.get(normalizedEmailHash)
     if (mapping) {
-      console.log("Found mapping:", mapping)
+      logger.log("Found mapping:", mapping)
     } else {
-      console.log(
+      logger.log(
         `No mapping found for emailHash on network ${networkId.slice(0, 8)}:`,
         normalizedEmailHash,
       )
@@ -212,14 +213,14 @@ class RegistryStore {
   static hasEmailHash(emailHash: string | number | bigint, networkId: string): boolean {
     this.initializeNetworkStorage(networkId)
     const normalizedEmailHash = this.normalizeToHexString(emailHash)
-    console.log(
+    logger.log(
       `Checking if emailHash exists on network ${networkId.slice(0, 8)}:`,
       normalizedEmailHash,
     )
 
     const networkMappings = this.subHashMappingsByNetwork.get(networkId)!
     const exists = networkMappings.has(normalizedEmailHash)
-    console.log(
+    logger.log(
       `EmailHash ${normalizedEmailHash} ${
         exists ? "exists" : "does not exist"
       } on network ${networkId.slice(0, 8)}`,

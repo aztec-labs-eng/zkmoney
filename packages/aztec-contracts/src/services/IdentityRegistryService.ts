@@ -1,6 +1,6 @@
 import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
-import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
+import { EventEmitter } from "eventemitter3"
 import {
   FEE_MULTIPLIER,
   TESTNET_TIMEOUT,
@@ -9,7 +9,7 @@ import {
   IdentityTransactionResult,
   simulatePublicCall,
 } from "../utils/index.js"
-import { EventEmitter } from "eventemitter3"
+import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { ContractService } from "./ContractService.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 

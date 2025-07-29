@@ -36,7 +36,6 @@ import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
 import { TokenService } from "./TokenService.js"
 import { ContractName, ContractService } from "./ContractService.js"
-import { EmailRegistryService } from "./EmailRegistryService.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
@@ -55,30 +54,21 @@ export type Asset = {
   changeAmount?: number
   logo?: string
 }
-let contractRegistrationInProgress = false
 
 export class PayToEmailService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private sender: AccountWallet
   private pxe: PXE
   private node: AztecNode
-  private escrowContract?: AccountEscrowContract
   private tokenService: TokenService
 
   private MAX_EMAIL_LENGTH = 64
 
-  constructor(
-    sender: AccountWallet,
-    node: AztecNode,
-    pxe: PXE,
-    tokenService: TokenService,
-    escrowContract?: AccountEscrowContract,
-  ) {
+  constructor(sender: AccountWallet, node: AztecNode, pxe: PXE, tokenService: TokenService) {
     super()
     this.sender = sender
     this.pxe = pxe
     this.node = node
-    this.escrowContract = escrowContract
     this.tokenService = tokenService
   }
 

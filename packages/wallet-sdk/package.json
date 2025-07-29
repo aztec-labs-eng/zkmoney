@@ -58,7 +58,7 @@
     "ufo": "^1.5.4"
   },
   "peerDependencies": {
-    "react": ">=18.0.0"
+    "react": ">=20.10.0"
   },
   "peerDependenciesMeta": {
     "react": {

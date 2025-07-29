@@ -1,5 +1,4 @@
-import { AccountWallet, Fr, PXE, SentTx, TxReceipt } from "@aztec/aztec.js"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { AccountWallet, Fr, PXE, TxReceipt } from "@aztec/aztec.js"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 

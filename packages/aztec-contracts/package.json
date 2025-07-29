@@ -15,7 +15,9 @@
     "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "validate:script": "./validate-script.sh run-tests.sh",
+    "test:with-validation": "npm run validate:script && ./run-tests.sh"
   },
   "dependencies": {
     "@aztec/accounts": "1.1.2",
@@ -34,8 +36,8 @@
     "@noble/curves": "^1.7.0",
     "@shield-labs/utils": "0.1.0",
     "@zkpassport/poseidon2": "^0.6.2",
-    "@zkpassport/registry": "^0.7.0",
-    "@zkpassport/utils": "^0.18.0",
+    "@zkpassport/registry": "^0.8.0",
+    "@zkpassport/utils": "^0.19.0",
     "dotenv": "^16.4.7",
     "eventemitter3": "^5.0.1",
     "jwt-decode": "^4.0.0",

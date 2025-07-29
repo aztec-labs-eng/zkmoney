@@ -1,5 +1,6 @@
 import * as fs from "fs"
 import * as path from "path"
+import { logger } from "./utils/logger.js"
 
 type EscrowRecord = {
   contractAddress: string
@@ -27,7 +28,7 @@ class EscrowStore {
       JSON.stringify(escrowRecordsByNetworkData, null, 2),
     )
 
-    console.log("Escrow data saved to disk")
+    logger.log("Escrow data saved to disk")
   }
 
   private static loadFromDisk() {
@@ -53,7 +54,7 @@ class EscrowStore {
         }
       }
 
-      console.log("Escrow data loaded from disk")
+      logger.log("Escrow data loaded from disk")
       this.initialized = true
     } catch (error) {
       console.error("Error loading escrow data from disk:", error)
