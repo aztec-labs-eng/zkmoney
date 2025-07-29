@@ -29,7 +29,7 @@
     "@aztec/noir-protocol-circuits-types": "1.1.2",
     "@aztec/protocol-contracts": "1.1.2",
     "@aztec/stdlib": "1.1.2",
-    "@defi-wonderland/aztec-standards": "0.0.0-73e84dcc",
+    "@defi-wonderland/aztec-standards": "0.0.0-83476cda",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@noble/curves": "^1.7.0",
     "@shield-labs/utils": "0.1.0",

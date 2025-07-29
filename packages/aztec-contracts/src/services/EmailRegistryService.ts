@@ -218,6 +218,7 @@ export class EmailRegistryService extends EventEmitter {
             let txResponse: SentTx
 
             // Emit proving status
+            // TODO: this status isn't showing up in account creation w/ email flow...
             this.emit("status", "proving and sending", 60)
             if (emailTxRequest) {
               const simulated = await account.simulateTx(emailTxRequest, true)

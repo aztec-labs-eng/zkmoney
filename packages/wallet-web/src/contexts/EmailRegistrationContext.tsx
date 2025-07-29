@@ -6,6 +6,7 @@ import {
   TransactionService,
   ObsidionAccountWalletWithKey,
   JwtInput,
+  EmailRegistryService,
 } from "src/backend"
 
 interface EmailRegistrationContextProps {
@@ -35,7 +36,7 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
       processedJwt: JwtInput,
       preEmailHash: bigint,
       subHash: bigint,
-      emailRegistryService: any,
+      emailRegistryService: EmailRegistryService,
       email: string,
       emailTxRequest: TxExecutionRequest,
     ) => {
@@ -64,46 +65,42 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
 
         queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
 
-        // Return txHash and queueId immediately after transaction is submitted
-        // The rest of the processing continues in the background
-        ;(async () => {
-          try {
-            const result = await resultPromise.txPromise
+        try {
+          const result = await resultPromise.txPromise
 
-            // Update status to completed
-            queueService.updateStatus(newQueueId, "success", 100, undefined, result.txHash)
+          // Update status to completed
+          queueService.updateStatus(newQueueId, "success", 100, undefined, result.txHash)
 
-            // Update transaction with completion information
-            TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+          // Update transaction with completion information
+          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
-            console.log(
-              "Saving email to cache for address:",
-              obsidionAccount.getAddress().toString(),
-              "email:",
-              result.email,
-            )
-            EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), result.email)
+          console.log(
+            "Saving email to cache for address:",
+            obsidionAccount.getAddress().toString(),
+            "email:",
+            result.email,
+          )
+          EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), result.email)
 
-            // Add the sub to the backend
-            console.log("adding subhash to backend")
-            await emailRegistryService.sendSubHashToBackend(preEmailHash, subHash)
-          } catch (err) {
-            queueService.updateStatus(
-              newQueueId,
-              "failed",
-              100,
-              err instanceof Error ? err.message : "Unknown error",
-            )
-            TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+          // Add the sub to the backend
+          console.log("adding subhash to backend")
+          await emailRegistryService.sendSubHashToBackend(preEmailHash, subHash)
+        } catch (err) {
+          queueService.updateStatus(
+            newQueueId,
+            "failed",
+            100,
+            err instanceof Error ? err.message : "Unknown error",
+          )
+          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
 
-            console.error("Failed to register email: ", err)
-            setEmailRegistrationError(
-              `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
-            )
-          } finally {
-            setIsRegisteringEmail(false)
-          }
-        })()
+          console.error("Failed to register email: ", err)
+          setEmailRegistrationError(
+            `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
+          )
+        } finally {
+          setIsRegisteringEmail(false)
+        }
 
         // Return immediately with txHash and queueId
         return { txHash, queueId: newQueueId }

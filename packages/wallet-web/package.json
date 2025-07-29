@@ -22,7 +22,6 @@
     "@aztec/entrypoints": "1.1.2",
     "@aztec/ethereum": "1.1.2",
     "@aztec/noir-acvm_js": "1.1.2",
-    "@aztec/noir-contracts.js": "1.1.2",
     "@aztec/noir-noirc_abi": "1.1.2",
     "@aztec/pxe": "1.1.2",
     "@aztec/stdlib": "1.1.2",

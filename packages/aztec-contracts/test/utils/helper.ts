@@ -41,17 +41,24 @@ dotenv.config()
 
 // Local imports
 const getTokenArtifact = async () => {
-  const artifactJson = await import(
-    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-  )
+  // const artifactJson = await import(
+  //   "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
+  // )
 
-  const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+  // const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+
+  const artifact = (
+    await import("@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js")
+  ).TokenContractArtifact
   return artifact
 }
 
 const getDripperArtifact = async () => {
-  const artifactJson = await import("../../src/artifacts/target/dripper/dripper-Dripper.json")
-  const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+  // const artifactJson = await import("../../src/artifacts/target/dripper/dripper-Dripper.json")
+  // const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+  const artifact = (
+    await import("@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js")
+  ).DripperContractArtifact
   return artifact
 }
 
