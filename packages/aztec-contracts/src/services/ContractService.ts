@@ -1113,10 +1113,6 @@ export class ContractService {
       }
 
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
-      console.log(
-        "registeredAccounts.some((acc) => acc.address.equals(address)): ",
-        registeredAccounts.some((acc) => acc.address.equals(address)),
-      )
       if (!registeredAccounts.some((acc) => acc.address.equals(address))) {
         // Register the account with the private key
         const partialAddress = await computePartialAddress(instance)
@@ -1124,8 +1120,6 @@ export class ContractService {
           secretKey,
           partialAddress,
         )
-        console.log("compAddress: ", compAddress.address.toString())
-        console.log("address: ", address.toString())
 
         if (!compAddress.address.equals(address)) {
           throw new Error(
@@ -1134,9 +1128,8 @@ export class ContractService {
         }
 
         await this.pxe.registerAccount(secretKey, partialAddress)
+        console.log(`Successfully registered user account at ${address.toString()}`)
       }
-
-      console.log(`Successfully registered user account at ${address.toString()}`)
     } catch (error) {
       console.error(`Error registering user account:`, error)
       throw error

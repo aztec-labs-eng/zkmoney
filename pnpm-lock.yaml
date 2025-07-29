@@ -214,8 +214,8 @@ importers:
         specifier: 1.1.2
         version: 1.1.2(typescript@5.7.3)(zod@3.25.30)
       '@defi-wonderland/aztec-standards':
-        specifier: 0.0.0-73e84dcc
-        version: 0.0.0-73e84dcc
+        specifier: 0.0.0-83476cda
+        version: 0.0.0-83476cda
       '@mantine/core':
         specifier: ^7.17.2
         version: 7.17.7(@mantine/hooks@7.17.7(react@18.3.1))(@types/react@18.3.23)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -962,9 +962,6 @@ packages:
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
-
-  '@defi-wonderland/aztec-standards@0.0.0-73e84dcc':
-    resolution: {integrity: sha512-GQuL/Zxa4VLSY+41FsX/nvPB+iCUpGnw5N6rAnjao9SbHG7xZYVVOBJvmZcC7YrwoIxscN9UKnwPUs33F32Iow==}
 
   '@defi-wonderland/aztec-standards@0.0.0-83476cda':
     resolution: {integrity: sha512-qIaXRCPCQM9LhIZHIRPxBB7BQX9gIfz7PJdwq5EeKLDv+7dFTdfENnkFw8FmWRwWhK0wb5LEvKuNHzlHCvmWvg==}
@@ -9715,8 +9712,6 @@ snapshots:
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
-
-  '@defi-wonderland/aztec-standards@0.0.0-73e84dcc': {}
 
   '@defi-wonderland/aztec-standards@0.0.0-83476cda': {}
 
