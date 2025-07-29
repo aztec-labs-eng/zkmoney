@@ -121,12 +121,24 @@ jobs:
           cd packages/aztec-contracts
           pnpm test -- contractServiceTestnet.test.ts
 
-      - name: Stop Testnet PXE
+            - name: Stop Testnet PXE
         run: |
-          # Stop the testnet PXE process
-          pkill -f "aztec start.*8082" || true
-          # Wait a moment for the process to stop
+          # Stop Docker containers associated with testnet PXE
+          docker ps --filter "publish=8082" --format "{{.ID}}" | xargs -r docker stop 2>/dev/null || true
+          docker ps --filter "publish=8082" --format "{{.ID}}" | xargs -r docker rm 2>/dev/null || true
+          
+          # Also try to kill any processes using the port (for non-Docker processes)
+          lsof -ti :8082 2>/dev/null | xargs kill -9 2>/dev/null || true
+          
+          # Wait for the port to be fully released
           sleep 5
+          
+          # Additional check to ensure port is free
+          if ! lsof -Pi :8082 -sTCP:LISTEN -t >/dev/null 2>&1; then
+            echo "Port 8082 is now free"
+          else
+            echo "WARNING: Port 8082 may still be in use"
+          fi
 
       - name: Start PXE on Sandbox
         run: |
