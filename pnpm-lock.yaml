@@ -210,9 +210,6 @@ importers:
       '@aztec/aztec.js':
         specifier: 1.1.2
         version: 1.1.2(typescript@5.7.3)(zod@3.25.30)
-      '@aztec/noir-contracts.js':
-        specifier: 1.1.2
-        version: 1.1.2(typescript@5.7.3)(zod@3.25.30)
       '@defi-wonderland/aztec-standards':
         specifier: 0.0.0-83476cda
         version: 0.0.0-83476cda
@@ -228,9 +225,6 @@ importers:
       '@nemi-fi/wallet-sdk':
         specifier: file:../wallet-sdk
         version: file:packages/wallet-sdk(react@18.3.1)(typescript@5.7.3)(zod@3.25.30)
-      '@obsidion/sdk':
-        specifier: workspace:*
-        version: link:../aztec-contracts
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.33.0(react@18.3.1)

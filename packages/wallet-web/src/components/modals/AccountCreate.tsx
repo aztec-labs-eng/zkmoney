@@ -55,7 +55,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     ACCOUNT_CREATION_STATUS.NULL,
   )
 
-  // const [accountCreated, setAccountCreated] = useState(false)
   const autoCloseCallbackRef = useRef<(() => void) | null>(null)
 
   // Auto-close when account is created

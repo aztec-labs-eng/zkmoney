@@ -448,9 +448,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     oldAddress: string
     newAddress: string
   } | null>(null)
-  const [emailSending, setEmailSending] = useState(false)
-  const [emailSent, setEmailSent] = useState(false)
-  const [emailError, setEmailError] = useState<string | null>(null)
 
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance()
@@ -663,9 +660,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     setPersistedEmailLookupStatus(null)
     setAddressUpdatedInfo(null)
     setIsValidatingContact(false)
-    setEmailSending(false)
-    setEmailSent(false)
-    setEmailError(null)
 
     // Clear from localStorage
     localStorage.removeItem("obsidion_send_token_input")

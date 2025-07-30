@@ -14,9 +14,9 @@ export function Transactions() {
   const [transactionsLoading, setTransactionsLoading] = useState(false)
   const [transactions, setTransactions] = useState<Transaction[]>([])
   const [currentPage, setCurrentPage] = useState(1)
-  const [mainFilter, setMainFilter] = useState<string>("transactions")
+  const [mainFilter, setMainFilter] = useState<string>("all")
   const [subFilter, setSubFilter] = useState<string>("all")
-  const [statusFilter, setStatusFilter] = useState<string>("success")
+  const [statusFilter, setStatusFilter] = useState<string>("all")
 
   // Flag to track if this component is handling transaction updates
   const isActive = useRef(false)

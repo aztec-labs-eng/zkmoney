@@ -104,12 +104,12 @@ await batchedTx.send().wait({ timeout: 200000 })
 ```tsx
 const privateBalance = await tokenContract.methods
   .balance_of_private(account.getAddress(), {
-    registerSenders: [account.address],
+    registerSenders: [addressToRegister],
     registerContracts: [
       {
-        address: contractForRegister.address,
-        instance: contractForRegister.instance,
-        artifact: contractForRegister.artifact,
+        address: addressToRegister,
+        instance: instanceToRegister,
+        artifact: artifactToRegister,
       } as RegisterContract,
     ],
   })

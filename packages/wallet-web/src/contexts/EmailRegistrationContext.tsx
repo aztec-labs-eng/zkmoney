@@ -47,6 +47,11 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
       const actionType = "Register Email"
       const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 240000)
 
+      const statusHandler = (stage: string, progress: number, txHash?: string) => {
+        queueService.updateStatus(newQueueId, stage as any, progress, undefined, txHash)
+      }
+      emailRegistryService.on("status", statusHandler)
+
       try {
         // Register email
         const resultPromise = await emailRegistryService.registerEmail(
@@ -62,9 +67,6 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
         const txHash = await resultPromise.txHash
 
         TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
-
-        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
         try {
           const result = await resultPromise.txPromise
 
