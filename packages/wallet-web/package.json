@@ -26,7 +26,7 @@
     "@aztec/pxe": "1.1.2",
     "@aztec/stdlib": "1.1.2",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
-    "@nemi-fi/wallet-sdk": "file:../wallet-sdk",
+    "@nemi-fi/wallet-sdk": "1.0.0",
     "@noble/curves": "^1.7.0",
     "@obsidion/bridge": "0.10.2",
     "@obsidion/sdk": "workspace:*",
