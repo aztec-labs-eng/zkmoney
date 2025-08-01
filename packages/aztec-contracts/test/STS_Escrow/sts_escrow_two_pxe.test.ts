@@ -378,7 +378,7 @@ describe("STS Escrow", () => {
       contractAddress: notes4[0].contractAddress.toString(),
       storageSlot: notes4[0].storageSlot.toString(),
       txHash: notes4[0].txHash.toString(),
-      nonce: notes4[0].nonce.toString(),
+      nonce: notes4[0].noteNonce.toString(),
     }
 
     // Extract STSNote fields from items array

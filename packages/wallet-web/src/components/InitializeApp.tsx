@@ -284,7 +284,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const storedDripperAddress = await contractService.getContractAddress("tokenDripper")
         const storedDAIAddress = await contractService.getContractAddress("DAI")
         const storedUSDCAddress = await contractService.getContractAddress("USDC")
-        const storedETHAddress = await contractService.getContractAddress("ETH")
+        const storedETHAddress = await contractService.getContractAddress("WETH")
 
         if (!storedDripperAddress || !storedUSDCAddress || !storedDAIAddress || !storedETHAddress) {
           if (!storedDripperAddress) {
@@ -339,7 +339,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             // Only deploy if we're at the right phase AND contracts don't exist
             if (initPhase < 3) return
 
-            console.log("Deploying new ETH contract...")
+            console.log("Deploying new WETH contract...")
 
             const token = faucetAssets[0]
             await tokenService.deployToken(

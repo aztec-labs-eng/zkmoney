@@ -22,9 +22,11 @@ export class TokenStorage {
   }
 
   private static saveTokensToLocalStorage(tokens: Map<string, Token>) {
+    console.log("[tokenService.saveTokensToLocalStorage]...")
     const network = NetworkStorage.getNetworkSync().name
     const allTokens = this.getAllNetworkTokens()
 
+    console.log("allTokens: ", allTokens)
     if (tokens) {
       // Ensure no duplicate tokens
       const uniqueTokens = Array.from(tokens.values())
@@ -33,10 +35,13 @@ export class TokenStorage {
         tokens = new Map(uniqueTokens.map((token) => [token.address, token]))
       }
 
+      console.log("uniqueTokens: ", uniqueTokens)
       const tokensArray = Array.from(tokens.entries())
+      console.log("tokensArray: ", tokensArray)
       allTokens[network] = tokensArray
       localStorage.setItem(TOKENS_LOCAL_STORAGE_KEY, JSON.stringify(allTokens))
     } else {
+      console.log("deleting network: ", network)
       delete allTokens[network]
       if (Object.keys(allTokens).length === 0) {
         localStorage.removeItem(TOKENS_LOCAL_STORAGE_KEY)
@@ -91,6 +96,7 @@ export class TokenStorage {
   }
 
   public static addToken(token: Token) {
+    console.log("[tokenService.addToken]...")
     const tokens = this.loadTokensFromLocalStorage() ?? new Map<string, Token>()
     assert(token.name, "Token name is required")
     assert(token.symbol, "Token symbol is required")
@@ -98,12 +104,16 @@ export class TokenStorage {
     assert(token.address, "Token address is required")
 
     const existingTokenIndex = tokens.has(token.address)
+    console.log("existingTokenIndex: ", existingTokenIndex)
     if (!existingTokenIndex) {
+      console.log("adding token: ", token)
       tokens.set(token.address, token)
     } else {
+      console.log("updating token: ", token)
       // Update the existing token if needed
       tokens.set(token.address, token)
     }
+    console.log("saving tokens: ", tokens)
     this.saveTokensToLocalStorage(tokens)
   }
 

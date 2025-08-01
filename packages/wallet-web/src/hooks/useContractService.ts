@@ -44,17 +44,10 @@ export const useContractService = () => {
         const network = await NetworkStorage.getNetwork()
         console.log("initializing contract service: ", network)
         setContractService(
-          ContractService.getInstance(
-            aztecNode,
-            pxe,
-            network.type as any,
-            import.meta.env.VITE_USE_HARDCODED_ARTIFACTS === "true"
-              ? {
-                  useHardcodedArtifact: true,
-                  useLocalArtifactForToken: true,
-                }
-              : undefined,
-          ),
+          ContractService.getInstance(aztecNode, pxe, network.type as any, {
+            useHardcodedArtifact: import.meta.env.VITE_USE_HARDCODED_ARTIFACTS === "true",
+            useLocalArtifactForToken: import.meta.env.VITE_USE_LOCAL_TOKEN_ARTIFACTS === "true",
+          }),
         )
       } catch (err) {
         console.error("Initialization failed:", err)
@@ -254,10 +247,10 @@ export const useContractService = () => {
     }
 
     // token
-    if (contractsChanged.includes("ETH") || contractsChanged.includes("tokenDripper")) {
+    if (contractsChanged.includes("WETH") || contractsChanged.includes("tokenDripper")) {
       BalanceStorage.clear()
       TokenStorage.clear()
-      contractService.removeContract("ETH")
+      contractService.removeContract("WETH")
       contractService.removeContract("DAI")
       contractService.removeContract("USDC")
       contractService.removeContract("tokenDripper")

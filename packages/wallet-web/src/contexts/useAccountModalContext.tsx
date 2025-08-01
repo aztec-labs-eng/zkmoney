@@ -50,7 +50,6 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
     // Only show modal on navigation to new routes (not including initial load)
     if ((isNewRoute && !hasBeenDismissedOnThisRoute) || !refreshed) {
       refreshed = true
-      console.log("setAccountCreateModalOpen 1")
       setAccountCreateModalOpen(true)
     }
 

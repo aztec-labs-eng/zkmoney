@@ -39,11 +39,11 @@ type DeployContractOptions = {
   deployerOfDeployerFPC?: AccountWallet
   l1Clients?: ExtendedViemWalletClient
   uploadArtifacts?: boolean
-  includes?: Exclude<ContractName, "tokenDripper" | "ETH" | "DAI" | "USDC">[]
+  includes?: Exclude<ContractName, "tokenDripper" | "WETH" | "DAI" | "USDC">[]
   tokenAddresses?: {
     USDC: string
     DAI: string
-    ETH: string
+    WETH: string
     tokenDripper: string
   }
 }
@@ -73,7 +73,7 @@ type ContractInfo = {
   identityRegistry: ContractAddressAndArtifactHash
   USDC: ContractAddressAndArtifactHash
   DAI: ContractAddressAndArtifactHash
-  ETH: ContractAddressAndArtifactHash
+  WETH: ContractAddressAndArtifactHash
   tokenDripper: ContractAddressAndArtifactHash
   obsidionAccount: {
     artifactHash: string
@@ -406,7 +406,7 @@ export async function deployContracts(
       address: { testnet: "", mainnet: "" },
       artifactHash: "",
     },
-    ETH: {
+    WETH: {
       address: { testnet: "", mainnet: "" },
       artifactHash: "",
     },
@@ -502,10 +502,10 @@ export async function deployContracts(
       },
       artifactHash: tokenArtifactHash,
     }
-    updatedContractInfo.ETH = {
+    updatedContractInfo.WETH = {
       address: {
-        ...existingContractInfo.ETH.address,
-        [networkName]: options.tokenAddresses?.ETH!,
+        ...existingContractInfo.WETH.address,
+        [networkName]: options.tokenAddresses?.WETH!,
       },
       artifactHash: tokenArtifactHash,
     }

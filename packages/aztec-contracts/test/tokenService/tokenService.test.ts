@@ -117,9 +117,9 @@ describe("TokenService", () => {
     expect(tokenInfo.decimals).toBe(9)
   })
 
-  it("should get eth token price", async () => {
-    const ethTokenPrice = await tokenService.getTokenPrice(["ETH"])
-    console.log("ethTokenPrice: ", ethTokenPrice)
+  it("should get weth token price", async () => {
+    const ethTokenPrice = await tokenService.getTokenPrice(["WETH"])
+    console.log("wethTokenPrice: ", ethTokenPrice)
     expect(ethTokenPrice).toBeDefined()
   })
 

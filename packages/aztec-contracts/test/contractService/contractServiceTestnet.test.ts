@@ -78,7 +78,7 @@ describe("Contract Service Tests", () => {
       address: "0x0abc065223cb9ab0ead9be27b01dbeb2f3021adf72fadca878ab82d3764978ed",
       artifactHash: "0x217f3c01920ffedba3248df467db566b65fe4f419afe00a6fd68c38ea9e4fc7a",
     },
-    ETH: {
+    WETH: {
       address: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
       artifactHash: "0x091b579c28e2f540a96662e90014d1a2520b2198ae6f7252b5299cb0a1fe6c01",
     },
@@ -249,11 +249,11 @@ describe("Contract Service Tests", () => {
       ),
     ).toBe(true)
 
-    //tokens.ETH
-    const ethTokenAddress = await contractService.getContractAddress("ETH")
-    console.log("ETH Token Address:", ethTokenAddress)
+    //tokens.WETH
+    const ethTokenAddress = await contractService.getContractAddress("WETH")
+    console.log("WETH Token Address:", ethTokenAddress)
     expect(ethTokenAddress).toBeDefined()
-    expect(ethTokenAddress?.equals(AztecAddress.fromString(TESTNET_CONTRACTS.ETH.address))).toBe(
+    expect(ethTokenAddress?.equals(AztecAddress.fromString(TESTNET_CONTRACTS.WETH.address))).toBe(
       true,
     )
 
@@ -306,8 +306,8 @@ describe("Contract Service Tests", () => {
     console.log("Email Registry Class ID:", emailRegistryClassId)
     expect(emailRegistryClassId).toBeDefined()
 
-    ethTokenClassId = await contractService.getClassIdForContract("ETH")
-    console.log("ETH Token Class ID:", ethTokenClassId)
+    ethTokenClassId = await contractService.getClassIdForContract("WETH")
+    console.log("WETH Token Class ID:", ethTokenClassId)
     expect(ethTokenClassId).toBeDefined()
 
     daiTokenClassId = await contractService.getClassIdForContract("DAI")
@@ -338,8 +338,8 @@ describe("Contract Service Tests", () => {
     console.log("Email Registry Class ID:", emailRegistryClassId2)
     expect(emailRegistryClassId2).toBe(emailRegistryClassId)
 
-    const ethTokenClassId2 = await contractService.getClassIdForContract("ETH")
-    console.log("ETH Token Class ID:", ethTokenClassId2)
+    const ethTokenClassId2 = await contractService.getClassIdForContract("WETH")
+    console.log("WETH Token Class ID:", ethTokenClassId2)
     expect(ethTokenClassId2).toBe(ethTokenClassId)
 
     const daiTokenClassId2 = await contractService.getClassIdForContract("DAI")
@@ -392,7 +392,7 @@ describe("Contract Service Tests", () => {
     // console.log("Dev Module Artifact:", devModuleArtifact)
     expect(isContractArtifact(devModuleArtifact)).toBe(true)
     expect(devModuleArtifact).toHaveProperty("functions")
-    const ethTokenAddressArtifact = await contractService.getArtifactForContract("ETH")
+    const ethTokenAddressArtifact = await contractService.getArtifactForContract("WETH")
     expect(isContractArtifact(ethTokenAddressArtifact)).toBe(true)
     expect(ethTokenAddressArtifact).toHaveProperty("functions")
 
@@ -428,7 +428,7 @@ describe("Contract Service Tests", () => {
       })
 
       // Test that token contracts use local artifacts
-      const ethTokenArtifact = await contractService.getArtifactForContract("ETH")
+      const ethTokenArtifact = await contractService.getArtifactForContract("WETH")
       expect(isContractArtifact(ethTokenArtifact)).toBe(true)
       expect(ethTokenArtifact).toHaveProperty("functions")
 
@@ -652,15 +652,15 @@ describe("Contract Service Tests", () => {
     console.log("usdcContractMetadata", usdcContractMetadata)
     expect(usdcContractMetadata.contractInstance).toBeDefined()
 
-    // Test ETH and DAI if they now have artifacts in the registry
+    // Test WETH and DAI if they now have artifacts in the registry
     try {
       const ethContractMetadata = await pxe.getContractMetadata(
-        AztecAddress.fromString(TESTNET_CONTRACTS.ETH.address),
+        AztecAddress.fromString(TESTNET_CONTRACTS.WETH.address),
       )
       console.log("ethContractMetadata", ethContractMetadata)
       expect(ethContractMetadata.contractInstance).toBeDefined()
     } catch (error) {
-      console.log("ETH contract not registered, which is expected if artifact is not in registry")
+      console.log("WETH contract not registered, which is expected if artifact is not in registry")
     }
 
     try {

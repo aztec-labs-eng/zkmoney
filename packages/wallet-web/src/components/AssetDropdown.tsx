@@ -39,7 +39,9 @@ export function AssetDropdown({
           <>
             <img src={selectedAsset.logo} alt="logo" className="w-6 h-6" />
             <span className="flex-1 text-left">
-              {selectedAsset.name} ({selectedAsset.symbol})
+              {selectedAsset.name === selectedAsset.symbol
+                ? selectedAsset.name
+                : selectedAsset.name + "(" + selectedAsset.symbol + ")"}
             </span>
           </>
         ) : (

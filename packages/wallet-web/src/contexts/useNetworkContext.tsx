@@ -40,7 +40,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   // Load networks from storage on initial load
   useEffect(() => {
     const loadNetworks = async () => {
-      console.log("loadNetworks in useNetworkContext")
       const storedNetworks = await NetworkStorage.getAllNetworkConfigs()
       setNetworks(Object.values(storedNetworks))
 

@@ -291,7 +291,7 @@ export function PayToEmail() {
 
   // Add effect to update selectedAsset when assets are loaded
   useEffect(() => {
-    if ((!assets || assets.length === 0) && loadAssets && !hasAttemptedLoad.current) {
+    if (tokenService && (!assets || assets.length === 0) && !hasAttemptedLoad.current) {
       // Mark that we've attempted to load assets to prevent infinite loops
       hasAttemptedLoad.current = true
 
@@ -301,7 +301,7 @@ export function PayToEmail() {
       setSelectedAsset(assets[0])
       console.log("Setting initial selectedAsset:", assets[0].symbol)
     }
-  }, [assets, selectedAsset, loadAssets])
+  }, [tokenService, assets, selectedAsset])
 
   // Clear any previous status when email changes (no longer needed with auto-lookup)
   useEffect(() => {
@@ -656,7 +656,7 @@ export function PayToEmail() {
                 <span>
                   Amount:{" "}
                   <span className="font-medium">
-                    {paymentData.amount} {selectedAsset?.symbol || "ETH"}
+                    {paymentData.amount} {selectedAsset?.symbol || "WETH"}
                   </span>
                 </span>
               </p>

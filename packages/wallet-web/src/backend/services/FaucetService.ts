@@ -25,8 +25,8 @@ export class FaucetService {
 
     const queueService = TransactionQueueService.getInstance()
     const queueId = queueService.addToQueue(`Receiving ${tokenType} Faucet Tokens`, 150000)
-    queueService.updateStatus(queueId, "signing", 10)
 
+    // this should be shown after signing
     queueService.updateStatus(queueId, "proving and sending", 40)
 
     try {
@@ -55,6 +55,7 @@ export class FaucetService {
       const result = await this.tokenService.dripToken(token, asset.amount, false)
       const txHash = (await result.txHash).toString()
 
+      console.log("TokenStorage.addToken(token)..")
       // Just add the token globally, no longer to the account specifically
       TokenStorage.addToken(token)
 
@@ -112,19 +113,19 @@ export type FaucetAsset = {
 
 export const faucetAssets: FaucetAsset[] = [
   {
-    name: "Ethereum",
-    symbol: "ETH",
+    name: "WETH",
+    symbol: "WETH",
     decimals: DEFAULT_DECIMALS,
     amount: "3",
   },
   {
-    name: "Dai Stablecoin",
+    name: "DAI",
     symbol: "DAI",
     decimals: 9,
     amount: "1000",
   },
   {
-    name: "USD Coin",
+    name: "USDC",
     symbol: "USDC",
     decimals: USDC_DECIMALS,
     amount: "1000",
@@ -133,7 +134,7 @@ export const faucetAssets: FaucetAsset[] = [
 
 // Helper function to get logo for a token symbol
 export function getLogoForSymbol(symbol: string): string {
-  if (symbol === "ETH") return ASSET_CONSTANTS.ETH.logo
+  if (symbol === "WETH") return ASSET_CONSTANTS.WETH.logo
   if (symbol === "DAI") return ASSET_CONSTANTS.DAI.logo
   if (symbol === "USDC") return ASSET_CONSTANTS.USDC.logo
   return ASSET_CONSTANTS.ANY.logo
@@ -141,7 +142,7 @@ export function getLogoForSymbol(symbol: string): string {
 
 // Helper function to get price for a token symbol
 export function getPriceForSymbol(symbol: string): number {
-  if (symbol === "ETH") return ASSET_CONSTANTS.ETH.price
+  if (symbol === "WETH") return ASSET_CONSTANTS.WETH.price
   if (symbol === "DAI") return ASSET_CONSTANTS.DAI.price
   if (symbol === "USDC") return ASSET_CONSTANTS.USDC.price
   return ASSET_CONSTANTS.ANY.price

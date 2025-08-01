@@ -346,7 +346,7 @@ const DEFAULT_CONTRACTS_NAME = [
   "devModule",
   "emailRegistry",
   "identityRegistry",
-  "ETH",
+  "WETH",
   "DAI",
   "USDC",
   "tokenDripper",
@@ -392,13 +392,12 @@ const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOp
       `${dirPath}/identity_registry/identity_registry-IdentityRegistry.json`,
     )
   }
-  if (contract === "USDC" || contract === "DAI" || contract === "ETH") {
+  if (contract === "USDC" || contract === "DAI" || contract === "WETH") {
     if (options?.useLocalArtifactForToken) {
       artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
     } else {
-      return (
-        await dynamicImport(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`)
-      ).TokenContractArtifact as ContractArtifact
+      return (await import(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`))
+        .TokenContractArtifact as ContractArtifact
     }
   }
   if (contract === "tokenDripper") {
@@ -406,9 +405,7 @@ const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOp
       artifactJson = await dynamicImport(`${dirPath}/dripper/dripper-Dripper.json`)
     } else {
       return (
-        await dynamicImport(
-          `@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`,
-        )
+        await import(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`)
       ).DripperContractArtifact as ContractArtifact
     }
   }
@@ -590,8 +587,8 @@ export class ContractService {
   public async fetchAddressesForRegistry(): Promise<void> {
     console.log(`fetchAddressesForRegistry...`)
 
-    // useHardcodedArtifact true means we are using local contracts and artifacts
-    if (this.artifactOptions.useHardcodedArtifact) return
+    // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
+    if (this.artifactOptions.useHardcodedArtifact && this.network === "sandbox") return
 
     try {
       // TODO: make this promise

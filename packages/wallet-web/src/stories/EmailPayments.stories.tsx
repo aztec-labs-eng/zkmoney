@@ -21,7 +21,7 @@ const mockAccountContext = {
 const mockAssetContext = {
   assets: [
     {
-      symbol: "ETH",
+      symbol: "WETH",
       name: "Ethereum",
       address: "0x2345678901234567890123456789012345678901",
       decimals: DEFAULT_DECIMALS,

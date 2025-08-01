@@ -21,7 +21,7 @@ export class DevAuthenticator implements ObsidionAuthenticatorInterface {
   }
 
   async getPubkeys(): Promise<Buffer> {
-    return Buffer.from([])
+    return Buffer.alloc(64)
   }
 
   async getInstallKeys(): Promise<Fr[]> {
@@ -38,7 +38,7 @@ export class DevAuthenticator implements ObsidionAuthenticatorInterface {
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[DEV] createAuthWit...")
-    return Promise.resolve(new AuthWitness(messageHash, padWitness([0, this.address.toField()])))
+    return Promise.resolve(new AuthWitness(messageHash, padWitness([this.address.toField()])))
   }
 
   rotate(newAuthKey: Buffer) {

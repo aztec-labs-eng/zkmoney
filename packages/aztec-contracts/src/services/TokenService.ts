@@ -68,7 +68,7 @@ export class TokenService extends EventEmitter {
       await Promise.allSettled([
         instance.contractService.registerContractWithName("DAI"),
         instance.contractService.registerContractWithName("USDC"),
-        instance.contractService.registerContractWithName("ETH"),
+        instance.contractService.registerContractWithName("WETH"),
         instance.contractService.registerContractWithName("tokenDripper"),
       ])
 
@@ -621,7 +621,7 @@ export class TokenService extends EventEmitter {
   }
 
   //do not think this is needed here, can probs remove
-  public async getTokenPrice(symbol: string[] = ["eth"]) {
+  public async getTokenPrice(symbol: string[] = ["weth"]) {
     try {
       // First try to get from the email registry server
       try {
@@ -856,7 +856,6 @@ export class TokenService extends EventEmitter {
                 tokenAddress,
                 wallet.getAddress(),
               )
-              console.log("rawPrivateBalance: ", rawPrivateBalance)
               return Number(formatUnits(rawPrivateBalance, token.decimals))
             } catch (error) {
               console.error(`Error fetching private balance for token ${token.address}:`, error)

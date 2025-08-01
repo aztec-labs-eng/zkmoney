@@ -256,11 +256,11 @@ export const useAsset = () => {
 
     // 3. Try matching by name for common tokens (more reliable for some tokens)
     const nameLower = token.name.toLowerCase()
-    if (nameLower.includes("ethereum") || nameLower === "eth") {
-      return ASSET_CONSTANTS.ETH
-    } else if (nameLower.includes("dai") || nameLower === "dai stablecoin") {
+    if (nameLower.includes("weth")) {
+      return ASSET_CONSTANTS.WETH
+    } else if (nameLower.includes("dai")) {
       return ASSET_CONSTANTS.DAI
-    } else if (nameLower.includes("usd coin") || nameLower === "usdc") {
+    } else if (nameLower.includes("usdc")) {
       return ASSET_CONSTANTS.USDC
     }
 
@@ -288,9 +288,9 @@ export const useAsset = () => {
       }
 
       if (ethData && ethData.usd) {
-        ASSET_CONSTANTS.ETH.price = ethData.usd
-        ASSET_CONSTANTS.ETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
-        ASSET_CONSTANTS.ETH.changeAmount = parseFloat(
+        ASSET_CONSTANTS.WETH.price = ethData.usd
+        ASSET_CONSTANTS.WETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
+        ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
           ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2),
         )
       }
@@ -300,7 +300,7 @@ export const useAsset = () => {
       ASSET_CONSTANTS.USDC.price = 1.0
 
       console.log("Updated asset prices:", {
-        ETH: ASSET_CONSTANTS.ETH.price,
+        WETH: ASSET_CONSTANTS.WETH.price,
         DAI: ASSET_CONSTANTS.DAI.price,
         USDC: ASSET_CONSTANTS.USDC.price,
       })
