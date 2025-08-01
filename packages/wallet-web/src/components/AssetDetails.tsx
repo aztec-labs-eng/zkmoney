@@ -50,9 +50,10 @@ function SendComponent({
   setRecipient,
   amount,
   handleAmountChange,
-  isShieldOrUnshield,
+  isSelfTransfer,
   selectedAsset,
   amountError,
+  selfTransferError,
   emailLookupStatus,
   isEmailLookupLoading,
   isEmailRecipient,
@@ -69,9 +70,10 @@ function SendComponent({
   setRecipient: (recipient: { label: string; value: string }) => void
   amount: string
   handleAmountChange: (e: React.ChangeEvent<HTMLInputElement>) => void
-  isShieldOrUnshield: boolean
+  isSelfTransfer: boolean
   selectedAsset: Asset
   amountError: string | undefined
+  selfTransferError: string | undefined
   emailLookupStatus: EmailLookupStatus | null
   isEmailLookupLoading: boolean
   isEmailRecipient: boolean
@@ -377,12 +379,21 @@ function SendComponent({
         </div>
       </div>
 
-      {isShieldOrUnshield && selectedAsset && (
-        <div className="text-sm text-center text-green-600 dark:text-green-500">
-          By specifying the current account as the recipient <br />
-          you will transfer {amount} {selectedAsset.symbol} from <strong>{sourceType}</strong>{" "}
-          balance to <strong>{destinationType}</strong> balance
-        </div>
+      {isSelfTransfer && selectedAsset && (
+        <>
+          {sourceType === destinationType ? (
+            <div className="text-sm text-center text-red-600 dark:text-red-500">
+              Invalid transaction type. When sending to yourself, you must transfer between
+              different balance types (private ↔ public).
+            </div>
+          ) : (
+            <div className="text-sm text-center text-green-600 dark:text-green-500">
+              By specifying the current account as the recipient <br />
+              you will transfer {amount} {selectedAsset.symbol} from <strong>{sourceType}</strong>{" "}
+              balance to <strong>{destinationType}</strong> balance
+            </div>
+          )}
+        </>
       )}
     </div>
   )
@@ -425,11 +436,12 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   useServiceStatus(tokenService, queueId)
   useServiceStatus(payToEmailService, queueId)
 
-  const [isShieldOrUnshield, setIsShieldOrUnshield] = useState<boolean>(false)
+  const [isSelfTransfer, setIsSelfTransfer] = useState<boolean>(false)
   const [sourceType, setSourceType] = useState<"public" | "private">("private")
   const [destinationType, setDestinationType] = useState<"public" | "private">("private")
   const [amount, setAmount] = useState<string>("")
   const [amountError, setAmountError] = useState<string>()
+  const [selfTransferError, setSelfTransferError] = useState<string>()
   const [recipient, setRecipient] = useState<{ label: string; value: string }>({
     label: "",
     value: "",
@@ -566,11 +578,20 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     const address = obsidionAccount.getAddress().toString()
 
     if (address === recipient.value) {
-      setIsShieldOrUnshield(true)
+      setIsSelfTransfer(true)
+      // Check if it's an invalid self-transfer (private-to-private or public-to-public)
+      if (sourceType === destinationType) {
+        setSelfTransferError(
+          "Invalid transaction type. When sending to yourself, you must transfer between different balance types (private ↔ public).",
+        )
+      } else {
+        setSelfTransferError(undefined)
+      }
     } else {
-      setIsShieldOrUnshield(false)
+      setIsSelfTransfer(false)
+      setSelfTransferError(undefined)
     }
-  }, [obsidionAccount, recipient])
+  }, [obsidionAccount, recipient, sourceType, destinationType])
 
   // Add effect to force private-to-private for unregistered emails
   useEffect(() => {
@@ -655,6 +676,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     setSourceType("private")
     setDestinationType("private")
     setError(undefined)
+    setAmountError(undefined)
+    setSelfTransferError(undefined)
     setSendTxHash(undefined)
     setOriginalEmail("")
     setPersistedEmailLookupStatus(null)
@@ -704,7 +727,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       return
     }
 
-    if (amountError || parseFloat(amount) === 0) {
+    if (amountError || selfTransferError || parseFloat(amount) === 0) {
       return
     }
 
@@ -1116,9 +1139,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 setRecipient={setRecipient}
                 amount={amount}
                 handleAmountChange={handleAmountChange}
-                isShieldOrUnshield={isShieldOrUnshield}
+                isSelfTransfer={isSelfTransfer}
                 selectedAsset={selectedAsset}
                 amountError={amountError}
+                selfTransferError={selfTransferError}
                 emailLookupStatus={emailLookupStatus}
                 isEmailLookupLoading={isEmailLookupLoading}
                 isEmailRecipient={isEmailRecipient}
@@ -1152,6 +1176,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       disabled={
                         !amount ||
                         !!amountError ||
+                        !!selfTransferError ||
                         (!recipient.value && !isEmailRecipient) ||
                         (recipient.value === "..." && !isEmailRecipient) ||
                         isEmailLookupLoading ||
@@ -1163,6 +1188,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       isLoading ||
                       !amount ||
                       !!amountError ||
+                      !!selfTransferError ||
                       (!recipient.value && !isEmailRecipient) ||
                       (recipient.value === "..." && !isEmailRecipient) ||
                       isEmailLookupLoading ||
