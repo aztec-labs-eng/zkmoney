@@ -63,8 +63,8 @@ describe("Contract Service Tests", () => {
       signingKey: "0x0a498d26a304660b8562fdecf82c5146c1554ced1546b4bf855d6f4c308a9e3b",
     },
     webauthnModule: {
-      address: "0x305c5ce76dd976a9c6d9e123bc566a035e47327270a612d591b399415c4cd377",
-      artifactHash: "0x1971111e5c5e189717941ac92f2505d682bc0b407513781161f25d3fbd2909f4",
+      address: "0x1263063f2dc152a6a0ef8cd566bb6beec318f47fd3cefd3aba2e957884c75d88",
+      artifactHash: "0x0cae204dff8f1cbb48f5fb65240d4b75289011c6c58b06f2621797cd32087a66",
     },
     devModule: {
       address: "0x0c93c11b5bbe575190c8b4d203a1e97f3ded52715a06abc4dc99d6bada9faca1",
@@ -98,7 +98,7 @@ describe("Contract Service Tests", () => {
       artifactHash: "0x1983f729767d16106b8e180fcab2eadbe737c836ad90f44c38574aa63ae86fe8",
     },
     obsidionAccount: {
-      artifactHash: "0x12cf537cfec2195989f08f4ddad2849c9facaeeb1d9ef672e87052ae2c84e5cf",
+      artifactHash: "0x03898c0753a5c709f23f3ad287a3e06b4534b39b6df4c619f9493a59a135c0e2",
     },
   }
 
