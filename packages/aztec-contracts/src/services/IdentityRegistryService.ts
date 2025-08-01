@@ -1,6 +1,6 @@
 import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
-import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { GasSettings } from "@aztec/stdlib/gas"
+import { EventEmitter } from "eventemitter3"
 import {
   FEE_MULTIPLIER,
   TESTNET_TIMEOUT,
@@ -9,9 +9,9 @@ import {
   IdentityTransactionResult,
   simulatePublicCall,
 } from "../utils/index.js"
-import { EventEmitter } from "eventemitter3"
-import { KernelAccountWalletWithKey } from "../kernel/KernelAccountWalletWithKey.js"
+import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { ContractService } from "./ContractService.js"
+import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 export interface ContractProofData {
   vkeys: {
@@ -160,7 +160,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async checkOtherUserZkID(
-    account: KernelAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey,
     address: AztecAddress,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -172,7 +172,7 @@ export class IdentityRegistryService extends EventEmitter {
     return valid
   }
 
-  public async checkExistingzkID(account: KernelAccountWalletWithKey): Promise<boolean> {
+  public async checkExistingzkID(account: ObsidionAccountWalletWithKey): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
@@ -189,7 +189,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async add_zkID(
-    account: AccountWallet,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
@@ -257,7 +257,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async remove_zkID_with_proof(
-    account: AccountWallet,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
@@ -313,7 +313,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async remove_zkID_with_address(
-    account: AccountWallet,
+    account: ObsidionAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<IdentityTransactionResult> {
     this.emit("status", "initializing", 10)
@@ -367,7 +367,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async is_valid_zkID(
-    account: KernelAccountWalletWithKey | AccountWallet,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     zk_id: bigint,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -376,7 +376,7 @@ export class IdentityRegistryService extends EventEmitter {
     }
     try {
       let isValid: boolean
-      if (account instanceof KernelAccountWalletWithKey) {
+      if (account instanceof ObsidionAccountWalletWithKey) {
         //turn zkid from string to 0x bigint
         const args = [Fr.fromString(zk_id.toString())]
         isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
@@ -392,7 +392,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async get_address_from_zkID(
-    account: KernelAccountWalletWithKey | AccountWallet,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
     zk_id: bigint,
   ): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -402,7 +402,7 @@ export class IdentityRegistryService extends EventEmitter {
 
     try {
       let address: AztecAddress
-      if (account instanceof KernelAccountWalletWithKey) {
+      if (account instanceof ObsidionAccountWalletWithKey) {
         const args = [Fr.fromString(zk_id.toString())]
         const response = await this.simulatePublicGetAddressFromZkID(
           args,
@@ -429,7 +429,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async get_zkID_from_address(
-    account: KernelAccountWalletWithKey | AccountWallet,
+    account: ObsidionAccountWalletWithKey | AccountWallet,
   ): Promise<any> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
@@ -439,7 +439,7 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       let zkID: Fr
       const address = account.getAddress()
-      if (account instanceof KernelAccountWalletWithKey) {
+      if (account instanceof ObsidionAccountWalletWithKey) {
         const args = [address.toField()]
         const response = await this.simulatePublicGetZkIDFromAddress(
           args,
@@ -467,7 +467,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async simulatePublicIsValidZkID(
     args: Fr[],
-    account: KernelAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey,
     contractAddress: AztecAddress,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -491,7 +491,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async simulatePublicGetZkIDFromAddress(
     args: Fr[],
-    account: KernelAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey,
     contractAddress: AztecAddress,
   ): Promise<Fr[][]> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -514,7 +514,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async simulatePublicGetAddressFromZkID(
     args: Fr[],
-    account: KernelAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey,
     contractAddress: AztecAddress,
   ): Promise<Fr[][]> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -538,7 +538,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async simulateIsValidAddress(
     args: Fr[],
-    account: KernelAccountWalletWithKey,
+    account: ObsidionAccountWalletWithKey,
     contractAddress: AztecAddress,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -567,7 +567,7 @@ export class IdentityRegistryService extends EventEmitter {
           maxFeesPerGas: (await this.admin.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
         }),
       },
-      nonce: Fr.random(),
+      txNonce: Fr.random(),
       cancellable: true,
     }
 

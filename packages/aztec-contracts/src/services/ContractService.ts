@@ -11,12 +11,16 @@ import {
   NoirCompiledContract,
 } from "@aztec/aztec.js"
 import { ContractArtifact, ContractArtifactSchema, loadContractArtifact } from "@aztec/stdlib/abi"
-import { computePartialAddress, ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import {
+  CompleteAddress,
+  computePartialAddress,
+  ContractInstanceWithAddress,
+} from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
 import { assert } from "ts-essentials"
 
-export const CONTRACT_SERVICE_VERSION = "0.0.1"
+export const CONTRACT_SERVICE_VERSION = "0.2.0"
 const networks = ["testnet", "sandbox"]
 
 interface MyscContractData {
@@ -24,12 +28,13 @@ interface MyscContractData {
   burnerContract: boolean
 }
 
-type NetworkType = "testnet" | "sandbox"
-type ArtifactType = "hardcoded" | "remote"
-type GetArtifactOptions = {
-  type: ArtifactType
-  hardcodeArtifactPath?: string
+interface ArtifactOptions {
+  useHardcodedArtifact: boolean
+  useLocalArtifactForToken: boolean
+  dirPath?: string
 }
+
+type NetworkType = "testnet" | "sandbox"
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {
@@ -335,13 +340,13 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
 }
 
 const DEFAULT_CONTRACTS_NAME = [
-  "kernelAccount",
+  "obsidionAccount",
   "obsidionDeployerFPC",
   "webauthnModule",
   "devModule",
   "emailRegistry",
   "identityRegistry",
-  "ETH",
+  "WETH",
   "DAI",
   "USDC",
   "tokenDripper",
@@ -350,60 +355,67 @@ const DEFAULT_CONTRACTS_NAME = [
 
 export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
 
-const getHardcodedArtifact = async (contract: ContractName, path?: string) => {
-  if (path) {
-    return loadContractArtifact(await dynamicImport(path))
-  }
+export const isContractArtifact = (obj: any): obj is ContractArtifact => {
+  return obj && typeof obj === "object" && "functions" in obj && "name" in obj
+}
 
-  const dirPath = "../../contracts"
+const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOptions) => {
+  console.log("getHardcodedArtifact", contract, options)
+
+  const dirPath = options?.dirPath || "../../src/artifacts/target"
   let artifactJson = null
-  if (contract === "kernelAccount") {
-    artifactJson = await dynamicImport(
-      `${dirPath}/account/target/kernel_account-KernelAccount.json`,
-    )
+
+  if (contract === "obsidionAccount") {
+    artifactJson = await dynamicImport(`${dirPath}/account/obsidion_account-ObsidionAccount.json`)
   }
   if (contract === "obsidionDeployerFPC") {
+    console.log("loading obsidion deployer fpc artifact")
     artifactJson = await dynamicImport(
-      `${dirPath}/obsidion_deployer_fpc/target/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
+      `${dirPath}/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
     )
   }
   if (contract === "webauthnModule") {
     artifactJson = await dynamicImport(
-      `${dirPath}/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json`,
+      `${dirPath}/webauthn/webauthn_authenticator-WebauthnModule.json`,
     )
   }
   if (contract === "devModule") {
-    artifactJson = await dynamicImport(
-      `${dirPath}/authenticators/dev/target/dev_authenticator-DevModule.json`,
-    )
+    artifactJson = await dynamicImport(`${dirPath}/dev/dev_authenticator-DevModule.json`)
   }
   if (contract === "emailRegistry") {
     artifactJson = await dynamicImport(
-      `${dirPath}/email_registry/target/email_registry-EmailRegistry.json`,
+      `${dirPath}/email_registry/email_registry-EmailRegistry.json`,
     )
   }
   if (contract === "identityRegistry") {
     artifactJson = await dynamicImport(
-      `${dirPath}/identity_registry/target/identity_registry-IdentityRegistry.json`,
+      `${dirPath}/identity_registry/identity_registry-IdentityRegistry.json`,
     )
   }
-  if (contract === "USDC") {
-    artifactJson = await dynamicImport(`${dirPath}/aztec_token/target/token-Token.json`)
-  }
-  if (contract === "ETH" || contract === "DAI") {
-    const artifact = (await dynamicImport("@aztec/noir-contracts.js/Token")).TokenContractArtifact
-    return artifact
+  if (contract === "USDC" || contract === "DAI" || contract === "WETH") {
+    if (options?.useLocalArtifactForToken) {
+      artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
+    } else {
+      return (await import(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`))
+        .TokenContractArtifact as ContractArtifact
+    }
   }
   if (contract === "tokenDripper") {
-    artifactJson = await dynamicImport(`${dirPath}/dripper/target/dripper-Dripper.json`)
+    if (options?.useLocalArtifactForToken) {
+      artifactJson = await dynamicImport(`${dirPath}/dripper/dripper-Dripper.json`)
+    } else {
+      return (
+        await import(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`)
+      ).DripperContractArtifact as ContractArtifact
+    }
   }
   if (contract === "accountEscrow") {
     artifactJson = await dynamicImport(
-      `${dirPath}/account_escrow/target/account_escrow-AccountEscrow.json`,
+      `${dirPath}/account_escrow/account_escrow-AccountEscrow.json`,
     )
   }
 
-  return artifactJson ? loadContractArtifact(artifactJson as NoirCompiledContract) : null
+  return loadContractArtifact(artifactJson as NoirCompiledContract)
 }
 
 const dynamicImport = async (path: string) => {
@@ -423,6 +435,7 @@ export class ContractService {
   private addressRegistryURL: string
   private artifactRegistryURL: string
   private contracts: ContractName[]
+  private artifactOptions: ArtifactOptions
   // Singleton instance
   private static instance: ContractService | null = null
 
@@ -433,6 +446,7 @@ export class ContractService {
     node?: AztecNode,
     pxe?: PXE,
     network?: NetworkType,
+    artifactOptions?: ArtifactOptions,
     addressRegistryURL: string = ADDRESS_REGISTRY_URL,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
@@ -456,6 +470,7 @@ export class ContractService {
         addressRegistryURL,
         artifactRegistryURL,
         contracts,
+        artifactOptions,
       )
       console.log("ContractService instance created")
     }
@@ -477,6 +492,7 @@ export class ContractService {
     addressRegistryURL: string,
     artifactRegistryURL: string,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
+    artifactOptions?: ArtifactOptions,
   ) {
     this.storage = storage
     this.node = node
@@ -485,6 +501,10 @@ export class ContractService {
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
     this.contracts = contracts
+    this.artifactOptions = artifactOptions || {
+      useHardcodedArtifact: false,
+      useLocalArtifactForToken: false,
+    }
   }
 
   /**
@@ -546,11 +566,32 @@ export class ContractService {
   }
 
   /**
+   * Get the current artifact options
+   */
+  public getArtifactOptions(): ArtifactOptions {
+    return { ...this.artifactOptions }
+  }
+
+  /**
+   * Set the artifact options
+   */
+  public setArtifactOptions(options: ArtifactOptions): void {
+    this.artifactOptions = { ...options }
+    // Clear artifact cache when options change
+    this.clearArtifactCache()
+  }
+
+  /**
    * Fetch registry data from the Obsidion registry
    */
   public async fetchAddressesForRegistry(): Promise<void> {
     console.log(`fetchAddressesForRegistry...`)
+
+    // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
+    if (this.artifactOptions.useHardcodedArtifact && this.network === "sandbox") return
+
     try {
+      // TODO: make this promise
       const response = await fetch(this.addressRegistryURL)
 
       if (!response.ok) {
@@ -566,6 +607,7 @@ export class ContractService {
       // Set the contract addresses into map
       for (const contract of this.contracts) {
         const contractData = contractsData[contract]
+
         // address is a nested object in the registry
         const rawAddress = contractData.address?.[this.network]
         if (rawAddress && typeof rawAddress === "string") {
@@ -576,6 +618,7 @@ export class ContractService {
             console.error(`Error parsing address for ${contract}:`, error)
           }
         }
+
         const artifactHash = contractData.artifactHash
         if (artifactHash) {
           this.storage.setArtifactHashCache(contract, artifactHash)
@@ -737,11 +780,8 @@ export class ContractService {
   // also, in sandbox, you wanna load the artifact with the class id deployed on testnet.
   // how to handle this?
 
-  public async getArtifactForContract(
-    contract: ContractName,
-    options?: GetArtifactOptions,
-  ): Promise<ContractArtifact> {
-    console.log("getting artifact for contract", contract, "on netwrok", this.network)
+  public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
+    console.log("getting artifact for contract", contract, "on network", this.network)
     // Check if already cached
     const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
     if (cachedArtifactPromise) {
@@ -749,12 +789,14 @@ export class ContractService {
       return await cachedArtifactPromise
     }
 
-    const { type, hardcodeArtifactPath } = options || {}
-
-    // if its node env, e.g. testing, we load the artifact from the local path
-    if (this.storage instanceof NodeContractServiceStorage && type === "hardcoded") {
-      const artifact = getHardcodedArtifact(contract, hardcodeArtifactPath)
-      this.storage.setArtifactCache(contract, artifact)
+    // if useHardcodedArtifact is true, load the artifact from the local path
+    if (this.artifactOptions.useHardcodedArtifact) {
+      const artifact = await getHardcodedArtifact(contract, this.artifactOptions)
+      if (!artifact) {
+        throw new Error(`No hardcoded artifact found for contract ${contract}`)
+      }
+      console.log("setting artifact cache for", contract, artifact.name)
+      this.storage.setArtifactCache(contract, Promise.resolve(artifact))
       return artifact
     }
 
@@ -783,33 +825,52 @@ export class ContractService {
     }
   }
 
-  // how to optionally load hardcoded artifacts?
-  public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
-    const addressString = address.toString()
-    try {
-      const instance = await this.getContractInstanceWithAddress(address)
-      const classId = instance.currentContractClassId
-      const artifactHash = await this.getArtifactHashByClassId(classId)
-      return await this.getArtifactByHash(artifactHash)
-    } catch (error) {
-      console.error(`Error getting artifact for address ${addressString}:`, error)
-      throw error
-    }
-  }
+  // Add a cache for artifacts by address
+  private artifactByAddressCache: Map<string, Promise<ContractArtifact>> = new Map()
 
   // how to optionally load hardcoded artifacts?
-  public async getArtifactForClassId(classId: Fr): Promise<ContractArtifact> {
-    const classIdString = classId.toString()
-    console.log(
-      `Downloading artifact for class ID ${classIdString} from ${this.artifactRegistryURL}/${classIdString}.json`,
-    )
-    try {
-      const artifactHash = await this.getArtifactHashByClassId(classId)
-      return await this.getArtifactByHash(artifactHash)
-    } catch (error) {
-      console.error(`Error getting artifact for class ID ${classId}:`, error)
-      throw error
+  public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
+    const addressKey = address.toString()
+    // Check cache first
+    if (this.artifactByAddressCache.has(addressKey)) {
+      return await this.artifactByAddressCache.get(addressKey)!
     }
+
+    // Otherwise, load and cache
+    const artifactPromise = (async () => {
+      try {
+        // Reverse lookup: find contract name by address
+        const contractAddressMap = this.storage.getContractAddressMap()
+        let contractName: ContractName | undefined = undefined
+        for (const [name, addr] of contractAddressMap.entries()) {
+          if (addr.equals(address)) {
+            contractName = name
+            break
+          }
+        }
+
+        // If useHardcodedArtifact and contract name found, use getHardcodedArtifact
+        if (this.artifactOptions.useHardcodedArtifact && contractName) {
+          const artifact = await getHardcodedArtifact(contractName, this.artifactOptions)
+          if (!artifact) {
+            throw new Error(`No hardcoded artifact found for contract at address ${addressKey}`)
+          }
+          return artifact
+        }
+
+        // Fallback to existing logic
+        const instance = await this.getContractInstanceWithAddress(address)
+        const classId = instance.currentContractClassId
+        const artifactHash = await this.getArtifactHashByClassId(classId)
+        return await this.getArtifactByHash(artifactHash)
+      } catch (error) {
+        console.error(`Error getting artifact for address ${addressKey}:`, error)
+        throw error
+      }
+    })()
+
+    this.artifactByAddressCache.set(addressKey, artifactPromise)
+    return artifactPromise
   }
 
   private async getArtifactByHash(artifactHash: string): Promise<ContractArtifact> {
@@ -915,7 +976,6 @@ export class ContractService {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
       if (!contractAddress) {
-        console.log(`No address found for contract ${contract}, skipping registration`)
         return
       }
 
@@ -1030,14 +1090,18 @@ export class ContractService {
   /**
    * Register a user account contract
    */
-  public async registerUserAccount(address: AztecAddress, secretKey: Fr): Promise<void> {
-    try {
-      // Get the contract instance
-      const instance = await this.getContractInstanceWithAddress(address)
 
+  // TODO: stop relying on node to get contract instance, instead, reconstruct or make it a param.
+  public async registerUserAccount(
+    instance: ContractInstanceWithAddress,
+    secretKey: Fr,
+  ): Promise<void> {
+    console.log("registerUserAccount...")
+    try {
+      const address = instance.address
       const contractMetadata = await this.pxe.getContractMetadata(address)
       if (!contractMetadata || !contractMetadata.contractInstance) {
-        const artifact = await this.getArtifactForContract("kernelAccount")
+        const artifact = await this.getArtifactForContract("obsidionAccount")
         // Register the contract
         await this.pxe.registerContract({
           instance: instance,
@@ -1049,10 +1113,20 @@ export class ContractService {
       if (!registeredAccounts.some((acc) => acc.address.equals(address))) {
         // Register the account with the private key
         const partialAddress = await computePartialAddress(instance)
-        await this.pxe.registerAccount(secretKey, partialAddress)
-      }
+        const compAddress = await CompleteAddress.fromSecretKeyAndPartialAddress(
+          secretKey,
+          partialAddress,
+        )
 
-      console.log(`Successfully registered user account at ${address.toString()}`)
+        if (!compAddress.address.equals(address)) {
+          throw new Error(
+            `Registered account address ${compAddress.toString()} does not match expected address ${address.toString()}`,
+          )
+        }
+
+        await this.pxe.registerAccount(secretKey, partialAddress)
+        console.log(`Successfully registered user account at ${address.toString()}`)
+      }
     } catch (error) {
       console.error(`Error registering user account:`, error)
       throw error

@@ -52,7 +52,7 @@ export class IdentityRegistryContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
-  public static async at(address: AztecAddress, wallet: Wallet, artifact: ContractArtifact) {
+  public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     return Contract.at(address, artifact, wallet) as Promise<IdentityRegistryContract>
   }
 
@@ -64,8 +64,8 @@ export class IdentityRegistryContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      (address, w) => IdentityRegistryContract.at(address, w, artifact),
-      [admin],
+      (address, w) => IdentityRegistryContract.at(address, artifact, w),
+      Array.from(arguments).slice(1),
     )
   }
 
@@ -82,8 +82,8 @@ export class IdentityRegistryContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      (address, w) => IdentityRegistryContract.at(address, w, artifact),
-      [admin],
+      (address, w) => IdentityRegistryContract.at(address, artifact, w),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -98,7 +98,7 @@ export class IdentityRegistryContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (address, w) => IdentityRegistryContract.at(address, w, opts.artifact),
+      (address, w) => IdentityRegistryContract.at(address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -154,6 +154,18 @@ export class IdentityRegistryContract extends ContractBase {
 
     /** is_valid_zkID(zkID: field) */
     is_valid_zkID: ((zkID: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** process_message(message_ciphertext: struct, message_context: struct) */
+    process_message: ((
+      message_ciphertext: FieldLike[],
+      message_context: {
+        tx_hash: FieldLike
+        unique_note_hashes_in_tx: FieldLike[]
+        first_nullifier_in_tx: FieldLike
+        recipient: AztecAddressLike
+      },
+    ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** public_dispatch(selector: field) */

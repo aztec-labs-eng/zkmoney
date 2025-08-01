@@ -10,7 +10,7 @@ import {
   Fr,
   PXE,
 } from "@aztec/aztec.js"
-import { SANDBOX_URL } from "../constants.js"
+import { SANDBOX_URL } from "../utils/constants.js"
 import { EmailRegistryService, ContractService } from "../../src/services"
 
 import {

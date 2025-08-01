@@ -9,18 +9,18 @@
 
 ## Develop
 
-sandbox version: 0.85.0-alphat-testnet.2
+sandbox version: 1.1.2
 
 1. clone repo.
 
 2. run sandbox:
 
 ```shell
-aztec-up 0.85.0-alpha-testnet.2
+aztec-up 1.1.2
 ```
 
 ```shell
-VERSION=0.85.0-alpha-testnet.2 aztec start --sandbox
+VERSION=1.1.2 aztec start --sandbox
 ```
 
 ### Build packages

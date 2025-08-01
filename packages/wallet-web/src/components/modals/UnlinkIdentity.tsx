@@ -13,14 +13,14 @@ interface UnlinkIdentityProps {
 }
 
 export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [identityUnlinked, setIdentityUnlinked] = useState(false)
   const [showQRCode, setShowQRCode] = useState(false)
 
   // Get all the state and functions from our enhanced hook
-  const { 
+  const {
     identityRegistryService,
     verificationStatus,
     verificationUrl,
@@ -29,7 +29,7 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
     queueId,
     initZKPassport,
     removeZkIDWithProof,
-    resetError
+    resetError,
   } = useIdentityRegistry()
 
   // Use service status hook to track transaction status
@@ -73,7 +73,7 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
   }
 
   const handleUnlinkIdentity = async () => {
-    if (!identityRegistryService || !kernelAccount || !pxe) {
+    if (!identityRegistryService || !obsidionAccount || !pxe) {
       return
     }
 
@@ -83,16 +83,16 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
 
     setIsSubmitting(true)
     try {
-      const success = await removeZkIDWithProof(kernelAccount)
+      const success = await removeZkIDWithProof(obsidionAccount)
 
       if (success) {
         // Check if the removed zkID is for the current account and remove from local storage if so
-        const currentAccountAddress = kernelAccount.getAddress().toString()
+        const currentAccountAddress = obsidionAccount.getAddress().toString()
         const storedIdentity = await IdentityStorage.getIdentity(currentAccountAddress)
-        
+
         console.log("storedIdentity", storedIdentity)
         console.log("zkID", verificationStatus.zkID.toString())
-        
+
         if (storedIdentity && storedIdentity.zkIDValue === verificationStatus.zkID.toString()) {
           console.log("Removing identity from local storage for account:", currentAccountAddress)
           IdentityStorage.clearIdentityCache(currentAccountAddress)
@@ -162,7 +162,8 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
               Unlink Identity from Registry
             </h3>
             <p className="text-gray-600 dark:text-gray-300 max-w-sm">
-              By providing proof of your identity through zkPassport, you can unlink it from another account.
+              By providing proof of your identity through zkPassport, you can unlink it from another
+              account.
             </p>
 
             <div className="flex items-center mt-2 p-3 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg w-full max-w-md">
@@ -192,14 +193,16 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
                   <p className="text-sm text-gray-600 dark:text-gray-400">
                     Scan this QR code with your zkPassport app to verify your identity
                   </p>
-                  <button 
+                  <button
                     onClick={() => setShowQRCode(false)}
                     className="px-4 py-2 text-sm bg-gray-200 dark:bg-gray-700 rounded-md hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
                   >
                     Cancel
                   </button>
                 </div>
-              ) : verificationStatus.completed && verificationStatus.verified && contractProofData ? (
+              ) : verificationStatus.completed &&
+                verificationStatus.verified &&
+                contractProofData ? (
                 <div className="space-y-4">
                   <div className="flex items-center justify-center p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
                     <div className="mr-3 p-1 bg-green-100 dark:bg-green-800/30 rounded-full">
@@ -231,4 +234,4 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
       </div>
     </div>
   )
-} 
+}

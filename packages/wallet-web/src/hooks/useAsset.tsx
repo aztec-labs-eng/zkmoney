@@ -21,7 +21,7 @@ import { compAddrToAztecAddr } from "src/utils"
 
 export const useAsset = () => {
   const { pxe, aztecNode } = useNetworkContext()
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { channelRef, validateEvent } = useBroadCastChannel()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
@@ -56,20 +56,23 @@ export const useAsset = () => {
 
   // Initialize services and load global tokens
   useEffect(() => {
-    if (!pxe || !aztecNode || !kernelAccount) return
+    if (!pxe || !aztecNode || !obsidionAccount) return
 
     const initializeTokenService = async () => {
-      if (tokenService && tokenService.userWallet.getAddress().equals(kernelAccount.getAddress())) {
+      if (
+        tokenService &&
+        tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())
+      ) {
         return
       }
 
-      const newTokenService = await TokenService.create(pxe, aztecNode, kernelAccount)
+      const newTokenService = await TokenService.create(pxe, aztecNode, obsidionAccount)
       setTokenService(newTokenService)
     }
 
     initializeTokenService()
-  }, [pxe, aztecNode, kernelAccount, tokenService])
-  // }, [pxe, aztecNode, kernelAccount])
+  }, [pxe, aztecNode, obsidionAccount, tokenService])
+  // }, [pxe, aztecNode, obsidionAccount])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -113,8 +116,8 @@ export const useAsset = () => {
       return
     }
 
-    if (!kernelAccount) {
-      console.log("No kernelAccount found in getAssets")
+    if (!obsidionAccount) {
+      console.log("No obsidionAccount found in getAssets")
       return
     }
 
@@ -135,7 +138,7 @@ export const useAsset = () => {
 
       const address = await compAddrToAztecAddr(currentAccount.completeAddress)
 
-      if (!address.equals(kernelAccount.getAddress())) {
+      if (!address.equals(obsidionAccount.getAddress())) {
         console.log("Current account address does not match")
         setAssetsLoading(false)
         return
@@ -159,7 +162,7 @@ export const useAsset = () => {
           return
         }
 
-        balances = await tokenService.getBalances(kernelAccount, tokens, signal)
+        balances = await tokenService.getBalances(tokens, signal, obsidionAccount)
         console.log("fetchedBalances: ", balances)
 
         if (!balances) {
@@ -253,11 +256,11 @@ export const useAsset = () => {
 
     // 3. Try matching by name for common tokens (more reliable for some tokens)
     const nameLower = token.name.toLowerCase()
-    if (nameLower.includes("ethereum") || nameLower === "eth") {
-      return ASSET_CONSTANTS.ETH
-    } else if (nameLower.includes("dai") || nameLower === "dai stablecoin") {
+    if (nameLower.includes("weth")) {
+      return ASSET_CONSTANTS.WETH
+    } else if (nameLower.includes("dai")) {
       return ASSET_CONSTANTS.DAI
-    } else if (nameLower.includes("usd coin") || nameLower === "usdc") {
+    } else if (nameLower.includes("usdc")) {
       return ASSET_CONSTANTS.USDC
     }
 
@@ -285,9 +288,9 @@ export const useAsset = () => {
       }
 
       if (ethData && ethData.usd) {
-        ASSET_CONSTANTS.ETH.price = ethData.usd
-        ASSET_CONSTANTS.ETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
-        ASSET_CONSTANTS.ETH.changeAmount = parseFloat(
+        ASSET_CONSTANTS.WETH.price = ethData.usd
+        ASSET_CONSTANTS.WETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
+        ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
           ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2),
         )
       }
@@ -297,7 +300,7 @@ export const useAsset = () => {
       ASSET_CONSTANTS.USDC.price = 1.0
 
       console.log("Updated asset prices:", {
-        ETH: ASSET_CONSTANTS.ETH.price,
+        WETH: ASSET_CONSTANTS.WETH.price,
         DAI: ASSET_CONSTANTS.DAI.price,
         USDC: ASSET_CONSTANTS.USDC.price,
       })
@@ -411,7 +414,7 @@ export const useAsset = () => {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [kernelAccount, tokenService, pxe])
+  }, [obsidionAccount, tokenService, pxe])
 
   return {
     // services

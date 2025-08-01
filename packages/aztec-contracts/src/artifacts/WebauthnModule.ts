@@ -40,8 +40,8 @@ import {
 export class WebauthnModuleContract extends ContractBase {
   private constructor(
     instance: ContractInstanceWithAddress,
-    wallet: Wallet,
     artifact: ContractArtifact,
+    wallet: Wallet,
   ) {
     super(instance, artifact, wallet)
   }
@@ -52,7 +52,7 @@ export class WebauthnModuleContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
-  public static async at(address: AztecAddress, wallet: Wallet, artifact: ContractArtifact) {
+  public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     return Contract.at(address, artifact, wallet) as Promise<WebauthnModuleContract>
   }
 
@@ -64,7 +64,7 @@ export class WebauthnModuleContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      (address, wallet) => WebauthnModuleContract.at(address, wallet, artifact),
+      (address, w) => WebauthnModuleContract.at(address, artifact, w),
       Array.from(arguments).slice(1),
     )
   }
@@ -81,7 +81,7 @@ export class WebauthnModuleContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      (address, wallet) => WebauthnModuleContract.at(address, wallet, artifact),
+      (address, w) => WebauthnModuleContract.at(address, artifact, w),
       Array.from(arguments).slice(2),
     )
   }
@@ -97,7 +97,7 @@ export class WebauthnModuleContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (address, wallet) => WebauthnModuleContract.at(address, wallet, opts.artifact),
+      (address, w) => WebauthnModuleContract.at(address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -153,6 +153,18 @@ export class WebauthnModuleContract extends ContractBase {
     is_installed: ((account: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** process_message(message_ciphertext: struct, message_context: struct) */
+    process_message: ((
+      message_ciphertext: FieldLike[],
+      message_context: {
+        tx_hash: FieldLike
+        unique_note_hashes_in_tx: FieldLike[]
+        first_nullifier_in_tx: FieldLike
+        recipient: AztecAddressLike
+      },
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -168,14 +180,18 @@ export class WebauthnModuleContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** sync_notes() */
-    sync_notes: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+    /** sync_private_state() */
+    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** uninstall() */
     uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** validate_stateless(outer_hash: field) */
+    validate_stateless: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** view_public_keys(account: struct) */

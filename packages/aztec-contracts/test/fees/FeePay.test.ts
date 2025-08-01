@@ -15,19 +15,26 @@ import {
   Fq,
   AccountWalletWithSecretKey,
 } from "@aztec/aztec.js"
-
-import { FPCContract, FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { setupSandbox, createAccount, FeesTest, deployToken, createAztecNode } from "../helper.js"
-import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { getSchnorrAccount } from "@aztec/accounts/schnorr"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { getDeployedSponsoredFPCAddress } from "../../src/fee/sponsored_fpc.js"
-import { getSponsoredFeePaymentMethod, SponsoredFeePaymentMethod } from "../../src/fee/sponsored_feepayment_method.js"
-import { ObsidionFeeJuicePaymentMethod } from "../../src/fee/obsidion_feepayment_method.js"
+import { FPCContract, FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { GasBridgingTestHarness } from "../aztec/gas_portal_test_harness.js"
 import { TokenContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+import {
+  getSponsoredFeePaymentMethod,
+  SponsoredFeePaymentMethod,
+  getDeployedSponsoredFPCAddress,
+} from "../../src/fee/index.js"
+import {
+  setupSandbox,
+  createAccount,
+  FeesTest,
+  deployToken,
+  createAztecNode,
+} from "../utils/helper.js"
 
 //test for aztecs fee paying contract
 
@@ -65,13 +72,13 @@ describe("FeePay", () => {
   let wallets_pxe1: AccountWalletWithSecretKey[]
   let wallets_pxe2: AccountWalletWithSecretKey[]
   let feeMan: AztecAddress
-let paymentMethod: SponsoredFeePaymentMethod
+  let paymentMethod: SponsoredFeePaymentMethod
   const t = new FeesTest()
   const logger = createLogger("feepay_test")
 
   const { PXE_URL = "http://localhost:8080" } = process.env
   const { PXE_URL2 = "http://localhost:8081" } = process.env
-  
+
   //the two tests for sponsoring rely on using two pxes, a current issue with docker permissions with proving means that proving needs to be disabled
 
   //running the first pxe
@@ -379,7 +386,7 @@ let paymentMethod: SponsoredFeePaymentMethod
 
     const options: SendMethodOptions = {
       fee: { gasSettings, paymentMethod: paymentMethodbob },
-      nonce: Fr.random(),
+      txNonce: Fr.random(),
     }
 
     //fee juice balance of the fee pay contract
@@ -419,7 +426,7 @@ let paymentMethod: SponsoredFeePaymentMethod
     }
   })
 
-  it.skip("can use FPC to pay for kernel account creation", async () => {
+  it.skip("can use FPC to pay for obsidion account creation", async () => {
     // Create random secret key for new account
 
     //fee juice balance of the fee pay contract

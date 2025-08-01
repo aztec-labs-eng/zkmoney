@@ -6,14 +6,12 @@ import {
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
   faucetAssets,
-} from "src/backend"
-import { useNetworkContext, useContractServiceContext } from "src/contexts"
-import {
   createFeeJuiceDeployer,
   PayToEmailService,
   TokenService,
   getPaymentOptions,
-} from "@obsidion/kernel"
+} from "src/backend"
+import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
@@ -67,26 +65,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [pxe, aztecNode, contractService])
 
   useEffect(() => {
-    // if (isObsidionDeployerInitialized && initPhase < 2) {
-    //   setInitPhase(2)
-    // }
-
-    // if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase < 3) {
-    //   setInitPhase(3)
-    // }
-
-    // if (isBurnerContractInitialized && isFaucetInitialized && initPhase < 4) {
-    //   setInitPhase(4)
-    // }
-
-    // if (isAuthenticatorModulesInitialized && initPhase < 5) {
-    //   setInitPhase(5)
-
-    //   if (currentNetwork) {
-    //     currentNetwork.isInitialized = true
-    //     NetworkStorage.updateNetwork(currentNetwork.name, currentNetwork)
-    //   }
-    // }
     if (isObsidionDeployerInitialized && initPhase === 1) {
       setInitPhase(2)
     }
@@ -306,7 +284,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const storedDripperAddress = await contractService.getContractAddress("tokenDripper")
         const storedDAIAddress = await contractService.getContractAddress("DAI")
         const storedUSDCAddress = await contractService.getContractAddress("USDC")
-        const storedETHAddress = await contractService.getContractAddress("ETH")
+        const storedETHAddress = await contractService.getContractAddress("WETH")
 
         if (!storedDripperAddress || !storedUSDCAddress || !storedDAIAddress || !storedETHAddress) {
           if (!storedDripperAddress) {
@@ -315,10 +293,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
             console.log("Deploying new Dripper contract...")
             const options = await getPaymentOptions(true)
-            const { DripperContract } = await import(
-              "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
-            )
-            const dripper = await DripperContract.deploy(obsidionDeployer).send(options).deployed()
+            const { DripperContract } = await import("@obsidion/sdk")
+            const dripperArtifact = await contractService.getArtifactForContract("tokenDripper")
+
+            const dripper = await DripperContract.deploy(obsidionDeployer, dripperArtifact)
+              .send(options)
+              .deployed()
 
             contractService.setContractAddress("tokenDripper", dripper.address)
           }
@@ -332,13 +312,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new USDC contract...")
 
             const token = faucetAssets[2]
-            const usdcContract = await tokenService.deployToken(
-              obsidionDeployer,
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
-            contractService.setContractAddress("USDC", usdcContract.address)
           }
 
           if (!storedDAIAddress) {
@@ -348,29 +327,27 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new DAI contract...")
 
             const token = faucetAssets[1]
-            const daiContract = await tokenService.deployToken(
-              obsidionDeployer,
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
-            contractService.setContractAddress("DAI", daiContract.address)
           }
 
           if (!storedETHAddress) {
             // Only deploy if we're at the right phase AND contracts don't exist
             if (initPhase < 3) return
 
-            console.log("Deploying new ETH contract...")
+            console.log("Deploying new WETH contract...")
 
             const token = faucetAssets[0]
-            const ethContract = await tokenService.deployToken(
-              obsidionDeployer,
+            await tokenService.deployToken(
               token.name,
               token.symbol,
               token.decimals,
+              obsidionDeployer,
             )
-            contractService.setContractAddress("ETH", ethContract.address)
           }
 
           setIsFaucetInitialized(true)
@@ -480,7 +457,18 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [error])
 
   if (error) {
-    return <div>Error initializing app: {error}</div>
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-white dark:bg-black">
+        <div className="flex flex-col items-center justify-center space-y-4 text-center">
+          <div className="text-red-600 dark:text-red-400 text-lg font-medium">
+            Error initializing app: {error}
+          </div>
+          <div className="text-gray-600 dark:text-gray-400 text-sm">
+            Reload the page to re-try initializing the app
+          </div>
+        </div>
+      </div>
+    )
   }
 
   if (currentNetwork && currentNetwork?.type == NETWORK.SANDBOX && initPhase !== 5) {
@@ -510,12 +498,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                 <>
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <div className="flex items-center justify-center space-x-4">
-                      <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-black dark:border-purple-500" />
+                      <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-purple-600 dark:border-purple-500" />
                       <h2 className="text-2xl font-bold text-black dark:text-white">
                         Initializing Obsidion on Sandbox...
                       </h2>
                     </div>
-                    <p className="text-xs text-white dark:text-gray-400 text-center">
+                    <p className="text-xs text-black dark:text-gray-400 text-center">
                       *This may take more than a minute
                     </p>
                   </div>
@@ -531,7 +519,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                     <p className="text-sm text-gray-600 dark:text-gray-400">{initPhase} / 5</p>
                   </div>
                   <div className="mt-4 flex flex-col items-center justify-center space-y-6">
-                    <h2 className="text-white">
+                    <h2 className="text-black dark:text-white">
                       {initPhase === 1
                         ? "1. Setting up fee payment infra and bridging Fee Juice..."
                         : initPhase === 2
@@ -545,7 +533,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                   </div>
                 </>
               ) : (
-                <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-black dark:border-purple-500" />
+                <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-purple-600 dark:border-purple-500" />
               )}
             </>
           )}

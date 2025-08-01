@@ -40,8 +40,8 @@ import {
 export class AccountEscrowContract extends ContractBase {
   private constructor(
     instance: ContractInstanceWithAddress,
-    wallet: Wallet,
     artifact: ContractArtifact,
+    wallet: Wallet,
   ) {
     super(instance, artifact, wallet)
   }
@@ -52,7 +52,7 @@ export class AccountEscrowContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
-  public static async at(address: AztecAddress, wallet: Wallet, artifact: ContractArtifact) {
+  public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     return Contract.at(address, artifact, wallet) as Promise<AccountEscrowContract>
   }
 
@@ -70,7 +70,7 @@ export class AccountEscrowContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      (address, wallet) => AccountEscrowContract.at(address, wallet, artifact),
+      (address, w) => AccountEscrowContract.at(address, artifact, w),
       Array.from(arguments).slice(1),
     )
   }
@@ -90,7 +90,7 @@ export class AccountEscrowContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      (address, wallet) => AccountEscrowContract.at(address, wallet, artifact),
+      (address, w) => AccountEscrowContract.at(address, artifact, w),
       Array.from(arguments).slice(2),
     )
   }
@@ -106,7 +106,7 @@ export class AccountEscrowContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (address, wallet) => AccountEscrowContract.at(address, wallet, opts.artifact),
+      (address, w) => AccountEscrowContract.at(address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -115,17 +115,8 @@ export class AccountEscrowContract extends ContractBase {
   /**
    * Returns this contract's artifact.
    */
-  private static _artifact: ContractArtifact | null = null
-
   public static get artifact(): ContractArtifact {
-    if (!this._artifact) {
-      throw new Error("Contract artifact not loaded. Please load the artifact first.")
-    }
-    return this._artifact
-  }
-
-  public static set artifact(value: ContractArtifact) {
-    this._artifact = value
+    return this.artifact
   }
 
   /**
@@ -168,7 +159,7 @@ export class AccountEscrowContract extends ContractBase {
     /** claim(jwt: struct, email_registry_address: struct) */
     claim: ((
       jwt: {
-        header_and_payload: { storage: (bigint | number)[]; len: bigint | number }
+        header_and_payload: (bigint | number)[]
         payload_json: (bigint | number)[]
         signature_limbs: (bigint | number)[]
         jwt_iat: bigint | number
@@ -188,6 +179,18 @@ export class AccountEscrowContract extends ContractBase {
       amount: bigint | number,
       emailhash: FieldLike,
       token: AztecAddressLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** process_message(message_ciphertext: struct, message_context: struct) */
+    process_message: ((
+      message_ciphertext: FieldLike[],
+      message_context: {
+        tx_hash: FieldLike
+        unique_note_hashes_in_tx: FieldLike[]
+        first_nullifier_in_tx: FieldLike
+        recipient: AztecAddressLike
+      },
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 

@@ -1,4 +1,6 @@
-use dep::aztec::prelude::{Map, PrivateContext, PublicMutable};
+// use dep::aztec::prelude::{Map, PrivateContext, PublicMutable};
+use dep::aztec::state_vars::{Map, PublicMutable};
+use dep::aztec::context::PrivateContext;
 use bignum::{params::BigNumParams, RuntimeBigNum};
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 use dep::sha256::sha256_var;

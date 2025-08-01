@@ -6,7 +6,9 @@ use aztec::{
         traits::{ToField, FromField, Serialize},
         constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL
     },
-    prelude::{Map, PrivateContext, SharedMutable, PrivateImmutable, PrivateSet, PublicImmutable, NoteGetterOptions, RetrievedNote}
+    context::PrivateContext,
+    state_vars::{Map, SharedMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable},
+    note::{note_getter_options::NoteGetterOptions, retrieved_note::RetrievedNote},
 };
 
 global ZERO_FIELD: Field = 0x0000000000000000000000000000000000000000000000000000000000000000;

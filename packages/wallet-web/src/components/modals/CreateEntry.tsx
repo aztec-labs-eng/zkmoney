@@ -1,9 +1,8 @@
-import { X, Search, Shield, RefreshCw, Info, AlertCircle } from "lucide-react"
+import { X, Search, Shield, Info } from "lucide-react"
 import { useState, useEffect } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "src/hooks"
-import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -31,10 +30,8 @@ export function CreateEntry(
   const [addressInputError, setAddressInputError] = useState<string | null>(null)
   const [nameInputError, setNameInputError] = useState<string | null>(null)
   const { emailRegistryService } = useEmail()
-  const [isVerifyingIdentity, setIsVerifyingIdentity] = useState(false)
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
-  const { identityRegistryService } = useIdentityRegistry()
-  const { kernelAccount } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const [isEmailVerified, setIsEmailVerified] = useState(false)
 
   // Reset all form state
@@ -46,7 +43,6 @@ export function CreateEntry(
     setIsVerified(null)
     setIsEmailVerified(false)
     setIsSearching(false)
-    setIsVerifyingIdentity(false)
   }
 
   // Handle modal close with reset
@@ -84,68 +80,10 @@ export function CreateEntry(
     }
   }, [addressError, emailError, nameError])
 
-  const handleVerifyIdentity = async () => {
-    if (!address || !identityRegistryService || !pxe) {
-      setError("Missing required data to verify identity")
-      return
-    }
-
-    setIsVerifyingIdentity(true)
-    setError(null)
-    setAddressInputError(null)
-
-    try {
-      // Convert string address to AztecAddress
-      let aztecAddress
-      try {
-        aztecAddress = AztecAddress.fromString(address)
-      } catch (error) {
-        console.error("Invalid address format:", error)
-        setAddressInputError("Invalid address format")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      if (!aztecAddress) {
-        setAddressInputError("Invalid address")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      if (!pxe) {
-        setError("PXE not found")
-        setIsVerified(false)
-        setIsVerifyingIdentity(false)
-        return
-      }
-
-      try {
-        // Use the checkOtherUserZkID method to check if the address is verified
-        // Using type assertion to avoid TypeScript errors if the method isn't in the type definitions
-        const service = identityRegistryService as any
-        const isValid = await service.checkOtherUserZkID(kernelAccount, aztecAddress)
-        console.log("Address verification status:", isValid)
-        setIsVerified(isValid)
-      } catch (error) {
-        console.error("Failed to check verification status:", error)
-        setError("Failed to verify identity. The identity registry may not be available.")
-        setIsVerified(null)
-      }
-    } catch (error) {
-      console.error("Error in verification check:", error)
-      setError("An unexpected error occurred during verification")
-      setIsVerified(null)
-    } finally {
-      setIsVerifyingIdentity(false)
-    }
-  }
-
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!emailRegistryService || !email || !pxe || !kernelAccount) return
+    if (!emailRegistryService || !email || !pxe || !obsidionAccount) return
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
@@ -154,10 +92,14 @@ export function CreateEntry(
     try {
       const associatedAddress = await emailRegistryService.getRegisteredAddress(
         email,
-        kernelAccount,
+        obsidionAccount,
       )
       if (associatedAddress) {
         const aztecAddress = AztecAddress.fromString(associatedAddress)
+        if (!(await aztecAddress.isValid())) {
+          setAddressInputError("Invalid address format")
+          return
+        }
         await pxe.registerSender(aztecAddress)
         setAddress(associatedAddress)
         setIsEmailVerified(true)
@@ -193,7 +135,12 @@ export function CreateEntry(
     setNameInputError(null)
 
     try {
-      await pxe.registerSender(AztecAddress.fromString(address))
+      const aztecAddress = AztecAddress.fromString(address)
+      if (!(await aztecAddress.isValid())) {
+        setAddressInputError("Invalid address format")
+        return
+      }
+      await pxe.registerSender(aztecAddress)
       onSave(name, address, email || undefined, isVerified || undefined)
       setName("")
       setAddress("")
@@ -203,7 +150,6 @@ export function CreateEntry(
       console.error("Failed to submit:", error)
       if (error instanceof Error) {
         if (error.message.includes("address")) {
-          setAddressInputError("Invalid address format")
         } else {
           setError(error.message)
         }
@@ -228,14 +174,14 @@ export function CreateEntry(
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <label
-              htmlFor="name"
+              htmlFor="nickname"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Name <span className="text-purple-600 dark:text-blue-400">*</span>
+              Nickname <span className="text-purple-600 dark:text-blue-400">*</span>
             </label>
             <div className="relative">
               <input
-                id="name"
+                id="nickname"
                 type="text"
                 required
                 value={name}
@@ -257,7 +203,7 @@ export function CreateEntry(
               htmlFor="email"
               className="block text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              Email
+              Email <span className="text-gray-500 dark:text-gray-400">(optional)</span>
             </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
@@ -341,48 +287,8 @@ export function CreateEntry(
                   </div>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={handleVerifyIdentity}
-                disabled={!address || isVerifyingIdentity}
-                className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
-                  isVerified === true
-                    ? "bg-green-100 text-green-700 hover:bg-green-200 dark:bg-green-900/30 dark:text-green-400 dark:hover:bg-green-900/50"
-                    : isVerified === false
-                    ? "bg-red-100 text-red-700 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 dark:hover:bg-red-900/50"
-                    : "bg-purple-50 text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
-                } disabled:opacity-50 disabled:cursor-not-allowed`}
-              >
-                {isVerifyingIdentity ? (
-                  <>
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    Verifying...
-                  </>
-                ) : isVerified === true ? (
-                  <>
-                    <Shield className="h-4 w-4 fill-green-500 dark:fill-green-400" />
-                    Verified
-                  </>
-                ) : isVerified === false ? (
-                  <>
-                    <Shield className="h-4 w-4 fill-red-200 stroke-red-500 dark:fill-red-900 dark:stroke-red-400" />
-                    Not Verified
-                  </>
-                ) : (
-                  <>
-                    <Shield className="h-4 w-4" />
-                    Verify Identity
-                  </>
-                )}
-              </button>
             </div>
           </div>
-
-          {error && (
-            <div className="my-4 p-2 text-center rounded-sm bg-red-100 dark:bg-red-900/50 text-red-700 dark:text-red-200">
-              {error}
-            </div>
-          )}
 
           <div className="mt-6 flex justify-end space-x-4">
             <button

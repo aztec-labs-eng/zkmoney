@@ -1,10 +1,9 @@
-import { DEFAULT_DECIMALS, FEE_JUICE_DECIMALS, KernelAccountWalletWithKey, LoadingStatus, UIManager } from "src/backend"
+import { useEffect, useState } from "react"
+import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText } from "lucide-react"
 import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
+import { LoadingStatus, UIManager } from "src/backend"
 import { shortenAddress } from "src/utils"
 import { CopyIconButton } from ".."
-import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText, ArrowDown } from "lucide-react"
-import { useEffect, useState } from "react"
-import { formatUnits } from "viem"
 import numeral from "numeral"
 
 type ConfirmTxProps = {
@@ -61,7 +60,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
 
       uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
         const fees = BigInt(daFees) + BigInt(l2Fees)
-        setFees(formatUnits(fees, FEE_JUICE_DECIMALS))
+        setFees(fees.toString())
       })
     } catch (error) {
       console.error("Transaction signing/proving failed:", error)

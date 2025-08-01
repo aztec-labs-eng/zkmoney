@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react"
+import { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import {
   SendIcon,
   Loader2,
@@ -9,11 +9,11 @@ import {
   Mail,
   Coins,
   GlassWater,
+  Shield,
 } from "lucide-react"
-import { useAssetContext } from "src/contexts"
+import { useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown } from "../AssetDropdown"
-import { AddressBookService } from "src/backend/services/AddressBookService"
 import { AddressEntry, Asset } from "src/types"
 import {
   usePayToEmail,
@@ -22,12 +22,11 @@ import {
   EMAIL_REGEX,
   PaymentData,
   EscrowData,
+  useAddressBookSuggestions,
+  useEmail,
 } from "src/hooks"
 import { FaucetModal } from "../modals/FaucetModal"
 import { FaucetService } from "src/backend"
-
-// Move service instance outside component
-const addressBookService = new AddressBookService()
 
 export function PayToEmail() {
   const { assets, loadAssets, tokenService } = useAssetContext()
@@ -35,6 +34,7 @@ export function PayToEmail() {
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
+  const { pxe } = useNetworkContext()
 
   // Initialize faucet service when tokenService is available
   useEffect(() => {
@@ -46,7 +46,7 @@ export function PayToEmail() {
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({
     escrowSecret: null,
-    kernelAccountAddress: null,
+    obsidionAccountAddress: null,
     partialAddress: "",
     tokenAddress: null,
     generatedPaylink: null,
@@ -70,12 +70,23 @@ export function PayToEmail() {
   const [selectedContact, setSelectedContact] = useState<AddressEntry | null>(null)
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1)
-  const [emailSuggestions, setEmailSuggestions] = useState<AddressEntry[]>([])
+  const [isValidatingContact, setIsValidatingContact] = useState(false)
+  const [addressUpdatedInfo, setAddressUpdatedInfo] = useState<{
+    oldAddress: string
+    newAddress: string
+  } | null>(null)
+  const [emailSending, setEmailSending] = useState(false)
+  const [emailSent, setEmailSent] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
+  const [amountError, setAmountError] = useState<string | undefined>(undefined)
 
   // Refs
   const emailInputRef = useRef<HTMLInputElement>(null)
 
-  const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail } = usePayToEmail()
+  const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail, sendPaylinkEmail } =
+    usePayToEmail()
+
+  const { validateAndUpdateEmailContact } = useEmail()
 
   // Use auto email lookup hook with 750ms debouncing, only if not selected from contacts
   const { isLooking: isCheckingEmail, lookupResult: autoLookupResult } = useAutoEmailLookup(
@@ -83,10 +94,53 @@ export function PayToEmail() {
     750,
   )
 
+  const emailSuggestionSort = useCallback((a: AddressEntry, b: AddressEntry) => {
+    // Sort auto-added entries last
+    if (a.autoAdded && !b.autoAdded) return 1
+    if (!a.autoAdded && b.autoAdded) return -1
+    return 0
+  }, [])
+
+  // Use the shared address book suggestions hook for email entries
+  const { suggestions: emailSuggestions, hasSuggestions } = useAddressBookSuggestions({
+    input: selectedContact ? "" : paymentData.email,
+    emailsOnly: true,
+    excludeExactMatches: true,
+    maxResults: 5,
+    customSort: emailSuggestionSort,
+  })
+
   // Simple validation functions - no need for useMemo
   const isEmailRecipient = EMAIL_REGEX.test(paymentData.email)
   const amountValue = parseFloat(paymentData.amount) || 0
   const dollarValue = selectedAsset ? (amountValue * (selectedAsset.price || 0)).toFixed(2) : "0.00"
+
+  // Reset contact when email changes
+  useEffect(() => {
+    if (selectedContact && paymentData.email !== selectedContact.email) {
+      setSelectedContact(null)
+      setAddressUpdatedInfo(null)
+    }
+  }, [paymentData.email, selectedContact])
+
+  // Update suggestions display state based on hook results
+  useEffect(() => {
+    setShowSuggestions(hasSuggestions)
+    setSelectedSuggestionIndex(-1)
+  }, [hasSuggestions])
+
+  // Handle clicking outside to close suggestions
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (emailInputRef.current && !emailInputRef.current.contains(event.target as Node)) {
+        setShowSuggestions(false)
+        setSelectedSuggestionIndex(-1)
+      }
+    }
+
+    document.addEventListener("mousedown", handleClickOutside)
+    return () => document.removeEventListener("mousedown", handleClickOutside)
+  }, [])
 
   // Validation helper
   const validateInput = () => {
@@ -104,6 +158,11 @@ export function PayToEmail() {
       return false
     }
 
+    if (amountError) {
+      setError(amountError)
+      return false
+    }
+
     if (!selectedAsset) {
       setError("Please select an asset to send")
       return false
@@ -118,7 +177,7 @@ export function PayToEmail() {
   }
 
   // Handle suggestion selection with improved focus
-  const selectSuggestion = (suggestion: AddressEntry) => {
+  const selectSuggestion = async (suggestion: AddressEntry) => {
     if (suggestion.email) {
       // Ensure type safety in state update
       const email = suggestion.email // Guaranteed to be string at this point
@@ -130,9 +189,63 @@ export function PayToEmail() {
           value: email,
         },
       }))
+
+      // Set initial contact
       setSelectedContact(suggestion)
       setShowSuggestions(false)
       setSelectedSuggestionIndex(-1)
+
+      // Validate email contact address immediately when selected from address book
+      if (suggestion.address) {
+        try {
+          setError(null) // Clear any previous errors
+          setIsValidatingContact(true)
+          const validationResult = await validateAndUpdateEmailContact(suggestion.email)
+
+          if (validationResult.wasUpdated) {
+            if (validationResult.address) {
+              // Address was updated from registry
+              const updatedContact = {
+                ...suggestion,
+                address: validationResult.address,
+              }
+              setSelectedContact(updatedContact)
+
+              // Show user-friendly notification about the address update
+              setAddressUpdatedInfo({
+                oldAddress: suggestion.address,
+                newAddress: validationResult.address,
+              })
+
+              console.log(
+                `Email contact address was updated for ${suggestion.email}: ${suggestion.address} → ${validationResult.address}`,
+              )
+            } else {
+              // Email is no longer linked to an address - keep selection but update contact
+              const updatedContact = {
+                ...suggestion,
+                address: "", // Clear the address but keep the contact
+              }
+              setSelectedContact(updatedContact)
+
+              console.log(
+                `Email contact ${suggestion.email} is no longer linked to an address, but can still receive paylinks`,
+              )
+            }
+          } else if (validationResult.success && validationResult.address) {
+            // Address is current and matches registry
+            console.log(`Email contact address is up to date for ${suggestion.email}`)
+          } else if (!validationResult.success) {
+            // Email not found in registry at all
+            console.log(`Email ${suggestion.email} not found in registry`)
+          }
+        } catch (error) {
+          console.warn("Failed to validate email contact:", error)
+          // Don't show error to user for this background validation
+        } finally {
+          setIsValidatingContact(false)
+        }
+      }
 
       // Improved focus handling
       if (emailInputRef.current) {
@@ -153,7 +266,7 @@ export function PayToEmail() {
     })
     setEscrowData({
       escrowSecret: null,
-      kernelAccountAddress: null,
+      obsidionAccountAddress: null,
       partialAddress: "",
       tokenAddress: null,
       generatedPaylink: null,
@@ -162,55 +275,13 @@ export function PayToEmail() {
     setSuccess(false)
     setSelectedContact(null)
     setSelectedSuggestionIndex(-1)
+    setAddressUpdatedInfo(null)
+    setEmailSending(false)
+    setEmailSent(false)
+    setEmailError(null)
+    setAmountError(undefined)
     localStorage.removeItem("obsidion_send_token_input")
   }
-
-  // Consolidated email-related effect
-  useEffect(() => {
-    // Reset contact when email changes
-    if (selectedContact && paymentData.email !== selectedContact.email) {
-      setSelectedContact(null)
-    }
-
-    // Filter suggestions
-    if (paymentData.email.length > 0) {
-      const allEntries = addressBookService.getEntries()
-      const emailEntries = allEntries
-        .filter(
-          (entry) =>
-            entry.email &&
-            entry.email.toLowerCase().includes(paymentData.email.toLowerCase()) &&
-            entry.email !== paymentData.email,
-        )
-        .sort((a, b) => {
-          if (a.autoAdded && !b.autoAdded) return 1
-          if (!a.autoAdded && b.autoAdded) return -1
-          return 0
-        })
-        .slice(0, 5)
-
-      setEmailSuggestions(emailEntries)
-      setShowSuggestions(emailEntries.length > 0)
-      setSelectedSuggestionIndex(-1)
-    } else {
-      setEmailSuggestions([])
-      setShowSuggestions(false)
-      setSelectedSuggestionIndex(-1)
-    }
-  }, [paymentData.email, selectedContact])
-
-  // Handle clicking outside to close suggestions
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (emailInputRef.current && !emailInputRef.current.contains(event.target as Node)) {
-        setShowSuggestions(false)
-        setSelectedSuggestionIndex(-1)
-      }
-    }
-
-    document.addEventListener("mousedown", handleClickOutside)
-    return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [])
 
   // Add a ref to track if we've attempted to load assets
   const hasAttemptedLoad = useRef(false)
@@ -220,7 +291,7 @@ export function PayToEmail() {
 
   // Add effect to update selectedAsset when assets are loaded
   useEffect(() => {
-    if ((!assets || assets.length === 0) && loadAssets && !hasAttemptedLoad.current) {
+    if (tokenService && (!assets || assets.length === 0) && !hasAttemptedLoad.current) {
       // Mark that we've attempted to load assets to prevent infinite loops
       hasAttemptedLoad.current = true
 
@@ -230,12 +301,39 @@ export function PayToEmail() {
       setSelectedAsset(assets[0])
       console.log("Setting initial selectedAsset:", assets[0].symbol)
     }
-  }, [assets, selectedAsset, loadAssets])
+  }, [tokenService, assets, selectedAsset])
 
   // Clear any previous status when email changes (no longer needed with auto-lookup)
   useEffect(() => {
     // The auto-lookup hook handles status clearing automatically
   }, [paymentData.email])
+
+  // Validate amount against available balance
+  useEffect(() => {
+    if (!selectedAsset || !paymentData.amount) {
+      setAmountError(undefined)
+      return
+    }
+
+    const parsedAmount = parseFloat(paymentData.amount)
+    if (isNaN(parsedAmount)) {
+      return
+    }
+
+    if (parsedAmount === 0) {
+      setAmountError("Amount must be greater than 0")
+      return
+    }
+
+    const availableBalance = selectedAsset.privateBalance || 0
+    if (parsedAmount > availableBalance) {
+      setAmountError(
+        `Insufficient balance. Available: ${availableBalance.toFixed(2)} ${selectedAsset.symbol}`,
+      )
+    } else {
+      setAmountError(undefined)
+    }
+  }, [paymentData.amount, selectedAsset])
 
   const handleSend = async () => {
     if (!validateInput()) return
@@ -244,13 +342,28 @@ export function PayToEmail() {
     setError(null)
 
     try {
+      // Create the effective email lookup status for this transaction
+      const effectiveEmailLookupStatus =
+        selectedContact && selectedContact.address && selectedContact.address.trim() !== ""
+          ? {
+              success: true,
+              message: `Using address from contacts: ${selectedContact.address.slice(
+                0,
+                6,
+              )}...${selectedContact.address.slice(-4)}`,
+              address: selectedContact.address,
+            }
+          : emailLookupStatus
+
+      console.log(`Sending payment with recipient address: ${effectiveEmailLookupStatus?.address}`)
+
       // Use our enhanced hook function to send payment
       const result = await sendPaymentToEmail(
         paymentData.email,
         paymentData.amount,
         selectedAsset!,
-        emailLookupStatus?.success || false,
-        emailLookupStatus?.address,
+        effectiveEmailLookupStatus?.success || false,
+        effectiveEmailLookupStatus?.address || undefined,
       )
 
       if (!result.success) {
@@ -263,7 +376,7 @@ export function PayToEmail() {
       }
 
       // Handle direct transfer to registered email
-      if (emailLookupStatus?.success && emailLookupStatus.address) {
+      if (effectiveEmailLookupStatus?.success && effectiveEmailLookupStatus.address) {
         setSuccess(true)
       }
       // Handle escrow process for unregistered email
@@ -276,11 +389,16 @@ export function PayToEmail() {
         // Store escrow details for UI display
         setEscrowData({
           escrowSecret: result.escrowSecret,
-          kernelAccountAddress: result.senderAddress,
+          obsidionAccountAddress: result.senderAddress,
           partialAddress: result.partialAddress,
           tokenAddress: result.tokenAddress,
           generatedPaylink: result.paymentLink || null,
         })
+
+        // Send paylink via email if we have a valid paylink
+        if (result.paymentLink && result.txHash) {
+          await sendEmail(paymentData.email, result.paymentLink, result.txHash)
+        }
 
         setSuccess(true)
       }
@@ -289,7 +407,7 @@ export function PayToEmail() {
       setError("Failed to send payment. Please try again.")
       setEscrowData({
         escrowSecret: null,
-        kernelAccountAddress: null,
+        obsidionAccountAddress: null,
         partialAddress: "",
         tokenAddress: null,
         generatedPaylink: null,
@@ -369,7 +487,7 @@ export function PayToEmail() {
 
   // Memoize email lookup status conversion
   const emailLookupStatus = useMemo(() => {
-    if (selectedContact) {
+    if (selectedContact && selectedContact.address && selectedContact.address.trim() !== "") {
       return {
         success: true,
         message: `Using address from contacts: ${selectedContact.address.slice(
@@ -407,8 +525,31 @@ export function PayToEmail() {
     }
   }
 
+  // Function to send paylink via email
+  const sendEmail = async (email: string, paylink: string, txHash: string) => {
+    try {
+      setEmailSending(true)
+      setEmailError(null)
+      if (!pxe) return
+      const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+
+      const result = await sendPaylinkEmail(email, paylink, txHash, networkId)
+
+      if (!result) {
+        throw new Error("Failed to send email")
+      }
+
+      setEmailSent(true)
+    } catch (error) {
+      console.error("Failed to send paylink email:", error)
+      setEmailError("Failed to send email notification")
+    } finally {
+      setEmailSending(false)
+    }
+  }
+
   return (
-    <div className="w-full">
+    <div className="w-full h-[50vh]">
       {error && (
         <div className="mb-4 rounded-md bg-red-100 dark:bg-red-900/50 p-4 text-red-700 dark:text-red-200 flex items-center gap-2 animate-fadeIn">
           <AlertCircle className="h-5 w-5 flex-shrink-0" />
@@ -447,6 +588,33 @@ export function PayToEmail() {
                     <Copy className="h-5 w-5" />
                   )}
                 </button>
+              </div>
+
+              {/* Email sending status */}
+              <div className="mb-4">
+                {emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 p-3 rounded-md">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Mail className="h-4 w-4" />
+                    Sending email to {paymentData.email}...
+                  </div>
+                )}
+
+                {emailSent && !emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 p-3 rounded-md">
+                    <CheckCircle className="h-4 w-4" />
+                    <Mail className="h-4 w-4" />
+                    Email sent successfully to {paymentData.email}!
+                  </div>
+                )}
+
+                {emailError && !emailSending && (
+                  <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 p-3 rounded-md">
+                    <AlertCircle className="h-4 w-4" />
+                    <Mail className="h-4 w-4" />
+                    {emailError}
+                  </div>
+                )}
               </div>
 
               {escrowData.generatedPaylink ? (
@@ -488,7 +656,7 @@ export function PayToEmail() {
                 <span>
                   Amount:{" "}
                   <span className="font-medium">
-                    {paymentData.amount} {selectedAsset?.symbol || "ETH"}
+                    {paymentData.amount} {selectedAsset?.symbol || "WETH"}
                   </span>
                 </span>
               </p>
@@ -568,6 +736,12 @@ export function PayToEmail() {
                     Checking email registry...
                   </div>
                 ) : null}
+                {isValidatingContact ? (
+                  <div className="text-xs text-gray-500 dark:text-gray-400 flex items-center">
+                    <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                    Validating contact address...
+                  </div>
+                ) : null}
               </div>
             )}
 
@@ -589,19 +763,48 @@ export function PayToEmail() {
                   : "Email not found in registry, will generate paylink"}
               </div>
             )}
+
+            {/* Address update notification */}
+            {addressUpdatedInfo && emailLookupStatus?.success && (
+              <div className="mt-1 text-xs text-gray-600 dark:text-gray-400 pl-2">
+                Address updated: {addressUpdatedInfo.oldAddress.slice(0, 6)}...
+                {addressUpdatedInfo.oldAddress.slice(-4)} →{" "}
+                {addressUpdatedInfo.newAddress.slice(0, 6)}...
+                {addressUpdatedInfo.newAddress.slice(-4)}
+              </div>
+            )}
+
+            {/* Show message when selected contact has no address */}
+            {selectedContact &&
+              selectedContact.email &&
+              (!selectedContact.address ||
+                selectedContact.address === "" ||
+                selectedContact.address === "...") && (
+                <div className="text-xs rounded p-2 flex items-center gap-2 transition-all duration-200 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
+                  <AlertCircle className="w-3 h-3" />
+                  <span>Email not found in registry, will generate paylink</span>
+                </div>
+              )}
           </div>
 
           <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
-              <Coins className="h-4 w-4 text-purple-500 dark:text-blue-400" />
-              Asset
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 flex items-center gap-2">
+                <Coins className="h-4 w-4 text-purple-500 dark:text-blue-400" />
+                Asset
+              </label>
+              <span className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                <Shield className="w-3 h-3 text-purple-500 dark:text-blue-400" />
+                Private Payments Only
+              </span>
+            </div>
             {selectedAsset && assets && assets.length > 0 ? (
               <AssetDropdown
                 selectedAsset={selectedAsset}
                 assets={assets}
                 onAssetSelect={setSelectedAsset}
                 onGetAssets={() => setIsFaucetModalOpen(true)}
+                showPrivateBalanceOnly={true}
               />
             ) : (
               <div className="flex items-center justify-between p-2 text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-md">
@@ -644,15 +847,22 @@ export function PayToEmail() {
                 value={paymentData.amount}
                 onChange={handleAmountChange}
                 disabled={loading || isProcessing}
-                className="w-full p-2 border border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500 transition-all duration-200"
+                className={`w-full p-2 border rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 transition-all duration-200 ${
+                  amountError
+                    ? "border-red-500 dark:border-red-500 focus:ring-red-500 focus:border-red-500 dark:focus:ring-red-500 dark:focus:border-red-500"
+                    : "border-gray-300 dark:border-gray-600 focus:ring-purple-500 focus:border-purple-500 dark:focus:ring-blue-500 dark:focus:border-blue-500"
+                }`}
               />
-              {paymentData.amount && (
+              {paymentData.amount && !amountError && (
                 <p className="text-xs text-gray-500 dark:text-gray-400 pl-1 flex items-center gap-1">
                   <span className="w-3 h-3 flex items-center justify-center text-purple-500 dark:text-blue-400">
                     $
                   </span>
                   ≈ ${dollarValue}
                 </p>
+              )}
+              {amountError && (
+                <p className="text-xs text-red-500 dark:text-red-400 pl-1">{amountError}</p>
               )}
             </div>
           </div>
@@ -664,6 +874,7 @@ export function PayToEmail() {
               isProcessing ||
               !paymentData.email ||
               !paymentData.amount ||
+              !!amountError ||
               !selectedAsset ||
               isCheckingEmail ||
               !payToEmailService
@@ -674,6 +885,7 @@ export function PayToEmail() {
                 isProcessing ||
                 !paymentData.email ||
                 !paymentData.amount ||
+                !!amountError ||
                 !selectedAsset ||
                 isCheckingEmail ||
                 !payToEmailService

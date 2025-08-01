@@ -1,4 +1,4 @@
-import { BridgeInterface, Bridge, KeyPair } from "@obsidion/bridge"
+import { BridgeInterface, Bridge } from "@obsidion/bridge"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import {
@@ -10,6 +10,7 @@ import {
   RpcResponse,
   ConnectionStorage,
   AccountStorage,
+  RpcQueueRequest,
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 
@@ -23,6 +24,7 @@ export function useObsidionBridge(isPopup: boolean) {
   const [currentNetworkName, setCurrentNetworkName] = useState<string>("")
   const [uiState, setUiState] = useState<UIState>({ component: null })
   const [uiManager, setUiManager] = useState<UIManager | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     // only set up ui manager if we are in a popup
@@ -62,14 +64,26 @@ export function useObsidionBridge(isPopup: boolean) {
 
   useEffect(() => {
     const loadBridges = async () => {
-      if (!obsidionRpcService || uiState.component === "AccountNotFound") return
+      if (!obsidionRpcService) return
 
-      const uriParam = searchParams.get("uri")
+      const uri = searchParams.get("uri")
+      const isConnect = searchParams.get("is_connect")
+        ? searchParams.get("is_connect") === "true"
+        : false
 
-      if (isPopup && uriParam) {
-        if (!bridges.has(uriParam)) {
-          await handleJoinBridge(obsidionRpcService, uriParam, true)
+      if (isPopup && uri) {
+        if (!isConnect) {
+          // check if uri exists in ConnectionStorage
+          // TODO: not sure if throwing is enough.
+          // better to show a message to the user?
+          const connectionState = ConnectionStorage.getConnectionState(uri)
+          if (!connectionState) {
+            setError("Connection not found")
+            return
+          }
         }
+
+        await handleJoinBridge(obsidionRpcService, uri, isConnect)
       } else {
         console.log("Loading bridges...")
         await loadBridge(obsidionRpcService)
@@ -77,7 +91,7 @@ export function useObsidionBridge(isPopup: boolean) {
     }
 
     loadBridges()
-  }, [searchParams, obsidionRpcService, uiState, isPopup])
+  }, [searchParams, obsidionRpcService, isPopup])
 
   const loadBridge = async (obsidionRpcService: ObsidionRpcService) => {
     // Clean up expired connections (older than 24 hours) before loading
@@ -111,7 +125,7 @@ export function useObsidionBridge(isPopup: boolean) {
     connectionString: string,
     newConnection: boolean,
   ) => {
-    console.log("handleJoinBridge", connectionString, "newConnection", newConnection)
+    console.log("handleJoinBridge for ", connectionString, "newConnection", newConnection)
 
     if (bridges.has(connectionString)) {
       console.log("Connection already exists for", connectionString)
@@ -203,6 +217,8 @@ export function useObsidionBridge(isPopup: boolean) {
           return newMap
         })
       })
+
+      return bridgeJoinner
     } catch (error: unknown) {
       console.error("Failed to join bridge for", connectionString, ":", error)
       console.log(`Error: ${error instanceof Error ? error.message : "Unknown error"}`)
@@ -215,8 +231,11 @@ export function useObsidionBridge(isPopup: boolean) {
     connectionString: string,
     requestId: string,
     result: any,
+    _bridge?: BridgeInterface,
   ) => {
-    const bridge = bridges.get(connectionString)
+    console.log("handleSendResponseToHost for ", connectionString, "requestId", requestId)
+    const bridge = _bridge ?? bridges.get(connectionString)
+
     if (!bridge) {
       console.error("No bridge found for connection", connectionString)
       return false
@@ -225,7 +244,7 @@ export function useObsidionBridge(isPopup: boolean) {
     const params = {
       id: requestId,
       jsonrpc: "2.0",
-      result,
+      result: result,
     } satisfies RpcResponse
 
     const message = {
@@ -240,11 +259,86 @@ export function useObsidionBridge(isPopup: boolean) {
     )
 
     try {
-      return await bridge.sendMessage(message.method, message.params)
+      const res = await bridge.sendMessage(message.method, message.params)
+      console.log("res: ", res)
+      return res
     } catch (error) {
       console.error("Error sending response:", error)
       return false
     }
+  }
+
+  const sendErrorWhenNoConnection = async (error: string) => {
+    if (!obsidionRpcService) {
+      console.error("obsidionRpcService not found")
+      return
+    }
+
+    const connectionString = searchParams.get("uri")
+    if (!connectionString) {
+      console.error("No connection string found")
+      return
+    }
+
+    // First connect and instantiate bridge
+    const bridge = await handleJoinBridge(obsidionRpcService, connectionString, false)
+    if (!bridge) {
+      console.error("No bridge found for connection", connectionString)
+      return
+    }
+
+    // Wait for the bridge to be ready
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+
+    // Handler function (define before registering)
+    const queueHandler = async (queue: RpcQueueRequest[]) => {
+      if (queue.length === 0) return
+
+      const latestRequest = queue[queue.length - 1]
+      const requestConnection = obsidionRpcService.getConnectionForRequest(latestRequest.requestId)
+      if (requestConnection === connectionString) {
+        // Remove the listener since we found our request
+        obsidionRpcService.off("queueUpdated", queueHandler)
+
+        const rpcError = {
+          code: -32000,
+          message: error,
+        }
+
+        try {
+          await handleSendResponseToHost(
+            connectionString,
+            latestRequest.requestId as string,
+            {
+              error: rpcError,
+            },
+            bridge,
+          )
+        } catch (error) {
+          console.error("Error sending response:", error)
+        }
+
+        // Clean up
+        obsidionRpcService.removeFromQueue(latestRequest.requestId)
+        latestRequest.promise.reject(error)
+        obsidionRpcService.cleanupConnectionRequests(connectionString)
+        ConnectionStorage.removeConnectionState(connectionString)
+      }
+    }
+
+    // Register the handler
+    obsidionRpcService.on("queueUpdated", queueHandler)
+
+    // Immediately check the current queue in case the event already happened
+    if (obsidionRpcService.queue && obsidionRpcService.queue.length > 0) {
+      queueHandler(obsidionRpcService.queue)
+    }
+
+    // Set a timeout to clean up if no request comes in
+    setTimeout(() => {
+      obsidionRpcService.off("queueUpdated", queueHandler)
+      destroy(connectionString)
+    }, 10000) // 10 second timeout
   }
 
   const destroy = (connectionString: string) => {
@@ -299,10 +393,12 @@ export function useObsidionBridge(isPopup: boolean) {
     currentNetworkName,
     uiState,
     uiManager,
+    error,
     setUiState,
     handleSendResponseToHost,
     loadBridge,
     destroyAll,
     destroy,
+    sendErrorWhenNoConnection,
   }
 }

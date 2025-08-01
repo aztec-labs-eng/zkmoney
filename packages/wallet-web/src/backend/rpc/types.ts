@@ -1,4 +1,4 @@
-import { KernelAccountWalletWithKey } from "../index"
+import { ObsidionAccountWalletWithKey } from "../index"
 import { UIManager } from "./popupUIManager"
 import { PXEService } from "@aztec/pxe/client/lazy"
 import { AztecNode, PXE } from "@aztec/aztec.js"
@@ -20,10 +20,10 @@ export type ExtraAddTokenParams = {
 export type ExtraSendTransactionParams = {
   uiManager: UIManager
   pxeInitPromise: Promise<PXE>
-  accountPromise: Promise<KernelAccountWalletWithKey>
+  accountPromise: Promise<ObsidionAccountWalletWithKey>
 }
 
 export type ExtraSimulateTxParams = {
-  account: KernelAccountWalletWithKey
+  account: ObsidionAccountWalletWithKey
   pxe: PXEService
 }

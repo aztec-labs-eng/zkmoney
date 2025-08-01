@@ -16,7 +16,7 @@ export function NoteDiscovery() {
     handleSwitchAccount,
     pxe,
     tokenService,
-    kernelAccount,
+    obsidionAccount,
   } = useNoteDiscovery()
 
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
@@ -46,7 +46,7 @@ export function NoteDiscovery() {
     >
       <div className="max-w-7xl mx-auto">
         <Header
-          kernelAccount={kernelAccount}
+          obsidionAccount={obsidionAccount}
           onSwitchAccount={() => setAccountSwitchModalOpen(true)}
         />
 

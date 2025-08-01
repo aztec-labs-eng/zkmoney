@@ -15,6 +15,9 @@ import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { ContractService } from "../services/ContractService.js"
 
+/// TODO: From next deployment, we will have constant signing keys as
+/// validation in this contract isn't actually needed anymore.
+
 /**
  * Account contract that authenticates transactions using Schnorr signatures
  * verified against a Grumpkin public key stored in an immutable encrypted note.
@@ -57,7 +60,7 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   }
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
-    return new SchnorrAuthWitnessProvider(this.signingPrivateKey)
+    return new SchnorrAuthWitnessProvider()
   }
 
   async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
@@ -81,15 +84,10 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
 
 /** Creates auth witnesses using Schnorr signatures. */
 class SchnorrAuthWitnessProvider implements AuthWitnessProvider {
-  constructor(private signingPrivateKey: GrumpkinScalar) {}
+  constructor() {}
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-    const schnorr = new Schnorr()
-    const signature = await schnorr.constructSignature(
-      messageHash.toBuffer(),
-      this.signingPrivateKey,
-    )
-    return new AuthWitness(messageHash, [...signature.toBuffer()])
+    return new AuthWitness(messageHash, [])
   }
 }
 

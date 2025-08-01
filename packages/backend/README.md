@@ -5,32 +5,24 @@ obsidion.xyz backend doc.
 ## Log-in to the server
 
 ```shell
-ssh -i ~/.ssh/aws_pixie ubuntu@pxe.obsidion.xyz
+ssh -i ~/.ssh/id_ed25519 ubuntu@pxe.obsidion.xyz
 ```
 
 Run PXE For Devnet in the server
 
-via https://pxe.obsidion.xyz
-
-```shell
-VERSION=0.87.2 aztec start --pxe --pxe.nodeUrl=http://localhost:8003 --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
-# PXE_PROVER_ENABLED=none
-```
-
 local
 
 ```shell
-VERSION=0.87.2 aztec start --pxe --pxe.nodeUrl=https://registry.obsidion.xyz/node --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
+VERSION=1.1.2 aztec start --pxe --pxe.nodeUrl="https://aztec-alpha-testnet-fullnode.zkv.xyz" --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
 # PXE_PROVER_ENABLED=none
 ```
-
 
 ## Address Registry
 
 upload address registry to our server
 
 ```shell
-rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry
+rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./address-registry/ ubuntu@35.223.207.154:/home/ubuntu/address-registry
 ```
 
 run script locally ( not on the server )
@@ -54,7 +46,7 @@ node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings
 upload address registry to our server
 
 ```shell
-rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./artifact-registry/ ubuntu@18.143.122.241:/home/ubuntu/artifact-registry
+rsync -av -e "ssh -i ~/.ssh/id_ed25519" ./artifact-registry/ ubuntu@35.223.207.154:/home/ubuntu/artifact-registry
 ```
 
 ### run the script on the server
@@ -73,7 +65,7 @@ node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings
 upload email registry to our server
 
 ```shell
-rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='*.log' -e "ssh -i ~/.ssh/aws_pixie" ./email-registry/ ubuntu@18.143.122.241:/home/ubuntu/email-registry/
+rsync -av --exclude='.git' --exclude='node_modules'  --exclude='data' --exclude='.env' --exclude='*.log' -e "ssh -i ~/.ssh/id_ed25519" ./email-registry/ ubuntu@35.223.207.154:/home/ubuntu/email-registry/
 ```
 
 ### run the script on the server

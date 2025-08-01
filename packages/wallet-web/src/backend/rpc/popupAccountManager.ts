@@ -6,14 +6,13 @@ import {
   useBroadCastChannel,
 } from "src/hooks"
 import {
-  KernelAccountService,
-  KernelAccountWalletWithKey,
+  ObsidionAccountService,
+  ObsidionAccountWalletWithKey,
   AccountStorage,
   NetworkStorage,
   AUTH_TYPE,
   ContractService,
 } from "src/backend"
-import { ACCOUNT_ADDRESS_SALT } from "src/utils"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
 import { CompleteAddress, createAztecNodeClient, Fr, type PXE } from "@aztec/aztec.js"
@@ -36,40 +35,40 @@ export const popupAccountManager = () => {
   useEffect(() => {
     if (!pxe && !pxeInitPromise && currentNetwork) {
       console.time("initPopup")
-      const uri = window.location.search
-        ? new URLSearchParams(window.location.search).get("uri")
-        : null
-      console.log("uri: ", uri)
-      if (uri) return
       const promise = initializePXE()
       setPxeInitPromise(promise)
     }
   }, [pxe, pxeInitPromise, initializePXE, currentNetwork])
 
-  const recoverKernelAccount = async (
+  const recoverObsidionAccount = async (
     secretKey: string,
     pxeInitPromise: Promise<PXE | undefined>,
   ) => {
+    console.log("fetched secret key in recoverObsidionAccount: ", secretKey)
     try {
-      console.log("pxeInitPromise in recoverKernelAccount: ", pxeInitPromise)
+      console.log("pxeInitPromise in recoverObsidionAccount: ", pxeInitPromise)
       let currentPXE
       if (pxeInitPromise) {
         currentPXE = await pxeInitPromise
       }
 
-      console.log("currentPXE in recoverKernelAccount: ", currentPXE)
+      console.log("currentPXE in recoverObsidionAccount: ", currentPXE)
       assert(currentPXE, "PXE not found")
 
-      assert(secretKey, "Secret key not found")
+      // assert(secretKey, "Secret key not found")
 
       const accountState = AccountStorage.getCurrentAccount()
       assert(accountState, "Current account not found")
 
-      // const nodeURL = NetworkStorage.getNetworkSync().nodeUrl
       const network = NetworkStorage.getNetworkSync()
       const aztecNode = createAztecNodeClient(network.nodeUrl)
 
-      ContractService.getInstance(aztecNode, currentPXE, network.type as any)
+      const isHardcodedArtifact = import.meta.env.VITE_USE_HARDCODED_ARTIFACTS === "true"
+      console.log("isHardcodedArtifact: ", isHardcodedArtifact)
+      ContractService.getInstance(aztecNode, currentPXE, network.type as any, {
+        useHardcodedArtifact: isHardcodedArtifact,
+        useLocalArtifactForToken: isHardcodedArtifact,
+      })
 
       const authenticatorService = await getAuthenticatorService(
         accountState.signKeyConfig.type,
@@ -78,24 +77,30 @@ export const popupAccountManager = () => {
       )
       assert(authenticatorService, "Authenticator service not found")
 
-      const kernelAuthenticator = await authenticatorService.getAuthenticator()
-      assert(kernelAuthenticator, "kernelAuthenticator not found")
+      const secretKey = await authenticatorService.getSecretKey()
+      console.log("secretKey from authenticatorService: ", secretKey)
+      assert(secretKey, "Secret key not found")
 
-      const kernelAccountService = new KernelAccountService(currentPXE, aztecNode)
+      const obsidionAuthenticator = await authenticatorService.getAuthenticator()
+      assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
-      const account = await kernelAccountService.getKernelAccountWallet(
-        Fr.fromString(secretKey),
-        kernelAuthenticator,
-        ACCOUNT_ADDRESS_SALT,
+      const obsidionAccountService = new ObsidionAccountService(currentPXE, aztecNode)
+
+      const salt = await obsidionAuthenticator.getSalt()
+      const account = await obsidionAccountService.getObsidionAccountWallet(
+        secretKey,
+        obsidionAuthenticator,
+        salt,
         {
           completeAddress: await CompleteAddress.fromString(accountState.completeAddress),
+          register: false,
         },
       )
 
-      console.log("kernel account recovered: ", account.getAddress().toString())
+      console.log("obsidion account recovered: ", account.getAddress().toString())
       return account
     } catch (e) {
-      console.error("Error in recoverKernelAccount: ", e)
+      console.error("Error in recoverObsidionAccount: ", e)
       throw e
     }
   }
@@ -108,34 +113,12 @@ export const popupAccountManager = () => {
     if (account.signKeyConfig.type === AUTH_TYPE.DEV) {
       return account.signKeyConfig.devKey
     } else if (account.signKeyConfig.type === AUTH_TYPE.WEB_AUTHN) {
-      const credentialId = account.signKeyConfig.webauthnData.credentialId
-      // return getSecretKeyFromLocalStorage(credentialId)
-      // TOODO: store secret key in account state
       return account.signKeyConfig.webauthnData.secretKey
+      return
     } else {
       return undefined
     }
   }
-
-  // const handleSendSecretKey = async (secretKey: string) => {
-  //   console.log("handleLogin...")
-  //   if (secretKey === "") {
-  //     console.error("secret key is empty")
-  //     return
-  //   }
-
-  //   // Prepare the message
-  //   const message = {
-  //     from: "popup",
-  //     type: POPUP_MESSAGE_TYPES.FETCH_KEY_RES_POPUP,
-  //     payload: { secretKey },
-  //   } as PopupMessageSecretKey
-
-  //   console.log("message in handleLogin: ", message)
-  //   sendMessage(message)
-
-  //   AccountStorage.refreshAccounts()
-  // }
 
   const handleGetAccount = async (pxeInitPromise: Promise<PXE | undefined>) => {
     console.log("handleFetchSecretKey...")
@@ -150,14 +133,15 @@ export const popupAccountManager = () => {
     // Create a timeout that will trigger after 10 seconds
     let timeoutId: NodeJS.Timeout
 
-    return new Promise<KernelAccountWalletWithKey>((resolve, reject) => {
+    return new Promise<ObsidionAccountWalletWithKey>((resolve, reject) => {
       try {
         // First try to get the secret key from localStorage
         const secretKeyFromLocalStorage = fetchSecretKeyFromLocalStorage()
+        console.log("secretKeyFromLocalStorage: ", secretKeyFromLocalStorage)
 
         if (secretKeyFromLocalStorage) {
           console.log("Secret key found in localStorage, recovering account...")
-          const account = recoverKernelAccount(secretKeyFromLocalStorage, pxeInitPromise)
+          const account = recoverObsidionAccount(secretKeyFromLocalStorage, pxeInitPromise)
           if (account) {
             resolve(account)
             return
@@ -191,7 +175,7 @@ export const popupAccountManager = () => {
             const payload = message.payload as PopupMessageSecretKey
             if (payload && payload.secretKey !== "") {
               try {
-                const account = await recoverKernelAccount(payload.secretKey, pxeInitPromise)
+                const account = await recoverObsidionAccount(payload.secretKey, pxeInitPromise)
                 if (!account) {
                   console.log("account not found")
                   return

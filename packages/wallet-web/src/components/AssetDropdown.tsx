@@ -8,6 +8,7 @@ interface AssetDropdownProps {
   assets: Asset[] | null
   onAssetSelect: (asset: Asset) => void
   onGetAssets?: () => void
+  showPrivateBalanceOnly?: boolean
 }
 
 export function AssetDropdown({
@@ -15,8 +16,18 @@ export function AssetDropdown({
   assets,
   onAssetSelect,
   onGetAssets,
+  showPrivateBalanceOnly = false,
 }: AssetDropdownProps) {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
+
+  const getDisplayBalance = (asset: Asset) => {
+    return showPrivateBalanceOnly ? asset.privateBalance : asset.balance
+  }
+
+  const getDisplayValue = (asset: Asset) => {
+    const balance = getDisplayBalance(asset)
+    return (balance * asset.price).toFixed(2)
+  }
 
   return (
     <div className="relative flex-1">
@@ -28,7 +39,9 @@ export function AssetDropdown({
           <>
             <img src={selectedAsset.logo} alt="logo" className="w-6 h-6" />
             <span className="flex-1 text-left">
-              {selectedAsset.name} ({selectedAsset.symbol})
+              {selectedAsset.name === selectedAsset.symbol
+                ? selectedAsset.name
+                : selectedAsset.name + "(" + selectedAsset.symbol + ")"}
             </span>
           </>
         ) : (
@@ -59,40 +72,44 @@ export function AssetDropdown({
             </div>
           ) : (
             <>
-              {assets.map((asset) => (
-                <button
-                  key={asset.address}
-                  onClick={() => {
-                    onAssetSelect(asset)
-                    setIsDropdownOpen(false)
-                  }}
-                  className={cn(
-                    "w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors",
-                    selectedAsset?.address === asset.address ? "bg-gray-50 dark:bg-gray-700" : "",
-                  )}
-                >
-                  <img src={asset.logo} alt={asset.name} className="w-6 h-6" />
-                  <div className="flex-1 text-left">
-                    <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                      {asset.name} ({asset.symbol})
-                    </div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400">
-                      ${asset.price.toFixed(2)}
-                    </div>
-                  </div>
-                  <div
+              {assets
+                .filter((asset) => !showPrivateBalanceOnly || asset.privateBalance > 0)
+                .map((asset) => (
+                  <button
+                    key={asset.address}
+                    onClick={() => {
+                      onAssetSelect(asset)
+                      setIsDropdownOpen(false)
+                    }}
                     className={cn(
-                      "text-xs",
-                      asset.change >= 0
-                        ? "text-green-500 dark:text-green-400"
-                        : "text-red-500 dark:text-red-400",
+                      "w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors",
+                      selectedAsset?.address === asset.address ? "bg-gray-50 dark:bg-gray-700" : "",
                     )}
                   >
-                    {asset.change >= 0 ? "+" : ""}
-                    {asset.change.toFixed(2)}%
-                  </div>
-                </button>
-              ))}
+                    <img src={asset.logo} alt={asset.name} className="w-6 h-6" />
+                    <div className="flex-1 text-left">
+                      <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                        {asset.name} ({asset.symbol})
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                        ${getDisplayValue(asset)}
+                      </div>
+                      <div
+                        className={cn(
+                          "text-xs",
+                          asset.change >= 0
+                            ? "text-green-500 dark:text-green-400"
+                            : "text-red-500 dark:text-red-400",
+                        )}
+                      >
+                        {asset.change >= 0 ? "+" : ""}
+                        {asset.change.toFixed(2)}%
+                      </div>
+                    </div>
+                  </button>
+                ))}
               {/* Add Get Assets button at the bottom of the list */}
               {onGetAssets && (
                 <button

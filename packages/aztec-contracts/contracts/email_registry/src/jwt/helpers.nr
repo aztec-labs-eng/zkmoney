@@ -1,4 +1,6 @@
-use dep::aztec::prelude::{PrivateContext, PublicMutable};
+// use dep::aztec::prelude::{PrivateContext, PublicMutable};
+use dep::aztec::state_vars::{Map, PublicMutable};
+use dep::aztec::context::PrivateContext;
 use dep::aztec::protocol_types::traits::{Deserialize, FromField, Packable, Serialize, ToField};
 use std::hash::poseidon2;
 

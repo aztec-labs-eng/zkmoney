@@ -1,10 +1,10 @@
-import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/kernel"
+import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/sdk"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
 
 export const ASSET_CONSTANTS = {
-  ETH: {
-    name: "Ethereum",
-    symbol: "ETH",
+  WETH: {
+    name: "WETH",
+    symbol: "WETH",
     color: "blue",
     logo: ethLogo,
     price: 1796.55,
@@ -13,7 +13,7 @@ export const ASSET_CONSTANTS = {
     decimals: DEFAULT_DECIMALS,
   },
   DAI: {
-    name: "Dai",
+    name: "DAI",
     symbol: "DAI",
     color: "yellow",
     logo: daiLogo,
@@ -23,7 +23,7 @@ export const ASSET_CONSTANTS = {
     decimals: DEFAULT_DECIMALS,
   },
   USDC: {
-    name: "USD Coin",
+    name: "USDC",
     symbol: "USDC",
     color: "cyan",
     logo: usdcLogo,
@@ -42,4 +42,4 @@ export const ASSET_CONSTANTS = {
     changeAmount: 0,
     decimals: DEFAULT_DECIMALS,
   },
-} 
+}

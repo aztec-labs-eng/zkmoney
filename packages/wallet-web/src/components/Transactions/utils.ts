@@ -18,7 +18,9 @@ export function isTokenTransaction(tx: Transaction): tx is TokenTransaction {
     !("emailPaymentAction" in tx) &&
     !("emailRegistryAction" in tx) &&
     !("identityRegistryAction" in tx) &&
-    tx.action !== "faucet"
+    tx.action !== "faucet" &&
+    tx.action !== "create_account" &&
+    tx.action !== "import_account"
   )
 }
 
@@ -73,7 +75,6 @@ export const actionAttribution = (action: string) => {
     "unshield": "Unshielded",
     "redeem": "Redeemed",
     "faucet": "Received from faucet",
-    "contract_call": "Called contract",
     "Pay To Email": "Email Payment to",
     "Claim With Email": "Claimed Email Payment from",
     "Claim Back": "Reclaimed Email Payment from",
@@ -99,6 +100,28 @@ export const filterTransactions = (transactions: Transaction[], filter: string) 
 
     // Apply type filter
     if (filter === "all") return isValidTx
+
+    // Handle combined filter values from the new two-filter system
+    if (filter === "transactions-all") {
+      return (
+        isTokenTransaction(tx) ||
+        isFaucetTransaction(tx) ||
+        isEmailPaymentTransaction(tx) ||
+        (isValidTx &&
+          !isEmailRegistryTransaction(tx) &&
+          !isIdentityRegistryTransaction(tx) &&
+          !isAccountCreationTransaction(tx))
+      )
+    }
+    if (filter === "actions-all") {
+      return (
+        isEmailRegistryTransaction(tx) ||
+        isIdentityRegistryTransaction(tx) ||
+        isAccountCreationTransaction(tx)
+      )
+    }
+
+    // Individual filter types
     if (filter === "token") return isTokenTransaction(tx) || isFaucetTransaction(tx)
     if (filter === "email-payment") return isEmailPaymentTransaction(tx)
     if (filter === "email-registry") return isEmailRegistryTransaction(tx)
@@ -129,7 +152,7 @@ export const canRegeneratePaylink = (tx: Transaction): boolean => {
     !tx.isRefunded &&
     !tx.isClaimed &&
     !!tx.escrowSecret &&
-    !!tx.kernelAccountAddress &&
+    !!tx.obsidionAccountAddress &&
     !!tx.partialAddress
   )
 }

@@ -76,10 +76,15 @@ export class TransactionQueueService extends EventEmitter {
     error?: string,
     txHash?: string,
   ) {
-    console.log("[TransactionQueueService] Updating status for item:", id, "status:", status)
+    console.log(
+      "[TransactionQueueService] Updating status for item:",
+      id.slice(0, 8) + "...",
+      "status:",
+      status,
+    )
     const item = this.queue.find((item) => item.id === id)
     if (!item) {
-      console.log("[TransactionQueueService] Item not found in queue:", id)
+      console.log("[TransactionQueueService] Item not found in queue:", id.slice(0, 8) + "...")
       return
     }
 
@@ -90,14 +95,13 @@ export class TransactionQueueService extends EventEmitter {
 
     if (status === "success" || status === "failed") {
       item.endTime = Date.now()
-      console.log("[TransactionQueueService] Transaction complete, emitting event:", id)
+      console.log(
+        "[TransactionQueueService] Transaction complete, emitting event:",
+        id.slice(0, 8) + "...",
+      )
       this.emit("transactionComplete", { ...item })
     }
 
-    console.log(
-      "[TransactionQueueService] Queue updated, emitting event. Queue size:",
-      this.queue.length,
-    )
     this.emit("queueUpdated", this.queue)
   }
 
@@ -106,7 +110,7 @@ export class TransactionQueueService extends EventEmitter {
   }
 
   public removeFromQueue(id: string) {
-    console.log("[TransactionQueueService] Removing item from queue:", id)
+    console.log("[TransactionQueueService] Removing item from queue:", id.slice(0, 8))
     this.queue = this.queue.filter((item) => item.id !== id)
     console.log(
       "[TransactionQueueService] Queue updated, emitting event. Queue size:",
@@ -141,23 +145,19 @@ export class TransactionQueueService extends EventEmitter {
   public updateDescription(id: string, description: string) {
     console.log(
       "[TransactionQueueService] Updating description for item:",
-      id,
+      id.slice(0, 8) + "...",
       "description:",
       description,
     )
     const item = this.queue.find((item) => item.id === id)
     if (!item) {
-      console.log("[TransactionQueueService] Item not found in queue:", id)
+      console.log("[TransactionQueueService] Item not found in queue:", id.slice(0, 8) + "...")
       return
     }
 
     item.description = description
     this.emit("queueUpdated", this.queue)
   }
-
-  // public getItem(id: string): TransactionQueueItem | undefined {
-  //   return this.queue.find((item) => item.id === id)
-  // }
 
   // Method to remove specific listeners for our events and optionally all events
   public removeAllListeners(event?: string | symbol): this {

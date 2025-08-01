@@ -1,7 +1,7 @@
 import { AccountState, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
 import { NetworkStorage } from "./NetworkStorage"
-import { AUTH_TYPE } from "@obsidion/kernel"
+import { AUTH_TYPE } from "@obsidion/sdk"
 
 export const ACCOUNT_STORAGE_KEY = "obsidion_accounts"
 
@@ -63,13 +63,8 @@ export class AccountStorage {
     )
     assert(accountIndex !== -1, "Account not found")
 
-    // Log transaction information specifically
     const previousTxCount = accounts[accountIndex].transactions.length
     const newTxCount = accountState.transactions.length
-
-    if (previousTxCount !== newTxCount) {
-      console.log(`[AccountStorage] Transaction count changed: ${previousTxCount} -> ${newTxCount}`)
-    }
 
     // Log active transactions (those with queueId)
     const activeTxs = accountState.transactions.filter((tx) => tx.queueId)
@@ -83,7 +78,14 @@ export class AccountStorage {
     accounts[accountIndex] = accountState
     this.saveAccounts(new Map(accounts.map((account, index) => [index, account])))
 
-    console.log("[AccountStorage] Account updated successfully")
+    // Log transaction information specifically
+    console.log(
+      `[AccountStorage] Account updated successfully${
+        previousTxCount !== newTxCount
+          ? `, transaction count changed: ${previousTxCount} -> ${newTxCount}`
+          : ""
+      }`,
+    )
 
     // Broadcast an event that the account was updated
     // This can help components react to changes
@@ -97,10 +99,12 @@ export class AccountStorage {
     name: string,
     completeAddress: string,
     webauthnData: WebAuthnData,
+    salt: string,
   ) {
     const accountState: AccountState = {
       name,
       completeAddress,
+      salt,
       signKeyConfig: {
         type: AUTH_TYPE.WEB_AUTHN,
         webauthnData,
@@ -118,6 +122,7 @@ export class AccountStorage {
     const accountState: AccountState = {
       name,
       completeAddress,
+      salt: "",
       signKeyConfig: {
         type: AUTH_TYPE.DEV,
         webauthnData: {
@@ -249,17 +254,6 @@ export class AccountStorage {
     return currentAccount.name
   }
 
-  //TODO: Need to reimplement this, once we have a better solution for tokens
-  // public static async removeToken(tokenToRemove: string) {
-  //   console.log("removeToken...: ", tokenToRemove)
-  //   const currentAccount = this.getCurrentAccount()
-  //   assert(currentAccount, "No account selected")
-  //   const updatedTokens = currentAccount.tokens.filter((token) => token !== tokenToRemove)
-  //   currentAccount.tokens = updatedTokens
-
-  //   this.updateAccount(currentAccount.completeAddress, currentAccount)
-  // }
-
   public static getWebAuthnDataForCurrentAccount(): WebAuthnData | undefined {
     const currentAccount = this.getCurrentAccount()
     if (!currentAccount) return undefined
@@ -270,5 +264,11 @@ export class AccountStorage {
     const currentAccount = this.getCurrentAccount()
     if (!currentAccount) return undefined
     return currentAccount.signKeyConfig.devKey
+  }
+
+  public static getSaltForCurrentAccount(): string | undefined {
+    const currentAccount = this.getCurrentAccount()
+    if (!currentAccount) return undefined
+    return currentAccount.salt
   }
 }

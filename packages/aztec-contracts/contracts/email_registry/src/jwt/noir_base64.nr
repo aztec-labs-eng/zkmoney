@@ -15,7 +15,7 @@ impl Base64UrlDecodeBE {
     }
 
     fn get(self, idx: Field) -> u8 {
-        self.table[idx]
+        self.table[idx as u32]
     }
 }
 

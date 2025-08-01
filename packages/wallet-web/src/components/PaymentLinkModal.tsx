@@ -1,13 +1,24 @@
 import { useState, useEffect } from "react"
-import { XIcon, Copy, Share2, CheckCircle, Mail, Coins, SendIcon } from "lucide-react"
+import {
+  XIcon,
+  Copy,
+  Share2,
+  CheckCircle,
+  Mail,
+  Coins,
+  SendIcon,
+  Loader2,
+  AlertCircle,
+} from "lucide-react"
 import { PaymentLinkData } from "../contexts/PaymentLinkContext"
 
 interface PaymentLinkModalProps {
   paymentLinkData: PaymentLinkData
+  emailSent: boolean
   onClose: () => void
 }
 
-export function PaymentLinkModal({ paymentLinkData, onClose }: PaymentLinkModalProps) {
+export function PaymentLinkModal({ paymentLinkData, emailSent, onClose }: PaymentLinkModalProps) {
   const [copiedPaylink, setCopiedPaylink] = useState(false)
   const { paymentLink, email, amount, symbol, price } = paymentLinkData
 
@@ -92,6 +103,17 @@ export function PaymentLinkModal({ paymentLinkData, onClose }: PaymentLinkModalP
           <p className="text-center text-gray-600 dark:text-gray-400 mb-6">
             Send this link to {email} so they can claim their payment.
           </p>
+
+          {/* Email sending status */}
+          <div className="mb-4">
+            {emailSent && (
+              <div className="flex items-center gap-2 text-sm text-green-600 dark:text-green-400 bg-green-50 dark:bg-green-900/20 p-3 rounded-md">
+                <CheckCircle className="h-4 w-4" />
+                <Mail className="h-4 w-4" />
+                Email sent successfully to {email}!
+              </div>
+            )}
+          </div>
 
           {/* Payment link card */}
           <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-5 border border-purple-200 dark:border-blue-800 transition-all duration-200 hover:shadow-md mb-4">

@@ -2,6 +2,7 @@ import express from "express"
 import type { RequestHandler, Router } from "express"
 import RegistryStore from "../registryStore.js"
 import rateLimit from "express-rate-limit"
+import { logger } from "../utils/logger.js"
 
 const router: Router = express.Router()
 
@@ -14,11 +15,11 @@ const storeMappingHandler: RequestHandler = async (req, res, next) => {
     return
   }
 
-  console.log("Received mapping request:", { emailHash, subHash })
+  logger.log("Received mapping request:", { emailHash, subHash })
 
   try {
     RegistryStore.addSubHashMapping(emailHash, subHash, networkId)
-    console.log("Successfully stored mapping:", { emailHash, subHash })
+    logger.log("Successfully stored mapping:", { emailHash, subHash })
     res.json({ success: true })
   } catch (error) {
     console.error("Failed to store mapping:", { emailHash, subHash, error })
@@ -40,18 +41,18 @@ const getSubHashHandler: RequestHandler = async (req, res, next) => {
     ? emailHash.toLowerCase()
     : `0x${emailHash.toLowerCase()}`
 
-  console.log("Received retrieval request for emailHash:", normalizedEmailHash)
+  logger.log("Received retrieval request for emailHash:", normalizedEmailHash)
 
   try {
     const mapping = RegistryStore.getSubHashMapping(normalizedEmailHash, networkId)
 
     if (!mapping) {
-      console.log("No mapping found for emailHash:", normalizedEmailHash)
+      logger.log("No mapping found for emailHash:", normalizedEmailHash)
       res.status(404).json({ error: "Mapping not found" })
       return
     }
 
-    console.log("Successfully retrieved mapping:", {
+    logger.log("Successfully retrieved mapping:", {
       emailHash: mapping.emailHash,
       subHash: mapping.subHash,
     })
@@ -76,12 +77,12 @@ const checkEmailHashHandler: RequestHandler = async (req, res, next) => {
     ? emailHash.toLowerCase()
     : `0x${emailHash.toLowerCase()}`
 
-  console.log("Received check request for emailHash:", normalizedEmailHash)
+  logger.log("Received check request for emailHash:", normalizedEmailHash)
 
   try {
     const exists = RegistryStore.hasEmailHash(normalizedEmailHash, networkId)
 
-    console.log("EmailHash check result:", {
+    logger.log("EmailHash check result:", {
       emailHash: normalizedEmailHash,
       exists,
     })

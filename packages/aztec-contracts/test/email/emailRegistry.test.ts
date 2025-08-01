@@ -1,39 +1,40 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { EmailRegistryContract } from "../../src/artifacts/index.js"
 import {
-  AccountWallet,
   AccountWalletWithSecretKey,
   AztecAddress,
   AztecNode,
-  ContractArtifact,
   createPXEClient,
-  Fr,
   PXE,
+  SendMethodOptions,
 } from "@aztec/aztec.js"
-import { SANDBOX_URL } from "../constants.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import path from "path"
 import {
+  EmailRegistryContract,
   bytesToFields,
   emailToFixedByteArray,
   prepareJwtFromGoogle,
-} from "../../src/email/utils.js"
-import { PublicKeyRegistry } from "../../src/email"
-import { ContractService, EmailRegistryService } from "../../src/services"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { setupFetchInterceptor, restoreFetch } from "../utils/customizableFetchInterceptor"
-import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
-import path from "path"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import { sendEmptyTxs } from "../../src/utils/helper.js"
-import { KernelAccountWalletWithKey } from "../../src/kernel/KernelAccountWalletWithKey.js"
-import { createAztecNode } from "../helper.js"
-import { SendMethodOptions } from "@aztec/aztec.js"
-import { JwtInput } from "../../src/email/utils.js"
-import { EmailTransactionResult } from "../../src/utils/types.js"
-import { GasSettings } from "@aztec/stdlib/gas"
-import {
+  JwtInput,
+  PublicKeyRegistry,
+  ContractService,
+  EmailRegistryService,
+  ObsidionAccountWalletWithKey,
+  EmailTransactionResult,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method.js"
+} from "../../src"
+import {
+  setupFetchInterceptor,
+  restoreFetch,
+  generateJwks,
+  generateJwt,
+  loadKeyPairs,
+  createAztecNode,
+  SANDBOX_URL,
+  getContractService,
+} from "../utils"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -52,7 +53,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: KernelAccountWalletWithKey | AccountWalletWithSecretKey,
+  account: ObsidionAccountWalletWithKey | AccountWalletWithSecretKey,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
@@ -68,7 +69,7 @@ const expectEmailRegistrationToFail = async (
       options,
     )
     return { success: true, result }
-  } catch (error) {
+  } catch (error: any) {
     // Log the error but don't re-throw - this is expected to fail in test
     console.log("Email registration failed as expected:", error.message)
     return { success: false, error }
@@ -78,8 +79,6 @@ const expectEmailRegistrationToFail = async (
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 const BACKEND_URL = "http://localhost:5010/email"
-const ADDRESS_REGISTRY_ADDRESS =
-  "0x16fd882c721c8219c17f6b4158801858e60627df488e808830e5697ad09b29bd"
 
 // pnpm test test/email/emailRegistry.test.ts
 
@@ -184,7 +183,7 @@ describe("EmailRegistryContract", () => {
     registryDeployer = wallets[0]
     user = wallets[1]
 
-    contractService = ContractService.getInstance(node, pxe, "sandbox")
+    contractService = getContractService(pxe, node)
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
@@ -198,11 +197,6 @@ describe("EmailRegistryContract", () => {
       },
     }
 
-    // jwt = process.env.JWT!
-    // jwt2 = process.env.JWT2!
-    // console.log("jwt", jwt)
-    // console.log("jwt2", jwt2)
-
     const networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
 
     // Initialize EmailRegistryService for contract deployment and Google key management
@@ -211,16 +205,13 @@ describe("EmailRegistryContract", () => {
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
-      AztecAddress.fromString(ADDRESS_REGISTRY_ADDRESS),
     )
-    // await emailRegistryService.initialize()
-    // emailRegistryContract = await emailRegistryService.getOrDeployContract()
-    // emailRegistryAddress = emailRegistryContract.address
+
     emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
     console.log("deployed email registry", emailRegistryAddress)
     // Update Google public keys using the service
-    // await emailRegistryService.updateContractJWK_ID(emailRegistryContract)
+
     await emailRegistryService.addAudToContract()
 
     // Setup for JWT processing
@@ -237,8 +228,6 @@ describe("EmailRegistryContract", () => {
     subHash1 = processedJwt1.subHash
     subHash2 = processedJwt2Result.subHash
     subHash3 = processedJwt3Result.subHash
-
-    // await sendEmptyTxs(registryDeployer!, pxe, 4)
 
     deployedAccount = wallets[2]
     deployedAddress = deployedAccount.getAddress()
@@ -376,7 +365,7 @@ describe("EmailRegistryContract", () => {
     expect(result.success).toBe(false)
   })
 
-  it.only("it works", async () => {
+  it("it works", async () => {
     const result = await emailRegistryService.registerEmail(
       deployedAccount,
       processedJwt,
@@ -414,10 +403,9 @@ describe("EmailRegistryContract", () => {
     }
   })
 
-  it.only("changes the email", async () => {
+  it("changes the email", async () => {
     // First calculate the old email hash correctly using the same subHash we used for registration
     console.log("Sending empty transactions...")
-    // await sendEmptyTxs(deployedAccount, pxe, 1)
 
     const oldAddress = await emailRegistryService.getRegisteredAddress(email1, deployedAccount)
     expect(oldAddress?.toString()).toBe(deployedAddress.toString())
@@ -433,14 +421,12 @@ describe("EmailRegistryContract", () => {
     await change.txPromise
     email2 = (await change.txPromise).email
 
-    // await sendEmptyTxs(deployedAccount, pxe, 1)
-
     const newAddress = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
 
     expect(newAddress?.toString()).toBe(deployedAddress.toString())
   })
 
-  it.only("removes the email", async () => {
+  it("removes the email", async () => {
     const address = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
     expect(address?.toString()).toBe(deployedAddress.toString())
 
@@ -452,7 +438,7 @@ describe("EmailRegistryContract", () => {
     expect(address2).toBe(null)
   })
 
-  it.only("it works 2", async () => {
+  it("it works 2", async () => {
     const block2 = await pxe.getBlockNumber()
     console.log("block2", block2)
 
@@ -481,7 +467,7 @@ describe("EmailRegistryContract", () => {
     expect(address.toString()).toBe(deployedAddress.toString())
   })
 
-  it.only("new account can remove the email with proof", async () => {
+  it("new account can remove the email with proof", async () => {
     const new_account = wallets[2]
     //check the email in the registry to advance the block
 
@@ -516,7 +502,7 @@ describe("EmailRegistryContract", () => {
   })
 
   // Add tests to verify Google public key management
-  it.only("has valid Google public keys", async () => {
+  it("has valid Google public keys", async () => {
     // Get the current Google public keys
     const hashFields = await emailRegistryService.fetchGooglePublicKeys()
 

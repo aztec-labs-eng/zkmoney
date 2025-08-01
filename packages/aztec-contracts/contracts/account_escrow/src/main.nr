@@ -14,13 +14,12 @@ contract AccountEscrow {
             storage::storage,
             events::event,
         },
-        messages::logs::{note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained},
-        event::{encode_and_encrypt_event_unconstrained}},
+        messages::logs::{note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained}},
         event::event_interface::EventInterface,
         note::{lifecycle::{destroy_note_unsafe}, note_getter::get_note, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress, Map, PrivateMutable, PublicMutable},
-        protocol_types::{traits::{ToField, FromField, Serialize}, storage::map::derive_storage_slot_in_map},
+        state_vars::{Map, PrivateMutable, PublicMutable},
+        protocol_types::{traits::{ToField, FromField, Serialize}, address::AztecAddress, storage::map::derive_storage_slot_in_map},
     };
 
     use dep::token::Token;

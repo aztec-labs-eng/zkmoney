@@ -2,15 +2,15 @@ import { AztecAddress, createAztecNodeClient, createPXEClient, waitForPXE } from
 import { TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { describe, it } from "vitest"
-
 // pnpm test scripts/getContractClass.test.ts
 
 // const pxe = createPXEClient("https://pxe.alpha-testnet.aztec.network")
-const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
+const node = createAztecNodeClient("https://aztec-alpha-testnet-fullnode.zkv.xyz")
+// const node = createAztecNodeClient("http://localhost:8080")
 
 export async function getArtifactHashByAddress() {
   const address = AztecAddress.fromString(
-    "0x0150ca41abef8cf86a912a00572536dbc61733f33bbcaf622ce0a9f5ca68cfa0",
+    "0x22bf5c81d1b8c6f66c63ca12a3a9b01c08ada9e695f7c451bb68edc52febfbf5",
   )
 
   const instance = await node.getContract(address)

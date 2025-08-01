@@ -208,15 +208,43 @@ export class ConnectionStorage {
    */
   static async getResumableConnections(maxAgeMs: number = 24 * 60 * 60 * 1000): Promise<string[]> {
     const allStates = this.getAllConnectionStates()
-    const resumable: string[] = []
+    const originToLatestConnection = new Map<
+      string,
+      { connectionString: string; lastConnected: number }
+    >()
 
+    // First pass: collect all resumable connections and track latest per origin
     for (const [connectionString, state] of Object.entries(allStates)) {
       if (await this.canResumeConnection(connectionString, maxAgeMs)) {
-        resumable.push(connectionString)
+        // Extract origin from connection string
+        const originMatch = connectionString.match(/\?d=(.+)$/)
+        const origin = originMatch ? originMatch[1] : connectionString
+
+        // Update latest connection for this origin if this one is newer
+        const existing = originToLatestConnection.get(origin)
+        if (!existing || state.lastConnected > existing.lastConnected) {
+          originToLatestConnection.set(origin, {
+            connectionString,
+            lastConnected: state.lastConnected,
+          })
+        }
       }
     }
 
-    return resumable
+    // Second pass: remove older connections for same origins
+    for (const [connectionString, state] of Object.entries(allStates)) {
+      const originMatch = connectionString.match(/\?d=(.+)$/)
+      const origin = originMatch ? originMatch[1] : connectionString
+      const latest = originToLatestConnection.get(origin)
+
+      if (latest && latest.connectionString !== connectionString) {
+        // This is an older connection for the same origin, remove it
+        this.removeConnectionState(connectionString)
+      }
+    }
+
+    // Return only the latest connections
+    return Array.from(originToLatestConnection.values()).map((v) => v.connectionString)
   }
 
   /**
