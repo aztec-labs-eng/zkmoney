@@ -5,6 +5,7 @@ import {
   EmailStorage,
   AddressBookService,
   TransactionQueueService,
+  NetworkStorage,
 } from "src/backend"
 import {
   useAccountContext,
@@ -47,7 +48,7 @@ interface EmailLookupResult {
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const useEmail = () => {
-  const { pxe, currentNetwork, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useNetworkContext()
   const { obsidionDeployer } = useContractServiceContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,
@@ -63,13 +64,13 @@ export const useEmail = () => {
 
   useEffect(() => {
     const initEmailService = async () => {
-      if (!pxe || !currentNetwork || !aztecNode || !obsidionDeployer) return
+      if (!pxe || !aztecNode || !obsidionDeployer) return
 
       try {
         const admin = obsidionDeployer
         if (!admin) return
 
-        const networkId = currentNetwork.id
+        const networkId = NetworkStorage.getNetworkSync().id
 
         const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
           "emailRegistry",
@@ -98,7 +99,7 @@ export const useEmail = () => {
       }
     }
     initEmailService()
-  }, [pxe, aztecNode, currentNetwork, obsidionDeployer])
+  }, [pxe, aztecNode, obsidionDeployer])
 
   // periodical check if jwik isn't expired and update jwk if expired
   useEffect(() => {
