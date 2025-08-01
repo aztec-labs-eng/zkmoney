@@ -19,13 +19,10 @@ dotenv.config()
 
 // pnpm test index.test.ts
 
-// Why using test to deploy?: cuz zkpassport/utils didn't work with "node ts-node/esm...."" script
-// const PXE_URL = "https://pxe.obsidion.xyz"
-
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://full-node.alpha-testnet.aztec.network --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
 //for the pxe running for the deployment
 
-const PXE_URL = "http://localhost:8080"
+const PXE_URL = "http://localhost:8081"
 const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
 const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 const NETWORK_NAME = "testnet"
@@ -49,24 +46,24 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, {
+    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0", {
       l1Clients,
       uploadArtifacts: true,
       includes: [
-        "obsidionDeployerFPC",
+        // "obsidionDeployerFPC",
         "webauthnModule",
-        "devModule",
-        "identityRegistry",
-        "emailRegistry",
+        // "devModule",
+        // "identityRegistry",
+        // "emailRegistry",
         "obsidionAccount",
-        "accountEscrow",
+        // "accountEscrow",
       ],
-      tokenAddresses: {
-        WETH: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
-        DAI: "0x0e681c896f114ed3c8e31eca23b5741b8f1c48895e636b916daee0ce4f18deb2",
-        USDC: "0x0d08d064f85c5aeee7e6792d863ad6fbf4c4eae99c3d2fa784c02fbebd02dc5d",
-        tokenDripper: "0x0515cc4e5f58ebff5566873d125cd7d054976b07af1cdbb93c3217e27f7c324b",
-      },
+      // tokenAddresses: {
+      //   WETH: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
+      //   DAI: "0x0e681c896f114ed3c8e31eca23b5741b8f1c48895e636b916daee0ce4f18deb2",
+      //   USDC: "0x0d08d064f85c5aeee7e6792d863ad6fbf4c4eae99c3d2fa784c02fbebd02dc5d",
+      //   tokenDripper: "0x0515cc4e5f58ebff5566873d125cd7d054976b07af1cdbb93c3217e27f7c324b",
+      // },
     })
   })
 
@@ -108,7 +105,7 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, {
+    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0", {
       deployerOfDeployerFPC: await deployerWallet.getWallet(),
       l1Clients,
       uploadArtifacts: true,
@@ -137,7 +134,7 @@ it.skip("should be able to deploy contracts on local sandbox", async () => {
   const node = createAztecNodeClient(NODE_URL)
   const L1_RPC_URL = "http://localhost:8545"
   const NETWORK_NAME = "sandbox"
-  await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME)
+  await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0")
 })
 
 const cliWallet = {

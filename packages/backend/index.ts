@@ -32,7 +32,6 @@ import { computeArtifactHash, computePartialAddress } from "@aztec/stdlib/contra
 import { type ExtendedViemWalletClient } from "@aztec/ethereum"
 dotenv.config()
 
-const newVersion = "0.1.0"
 const artifactRegistryURL = "https://registry.obsidion.xyz/artifacts"
 
 type DeployContractOptions = {
@@ -92,6 +91,8 @@ export async function deployContracts(
   aztecNode: AztecNode,
   l1RpcUrl: string,
   networkName: string,
+  currentVersion: string,
+  newVersion: string,
   options?: DeployContractOptions,
 ) {
   const pxeInfo = await pxe.getPXEInfo()
@@ -122,22 +123,21 @@ export async function deployContracts(
   try {
     console.log("Deploying contracts...")
 
-    const feeJuiceDeployer = await createFeeJuiceDeployer(
-      pxe,
-      aztecNode,
-      l1RpcUrl,
-      networkName.includes("testnet"),
-      {
-        l1Clients: options?.l1Clients,
-        deployer: options?.deployerOfDeployerFPC,
-      },
-    )
-
-    if (!feeJuiceDeployer) {
-      throw new Error("FeeJuiceDeployer not found")
-    }
-
     if (options?.includes?.includes("obsidionDeployerFPC")) {
+      const feeJuiceDeployer = await createFeeJuiceDeployer(
+        pxe,
+        aztecNode,
+        l1RpcUrl,
+        networkName.includes("testnet"),
+        {
+          l1Clients: options?.l1Clients,
+          deployer: options?.deployerOfDeployerFPC,
+        },
+      )
+
+      if (!feeJuiceDeployer) {
+        throw new Error("FeeJuiceDeployer not found")
+      }
       const {
         obsidionDeployerFPC: _obsidionDeployerFPC,
         obsidionDeployerFPCSigningKey: _obsidionDeployerFPCSigningKey,
@@ -148,7 +148,13 @@ export async function deployContracts(
       const {
         obsidionDeployerFPC: _obsidionDeployerFPC,
         obsidionDeployerFPCSigningKey: _obsidionDeployerFPCSigningKey,
-      } = await getDeployedObsidionDeployerFPC(pxe, aztecNode, l1RpcUrl, newVersion, networkName)
+      } = await getDeployedObsidionDeployerFPC(
+        pxe,
+        aztecNode,
+        l1RpcUrl,
+        currentVersion,
+        networkName,
+      )
       obsidionDeployerFPC = _obsidionDeployerFPC
       obsidionDeployerFPCSigningKey = _obsidionDeployerFPCSigningKey
     }
@@ -376,7 +382,7 @@ export async function deployContracts(
   }
 
   // Get existing contract info for this version, or create new one
-  const existingContractInfo = existingDeployedAddress[newVersion] || {
+  const existingContractInfo = existingDeployedAddress[currentVersion] || {
     obsidionDeployerFPC: {
       address: { testnet: "", mainnet: "" },
       artifactHash: "",
@@ -536,7 +542,7 @@ export async function deployContracts(
     ...existingDeployedAddress,
     [newVersion]: updatedContractInfo,
   }
-  console.log("contractInfoByVersion:", contractInfoByVersion)
+
   writeFileSync(
     "./address-registry/deployed-contracts.json",
     JSON.stringify(contractInfoByVersion, null, 2),
@@ -544,7 +550,6 @@ export async function deployContracts(
 
   console.log("Contract addresses written to deployed-contracts.json")
 }
-// deployContracts(pxe, L1_RPC_URL, NETWORK_NAME)
 
 const getDeployedObsidionDeployerFPC = async (
   pxe: PXE,
@@ -624,7 +629,7 @@ async function uploadArtifactsToServer(artifact: ContractArtifact) {
   })
 
   // TODO: verify that the returned artifact hash is the same as the computed artifact hash
-  console.log("Artifact uploaded to server:", response)
+  console.log("Artifact uploaded of " + artifact.name + " to server:", response)
 }
 
 async function request({ url, method, body }: { url: string; method: string; body?: unknown }) {
