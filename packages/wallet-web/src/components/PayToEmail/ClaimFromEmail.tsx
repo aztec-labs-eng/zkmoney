@@ -566,7 +566,9 @@ export function ClaimFromEmail() {
               </div>
             ) : (
               <div className="flex items-center justify-center py-3">
-                <span>Unable to initialize verification</span>
+                <span className="text-gray-800 dark:text-gray-200">
+                  Unable to initialize verification
+                </span>
               </div>
             )}
           </div>

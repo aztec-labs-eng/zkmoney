@@ -1,18 +1,5 @@
 import { useEffect, useState, useCallback } from "react"
-import {
-  Pencil,
-  Plus,
-  Search,
-  Trash2,
-  X,
-  Check,
-  Shield,
-  Mail,
-  User,
-  RefreshCw,
-  ArrowUpFromLine,
-  ArrowDownToLine,
-} from "lucide-react"
+import { Pencil, Plus, Search, Trash2, X, Check, Shield, Mail, User, RefreshCw } from "lucide-react"
 import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js"
@@ -57,62 +44,6 @@ export function AddressBook() {
     }
     getAddresses()
   }, [getContacts])
-
-  // const handleExportCSV = () => {
-  //   const csvContent = [
-  //     ["Name", "Address", "Email", "Verified"],
-  //     ...addresses.map((entry) => [
-  //       entry.name,
-  //       entry.address,
-  //       entry.email || "",
-  //       entry.verified ? "Yes" : "No",
-  //     ]),
-  //   ]
-  //     .map((row) => row.join(","))
-  //     .join("\n")
-
-  //   const blob = new Blob([csvContent], { type: "text/csv" })
-  //   const url = window.URL.createObjectURL(blob)
-  //   const link = document.createElement("a")
-  //   link.href = url
-  //   link.setAttribute("download", "address-book.csv")
-  //   document.body.appendChild(link)
-  //   link.click()
-  //   document.body.removeChild(link)
-  // }
-
-  // const handleImportCSV = (event: React.ChangeEvent<HTMLInputElement>) => {
-  //   const file = event.target.files?.[0]
-  //   if (!file) return
-
-  //   const reader = new FileReader()
-  //   reader.onload = (e) => {
-  //     const text = e.target?.result as string
-  //     const rows = text.split("\n").slice(1) // Skip header row
-  //     const newAddresses = rows
-  //       .filter((row) => row.trim())
-  //       .map((row) => {
-  //         const [name, address, email, verified] = row.split(",")
-  //         return {
-  //           name: name.trim(),
-  //           address: address.trim(),
-  //           email: email?.trim(), // Optional email field
-  //           verified: verified?.trim().toLowerCase() === "yes", // Optional verified field
-  //         }
-  //       })
-
-  //     try {
-  //       // Add entries to the global address book
-  //       addressBookService.addEntries(newAddresses)
-  //       // Refresh the addresses list
-  //       setAddresses([...addressBookService.getEntries()])
-  //     } catch (error) {
-  //       console.error("Failed to import entries:", error)
-  //       alert("Failed to import some entries. They might be duplicates.")
-  //     }
-  //   }
-  //   reader.readAsText(file)
-  // }
 
   // Helper functions for email sync timing
   const shouldRunSync = (): boolean => {
