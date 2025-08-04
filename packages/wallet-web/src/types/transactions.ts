@@ -13,7 +13,7 @@ export type TransactionStatus = "pending" | "success" | "failed"
 
 export type AccountCreationAction = "create_account" | "import_account"
 // More detailed status that mirrors the queue status
-export type DetailedTransactionStatus =
+export type SubTransactionStatus =
   | "pending"
   | "initializing"
   | "signing"
@@ -34,7 +34,7 @@ export type BaseTransaction = {
   txHash: string
   // Real-time tracking fields
   queueId?: string
-  detailedStatus?: DetailedTransactionStatus
+  detailedStatus?: SubTransactionStatus
   progress?: number
   error?: string
   startTime?: number
