@@ -380,43 +380,64 @@ describe("TransactionService", () => {
 
   describe("updateActiveTransactionsFromQueue", () => {
     it("should update active transactions based on queue items", () => {
+      // Set up initial transaction state - this represents a transaction that's already in progress
+      const initialTransaction = {
+        action: "send",
+        status: "pending",
+        queueId: "queue123", // This links the transaction to the queue item
+        detailedStatus: "signing", // Initial state
+        progress: 10, // Initial progress
+        txHash: null, // No hash yet
+        timestamp: Date.now() - 5000,
+      }
+
+      mockAccountState.transactions = [initialTransaction]
+
+      // Verify the initial state before any updates
+      expect(mockAccountState.transactions).toEqual([initialTransaction])
+      expect(mockAccountState.transactions[0]).toMatchObject({
+        action: "send",
+        status: "pending",
+        queueId: "queue123",
+        detailedStatus: "signing",
+        progress: 10,
+        txHash: null,
+      })
+      
+      // Ensure updateAccount hasn't been called yet
+      expect(AccountStorage.updateAccount).not.toHaveBeenCalled()
+
+      // Queue item with updated status - simulating progress in the transaction
       const mockQueueItem = {
-        id: "queue123",
-        status: "proving and sending" as const,
-        progress: 75,
-        txHash: "0xnewtxhash",
+        id: "queue123", // Same ID as the transaction's queueId
+        status: "proving and sending" as const, // New status
+        progress: 75, // Updated progress
+        txHash: "0xnewtxhash", // Transaction hash now available
         error: undefined,
         endTime: undefined,
         description: "Processing transaction",
         startTime: Date.now(),
       }
 
-      mockAccountState.transactions = [
-        {
-          action: "send",
-          status: "pending",
-          queueId: "queue123",
-          detailedStatus: "proving and sending",
-          progress: 0,
-          txHash: null,
-        },
-      ]
-
-      // Access private method via bracket notation for testing
+      // Call the function to update transactions based on queue state
       TransactionService.updateActiveTransactionsFromQueue([mockQueueItem])
 
+      // Verify the transaction in mockAccountState was updated
+      expect(mockAccountState.transactions[0]).toMatchObject({
+        action: "send", // Original action unchanged
+        status: "pending", // Still pending (not success/failed)
+        queueId: "queue123", // Queue ID unchanged
+        detailedStatus: "proving and sending", // Updated from queue
+        progress: 75, // Updated from queue
+        txHash: "0xnewtxhash", // Updated from queue
+        timestamp: initialTransaction.timestamp, // Original timestamp preserved
+      })
+
+      // Now verify that updateAccount was called with the updated state
+      expect(AccountStorage.updateAccount).toHaveBeenCalledTimes(1)
       expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
         mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              status: "pending",
-              detailedStatus: "proving and sending",
-              progress: 75,
-              txHash: "0xnewtxhash",
-            }),
-          ]),
-        }),
+        mockAccountState // The entire updated account state
       )
     })
 

@@ -82,6 +82,7 @@ export class TransactionService {
     }
   }
 
+  //UNUSED
   // Update all active transactions based on the current queue state
   public static updateActiveTransactionsFromQueue(queue: TransactionQueueItem[]) {
     // Exit early if there are no queue items to process
@@ -317,33 +318,6 @@ export class TransactionService {
     assert(currentAccount, "No account selected")
     currentAccount.transactions = []
     AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
-  }
-
-  //DEPRECATED? its singleton
-  // Disable active monitoring,
-  public static disableMonitoring(): void {
-    if (!this.isActivelyMonitoring) return
-
-    this.isActivelyMonitoring = false
-    console.log(`${LOG_PREFIX} Active monitoring disabled`)
-
-    // Stop the background refresher
-    this._stopBackgroundRefresh()
-  }
-
-  //DEPRECATED? do not need to disable monitoring
-  // Stop background refresh
-  private static _stopBackgroundRefresh(): void {
-    if (this._refreshInterval) {
-      clearInterval(this._refreshInterval)
-      this._refreshInterval = null
-    }
-  }
-
-  //DEPRECATED? do not need to check if actively monitoring
-  // Check if actively monitoring
-  public static isMonitoring(): boolean {
-    return this.isActivelyMonitoring
   }
 
   public static createEmailPaymentTransaction(
@@ -626,5 +600,32 @@ export class TransactionService {
     } else {
       console.error(`${LOG_PREFIX} Transaction ${queueId} not found in account ${accountIndex}`)
     }
+  }
+
+  //DEPRECATED? its singleton
+  // Disable active monitoring,
+  public static disableMonitoring(): void {
+    if (!this.isActivelyMonitoring) return
+
+    this.isActivelyMonitoring = false
+    console.log(`${LOG_PREFIX} Active monitoring disabled`)
+
+    // Stop the background refresher
+    this._stopBackgroundRefresh()
+  }
+
+  //DEPRECATED? do not need to disable monitoring
+  // Stop background refresh
+  private static _stopBackgroundRefresh(): void {
+    if (this._refreshInterval) {
+      clearInterval(this._refreshInterval)
+      this._refreshInterval = null
+    }
+  }
+
+  //DEPRECATED? do not need to check if actively monitoring
+  // Check if actively monitoring
+  public static isMonitoring(): boolean {
+    return this.isActivelyMonitoring
   }
 }
