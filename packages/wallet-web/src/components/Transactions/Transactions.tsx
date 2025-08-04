@@ -82,10 +82,11 @@ export function Transactions() {
     }
   }, [])
 
+  // Q: loadTxs in handleQueueUpdate is necessary when loadTxs is called in every 2 seconds?
   useEffect(() => {
     // Enable transaction monitoring when component mounts
     isActive.current = true
-    TransactionService.enableMonitoring()
+    // TransactionService.enableMonitoring()
 
     // Set up interval to refresh transactions
     const refreshInterval = setInterval(() => {
@@ -111,7 +112,7 @@ export function Transactions() {
     // Cleanup when component unmounts
     return () => {
       isActive.current = false
-      TransactionService.disableMonitoring()
+      // TransactionService.disableMonitoring()
       clearInterval(refreshInterval)
       queueService.off("queueUpdated", handleQueueUpdate)
     }

@@ -160,7 +160,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     setStatus("Creating account...")
 
     // Enable transaction monitoring to ensure we capture account creation transactions
-    TransactionService.enableMonitoring()
+    // TransactionService.enableMonitoring()
 
     // Use ref values instead of state values for the logs and the rest of the function
     const currentEmailParams = emailParamsRef.current

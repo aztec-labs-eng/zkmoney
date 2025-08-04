@@ -71,7 +71,7 @@ export class FaucetService {
         price: getPriceForSymbol(token.symbol),
       })
 
-      queueService.updateStatus(queueId, "mining", 70)
+      queueService.updateStatus(queueId, "mining", 70, undefined, txHash)
 
       await result.txPromise
 

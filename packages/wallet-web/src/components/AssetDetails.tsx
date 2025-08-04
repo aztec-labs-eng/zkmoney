@@ -464,10 +464,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Get the global singleton instance instead of creating a new one
   const transactionQueueService = TransactionQueueService.getInstance()
 
-  // Initialize TransactionService
-  useEffect(() => {
-    TransactionService.initialize()
-  }, [])
+  // // Initialize TransactionService
+  // useEffect(() => {
+  //   TransactionService.initialize()
+  // }, [])
 
   // Check if recipient input is an email address
   const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
@@ -935,7 +935,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           newQueueId, // Add queue ID here
         )
 
-        transactionQueueService.updateStatus(newQueueId, "mining", 80)
+        transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
 
         // Wait for full transaction result first
         await txResult.txPromise
@@ -974,18 +974,18 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
   }
 
-  useEffect(() => {
-    // Enable monitoring when component mounts
-    TransactionService.enableMonitoring()
+  // useEffect(() => {
+  //   // Enable monitoring when component mounts
+  //   TransactionService.enableMonitoring()
 
-    // Cleanup: disable monitoring when component unmounts if no active transactions
-    return () => {
-      const queue = TransactionQueueService.getInstance().getQueue()
-      if (queue.length === 0) {
-        TransactionService.disableMonitoring()
-      }
-    }
-  }, [])
+  //   // Cleanup: disable monitoring when component unmounts if no active transactions
+  //   return () => {
+  //     const queue = TransactionQueueService.getInstance().getQueue()
+  //     if (queue.length === 0) {
+  //       TransactionService.disableMonitoring()
+  //     }
+  //   }
+  // }, [])
 
   if (!selectedAsset) {
     return null
