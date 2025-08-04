@@ -115,14 +115,20 @@ export class AddressBookService {
   public modifyEntry(entry: AddressEntry, originalAddress: string): void {
     const networkEntries = this.getCurrentNetworkEntries()
 
-    // If address is being changed, validate the new one
+    // Find the original entry to exclude from validation
+    const originalEntry = networkEntries.find((e) => e.address === originalAddress)
+    if (!originalEntry) {
+      throw new Error("Original entry not found")
+    }
+
+    // If address is being changed, validate the new one excluding the original entry
     if (originalAddress !== entry.address) {
-      this.validateDuplicateEntry(entry)
+      this.validateDuplicateEntryExcluding(entry, originalEntry)
     } else {
-      // If address is not changing, only validate name and email
-      this.validateDuplicateName(entry.name)
+      // If address is not changing, only validate name and email excluding the original entry
+      this.validateDuplicateNameExcluding(entry.name, originalEntry)
       if (entry.email) {
-        this.validateDuplicateEmail(entry.email)
+        this.validateDuplicateEmailExcluding(entry.email, originalEntry)
       }
     }
 
@@ -233,6 +239,46 @@ export class AddressBookService {
     const networkEntries = this.getCurrentNetworkEntries()
 
     if (networkEntries.some((e) => e.email === email)) {
+      throw new Error("Duplicate entry - email")
+    }
+  }
+
+  // Validation methods that exclude a specific entry (for modifications)
+  private validateDuplicateEntryExcluding(entry: AddressEntry, excludeEntry: AddressEntry) {
+    const networkEntries = this.getCurrentNetworkEntries()
+
+    // Validate address, excluding the specified entry
+    if (networkEntries.some((e) => e.address === entry.address && e !== excludeEntry)) {
+      throw new Error("Duplicate entry - address")
+    }
+
+    // Validate email if provided, excluding the specified entry
+    if (entry.email && networkEntries.some((e) => e.email === entry.email && e !== excludeEntry)) {
+      throw new Error("Duplicate entry - email")
+    }
+
+    // Validate name, excluding the specified entry
+    this.validateDuplicateNameExcluding(entry.name, excludeEntry)
+  }
+
+  private validateDuplicateNameExcluding(name: string, excludeEntry: AddressEntry) {
+    const networkEntries = this.getCurrentNetworkEntries()
+    const normalizedName = name.trim().replace(/\s+/g, "").toLowerCase()
+
+    if (
+      networkEntries.some(
+        (e) =>
+          e.name.trim().replace(/\s+/g, "").toLowerCase() === normalizedName && e !== excludeEntry,
+      )
+    ) {
+      throw new Error("Duplicate entry - name")
+    }
+  }
+
+  private validateDuplicateEmailExcluding(email: string, excludeEntry: AddressEntry) {
+    const networkEntries = this.getCurrentNetworkEntries()
+
+    if (networkEntries.some((e) => e.email === email && e !== excludeEntry)) {
       throw new Error("Duplicate entry - email")
     }
   }
