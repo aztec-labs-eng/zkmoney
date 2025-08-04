@@ -3,7 +3,6 @@ import {
   TokenInTxService,
   TransactionStatus,
   TokenAction,
-  SubTransactionStatus,
   EmailPaymentAction,
   EmailRegistryAction,
   IdentityRegistryAction,
@@ -15,6 +14,7 @@ import {
   AccountCreationTransaction,
   AccountCreationAction,
   ContractCallTransaction,
+  QueueStatusEnum,
 } from "src/types"
 import { AccountStorage, NetworkStorage } from "../storages"
 import { assert } from "ts-essentials"
@@ -150,7 +150,7 @@ export class TransactionService {
             currentAccount.transactions[index] = {
               ...tx,
               status,
-              detailedStatus: queueItem.status as SubTransactionStatus,
+              detailedStatus: queueItem.status as QueueStatusEnum,
               progress: queueItem.progress,
               error: queueItem.error,
               txHash: queueItem.txHash || tx.txHash,
@@ -178,7 +178,7 @@ export class TransactionService {
     accountAddress?: string,
     isDevMode?: boolean,
     hasEmail?: boolean,
-    detailedStatus?: SubTransactionStatus,
+    detailedStatus?: QueueStatusEnum,
     progress?: number,
   ) {
     console.log(`${LOG_PREFIX} Adding account creation transaction:`, {
@@ -207,7 +207,7 @@ export class TransactionService {
       accountAddress,
       isDevMode,
       hasEmail,
-      detailedStatus: detailedStatus || (queueItem?.status as SubTransactionStatus | undefined),
+      detailedStatus: detailedStatus || (queueItem?.status as QueueStatusEnum | undefined),
       progress: progress || queueItem?.progress,
       startTime: queueItem?.startTime || Date.now(),
       estimatedDuration: queueItem?.estimatedDuration,
@@ -264,7 +264,7 @@ export class TransactionService {
       txHash: txHash,
       to: recipient,
       queueId,
-      detailedStatus: queueItem?.status as SubTransactionStatus | undefined,
+      detailedStatus: queueItem?.status as QueueStatusEnum | undefined,
       progress: queueItem?.progress,
       error: queueItem?.error,
       startTime: queueItem?.startTime,
@@ -303,7 +303,7 @@ export class TransactionService {
       status,
       txHash: txHash,
       queueId,
-      detailedStatus: queueItem?.status as SubTransactionStatus | undefined,
+      detailedStatus: queueItem?.status as QueueStatusEnum | undefined,
       progress: queueItem?.progress,
       error: queueItem?.error,
       startTime: queueItem?.startTime,
@@ -350,7 +350,7 @@ export class TransactionService {
       txHash: txHash || "",
       to: recipient,
       queueId: queueId,
-      detailedStatus: queueItem.status as SubTransactionStatus,
+      detailedStatus: queueItem.status as QueueStatusEnum,
       progress: queueItem.progress,
       startTime: queueItem.startTime,
       estimatedDuration: queueItem.estimatedDuration,
@@ -472,7 +472,7 @@ export class TransactionService {
       currentAccount.transactions[txIndex] = {
         ...tx,
         status,
-        detailedStatus: status,
+        detailedStatus: status === "success" ? QUEUE_STATUS.SUCCESS : QUEUE_STATUS.FAILED,
         endTime: Date.now(),
         progress: TRANSACTION_PROGRESS.COMPLETE,
       }
@@ -508,7 +508,7 @@ export class TransactionService {
       txHash: txHash || "",
       to: email, // Store the email address as recipient
       queueId: queueId,
-      detailedStatus: queueItem.status as SubTransactionStatus,
+      detailedStatus: queueItem.status as QueueStatusEnum,
       progress: queueItem.progress,
       startTime: queueItem.startTime,
       estimatedDuration: queueItem.estimatedDuration,
@@ -539,7 +539,7 @@ export class TransactionService {
       txHash: txHash || "",
       to: zkID, // Store the zkID as recipient
       queueId: queueId,
-      detailedStatus: queueItem.status as SubTransactionStatus,
+      detailedStatus: queueItem.status as QueueStatusEnum,
       progress: queueItem.progress,
       startTime: queueItem.startTime,
       estimatedDuration: queueItem.estimatedDuration,
