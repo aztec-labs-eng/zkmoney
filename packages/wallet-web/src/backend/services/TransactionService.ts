@@ -27,7 +27,8 @@ import {
   LOG_PREFIX,
   TRANSACTION_ACTIONS,
 } from "./constants"
-import { createTransactionObject } from "./transactionFactories"
+import { createTransactionObject, ACTION } from "./Transaction"
+import { AccountActions } from "src/types/account"
 import { QueueStatus } from "@obsidion/sdk"
 
 export class TransactionService {
@@ -211,7 +212,8 @@ export class TransactionService {
       progress: progress || queueItem?.progress,
       startTime: queueItem?.startTime || Date.now(),
       estimatedDuration: queueItem?.estimatedDuration,
-      description: action === "create_account" ? "Account Created" : "Account Imported",
+      description:
+        action === AccountActions.CREATE_ACCOUNT ? "Account Created" : "Account Imported",
     })
   }
 
@@ -410,7 +412,7 @@ export class TransactionService {
       (tx) =>
         tx.status === TRANSACTION_STATUS.PENDING &&
         !tx.queueId &&
-        "action" in tx &&
+        ACTION.action in tx &&
         tx.action === TRANSACTION_ACTIONS.CONTRACT_CALL,
     ) as ContractCallTransaction[]
 

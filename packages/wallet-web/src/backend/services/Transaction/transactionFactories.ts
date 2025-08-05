@@ -13,9 +13,16 @@ import {
   IdentityRegistryTransaction,
   AccountCreationTransaction,
   AccountCreationAction,
-} from "../../types"
-import { AccountActions } from "../../types/account"
-import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "./constants"
+} from "src/types"
+import { AccountActions } from "src/types/account"
+import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "src/backend/services/constants"
+
+export enum ACTION {
+  action = "action",
+  email = "emailRegistryAction",
+  emailPayment = "emailPaymentAction",
+  identity = "identityRegistryAction",
+}
 
 // Define a discriminated union of all params variants
 type TxParams =
@@ -33,7 +40,7 @@ const isAccountCreation = (
   params: Partial<TxParams>,
 ): params is Partial<AccountCreationTransaction> => {
   return (
-    "action" in params &&
+    ACTION.action in params &&
     (params.action === AccountActions.CREATE_ACCOUNT ||
       params.action === AccountActions.IMPORT_ACCOUNT)
   )
@@ -60,7 +67,9 @@ const tokenActionsSet = new Set<string>([
 
 const isTokenTx = (params: Partial<TxParams>): params is Partial<TokenTransaction> => {
   return (
-    "action" in params && typeof params.action === "string" && tokenActionsSet.has(params.action)
+    ACTION.action in params &&
+    typeof params.action === "string" &&
+    tokenActionsSet.has(params.action)
   )
 }
 
@@ -78,7 +87,7 @@ function makeTokenTx(params: Partial<TokenTransaction>): TokenTransaction {
 
 // Faucet Transaction
 const isFaucetTx = (params: Partial<TxParams>): params is Partial<FaucetTransaction> => {
-  return "action" in params && params.action === TRANSACTION_ACTIONS.FAUCET
+  return ACTION.action in params && params.action === TRANSACTION_ACTIONS.FAUCET
 }
 
 function makeFaucetTx(params: Partial<FaucetTransaction>): FaucetTransaction {
@@ -95,7 +104,7 @@ function makeFaucetTx(params: Partial<FaucetTransaction>): FaucetTransaction {
 
 // Email Payment Transaction
 const isEmailPayment = (params: Partial<TxParams>): params is Partial<EmailPaymentTransaction> => {
-  return "emailPaymentAction" in params
+  return ACTION.emailPayment in params
 }
 
 function makeEmailPayment(params: Partial<EmailPaymentTransaction>): EmailPaymentTransaction {
@@ -110,7 +119,7 @@ function makeEmailPayment(params: Partial<EmailPaymentTransaction>): EmailPaymen
 const isEmailRegistry = (
   params: Partial<TxParams>,
 ): params is Partial<EmailRegistryTransaction> => {
-  return "emailRegistryAction" in params
+  return ACTION.email in params
 }
 
 function makeEmailRegistry(params: Partial<EmailRegistryTransaction>): EmailRegistryTransaction {
@@ -124,7 +133,7 @@ function makeEmailRegistry(params: Partial<EmailRegistryTransaction>): EmailRegi
 const isIdentityRegistry = (
   params: Partial<TxParams>,
 ): params is Partial<IdentityRegistryTransaction> => {
-  return "identityRegistryAction" in params
+  return ACTION.identity in params
 }
 
 function makeIdentityRegistry(

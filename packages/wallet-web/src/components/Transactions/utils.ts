@@ -1,3 +1,5 @@
+import { EmailPaymentAction, OtherActionEnum, TokenAction } from "src/backend"
+import { ACTION } from "src/backend/services/Transaction"
 import {
   Transaction,
   TokenTransaction,
@@ -6,6 +8,7 @@ import {
   IdentityRegistryTransaction,
   FaucetTransaction,
   AccountCreationTransaction,
+  AccountActions,
 } from "src/types"
 
 // Constants
@@ -14,34 +17,37 @@ export const ITEMS_PER_PAGE = 10
 // Type guard functions
 export function isTokenTransaction(tx: Transaction): tx is TokenTransaction {
   return (
-    "action" in tx &&
-    !("emailPaymentAction" in tx) &&
-    !("emailRegistryAction" in tx) &&
-    !("identityRegistryAction" in tx) &&
-    tx.action !== "faucet" &&
-    tx.action !== "create_account" &&
-    tx.action !== "import_account"
+    ACTION.action in tx &&
+    !(ACTION.emailPayment in tx) &&
+    !(ACTION.email in tx) &&
+    !(ACTION.identity in tx) &&
+    tx.action !== OtherActionEnum.FAUCET &&
+    tx.action !== AccountActions.CREATE_ACCOUNT &&
+    tx.action !== AccountActions.IMPORT_ACCOUNT
   )
 }
 
 export function isFaucetTransaction(tx: Transaction): tx is FaucetTransaction {
-  return "action" in tx && tx.action === "faucet"
+  return ACTION.action in tx && tx.action === OtherActionEnum.FAUCET
 }
 
 export function isEmailPaymentTransaction(tx: Transaction): tx is EmailPaymentTransaction {
-  return "emailPaymentAction" in tx
+  return ACTION.emailPayment in tx
 }
 
 export function isEmailRegistryTransaction(tx: Transaction): tx is EmailRegistryTransaction {
-  return "emailRegistryAction" in tx
+  return ACTION.email in tx
 }
 
 export function isIdentityRegistryTransaction(tx: Transaction): tx is IdentityRegistryTransaction {
-  return "identityRegistryAction" in tx
+  return ACTION.identity in tx
 }
 
 export function isAccountCreationTransaction(tx: Transaction): tx is AccountCreationTransaction {
-  return "action" in tx && (tx.action === "create_account" || tx.action === "import_account")
+  return (
+    ACTION.action in tx &&
+    (tx.action === AccountActions.CREATE_ACCOUNT || tx.action === AccountActions.IMPORT_ACCOUNT)
+  )
 }
 
 // Helper Functions
@@ -69,18 +75,17 @@ export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 export const actionAttribution = (action: string) => {
   const actions = {
-    "mint": "Minted",
-    "send": "Sent",
-    "shield": "Shielded",
-    "unshield": "Unshielded",
-    "redeem": "Redeemed",
-    "faucet": "Received from faucet",
-    "Pay To Email": "Email Payment to",
-    "Claim With Email": "Claimed Email Payment from",
-    "Claim Back": "Reclaimed Email Payment from",
-    "Refunded": "Refunded Email Payment to",
-    "create_account": "Created Account",
-    "import_account": "Imported Account",
+    [TokenAction.MINT]: "Minted",
+    [TokenAction.SEND]: "Sent",
+    [TokenAction.SHIELD]: "Shielded",
+    [TokenAction.UNSHIELD]: "Unshielded",
+    [TokenAction.REDEEM]: "Redeemed",
+    [OtherActionEnum.FAUCET]: "Received from faucet",
+    [EmailPaymentAction.PAY]: "Email Payment to",
+    [EmailPaymentAction.CLAIM]: "Claimed Email Payment from",
+    [EmailPaymentAction.REFUND]: "Refunded Email Payment to",
+    [AccountActions.CREATE_ACCOUNT]: "Created Account",
+    [AccountActions.IMPORT_ACCOUNT]: "Imported Account",
   }
   return actions[action as keyof typeof actions] || ""
 }

@@ -19,6 +19,9 @@ export type TransactionQueueItem = {
 export const IS_ANYTHING_IN_QUEUE_KEY = "obsidion_is_anything_in_queue"
 
 const QUEUE_UPDATE_EVENT = "queueUpdated"
+const TRUE = "true"
+const FALSE = "false"
+const TRANSACTION_COMPLETE = "transactionComplete"
 
 export class TransactionQueueService extends EventEmitter {
   private queue: TransactionQueueItem[] = []
@@ -33,7 +36,6 @@ export class TransactionQueueService extends EventEmitter {
    */
   public static getInstance(): TransactionQueueService {
     if (!TransactionQueueService.instance) {
-      console.log("[TransactionQueueService] Creating new instance")
       TransactionQueueService.instance = new TransactionQueueService()
     }
     return TransactionQueueService.instance
@@ -41,7 +43,6 @@ export class TransactionQueueService extends EventEmitter {
 
   public addToQueue(description: string, estimatedDuration?: number): string {
     const id = uuidv4()
-    console.log("[TransactionQueueService] Adding item to queue:", id)
     const item: TransactionQueueItem = {
       id,
       description,
@@ -52,11 +53,7 @@ export class TransactionQueueService extends EventEmitter {
     }
 
     this.queue.push(item)
-    console.log(
-      "[TransactionQueueService] Queue updated, emitting event. Queue size:",
-      this.queue.length,
-    )
-    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, "true")
+    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, TRUE)
     this.emit(QUEUE_UPDATE_EVENT, this.queue)
     return id
   }
@@ -68,15 +65,8 @@ export class TransactionQueueService extends EventEmitter {
     error?: string,
     txHash?: string,
   ) {
-    console.log(
-      "[TransactionQueueService] Updating status for item:",
-      id.slice(0, 8) + "...",
-      "status:",
-      status,
-    )
     const item = this.queue.find((item) => item.id === id)
     if (!item) {
-      console.log("[TransactionQueueService] Item not found in queue:", id.slice(0, 8) + "...")
       return
     }
 
@@ -85,12 +75,8 @@ export class TransactionQueueService extends EventEmitter {
     if (error) item.error = error
     if (txHash) item.txHash = txHash
 
-    if (status === "success" || status === "failed") {
+    if (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED) {
       item.endTime = Date.now()
-      console.log(
-        "[TransactionQueueService] Transaction complete, emitting event:",
-        id.slice(0, 8) + "...",
-      )
       this.emit("transactionComplete", { ...item })
     }
 
@@ -102,48 +88,30 @@ export class TransactionQueueService extends EventEmitter {
   }
 
   public removeFromQueue(id: string) {
-    console.log("[TransactionQueueService] Removing item from queue:", id.slice(0, 8))
     this.queue = this.queue.filter((item) => item.id !== id)
-    console.log(
-      "[TransactionQueueService] Queue updated, emitting event. Queue size:",
-      this.queue.length,
-    )
     this.emit(QUEUE_UPDATE_EVENT, this.queue)
-    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, "false")
+    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, FALSE)
   }
 
   public clearCompletedItems() {
-    console.log("[TransactionQueueService] Clearing completed items from queue")
-    const originalLength = this.queue.length
-    this.queue = this.queue.filter((item) => item.status !== "success" && item.status !== "failed")
-    const removed = originalLength - this.queue.length
-    console.log(
-      `[TransactionQueueService] Removed ${removed} completed items. Queue size: ${this.queue.length}`,
+    this.queue = this.queue.filter(
+      (item) => item.status !== QueueStatus.SUCCESS && item.status !== QueueStatus.FAILED,
     )
     this.emit(QUEUE_UPDATE_EVENT, this.queue)
-    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, "false")
+    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, FALSE)
   }
 
   public onTransactionComplete(callback: (transaction: TransactionQueueItem) => void) {
-    console.log("[TransactionQueueService] Adding transactionComplete listener")
-    this.on("transactionComplete", callback)
+    this.on(TRANSACTION_COMPLETE, callback)
     return () => {
-      console.log("[TransactionQueueService] Removing transactionComplete listener")
-      this.off("transactionComplete", callback)
-      localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, "false")
+      this.off(TRANSACTION_COMPLETE, callback)
+      localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, FALSE)
     }
   }
 
   public updateDescription(id: string, description: string) {
-    console.log(
-      "[TransactionQueueService] Updating description for item:",
-      id.slice(0, 8) + "...",
-      "description:",
-      description,
-    )
     const item = this.queue.find((item) => item.id === id)
     if (!item) {
-      console.log("[TransactionQueueService] Item not found in queue:", id.slice(0, 8) + "...")
       return
     }
 
@@ -153,15 +121,12 @@ export class TransactionQueueService extends EventEmitter {
 
   // Method to remove specific listeners for our events and optionally all events
   public removeAllListeners(event?: string | symbol): this {
-    console.log(
-      `[TransactionQueueService] Removing listeners${event ? ` for ${String(event)}` : ""}`,
-    )
     if (event) {
       super.removeAllListeners(event)
     } else {
       // Remove listeners for our specific events
       super.removeAllListeners(QUEUE_UPDATE_EVENT)
-      super.removeAllListeners("transactionComplete")
+      super.removeAllListeners(TRANSACTION_COMPLETE)
       super.removeAllListeners()
     }
     return this
@@ -169,8 +134,7 @@ export class TransactionQueueService extends EventEmitter {
 
   // Method to clean up all listeners when no longer needed
   public cleanup(): void {
-    console.log("[TransactionQueueService] Cleaning up all listeners")
     this.removeAllListeners(QUEUE_UPDATE_EVENT)
-    this.removeAllListeners("transactionComplete")
+    this.removeAllListeners(TRANSACTION_COMPLETE)
   }
 }

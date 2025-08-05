@@ -9,10 +9,11 @@ import {
   getPaymentOptions,
   QueueStatus,
   TransactionProgress,
+  Visibility,
 } from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService, AccountStorage, NetworkStorage } from "src/backend"
+import { TransactionService, AccountStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
 import { getEmailRegistryURL } from "src/utils"
@@ -45,8 +46,8 @@ export interface EmailRefundResult {
 export interface PaymentData {
   email: string
   amount: string
-  sourceType: "public" | "private"
-  destinationType: "public" | "private"
+  sourceType: Visibility
+  destinationType: Visibility
   recipient: { label: string; value: string }
 }
 
@@ -272,7 +273,7 @@ export const usePayToEmail = (wait?: boolean) => {
           const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === newQueueId)
           if (txIndex >= 0) {
             currentAccount.transactions[txIndex].txHash = txHash.toString()
-            currentAccount.transactions[txIndex].status = "success"
+            currentAccount.transactions[txIndex].status = QueueStatus.SUCCESS
             AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
           }
         }
@@ -280,7 +281,7 @@ export const usePayToEmail = (wait?: boolean) => {
         autoAddEmailRecipient(email, registeredAddress)
 
         // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.SUCCESS, Date.now())
 
         return {
           success: true,
@@ -352,7 +353,7 @@ export const usePayToEmail = (wait?: boolean) => {
         )
 
         // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.SUCCESS, Date.now())
 
         return {
           success: true,
@@ -375,7 +376,7 @@ export const usePayToEmail = (wait?: boolean) => {
             (tx) => tx.queueId === currentQueueId,
           )
           if (txIndex >= 0) {
-            currentAccount.transactions[txIndex].status = "failed"
+            currentAccount.transactions[txIndex].status = QueueStatus.FAILED
             currentAccount.transactions[txIndex].error =
               error instanceof Error ? error.message : "Unknown error"
             AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
@@ -388,7 +389,11 @@ export const usePayToEmail = (wait?: boolean) => {
           TransactionProgress.FAILED,
           error instanceof Error ? error.message : "Unknown error",
         )
-        TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
+        TransactionService.updateTransactionCompletion(
+          currentQueueId,
+          QueueStatus.FAILED,
+          Date.now(),
+        )
       }
       return {
         success: false,
