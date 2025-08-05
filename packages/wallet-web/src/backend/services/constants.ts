@@ -1,10 +1,5 @@
 // Transaction Service Constants
-import {
-  TokenActionEnum,
-  TransactionStatusEnum,
-  QueueStatusEnum,
-  OtherActionEnum,
-} from "../../types/enums"
+import { TokenActionEnum, TransactionStatusEnum, QueueStatus, OtherActionEnum } from "@obsidion/sdk"
 
 // Progress values
 export const TRANSACTION_PROGRESS = {
@@ -35,9 +30,9 @@ export const TRANSACTION_STATUS = {
 
 // Queue status values - using enums
 export const QUEUE_STATUS = {
-  PENDING: QueueStatusEnum.PENDING,
-  SUCCESS: QueueStatusEnum.SUCCESS,
-  FAILED: QueueStatusEnum.FAILED,
+  PENDING: QueueStatus.PENDING,
+  SUCCESS: QueueStatus.SUCCESS,
+  FAILED: QueueStatus.FAILED,
 } as const
 
 // Log prefixes

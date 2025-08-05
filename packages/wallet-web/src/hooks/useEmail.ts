@@ -20,6 +20,8 @@ import {
   ContractService,
   getPaymentOptions,
   JwtInput,
+  QueueStatus,
+  TransactionProgress,
 } from "@obsidion/sdk"
 import { CredentialResponse } from "@react-oauth/google"
 import { prepareJwtFromGoogle } from "@obsidion/sdk"
@@ -225,14 +227,30 @@ export const useEmail = () => {
           // Create transaction record
           const txHash = (await txResult.txHash).toString()
           TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
-          queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.MINING,
+            TransactionProgress.MINING,
+            undefined,
+            txHash,
+          )
           const finalResult = await txResult.txPromise
 
           // Update status to completed
-          queueService.updateStatus(newQueueId, "success", 100, undefined, finalResult.txHash)
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            TransactionProgress.SUCCESS,
+            undefined,
+            finalResult.txHash,
+          )
 
           // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+          TransactionService.updateTransactionCompletion(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            Date.now(),
+          )
 
           // Update email in local storage
           EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), finalResult.email)
@@ -243,11 +261,11 @@ export const useEmail = () => {
           // Update status to failed
           queueService.updateStatus(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
             err instanceof Error ? err.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+          TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.FAILED, Date.now())
 
           throw err
         }
@@ -318,14 +336,30 @@ export const useEmail = () => {
             "Remove Email",
             email,
           )
-          queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.MINING,
+            TransactionProgress.MINING,
+            undefined,
+            txHash,
+          )
           const finalResult = await txResult.txPromise
 
           // Update status to completed
-          queueService.updateStatus(newQueueId, "success", 100, undefined, finalResult.txHash)
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            TransactionProgress.SUCCESS,
+            undefined,
+            finalResult.txHash,
+          )
 
           // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+          TransactionService.updateTransactionCompletion(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            Date.now(),
+          )
 
           // Check if the removed email is the same as the one stored for the current account
           const currentAccountAddress = obsidionAccount.getAddress().toString()
@@ -341,11 +375,11 @@ export const useEmail = () => {
           // Update status to failed
           queueService.updateStatus(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
             err instanceof Error ? err.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+          TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.FAILED, Date.now())
 
           throw err
         }
@@ -391,7 +425,13 @@ export const useEmail = () => {
           // Create transaction record
           const txHash = (await txResult.txHash).toString()
           TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
-          queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.MINING,
+            TransactionProgress.MINING,
+            undefined,
+            txHash,
+          )
 
           // Wait for transaction to be mined
           const finalResult = await txResult.txPromise
@@ -401,10 +441,20 @@ export const useEmail = () => {
           }
 
           // Update status to completed
-          queueService.updateStatus(newQueueId, "success", 100, undefined, finalResult.txHash)
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            TransactionProgress.SUCCESS,
+            undefined,
+            finalResult.txHash,
+          )
 
           // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+          TransactionService.updateTransactionCompletion(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            Date.now(),
+          )
 
           // Remove from local storage
           EmailStorage.removeEmailFromRegistry(obsidionAccount.getAddress().toString())
@@ -415,8 +465,8 @@ export const useEmail = () => {
           // Update status to failed
           queueService.updateStatus(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
             err instanceof Error ? err.message : "Unknown error",
           )
           TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())

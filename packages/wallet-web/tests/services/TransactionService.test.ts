@@ -8,6 +8,7 @@ import {
 import { createAztecNodeClient, TxStatus } from "@aztec/aztec.js"
 import type { TokenInTxService, TokenAction, ContractCallTransaction } from "../../src/types"
 import { AccountActions } from "../../src/types/account"
+import { QueueStatus } from "@obsidion/sdk"
 
 // Mock modules
 vi.mock("../../src/backend/storages")
@@ -307,12 +308,12 @@ describe("TransactionService", () => {
       TransactionService.addAccountCreationTransaction(
         AccountActions.CREATE_ACCOUNT,
         "0xtxhash123",
-        "success",
+        QueueStatus.SUCCESS,
         "queue123",
         "0xaccountaddress",
         false,
         true,
-        "success",
+        QueueStatus.SUCCESS,
         100,
       )
 
@@ -403,14 +404,14 @@ describe("TransactionService", () => {
         progress: 10,
         txHash: null,
       })
-      
+
       // Ensure updateAccount hasn't been called yet
       expect(AccountStorage.updateAccount).not.toHaveBeenCalled()
 
       // Queue item with updated status - simulating progress in the transaction
       const mockQueueItem = {
         id: "queue123", // Same ID as the transaction's queueId
-        status: "proving and sending" as const, // New status
+        status: QueueStatus.PROVING_AND_SENDING, // New status
         progress: 75, // Updated progress
         txHash: "0xnewtxhash", // Transaction hash now available
         error: undefined,
@@ -437,14 +438,14 @@ describe("TransactionService", () => {
       expect(AccountStorage.updateAccount).toHaveBeenCalledTimes(1)
       expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
         mockAccountState.completeAddress,
-        mockAccountState // The entire updated account state
+        mockAccountState, // The entire updated account state
       )
     })
 
     it("should not update if no changes detected", () => {
       const mockQueueItem = {
         id: "queue123",
-        status: "pending" as const,
+        status: QueueStatus.PENDING,
         progress: 0,
         txHash: undefined,
         error: undefined,

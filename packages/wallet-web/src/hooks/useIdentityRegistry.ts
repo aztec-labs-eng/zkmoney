@@ -8,6 +8,8 @@ import {
   IdentityTransactionResult,
   ContractService,
   getPaymentOptions,
+  QueueStatus,
+  TransactionProgress,
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
@@ -270,7 +272,12 @@ export const useIdentityRegistry = () => {
         assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsAddingZkID(false)
         if (queueService && newQueueId && !identityRegistryAddress) {
-          queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
+            "Identity registry not deployed yet",
+          )
         }
         const paymentOptions = await getPaymentOptions(false)
 
@@ -288,16 +295,32 @@ export const useIdentityRegistry = () => {
           actionType,
           verificationStatus.zkID.toString(),
         )
-        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        queueService.updateStatus(
+          newQueueId,
+          QueueStatus.MINING,
+          TransactionProgress.MINING,
+          undefined,
+          txHash,
+        )
 
         const txResult = await addZKID.txPromise
         // Update status to completed
-        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
+        queueService.updateStatus(
+          newQueueId,
+          QueueStatus.SUCCESS,
+          TransactionProgress.SUCCESS,
+          undefined,
+          txResult.txHash,
+        )
 
         const completionTime = Date.now()
 
         // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
+        TransactionService.updateTransactionCompletion(
+          newQueueId,
+          QueueStatus.SUCCESS,
+          completionTime,
+        )
 
         if (addZKID) {
           // Update local cache
@@ -317,11 +340,11 @@ export const useIdentityRegistry = () => {
         if (queueService && newQueueId) {
           queueService.updateStatus(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
             error instanceof Error ? error.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+          TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.FAILED, Date.now())
         }
 
         // Provide more specific error messages
@@ -371,7 +394,12 @@ export const useIdentityRegistry = () => {
         assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsRemovingZkID(false)
         if (queueService && newQueueId && !identityRegistryAddress) {
-          queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
+            "Identity registry not deployed yet",
+          )
         }
 
         console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
@@ -388,16 +416,32 @@ export const useIdentityRegistry = () => {
           actionType,
           "0", // We don't have a specific zkID when removing by address, using "0" as placeholder
         )
-        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        queueService.updateStatus(
+          newQueueId,
+          QueueStatus.MINING,
+          TransactionProgress.MINING,
+          undefined,
+          txHash,
+        )
         const txResult = await removeZKID.txPromise
 
         // Update status to completed
-        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
+        queueService.updateStatus(
+          newQueueId,
+          QueueStatus.SUCCESS,
+          TransactionProgress.SUCCESS,
+          undefined,
+          txResult.txHash,
+        )
 
         const completionTime = Date.now()
 
         // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
+        TransactionService.updateTransactionCompletion(
+          newQueueId,
+          QueueStatus.SUCCESS,
+          completionTime,
+        )
 
         if (removeZKID) {
           // Update local cache
@@ -422,11 +466,11 @@ export const useIdentityRegistry = () => {
         if (queueService && newQueueId) {
           queueService.updateStatus(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
             error instanceof Error ? error.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+          TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.FAILED, Date.now())
         }
 
         if (error instanceof Error) {
@@ -470,7 +514,12 @@ export const useIdentityRegistry = () => {
         assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsRemovingZkID(false)
         if (queueService && newQueueId && !identityRegistryAddress) {
-          queueService.updateStatus(newQueueId, "failed", 100, "Identity registry not deployed yet")
+          queueService.updateStatus(
+            newQueueId,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
+            "Identity registry not deployed yet",
+          )
         }
 
         console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
@@ -492,16 +541,32 @@ export const useIdentityRegistry = () => {
           actionType,
           verificationStatus.zkID.toString(),
         )
-        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        queueService.updateStatus(
+          newQueueId,
+          QueueStatus.MINING,
+          TransactionProgress.MINING,
+          undefined,
+          txHash,
+        )
         const txResult = await removeZKID.txPromise
 
         // Update status to completed
-        queueService.updateStatus(newQueueId, "success", 100, undefined, txResult.txHash)
+        queueService.updateStatus(
+          newQueueId,
+          QueueStatus.SUCCESS,
+          TransactionProgress.SUCCESS,
+          undefined,
+          txResult.txHash,
+        )
 
         const completionTime = Date.now()
 
         // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", completionTime)
+        TransactionService.updateTransactionCompletion(
+          newQueueId,
+          QueueStatus.SUCCESS,
+          completionTime,
+        )
 
         if (removeZKID) {
           // Update local cache
@@ -521,11 +586,11 @@ export const useIdentityRegistry = () => {
         if (queueService && newQueueId) {
           queueService.updateStatus(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            TransactionProgress.FAILED,
             error instanceof Error ? error.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+          TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.FAILED, Date.now())
         }
 
         if (error instanceof Error) {

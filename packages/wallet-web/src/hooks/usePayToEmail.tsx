@@ -7,6 +7,8 @@ import {
   PayToEmailRefundTransactionResult,
   TokenService,
   getPaymentOptions,
+  QueueStatus,
+  TransactionProgress,
 } from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
@@ -14,7 +16,6 @@ import { TransactionService, AccountStorage, NetworkStorage } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
 import { getEmailRegistryURL } from "src/utils"
-
 export interface EmailPaymentResult {
   success: boolean
   error?: string
@@ -330,13 +331,25 @@ export const usePayToEmail = (wait?: boolean) => {
         }
 
         // mark as being mined
-        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        queueService.updateStatus(
+          newQueueId,
+          QueueStatus.MINING,
+          TransactionProgress.MINING,
+          undefined,
+          txHash,
+        )
 
         // Wait for the transaction to complete
         await result.txPromise
 
         // Update status to completed
-        queueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+        queueService.updateStatus(
+          newQueueId,
+          QueueStatus.SUCCESS,
+          TransactionProgress.SUCCESS,
+          undefined,
+          txHash,
+        )
 
         // Update transaction with completion information
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
@@ -371,8 +384,8 @@ export const usePayToEmail = (wait?: boolean) => {
 
         queueService.updateStatus(
           currentQueueId,
-          "failed",
-          100,
+          QueueStatus.FAILED,
+          TransactionProgress.FAILED,
           error instanceof Error ? error.message : "Unknown error",
         )
         TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
@@ -435,12 +448,24 @@ export const usePayToEmail = (wait?: boolean) => {
       )
 
       // mark as being mined
-      queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
+      queueService.updateStatus(
+        claimQueueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        undefined,
+        txHash,
+      )
 
       const txResult = await result.txPromise
 
       // Update status to completed
-      queueService.updateStatus(claimQueueId, "success", 100, undefined, txResult.txHash)
+      queueService.updateStatus(
+        claimQueueId,
+        QueueStatus.SUCCESS,
+        TransactionProgress.SUCCESS,
+        undefined,
+        txResult.txHash,
+      )
 
       // Update transaction with completion information
       TransactionService.updateTransactionCompletion(claimQueueId, "success", Date.now())
@@ -463,8 +488,8 @@ export const usePayToEmail = (wait?: boolean) => {
       if (currentQueueId) {
         queueService.updateStatus(
           currentQueueId,
-          "failed",
-          100,
+          QueueStatus.FAILED,
+          TransactionProgress.FAILED,
           error instanceof Error ? error.message : "Unknown error",
         )
         TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
@@ -527,13 +552,25 @@ export const usePayToEmail = (wait?: boolean) => {
         undefined,
       )
       //mark as being mined
-      queueService.updateStatus(refundQueueId, "mining", 80, undefined, txHash)
+      queueService.updateStatus(
+        refundQueueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        undefined,
+        txHash,
+      )
 
       await result.txPromise
 
       // Update status to completed
-      queueService.updateStatus(refundQueueId, "success", 100, undefined, txHash)
-      TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now())
+      queueService.updateStatus(
+        refundQueueId,
+        QueueStatus.SUCCESS,
+        TransactionProgress.SUCCESS,
+        undefined,
+        txHash,
+      )
+      TransactionService.updateTransactionCompletion(refundQueueId, QueueStatus.SUCCESS, Date.now())
 
       // Mark the transaction as refunded in storage
       const obsidionAccountAddress = obsidionAccount.getAddress().toString()
@@ -554,11 +591,15 @@ export const usePayToEmail = (wait?: boolean) => {
       if (currentQueueId) {
         queueService.updateStatus(
           currentQueueId,
-          "failed",
+          QueueStatus.FAILED,
           100,
           error instanceof Error ? error.message : "Unknown error",
         )
-        TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
+        TransactionService.updateTransactionCompletion(
+          currentQueueId,
+          QueueStatus.FAILED,
+          Date.now(),
+        )
       }
 
       return {

@@ -1,12 +1,13 @@
+import { QueueStatus } from "@obsidion/sdk"
 import { EventEmitter } from "eventemitter3"
-import { QueueStatusEnum, TransactionType } from "src/types"
+import { TransactionType } from "src/types"
 import { v4 as uuidv4 } from "uuid"
 
 export type TransactionQueueItem = {
   id: string
   txHash?: string
   description: string
-  status: QueueStatusEnum
+  status: QueueStatus
   progress: number
   error?: string
   startTime: number
@@ -44,7 +45,7 @@ export class TransactionQueueService extends EventEmitter {
     const item: TransactionQueueItem = {
       id,
       description,
-      status: QueueStatusEnum.PENDING,
+      status: QueueStatus.PENDING,
       progress: 0,
       startTime: Date.now(),
       estimatedDuration,

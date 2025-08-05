@@ -1,4 +1,4 @@
-import { QueueStatusEnum } from "./enums"
+import { QueueStatus } from "@obsidion/sdk"
 import {
   TokenAction,
   TokenInTxService,
@@ -24,7 +24,7 @@ export type BaseTransaction = {
   txHash: string
   // Real-time tracking fields
   queueId?: string
-  detailedStatus?: QueueStatusEnum
+  detailedStatus?: QueueStatus
   progress?: number
   error?: string
   startTime?: number
