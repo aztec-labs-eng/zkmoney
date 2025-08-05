@@ -1,12 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import {
   LastJwkIdUpdateStorage,
-  TransactionService,
   EmailStorage,
   AddressBookService,
-  TransactionQueueService,
   NetworkStorage,
 } from "src/backend"
+import { UnifiedTransactionManager } from "src/backend/services/UnifiedTransactionManager"
 import {
   useAccountContext,
   useNetworkContext,
@@ -20,12 +19,14 @@ import {
   ContractService,
   getPaymentOptions,
   JwtInput,
+  QueueStatus,
 } from "@obsidion/sdk"
 import { CredentialResponse } from "@react-oauth/google"
 import { prepareJwtFromGoogle } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/aztec.js"
 import { debounce } from "lodash-es"
 import { getEmailRegistryURL } from "src/utils"
+import { useServiceStatus } from "./useServiceStatus"
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
@@ -45,6 +46,12 @@ interface EmailLookupResult {
   email?: string // Added to track the email that was looked up
 }
 
+export enum EmailAction {
+  Register = "Register Email",
+  Change = "Change Email",
+  Remove = "Remove Email",
+}
+
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const useEmail = () => {
@@ -61,6 +68,12 @@ export const useEmail = () => {
   const [success, setSuccess] = useState(false)
   const { autoAddEmailRecipients } = useUserPreferencesContext()
   const [addressBookService] = useState(() => new AddressBookService())
+
+  // Use UnifiedTransactionManager
+  const transactionManager = UnifiedTransactionManager.getInstance()
+
+  // Use the service status hook to listen to EmailRegistryService events
+  useServiceStatus(emailRegistryService, queueId)
 
   useEffect(() => {
     const initEmailService = async () => {
@@ -195,10 +208,14 @@ export const useEmail = () => {
           throw new Error("Email already registered")
         }
 
-        // Create transaction queue item
-        const queueService = TransactionQueueService.getInstance()
-        const actionType = isChangingEmail ? "Change Email" : "Register Email"
-        const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 240000)
+        // Create transaction queue item using UnifiedTransactionManager
+        const newQueueId = transactionManager.startTrackingTx(
+          isChangingEmail ? EmailAction.Change : EmailAction.Register,
+          240000,
+          {
+            email,
+          },
+        )
         setQueueId(newQueueId)
 
         const paymentOptions = await getPaymentOptions(false)
@@ -222,17 +239,25 @@ export const useEmail = () => {
                   paymentOptions,
                 )
 
-          // Create transaction record
+          // Create transaction record and update hash
           const txHash = (await txResult.txHash).toString()
-          TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
-          queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+          //this could be
+          transactionManager.recordTransaction(
+            newQueueId,
+            txHash,
+            isChangingEmail ? EmailAction.Change : EmailAction.Register,
+            {
+              email,
+            },
+          )
           const finalResult = await txResult.txPromise
 
-          // Update status to completed
-          queueService.updateStatus(newQueueId, "success", 100, undefined, finalResult.txHash)
-
-          // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+          // Complete the transaction
+          transactionManager.completeTransaction(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            finalResult.txHash,
+          )
 
           // Update email in local storage
           EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), finalResult.email)
@@ -241,13 +266,12 @@ export const useEmail = () => {
           return true
         } catch (err) {
           // Update status to failed
-          queueService.updateStatus(
+          transactionManager.completeTransaction(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            undefined,
             err instanceof Error ? err.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
 
           throw err
         }
@@ -296,9 +320,8 @@ export const useEmail = () => {
 
         const { input, email } = result
 
-        // Create transaction queue item
-        const queueService = TransactionQueueService.getInstance()
-        const newQueueId = queueService.addToQueue("Unlink Email from Registry", 240000)
+        // Create transaction queue item using UnifiedTransactionManager
+        const newQueueId = transactionManager.startTrackingTx(EmailAction.Remove, 240000)
         setQueueId(newQueueId)
 
         const paymentOptions = await getPaymentOptions(false)
@@ -312,20 +335,17 @@ export const useEmail = () => {
 
           // Create transaction record
           const txHash = (await txResult.txHash).toString()
-          TransactionService.createEmailRegistryTransaction(
-            newQueueId,
-            txHash,
-            "Remove Email",
+          transactionManager.recordTransaction(newQueueId, txHash, EmailAction.Remove, {
             email,
-          )
-          queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+          })
           const finalResult = await txResult.txPromise
 
-          // Update status to completed
-          queueService.updateStatus(newQueueId, "success", 100, undefined, finalResult.txHash)
-
-          // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+          // Complete the transaction
+          transactionManager.completeTransaction(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            finalResult.txHash,
+          )
 
           // Check if the removed email is the same as the one stored for the current account
           const currentAccountAddress = obsidionAccount.getAddress().toString()
@@ -339,13 +359,12 @@ export const useEmail = () => {
           return true
         } catch (err) {
           // Update status to failed
-          queueService.updateStatus(
+          transactionManager.completeTransaction(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            undefined,
             err instanceof Error ? err.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
 
           throw err
         }
@@ -373,10 +392,8 @@ export const useEmail = () => {
       setSuccess(false)
 
       try {
-        // Create transaction queue item
-        const queueService = TransactionQueueService.getInstance()
-        const actionType = "Remove Email"
-        const newQueueId = queueService.addToQueue("Removing Email from Registry", 180000)
+        // Create transaction queue item using UnifiedTransactionManager
+        const newQueueId = transactionManager.startTrackingTx(EmailAction.Remove, 180000)
         setQueueId(newQueueId)
 
         const paymentOptions = await getPaymentOptions(false)
@@ -388,10 +405,11 @@ export const useEmail = () => {
             paymentOptions,
           )
 
-          // Create transaction record
+          // Create transaction record and update hash
           const txHash = (await txResult.txHash).toString()
-          TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
-          queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+          transactionManager.recordTransaction(newQueueId, txHash, EmailAction.Remove, {
+            email,
+          })
 
           // Wait for transaction to be mined
           const finalResult = await txResult.txPromise
@@ -400,11 +418,12 @@ export const useEmail = () => {
             throw new Error("Failed to remove email")
           }
 
-          // Update status to completed
-          queueService.updateStatus(newQueueId, "success", 100, undefined, finalResult.txHash)
-
-          // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+          // Complete the transaction
+          transactionManager.completeTransaction(
+            newQueueId,
+            QueueStatus.SUCCESS,
+            finalResult.txHash,
+          )
 
           // Remove from local storage
           EmailStorage.removeEmailFromRegistry(obsidionAccount.getAddress().toString())
@@ -413,13 +432,12 @@ export const useEmail = () => {
           return true
         } catch (err) {
           // Update status to failed
-          queueService.updateStatus(
+          transactionManager.completeTransaction(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            undefined,
             err instanceof Error ? err.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
           throw err
         }
       } catch (err) {

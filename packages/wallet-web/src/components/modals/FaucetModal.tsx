@@ -1,6 +1,6 @@
 import { X, Check, ChevronDown, Shield, Info } from "lucide-react"
 import { useEffect, useState } from "react"
-import { faucetAssets, getLogoForSymbol } from "src/backend"
+import { faucetAssets, getLogoForSymbol } from "src/utils/faucet"
 
 interface FaucetModalProps {
   opened: boolean
@@ -21,7 +21,7 @@ export function FaucetModal(
   },
 ) {
   const [selectedToken, setSelectedToken] = useState(AVAILABLE_TOKENS[0]?.symbol || "")
-  const [selectedAmount, setSelectedAmount] = useState(0)
+  const [selectedAmount] = useState(0)
   const [showTokenDropdown, setShowTokenDropdown] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -47,8 +47,8 @@ export function FaucetModal(
     try {
       await onFaucet(selectedToken)
       setSuccess(true)
-    } catch (error: any) {
-      setError(error.message)
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "An unknown error occurred")
     } finally {
       setLoading(false)
     }

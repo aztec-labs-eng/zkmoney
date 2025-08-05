@@ -21,8 +21,8 @@ import {
   useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText, useTokenAction } from "src/hooks"
-import { FaucetService, TokenStorage } from "src/backend"
+import { useCopyText, useTokenAction, useFaucet } from "src/hooks"
+import { TokenStorage } from "src/backend"
 import { AddTokenModal, RemoveTokenModal } from "./modals"
 import { FaucetModal } from "./modals/FaucetModal"
 
@@ -34,9 +34,6 @@ export function Balance() {
   const { updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount, accountExists } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
-  const { addToken } = useTokenAction(tokenService)
-
-  const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
 
@@ -54,21 +51,14 @@ export function Balance() {
     loadAssets()
   }, [tokenService])
 
-  useEffect(() => {
-    if (!tokenService) return
-
-    const faucetService = new FaucetService(tokenService)
-    setFaucetService(faucetService)
-  }, [tokenService])
+  const { getFaucet } = useFaucet(tokenService)
 
   const handleFaucet = async (tokenType: string) => {
     console.log("handleFaucet...", tokenType)
-    if (!faucetService) return
-    console.log("faucetService in Balances.tsx", faucetService)
     setIsFaucetLoading(true)
     try {
       // Request assets from the faucet - pass the asset type if the service supports it
-      await faucetService.getFaucet(tokenType)
+      await getFaucet(tokenType)
       loadAssets(true)
     } catch (error) {
       console.error("Faucet error:", error)
@@ -175,7 +165,7 @@ export function Balance() {
 
               {/* Claim Assets Button */}
               <button
-                disabled={!faucetService}
+                disabled={!tokenService}
                 onClick={() => setIsFaucetModalOpen(true)}
                 className="px-4 py-2 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-800 hover:bg-purple-100 dark:hover:bg-blue-900 disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-2"
               >

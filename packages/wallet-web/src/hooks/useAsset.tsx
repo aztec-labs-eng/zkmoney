@@ -8,7 +8,6 @@ import {
   Balance,
   Balances,
   Token,
-  faucetAssets,
   NetworkStorage,
   ContractService,
   ContractName,
@@ -18,6 +17,7 @@ import { useAccountContext, useNetworkContext } from "src/contexts"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
 import { assert } from "ts-essentials"
 import { compAddrToAztecAddr } from "src/utils"
+import { faucetAssets } from "src/utils/faucet"
 
 export const useAsset = () => {
   const { pxe, aztecNode } = useNetworkContext()

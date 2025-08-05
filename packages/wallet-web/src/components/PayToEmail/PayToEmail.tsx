@@ -24,24 +24,17 @@ import {
   EscrowData,
   useAddressBookSuggestions,
   useEmail,
+  useFaucet,
 } from "src/hooks"
 import { FaucetModal } from "../modals/FaucetModal"
-import { FaucetService } from "src/backend"
+import { Visibility } from "@obsidion/sdk"
 
 export function PayToEmail() {
   const { assets, loadAssets, tokenService } = useAssetContext()
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(assets?.[0] || null)
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
-  const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
   const { pxe } = useNetworkContext()
-
-  // Initialize faucet service when tokenService is available
-  useEffect(() => {
-    if (!tokenService) return
-    const faucetService = new FaucetService(tokenService)
-    setFaucetService(faucetService)
-  }, [tokenService])
 
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({
@@ -56,8 +49,8 @@ export function PayToEmail() {
   const [paymentData, setPaymentData] = useState<PaymentData>({
     email: "",
     amount: "",
-    sourceType: "private",
-    destinationType: "private",
+    sourceType: Visibility.PRIVATE,
+    destinationType: Visibility.PRIVATE,
     recipient: { label: "", value: "" },
   })
 
@@ -79,6 +72,7 @@ export function PayToEmail() {
   const [emailSent, setEmailSent] = useState(false)
   const [emailError, setEmailError] = useState<string | null>(null)
   const [amountError, setAmountError] = useState<string | undefined>(undefined)
+  const { getFaucet } = useFaucet(tokenService)
 
   // Refs
   const emailInputRef = useRef<HTMLInputElement>(null)
@@ -260,8 +254,8 @@ export function PayToEmail() {
     setPaymentData({
       email: "",
       amount: "",
-      sourceType: "private",
-      destinationType: "private",
+      sourceType: Visibility.PRIVATE,
+      destinationType: Visibility.PRIVATE,
       recipient: { label: "", value: "" },
     })
     setEscrowData({
@@ -510,11 +504,11 @@ export function PayToEmail() {
   }, [selectedContact, autoLookupResult])
 
   const handleFaucet = async (tokenType: string) => {
-    if (!faucetService) return
+    if (!tokenService) return
     setIsFaucetLoading(true)
     try {
       // Request tokens from the faucet
-      await faucetService.getFaucet(tokenType)
+      await getFaucet(tokenType)
       await loadAssets(true)
       setIsFaucetModalOpen(false)
     } catch (error) {
@@ -814,7 +808,7 @@ export function PayToEmail() {
                 </div>
                 <button
                   onClick={() => setIsFaucetModalOpen(true)}
-                  disabled={!faucetService || isFaucetLoading}
+                  disabled={!tokenService || isFaucetLoading}
                   className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-purple-600 dark:text-blue-400 bg-purple-50 dark:bg-blue-900/30 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isFaucetLoading ? (

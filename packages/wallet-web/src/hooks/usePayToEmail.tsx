@@ -7,14 +7,16 @@ import {
   PayToEmailRefundTransactionResult,
   TokenService,
   getPaymentOptions,
+  QueueStatus,
+  Visibility,
+  EmailPaymentActionEnum,
 } from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { TransactionService, AccountStorage, NetworkStorage } from "src/backend"
+import { AccountStorage, UnifiedTransactionManager } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
 import { getEmailRegistryURL } from "src/utils"
-
+import { useServiceStatus } from "./useServiceStatus"
 export interface EmailPaymentResult {
   success: boolean
   error?: string
@@ -44,8 +46,8 @@ export interface EmailRefundResult {
 export interface PaymentData {
   email: string
   amount: string
-  sourceType: "public" | "private"
-  destinationType: "public" | "private"
+  sourceType: Visibility
+  destinationType: Visibility
   recipient: { label: string; value: string }
 }
 
@@ -64,6 +66,9 @@ export const usePayToEmail = (wait?: boolean) => {
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
   const { autoAddEmailRecipient } = useEmail()
+
+  const transactionManager = UnifiedTransactionManager.getInstance()
+  useServiceStatus(payToEmailService, currentQueueId)
 
   useEffect(() => {
     const initPayToEmailService = async () => {
@@ -196,61 +201,23 @@ export const usePayToEmail = (wait?: boolean) => {
 
     setIsProcessing(true)
 
-    // Get transaction queue service outside try block so it's available in catch
-    const queueService = TransactionQueueService.getInstance()
-
     try {
       // Create transaction queue item - estimated 30s for full process
-      const newQueueId = queueService.addToQueue(
-        `Send ${amount} ${selectedAsset.symbol} to ${email}`,
-        240000,
-      )
+      const newQueueId = transactionManager.startTrackingTx(EmailPaymentActionEnum.PAY, 240000)
       setCurrentQueueId(newQueueId)
 
       // Get payment options
       const paymentOptions = await getPaymentOptions(false)
 
-      // Create transaction record early so it shows up even if it fails
-      if (isRegistered && registeredAddress) {
-        // For direct transfers, create a regular token transaction
-        TransactionService.addTokenTransaction(
-          "send",
-          {
-            symbol: selectedAsset.symbol,
-            name: selectedAsset.name,
-            address: selectedAsset.address,
-            logo: selectedAsset.logo,
-            amount: parseFloat(amount),
-            decimals: selectedAsset.decimals,
-            price: selectedAsset.price || 0,
-          },
-          "pending",
-          "", // Will be updated with actual txHash
-          registeredAddress, // recipient
-          newQueueId, // queueId - so we can find and update this transaction later
-        )
-      } else {
-        // For escrow transactions, create an email payment transaction
-        TransactionService.createEmailPaymentTransaction(
-          newQueueId,
-          "", // Will be updated with actual txHash
-          "Pay To Email",
-          {
-            symbol: selectedAsset.symbol,
-            name: selectedAsset.name,
-            address: selectedAsset.address,
-            logo: selectedAsset.logo,
-            amount: parseFloat(amount),
-            decimals: selectedAsset.decimals,
-            price: selectedAsset.price || 0,
-          },
-          email,
-          "", // Will be updated with actual escrow secret
-          "", // Will be updated with actual sender address
-          "", // Will be updated with actual partial address
-          "", // Will be updated with actual token address
-          "", // Will be updated with actual paylink
-        )
+      const usedToken = {
+        symbol: selectedAsset.symbol,
+        name: selectedAsset.name,
+        address: selectedAsset.address,
+        logo: selectedAsset.logo,
+        amount: parseFloat(amount),
+        decimals: selectedAsset.decimals,
+        price: selectedAsset.price || 0,
+        hasUnknownAmount: false,
       }
 
       // Check if email is registered and we should send directly
@@ -265,21 +232,19 @@ export const usePayToEmail = (wait?: boolean) => {
         )
 
         // Get transaction hash and update the existing transaction record
-        const txHash = await result.txHash
-        const currentAccount = AccountStorage.getCurrentAccount()
-        if (currentAccount) {
-          const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === newQueueId)
-          if (txIndex >= 0) {
-            currentAccount.transactions[txIndex].txHash = txHash.toString()
-            currentAccount.transactions[txIndex].status = "success"
-            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
-          }
-        }
+        const txHash = (await result.txHash).toString()
+
+        transactionManager.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+          token: { ...usedToken },
+          recipient: registeredAddress,
+          status: QueueStatus.PENDING,
+        })
+
+        const txResult = await result.txPromise
+        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+
         //auto add the email to the address book
         autoAddEmailRecipient(email, registeredAddress)
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
         return {
           success: true,
@@ -313,33 +278,18 @@ export const usePayToEmail = (wait?: boolean) => {
           resultTokenAddress,
         )
 
-        // Update the existing transaction record with the actual values
-        const currentAccount = AccountStorage.getCurrentAccount()
-        if (currentAccount) {
-          const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === newQueueId)
-          if (txIndex >= 0) {
-            const emailTx = currentAccount.transactions[txIndex] as EmailPaymentTransaction
-            emailTx.txHash = txHash
-            emailTx.escrowSecret = escrowSecret
-            emailTx.obsidionAccountAddress = senderAddress
-            emailTx.partialAddress = partialAddress
-            emailTx.tokenAddress = resultTokenAddress
-            emailTx.paylink = paylink
-            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
-          }
-        }
+        transactionManager.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+          token: { ...usedToken },
+          recipient: email,
+          escrowSecret,
+          obsidionAccountAddress: senderAddress,
+          partialAddress,
+          tokenAddress: resultTokenAddress,
+          paylink,
+        })
 
-        // mark as being mined
-        queueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
-        // Wait for the transaction to complete
-        await result.txPromise
-
-        // Update status to completed
-        queueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        const txResult = await result.txPromise
+        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
         return {
           success: true,
@@ -356,26 +306,12 @@ export const usePayToEmail = (wait?: boolean) => {
       console.error("Failed to send payment:", error)
       if (currentQueueId) {
         // Update the existing transaction record to failed status
-        const currentAccount = AccountStorage.getCurrentAccount()
-        if (currentAccount) {
-          const txIndex = currentAccount.transactions.findIndex(
-            (tx) => tx.queueId === currentQueueId,
-          )
-          if (txIndex >= 0) {
-            currentAccount.transactions[txIndex].status = "failed"
-            currentAccount.transactions[txIndex].error =
-              error instanceof Error ? error.message : "Unknown error"
-            AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
-          }
-        }
-
-        queueService.updateStatus(
+        transactionManager.completeTransaction(
           currentQueueId,
-          "failed",
-          100,
+          QueueStatus.FAILED,
+          undefined,
           error instanceof Error ? error.message : "Unknown error",
         )
-        TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
       }
       return {
         success: false,
@@ -402,11 +338,8 @@ export const usePayToEmail = (wait?: boolean) => {
     setIsProcessing(true)
 
     try {
-      // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
-
       // Create claim transaction queue item
-      const claimQueueId = queueService.addToQueue(`Claim Payment using paylink`, 300000)
+      const claimQueueId = transactionManager.startTrackingTx(EmailPaymentActionEnum.CLAIM, 300000)
       setCurrentQueueId(claimQueueId)
 
       // Get fee payment options
@@ -425,25 +358,11 @@ export const usePayToEmail = (wait?: boolean) => {
       )
       const txHash = (await result.txHash).toString()
 
-      // Record transaction in history with minimal token information
-      TransactionService.createEmailPaymentTransaction(
-        claimQueueId,
-        txHash,
-        "Claim With Email",
-        null,
-        "",
-      )
-
-      // mark as being mined
-      queueService.updateStatus(claimQueueId, "mining", 80, undefined, txHash)
+      transactionManager.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
 
       const txResult = await result.txPromise
 
-      // Update status to completed
-      queueService.updateStatus(claimQueueId, "success", 100, undefined, txResult.txHash)
-
-      // Update transaction with completion information
-      TransactionService.updateTransactionCompletion(claimQueueId, "success", Date.now())
+      transactionManager.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
       // Mark the original transaction as claimed if possible
       if (senderAddress && escrowSecret) {
@@ -458,16 +377,13 @@ export const usePayToEmail = (wait?: boolean) => {
     } catch (error) {
       console.error("Failed to claim payment:", error)
 
-      // Get transaction queue service to update status
-      const queueService = TransactionQueueService.getInstance()
       if (currentQueueId) {
-        queueService.updateStatus(
+        transactionManager.completeTransaction(
           currentQueueId,
-          "failed",
-          100,
+          QueueStatus.FAILED,
+          undefined,
           error instanceof Error ? error.message : "Unknown error",
         )
-        TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
       }
 
       return {
@@ -494,11 +410,11 @@ export const usePayToEmail = (wait?: boolean) => {
     setIsProcessing(true)
 
     try {
-      // Get transaction queue service
-      const queueService = TransactionQueueService.getInstance()
-
       // Create refund transaction queue item
-      const refundQueueId = queueService.addToQueue("Refund Email Payment", 180000)
+      const refundQueueId = transactionManager.startTrackingTx(
+        EmailPaymentActionEnum.CLAIM_BACK,
+        180000,
+      )
       setCurrentQueueId(refundQueueId)
 
       // Get payment options
@@ -514,26 +430,25 @@ export const usePayToEmail = (wait?: boolean) => {
       )
       const txHash = (await result.txHash).toString()
 
-      // Create transaction record
-      TransactionService.createEmailPaymentTransaction(
+      transactionManager.recordTransaction(
         refundQueueId,
         txHash,
-        "Claim Back",
-        tokenInfo, // Include token info if available
-        undefined, // No recipient for refund (sent back to sender)
-        escrowSecret,
-        obsidionAccount.getAddress().toString(),
-        partialAddress,
-        undefined,
+        EmailPaymentActionEnum.CLAIM_BACK,
+        {
+          token: { ...tokenInfo },
+          recipient: undefined,
+          escrowSecret,
+          obsidionAccountAddress: obsidionAccount.getAddress().toString(),
+          partialAddress,
+          tokenAddress: undefined,
+          paylink: undefined,
+        },
       )
-      //mark as being mined
-      queueService.updateStatus(refundQueueId, "mining", 80, undefined, txHash)
 
       await result.txPromise
 
       // Update status to completed
-      queueService.updateStatus(refundQueueId, "success", 100, undefined, txHash)
-      TransactionService.updateTransactionCompletion(refundQueueId, "success", Date.now())
+      transactionManager.completeTransaction(refundQueueId, QueueStatus.SUCCESS, txHash)
 
       // Mark the transaction as refunded in storage
       const obsidionAccountAddress = obsidionAccount.getAddress().toString()
@@ -549,16 +464,13 @@ export const usePayToEmail = (wait?: boolean) => {
     } catch (error) {
       console.error("Failed to refund payment:", error)
 
-      // Get transaction queue service to update status
-      const queueService = TransactionQueueService.getInstance()
       if (currentQueueId) {
-        queueService.updateStatus(
+        transactionManager.completeTransaction(
           currentQueueId,
-          "failed",
-          100,
+          QueueStatus.FAILED,
+          undefined,
           error instanceof Error ? error.message : "Unknown error",
         )
-        TransactionService.updateTransactionCompletion(currentQueueId, "failed", Date.now())
       }
 
       return {

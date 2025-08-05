@@ -37,6 +37,7 @@ import assert from "assert"
 import { TokenService } from "./TokenService.js"
 import { ContractName, ContractService } from "./ContractService.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { QueueStatus, TransactionProgress } from "../index.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the escrow information is not in the contract service, this should be ok for now
@@ -83,7 +84,7 @@ export class PayToEmailService extends EventEmitter {
     options?: SendMethodOptions,
   ): Promise<PayToEmailSendTransactionResult> {
     // Emit initial status
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     // Validate and convert amount
     let sendAmount: bigint
@@ -109,7 +110,7 @@ export class PayToEmailService extends EventEmitter {
       // Initialization function
       async () => {
         try {
-          this.emit("status", "simulating", 20)
+          this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
 
           // Create transfer method
           const transferMethod = tokenContract
@@ -121,7 +122,11 @@ export class PayToEmailService extends EventEmitter {
               0,
             )
 
-          this.emit("status", "proving and sending", 50)
+          this.emit(
+            "status",
+            QueueStatus.PROVING_AND_SENDING,
+            TransactionProgress.PROVING_AND_SENDING,
+          )
 
           // Send transaction but don't await yet
           const tx = await transferMethod.send({ ...options })
@@ -132,14 +137,14 @@ export class PayToEmailService extends EventEmitter {
           return { tx, txHash: txHash.toString() }
         } catch (error) {
           console.error("Direct transfer initialization failed:", error)
-          this.emit("status", "failed", 100, undefined)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
           throw error
         }
       },
       // Wait function
       async ({ tx, txHash }) => {
         try {
-          this.emit("status", "mining", 80)
+          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
           // This is the part that will happen in the background
 
@@ -151,11 +156,11 @@ export class PayToEmailService extends EventEmitter {
 
           // Check transaction status
           if (receipt.status !== TxStatus.SUCCESS) {
-            this.emit("status", "failed", 100, txHash)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
             throw new Error("Transaction failed")
           }
 
-          this.emit("status", "success", 100, txHash)
+          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
           return {
             txHash,
@@ -163,7 +168,7 @@ export class PayToEmailService extends EventEmitter {
           }
         } catch (error) {
           console.error("Direct transfer failed during wait:", error)
-          this.emit("status", "failed", 100, txHash)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
           throw error
         }
       },
@@ -221,7 +226,7 @@ export class PayToEmailService extends EventEmitter {
       throw new Error("Email is too long")
     }
 
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     return this.createPayToEmailTransaction(
       // Initialization function
@@ -291,7 +296,7 @@ export class PayToEmailService extends EventEmitter {
             artifact,
           )
 
-          this.emit("status", "constructing", 20)
+          this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
           // Create the transfer call
           const transferMethod = tokenInstance
@@ -307,7 +312,11 @@ export class PayToEmailService extends EventEmitter {
           try {
             const deployTx = new BatchCall(this.sender, [deployMethod, transferMethod])
 
-            this.emit("status", "proving and sending", 40)
+            this.emit(
+              "status",
+              QueueStatus.PROVING_AND_SENDING,
+              TransactionProgress.PROVING_AND_SENDING,
+            )
 
             const deployTxSend = deployTx.send({ ...options })
 
@@ -325,25 +334,25 @@ export class PayToEmailService extends EventEmitter {
             }
           } catch (batchError) {
             console.error("Batch execution failed:", batchError)
-            this.emit("status", "failed", 100, undefined)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
             throw batchError
           }
         } catch (error) {
           console.error("Pay-to-email creation failed:", error)
-          this.emit("status", "failed", 100, undefined)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
           throw error
         }
       },
       // Wait function
       async ({ tx, txHash, escrowSecret, senderAddress, partialAddress, email, tokenAddress }) => {
         try {
-          this.emit("status", "mining", 80)
+          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
 
-          this.emit("status", "success", 100, txHash)
+          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
           // Return all the important details
           return {
@@ -356,7 +365,7 @@ export class PayToEmailService extends EventEmitter {
           }
         } catch (error) {
           console.error("Pay-to-email creation failed during wait:", error)
-          this.emit("status", "failed", 100, txHash)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
           throw error
         }
       },
@@ -376,7 +385,7 @@ export class PayToEmailService extends EventEmitter {
     recipient: AccountWallet,
     options?: SendMethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     return createAsyncTransaction(
       // Initialization function
@@ -385,7 +394,7 @@ export class PayToEmailService extends EventEmitter {
           const secret = Fr.fromString(escrowSecretStr)
           const paddy: PartialAddress = Fr.fromString(partialAddressStr)
           const sender = AztecAddress.fromString(senderAddressStr)
-          this.emit("status", "signing", 20)
+          this.emit("status", QueueStatus.SIGNING, TransactionProgress.SIGNING)
 
           const artifact = await this.contractService.getArtifactForContract(
             "accountEscrow" as ContractName,
@@ -404,7 +413,11 @@ export class PayToEmailService extends EventEmitter {
           // Initialize the escrow contract
           // const escrowInstance = await AccountEscrowContract.at(escrowAddress, recipient, artifact)
           const escrowInstance = await AccountEscrowContract.at(escrowAddress, artifact, recipient)
-          this.emit("status", "proving and sending", 40)
+          this.emit(
+            "status",
+            QueueStatus.PROVING_AND_SENDING,
+            TransactionProgress.PROVING_AND_SENDING,
+          )
 
           // Prepare the claim transaction
           const claimTx = escrowInstance.methods.claim(encodeJwtInput(jwt), emailRegistryAddress)
@@ -429,25 +442,25 @@ export class PayToEmailService extends EventEmitter {
           }
 
           console.error("Claim execution failed:", executionError)
-          this.emit("status", "failed", 100, undefined)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
           throw executionError
         }
       },
       // Wait function
       async ({ tx, txHash }) => {
         try {
-          this.emit("status", "mining", 80)
+          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
 
-          this.emit("status", "success", 100, txHash)
+          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
           return { txHash }
         } catch (error) {
           console.error("Payment claim failed during wait:", error)
-          this.emit("status", "failed", 100, txHash)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
           throw error
         }
       },
@@ -464,7 +477,7 @@ export class PayToEmailService extends EventEmitter {
     account: ObsidionAccountWalletWithKey,
     options?: SendMethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     return createAsyncTransaction(
       // Initialization function
@@ -477,7 +490,7 @@ export class PayToEmailService extends EventEmitter {
           const secret = Fr.fromString(escrowSecretStr)
           const paddy: PartialAddress = Fr.fromString(partialAddressStr)
 
-          this.emit("status", "signing", 20)
+          this.emit("status", QueueStatus.SIGNING, TransactionProgress.SIGNING)
 
           // Register the escrow account with PXE
           await this.pxe.registerAccount(secret, paddy)
@@ -497,19 +510,23 @@ export class PayToEmailService extends EventEmitter {
 
           try {
             // Check if the waiting period has passed
-            this.emit("status", "checking", 30)
+            this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
             //TODO: Turn this into a publicsimulation call directly with the account
             const functionSignature = "check_timestamp()"
             await simulatePublicCall(account, artifact, functionSignature, escrowAddress, [])
 
             // If we get here, timestamp check passed, proceed with refund
-            this.emit("status", "constructing", 40)
+            this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
             // Call the refund_deposit method
             const refundTx = escrowContract.methods.refund_deposit(emailHashField)
 
-            this.emit("status", "proving and sending", 60)
+            this.emit(
+              "status",
+              QueueStatus.PROVING_AND_SENDING,
+              TransactionProgress.PROVING_AND_SENDING,
+            )
 
             const refundTxSend = refundTx.send({ ...options })
 
@@ -536,25 +553,25 @@ export class PayToEmailService extends EventEmitter {
           }
         } catch (error) {
           console.error("Payment refund failed:", error)
-          this.emit("status", "failed", 100, undefined)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
           throw error
         }
       },
       // Wait function
       async ({ tx, txHash }) => {
         try {
-          this.emit("status", "mining", 80)
+          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
 
-          this.emit("status", "success", 100, txHash)
+          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
           return { txHash }
         } catch (error) {
           console.error("Payment refund failed during wait:", error)
-          this.emit("status", "failed", 100, txHash)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
           throw error
         }
       },
