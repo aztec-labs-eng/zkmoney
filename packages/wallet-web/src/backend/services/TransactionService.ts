@@ -510,7 +510,7 @@ export class TransactionService {
    */
   static updateTransactionCompletion(
     queueId: string,
-    status: "success" | "failed" = TRANSACTION_STATUS.SUCCESS as "success",
+    status: QueueStatus.SUCCESS | QueueStatus.FAILED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
   ) {
     const currentAccount = AccountStorage.getCurrentAccount()
@@ -526,10 +526,11 @@ export class TransactionService {
     }
   }
 
+  //deprecated
   static updateTransactionCompletionForAccount(
     accountIndex: number,
     queueId: string,
-    status: "success" | "failed" = TRANSACTION_STATUS.SUCCESS as "success",
+    status: QueueStatus.SUCCESS | QueueStatus.FAILED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
   ) {
     // Get the account by its index

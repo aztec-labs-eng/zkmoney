@@ -1,5 +1,5 @@
-export const AZTEC_NODE_URL = process.env.NODE_URL ?? "https://aztec-alpha-testnet-fullnode.zkv.xyz" //"http://localhost:8080"
-// export const AZTEC_NODE_URL = "http://localhost:8080"
+// export const AZTEC_NODE_URL = process.env.NODE_URL ?? "https://aztec-alpha-testnet-fullnode.zkv.xyz" //"http://localhost:8080"
+export const AZTEC_NODE_URL = "http://localhost:8080"
 
 //TODO: Make these env variables
 export const EXPECTED_ESCROW_CLASS_ID =
