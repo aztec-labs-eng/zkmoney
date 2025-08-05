@@ -5,7 +5,6 @@ import {
   NETWORK,
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
-  faucetAssets,
   createFeeJuiceDeployer,
   PayToEmailService,
   TokenService,
@@ -13,6 +12,7 @@ import {
 } from "src/backend"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
+import { faucetAssets } from "src/utils/faucet"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks

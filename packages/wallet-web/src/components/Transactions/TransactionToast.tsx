@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink, Shield } from "lucide-react"
 import { TransactionQueueItem } from "../../backend/services/TransactionQueueService"
 import { EXPLORER_URL, shortenTxHash } from "src/utils"
+import { formatTime } from "./utils"
 
 interface TransactionToastProps {
   transaction: TransactionQueueItem
@@ -21,14 +22,6 @@ export function TransactionToast({ transaction, onClose }: TransactionToastProps
 
     return () => clearInterval(interval)
   }, [transaction.status, transaction.startTime])
-
-  const formatTime = (ms: number) => {
-    const seconds = Math.floor(ms / 1000)
-    if (seconds < 60) return `${seconds}s`
-    const minutes = Math.floor(seconds / 60)
-    const remainingSeconds = seconds % 60
-    return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`
-  }
 
   const getStatusIcon = () => {
     switch (transaction.status) {

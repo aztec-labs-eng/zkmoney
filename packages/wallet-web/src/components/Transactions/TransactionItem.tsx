@@ -1,15 +1,6 @@
 import { useState, useRef, useEffect } from "react"
-import {
-  Loader2,
-  SquareArrowOutUpRight,
-  Clock,
-  CheckCircle,
-  XCircle,
-  Copy,
-  ArrowDown,
-} from "lucide-react"
+import { SquareArrowOutUpRight, Clock, Copy, ArrowDown } from "lucide-react"
 import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
-import cn from "classnames"
 import {
   Transaction,
   EmailPaymentTransaction,
@@ -21,6 +12,13 @@ import {
 } from "src/types"
 import { CopyIconButton } from "../CopyIconButton"
 import { usePayToEmail } from "src/hooks"
+import {
+  actionAttribution,
+  getStatusClassname,
+  getStatusIcon,
+  getStatusText,
+  getTimeInfo,
+} from "./utils"
 
 // Helper functions for type checking
 const isEmailPaymentTx = (tx: Transaction): tx is EmailPaymentTransaction =>
@@ -70,133 +68,6 @@ export function TransactionItem({
   const dropdownRef = useRef<HTMLDivElement>(null)
   const dropdownButtonRef = useRef<HTMLButtonElement>(null)
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
-
-  // Helper functions
-  const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
-  const formatTime = (ms: number) => {
-    const seconds = Math.floor(ms / 1000)
-    if (seconds < 60) return `${seconds}s`
-    const minutes = Math.floor(seconds / 60)
-    const remainingSeconds = seconds % 60
-    return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`
-  }
-
-  const formatDate = (timestamp: number) => {
-    const date = new Date(timestamp)
-    return date.toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      hour12: true,
-    })
-  }
-
-  const actionAttribution = (action: string) => {
-    const actions = {
-      "mint": "Minted",
-      "send": "Sent",
-      "shield": "Shielded",
-      "unshield": "Unshielded",
-      "redeem": "Redeemed",
-      "Pay To Email": "Email Payment to",
-      "Claim With Email": "Claimed Email Payment from",
-      "Claim Back": "Reclaimed Email Payment from",
-      "create_account": "Create Account",
-      "import_account": "Import Account",
-    }
-    return actions[action as keyof typeof actions] || ""
-  }
-
-  // Get the appropriate status text to display
-  const getStatusText = (tx: Transaction): string => {
-    // If it's a pending transaction with a detailed status, show the detailed status
-    if (tx.status === "pending" && tx.detailedStatus) {
-      return capitalize(tx.detailedStatus)
-    }
-    // Otherwise use the main status
-    return capitalize(tx.status)
-  }
-
-  // Add function to get status icon for pending transactions
-  const getStatusIcon = (tx: Transaction) => {
-    if (tx.status === "pending") {
-      if (tx.detailedStatus && tx.detailedStatus !== "success" && tx.detailedStatus !== "failed") {
-        return (
-          <Loader2 className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400 animate-spin mr-1" />
-        )
-      }
-      return null
-    }
-    if (tx.status === "success") {
-      return <CheckCircle className="w-3.5 h-3.5 text-green-500 dark:text-green-400 mr-1" />
-    }
-    if (tx.status === "failed") {
-      return <XCircle className="w-3.5 h-3.5 text-red-500 dark:text-red-400 mr-1" />
-    }
-    return null
-  }
-
-  // Get the appropriate status class
-  const getStatusClassname = (tx: Transaction) => {
-    const baseClass = "text-sm flex items-center"
-
-    // For in-progress transactions, use blue background to make them stand out
-    if (tx.status === "pending" && tx.detailedStatus) {
-      // Different colors for different stages
-      const stageColors = {
-        pending: "text-yellow-800 dark:text-yellow-200 bg-yellow-100 dark:bg-yellow-900/30",
-        signing: "text-blue-800 dark:text-blue-200 bg-blue-100 dark:bg-blue-900/30",
-        proving: "text-indigo-800 dark:text-indigo-200 bg-indigo-100 dark:bg-indigo-900/30",
-        simulating: "text-purple-800 dark:text-purple-200 bg-purple-100 dark:bg-purple-900/30",
-        sending: "text-cyan-800 dark:text-cyan-200 bg-cyan-100 dark:bg-cyan-900/30",
-        mining: "text-blue-800 dark:text-blue-200 bg-blue-100 dark:bg-blue-900/30",
-      }
-
-      return cn(
-        baseClass,
-        stageColors[tx.detailedStatus as keyof typeof stageColors] ||
-          "text-blue-800 dark:text-blue-200 bg-blue-100 dark:bg-blue-900/30",
-        "px-2 py-0.5 rounded",
-      )
-    }
-
-    // For completed transactions, use the original styling
-    return cn(
-      baseClass,
-      {
-        success: "text-green-600 dark:text-green-400",
-        failed: "text-red-600 dark:text-red-400",
-        pending: "text-cyan-800 dark:text-cyan-200 bg-cyan-100 dark:bg-cyan-900/30",
-      }[tx.status] || "text-yellow-600 dark:text-yellow-400",
-    )
-  }
-
-  // Get the time/date info to display
-  const getTimeInfo = (tx: Transaction) => {
-    // For active transactions, show elapsed time
-    if (tx.queueId && tx.startTime) {
-      const timeElapsed = Date.now() - tx.startTime
-      const estimatedRemaining = tx.estimatedDuration
-        ? Math.max(0, tx.estimatedDuration - timeElapsed)
-        : undefined
-
-      return (
-        <div className="flex items-center gap-1 text-blue-700 dark:text-blue-400">
-          <Clock className="w-3.5 h-3.5" />
-          <span>
-            {formatTime(timeElapsed)}
-            {estimatedRemaining ? ` (~ ${formatTime(estimatedRemaining)} left)` : ""}
-          </span>
-        </div>
-      )
-    }
-
-    // For completed transactions, show the date
-    return formatDate(tx.timestamp)
-  }
 
   // Effect to handle dropdown local state
   useEffect(() => {

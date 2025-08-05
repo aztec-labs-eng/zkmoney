@@ -1,6 +1,5 @@
 export * from "./TransactionService"
 export * from "./AddressBookService"
-export * from "./FaucetService"
 export * from "./ObsidionRpcService"
 export * from "./TransactionQueueService"
 export * from "./AssetConstants"
