@@ -16,11 +16,20 @@ import { TransactionQueueService } from "src/backend/services/TransactionQueueSe
 import { ObsidionAccountWalletWithKey } from "src/backend"
 import assert from "assert"
 import { AztecAddress } from "@aztec/aztec.js"
+import { UnifiedTransactionManager } from "src/backend/services"
+import { useServiceStatus } from "./useServiceStatus"
 
 export interface VerificationStatus {
   verified: boolean
   zkID: bigint
   completed: boolean
+}
+
+export enum IDAction {
+  ADD = "Add ZKID",
+  REMOVE_ADDRESS = "Remove ZKID with Address",
+  REMOVE_PROOF = "Remove ZKID with Proof",
+  REMOVE = "Remove ZKID",
 }
 
 export const useIdentityRegistry = () => {
@@ -45,6 +54,11 @@ export const useIdentityRegistry = () => {
   const [removalSuccess, setRemovalSuccess] = useState(false)
   const [queueId, setQueueId] = useState<string | null>(null)
   const { obsidionAccount } = useAccountContext()
+
+  //use unified transaction manager
+  const transactionManager = UnifiedTransactionManager.getInstance()
+
+  useServiceStatus(identityRegistryService, queueId)
 
   // Use refs to store proofs to avoid state update issues
   const proofsRef = useRef<ProofResult[]>([])
@@ -262,10 +276,7 @@ export const useIdentityRegistry = () => {
         }
 
         // Initialize queue service
-        queueService = TransactionQueueService.getInstance()
-        const actionType = "Add ZKID"
-        newQueueId = queueService.addToQueue(`${actionType} to Registry`, 180000)
-        // Set the queueId in state so component can track it
+        const newQueueId = transactionManager.startTrackingTx(IDAction.ADD, 180000)
         setQueueId(newQueueId)
 
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
@@ -289,38 +300,12 @@ export const useIdentityRegistry = () => {
         )
 
         const txHash = (await addZKID.txHash).toString()
-        TransactionService.createIdentityRegistryTransaction(
-          newQueueId,
-          txHash,
-          actionType,
-          verificationStatus.zkID.toString(),
-        )
-        queueService.updateStatus(
-          newQueueId,
-          QueueStatus.MINING,
-          TransactionProgress.MINING,
-          undefined,
-          txHash,
-        )
+        transactionManager.recordTransaction(newQueueId, txHash, IDAction.ADD, {
+          zkId: verificationStatus.zkID.toString(),
+        })
 
         const txResult = await addZKID.txPromise
         // Update status to completed
-        queueService.updateStatus(
-          newQueueId,
-          QueueStatus.SUCCESS,
-          TransactionProgress.SUCCESS,
-          undefined,
-          txResult.txHash,
-        )
-
-        const completionTime = Date.now()
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(
-          newQueueId,
-          QueueStatus.SUCCESS,
-          completionTime,
-        )
 
         if (addZKID) {
           // Update local cache
@@ -331,6 +316,8 @@ export const useIdentityRegistry = () => {
           setError(null) // Clear any previous errors
         }
 
+        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+
         setIsAddingZkID(false)
         return true
       } catch (error) {
@@ -338,13 +325,12 @@ export const useIdentityRegistry = () => {
 
         // Update queue status if queue service was initialized
         if (queueService && newQueueId) {
-          queueService.updateStatus(
+          transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
-            TransactionProgress.FAILED,
+            undefined,
             error instanceof Error ? error.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.FAILED, Date.now())
         }
 
         // Provide more specific error messages
@@ -383,24 +369,13 @@ export const useIdentityRegistry = () => {
         }
 
         // Initialize queue service
-        queueService = TransactionQueueService.getInstance()
-        const actionType = "Remove ZKID"
-        newQueueId = queueService.addToQueue(`${actionType} from Registry`, 180000)
-        // Set the queueId in state
+        const newQueueId = transactionManager.startTrackingTx(IDAction.REMOVE_ADDRESS, 180000)
         setQueueId(newQueueId)
 
         // Verify that the Identity Registry address exists
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
         assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsRemovingZkID(false)
-        if (queueService && newQueueId && !identityRegistryAddress) {
-          queueService.updateStatus(
-            newQueueId,
-            QueueStatus.FAILED,
-            TransactionProgress.FAILED,
-            "Identity registry not deployed yet",
-          )
-        }
 
         console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
         const paymentOptions = await getPaymentOptions(false)
@@ -408,40 +383,12 @@ export const useIdentityRegistry = () => {
         const removeZKID: IdentityTransactionResult =
           await identityRegistryService.remove_zkID_with_address(obsidionAccount, paymentOptions)
         console.log("ZKPassport ID removed from registry:", removeZKID)
+
         const txHash = (await removeZKID.txHash).toString()
         // Create transaction record
-        TransactionService.createIdentityRegistryTransaction(
-          newQueueId,
-          txHash,
-          actionType,
-          "0", // We don't have a specific zkID when removing by address, using "0" as placeholder
-        )
-        queueService.updateStatus(
-          newQueueId,
-          QueueStatus.MINING,
-          TransactionProgress.MINING,
-          undefined,
-          txHash,
-        )
+        transactionManager.recordTransaction(newQueueId, txHash, IDAction.REMOVE_ADDRESS, {})
+
         const txResult = await removeZKID.txPromise
-
-        // Update status to completed
-        queueService.updateStatus(
-          newQueueId,
-          QueueStatus.SUCCESS,
-          TransactionProgress.SUCCESS,
-          undefined,
-          txResult.txHash,
-        )
-
-        const completionTime = Date.now()
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(
-          newQueueId,
-          QueueStatus.SUCCESS,
-          completionTime,
-        )
 
         if (removeZKID) {
           // Update local cache
@@ -457,6 +404,10 @@ export const useIdentityRegistry = () => {
             setRemovalSuccess(false)
           }, 5000)
         }
+
+        //wait till local state has been updated
+        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+
         setIsRemovingZkID(false)
         return true
       } catch (error) {
@@ -464,13 +415,12 @@ export const useIdentityRegistry = () => {
 
         // Update queue status if queue service was initialized
         if (queueService && newQueueId) {
-          queueService.updateStatus(
+          transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
-            TransactionProgress.FAILED,
+            undefined,
             error instanceof Error ? error.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.FAILED, Date.now())
         }
 
         if (error instanceof Error) {
@@ -503,11 +453,9 @@ export const useIdentityRegistry = () => {
           return false
         }
 
-        // Initialize queue service
-        queueService = TransactionQueueService.getInstance()
-        const actionType = "Remove ZKID"
-        newQueueId = queueService.addToQueue(`${actionType} from Registry with Proof`, 180000)
-        // Set the queueId in state
+        const newQueueId = transactionManager.startTrackingTx(IDAction.REMOVE_PROOF, 180000, {
+          zkId: verificationStatus.zkID.toString(),
+        })
         setQueueId(newQueueId)
 
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
@@ -535,38 +483,12 @@ export const useIdentityRegistry = () => {
         console.log("ZKID removed from registry with proof:", removeZKID)
         const txHash = (await removeZKID.txHash).toString()
         // Create transaction record
-        TransactionService.createIdentityRegistryTransaction(
-          newQueueId,
-          txHash,
-          actionType,
-          verificationStatus.zkID.toString(),
-        )
-        queueService.updateStatus(
-          newQueueId,
-          QueueStatus.MINING,
-          TransactionProgress.MINING,
-          undefined,
-          txHash,
-        )
+        transactionManager.recordTransaction(newQueueId, txHash, IDAction.REMOVE_PROOF, {
+          zkId: verificationStatus.zkID.toString(),
+        })
         const txResult = await removeZKID.txPromise
 
         // Update status to completed
-        queueService.updateStatus(
-          newQueueId,
-          QueueStatus.SUCCESS,
-          TransactionProgress.SUCCESS,
-          undefined,
-          txResult.txHash,
-        )
-
-        const completionTime = Date.now()
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(
-          newQueueId,
-          QueueStatus.SUCCESS,
-          completionTime,
-        )
 
         if (removeZKID) {
           // Update local cache
@@ -577,6 +499,9 @@ export const useIdentityRegistry = () => {
           setRemovalSuccess(true)
           setError(null) // Clear any previous errors
         }
+
+        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+
         setIsRemovingZkID(false)
         return true
       } catch (error) {
@@ -584,13 +509,12 @@ export const useIdentityRegistry = () => {
 
         // Update queue status if queue service was initialized
         if (queueService && newQueueId) {
-          queueService.updateStatus(
+          transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
-            TransactionProgress.FAILED,
+            undefined,
             error instanceof Error ? error.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, QueueStatus.FAILED, Date.now())
         }
 
         if (error instanceof Error) {

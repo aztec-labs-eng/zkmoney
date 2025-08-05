@@ -170,53 +170,6 @@ export class TransactionService {
     }
   }
 
-  //deprecated
-  public static addAccountCreationTransaction(
-    action: AccountCreationAction,
-    txHash: string,
-    status: TransactionStatus = TRANSACTION_STATUS.PENDING as TransactionStatus,
-    queueId?: string,
-    accountAddress?: string,
-    isDevMode?: boolean,
-    hasEmail?: boolean,
-    detailedStatus?: QueueStatus,
-    progress?: number,
-  ) {
-    console.log(`${LOG_PREFIX} Adding account creation transaction:`, {
-      action,
-      txHash,
-      status,
-      queueId,
-      accountAddress,
-    })
-
-    // If a queueId is provided, get the queue item to include its detailed information
-    let queueItem: TransactionQueueItem | undefined
-    if (queueId) {
-      queueItem = TransactionQueueService.getInstance()
-        .getQueue()
-        .find((item) => item.id === queueId)
-    }
-
-    // Create account creation transaction object
-    this._addTransaction({
-      action,
-      timestamp: Date.now(),
-      status,
-      txHash,
-      queueId,
-      accountAddress,
-      isDevMode,
-      hasEmail,
-      detailedStatus: detailedStatus || (queueItem?.status as QueueStatus | undefined),
-      progress: progress || queueItem?.progress,
-      startTime: queueItem?.startTime || Date.now(),
-      estimatedDuration: queueItem?.estimatedDuration,
-      description:
-        action === AccountActions.CREATE_ACCOUNT ? "Account Created" : "Account Imported",
-    })
-  }
-
   public static addTokenTransaction(
     action: TokenAction,
     token: TokenInTxService | null,
@@ -602,6 +555,53 @@ export class TransactionService {
     } else {
       console.error(`${LOG_PREFIX} Transaction ${queueId} not found in account ${accountIndex}`)
     }
+  }
+
+  //deprecated
+  public static addAccountCreationTransaction(
+    action: AccountCreationAction,
+    txHash: string,
+    status: TransactionStatus = TRANSACTION_STATUS.PENDING as TransactionStatus,
+    queueId?: string,
+    accountAddress?: string,
+    isDevMode?: boolean,
+    hasEmail?: boolean,
+    detailedStatus?: QueueStatus,
+    progress?: number,
+  ) {
+    console.log(`${LOG_PREFIX} Adding account creation transaction:`, {
+      action,
+      txHash,
+      status,
+      queueId,
+      accountAddress,
+    })
+
+    // If a queueId is provided, get the queue item to include its detailed information
+    let queueItem: TransactionQueueItem | undefined
+    if (queueId) {
+      queueItem = TransactionQueueService.getInstance()
+        .getQueue()
+        .find((item) => item.id === queueId)
+    }
+
+    // Create account creation transaction object
+    this._addTransaction({
+      action,
+      timestamp: Date.now(),
+      status,
+      txHash,
+      queueId,
+      accountAddress,
+      isDevMode,
+      hasEmail,
+      detailedStatus: detailedStatus || (queueItem?.status as QueueStatus | undefined),
+      progress: progress || queueItem?.progress,
+      startTime: queueItem?.startTime || Date.now(),
+      estimatedDuration: queueItem?.estimatedDuration,
+      description:
+        action === AccountActions.CREATE_ACCOUNT ? "Account Created" : "Account Imported",
+    })
   }
 
   //DEPRECATED? its singleton

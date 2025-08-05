@@ -1,6 +1,6 @@
 // Enums for transaction types
 
-export enum TokenAction {
+export enum TokenActionEnum {
   SEND = "send",
   SHIELD = "shield",
   UNSHIELD = "unshield",
@@ -10,10 +10,12 @@ export enum TokenAction {
   EMPTY = "",
 }
 
-export enum EmailPaymentAction {
+export enum EmailPaymentActionEnum {
   PAY = "Pay To Email",
   CLAIM = "Claim With Email",
-  REFUND = "Refund Email",
+  CLAIM_BACK = "Claim Back",
+  REFUNDED = "Refunded",
+  CLAIMED = "Claimed",
 }
 
 export enum TransactionStatusEnum {

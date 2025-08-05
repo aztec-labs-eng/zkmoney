@@ -25,7 +25,6 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
     // Get fresh instance
     manager = UnifiedTransactionManager.getInstance()
 
-
     // Setup mock queue service
     mockQueueService = {
       addToQueue: vi.fn().mockReturnValue("queue123"),
@@ -51,13 +50,13 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
 
     // Mock TransactionService static methods
     vi.mocked(TransactionService.createEmailRegistryTransaction).mockImplementation(
-      mockTransactionService.createEmailRegistryTransaction
+      mockTransactionService.createEmailRegistryTransaction,
     )
     vi.mocked(TransactionService.updateActiveTransactionsFromQueue).mockImplementation(
-      mockTransactionService.updateActiveTransactionsFromQueue
+      mockTransactionService.updateActiveTransactionsFromQueue,
     )
     vi.mocked(TransactionService.updateTransactionCompletion).mockImplementation(
-      mockTransactionService.updateTransactionCompletion
+      mockTransactionService.updateTransactionCompletion,
     )
   })
 
@@ -68,36 +67,30 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
   describe("Email Operation Queue Management", () => {
     it("should create queue entry for registering email", () => {
       const email = "user@example.com"
-      
-      const queueId = manager.startEmailOperation(EmailAction.Register, email)
-      
-      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
-        "Register Email in Registry",
-        240000
-      )
+
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, { email })
+
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Register Email in Registry", 240000)
       expect(queueId).toBe("queue123")
     })
 
     it("should create queue entry for changing email", () => {
       const email = "newuser@example.com"
-      
-      const queueId = manager.startEmailOperation(EmailAction.Change, email)
-      
-      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
-        "Change Email in Registry",
-        240000
-      )
+
+      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, { email })
+
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Change Email in Registry", 240000)
       expect(queueId).toBe("queue123")
     })
 
     it("should create queue entry for removing email", () => {
       const email = "user@example.com"
-      
-      const queueId = manager.startEmailOperation(EmailAction.Remove, email)
-      
+
+      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, { email })
+
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Removing Email from Registry",
-        240000
+        240000,
       )
       expect(queueId).toBe("queue123")
     })
@@ -105,12 +98,12 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
     it("should use custom duration for email operations", () => {
       const email = "user@example.com"
       const customDuration = 180000
-      
-      const queueId = manager.startEmailOperation(EmailAction.Register, email, customDuration)
-      
+
+      const queueId = manager.startTrackingTx(EmailAction.Register, customDuration, { email })
+
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Register Email in Registry",
-        customDuration
+        customDuration,
       )
       expect(queueId).toBe("queue123")
     })
@@ -120,20 +113,22 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
     it("should handle complete email registration flow", () => {
       const email = "user@example.com"
       const txHash = "0xtxhash123"
-      
+
       // Step 1: Start email operation
-      const queueId = manager.startEmailOperation(EmailAction.Register, email)
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, { email })
       expect(queueId).toBe("queue123")
-      
+
       // Step 2: Create transaction record
-      manager.createEmailRegistryTransaction(queueId, txHash, EmailAction.Register, email)
+      manager.recordTransaction(queueId, txHash, EmailAction.Register, {
+        email,
+      })
       expect(mockTransactionService.createEmailRegistryTransaction).toHaveBeenCalledWith(
         queueId,
         txHash,
         EmailAction.Register,
-        email
+        email,
       )
-      
+
       // Step 3: Update transaction hash
       manager.updateTransactionHash(queueId, txHash)
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
@@ -141,47 +136,47 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
         QueueStatus.MINING,
         80, // TransactionProgress.MINING
         undefined,
-        txHash
+        txHash,
       )
       expect(mockTransactionService.updateActiveTransactionsFromQueue).toHaveBeenCalled()
-      
+
       // Step 4: Complete transaction
-      manager.completeTransaction(queueId, QueueStatus.SUCCESS, undefined, txHash)
+      manager.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
         queueId,
         QueueStatus.SUCCESS,
         100, // TransactionProgress.SUCCESS
-        undefined,
-        txHash
+        undefined, // error parameter
+        txHash,
       )
       expect(mockTransactionService.updateTransactionCompletion).toHaveBeenCalledWith(
         queueId,
         QueueStatus.SUCCESS,
-        expect.any(Number)
+        expect.any(Number),
       )
     })
 
     it("should handle email registration failure", () => {
       const email = "user@example.com"
       const error = "Registration failed"
-      
+
       // Step 1: Start email operation
-      const queueId = manager.startEmailOperation(EmailAction.Register, email)
-      
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, { email })
+
       // Step 2: Fail the transaction
-      manager.completeTransaction(queueId, QueueStatus.FAILED, error)
-      
+      manager.completeTransaction(queueId, QueueStatus.FAILED, undefined, error)
+
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
         queueId,
         QueueStatus.FAILED,
         100, // TransactionProgress.FAILED
         error,
-        undefined
+        undefined,
       )
       expect(mockTransactionService.updateTransactionCompletion).toHaveBeenCalledWith(
         queueId,
         QueueStatus.FAILED,
-        expect.any(Number)
+        expect.any(Number),
       )
     })
   })
@@ -192,7 +187,7 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
       const status = QueueStatus.PROVING_AND_SENDING
       const progress = 50
       const txHash = "0xtxhash123"
-      
+
       // Update queue item to reflect new status
       mockQueueService.getQueue.mockReturnValue([
         {
@@ -204,18 +199,18 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
           startTime: Date.now(),
         },
       ])
-      
+
       manager.updateTransactionProgress(queueId, status, progress, txHash)
-      
+
       // Verify queue update
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
         queueId,
         status,
         progress,
         undefined,
-        txHash
+        txHash,
       )
-      
+
       // Verify transaction sync
       expect(mockTransactionService.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
         expect.objectContaining({

@@ -2,10 +2,16 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
 import { UnifiedTransactionManager } from "../../src/backend/services/UnifiedTransactionManager"
 import { TransactionService } from "../../src/backend/services/TransactionService"
 import { TransactionQueueService } from "../../src/backend/services/TransactionQueueService"
-import { QueueStatus, TransactionProgress } from "@obsidion/sdk"
-import type { TokenInTxService, Transaction } from "../../src/types"
+import {
+  QueueStatus,
+  TransactionProgress,
+  EmailPaymentActionEnum,
+  TokenActionEnum,
+} from "@obsidion/sdk"
+import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/types"
 import { TOKEN_ACTIONS } from "../../src/backend/services/constants"
 import { EmailAction } from "../../src/hooks"
+import { IDAction } from "../../src/hooks/useIdentityRegistry"
 
 // Mock the services
 vi.mock("../../src/backend/services/TransactionService")
@@ -59,8 +65,10 @@ describe("UnifiedTransactionManager", () => {
     // Setup mock transaction service
     mockTransactionService = {
       addTokenTransaction: vi.fn(),
+      addFaucetTransaction: vi.fn(),
       createEmailRegistryTransaction: vi.fn(),
       createIdentityRegistryTransaction: vi.fn(),
+      createEmailPaymentTransaction: vi.fn(),
       updateActiveTransactionsFromQueue: vi.fn(),
       updateTransactionCompletion: vi.fn(),
       getTransactions: vi.fn().mockResolvedValue([]),
@@ -74,11 +82,17 @@ describe("UnifiedTransactionManager", () => {
     vi.mocked(TransactionService.addTokenTransaction).mockImplementation(
       mockTransactionService.addTokenTransaction,
     )
+    vi.mocked(TransactionService.addFaucetTransaction).mockImplementation(
+      mockTransactionService.addFaucetTransaction,
+    )
     vi.mocked(TransactionService.createEmailRegistryTransaction).mockImplementation(
       mockTransactionService.createEmailRegistryTransaction,
     )
     vi.mocked(TransactionService.createIdentityRegistryTransaction).mockImplementation(
       mockTransactionService.createIdentityRegistryTransaction,
+    )
+    vi.mocked(TransactionService.createEmailPaymentTransaction).mockImplementation(
+      mockTransactionService.createEmailPaymentTransaction,
     )
     vi.mocked(TransactionService.updateActiveTransactionsFromQueue).mockImplementation(
       mockTransactionService.updateActiveTransactionsFromQueue,
@@ -115,41 +129,162 @@ describe("UnifiedTransactionManager", () => {
     })
   })
 
-  describe("addTokenTransaction", () => {
-    it("should add token transaction with queue management", async () => {
-      const action = TOKEN_ACTIONS.SEND
-      const to = "0xrecipient123"
+  describe("createTransaction", () => {
+    it("should create token transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = TokenActionEnum.SEND
+      const recipient = "0xrecipient123"
 
-      const queueId = await manager.addTokenTransaction(action, mockToken, to)
+      manager.recordTransaction(queueId, txHash, action, {
+        token: mockToken,
+        recipient,
+        status: QueueStatus.PENDING,
+      })
 
-      // Verify queue was created
-      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("send ETH", 30000)
-      expect(queueId).toBe("queue123")
-
-      // Verify transaction was added
       expect(mockTransactionService.addTokenTransaction).toHaveBeenCalledWith(
         action,
         mockToken,
         "pending",
-        undefined, // txHash
-        to,
-        "queue123",
+        txHash,
+        recipient,
+        queueId,
+        undefined,
       )
     })
 
-    it("should use custom description and duration", async () => {
-      const customDescription = "Custom ETH Transfer"
-      const customDuration = 60000
+    it("should create faucet transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = "faucet" as FaucetActionEnum
 
-      await manager.addTokenTransaction(
-        TOKEN_ACTIONS.SEND,
+      manager.recordTransaction(queueId, txHash, action, {
+        token: mockToken,
+        status: QueueStatus.PENDING,
+      })
+
+      expect(mockTransactionService.addFaucetTransaction).toHaveBeenCalledWith(
         mockToken,
-        undefined,
-        customDescription,
-        customDuration,
+        "pending",
+        txHash,
+        queueId,
       )
+    })
 
-      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(customDescription, customDuration)
+    it("should create email registry transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = EmailAction.Register
+      const email = "user@example.com"
+
+      manager.recordTransaction(queueId, txHash, action, { email })
+
+      expect(mockTransactionService.createEmailRegistryTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        action,
+        email,
+      )
+    })
+
+    it("should create identity registry transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = IDAction.ADD
+      const zkId = "123456789"
+
+      manager.recordTransaction(queueId, txHash, action, { zkId })
+
+      expect(mockTransactionService.createIdentityRegistryTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        action,
+        zkId,
+      )
+    })
+
+    it("should create email payment transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = EmailPaymentActionEnum.PAY
+      const recipient = "user@example.com"
+
+      manager.recordTransaction(queueId, txHash, action, {
+        token: mockToken,
+        recipient,
+        escrowSecret: "secret123",
+      })
+
+      expect(mockTransactionService.createEmailPaymentTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        action,
+        mockToken,
+        recipient,
+        "secret123",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      )
+    })
+
+    it("should handle unknown action type by updating transaction hash with error", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const unknownAction = "unknown" as any
+
+      // Should not throw, but update transaction hash with error
+      manager.recordTransaction(queueId, txHash, unknownAction)
+
+      // Verify updateTransactionHash was called with error message
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        "Unknown action type",
+        txHash,
+      )
+    })
+
+    it("should handle missing token for token transaction gracefully", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = TokenActionEnum.SEND
+
+      // Should not throw - errors are caught and logged
+      manager.recordTransaction(queueId, txHash, action)
+
+      // Token transaction should not be added
+      expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
+      // Should still update transaction hash with error
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        "Unknown action type",
+        txHash,
+      )
+    })
+
+    it("should handle missing email for email registry transaction gracefully", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = EmailAction.Register
+
+      // Should not throw - errors are caught and logged
+      manager.recordTransaction(queueId, txHash, action)
+
+      // Email registry transaction should not be created
+      expect(mockTransactionService.createEmailRegistryTransaction).not.toHaveBeenCalled()
+      // Should still update transaction hash with error
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        "Unknown action type",
+        txHash,
+      )
     })
   })
 
@@ -174,11 +309,11 @@ describe("UnifiedTransactionManager", () => {
     })
   })
 
-  describe("startEmailOperation", () => {
+  describe("startOperation", () => {
     it("should start register email operation", () => {
       const email = "user@example.com"
 
-      const queueId = manager.startEmailOperation(EmailAction.Register, email)
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, { email })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Register Email in Registry", 240000)
       expect(queueId).toBe("queue123")
@@ -187,7 +322,7 @@ describe("UnifiedTransactionManager", () => {
     it("should start change email operation", () => {
       const email = "newuser@example.com"
 
-      const queueId = manager.startEmailOperation(EmailAction.Change, email)
+      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, { email })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Change Email in Registry", 240000)
       expect(queueId).toBe("queue123")
@@ -196,7 +331,7 @@ describe("UnifiedTransactionManager", () => {
     it("should start remove email operation", () => {
       const email = "user@example.com"
 
-      const queueId = manager.startEmailOperation(EmailAction.Remove, email)
+      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, { email })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Removing Email from Registry",
@@ -209,7 +344,7 @@ describe("UnifiedTransactionManager", () => {
       const email = "user@example.com"
       const customDuration = 180000
 
-      const queueId = manager.startEmailOperation(EmailAction.Register, email, customDuration)
+      const queueId = manager.startTrackingTx(EmailAction.Register, customDuration, { email })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Register Email in Registry",
@@ -219,39 +354,50 @@ describe("UnifiedTransactionManager", () => {
     })
   })
 
-  describe("createEmailRegistryTransaction", () => {
-    it("should create email registry transaction", () => {
-      const queueId = "queue123"
+  describe("startTransaction", () => {
+    it("should start transaction with automatic queue management", async () => {
+      const action = TokenActionEnum.SEND
+      const description = "Send ETH"
+      const estimatedDuration = 120000
+      const params = {
+        token: mockToken,
+        recipient: "0xrecipient123",
+      }
       const txHash = "0xtxhash123"
-      const actionType = EmailAction.Register
-      const email = "user@example.com"
 
-      manager.createEmailRegistryTransaction(queueId, txHash, actionType, email)
+      //start tracking tx
+      const queueId = manager.startTrackingTx(action, 120000)
 
-      expect(mockTransactionService.createEmailRegistryTransaction).toHaveBeenCalledWith(
-        queueId,
+      await manager.recordTransaction(queueId, txHash, action, params)
+
+      // Verify queue was created
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Sending Token", estimatedDuration)
+      expect(queueId).toBe("queue123")
+
+      // Verify transaction was created with txHash
+      expect(mockTransactionService.addTokenTransaction).toHaveBeenCalledWith(
+        action,
+        mockToken,
+        undefined,
         txHash,
-        actionType,
-        email,
+        params.recipient,
+        "queue123",
+        undefined,
       )
     })
-  })
 
-  describe("createIdentityRegistryTransaction", () => {
-    it("should create identity registry transaction", () => {
-      const queueId = "queue123"
+    it("should handle transaction without token parameter", async () => {
+      const action = TokenActionEnum.SEND
       const txHash = "0xtxhash123"
-      const actionType = "Add ZKID"
-      const zkId = "123456789"
 
-      manager.createIdentityRegistryTransaction(queueId, txHash, actionType, zkId)
+      //start tracking tx
+      const queueId = manager.startTrackingTx(action, 120000)
 
-      expect(mockTransactionService.createIdentityRegistryTransaction).toHaveBeenCalledWith(
-        queueId,
-        txHash,
-        actionType,
-        zkId,
-      )
+      // Should not throw - errors are caught and logged
+      manager.recordTransaction(queueId, txHash, action)
+
+      // No token transaction should be created
+      expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
     })
   })
 
@@ -295,7 +441,7 @@ describe("UnifiedTransactionManager", () => {
       const queueId = "queue123"
       const txHash = "0xtxhash123"
 
-      manager.completeTransaction(queueId, QueueStatus.SUCCESS, undefined, txHash)
+      manager.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
 
       // Verify queue update
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
@@ -318,7 +464,7 @@ describe("UnifiedTransactionManager", () => {
       const queueId = "queue123"
       const error = "Transaction reverted"
 
-      manager.completeTransaction(queueId, QueueStatus.FAILED, error)
+      manager.completeTransaction(queueId, QueueStatus.FAILED, undefined, error)
 
       // Verify queue update
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
@@ -502,10 +648,10 @@ describe("UnifiedTransactionManager", () => {
       mockQueueService.addToQueue.mockImplementation(() => {
         throw new Error("Queue service error")
       })
+      const txHash = "0xtxhash123"
 
-      await expect(manager.addTokenTransaction(TOKEN_ACTIONS.SEND, mockToken)).rejects.toThrow(
-        "Queue service error",
-      )
+      // Should not throw - errors are caught and logged
+      manager.recordTransaction("queue123", txHash, TOKEN_ACTIONS.SEND)
 
       // Transaction should not be added if queue fails
       expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
@@ -520,6 +666,37 @@ describe("UnifiedTransactionManager", () => {
       }).not.toThrow()
 
       expect(mockTransactionService.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
+    })
+
+    it("should handle missing required parameters for recordTransaction gracefully", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      
+      // Missing token for faucet transaction - should not throw
+      manager.recordTransaction(queueId, txHash, "faucet" as FaucetActionEnum)
+      expect(mockTransactionService.addFaucetTransaction).not.toHaveBeenCalled()
+
+      // Clear mocks before next test
+      vi.clearAllMocks()
+
+      // Identity registry transaction with zkId should work
+      manager.recordTransaction(queueId, txHash, IDAction.ADD, { zkId: "123" })
+      expect(mockTransactionService.createIdentityRegistryTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        IDAction.ADD,
+        "123",
+      )
+
+      // Clear mocks before next test
+      vi.clearAllMocks()
+
+      // Email payment transaction with all required params should work
+      manager.recordTransaction(queueId, txHash, EmailPaymentActionEnum.PAY, {
+        token: mockToken,
+        recipient: "user@example.com",
+      })
+      expect(mockTransactionService.createEmailPaymentTransaction).toHaveBeenCalled()
     })
   })
 })

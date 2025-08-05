@@ -1,4 +1,36 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
+
+// Mock faucetAssets before any imports that might use it
+vi.mock("../../src/backend", () => ({
+  ...vi.importActual("../../src/backend"),
+  faucetAssets: [
+    {
+      name: "WETH",
+      symbol: "WETH",
+      decimals: 18,
+      amount: "1",
+    },
+    {
+      name: "DAI",
+      symbol: "DAI",
+      decimals: 9,
+      amount: "1000",
+    },
+    {
+      name: "USDC",
+      symbol: "USDC",
+      decimals: 6,
+      amount: "1000",
+    },
+  ],
+  getLogoForSymbol: vi.fn((symbol: string) => `https://example.com/${symbol}.png`),
+  getPriceForSymbol: vi.fn(() => 1),
+}))
+
+// Mock modules
+vi.mock("../../src/backend/storages")
+vi.mock("../../src/backend/services/TransactionQueueService")
+
 import { TransactionService } from "../../src/backend/services/TransactionService"
 import { AccountStorage, NetworkStorage } from "../../src/backend/storages"
 import {
@@ -9,10 +41,6 @@ import { createAztecNodeClient, TxStatus } from "@aztec/aztec.js"
 import type { TokenInTxService, TokenAction, ContractCallTransaction } from "../../src/types"
 import { AccountActions } from "../../src/types/account"
 import { QueueStatus } from "@obsidion/sdk"
-
-// Mock modules
-vi.mock("../../src/backend/storages")
-vi.mock("../../src/backend/services/TransactionQueueService")
 vi.mock("@aztec/aztec.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@aztec/aztec.js")>()
   return {

@@ -1,5 +1,5 @@
 // Transaction Service Constants
-import { TokenAction, TransactionStatusEnum, QueueStatus, OtherActionEnum } from "@obsidion/sdk"
+import { TokenActionEnum, TransactionStatusEnum, QueueStatus, OtherActionEnum } from "@obsidion/sdk"
 
 // Progress values
 export const TRANSACTION_PROGRESS = {
@@ -9,12 +9,12 @@ export const TRANSACTION_PROGRESS = {
 
 export const TOKEN_ACTIONS = {
   // Token actions
-  SEND: TokenAction.SEND,
-  SHIELD: TokenAction.SHIELD,
-  UNSHIELD: TokenAction.UNSHIELD,
-  REDEEM: TokenAction.REDEEM,
-  MINT: TokenAction.MINT,
-  BURN: TokenAction.BURN,
+  SEND: TokenActionEnum.SEND,
+  SHIELD: TokenActionEnum.SHIELD,
+  UNSHIELD: TokenActionEnum.UNSHIELD,
+  REDEEM: TokenActionEnum.REDEEM,
+  MINT: TokenActionEnum.MINT,
+  BURN: TokenActionEnum.BURN,
 } as const
 
 export const TRANSACTION_ACTIONS = {

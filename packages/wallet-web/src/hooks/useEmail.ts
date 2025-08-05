@@ -209,10 +209,12 @@ export const useEmail = () => {
         }
 
         // Create transaction queue item using UnifiedTransactionManager
-        const newQueueId = transactionManager.startEmailOperation(
+        const newQueueId = transactionManager.startTrackingTx(
           isChangingEmail ? EmailAction.Change : EmailAction.Register,
-          email,
           240000,
+          {
+            email,
+          },
         )
         setQueueId(newQueueId)
 
@@ -239,20 +241,21 @@ export const useEmail = () => {
 
           // Create transaction record and update hash
           const txHash = (await txResult.txHash).toString()
-          transactionManager.createEmailRegistryTransaction(
+          //this could be
+          transactionManager.recordTransaction(
             newQueueId,
             txHash,
             isChangingEmail ? EmailAction.Change : EmailAction.Register,
-            email,
+            {
+              email,
+            },
           )
-          transactionManager.updateTransactionHash(newQueueId, txHash)
           const finalResult = await txResult.txPromise
 
           // Complete the transaction
           transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.SUCCESS,
-            undefined,
             finalResult.txHash,
           )
 
@@ -266,6 +269,7 @@ export const useEmail = () => {
           transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
+            undefined,
             err instanceof Error ? err.message : "Unknown error",
           )
 
@@ -317,7 +321,7 @@ export const useEmail = () => {
         const { input, email } = result
 
         // Create transaction queue item using UnifiedTransactionManager
-        const newQueueId = transactionManager.startEmailOperation(EmailAction.Remove, email, 240000)
+        const newQueueId = transactionManager.startTrackingTx(EmailAction.Remove, 240000)
         setQueueId(newQueueId)
 
         const paymentOptions = await getPaymentOptions(false)
@@ -331,20 +335,15 @@ export const useEmail = () => {
 
           // Create transaction record
           const txHash = (await txResult.txHash).toString()
-          transactionManager.createEmailRegistryTransaction(
-            newQueueId,
-            txHash,
-            EmailAction.Remove,
+          transactionManager.recordTransaction(newQueueId, txHash, EmailAction.Remove, {
             email,
-          )
-          transactionManager.updateTransactionHash(newQueueId, txHash)
+          })
           const finalResult = await txResult.txPromise
 
           // Complete the transaction
           transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.SUCCESS,
-            undefined,
             finalResult.txHash,
           )
 
@@ -363,6 +362,7 @@ export const useEmail = () => {
           transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
+            undefined,
             err instanceof Error ? err.message : "Unknown error",
           )
 
@@ -393,7 +393,7 @@ export const useEmail = () => {
 
       try {
         // Create transaction queue item using UnifiedTransactionManager
-        const newQueueId = transactionManager.startEmailOperation(EmailAction.Remove, email, 180000)
+        const newQueueId = transactionManager.startTrackingTx(EmailAction.Remove, 180000)
         setQueueId(newQueueId)
 
         const paymentOptions = await getPaymentOptions(false)
@@ -407,13 +407,9 @@ export const useEmail = () => {
 
           // Create transaction record and update hash
           const txHash = (await txResult.txHash).toString()
-          transactionManager.createEmailRegistryTransaction(
-            newQueueId,
-            txHash,
-            EmailAction.Remove,
+          transactionManager.recordTransaction(newQueueId, txHash, EmailAction.Remove, {
             email,
-          )
-          transactionManager.updateTransactionHash(newQueueId, txHash)
+          })
 
           // Wait for transaction to be mined
           const finalResult = await txResult.txPromise
@@ -426,7 +422,6 @@ export const useEmail = () => {
           transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.SUCCESS,
-            undefined,
             finalResult.txHash,
           )
 
@@ -440,6 +435,7 @@ export const useEmail = () => {
           transactionManager.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
+            undefined,
             err instanceof Error ? err.message : "Unknown error",
           )
           throw err

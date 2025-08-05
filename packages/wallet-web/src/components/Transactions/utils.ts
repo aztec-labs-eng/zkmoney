@@ -1,4 +1,4 @@
-import { EmailPaymentAction, OtherActionEnum, TokenAction } from "src/backend"
+import { EmailPaymentActionEnum, OtherActionEnum, TokenActionEnum } from "src/backend"
 import { ACTION } from "src/backend/services/Transaction"
 import {
   Transaction,
@@ -75,15 +75,16 @@ export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 export const actionAttribution = (action: string) => {
   const actions = {
-    [TokenAction.MINT]: "Minted",
-    [TokenAction.SEND]: "Sent",
-    [TokenAction.SHIELD]: "Shielded",
-    [TokenAction.UNSHIELD]: "Unshielded",
-    [TokenAction.REDEEM]: "Redeemed",
+    [TokenActionEnum.MINT]: "Minted",
+    [TokenActionEnum.SEND]: "Sent",
+    [TokenActionEnum.SHIELD]: "Shielded",
+    [TokenActionEnum.UNSHIELD]: "Unshielded",
+    [TokenActionEnum.REDEEM]: "Redeemed",
     [OtherActionEnum.FAUCET]: "Received from faucet",
-    [EmailPaymentAction.PAY]: "Email Payment to",
-    [EmailPaymentAction.CLAIM]: "Claimed Email Payment from",
-    [EmailPaymentAction.REFUND]: "Refunded Email Payment to",
+    [EmailPaymentActionEnum.PAY]: "Email Payment to",
+    [EmailPaymentActionEnum.CLAIM]: "Claimed Email Payment from",
+    [EmailPaymentActionEnum.REFUNDED]: "Refunded Email Payment to",
+    [EmailPaymentActionEnum.CLAIMED]: "Claimed Email Payment from",
     [AccountActions.CREATE_ACCOUNT]: "Created Account",
     [AccountActions.IMPORT_ACCOUNT]: "Imported Account",
   }

@@ -11,6 +11,9 @@ export type TransactionType = "emailPayment" | "emailRegistry" | "identityRegist
 
 // Add a new action type for faucet transactions
 export type FaucetAction = "faucet"
+export enum FaucetActionEnum {
+  FAUCET = "faucet",
+}
 
 export type TransactionStatus = "pending" | "success" | "failed"
 
