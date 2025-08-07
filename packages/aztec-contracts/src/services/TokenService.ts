@@ -7,6 +7,8 @@ import {
   AztecNode,
   SendMethodOptions,
   readFieldCompressedString,
+  BatchCall,
+  ContractFunctionInteraction,
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
@@ -815,7 +817,6 @@ export class TokenService extends EventEmitter {
 
   public async getBalances(
     tokens: Token[],
-    signal: AbortSignal,
     wallet?: ObsidionAccountWalletWithKey | AccountWallet,
   ): Promise<Balances | undefined> {
     wallet = wallet ?? this.userWallet
@@ -836,21 +837,12 @@ export class TokenService extends EventEmitter {
     try {
       // Create an array of promises for all token balance fetches
       const balancePromises = tokens.map(async (token) => {
-        // Check if operation was aborted
-        if (signal.aborted) {
-          throw new Error("Operation aborted")
-        }
-
         const tokenAddress = AztecAddress.fromString(token.address)
 
         // Fetch private and public balances concurrently
         const [privateBalanceResult, publicBalanceResult] = await Promise.all([
           // Private balance
           (async () => {
-            if (signal.aborted) {
-              throw new Error("Operation aborted")
-            }
-
             try {
               const rawPrivateBalance = await this.getPrivateBalance(
                 tokenAddress,
@@ -865,10 +857,6 @@ export class TokenService extends EventEmitter {
 
           // Public balance
           (async () => {
-            if (signal.aborted) {
-              throw new Error("Operation aborted")
-            }
-
             try {
               const rawPublicBalance = await this.getPublicBalance(
                 tokenAddress,
@@ -909,14 +897,135 @@ export class TokenService extends EventEmitter {
 
       return balances
     } catch (error) {
-      if (signal.aborted) {
-        console.log("Asset loading aborted in getBalances, TokenService")
-        return undefined
-      }
       console.error("Error fetching balances:", error)
       throw error
     }
   }
+  // public async getBalances(
+  //   tokens: Token[],
+  //   wallet?: ObsidionAccountWalletWithKey | AccountWallet,
+  //   options?: {
+  //     onlyPrivate?: boolean
+  //     onlyPublic?: boolean
+  //   },
+  // ): Promise<Balances | undefined> {
+  //   options = options ?? {}
+
+  //   if (options.onlyPrivate && options.onlyPublic) {
+  //     throw new Error("Cannot specify both onlyPrivate and onlyPublic")
+  //   }
+
+  //   wallet = wallet ?? this.userWallet
+
+  //   console.log(
+  //     "[tokenService.getBalances]...",
+  //     "userAddress: ",
+  //     wallet.getAddress().toString(),
+  //     "tokens: ",
+  //     tokens,
+  //     "wallet: ",
+  //     wallet?.getAddress().toString(),
+  //   )
+  //   assert(this.pxe, "No pxe set. Please call setupTokens first.")
+
+  //   const balances: Balances = {}
+
+  //   try {
+  //     // Create an array of promises for all token balance fetches
+  //     const publicBalancePromises = tokens.map(async (token) => {
+  //       try {
+  //         const rawPublicBalance = await this.getPublicBalance(
+  //           AztecAddress.fromString(token.address),
+  //           wallet.getAddress(),
+  //         )
+  //         console.log("rawPublicBalance: ", rawPublicBalance)
+  //         return Number(formatUnits(rawPublicBalance, token.decimals))
+  //       } catch (error) {
+  //         console.log(`Error fetching public balance for token ${token.address}:`, error)
+  //         return 0
+  //       }
+  //     })
+
+  //     const privateBalancePromises = async (
+  //       tokens: Token[],
+  //       wallet: ObsidionAccountWalletWithKey | AccountWallet,
+  //     ): Promise<number[]> => {
+  //       if (tokens.length === 0) {
+  //         return []
+  //       }
+  //       try {
+  //         const simulateCalls: ContractFunctionInteraction[] = await Promise.all(
+  //           tokens.map(async (token): Promise<ContractFunctionInteraction> => {
+  //             const tokenInstance = await this.getTokenInstanceFromAddress(
+  //               AztecAddress.fromString(token.address),
+  //             )
+  //             if (!tokenInstance) {
+  //               throw new Error("Token instance not found")
+  //             }
+  //             return tokenInstance.methods.balance_of_private(wallet.getAddress())
+  //           }),
+  //         )
+
+  //         const rawPrivateBalances = await new BatchCall(wallet, simulateCalls).simulate({
+  //           skipTxValidation: true,
+  //           skipFeeEnforcement: true,
+  //         })
+  //         console.log("rawPrivateBalances: ", rawPrivateBalances)
+
+  //         const privateBalances = rawPrivateBalances.map((balance: bigint, index: number) => {
+  //           return Number(formatUnits(balance, tokens[index]?.decimals ?? 0))
+  //         })
+
+  //         console.log("privateBalances: ", privateBalances)
+
+  //         return privateBalances
+  //       } catch (error) {
+  //         console.log(
+  //           `Error fetching private balance for token ${tokens[0]?.address ?? "unknown"}:`,
+  //           error,
+  //         )
+  //         return []
+  //       }
+  //     }
+
+  //     // Wait for all balance fetches to complete
+  //     const publicBalances = await Promise.all([...publicBalancePromises])
+  //     console.log("publicBalances: ", publicBalances)
+  //     const privateBalances = await privateBalancePromises(tokens, wallet)
+  //     console.log("privateBalances: ", privateBalances)
+
+  //     assert(
+  //       publicBalances.length === privateBalances.length,
+  //       "Public and private balances must have the same length",
+  //     )
+
+  //     const results = publicBalances.map((publicBalance, index) => {
+  //       return {
+  //         address: tokens[index]?.address ?? "unknown",
+  //         balances: {
+  //           publicBalance,
+  //           privateBalance: privateBalances[index] ?? 0,
+  //         },
+  //       }
+  //     })
+  //     // Populate the balances object
+  //     results.forEach((result) => {
+  //       balances[result.address] = result.balances
+  //     })
+
+  //     // Add zero balances for invalid addresses
+  //     tokens.forEach((token) => {
+  //       if (!token.address) {
+  //         balances[token.address] = { privateBalance: 0, publicBalance: 0 }
+  //       }
+  //     })
+
+  //     return balances
+  //   } catch (error) {
+  //     console.error("Error fetching balances:", error)
+  //     throw error
+  //   }
+  // }
 
   /**
    * Get a raw public balance for a specific token and address

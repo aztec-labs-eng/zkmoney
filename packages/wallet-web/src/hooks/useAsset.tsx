@@ -162,7 +162,7 @@ export const useAsset = () => {
           return
         }
 
-        balances = await tokenService.getBalances(tokens, signal, obsidionAccount)
+        balances = await tokenService.getBalances(tokens, obsidionAccount)
         console.log("fetchedBalances: ", balances)
 
         if (!balances) {
