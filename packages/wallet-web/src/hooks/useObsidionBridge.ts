@@ -210,21 +210,17 @@ export function useObsidionBridge(isPopup: boolean) {
       })
 
       bridgeJoinner.onError((error: any) => {
-        console.log("Bridge error for", connectionString, ":", error)
         // Skip deletion for origin mismatch errors (these are often false positives due to message sender vs receiver origin)
         const isOriginMismatchError =
           typeof error === "string" && error.includes("does not match expected origin")
 
         if (!isOriginMismatchError) {
+          console.log("Bridge error for", connectionString, ":", error)
           setBridges((prev) => {
             const newMap = new Map(prev)
             newMap.delete(connectionString)
             return newMap
           })
-        } else {
-          console.log(
-            "Skipping bridge deletion due to origin mismatch error (likely false positive)",
-          )
         }
       })
 
