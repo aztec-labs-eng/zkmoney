@@ -144,16 +144,16 @@ export function FaucetModal(
 
           {/* Fee Breakdown */}
           <div className="space-y-3 py-4 border-t border-gray-200 dark:border-gray-600">
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600 dark:text-gray-400">Fees</span>
+            <div className="flex justify-between text-md">
+              <span className="text-gray-900 dark:text-gray-200">Fees</span>
               <div className="flex items-center gap-2">
                 <Shield className="h-4 w-4 text-green-500" />
                 <span className="text-green-600 dark:text-green-400 font-medium">Sponsored</span>
               </div>
             </div>
-            <div className="flex justify-between text-base font-medium">
-              <span className="text-gray-900 dark:text-white">Total</span>
-              <span className="text-gray-900 dark:text-white">${total.toFixed(2)}</span>
+            <div className="flex justify-between text-base text-sm">
+              <span className="text-gray-600 dark:text-white">Total Cost:</span>
+              <span className="text-gray-600 dark:text-white">${total.toFixed(2)}</span>
             </div>
           </div>
 
