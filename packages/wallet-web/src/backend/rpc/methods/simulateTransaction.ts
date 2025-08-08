@@ -4,6 +4,8 @@ import {
   createAztecNodeClient,
   decodeFromAbi,
   encodeArguments,
+  FeeJuicePaymentMethod,
+  FeePaymentMethod,
   Fr,
   FunctionAbi,
   FunctionCall,
@@ -11,12 +13,15 @@ import {
   PXE,
   Wallet,
 } from "@aztec/aztec.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
 import { ObsidionAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { registerContracts } from "./registerContract"
-import { assert } from "ts-essentials"
 import { validateChain } from "./validateChain"
 import { registerSenders } from "./registerSenders"
+import { assert } from "ts-essentials"
 
 export const simulateTransaction = z
   .function()
@@ -107,23 +112,87 @@ export const simulateTransaction = z
 
       console.log("deserializedCalls: ", deserializedCalls)
 
-      const utility: [FunctionCall, number][] = []
+      const { indexedCalls, unconstrained } = deserializedCalls.reduce<{
+        /** Keep track of the number of private calls to retrieve the return values */
+        privateIndex: 0
+        /** Keep track of the number of public calls to retrieve the return values */
+        publicIndex: 0
+        /** The public and private function calls in the batch */
+        indexedCalls: [FunctionCall, number, number][]
+        /** The unconstrained function calls in the batch. */
+        unconstrained: [FunctionCall, number][]
+      }>(
+        (acc, current, index) => {
+          if (current.type === FunctionType.UTILITY) {
+            acc.unconstrained.push([current, index])
+          } else {
+            acc.indexedCalls.push([
+              current,
+              index,
+              current.type === FunctionType.PRIVATE ? acc.privateIndex++ : acc.publicIndex++,
+            ])
+          }
+          return acc
+        },
+        {
+          indexedCalls: [],
+          unconstrained: [],
+          publicIndex: 0,
+          privateIndex: 0,
+        },
+      )
 
-      deserializedCalls.forEach((call, index) => {
-        if (call.type === FunctionType.UTILITY) {
-          utility.push([call, index])
-        }
-      })
-
-      console.log("utility: ", utility)
-
-      const unconstrainedCalls = utility.map(async ([call, index]) => {
+      const unconstrainedCalls = unconstrained.map(async ([call, index]) => {
         const result = await simulateUtilityEncoded(pxe, account, call)
         return [result, index] as const
       })
 
-      const results = await Promise.all(unconstrainedCalls)
-      console.log("unconstrainedCalls: ", results)
+      let simulatedTxPromise: Promise<TxSimulationResult> | undefined
+
+      if (indexedCalls.length !== 0) {
+        const payload = new ExecutionPayload(
+          indexedCalls.map(([call]) => call),
+          [],
+          [],
+        )
+
+        const txRequest = await account.createTxExecutionRequest(
+          payload,
+          await getDefaultFee(account, undefined),
+          {},
+        )
+        simulatedTxPromise = account.simulateTx(
+          txRequest,
+          true, // simulatePublic
+          true,
+          true,
+        )
+      }
+
+      const [unconstrainedResults, simulatedTx] = await Promise.all([
+        Promise.all(unconstrainedCalls),
+        simulatedTxPromise,
+      ])
+
+      const results: Fr[][] = []
+
+      for (const [result, index] of unconstrainedResults) {
+        results[index] = result
+      }
+      if (simulatedTx) {
+        for (const [call, callIndex, resultIndex] of indexedCalls) {
+          // As account entrypoints are private, for private functions we retrieve the return values from the first nested call
+          // since we're interested in the first set of values AFTER the account entrypoint
+          // For public functions we retrieve the first values directly from the public output.
+          const rawReturnValues =
+            call.type == FunctionType.PRIVATE
+              ? simulatedTx.getPrivateReturnValues()?.nested?.[
+                  resultIndex + 1 // +1 to skip the account entrypoint
+                ]?.values
+              : simulatedTx.getPublicReturnValues()[resultIndex]?.values
+          results[callIndex] = rawReturnValues ?? []
+        }
+      }
       return results.map((result) => result.map((x) => x.toString()))
     } catch (e) {
       console.error("Error in simulateTransaction: ", e)
@@ -178,4 +247,14 @@ async function simulateUtilityEncoded(pxe: PXE, account: Wallet, call: FunctionC
       : [decodedResult],
   )
   return result
+}
+
+async function getDefaultFee(account: Wallet, paymentMethod: FeePaymentMethod | undefined) {
+  paymentMethod ??= new FeeJuicePaymentMethod(account.getAddress())
+  return {
+    gasSettings: GasSettings.default({
+      maxFeesPerGas: (await account.getCurrentBaseFees()).mul(2n), // TODO: find a better fee strategy
+    }),
+    paymentMethod,
+  }
 }
