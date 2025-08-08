@@ -401,6 +401,21 @@ export function PayToEmail() {
         }
 
         setSuccess(true)
+
+        loadAssets({
+          skipLocal: true,
+          tokensToUpdateBalance: selectedAsset
+            ? [
+                {
+                  address: selectedAsset.address,
+                  name: selectedAsset.name,
+                  symbol: selectedAsset.symbol,
+                  decimals: selectedAsset.decimals,
+                },
+              ]
+            : [],
+          onlyPrivateOrPublic: "private",
+        })
       }
     } catch (err) {
       console.error("Failed to send payment:", err)
@@ -514,8 +529,13 @@ export function PayToEmail() {
     setIsFaucetLoading(true)
     try {
       // Request tokens from the faucet
-      await faucetService.getFaucet(tokenType)
-      await loadAssets(true)
+      const token = await faucetService.getFaucet(tokenType)
+      if (!token) return
+      await loadAssets({
+        skipLocal: true,
+        tokensToUpdateBalance: [token],
+        onlyPrivateOrPublic: "private",
+      })
       setIsFaucetModalOpen(false)
     } catch (error) {
       console.error("Faucet error:", error)

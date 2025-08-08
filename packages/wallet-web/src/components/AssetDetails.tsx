@@ -416,7 +416,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     saveSelectedAsset,
     assets,
     tokenService,
-    abortBalanceLoading,
+    // abortBalanceLoading,
   } = useAssetContext()
   const { autoAddEmailRecipient, validateAndUpdateEmailContact } = useEmail()
 
@@ -715,7 +715,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const handleConfirm = async () => {
     console.log("recipient: ", recipient)
 
-    await abortBalanceLoading()
+    // await abortBalanceLoading()
 
     if (!tokenService) {
       setError("Token service not available")
@@ -944,6 +944,17 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
 
         transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+
+        loadAssets({
+          skipLocal: true,
+          tokensToUpdateBalance: [selectedToken],
+          onlyPrivateOrPublic:
+            sourceType === "private" && destinationType === "private"
+              ? "private"
+              : sourceType === "public" && destinationType === "public"
+              ? "public"
+              : undefined,
+        })
       }
 
       if (
@@ -953,10 +964,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       ) {
         autoAddEmailRecipient(originalEmail, persistedEmailLookupStatus.address)
       } else {
-        console.log("Auto-add condition failed")
+        console.log("Auto-add condition not met")
       }
-
-      loadAssets(true)
     } catch (error) {
       console.error("Transaction error:", error)
       const completionTime = Date.now()

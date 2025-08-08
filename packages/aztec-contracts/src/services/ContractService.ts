@@ -1102,6 +1102,7 @@ export class ContractService {
       const contractMetadata = await this.pxe.getContractMetadata(address)
       if (!contractMetadata || !contractMetadata.contractInstance) {
         const artifact = await this.getArtifactForContract("obsidionAccount")
+
         // Register the contract
         await this.pxe.registerContract({
           instance: instance,

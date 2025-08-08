@@ -7,6 +7,8 @@ import {
   AztecNode,
   SendMethodOptions,
   readFieldCompressedString,
+  BatchCall,
+  ContractFunctionInteraction,
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
@@ -815,8 +817,8 @@ export class TokenService extends EventEmitter {
 
   public async getBalances(
     tokens: Token[],
-    signal: AbortSignal,
     wallet?: ObsidionAccountWalletWithKey | AccountWallet,
+    onlyPrivateOrPublic?: "private" | "public",
   ): Promise<Balances | undefined> {
     wallet = wallet ?? this.userWallet
 
@@ -836,21 +838,15 @@ export class TokenService extends EventEmitter {
     try {
       // Create an array of promises for all token balance fetches
       const balancePromises = tokens.map(async (token) => {
-        // Check if operation was aborted
-        if (signal.aborted) {
-          throw new Error("Operation aborted")
-        }
-
         const tokenAddress = AztecAddress.fromString(token.address)
 
         // Fetch private and public balances concurrently
         const [privateBalanceResult, publicBalanceResult] = await Promise.all([
           // Private balance
           (async () => {
-            if (signal.aborted) {
-              throw new Error("Operation aborted")
+            if (onlyPrivateOrPublic === "public") {
+              return 0
             }
-
             try {
               const rawPrivateBalance = await this.getPrivateBalance(
                 tokenAddress,
@@ -865,16 +861,15 @@ export class TokenService extends EventEmitter {
 
           // Public balance
           (async () => {
-            if (signal.aborted) {
-              throw new Error("Operation aborted")
+            if (onlyPrivateOrPublic === "private") {
+              return 0
             }
-
             try {
               const rawPublicBalance = await this.getPublicBalance(
                 tokenAddress,
                 wallet.getAddress(),
               )
-              console.log("rawPublicBalance: ", rawPublicBalance)
+
               return Number(formatUnits(rawPublicBalance, token.decimals))
             } catch (error) {
               console.log(`Error fetching public balance for token ${token.address}:`, error)
@@ -909,10 +904,6 @@ export class TokenService extends EventEmitter {
 
       return balances
     } catch (error) {
-      if (signal.aborted) {
-        console.log("Asset loading aborted in getBalances, TokenService")
-        return undefined
-      }
       console.error("Error fetching balances:", error)
       throw error
     }
@@ -957,6 +948,7 @@ export class TokenService extends EventEmitter {
           ).toString(),
         )
 
+        console.log("rawPublicBalance in getPublicBalance: ", rawPublicBalance)
         return rawPublicBalance
       } else {
         // For regular AccountWallet, use contract instance directly

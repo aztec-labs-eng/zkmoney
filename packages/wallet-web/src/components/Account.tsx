@@ -17,16 +17,16 @@ import {
   useNetworkContext,
 } from "src/contexts"
 import numeral from "numeral"
-import { TotalBalanceValues, Account } from "src/types"
 import { AccountStorage } from "src/backend"
+import { Account, AccountTotalBalanceValues } from "src/types"
 
 export function AccountDisplay() {
   const { pxe } = useNetworkContext()
   const { showUnlockModal, obsidionAccount } = useAccountContext()
-  const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
+  const { assets, loadAssets, tokenService, assetsLoading, saveSelectedAsset } = useAssetContext()
   const { showAccountCreateModal } = useAccountModal()
 
-  const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
+  const [totalBalanceValue, setTotalBalanceValue] = useState<AccountTotalBalanceValues | null>(null)
 
   const { isMobile, updateSelectedAction } = useUIConfigContext()
 
@@ -145,11 +145,13 @@ export function AccountDisplay() {
                         <button
                           className="p-2 dark:text-gray-200 text-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800 transition-colors duration-200"
                           aria-label="Refresh"
+                          disabled={assetsLoading || !tokenService}
+                          onClick={handleRefresh}
                         >
                           {assetsLoading ? (
                             <Loader2 className="w-5 h-5 animate-spin" />
                           ) : (
-                            <RefreshCcw className="w-5 h-5" onClick={handleRefresh} />
+                            <RefreshCcw className="w-5 h-5" /> // ✅ No onClick here
                           )}
                         </button>
                         <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">

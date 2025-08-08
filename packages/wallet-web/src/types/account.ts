@@ -39,6 +39,12 @@ export type Account = {
   completeAddress: string
 }
 
+export type AccountTotalBalanceValues = {
+  totalCryptoUSD: number
+  totalPublicUSD: number
+  totalPrivateUSD: number
+}
+
 export interface AddressEntry {
   name: string
   address: string
