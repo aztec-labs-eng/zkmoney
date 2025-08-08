@@ -1,18 +1,16 @@
-import { assert } from "ts-essentials"
-import {
-  TokenStorage,
-  ASSET_CONSTANTS,
-  TransactionQueueService,
-  TransactionService,
-} from "../index"
-import { TokenInTxService } from "src/types"
 import {
   ContractName,
   ContractService,
   DEFAULT_DECIMALS,
+  Token,
   TokenService,
   USDC_DECIMALS,
 } from "@obsidion/sdk"
+import { TokenStorage, TransactionQueueService, TransactionService } from "../index"
+import { ASSET_CONSTANTS } from "src/utils"
+import { TokenInTxService } from "src/types"
+import { assert } from "ts-essentials"
+
 export class FaucetService {
   private tokenService: TokenService
 
@@ -20,7 +18,7 @@ export class FaucetService {
     this.tokenService = tokenService
   }
 
-  public async getFaucet(tokenType: string): Promise<void> {
+  public async getFaucet(tokenType: string): Promise<Token | null> {
     console.log("deployAndFaucet...")
 
     const queueService = TransactionQueueService.getInstance()
@@ -92,6 +90,8 @@ export class FaucetService {
 
       // Update transaction timestamp and endTime in account storage
       TransactionService.updateTransactionCompletion(queueId, "success", completionTime)
+
+      return token
     } catch (error) {
       console.error("Error in getFaucet:", error)
       queueService.updateStatus(
@@ -100,6 +100,7 @@ export class FaucetService {
         100,
         error instanceof Error ? error.message : "Failed to get faucet tokens",
       )
+      return null
     }
   }
 }

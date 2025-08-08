@@ -21,10 +21,9 @@ import {
   useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText, useTokenAction } from "src/hooks"
+import { useCopyText } from "src/hooks"
 import { FaucetService, TokenStorage } from "src/backend"
-import { AddTokenModal, RemoveTokenModal } from "./modals"
-import { FaucetModal } from "./modals/FaucetModal"
+import { AddTokenModal, RemoveTokenModal, FaucetModal } from "./modals"
 
 const ITEMS_PER_PAGE = 10
 
@@ -34,7 +33,6 @@ export function Balance() {
   const { updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount, accountExists } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
-  const { addToken } = useTokenAction(tokenService)
 
   const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
@@ -50,7 +48,6 @@ export function Balance() {
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
   useEffect(() => {
-    if (!tokenService) return
     loadAssets()
   }, [tokenService])
 
@@ -68,8 +65,13 @@ export function Balance() {
     setIsFaucetLoading(true)
     try {
       // Request assets from the faucet - pass the asset type if the service supports it
-      await faucetService.getFaucet(tokenType)
-      loadAssets(true)
+      const token = await faucetService.getFaucet(tokenType)
+      if (!token) return
+      loadAssets({
+        skipLocal: true,
+        tokensToUpdateBalance: [token],
+        onlyPrivateOrPublic: "private",
+      })
     } catch (error) {
       console.error("Faucet error:", error)
       // Update queue status to failed with error message
@@ -100,15 +102,20 @@ export function Balance() {
         console.log("Using provided token information for", tokenData.address)
       }
 
-      // Just add the token globally now
-      TokenStorage.addToken({
+      const token = {
         address: tokenData.address,
         name: tokenInfo.name,
         symbol: tokenInfo.symbol,
         decimals: tokenInfo.decimals,
-      })
+      }
 
-      loadAssets(true)
+      // Just add the token globally now
+      TokenStorage.addToken(token)
+
+      loadAssets({
+        skipLocal: true,
+        tokensToUpdateBalance: [token],
+      })
     } catch (error) {
       console.error("Error adding asset:", error)
       throw error
@@ -126,8 +133,15 @@ export function Balance() {
     console.log("handleRemoveToken...", address)
     // Just remove the asset globally
     TokenStorage.removeToken(address)
-    //TODO: This might be an issue, need to review this
-    await loadAssets(true)
+
+    const token = TokenStorage.getTokens().find((token) => token.address === address)
+    if (token) {
+      loadAssets({
+        skipLocal: true,
+        // Is this necessary???
+        tokensToUpdateBalance: [token],
+      })
+    }
   }
 
   return (

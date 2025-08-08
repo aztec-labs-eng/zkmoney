@@ -40,7 +40,7 @@ export function AccountsManager({
   canAddAccount = true,
 }: AccountsManagerProps) {
   const { obsidionAccount, switchAccount } = useAccountContext()
-  const { abortBalanceLoading } = useAssetContext()
+  // const { abortBalanceLoading } = useAssetContext()
 
   const [accounts, setAccounts] = useState<AccountItem[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
@@ -75,7 +75,7 @@ export function AccountsManager({
       console.log("handleConfirm...")
       setIsSwitching(true)
       await switchAccount(selectedIndex)
-      await abortBalanceLoading()
+      // await abortBalanceLoading()
       onClose()
       setIsSwitching(false)
     }
@@ -113,7 +113,7 @@ export function AccountsManager({
         if (newCurrentIndex !== undefined) {
           setIsSwitching(true)
           await switchAccount(newCurrentIndex)
-          await abortBalanceLoading()
+          // await abortBalanceLoading()
           setIsSwitching(false)
         }
         setCurrentIndex(newCurrentIndex)
