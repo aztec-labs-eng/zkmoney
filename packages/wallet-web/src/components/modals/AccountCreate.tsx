@@ -20,7 +20,7 @@ import {
 } from "@obsidion/sdk"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
-import { TransactionService } from "src/backend"
+import { TransactionStore } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
@@ -160,7 +160,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     setStatus("Creating account...")
 
     // Enable transaction monitoring to ensure we capture account creation transactions
-    // TransactionService.enableMonitoring()
+    // TransactionStore.enableMonitoring()
 
     // Use ref values instead of state values for the logs and the rest of the function
     const currentEmailParams = emailParamsRef.current

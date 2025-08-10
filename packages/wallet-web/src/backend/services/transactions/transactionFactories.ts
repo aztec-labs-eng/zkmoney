@@ -13,8 +13,8 @@ import {
   IdentityRegistryTransaction,
   AccountCreationTransaction,
   AccountCreationAction,
+  AccountActions,
 } from "src/types"
-import { AccountActions } from "src/types/account"
 import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "src/backend/services/constants"
 
 export enum ACTION {

@@ -1,14 +1,14 @@
 import { useEffect, useState, useRef } from "react"
 import { TransactionToast } from "./TransactionToast"
 import {
-  TransactionQueueService,
+  TransactionQueueManager,
   TransactionQueueItem,
-} from "../../backend/services/TransactionQueueService"
+} from "../../backend/services/TransactionQueueManager"
 import { ChevronUp, ChevronDown, X, Minus, Bell } from "lucide-react"
 import { ANIMATION_TIMEOUT, AUTO_CLOSE_TIME, AUTO_COLLAPSE_TIME } from "src/utils"
 
 interface TransactionToastComponentProps {
-  transactionQueueService: TransactionQueueService
+  transactionQueueService: TransactionQueueManager
 }
 
 export function TransactionToastContainer({

@@ -13,23 +13,33 @@ import {
   Mail,
 } from "lucide-react"
 import { AztecAddress } from "@aztec/aztec.js"
+import {
+  EmailPaymentActionEnum,
+  getPaymentOptions,
+  QueueStatus,
+  TokenActionEnum,
+  TokenTransactionResult,
+  Visibility,
+} from "@obsidion/sdk"
 import { compAddrToAztecAddrStr, shortenAddress } from "src/utils"
 import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
   useNetworkContext,
+  usePaymentLinkContext,
 } from "src/contexts"
 import { Asset, TokenAction, TokenInTxService } from "src/types"
-import { TransactionService } from "src/backend"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail } from "src/hooks"
-import { AddressInput, CopyIconButton } from "."
-import { useServiceStatus } from "src/hooks"
-import { getPaymentOptions, TokenTransactionResult } from "@obsidion/sdk"
-import { useTokenAction } from "src/hooks/useTokenAction"
-import { usePaymentLinkContext } from "src/contexts/PaymentLinkContext"
-import { AssetDropdown } from "./AssetDropdown"
+import { TransactionStore, TransactionQueueManager, TransactionService } from "src/backend"
+import {
+  usePayToEmail,
+  useAutoEmailLookup,
+  EMAIL_REGEX,
+  useEmail,
+  useServiceStatus,
+  useTokenAction,
+} from "src/hooks"
+import { AddressInput, CopyIconButton, AssetDropdown } from "."
 
 const DEBOUNCE_TIME = 750
 
@@ -61,10 +71,10 @@ function SendComponent({
   isValidatingContact,
   addressUpdatedInfo,
 }: {
-  sourceType: "public" | "private"
-  setSourceType: (sourceType: "public" | "private") => void
-  destinationType: "public" | "private"
-  setDestinationType: (destinationType: "public" | "private") => void
+  sourceType: Visibility
+  setSourceType: (sourceType: Visibility) => void
+  destinationType: Visibility
+  setDestinationType: (destinationType: Visibility) => void
   isLoading: boolean
   recipient: { label: string; value: string }
   setRecipient: (recipient: { label: string; value: string }) => void
@@ -198,7 +208,7 @@ function SendComponent({
               <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
                 <button
                   onClick={() => {
-                    setSourceType("private")
+                    setSourceType(Visibility.PRIVATE)
                     setSourceDropdownOpen(false)
                   }}
                   className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -210,7 +220,7 @@ function SendComponent({
                 </button>
                 <button
                   onClick={() => {
-                    setSourceType("public")
+                    setSourceType(Visibility.PUBLIC)
                     setSourceDropdownOpen(false)
                   }}
                   className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -257,7 +267,7 @@ function SendComponent({
               <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
                 <button
                   onClick={() => {
-                    setDestinationType("private")
+                    setDestinationType(Visibility.PRIVATE)
                     setDestinationDropdownOpen(false)
                   }}
                   className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -269,7 +279,7 @@ function SendComponent({
                 </button>
                 <button
                   onClick={() => {
-                    setDestinationType("public")
+                    setDestinationType(Visibility.PUBLIC)
                     setDestinationDropdownOpen(false)
                   }}
                   className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -400,8 +410,8 @@ function SendComponent({
 }
 
 type SendTokenInput = {
-  sourceType: "public" | "private"
-  destinationType: "public" | "private"
+  sourceType: Visibility
+  destinationType: Visibility
   recipient: { label: string; value: string }
   amount: string
 }
@@ -432,13 +442,15 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Email payment state variables
   const [success, setSuccess] = useState(false)
 
+  const transactionService = TransactionService.getInstance()
+
   // Use the service status hook to track transaction progress
   useServiceStatus(tokenService, queueId)
   useServiceStatus(payToEmailService, queueId)
 
   const [isSelfTransfer, setIsSelfTransfer] = useState<boolean>(false)
-  const [sourceType, setSourceType] = useState<"public" | "private">("private")
-  const [destinationType, setDestinationType] = useState<"public" | "private">("private")
+  const [sourceType, setSourceType] = useState<Visibility>(Visibility.PRIVATE)
+  const [destinationType, setDestinationType] = useState<Visibility>(Visibility.PRIVATE)
   const [amount, setAmount] = useState<string>("")
   const [amountError, setAmountError] = useState<string>()
   const [selfTransferError, setSelfTransferError] = useState<string>()
@@ -462,11 +474,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   } | null>(null)
 
   // Get the global singleton instance instead of creating a new one
-  const transactionQueueService = TransactionQueueService.getInstance()
+  const transactionQueueService = TransactionQueueManager.getInstance()
 
-  // // Initialize TransactionService
+  // // Initialize TransactionStore
   // useEffect(() => {
-  //   TransactionService.initialize()
+  //   TransactionStore.initialize()
   // }, [])
 
   // Check if recipient input is an email address
@@ -597,8 +609,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     // If recipient is an email and it's not registered, force private-to-private
     if (isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success) {
-      setSourceType("private")
-      setDestinationType("private")
+      setSourceType(Visibility.PRIVATE)
+      setDestinationType(Visibility.PRIVATE)
     }
   }, [isEmailRecipient, emailLookupStatus])
 
@@ -673,8 +685,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const handleReset = () => {
     setRecipient({ label: "", value: "" })
     setAmount("")
-    setSourceType("private")
-    setDestinationType("private")
+    setSourceType(Visibility.PRIVATE)
+    setDestinationType(Visibility.PRIVATE)
     setError(undefined)
     setAmountError(undefined)
     setSelfTransferError(undefined)
@@ -733,30 +745,28 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
     // Enforce private-to-private for unregistered email payments
     if (isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success) {
-      if (sourceType !== "private" || destinationType !== "private") {
-        setSourceType("private")
-        setDestinationType("private")
+      if (sourceType !== Visibility.PRIVATE || destinationType !== Visibility.PRIVATE) {
+        setSourceType(Visibility.PRIVATE)
+        setDestinationType(Visibility.PRIVATE)
         setError("Payment links to unregistered emails require private-to-private transfers.")
         return
       }
     }
 
-    // Create a transaction queue item for better UX
-    const newQueueId = transactionQueueService.addToQueue(
-      `Sending ${amount} ${selectedAsset.symbol}`,
-      110000, // 2 min 10 minute estimated duration
-    )
-
-    // Set the queue ID for status tracking with useServiceStatus
-    setQueueId(newQueueId)
+    // // Create a transaction queue item for better UX
+    // const newQueueId = transactionQueueService.addToQueue(
+    //   `Sending ${amount} ${selectedAsset.symbol}`,
+    //   110000, // 2 min 10 minute estimated duration
+    // )
 
     // Always close the modal as in the original behavior
     handleCloseAndReset()
 
-    transactionQueueService.updateStatus(newQueueId, "initializing", 10)
+    // transactionQueueService.updateStatus(newQueueId, QueueStatus.INITIALIZING, 10)
 
     let txResult: TokenTransactionResult | undefined
     let transactionType = "send"
+    let newQueueId: string | undefined
 
     const currentAccount = obsidionAccount?.getAddress().toString()
     const email = isEmailRecipient ? recipient.value : ""
@@ -765,8 +775,14 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       setError(undefined)
       setSendTxHash(undefined)
 
+      // TODO: replace below with usePayToEmail hook's sendPaymentToEmail
       // Handle email recipient differently than direct transfers
       if (isEmailRecipient) {
+        // Create transaction queue item - estimated 30s for full process
+        newQueueId = transactionService.startTrackingTx(EmailPaymentActionEnum.PAY, 240000)
+        // Set the queue ID for status tracking with useServiceStatus
+        setQueueId(newQueueId)
+
         if (!payToEmailService) {
           setError("Payment service not initialized")
           return
@@ -795,6 +811,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           email: resultEmail,
           tokenAddress: resultTokenAddress,
         } = result
+
         const txHash = (await result.txHash).toString()
 
         // Generate and store the payment link
@@ -805,52 +822,74 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           resultTokenAddress,
         )
 
-        // Create transaction record
-        TransactionService.createEmailPaymentTransaction(
-          newQueueId,
-          txHash,
-          "Pay To Email",
-          {
-            symbol: selectedAsset.symbol,
-            name: selectedAsset.name,
-            address: selectedAsset.address,
-            logo: selectedAsset.logo,
-            amount: parseFloat(amount),
-            decimals: selectedAsset.decimals,
-            price: selectedAsset.price || 0,
-          },
-          resultEmail,
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          resultTokenAddress,
-          paylink,
-        )
+        const usedToken = {
+          symbol: selectedAsset.symbol,
+          name: selectedAsset.name,
+          address: selectedAsset.address,
+          logo: selectedAsset.logo,
+          amount: parseFloat(amount),
+          decimals: selectedAsset.decimals,
+          price: selectedAsset.price || 0,
+          hasUnknownAmount: false,
+        }
 
-        // mark as being mined
-        transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
-        const paymentData = {
+        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+          token: { ...usedToken },
+          recipient: email,
           escrowSecret,
           obsidionAccountAddress: senderAddress,
           partialAddress,
-          generatedPaylink: paylink,
-          timestamp: Date.now(),
-          recipientEmail: email,
-          amount: amount,
-          assetSymbol: selectedAsset.symbol,
-          assetPrice: selectedAsset.price || 0,
-        }
-        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
+          tokenAddress: resultTokenAddress,
+          paylink,
+        })
+
+        // // Create transaction record
+        // TransactionStore.createEmailPaymentTransaction(
+        //   newQueueId,
+        //   txHash,
+        //   "Pay To Email",
+        //   {
+        //     symbol: selectedAsset.symbol,
+        //     name: selectedAsset.name,
+        //     address: selectedAsset.address,
+        //     logo: selectedAsset.logo,
+        //     amount: parseFloat(amount),
+        //     decimals: selectedAsset.decimals,
+        //     price: selectedAsset.price || 0,
+        //   },
+        //   resultEmail,
+        //   escrowSecret,
+        //   senderAddress,
+        //   partialAddress,
+        //   resultTokenAddress,
+        //   paylink,
+        // )
+
+        // const paymentData = {
+        //   escrowSecret,
+        //   obsidionAccountAddress: senderAddress,
+        //   partialAddress,
+        //   generatedPaylink: paylink,
+        //   timestamp: Date.now(),
+        //   recipientEmail: email,
+        //   amount: amount,
+        //   assetSymbol: selectedAsset.symbol,
+        //   assetPrice: selectedAsset.price || 0,
+        // }
+
+        // // mark as being mined
+        // transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
 
         // Wait for the transaction to complete
         await result.txPromise
 
-        // Update status to completed
-        transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+        // // Update status to completed
+        // transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
 
         // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        // TransactionStore.updateTransactionCompletion(newQueueId, "success", Date.now())
+
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
 
         // Note: We don't auto-add unregistered emails to the address book
         // since they don't have a real address until they claim the payment
@@ -877,12 +916,16 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           )
         }
       } else {
+        newQueueId = transactionService.startTrackingTx(TokenActionEnum.SEND, 240000)
+        // Set the queue ID for status tracking with useServiceStatus
+        setQueueId(newQueueId)
+
         // Regular token transfer handling (existing code)
         // Determine transaction type based on source, destination, and if it's a self-transfer
         if (currentAccount === recipient.value) {
-          if (sourceType === "public" && destinationType === "private") {
+          if (sourceType === Visibility.PUBLIC && destinationType === Visibility.PRIVATE) {
             transactionType = "shield"
-          } else if (sourceType === "private" && destinationType === "public") {
+          } else if (sourceType === Visibility.PRIVATE && destinationType === Visibility.PUBLIC) {
             transactionType = "unshield"
           }
         }
@@ -898,7 +941,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           decimals: selectedAsset.decimals,
         }
 
-        transactionQueueService.updateStatus(newQueueId, "proving and sending", 40)
+        // transactionQueueService.updateStatus(newQueueId, "proving and sending", 40)
         console.log("recipientAddress: ", recipientAddress)
 
         // Now use the single sendToken method with source and destination types
@@ -918,32 +961,33 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         setSendTxHash(txHash)
 
         // Add token transaction to account storage
-        TransactionService.addTokenTransaction(
-          transactionType as TokenAction,
-          {
-            address: selectedAsset.address,
-            name: selectedAsset.name,
-            symbol: selectedAsset.symbol,
-            decimals: selectedAsset.decimals,
-            logo: selectedAsset.logo,
-            amount: Number(amount),
-            price: selectedAsset.price,
-          } as TokenInTxService,
-          "success",
-          txHash,
-          recipient.value,
-          newQueueId, // Add queue ID here
-        )
+        // TransactionStore.addTokenTransaction(
+        //   transactionType as TokenAction,
+        //   {
+        //     address: selectedAsset.address,
+        //     name: selectedAsset.name,
+        //     symbol: selectedAsset.symbol,
+        //     decimals: selectedAsset.decimals,
+        //     logo: selectedAsset.logo,
+        //     amount: Number(amount),
+        //     price: selectedAsset.price,
+        //   } as TokenInTxService,
+        //   "success",
+        //   txHash,
+        //   recipient.value,
+        //   newQueueId, // Add queue ID here
+        // )
 
-        transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
+        // transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
 
         // Wait for full transaction result first
-        await txResult.txPromise
+        const finalResult = await txResult.txPromise
 
-        // Update transaction with completion information with the correct timestamp
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+        // // Update transaction with completion information with the correct timestamp
+        // TransactionStore.updateTransactionCompletion(newQueueId, "success", Date.now())
 
-        transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+        // transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, finalResult.txHash)
       }
 
       if (
@@ -959,33 +1003,26 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       loadAssets(true)
     } catch (error) {
       console.error("Transaction error:", error)
-      const completionTime = Date.now()
+      // const completionTime = Date.now()
       setError("Transaction failed: " + (error instanceof Error ? error.message : "Unknown error"))
 
       // Mark completion for failed transaction with the correct timestamp
-      TransactionService.updateTransactionCompletion(newQueueId, "failed", completionTime)
+      // TransactionStore.updateTransactionCompletion(newQueueId, "failed", completionTime)
 
-      transactionQueueService.updateStatus(
-        newQueueId,
-        "failed",
-        100,
-        error instanceof Error ? error.message : "Transaction failed",
+      // transactionQueueService.updateStatus(
+      //   newQueueId,
+      //   "failed",
+      //   100,
+      //   error instanceof Error ? error.message : "Transaction failed",
+      // )
+      transactionService.completeTransaction(
+        newQueueId!, // temp
+        QueueStatus.FAILED,
+        undefined,
+        error instanceof Error ? error.message : "Unknown error",
       )
     }
   }
-
-  // useEffect(() => {
-  //   // Enable monitoring when component mounts
-  //   TransactionService.enableMonitoring()
-
-  //   // Cleanup: disable monitoring when component unmounts if no active transactions
-  //   return () => {
-  //     const queue = TransactionQueueService.getInstance().getQueue()
-  //     if (queue.length === 0) {
-  //       TransactionService.disableMonitoring()
-  //     }
-  //   }
-  // }, [])
 
   if (!selectedAsset) {
     return null

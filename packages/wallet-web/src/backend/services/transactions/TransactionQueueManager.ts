@@ -23,22 +23,22 @@ const TRUE = "true"
 const FALSE = "false"
 const TRANSACTION_COMPLETE = "transactionComplete"
 
-export class TransactionQueueService extends EventEmitter {
+export class TransactionQueueManager extends EventEmitter {
   private queue: TransactionQueueItem[] = []
-  private static instance: TransactionQueueService
+  private static instance: TransactionQueueManager
 
   constructor() {
     super()
   }
 
   /**
-   * Get the global singleton instance of TransactionQueueService
+   * Get the global singleton instance of TransactionQueueManager
    */
-  public static getInstance(): TransactionQueueService {
-    if (!TransactionQueueService.instance) {
-      TransactionQueueService.instance = new TransactionQueueService()
+  public static getInstance(): TransactionQueueManager {
+    if (!TransactionQueueManager.instance) {
+      TransactionQueueManager.instance = new TransactionQueueManager()
     }
-    return TransactionQueueService.instance
+    return TransactionQueueManager.instance
   }
 
   public addToQueue(description: string, estimatedDuration?: number): string {

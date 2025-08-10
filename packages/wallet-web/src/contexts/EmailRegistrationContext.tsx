@@ -2,8 +2,8 @@ import { createContext, useContext, ReactNode, useState, useCallback } from "rea
 import { TxExecutionRequest } from "@aztec/aztec.js"
 import {
   EmailStorage,
-  TransactionQueueService,
-  TransactionService,
+  TransactionQueueManager,
+  TransactionStore,
   ObsidionAccountWalletWithKey,
   JwtInput,
   EmailRegistryService,
@@ -43,7 +43,7 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
       setIsRegisteringEmail(true)
       setEmailRegistrationError(null)
 
-      const queueService = TransactionQueueService.getInstance()
+      const queueService = TransactionQueueManager.getInstance()
       const actionType = "Register Email"
       const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 240000)
 
@@ -66,7 +66,7 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
 
         const txHash = await resultPromise.txHash
 
-        TransactionService.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
+        TransactionStore.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
         try {
           const result = await resultPromise.txPromise
 
@@ -74,7 +74,7 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
           queueService.updateStatus(newQueueId, "success", 100, undefined, result.txHash)
 
           // Update transaction with completion information
-          TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
+          TransactionStore.updateTransactionCompletion(newQueueId, "success", Date.now())
 
           console.log(
             "Saving email to cache for address:",
@@ -94,7 +94,7 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
             100,
             err instanceof Error ? err.message : "Unknown error",
           )
-          TransactionService.updateTransactionCompletion(newQueueId, "failed", Date.now())
+          TransactionStore.updateTransactionCompletion(newQueueId, "failed", Date.now())
 
           console.error("Failed to register email: ", err)
           setEmailRegistrationError(

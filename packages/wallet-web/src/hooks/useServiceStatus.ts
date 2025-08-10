@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { EventEmitter } from "eventemitter3"
-import { TransactionQueueService } from "../backend/services/TransactionQueueService"
+import { TransactionQueueManager } from "../backend/services/TransactionQueueManager"
 
 /**
  * Hook to subscribe to status events from a service that extends EventEmitter
@@ -15,7 +15,7 @@ export function useServiceStatus<T extends EventEmitter>(
     // Skip if service or queueId is missing
     if (!service || !queueId) return
 
-    const queueService = TransactionQueueService.getInstance()
+    const queueService = TransactionQueueManager.getInstance()
 
     // Event handler for status events
     const statusHandler = (stage: string, progress: number, txHash?: string) => {

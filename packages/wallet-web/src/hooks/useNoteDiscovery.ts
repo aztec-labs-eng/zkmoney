@@ -1,15 +1,14 @@
 import { useState, useCallback, useEffect } from "react"
+import { UniqueNote } from "@aztec/aztec.js"
+import { NotesFilter } from "@aztec/stdlib/note"
 import {
   useAssetContext,
   useAccountContext,
   useNetworkContext,
   useUIConfigContext,
 } from "src/contexts"
-import { UniqueNote } from "@aztec/aztec.js"
+import { AccountStorage, TokenStorage } from "src/backend"
 import { NoteStore } from "../types"
-import { AccountStorage } from "src/backend"
-import { NotesFilter } from "@aztec/stdlib/note"
-import { TokenStorage } from "src/backend"
 
 export const useNoteDiscovery = () => {
   const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()

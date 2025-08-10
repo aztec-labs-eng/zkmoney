@@ -1,17 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react"
-import {
-  LastJwkIdUpdateStorage,
-  EmailStorage,
-  AddressBookService,
-  NetworkStorage,
-} from "src/backend"
-import { UnifiedTransactionManager } from "src/backend/services/UnifiedTransactionManager"
-import {
-  useAccountContext,
-  useNetworkContext,
-  useContractServiceContext,
-  useUserPreferencesContext,
-} from "src/contexts"
+import { AztecAddress } from "@aztec/aztec.js"
 import {
   EmailRegistryService,
   JWK_UPDATE_INTERVAL,
@@ -20,12 +8,24 @@ import {
   getPaymentOptions,
   JwtInput,
   QueueStatus,
+  prepareJwtFromGoogle,
 } from "@obsidion/sdk"
 import { CredentialResponse } from "@react-oauth/google"
-import { prepareJwtFromGoogle } from "@obsidion/sdk"
-import { AztecAddress } from "@aztec/aztec.js"
-import { debounce } from "lodash-es"
+import {
+  LastJwkIdUpdateStorage,
+  EmailStorage,
+  AddressBookService,
+  NetworkStorage,
+  TransactionService,
+} from "src/backend"
+import {
+  useAccountContext,
+  useNetworkContext,
+  useContractServiceContext,
+  useUserPreferencesContext,
+} from "src/contexts"
 import { getEmailRegistryURL } from "src/utils"
+import { debounce } from "lodash-es"
 import { useServiceStatus } from "./useServiceStatus"
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -69,8 +69,8 @@ export const useEmail = () => {
   const { autoAddEmailRecipients } = useUserPreferencesContext()
   const [addressBookService] = useState(() => new AddressBookService())
 
-  // Use UnifiedTransactionManager
-  const transactionManager = UnifiedTransactionManager.getInstance()
+  // Use TransactionService
+  const transactionService = TransactionService.getInstance()
 
   // Use the service status hook to listen to EmailRegistryService events
   useServiceStatus(emailRegistryService, queueId)
@@ -208,8 +208,8 @@ export const useEmail = () => {
           throw new Error("Email already registered")
         }
 
-        // Create transaction queue item using UnifiedTransactionManager
-        const newQueueId = transactionManager.startTrackingTx(
+        // Create transaction queue item using TransactionService
+        const newQueueId = transactionService.startTrackingTx(
           isChangingEmail ? EmailAction.Change : EmailAction.Register,
           240000,
           {
@@ -242,7 +242,7 @@ export const useEmail = () => {
           // Create transaction record and update hash
           const txHash = (await txResult.txHash).toString()
           //this could be
-          transactionManager.recordTransaction(
+          transactionService.recordTransaction(
             newQueueId,
             txHash,
             isChangingEmail ? EmailAction.Change : EmailAction.Register,
@@ -253,7 +253,7 @@ export const useEmail = () => {
           const finalResult = await txResult.txPromise
 
           // Complete the transaction
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.SUCCESS,
             finalResult.txHash,
@@ -266,7 +266,7 @@ export const useEmail = () => {
           return true
         } catch (err) {
           // Update status to failed
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
             undefined,
@@ -320,8 +320,8 @@ export const useEmail = () => {
 
         const { input, email } = result
 
-        // Create transaction queue item using UnifiedTransactionManager
-        const newQueueId = transactionManager.startTrackingTx(EmailAction.Remove, 240000)
+        // Create transaction queue item using TransactionService
+        const newQueueId = transactionService.startTrackingTx(EmailAction.Remove, 240000)
         setQueueId(newQueueId)
 
         const paymentOptions = await getPaymentOptions(false)
@@ -335,13 +335,13 @@ export const useEmail = () => {
 
           // Create transaction record
           const txHash = (await txResult.txHash).toString()
-          transactionManager.recordTransaction(newQueueId, txHash, EmailAction.Remove, {
+          transactionService.recordTransaction(newQueueId, txHash, EmailAction.Remove, {
             email,
           })
           const finalResult = await txResult.txPromise
 
           // Complete the transaction
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.SUCCESS,
             finalResult.txHash,
@@ -359,7 +359,7 @@ export const useEmail = () => {
           return true
         } catch (err) {
           // Update status to failed
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
             undefined,
@@ -392,8 +392,8 @@ export const useEmail = () => {
       setSuccess(false)
 
       try {
-        // Create transaction queue item using UnifiedTransactionManager
-        const newQueueId = transactionManager.startTrackingTx(EmailAction.Remove, 180000)
+        // Create transaction queue item using TransactionService
+        const newQueueId = transactionService.startTrackingTx(EmailAction.Remove, 180000)
         setQueueId(newQueueId)
 
         const paymentOptions = await getPaymentOptions(false)
@@ -407,7 +407,7 @@ export const useEmail = () => {
 
           // Create transaction record and update hash
           const txHash = (await txResult.txHash).toString()
-          transactionManager.recordTransaction(newQueueId, txHash, EmailAction.Remove, {
+          transactionService.recordTransaction(newQueueId, txHash, EmailAction.Remove, {
             email,
           })
 
@@ -419,7 +419,7 @@ export const useEmail = () => {
           }
 
           // Complete the transaction
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.SUCCESS,
             finalResult.txHash,
@@ -432,7 +432,7 @@ export const useEmail = () => {
           return true
         } catch (err) {
           // Update status to failed
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
             undefined,

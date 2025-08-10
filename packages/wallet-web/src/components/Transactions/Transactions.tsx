@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react"
-import { AccountStorage, TransactionService } from "src/backend"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import { AccountStorage, TransactionStore } from "src/backend"
+import { TransactionQueueManager } from "src/backend/services/TransactionQueueManager"
 import { Transaction, EmailPaymentTransaction } from "src/types"
 import { RegeneratePaylink } from "../PayToEmail/RegeneratePaylink"
 import { RefundDeposit } from "../PayToEmail/RefundDeposit"
@@ -73,7 +73,7 @@ export function Transactions() {
 
     setTransactionsLoading(true)
     try {
-      const txs = await TransactionService.getTransactions()
+      const txs = await TransactionStore.getTransactions()
       setTransactions(txs)
     } catch (error) {
       console.error("[Transactions] Error loading transactions:", error)
@@ -86,7 +86,7 @@ export function Transactions() {
   useEffect(() => {
     // Enable transaction monitoring when component mounts
     isActive.current = true
-    // TransactionService.enableMonitoring()
+    // TransactionStore.enableMonitoring()
 
     // Set up interval to refresh transactions
     const refreshInterval = setInterval(() => {
@@ -103,7 +103,7 @@ export function Transactions() {
     }
 
     // Listen for queue updates to show real-time progress
-    const queueService = TransactionQueueService.getInstance()
+    const queueService = TransactionQueueManager.getInstance()
     queueService.on("queueUpdated", handleQueueUpdate)
 
     // Initial load
@@ -112,7 +112,7 @@ export function Transactions() {
     // Cleanup when component unmounts
     return () => {
       isActive.current = false
-      // TransactionService.disableMonitoring()
+      // TransactionStore.disableMonitoring()
       clearInterval(refreshInterval)
       queueService.off("queueUpdated", handleQueueUpdate)
     }

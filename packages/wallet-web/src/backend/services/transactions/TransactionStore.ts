@@ -1,3 +1,5 @@
+import { QueueStatus } from "@obsidion/sdk"
+import { createAztecNodeClient, TxHash, TxStatus } from "@aztec/aztec.js"
 import {
   Transaction,
   TokenInTxService,
@@ -14,24 +16,26 @@ import {
   AccountCreationTransaction,
   AccountCreationAction,
   ContractCallTransaction,
+  FaucetAction,
+  AccountActions,
 } from "src/types"
-import { AccountStorage, NetworkStorage } from "../storages"
+import { AccountStorage, NetworkStorage } from "../../storages"
 import { assert } from "ts-essentials"
-import { TransactionQueueService, TransactionQueueItem } from "./TransactionQueueService"
-import { FaucetAction } from "src/types"
-import { createAztecNodeClient, TxHash, TxStatus } from "@aztec/aztec.js"
+import {
+  TransactionQueueManager,
+  TransactionQueueItem,
+  createTransactionObject,
+  ACTION,
+} from "./index"
 import {
   TRANSACTION_PROGRESS,
   TRANSACTION_STATUS,
   QUEUE_STATUS,
   LOG_PREFIX,
   TRANSACTION_ACTIONS,
-} from "./constants"
-import { createTransactionObject, ACTION } from "./Transaction"
-import { AccountActions } from "src/types/account"
-import { QueueStatus } from "@obsidion/sdk"
+} from "../constants"
 
-export class TransactionService {
+export class TransactionStore {
   private static isActivelyMonitoring = false
   private static _refreshInterval: ReturnType<typeof setInterval> | null = null
 
@@ -194,7 +198,7 @@ export class TransactionService {
     // If a queueId is provided, get the queue item to include its detailed information
     let queueItem: TransactionQueueItem | undefined
     if (queueId) {
-      queueItem = TransactionQueueService.getInstance()
+      queueItem = TransactionQueueManager.getInstance()
         .getQueue()
         .find((item) => item.id === queueId)
     }
@@ -246,7 +250,7 @@ export class TransactionService {
     // If a queueId is provided, get the queue item to include its detailed information
     let queueItem: TransactionQueueItem | undefined
     if (queueId) {
-      queueItem = TransactionQueueService.getInstance()
+      queueItem = TransactionQueueManager.getInstance()
         .getQueue()
         .find((item) => item.id === queueId)
     }
@@ -288,7 +292,7 @@ export class TransactionService {
     paylink?: string,
   ) {
     console.log(`${LOG_PREFIX} Creating email payment transaction:`, queueId)
-    const queueItem = TransactionQueueService.getInstance()
+    const queueItem = TransactionQueueManager.getInstance()
       .getQueue()
       .find((item) => item.id === queueId)
     if (!queueItem) {
@@ -324,7 +328,7 @@ export class TransactionService {
     if (!currentAccount) return
 
     // Get the transaction queue service
-    const txQueueService = TransactionQueueService.getInstance()
+    const txQueueService = TransactionQueueManager.getInstance()
     const queueItems = txQueueService.getQueue()
 
     // Find pending transactions with a queueId
@@ -447,7 +451,7 @@ export class TransactionService {
     email: string,
   ) {
     console.log(`${LOG_PREFIX} Creating email registry transaction:`, queueId)
-    const queueItem = TransactionQueueService.getInstance()
+    const queueItem = TransactionQueueManager.getInstance()
       .getQueue()
       .find((item) => item.id === queueId)
     if (!queueItem) {
@@ -478,7 +482,7 @@ export class TransactionService {
     zkID: string,
   ) {
     console.log(`${LOG_PREFIX} Creating identity registry transaction:`, queueId)
-    const queueItem = TransactionQueueService.getInstance()
+    const queueItem = TransactionQueueManager.getInstance()
       .getQueue()
       .find((item) => item.id === queueId)
     if (!queueItem) {
@@ -581,7 +585,7 @@ export class TransactionService {
     // If a queueId is provided, get the queue item to include its detailed information
     let queueItem: TransactionQueueItem | undefined
     if (queueId) {
-      queueItem = TransactionQueueService.getInstance()
+      queueItem = TransactionQueueManager.getInstance()
         .getQueue()
         .find((item) => item.id === queueId)
     }

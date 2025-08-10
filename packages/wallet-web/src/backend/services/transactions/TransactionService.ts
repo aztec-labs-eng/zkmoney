@@ -1,5 +1,3 @@
-import { TransactionService } from "./TransactionService"
-import { TransactionQueueService } from "./TransactionQueueService"
 import {
   EmailPaymentActionEnum,
   QueueStatus,
@@ -15,26 +13,26 @@ import {
   type Action,
   type TransactionStatus,
   FaucetActionEnum,
-} from "../../types"
-import { EmailAction } from "src/hooks/useEmail"
-import { IDAction } from "src/hooks/useIdentityRegistry"
+} from "../../../types"
+import { TransactionStore, TransactionQueueManager } from "./index"
+import { EmailAction, IDAction } from "src/hooks"
 
 /**
- * UnifiedTransactionManager - A facade that provides a single interface for managing transactions
- * It coordinates between TransactionService and TransactionQueueService, reducing code duplication
+ * TransactionService - A facade that provides a single interface for managing transactions
+ * It coordinates between TransactionStore and TransactionQueueManager, reducing code duplication
  *
  * This manager does NOT handle event subscriptions directly - that's handled by hooks like useServiceStatus
  */
-export class UnifiedTransactionManager {
-  private static instance: UnifiedTransactionManager | null = null
+export class TransactionService {
+  private static instance: TransactionService | null = null
 
   private constructor() {}
 
-  static getInstance(): UnifiedTransactionManager {
-    if (!UnifiedTransactionManager.instance) {
-      UnifiedTransactionManager.instance = new UnifiedTransactionManager()
+  static getInstance(): TransactionService {
+    if (!TransactionService.instance) {
+      TransactionService.instance = new TransactionService()
     }
-    return UnifiedTransactionManager.instance
+    return TransactionService.instance
   }
 
   /**
@@ -42,7 +40,7 @@ export class UnifiedTransactionManager {
    * Returns the queue ID
    */
   createQueueEntry(description: string, estimatedDuration: number = 120000): string {
-    const queueService = TransactionQueueService.getInstance()
+    const queueService = TransactionQueueManager.getInstance()
     return queueService.addToQueue(description, estimatedDuration)
   }
 
@@ -128,7 +126,7 @@ export class UnifiedTransactionManager {
         if (!token) {
           throw new Error("Token is required for token transactions")
         }
-        TransactionService.addTokenTransaction(
+        TransactionStore.addTokenTransaction(
           actionType as TokenActionEnum,
           token,
           status as TransactionStatus,
@@ -145,7 +143,7 @@ export class UnifiedTransactionManager {
         if (!token) {
           throw new Error("Token is required for faucet transactions")
         }
-        TransactionService.addFaucetTransaction(
+        TransactionStore.addFaucetTransaction(
           token,
           status as TransactionStatus,
           txHash as string,
@@ -159,7 +157,7 @@ export class UnifiedTransactionManager {
         if (!email || !txHash) {
           throw new Error("Email and txHash are required for email registry transactions")
         }
-        TransactionService.createEmailRegistryTransaction(
+        TransactionStore.createEmailRegistryTransaction(
           queueId,
           txHash,
           actionType as EmailRegistryAction,
@@ -181,7 +179,7 @@ export class UnifiedTransactionManager {
           throw new Error("zkId is required for identity registry transactions")
         }
 
-        TransactionService.createIdentityRegistryTransaction(
+        TransactionStore.createIdentityRegistryTransaction(
           queueId,
           txHash,
           actionType as IdentityRegistryAction,
@@ -195,7 +193,7 @@ export class UnifiedTransactionManager {
         if (!txHash) {
           throw new Error("txHash is required for email payment transactions")
         }
-        TransactionService.createEmailPaymentTransaction(
+        TransactionStore.createEmailPaymentTransaction(
           queueId,
           txHash,
           actionType as EmailPaymentAction,
@@ -265,7 +263,7 @@ export class UnifiedTransactionManager {
    * Update both queue and transaction when a transaction hash becomes available
    */
   updateTransactionHash(queueId: string, txHash: string, error?: string): void {
-    const queueService = TransactionQueueService.getInstance()
+    const queueService = TransactionQueueManager.getInstance()
 
     // Update queue with tx hash
     queueService.updateStatus(
@@ -279,7 +277,7 @@ export class UnifiedTransactionManager {
     // The transaction will be updated automatically via updateActiveTransactionsFromQueue
     const queueItem = queueService.getQueue().find((item) => item.id === queueId)
     if (queueItem) {
-      TransactionService.updateActiveTransactionsFromQueue([queueItem])
+      TransactionStore.updateActiveTransactionsFromQueue([queueItem])
     }
   }
 
@@ -287,7 +285,7 @@ export class UnifiedTransactionManager {
    * Complete a transaction (success or failure)
    */
   completeTransaction(queueId: string, status: QueueStatus, txHash?: string, error?: string): void {
-    const queueService = TransactionQueueService.getInstance()
+    const queueService = TransactionQueueManager.getInstance()
     const queueStatus = status === QueueStatus.SUCCESS ? QueueStatus.SUCCESS : QueueStatus.FAILED
     const progress =
       status === QueueStatus.SUCCESS ? TransactionProgress.SUCCESS : TransactionProgress.FAILED
@@ -297,7 +295,7 @@ export class UnifiedTransactionManager {
 
     // Update transaction
     const completionTime = Date.now()
-    TransactionService.updateTransactionCompletion(queueId, queueStatus, completionTime)
+    TransactionStore.updateTransactionCompletion(queueId, queueStatus, completionTime)
   }
 
   /**
@@ -310,7 +308,7 @@ export class UnifiedTransactionManager {
     progress: number,
     txHash?: string,
   ): void {
-    const queueService = TransactionQueueService.getInstance()
+    const queueService = TransactionQueueManager.getInstance()
 
     // Update queue
     queueService.updateStatus(queueId, status, progress, undefined, txHash)
@@ -318,7 +316,7 @@ export class UnifiedTransactionManager {
     // Update transaction via queue sync
     const queueItem = queueService.getQueue().find((item) => item.id === queueId)
     if (queueItem) {
-      TransactionService.updateActiveTransactionsFromQueue([queueItem])
+      TransactionStore.updateActiveTransactionsFromQueue([queueItem])
     }
   }
 
@@ -326,7 +324,7 @@ export class UnifiedTransactionManager {
    * Get all transactions
    */
   async getTransactions(): Promise<Transaction[]> {
-    return TransactionService.getTransactions()
+    return TransactionStore.getTransactions()
   }
 
   /**
@@ -341,32 +339,32 @@ export class UnifiedTransactionManager {
    * Check transaction statuses (for contract calls)
    */
   async checkTransactionStatuses(): Promise<void> {
-    await TransactionService.checkTransactionStatuses()
+    await TransactionStore.checkTransactionStatuses()
   }
 
   /**
    * Clear all transactions
    */
   clearTransactions(): void {
-    TransactionService.clearTransactions()
+    TransactionStore.clearTransactions()
   }
 
   /**
    * Disable transaction monitoring
    */
   disableMonitoring(): void {
-    TransactionService.disableMonitoring()
+    TransactionStore.disableMonitoring()
   }
 
   /**
    * Check if monitoring is active
    */
   isMonitoring(): boolean {
-    return TransactionService.isMonitoring()
+    return TransactionStore.isMonitoring()
   }
 }
 
 // Export a convenient function to get the instance
-export function getUnifiedTransactionManager(): UnifiedTransactionManager {
-  return UnifiedTransactionManager.getInstance()
+export function getUnifiedTransactionManager(): TransactionService {
+  return TransactionService.getInstance()
 }

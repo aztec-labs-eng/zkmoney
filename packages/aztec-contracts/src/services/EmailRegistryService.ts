@@ -302,8 +302,6 @@ export class EmailRegistryService extends EventEmitter {
       console.log("Starting email change...")
       console.log("Account address:", account.getAddress().toString())
 
-      this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
-
       const sendOptions = await this._getDefaultSendOptions(account, options)
 
       // Decode the new email being registered

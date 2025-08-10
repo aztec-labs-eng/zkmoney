@@ -1,6 +1,5 @@
 import { useEffect, useCallback, useRef, useState } from "react"
-import { IdentityStorage, TransactionService } from "src/backend"
-import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
+import { AztecAddress } from "@aztec/aztec.js"
 import {
   IdentityRegistryService,
   ZKPassportHelper,
@@ -12,11 +11,14 @@ import {
   TransactionProgress,
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { ObsidionAccountWalletWithKey } from "src/backend"
+import {
+  IdentityStorage,
+  ObsidionAccountWalletWithKey,
+  TransactionQueueManager,
+  TransactionService,
+} from "src/backend"
+import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
 import assert from "assert"
-import { AztecAddress } from "@aztec/aztec.js"
-import { UnifiedTransactionManager } from "src/backend/services"
 import { useServiceStatus } from "./useServiceStatus"
 
 export interface VerificationStatus {
@@ -56,7 +58,7 @@ export const useIdentityRegistry = () => {
   const { obsidionAccount } = useAccountContext()
 
   //use unified transaction manager
-  const transactionManager = UnifiedTransactionManager.getInstance()
+  const transactionService = TransactionService.getInstance()
 
   useServiceStatus(identityRegistryService, queueId)
 
@@ -255,7 +257,7 @@ export const useIdentityRegistry = () => {
 
   const addZkIDtoRegistry = useCallback(
     async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
-      let queueService: TransactionQueueService | undefined
+      let queueService: TransactionQueueManager | undefined
       let newQueueId: string | undefined
 
       try {
@@ -276,7 +278,7 @@ export const useIdentityRegistry = () => {
         }
 
         // Initialize queue service
-        const newQueueId = transactionManager.startTrackingTx(IDAction.ADD, 180000)
+        const newQueueId = transactionService.startTrackingTx(IDAction.ADD, 180000)
         setQueueId(newQueueId)
 
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
@@ -300,7 +302,7 @@ export const useIdentityRegistry = () => {
         )
 
         const txHash = (await addZKID.txHash).toString()
-        transactionManager.recordTransaction(newQueueId, txHash, IDAction.ADD, {
+        transactionService.recordTransaction(newQueueId, txHash, IDAction.ADD, {
           zkId: verificationStatus.zkID.toString(),
         })
 
@@ -316,7 +318,7 @@ export const useIdentityRegistry = () => {
           setError(null) // Clear any previous errors
         }
 
-        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
         setIsAddingZkID(false)
         return true
@@ -325,7 +327,7 @@ export const useIdentityRegistry = () => {
 
         // Update queue status if queue service was initialized
         if (queueService && newQueueId) {
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
             undefined,
@@ -352,7 +354,7 @@ export const useIdentityRegistry = () => {
 
   const removeZkIDWithAddress = useCallback(
     async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
-      let queueService: TransactionQueueService | undefined
+      let queueService: TransactionQueueManager | undefined
       let newQueueId: string | undefined
 
       try {
@@ -369,7 +371,7 @@ export const useIdentityRegistry = () => {
         }
 
         // Initialize queue service
-        const newQueueId = transactionManager.startTrackingTx(IDAction.REMOVE_ADDRESS, 180000)
+        const newQueueId = transactionService.startTrackingTx(IDAction.REMOVE_ADDRESS, 180000)
         setQueueId(newQueueId)
 
         // Verify that the Identity Registry address exists
@@ -386,7 +388,7 @@ export const useIdentityRegistry = () => {
 
         const txHash = (await removeZKID.txHash).toString()
         // Create transaction record
-        transactionManager.recordTransaction(newQueueId, txHash, IDAction.REMOVE_ADDRESS, {})
+        transactionService.recordTransaction(newQueueId, txHash, IDAction.REMOVE_ADDRESS, {})
 
         const txResult = await removeZKID.txPromise
 
@@ -406,7 +408,7 @@ export const useIdentityRegistry = () => {
         }
 
         //wait till local state has been updated
-        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
         setIsRemovingZkID(false)
         return true
@@ -415,7 +417,7 @@ export const useIdentityRegistry = () => {
 
         // Update queue status if queue service was initialized
         if (queueService && newQueueId) {
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
             undefined,
@@ -437,7 +439,7 @@ export const useIdentityRegistry = () => {
 
   const removeZkIDWithProof = useCallback(
     async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
-      let queueService: TransactionQueueService | undefined
+      let queueService: TransactionQueueManager | undefined
       let newQueueId: string | undefined
 
       try {
@@ -453,7 +455,7 @@ export const useIdentityRegistry = () => {
           return false
         }
 
-        const newQueueId = transactionManager.startTrackingTx(IDAction.REMOVE_PROOF, 180000, {
+        const newQueueId = transactionService.startTrackingTx(IDAction.REMOVE_PROOF, 180000, {
           zkId: verificationStatus.zkID.toString(),
         })
         setQueueId(newQueueId)
@@ -483,7 +485,7 @@ export const useIdentityRegistry = () => {
         console.log("ZKID removed from registry with proof:", removeZKID)
         const txHash = (await removeZKID.txHash).toString()
         // Create transaction record
-        transactionManager.recordTransaction(newQueueId, txHash, IDAction.REMOVE_PROOF, {
+        transactionService.recordTransaction(newQueueId, txHash, IDAction.REMOVE_PROOF, {
           zkId: verificationStatus.zkID.toString(),
         })
         const txResult = await removeZKID.txPromise
@@ -500,7 +502,7 @@ export const useIdentityRegistry = () => {
           setError(null) // Clear any previous errors
         }
 
-        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
         setIsRemovingZkID(false)
         return true
@@ -509,7 +511,7 @@ export const useIdentityRegistry = () => {
 
         // Update queue status if queue service was initialized
         if (queueService && newQueueId) {
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
             undefined,

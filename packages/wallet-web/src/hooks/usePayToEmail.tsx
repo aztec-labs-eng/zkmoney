@@ -12,7 +12,7 @@ import {
   EmailPaymentActionEnum,
 } from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
-import { AccountStorage, UnifiedTransactionManager } from "src/backend"
+import { AccountStorage, TransactionService } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
 import { getEmailRegistryURL } from "src/utils"
@@ -67,7 +67,7 @@ export const usePayToEmail = (wait?: boolean) => {
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
   const { autoAddEmailRecipient } = useEmail()
 
-  const transactionManager = UnifiedTransactionManager.getInstance()
+  const transactionService = TransactionService.getInstance()
   useServiceStatus(payToEmailService, currentQueueId)
 
   useEffect(() => {
@@ -203,7 +203,7 @@ export const usePayToEmail = (wait?: boolean) => {
 
     try {
       // Create transaction queue item - estimated 30s for full process
-      const newQueueId = transactionManager.startTrackingTx(EmailPaymentActionEnum.PAY, 240000)
+      const newQueueId = transactionService.startTrackingTx(EmailPaymentActionEnum.PAY, 240000)
       setCurrentQueueId(newQueueId)
 
       // Get payment options
@@ -234,14 +234,14 @@ export const usePayToEmail = (wait?: boolean) => {
         // Get transaction hash and update the existing transaction record
         const txHash = (await result.txHash).toString()
 
-        transactionManager.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
           token: { ...usedToken },
           recipient: registeredAddress,
           status: QueueStatus.PENDING,
         })
 
         const txResult = await result.txPromise
-        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
         //auto add the email to the address book
         autoAddEmailRecipient(email, registeredAddress)
@@ -278,7 +278,7 @@ export const usePayToEmail = (wait?: boolean) => {
           resultTokenAddress,
         )
 
-        transactionManager.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
           token: { ...usedToken },
           recipient: email,
           escrowSecret,
@@ -289,7 +289,7 @@ export const usePayToEmail = (wait?: boolean) => {
         })
 
         const txResult = await result.txPromise
-        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
         return {
           success: true,
@@ -306,7 +306,7 @@ export const usePayToEmail = (wait?: boolean) => {
       console.error("Failed to send payment:", error)
       if (currentQueueId) {
         // Update the existing transaction record to failed status
-        transactionManager.completeTransaction(
+        transactionService.completeTransaction(
           currentQueueId,
           QueueStatus.FAILED,
           undefined,
@@ -339,7 +339,7 @@ export const usePayToEmail = (wait?: boolean) => {
 
     try {
       // Create claim transaction queue item
-      const claimQueueId = transactionManager.startTrackingTx(EmailPaymentActionEnum.CLAIM, 300000)
+      const claimQueueId = transactionService.startTrackingTx(EmailPaymentActionEnum.CLAIM, 300000)
       setCurrentQueueId(claimQueueId)
 
       // Get fee payment options
@@ -358,11 +358,11 @@ export const usePayToEmail = (wait?: boolean) => {
       )
       const txHash = (await result.txHash).toString()
 
-      transactionManager.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
+      transactionService.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
 
       const txResult = await result.txPromise
 
-      transactionManager.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
+      transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
       // Mark the original transaction as claimed if possible
       if (senderAddress && escrowSecret) {
@@ -378,7 +378,7 @@ export const usePayToEmail = (wait?: boolean) => {
       console.error("Failed to claim payment:", error)
 
       if (currentQueueId) {
-        transactionManager.completeTransaction(
+        transactionService.completeTransaction(
           currentQueueId,
           QueueStatus.FAILED,
           undefined,
@@ -411,7 +411,7 @@ export const usePayToEmail = (wait?: boolean) => {
 
     try {
       // Create refund transaction queue item
-      const refundQueueId = transactionManager.startTrackingTx(
+      const refundQueueId = transactionService.startTrackingTx(
         EmailPaymentActionEnum.CLAIM_BACK,
         180000,
       )
@@ -430,7 +430,7 @@ export const usePayToEmail = (wait?: boolean) => {
       )
       const txHash = (await result.txHash).toString()
 
-      transactionManager.recordTransaction(
+      transactionService.recordTransaction(
         refundQueueId,
         txHash,
         EmailPaymentActionEnum.CLAIM_BACK,
@@ -448,7 +448,7 @@ export const usePayToEmail = (wait?: boolean) => {
       await result.txPromise
 
       // Update status to completed
-      transactionManager.completeTransaction(refundQueueId, QueueStatus.SUCCESS, txHash)
+      transactionService.completeTransaction(refundQueueId, QueueStatus.SUCCESS, txHash)
 
       // Mark the transaction as refunded in storage
       const obsidionAccountAddress = obsidionAccount.getAddress().toString()
@@ -465,7 +465,7 @@ export const usePayToEmail = (wait?: boolean) => {
       console.error("Failed to refund payment:", error)
 
       if (currentQueueId) {
-        transactionManager.completeTransaction(
+        transactionService.completeTransaction(
           currentQueueId,
           QueueStatus.FAILED,
           undefined,

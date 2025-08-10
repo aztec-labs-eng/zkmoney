@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 import { assert } from "ts-essentials"
-import { TokenStorage, UnifiedTransactionManager } from "../backend"
+import { TokenStorage, TransactionService } from "../backend"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
 import { ContractName, ContractService, TokenService, QueueStatus } from "@obsidion/sdk"
 import { useServiceStatus } from "./useServiceStatus"
@@ -16,7 +16,7 @@ export function useFaucet(tokenService: TokenService | null) {
     async (tokenType: string): Promise<void> => {
       console.log("deployAndFaucet...")
 
-      const transactionManager = UnifiedTransactionManager.getInstance()
+      const transactionService = TransactionService.getInstance()
 
       try {
         // Store the last transaction hash for the faucet operations
@@ -45,7 +45,7 @@ export function useFaucet(tokenService: TokenService | null) {
           throw new Error("Token Service not available")
         }
 
-        const newQueueId = transactionManager.startTrackingTx(FaucetActionEnum.FAUCET, 150000)
+        const newQueueId = transactionService.startTrackingTx(FaucetActionEnum.FAUCET, 150000)
         setQueueId(newQueueId)
 
         const result = await tokenService.dripToken(token, asset.amount, false)
@@ -69,17 +69,17 @@ export function useFaucet(tokenService: TokenService | null) {
 
         console.log("receivedTokens in useFaucet: ", receivedTokens[0])
 
-        transactionManager.recordTransaction(newQueueId, txHash, FaucetActionEnum.FAUCET, {
+        transactionService.recordTransaction(newQueueId, txHash, FaucetActionEnum.FAUCET, {
           token: receivedTokens[0],
         })
 
         await result.txPromise
 
-        transactionManager.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
       } catch (error) {
         console.error("Error in getFaucet:", error)
         if (queueId) {
-          transactionManager.completeTransaction(
+          transactionService.completeTransaction(
             queueId,
             QueueStatus.FAILED,
             error instanceof Error ? error.message : "Failed to get faucet tokens",

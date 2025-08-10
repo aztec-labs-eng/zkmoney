@@ -18,7 +18,7 @@ import {
   Identity,
   TransactionToastContainer,
 } from "src/components"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import { TransactionQueueManager } from "src/backend/services/TransactionQueueManager"
 import {
   useAccountContext,
   useAssetContext,
@@ -36,7 +36,7 @@ export function Main() {
   const location = useLocation()
 
   // Get the global transaction queue service
-  const transactionQueueService = TransactionQueueService.getInstance()
+  const transactionQueueService = TransactionQueueManager.getInstance()
 
   // Update selectedPage based on URL path
   useEffect(() => {

@@ -36,4 +36,4 @@ export const QUEUE_STATUS = {
 } as const
 
 // Log prefixes
-export const LOG_PREFIX = "[TransactionService]" as const
+export const LOG_PREFIX = "[TransactionStore]" as const
