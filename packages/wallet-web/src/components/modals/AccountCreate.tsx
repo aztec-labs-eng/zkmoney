@@ -27,7 +27,6 @@ import { EmailParams, HashParams } from "src/types/account"
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { obsidionDeployer } = useContractServiceContext()
   const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const { queueId, emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
@@ -564,7 +563,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
             {/* Create Account Button */}
             <button
-              disabled={!obsidionDeployer}
+              disabled={!pxe}
               onClick={() => {
                 if (isImportAccount) {
                   handleImportAccount()
@@ -574,7 +573,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               }}
               className="w-full px-4 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mt-6"
             >
-              {(isLoading && status) || !obsidionDeployer ? (
+              {(isLoading && status) || !pxe ? (
                 <>
                   <Loader2 className="w-5 h-5 mr-2 animate-spin" />
                   {status}

@@ -1060,7 +1060,6 @@ export class TokenService extends EventEmitter {
           this.emit("status", "constructing", 40)
 
           const options = await getPaymentOptions()
-          console.log("options: ", options)
           this.emit("status", "proving and sending", 40)
 
           let dripTx

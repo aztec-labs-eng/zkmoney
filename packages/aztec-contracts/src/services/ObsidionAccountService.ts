@@ -6,6 +6,7 @@ import {
   CompleteAddress,
   AztecNode,
   DeployMethod,
+  deployInstance,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
@@ -123,8 +124,6 @@ export class ObsidionAccountService {
       salt,
     )
 
-    console.log("accountManager: ", accountManager.getAddress().toString())
-
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
 
     const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.aztecNode, [
@@ -165,13 +164,15 @@ export class ObsidionAccountService {
       (address) => ObsidionAccountContract.at(address, artifact, wallet),
     )
 
-    return deployMethod.request({
+    const instance = await deployMethod.getInstance({
       skipInitialization: true,
       skipPublicDeployment: false,
-      skipClassRegistration: false,
+      skipClassRegistration: true,
       universalDeploy: true,
       contractAddressSalt: new Fr(accountManager.salt),
     })
+    const publicDeploy = await deployInstance(wallet, instance)
+    return publicDeploy.request()
   }
 
   /**
