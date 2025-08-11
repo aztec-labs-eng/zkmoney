@@ -164,6 +164,7 @@ export class TransactionService {
           queueId,
           hasUnknownAmount,
         )
+        this.updateTransactionHash(queueId, txHash)
         return
       }
 
@@ -178,6 +179,7 @@ export class TransactionService {
           txHash as string,
           queueId,
         )
+        this.updateTransactionHash(queueId, txHash)
         return
       }
 
@@ -192,6 +194,7 @@ export class TransactionService {
           actionType as EmailRegistryAction,
           email,
         )
+        this.updateTransactionHash(queueId, txHash)
         return
       }
 
@@ -214,6 +217,7 @@ export class TransactionService {
           actionType as IdentityRegistryAction,
           zkIdToUse,
         )
+        this.updateTransactionHash(queueId, txHash)
         return
       }
 
@@ -234,6 +238,7 @@ export class TransactionService {
           tokenAddress,
           paylink,
         )
+        this.updateTransactionHash(queueId, txHash)
         return
       }
     } catch (error) {
