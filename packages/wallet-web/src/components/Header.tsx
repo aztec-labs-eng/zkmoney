@@ -4,8 +4,7 @@ import { Menu } from "lucide-react"
 import { useNetworkContext, useUIConfigContext } from "src/contexts"
 import { useNetworks } from "src/hooks/useNetworks"
 import { useEffect, useState } from "react"
-import { NetworkConfig } from "src/backend"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
+import { NetworkConfig, TransactionQueueManager } from "src/backend"
 import { useNavigate } from "react-router-dom"
 
 export function Header({
@@ -25,7 +24,7 @@ export function Header({
   const [bellFeedback, setBellFeedback] = useState(false)
 
   // Get transaction queue service
-  const transactionQueueService = TransactionQueueService.getInstance()
+  const transactionQueueService = TransactionQueueManager.getInstance()
 
   // Update transaction count when the component mounts
   useEffect(() => {

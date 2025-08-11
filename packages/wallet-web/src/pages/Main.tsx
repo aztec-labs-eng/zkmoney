@@ -16,15 +16,10 @@ import {
   EmailPayments,
   GetInfo,
   Identity,
+  TransactionToastContainer,
 } from "src/components"
-import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import {
-  useAccountContext,
-  useAssetContext,
-  useNetworkContext,
-  useUIConfigContext,
-} from "src/contexts"
+import { TransactionQueueManager } from "src/backend"
+import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 
 export function Main() {
@@ -34,9 +29,6 @@ export function Main() {
     useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const location = useLocation()
-
-  // Get the global transaction queue service
-  const transactionQueueService = TransactionQueueService.getInstance()
 
   // Update selectedPage based on URL path
   useEffect(() => {
@@ -100,9 +92,15 @@ export function Main() {
         </div>
 
         {/* Global Toast Container with portal styling to keep it above everything */}
-        <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
+        {/* <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
           <div className="pointer-events-auto">
             <TransactionToastContainer transactionQueueService={transactionQueueService} />
+          </div>
+        </div>
+         */}
+        <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
+          <div className="pointer-events-auto">
+            <TransactionToastContainer />
           </div>
         </div>
       </div>

@@ -1,13 +1,11 @@
 import { useEffect, useRef } from "react"
 import { AccountDisplay } from "./Account"
 import { Balance } from "./Balances"
-import { Banner } from "./Banner"
-import { useAccountContext } from "../contexts/useAccountContext"
-import { useAccountModal } from "../contexts/useAccountModalContext"
+import { useAccountContext, useAccountCreateModal } from "../contexts"
 
 export function Home() {
   const { accountExists } = useAccountContext()
-  const { showAccountCreateModal } = useAccountModal()
+  const { showAccountCreateModal } = useAccountCreateModal()
   const hasCheckedAccount = useRef(false)
 
   // Show account creation modal when Home is mounted if user has no account

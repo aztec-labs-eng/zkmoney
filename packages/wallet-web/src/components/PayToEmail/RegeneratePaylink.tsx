@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react"
 import { Copy, CheckCheck, Share2, X, Loader2 } from "lucide-react"
-import cn from "classnames"
 import { EmailPaymentTransaction } from "src/types"
 import { AccountStorage } from "src/backend"
 

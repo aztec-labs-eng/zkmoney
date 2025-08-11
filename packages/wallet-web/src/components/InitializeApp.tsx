@@ -5,14 +5,14 @@ import {
   NETWORK,
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
-  faucetAssets,
   createFeeJuiceDeployer,
   PayToEmailService,
   TokenService,
   getPaymentOptions,
 } from "src/backend"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
-import { useAuthenticator, useEmail, useIdentityRegistry } from "src/hooks"
+import { useAuthenticator, useEmail, useIdentityRegistry, useNetworks } from "src/hooks"
+import { faucetAssets } from "src/utils/faucet"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
@@ -21,6 +21,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   const { emailRegistryService } = useEmail()
   const { identityRegistryService } = useIdentityRegistry()
   const { webAuthnAuthenticatorService, devModeAuthenticatorService } = useAuthenticator()
+  const { handleResetNetwork } = useNetworks()
 
   // state
   const [isObsidionDeployerInitialized, setIsObsidionDeployerInitialized] = useState(false)
@@ -450,8 +451,15 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     window.location.reload()
   }
 
+  const resetNetwork = async () => {
+    await handleResetNetwork()
+  }
+
   useEffect(() => {
-    if (error === "Failed to execute 'get' on 'IDBObjectStore': The transaction is not active.") {
+    if (
+      error === "Failed to execute 'get' on 'IDBObjectStore': The transaction is not active." ||
+      error === "Failed to execute 'put' on 'IDBObjectStore': The transaction has finished."
+    ) {
       window.location.reload()
     }
   }, [error])
@@ -482,15 +490,26 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
                 {currentNetwork && currentNetwork.type}.
               </h3>
 
-              <button
-                className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium"
-                onClick={handleSwitchNetwork}
-              >
-                Switch Network to{" "}
-                {currentNetwork && currentNetwork.type === NETWORK.TESTNET
-                  ? NETWORK.SANDBOX
-                  : NETWORK.TESTNET}
-              </button>
+              <div className="flex items-center justify-center space-x-4">
+                {currentNetwork && currentNetwork.type === NETWORK.SANDBOX && (
+                  <button
+                    className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium"
+                    onClick={resetNetwork}
+                  >
+                    Reset Sandbox Storage
+                  </button>
+                )}
+
+                <button
+                  className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium"
+                  onClick={handleSwitchNetwork}
+                >
+                  Switch Network to{" "}
+                  {currentNetwork && currentNetwork.type === NETWORK.TESTNET
+                    ? NETWORK.SANDBOX
+                    : NETWORK.TESTNET}
+                </button>
+              </div>
             </>
           ) : (
             <>

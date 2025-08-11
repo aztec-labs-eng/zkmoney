@@ -17,3 +17,5 @@ packages/aztec-contracts/contracts/**/*/target/
 packages/aztec-contracts/src/artifacts/target/
 packages/backend/email-registry/data/*.json
 packages/wallet-web/public/*.wasm
+
+coverage/

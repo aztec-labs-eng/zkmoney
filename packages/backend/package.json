@@ -6,8 +6,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "pnpm clean && pnpm build:kernel",
-    "build:kernel": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/sdk",
+    "build": "pnpm clean && pnpm build:sdk",
+    "build:sdk": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/sdk",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "deploy": "vite-node --config vite.config.ts --env-file=.env ./index.ts",
     "test": "vitest run"

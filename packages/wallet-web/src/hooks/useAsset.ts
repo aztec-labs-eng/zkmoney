@@ -8,7 +8,6 @@ import {
   Balance,
   Balances,
   Token,
-  faucetAssets,
   NetworkStorage,
   ContractService,
   ContractName,
@@ -17,6 +16,7 @@ import { Asset } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS } from "src/utils"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
+import { faucetAssets } from "src/utils/faucet"
 import { assert } from "ts-essentials"
 
 const SELECTED_ASSET_KEY = "obsidion_selected_asset"

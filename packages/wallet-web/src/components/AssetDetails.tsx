@@ -1,35 +1,19 @@
 import cn from "classnames"
 import { useEffect, useState } from "react"
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  XIcon,
-  Shield,
-  GlobeIcon,
-  Loader2,
-  ArrowRightIcon,
-  HelpCircle,
-  ChevronDown,
-  Mail,
-} from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon, XIcon, Shield, GlobeIcon } from "lucide-react"
 import { AztecAddress } from "@aztec/aztec.js"
+import { QueueStatus, TokenActionEnum, TokenTransactionResult, Visibility } from "@obsidion/sdk"
 import { compAddrToAztecAddrStr, shortenAddress } from "src/utils"
 import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
   useNetworkContext,
+  usePaymentLinkContext,
 } from "src/contexts"
-import { Asset, TokenAction, TokenInTxService } from "src/types"
 import { TransactionService } from "src/backend"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail } from "src/hooks"
-import { AddressInput, CopyIconButton } from "."
-import { useServiceStatus } from "src/hooks"
-import { getPaymentOptions, TokenTransactionResult } from "@obsidion/sdk"
-import { useTokenAction } from "src/hooks/useTokenAction"
-import { usePaymentLinkContext } from "src/contexts/PaymentLinkContext"
-import { AssetDropdown } from "./AssetDropdown"
+import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail, useTokenAction } from "src/hooks"
+import { SendComponent, AssetDropdown } from "."
 
 const DEBOUNCE_TIME = 750
 
@@ -40,368 +24,9 @@ interface EmailLookupStatus {
   address?: string
 }
 
-function SendComponent({
-  sourceType,
-  setSourceType,
-  destinationType,
-  setDestinationType,
-  isLoading,
-  recipient,
-  setRecipient,
-  amount,
-  handleAmountChange,
-  isSelfTransfer,
-  selectedAsset,
-  amountError,
-  selfTransferError,
-  emailLookupStatus,
-  isEmailLookupLoading,
-  isEmailRecipient,
-  onSuggestionSelect,
-  isValidatingContact,
-  addressUpdatedInfo,
-}: {
-  sourceType: "public" | "private"
-  setSourceType: (sourceType: "public" | "private") => void
-  destinationType: "public" | "private"
-  setDestinationType: (destinationType: "public" | "private") => void
-  isLoading: boolean
-  recipient: { label: string; value: string }
-  setRecipient: (recipient: { label: string; value: string }) => void
-  amount: string
-  handleAmountChange: (e: React.ChangeEvent<HTMLInputElement>) => void
-  isSelfTransfer: boolean
-  selectedAsset: Asset
-  amountError: string | undefined
-  selfTransferError: string | undefined
-  emailLookupStatus: EmailLookupStatus | null
-  isEmailLookupLoading: boolean
-  isEmailRecipient: boolean
-  onSuggestionSelect?: (suggestion: { label: string; value: string }) => Promise<void>
-  isValidatingContact?: boolean
-  addressUpdatedInfo?: {
-    oldAddress: string
-    newAddress: string
-  } | null
-}) {
-  const amountValue = parseFloat(amount) || 0
-  const dollarValue = (amountValue * selectedAsset.price).toFixed(2)
-  const [showTooltip, setShowTooltip] = useState(false)
-  const [sourceDropdownOpen, setSourceDropdownOpen] = useState(false)
-  const [destinationDropdownOpen, setDestinationDropdownOpen] = useState(false)
-
-  // Check if we're in a scenario requiring private-to-private (unregistered email)
-  const isUnregisteredEmail =
-    isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success
-
-  // Informational message for payment link constraint
-  const showPaymentLinkInfo = isUnregisteredEmail
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center">
-          <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Transaction Type</p>
-          <div className="relative ml-2">
-            <button
-              onClick={() => setShowTooltip(!showTooltip)}
-              className="text-gray-400 dark:text-gray-500 hover:text-gray-500 dark:hover:text-gray-400 transition-colors"
-            >
-              <HelpCircle className="w-4 h-4" />
-            </button>
-            {showTooltip && (
-              <div className="absolute z-10 w-64 p-3 bg-white dark:bg-gray-800 rounded-lg shadow-lg top-full left-[-50px] mt-2 text-xs text-gray-700 dark:text-gray-300 border border-gray-200 dark:border-gray-700">
-                <div className="space-y-2">
-                  <p className="font-semibold border-b pb-1 border-gray-200 dark:border-gray-700">
-                    Transaction Types:
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center">
-                      <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
-                      <span>Private</span>
-                    </div>
-                    <ArrowRightIcon className="w-3 h-3 text-gray-600 dark:text-gray-300" />
-                    <div className="flex items-center">
-                      <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
-                      <span>Private</span>
-                    </div>
-                    <span className="ml-auto text-gray-700 dark:text-gray-300">Transfer</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center">
-                      <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
-                      <span>Private</span>
-                    </div>
-                    <ArrowRightIcon className="w-3 h-3 text-gray-600 dark:text-gray-300" />
-                    <div className="flex items-center">
-                      <GlobeIcon className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
-                      <span>Public</span>
-                    </div>
-                    <span className="ml-auto text-gray-700 dark:text-gray-300">Unshield</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center">
-                      <GlobeIcon className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
-                      <span>Public</span>
-                    </div>
-                    <ArrowRightIcon className="w-3 h-3 text-gray-600 dark:text-gray-300" />
-                    <div className="flex items-center">
-                      <Shield className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
-                      <span>Private</span>
-                    </div>
-                    <span className="ml-auto text-gray-700 dark:text-gray-300">Shield</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center">
-                      <GlobeIcon className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
-                      <span>Public</span>
-                    </div>
-                    <ArrowRightIcon className="w-3 h-3 text-gray-600 dark:text-gray-300" />
-                    <div className="flex items-center">
-                      <GlobeIcon className="w-3 h-3 mr-1 text-purple-600 dark:text-blue-400" />
-                      <span>Public</span>
-                    </div>
-                    <span className="ml-auto text-gray-700 dark:text-gray-300">Transfer</span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 w-full">
-          {/* Source dropdown */}
-          <div className="relative flex-1">
-            <button
-              onClick={() => setSourceDropdownOpen(!sourceDropdownOpen)}
-              disabled={isLoading || isUnregisteredEmail}
-              className={`w-full p-2 flex items-center justify-between bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-500 dark:text-gray-300 ${
-                isUnregisteredEmail ? "opacity-80 cursor-not-allowed" : ""
-              }`}
-            >
-              <div className="flex items-center">
-                {sourceType === "private" ? (
-                  <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                ) : (
-                  <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                )}
-                <span className="text-sm font-medium">
-                  {sourceType === "private" ? "Private" : "Public"}
-                </span>
-              </div>
-              {!isUnregisteredEmail && (
-                <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-              )}
-            </button>
-
-            {sourceDropdownOpen && !isUnregisteredEmail && (
-              <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
-                <button
-                  onClick={() => {
-                    setSourceType("private")
-                    setSourceDropdownOpen(false)
-                  }}
-                  className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
-                >
-                  <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">
-                    Private
-                  </span>
-                </button>
-                <button
-                  onClick={() => {
-                    setSourceType("public")
-                    setSourceDropdownOpen(false)
-                  }}
-                  className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
-                >
-                  <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">
-                    Public
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Arrow */}
-          <div className="flex justify-center items-center">
-            <ArrowRightIcon className="w-5 h-5 text-gray-500 dark:text-gray-400 flex-shrink-0" />
-          </div>
-
-          {/* Destination dropdown */}
-          <div className="relative flex-1">
-            <button
-              onClick={() => setDestinationDropdownOpen(!destinationDropdownOpen)}
-              disabled={isLoading || isUnregisteredEmail}
-              className={`w-full p-2 flex items-center justify-between bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-500 dark:text-gray-300 ${
-                isUnregisteredEmail ? "opacity-80 cursor-not-allowed" : ""
-              }`}
-            >
-              <div className="flex items-center">
-                {destinationType === "private" ? (
-                  <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                ) : (
-                  <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                )}
-                <span className="text-sm font-medium">
-                  {destinationType === "private" ? "Private" : "Public"}
-                </span>
-              </div>
-              {!isUnregisteredEmail && (
-                <ChevronDown className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-              )}
-            </button>
-
-            {destinationDropdownOpen && !isUnregisteredEmail && (
-              <div className="absolute z-10 w-full mt-1 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md shadow-lg">
-                <button
-                  onClick={() => {
-                    setDestinationType("private")
-                    setDestinationDropdownOpen(false)
-                  }}
-                  className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
-                >
-                  <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">
-                    Private
-                  </span>
-                </button>
-                <button
-                  onClick={() => {
-                    setDestinationType("public")
-                    setDestinationDropdownOpen(false)
-                  }}
-                  className="w-full p-2 text-left flex items-center hover:bg-gray-100 dark:hover:bg-gray-700"
-                >
-                  <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
-                  <span className="text-sm text-gray-500 dark:text-gray-300 font-medium">
-                    Public
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Show message when email has no address - moved above AddressInput */}
-        {(showPaymentLinkInfo ||
-          (recipient.label &&
-            recipient.label.includes("@") &&
-            (!recipient.value || recipient.value === "" || recipient.value === "..."))) && (
-          <div className="p-2 text-xs rounded-md bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 flex items-center">
-            <Mail className="h-3 w-3 mr-2 flex-shrink-0" />
-            <span>Payment to unregistered emails can only be sent from private to private.</span>
-          </div>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Recipient</p>
-        <div>
-          <AddressInput
-            value={recipient}
-            onChange={setRecipient}
-            disabled={isLoading || isEmailLookupLoading}
-            placeholder="e.g. Account 1 or email@example.com"
-            onSuggestionSelect={onSuggestionSelect}
-            isValidating={isValidatingContact}
-          />
-
-          {/* Display email lookup with automatic checking */}
-          {isEmailRecipient && (
-            <div className="mt-2">
-              {isEmailLookupLoading ? (
-                <div className="flex items-center text-sm text-gray-500 dark:text-gray-400">
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Checking email...
-                </div>
-              ) : null}
-              {isValidatingContact ? (
-                <div className="flex items-center text-sm text-gray-500 dark:text-gray-400">
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Validating contact address...
-                </div>
-              ) : null}
-            </div>
-          )}
-
-          {/* Address update notification */}
-          {addressUpdatedInfo && (
-            <div className="mt-1 text-xs text-gray-600 dark:text-gray-400 pl-2">
-              Address updated: {addressUpdatedInfo.oldAddress.slice(0, 6)}...
-              {addressUpdatedInfo.oldAddress.slice(-4)} →{" "}
-              {addressUpdatedInfo.newAddress.slice(0, 6)}...
-              {addressUpdatedInfo.newAddress.slice(-4)}
-            </div>
-          )}
-
-          {/* Other content when not an unregistered email */}
-          {!(
-            recipient.label &&
-            recipient.label.includes("@") &&
-            (!recipient.value || recipient.value === "" || recipient.value === "...")
-          ) &&
-            recipient.label !== recipient.value &&
-            !isEmailRecipient && (
-              <div className="flex justify-end mr-2 -mb-4">
-                <div className="text-xs text-gray-500 text-end dark:text-gray-400">
-                  {shortenAddress(recipient.value)}
-                </div>
-                <CopyIconButton size={3} text={recipient.value} />
-              </div>
-            )}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <p className="text-sm font-bold text-gray-500 dark:text-gray-400">Amount</p>
-        <div className="space-y-1">
-          <input
-            type="text"
-            placeholder="e.g. 10"
-            value={amount}
-            onChange={handleAmountChange}
-            disabled={isLoading}
-            className={cn(
-              "w-full p-2 border rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:border-purple-500 dark:focus:border-blue-500",
-              amountError
-                ? "border-red-500 dark:border-red-500 focus:ring-red-500 dark:focus:ring-red-500"
-                : "border-gray-300 dark:border-gray-600 focus:ring-purple-500 dark:focus:ring-blue-500",
-            )}
-          />
-          {amount && !amountError && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 pl-1">≈ ${dollarValue}</p>
-          )}
-          {amountError && (
-            <p className="text-xs text-red-500 dark:text-red-400 pl-1">{amountError}</p>
-          )}
-        </div>
-      </div>
-
-      {isSelfTransfer && selectedAsset && (
-        <>
-          {sourceType === destinationType ? (
-            <div className="text-sm text-center text-red-600 dark:text-red-500">
-              Invalid transaction type. When sending to yourself, you must transfer between
-              different balance types (private ↔ public).
-            </div>
-          ) : (
-            <div className="text-sm text-center text-green-600 dark:text-green-500">
-              By specifying the current account as the recipient <br />
-              you will transfer {amount} {selectedAsset.symbol} from <strong>{sourceType}</strong>{" "}
-              balance to <strong>{destinationType}</strong> balance
-            </div>
-          )}
-        </>
-      )}
-    </div>
-  )
-}
-
 type SendTokenInput = {
-  sourceType: "public" | "private"
-  destinationType: "public" | "private"
+  sourceType: Visibility
+  destinationType: Visibility
   recipient: { label: string; value: string }
   amount: string
 }
@@ -418,13 +43,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     tokenService,
     // abortBalanceLoading,
   } = useAssetContext()
-  const { autoAddEmailRecipient, validateAndUpdateEmailContact } = useEmail()
-
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
   )
-  const { payToEmailService, sendPaylinkEmail } = usePayToEmail()
-  const [queueId, setQueueId] = useState<string | null>(null)
+  const { autoAddEmailRecipient, validateAndUpdateEmailContact } = useEmail()
+  const { payToEmailService, sendPaylinkEmail, sendPaymentToEmail } = usePayToEmail()
 
   // Get the showPaymentLinkModal function from context
   const { showPaymentLinkModal } = usePaymentLinkContext()
@@ -432,13 +55,12 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Email payment state variables
   const [success, setSuccess] = useState(false)
 
-  // Use the service status hook to track transaction progress
-  useServiceStatus(tokenService, queueId)
-  useServiceStatus(payToEmailService, queueId)
+  // Service status tracking is now handled automatically by TransactionService
+  const transactionService = TransactionService.getInstance()
 
   const [isSelfTransfer, setIsSelfTransfer] = useState<boolean>(false)
-  const [sourceType, setSourceType] = useState<"public" | "private">("private")
-  const [destinationType, setDestinationType] = useState<"public" | "private">("private")
+  const [sourceType, setSourceType] = useState<Visibility>(Visibility.PRIVATE)
+  const [destinationType, setDestinationType] = useState<Visibility>(Visibility.PRIVATE)
   const [amount, setAmount] = useState<string>("")
   const [amountError, setAmountError] = useState<string>()
   const [selfTransferError, setSelfTransferError] = useState<string>()
@@ -460,14 +82,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     oldAddress: string
     newAddress: string
   } | null>(null)
-
-  // Get the global singleton instance instead of creating a new one
-  const transactionQueueService = TransactionQueueService.getInstance()
-
-  // Initialize TransactionService
-  useEffect(() => {
-    TransactionService.initialize()
-  }, [])
 
   // Check if recipient input is an email address
   const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
@@ -597,8 +211,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     // If recipient is an email and it's not registered, force private-to-private
     if (isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success) {
-      setSourceType("private")
-      setDestinationType("private")
+      setSourceType(Visibility.PRIVATE)
+      setDestinationType(Visibility.PRIVATE)
     }
   }, [isEmailRecipient, emailLookupStatus])
 
@@ -673,8 +287,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const handleReset = () => {
     setRecipient({ label: "", value: "" })
     setAmount("")
-    setSourceType("private")
-    setDestinationType("private")
+    setSourceType(Visibility.PRIVATE)
+    setDestinationType(Visibility.PRIVATE)
     setError(undefined)
     setAmountError(undefined)
     setSelfTransferError(undefined)
@@ -733,33 +347,36 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
     // Enforce private-to-private for unregistered email payments
     if (isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success) {
-      if (sourceType !== "private" || destinationType !== "private") {
-        setSourceType("private")
-        setDestinationType("private")
+      if (sourceType !== Visibility.PRIVATE || destinationType !== Visibility.PRIVATE) {
+        setSourceType(Visibility.PRIVATE)
+        setDestinationType(Visibility.PRIVATE)
         setError("Payment links to unregistered emails require private-to-private transfers.")
         return
       }
     }
 
-    // Create a transaction queue item for better UX
-    const newQueueId = transactionQueueService.addToQueue(
-      `Sending ${amount} ${selectedAsset.symbol}`,
-      110000, // 2 min 10 minute estimated duration
-    )
-
-    // Set the queue ID for status tracking with useServiceStatus
-    setQueueId(newQueueId)
-
     // Always close the modal as in the original behavior
     handleCloseAndReset()
 
-    transactionQueueService.updateStatus(newQueueId, "initializing", 10)
+    // transactionQueueService.updateStatus(newQueueId, QueueStatus.INITIALIZING, 10)
 
     let txResult: TokenTransactionResult | undefined
     let transactionType = "send"
+    let newQueueId: string | undefined
 
     const currentAccount = obsidionAccount?.getAddress().toString()
     const email = isEmailRecipient ? recipient.value : ""
+
+    const usedToken = {
+      symbol: selectedAsset.symbol,
+      name: selectedAsset.name,
+      address: selectedAsset.address,
+      logo: selectedAsset.logo,
+      amount: parseFloat(amount),
+      decimals: selectedAsset.decimals,
+      price: selectedAsset.price || 0,
+      hasUnknownAmount: false,
+    }
 
     try {
       setError(undefined)
@@ -772,102 +389,31 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           return
         }
 
-        // Get payment options
-        if (!pxe) {
-          setError("PXE not initialized")
-          return
-        }
-        const paymentOptions = await getPaymentOptions()
-
-        // Use the escrow process for unregistered emails via the service
-        const result = await payToEmailService.createPayToEmail(
-          email,
-          amount,
-          selectedAsset,
-          paymentOptions,
-        )
-
-        // Get the initial result data
-        const {
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          email: resultEmail,
-          tokenAddress: resultTokenAddress,
-        } = result
-        const txHash = (await result.txHash).toString()
-
-        // Generate and store the payment link
-        const paylink = payToEmailService.generatePaymentLink(
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          resultTokenAddress,
-        )
-
-        // Create transaction record
-        TransactionService.createEmailPaymentTransaction(
-          newQueueId,
-          txHash,
-          "Pay To Email",
-          {
-            symbol: selectedAsset.symbol,
-            name: selectedAsset.name,
-            address: selectedAsset.address,
-            logo: selectedAsset.logo,
-            amount: parseFloat(amount),
-            decimals: selectedAsset.decimals,
-            price: selectedAsset.price || 0,
-          },
-          resultEmail,
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          resultTokenAddress,
-          paylink,
-        )
-
-        // mark as being mined
-        transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
-        const paymentData = {
-          escrowSecret,
-          obsidionAccountAddress: senderAddress,
-          partialAddress,
-          generatedPaylink: paylink,
-          timestamp: Date.now(),
-          recipientEmail: email,
-          amount: amount,
-          assetSymbol: selectedAsset.symbol,
-          assetPrice: selectedAsset.price || 0,
-        }
-        localStorage.setItem("obsidion_email_payment_data", JSON.stringify(paymentData))
-
-        // Wait for the transaction to complete
-        await result.txPromise
-
-        // Update status to completed
-        transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
-
-        // Update transaction with completion information
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
-
-        // Note: We don't auto-add unregistered emails to the address book
-        // since they don't have a real address until they claim the payment
-        const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+        const result = await sendPaymentToEmail(email, amount, selectedAsset, false)
+        const { txHash, paymentLink: paylink } = result
 
         // Show the payment link in a separate modal
         if (showPaymentLinkModal) {
+          // // Get payment options
+          if (!pxe) {
+            setError("PXE not initialized")
+            return
+          }
+
+          // Note: We don't auto-add unregistered emails to the address book
+          // since they don't have a real address until they claim the payment
+          const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+
           //send the email
           let emailSent = false
-          const result = await sendPaylinkEmail(email, paylink, txHash, networkId)
+          const result = await sendPaylinkEmail(email, paylink!, txHash!, networkId)
           if (result) {
             emailSent = true
           }
 
           showPaymentLinkModal(
             {
-              paymentLink: paylink,
+              paymentLink: paylink!,
               email: email,
               amount: amount,
               symbol: selectedAsset.symbol,
@@ -880,12 +426,23 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         // Regular token transfer handling (existing code)
         // Determine transaction type based on source, destination, and if it's a self-transfer
         if (currentAccount === recipient.value) {
-          if (sourceType === "public" && destinationType === "private") {
+          if (sourceType === Visibility.PUBLIC && destinationType === Visibility.PRIVATE) {
             transactionType = "shield"
-          } else if (sourceType === "private" && destinationType === "public") {
+          } else if (sourceType === Visibility.PRIVATE && destinationType === Visibility.PUBLIC) {
             transactionType = "unshield"
           }
         }
+
+        if (!tokenService) {
+          console.log("tokenService is not available")
+          return
+        }
+
+        newQueueId = transactionService.startTrackingTx(
+          transactionType as TokenActionEnum,
+          240000,
+          tokenService,
+        )
 
         const recipientAddress = AztecAddress.isAddress(recipient.value)
           ? recipient.value
@@ -898,7 +455,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           decimals: selectedAsset.decimals,
         }
 
-        transactionQueueService.updateStatus(newQueueId, "proving and sending", 40)
         console.log("recipientAddress: ", recipientAddress)
 
         // Now use the single sendToken method with source and destination types
@@ -917,44 +473,21 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         const txHash = (await txResult.txHash).toString()
         setSendTxHash(txHash)
 
-        // Add token transaction to account storage
-        TransactionService.addTokenTransaction(
-          transactionType as TokenAction,
-          {
-            address: selectedAsset.address,
-            name: selectedAsset.name,
-            symbol: selectedAsset.symbol,
-            decimals: selectedAsset.decimals,
-            logo: selectedAsset.logo,
-            amount: Number(amount),
-            price: selectedAsset.price,
-          } as TokenInTxService,
-          "success",
+        transactionService.recordTransaction(
+          newQueueId,
           txHash,
-          recipient.value,
-          newQueueId, // Add queue ID here
+          transactionType as TokenActionEnum,
+          {
+            token: { ...usedToken },
+            recipient: recipientAddress,
+            tokenAddress: selectedAsset.address,
+          },
         )
 
-        transactionQueueService.updateStatus(newQueueId, "mining", 80)
-
         // Wait for full transaction result first
-        await txResult.txPromise
+        const finalResult = await txResult.txPromise
 
-        // Update transaction with completion information with the correct timestamp
-        TransactionService.updateTransactionCompletion(newQueueId, "success", Date.now())
-
-        transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
-
-        loadAssets({
-          skipLocal: true,
-          tokensToUpdateBalance: [selectedToken],
-          onlyPrivateOrPublic:
-            sourceType === "private" && destinationType === "private"
-              ? "private"
-              : sourceType === "public" && destinationType === "public"
-              ? "public"
-              : undefined,
-        })
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, finalResult.txHash)
       }
 
       if (
@@ -968,33 +501,17 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       }
     } catch (error) {
       console.error("Transaction error:", error)
-      const completionTime = Date.now()
       setError("Transaction failed: " + (error instanceof Error ? error.message : "Unknown error"))
 
       // Mark completion for failed transaction with the correct timestamp
-      TransactionService.updateTransactionCompletion(newQueueId, "failed", completionTime)
-
-      transactionQueueService.updateStatus(
-        newQueueId,
-        "failed",
-        100,
-        error instanceof Error ? error.message : "Transaction failed",
+      transactionService.completeTransaction(
+        newQueueId!, // temp
+        QueueStatus.FAILED,
+        undefined,
+        error instanceof Error ? error.message : "Unknown error",
       )
     }
   }
-
-  useEffect(() => {
-    // Enable monitoring when component mounts
-    TransactionService.enableMonitoring()
-
-    // Cleanup: disable monitoring when component unmounts if no active transactions
-    return () => {
-      const queue = TransactionQueueService.getInstance().getQueue()
-      if (queue.length === 0) {
-        TransactionService.disableMonitoring()
-      }
-    }
-  }, [])
 
   if (!selectedAsset) {
     return null

@@ -108,11 +108,14 @@ export const useNetworks = () => {
           const updatedNetwork = { ...currentNetwork, id: newNetworkId }
           await NetworkStorage.updateNetwork(currentNetwork.name, updatedNetwork)
         }
+
+        window.location.reload()
       } catch (error) {
-        console.error("Failed to check network ID:", error)
+        console.error("Failed to reset network:", error)
       }
       // Reload the page to ensure all state is refreshed
-      window.location.reload()
+    } else {
+      console.log("handleResetNetwork: User cancelled")
     }
   }
 

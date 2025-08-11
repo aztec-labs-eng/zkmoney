@@ -2,10 +2,8 @@ import { useState, useEffect } from "react"
 import { Info, Loader2, Shield, X } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
-import { useServiceStatus } from "src/hooks"
+import { useIdentityRegistry } from "src/hooks"
 import { IdentityStorage } from "src/backend"
-import { EventEmitter } from "eventemitter3"
 
 interface UnlinkIdentityProps {
   opened: boolean
@@ -26,17 +24,10 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
     verificationUrl,
     contractProofData,
     error,
-    queueId,
     initZKPassport,
     removeZkIDWithProof,
     resetError,
   } = useIdentityRegistry()
-
-  // Use service status hook to track transaction status
-  useServiceStatus(
-    identityRegistryService as unknown as EventEmitter<string | symbol, any> | null,
-    queueId,
-  )
 
   // Initialize ZKPassport when modal is opened
   useEffect(() => {

@@ -5,7 +5,7 @@ import {
   useAccountContext,
   useContractServiceContext,
   useNetworkContext,
-  useEmailRegistration,
+  useAccountCreateModal,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
@@ -20,7 +20,6 @@ import {
 } from "@obsidion/sdk"
 import { useEmail } from "src/hooks"
 import { CopyIconButton } from ".."
-import { TransactionService } from "src/backend"
 import { EmailParams, HashParams } from "src/types/account"
 
 // TODO: add option "use existing passkey" in account create flow...?
@@ -30,8 +29,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const { obsidionDeployer } = useContractServiceContext()
   const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const { queueId, emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
-  const { registerEmailInBackground } = useEmailRegistration()
+  const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
+  const { registerEmailInBackground } = useAccountCreateModal()
 
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -159,9 +158,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     setIsLoading(true)
     setStatus("Creating account...")
 
-    // Enable transaction monitoring to ensure we capture account creation transactions
-    TransactionService.enableMonitoring()
-
     // Use ref values instead of state values for the logs and the rest of the function
     const currentEmailParams = emailParamsRef.current
     const currentHashParams = hashParamsRef.current
@@ -259,8 +255,6 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     } else {
       // need this duplication as somehow "if" executes email ops synchronously,
       // which calls setAccountAddress(true) too early, closing modal before email op is finished.
-      // setStatus("Finalizing...")
-
       setAccountAddress(obsidionAccount.getAddress().toString())
       setObsidionAccount(obsidionAccount)
       setAccountCreationStatus(ACCOUNT_CREATION_STATUS.CREATED_WITHOUT_EMAIL)
@@ -400,8 +394,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             <p className="text-gray-500 dark:text-gray-400 text-sm">
               This window will close automatically in a few seconds.
             </p>
-            {(queueId ||
-              accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED) && (
+            {accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED && (
               <p className="text-sm text-blue-500 dark:text-blue-400 mt-2">
                 You can track the status of your transaction in the transactions page.
               </p>

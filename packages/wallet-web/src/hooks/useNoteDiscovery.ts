@@ -8,7 +8,7 @@ import {
   useUIConfigContext,
 } from "src/contexts"
 import { AccountStorage, TokenStorage } from "src/backend"
-import { NoteStore } from "src/types"
+import { NoteStore } from "../types"
 
 export const useNoteDiscovery = () => {
   const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()

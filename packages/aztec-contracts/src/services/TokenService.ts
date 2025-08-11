@@ -18,6 +18,9 @@ import {
   TokenTransactionResult,
   TESTNET_TIMEOUT,
   EMAIL_REGISTRY_URL,
+  Visibility,
+  QueueStatus,
+  TransactionProgress,
 } from "../utils/index.js"
 import { ContractName, ContractService } from "./ContractService.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
@@ -210,8 +213,8 @@ export class TokenService extends EventEmitter {
     token: Token,
     recipient: AztecAddress,
     amount: string,
-    sourceView: "public" | "private",
-    destinationView: "public" | "private",
+    sourceView: Visibility,
+    destinationView: Visibility,
     userWallet?: ObsidionAccountWalletWithKey | AccountWallet,
     options?: SendMethodOptions,
     useRawAmount: boolean = false,
@@ -222,7 +225,7 @@ export class TokenService extends EventEmitter {
 
     userWallet = userWallet ?? this.userWallet
 
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     const tokenAddress = AztecAddress.fromString(token.address)
 
@@ -246,12 +249,12 @@ export class TokenService extends EventEmitter {
         // Initialize and send transaction
         async () => {
           try {
-            this.emit("status", "constructing", 40)
+            this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
             let sendTx
 
             // Determine the appropriate method based on source and destination
-            if (sourceView === "public" && destinationView === "public") {
+            if (sourceView === Visibility.PUBLIC && destinationView === Visibility.PUBLIC) {
               console.log(
                 "send public to public:",
                 userWallet.getAddress().toString(),
@@ -275,7 +278,10 @@ export class TokenService extends EventEmitter {
                   0, // nonce
                 )
                 .send(options)
-            } else if (sourceView === "private" && destinationView === "private") {
+            } else if (
+              sourceView === Visibility.PRIVATE &&
+              destinationView === Visibility.PRIVATE
+            ) {
               console.log(
                 "send private to private:",
                 userWallet.getAddress().toString(),
@@ -299,7 +305,7 @@ export class TokenService extends EventEmitter {
                   0,
                 )
                 .send(options)
-            } else if (sourceView === "private" && destinationView === "public") {
+            } else if (sourceView === Visibility.PRIVATE && destinationView === Visibility.PUBLIC) {
               console.log(
                 "send private to public:",
                 userWallet.getAddress().toString(),
@@ -323,7 +329,7 @@ export class TokenService extends EventEmitter {
                   0, // nonce
                 )
                 .send(options)
-            } else if (sourceView === "public" && destinationView === "private") {
+            } else if (sourceView === Visibility.PUBLIC && destinationView === Visibility.PRIVATE) {
               console.log(
                 "send public to private:",
                 userWallet.getAddress().toString(),
@@ -351,7 +357,11 @@ export class TokenService extends EventEmitter {
               throw new Error("Invalid source or destination view")
             }
 
-            this.emit("status", "proving and sending", 60)
+            this.emit(
+              "status",
+              QueueStatus.PROVING_AND_SENDING,
+              TransactionProgress.PROVING_AND_SENDING,
+            )
 
             const txHash = (await sendTx.getTxHash()).toString()
 
@@ -368,7 +378,7 @@ export class TokenService extends EventEmitter {
             }
           } catch (error: unknown) {
             console.error("Error initializing send transaction:", error)
-            this.emit("status", "failed", 100, undefined)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
             throw error
           }
         },
@@ -376,13 +386,13 @@ export class TokenService extends EventEmitter {
         async ({ tx, txHash, amount, humanReadableAmount, recipient }) => {
           try {
             // Mining step
-            this.emit("status", "mining", 80)
+            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
             const receipt = await tx.wait({
               timeout: TESTNET_TIMEOUT,
             })
 
-            this.emit("status", "success", 100, txHash)
+            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
             return {
               txHash,
@@ -393,14 +403,14 @@ export class TokenService extends EventEmitter {
             }
           } catch (error) {
             console.error("Send transaction failed during wait:", error)
-            this.emit("status", "failed", 100, txHash)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
             throw new Error(error instanceof Error ? error.message : "Send transaction failed")
           }
         },
       )
     } catch (error) {
       console.error("Send transaction failed:", error)
-      this.emit("status", "failed", 100, undefined)
+      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
       throw new Error(error instanceof Error ? error.message : "Send transaction failed")
     }
   }
@@ -432,7 +442,7 @@ export class TokenService extends EventEmitter {
       isPublic,
     )
 
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     try {
       const tokenAddress = AztecAddress.fromString(token.address)
@@ -445,7 +455,7 @@ export class TokenService extends EventEmitter {
       }
     } catch (error) {
       console.error("Error minting tokens:", error)
-      this.emit("status", "failed", 100, undefined)
+      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
       throw error
     }
   }
@@ -487,13 +497,17 @@ export class TokenService extends EventEmitter {
         // Initialize and send transaction
         async () => {
           try {
-            this.emit("status", "constructing", 40)
+            this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
             const call = tokenInstance
               .withWallet(userWallet)
               .methods.mint_to_public(recipient, rawAmount)
 
             // Emit proving status
-            this.emit("status", "proving and sending", 60)
+            this.emit(
+              "status",
+              QueueStatus.PROVING_AND_SENDING,
+              TransactionProgress.PROVING_AND_SENDING,
+            )
 
             const txResponse = call.send(options)
 
@@ -512,7 +526,7 @@ export class TokenService extends EventEmitter {
             }
           } catch (error: unknown) {
             console.error("Token minting initialization failed:", error)
-            this.emit("status", "failed", 100, undefined)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
             throw error
           }
         },
@@ -520,13 +534,13 @@ export class TokenService extends EventEmitter {
         async ({ tx, txHash, amount, humanReadableAmount }) => {
           try {
             // Mining step
-            this.emit("status", "mining", 80)
+            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
             const receipt = await tx.wait({
               timeout: TESTNET_TIMEOUT,
             })
 
-            this.emit("status", "success", 100, txHash)
+            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
             return {
               txHash,
@@ -536,14 +550,14 @@ export class TokenService extends EventEmitter {
             }
           } catch (error) {
             console.error("Token minting failed during wait:", error)
-            this.emit("status", "failed", 100, txHash)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
             throw new Error(error instanceof Error ? error.message : "Token minting failed")
           }
         },
       )
     } catch (error) {
       console.error("Token minting failed:", error)
-      this.emit("status", "failed", 100, undefined)
+      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
       throw new Error(error instanceof Error ? error.message : "Token minting failed")
     }
   }
@@ -584,11 +598,15 @@ export class TokenService extends EventEmitter {
     try {
       return createAsyncTransaction(
         async () => {
-          this.emit("status", "constructing", 40)
+          this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
           const call = tokenInstance
             .withWallet(userWallet)
             .methods.mint_to_private(userWallet.getAddress(), recipient, rawAmount)
-          this.emit("status", "proving and sending", 60)
+          this.emit(
+            "status",
+            QueueStatus.PROVING_AND_SENDING,
+            TransactionProgress.PROVING_AND_SENDING,
+          )
           const txResponse = call.send(options)
           const txHash = (await txResponse.getTxHash()).toString()
           return {
@@ -603,11 +621,11 @@ export class TokenService extends EventEmitter {
           }
         },
         async ({ tx, txHash, amount, humanReadableAmount }) => {
-          this.emit("status", "mining", 80)
+          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
           const receipt = await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
-          this.emit("status", "success", 100, txHash)
+          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
           return {
             txHash,
             receipt,
@@ -1049,7 +1067,7 @@ export class TokenService extends EventEmitter {
     const tokenInfo = await this.fetchTokenInformation(token)
     console.log("tokenInfo in dripToken: ", tokenInfo)
 
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
     // Parse the amount to raw token units if needed
     const rawAmount = await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
     console.log("rawAmount in dripToken: ", rawAmount)
@@ -1057,11 +1075,15 @@ export class TokenService extends EventEmitter {
     try {
       return createAsyncTransaction(
         async () => {
-          this.emit("status", "constructing", 40)
+          this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
           const options = await getPaymentOptions()
           console.log("options: ", options)
-          this.emit("status", "proving and sending", 40)
+          this.emit(
+            "status",
+            QueueStatus.PROVING_AND_SENDING,
+            TransactionProgress.PROVING_AND_SENDING,
+          )
 
           let dripTx
           if (isPublic) {
@@ -1083,17 +1105,17 @@ export class TokenService extends EventEmitter {
           }
         },
         async ({ tx, txHash }) => {
-          this.emit("status", "mining", 80)
+          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
-          this.emit("status", "success", 100, txHash)
+          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
           return { txHash }
         },
       )
     } catch (error: any) {
       console.error("Error dripping tokens:", error)
-      this.emit("status", "failed", 100, undefined)
+      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
       throw error
     }
   }

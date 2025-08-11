@@ -1,31 +1,24 @@
-import { useState, useEffect } from "react"
-import { AlertTriangle, Loader2, Mail, Info, X } from "lucide-react"
+import { useEffect } from "react"
+import { Loader2, Mail, Info, X } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useAccountContext } from "src/contexts"
 import { useEmail } from "src/hooks"
-import { useServiceStatus } from "src/hooks"
 
 interface UnlinkEmailModalProps {
   opened: boolean
   onClose: () => void
-  accountAddress?: string
 }
 
-export function UnlinkEmailModal({ opened, onClose, accountAddress }: UnlinkEmailModalProps) {
-  const { obsidionAccount } = useAccountContext()
+export function UnlinkEmailModal({ opened, onClose }: UnlinkEmailModalProps) {
   const {
     emailRegistryService,
     nonce,
     isProcessing,
     error,
-    queueId,
     success,
     handleUnlinkEmailSuccess,
     resetState,
   } = useEmail()
-
-  // Use our hook to track transaction status
-  useServiceStatus(emailRegistryService, queueId)
 
   // Auto-close when email is unlinked
   useEffect(() => {
