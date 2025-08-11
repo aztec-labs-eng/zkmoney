@@ -1,6 +1,5 @@
-import { useState } from "react"
 import { Loader2, AlertTriangle } from "lucide-react"
-import { useEmail, useServiceStatus } from "src/hooks"
+import { useEmail } from "src/hooks"
 
 interface RemoveEmailConfirmProps {
   opened: boolean
@@ -9,18 +8,7 @@ interface RemoveEmailConfirmProps {
 }
 
 export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfirmProps) {
-  const {
-    emailRegistryService,
-    isProcessing,
-    error,
-    queueId,
-    success,
-    handleRemoveEmailSuccess,
-    resetState,
-  } = useEmail()
-
-  // Use our service status hook to track transactions
-  useServiceStatus(emailRegistryService, queueId)
+  const { isProcessing, error, handleRemoveEmailSuccess, resetState } = useEmail()
 
   const handleClose = () => {
     resetState()

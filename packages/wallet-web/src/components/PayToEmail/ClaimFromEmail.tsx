@@ -4,7 +4,7 @@ import { useAccountContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { JwtInput } from "@obsidion/sdk"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { useEmail, usePayToEmail, useServiceStatus } from "src/hooks"
+import { useEmail, usePayToEmail } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TokenService, TokenStorage } from "src/backend"
 import { useAccountModal } from "src/contexts/useAccountModalContext"
@@ -31,14 +31,10 @@ export function ClaimFromEmail() {
   const [partialAddress, setPartialAddress] = useState("")
   const [tokenAddress, setTokenAddress] = useState<string | null>(null)
   const { emailRegistryService, nonce, processGoogleCredential } = useEmail()
-  const { payToEmailService, isProcessing, currentQueueId, claimPayment } = usePayToEmail()
+  const { payToEmailService, isProcessing, claimPayment } = usePayToEmail()
 
   const [fromPaylink, setFromPaylink] = useState(false)
-  const [queueId, setQueueId] = useState<string | null>(null)
   const [linkSuccess, setLinkSuccess] = useState(false)
-
-  // Connect to service status if queueId exists
-  useServiceStatus(payToEmailService, queueId || currentQueueId)
 
   // Check if account exists and prompt to create one if needed
   useEffect(() => {
@@ -249,11 +245,6 @@ export function ClaimFromEmail() {
 
       if (!result.success) {
         throw new Error(result.error || "Failed to claim payment")
-      }
-
-      // Set queue ID for status tracking
-      if (result.queueId) {
-        setQueueId(result.queueId)
       }
 
       // fetch token information

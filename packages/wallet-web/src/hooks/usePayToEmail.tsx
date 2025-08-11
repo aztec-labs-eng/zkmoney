@@ -16,7 +16,6 @@ import { AccountStorage, TransactionService } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
 import { getEmailRegistryURL } from "src/utils"
-import { useServiceStatus } from "./useServiceStatus"
 export interface EmailPaymentResult {
   success: boolean
   error?: string
@@ -68,7 +67,6 @@ export const usePayToEmail = (wait?: boolean) => {
   const { autoAddEmailRecipient } = useEmail()
 
   const transactionService = TransactionService.getInstance()
-  useServiceStatus(payToEmailService, currentQueueId)
 
   useEffect(() => {
     const initPayToEmailService = async () => {
@@ -203,7 +201,11 @@ export const usePayToEmail = (wait?: boolean) => {
 
     try {
       // Create transaction queue item - estimated 30s for full process
-      const newQueueId = transactionService.startTrackingTx(EmailPaymentActionEnum.PAY, 240000)
+      const newQueueId = transactionService.startTrackingTx(
+        EmailPaymentActionEnum.PAY,
+        240000,
+        payToEmailService,
+      )
       setCurrentQueueId(newQueueId)
 
       // Get payment options
@@ -339,7 +341,11 @@ export const usePayToEmail = (wait?: boolean) => {
 
     try {
       // Create claim transaction queue item
-      const claimQueueId = transactionService.startTrackingTx(EmailPaymentActionEnum.CLAIM, 300000)
+      const claimQueueId = transactionService.startTrackingTx(
+        EmailPaymentActionEnum.CLAIM,
+        300000,
+        payToEmailService,
+      )
       setCurrentQueueId(claimQueueId)
 
       // Get fee payment options
@@ -414,6 +420,7 @@ export const usePayToEmail = (wait?: boolean) => {
       const refundQueueId = transactionService.startTrackingTx(
         EmailPaymentActionEnum.CLAIM_BACK,
         180000,
+        payToEmailService,
       )
       setCurrentQueueId(refundQueueId)
 

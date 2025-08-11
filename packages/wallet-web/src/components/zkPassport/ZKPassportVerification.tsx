@@ -4,8 +4,6 @@ import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { RefreshCw, Shield, Trash2, QrCode, X, Check } from "lucide-react"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
-import { useServiceStatus } from "src/hooks"
-import { EventEmitter } from "eventemitter3"
 
 export function ZKPassportVerification() {
   const { obsidionAccount } = useAccountContext()
@@ -24,19 +22,12 @@ export function ZKPassportVerification() {
     isAddingZkID,
     isRemovingZkID,
     removalSuccess,
-    queueId,
     initZKPassport,
     checkExistingZkID,
     addZkIDtoRegistry,
     removeZkIDWithAddress,
     resetError,
   } = useIdentityRegistry()
-
-  // Use our hook to subscribe to service status events
-  useServiceStatus(
-    identityRegistryService as unknown as EventEmitter<string | symbol, any> | null,
-    queueId,
-  )
 
   // Initialize ZKPassport when component mounts
   useEffect(() => {

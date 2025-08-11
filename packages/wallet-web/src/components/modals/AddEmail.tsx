@@ -2,7 +2,6 @@ import { useEffect } from "react"
 import { Loader2, Mail, Info, X } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail } from "src/hooks"
-import { useServiceStatus } from "src/hooks"
 
 interface AddEmailProps {
   opened: boolean
@@ -12,19 +11,7 @@ interface AddEmailProps {
 }
 
 export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
-  const {
-    emailRegistryService,
-    nonce,
-    isProcessing,
-    error,
-    queueId,
-    success,
-    handleAddEmailSuccess,
-    resetState,
-  } = useEmail()
-
-  // Use our service status hook to track transactions
-  useServiceStatus(emailRegistryService, queueId)
+  const { nonce, isProcessing, error, success, handleAddEmailSuccess, resetState } = useEmail()
 
   const isChangingEmail = !!currentEmail
 

@@ -1,22 +1,28 @@
-import { useCallback, useState } from "react"
+import { useCallback } from "react"
 import { assert } from "ts-essentials"
 import { TokenStorage, TransactionService } from "../backend"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
 import { ContractName, ContractService, TokenService, QueueStatus } from "@obsidion/sdk"
-import { useServiceStatus } from "./useServiceStatus"
 import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils/faucet"
 
 export function useFaucet(tokenService: TokenService | null) {
-  const [queueId, setQueueId] = useState<string | null>(null)
-
-  // Use the service status hook to listen to TokenService events
-  useServiceStatus(tokenService, queueId)
+  // Service status tracking is now handled automatically by TransactionService
 
   const getFaucet = useCallback(
     async (tokenType: string): Promise<void> => {
       console.log("deployAndFaucet...")
 
       const transactionService = TransactionService.getInstance()
+
+      if (!tokenService) {
+        throw new Error("Token Service not available")
+      }
+
+      const newQueueId = transactionService.startTrackingTx(
+        FaucetActionEnum.FAUCET,
+        150000,
+        tokenService,
+      )
 
       try {
         // Store the last transaction hash for the faucet operations
@@ -40,13 +46,6 @@ export function useFaucet(tokenService: TokenService | null) {
           symbol: asset.symbol,
           decimals: asset.decimals,
         }
-
-        if (!tokenService) {
-          throw new Error("Token Service not available")
-        }
-
-        const newQueueId = transactionService.startTrackingTx(FaucetActionEnum.FAUCET, 150000)
-        setQueueId(newQueueId)
 
         const result = await tokenService.dripToken(token, asset.amount, false)
         const txHash = (await result.txHash).toString()
@@ -78,16 +77,14 @@ export function useFaucet(tokenService: TokenService | null) {
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
       } catch (error) {
         console.error("Error in getFaucet:", error)
-        if (queueId) {
-          transactionService.completeTransaction(
-            queueId,
-            QueueStatus.FAILED,
-            error instanceof Error ? error.message : "Failed to get faucet tokens",
-          )
-        }
+        transactionService.completeTransaction(
+          newQueueId,
+          QueueStatus.FAILED,
+          error instanceof Error ? error.message : "Failed to get faucet tokens",
+        )
       }
     },
-    [tokenService, queueId],
+    [tokenService],
   )
 
   return {

@@ -30,7 +30,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   const { obsidionDeployer } = useContractServiceContext()
   const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const { queueId, emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
+  const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
   const { registerEmailInBackground } = useEmailRegistration()
 
   const [error, setError] = useState<string | null>(null)
@@ -400,8 +400,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
             <p className="text-gray-500 dark:text-gray-400 text-sm">
               This window will close automatically in a few seconds.
             </p>
-            {(queueId ||
-              accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED) && (
+            {accountCreationStatus === ACCOUNT_CREATION_STATUS.CREATED_AND_EMAIL_REGISTERED && (
               <p className="text-sm text-blue-500 dark:text-blue-400 mt-2">
                 You can track the status of your transaction in the transactions page.
               </p>

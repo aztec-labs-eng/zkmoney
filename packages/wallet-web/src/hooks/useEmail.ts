@@ -26,7 +26,7 @@ import {
 } from "src/contexts"
 import { getEmailRegistryURL } from "src/utils"
 import { debounce } from "lodash-es"
-import { useServiceStatus } from "./useServiceStatus"
+// import { useServiceStatus } from "./useServiceStatus"
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 
@@ -64,16 +64,12 @@ export const useEmail = () => {
   const { obsidionAccount } = useAccountContext()
   const [isProcessing, setIsProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [queueId, setQueueId] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const { autoAddEmailRecipients } = useUserPreferencesContext()
   const [addressBookService] = useState(() => new AddressBookService())
 
   // Use TransactionService
   const transactionService = TransactionService.getInstance()
-
-  // Use the service status hook to listen to EmailRegistryService events
-  useServiceStatus(emailRegistryService, queueId)
 
   useEffect(() => {
     const initEmailService = async () => {
@@ -212,11 +208,11 @@ export const useEmail = () => {
         const newQueueId = transactionService.startTrackingTx(
           isChangingEmail ? EmailAction.Change : EmailAction.Register,
           240000,
+          emailRegistryService,
           {
             email,
           },
         )
-        setQueueId(newQueueId)
 
         const paymentOptions = await getPaymentOptions(false)
 
@@ -321,8 +317,11 @@ export const useEmail = () => {
         const { input, email } = result
 
         // Create transaction queue item using TransactionService
-        const newQueueId = transactionService.startTrackingTx(EmailAction.Remove, 240000)
-        setQueueId(newQueueId)
+        const newQueueId = transactionService.startTrackingTx(
+          EmailAction.Remove,
+          240000,
+          emailRegistryService,
+        )
 
         const paymentOptions = await getPaymentOptions(false)
 
@@ -393,8 +392,11 @@ export const useEmail = () => {
 
       try {
         // Create transaction queue item using TransactionService
-        const newQueueId = transactionService.startTrackingTx(EmailAction.Remove, 180000)
-        setQueueId(newQueueId)
+        const newQueueId = transactionService.startTrackingTx(
+          EmailAction.Remove,
+          180000,
+          emailRegistryService,
+        )
 
         const paymentOptions = await getPaymentOptions(false)
 
@@ -751,7 +753,6 @@ export const useEmail = () => {
   const resetState = useCallback(() => {
     setError(null)
     setSuccess(false)
-    setQueueId(null)
   }, [])
 
   return {
@@ -760,7 +761,6 @@ export const useEmail = () => {
     nonce,
     isProcessing,
     error,
-    queueId,
     success,
     handleAddEmailSuccess,
     handleUnlinkEmailSuccess,

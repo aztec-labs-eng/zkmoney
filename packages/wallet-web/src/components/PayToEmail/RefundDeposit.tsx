@@ -2,7 +2,7 @@ import { useState } from "react"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { Loader2, AlertCircle } from "lucide-react"
 import cn from "classnames"
-import { usePayToEmail, useServiceStatus } from "src/hooks"
+import { usePayToEmail } from "src/hooks"
 
 interface RefundDepositProps {
   emailHash: string
@@ -35,17 +35,8 @@ export function RefundDeposit({
   const [error, setError] = useState<string | null>(null)
   const { obsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const {
-    payToEmailService,
-    isProcessing,
-    currentQueueId,
-    refundPayment,
-    markTransactionAsClaimed,
-  } = usePayToEmail()
-  const [queueId, setQueueId] = useState<string | null>(null)
-
-  // Connect to service status if queueId exists
-  useServiceStatus(payToEmailService, queueId || currentQueueId)
+  const { payToEmailService, isProcessing, refundPayment, markTransactionAsClaimed } =
+    usePayToEmail()
 
   const handleRefundDeposit = async () => {
     console.log("[RefundDeposit] Refund button clicked")
@@ -89,11 +80,6 @@ export function RefundDeposit({
 
       if (!result.success) {
         throw new Error(result.error || "Failed to refund deposit")
-      }
-
-      // Set queue ID for status tracking
-      if (result.queueId) {
-        setQueueId(result.queueId)
       }
 
       // Call onSuccess callback if provided

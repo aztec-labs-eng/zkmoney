@@ -19,7 +19,6 @@ import {
 } from "src/backend"
 import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
 import assert from "assert"
-import { useServiceStatus } from "./useServiceStatus"
 
 export interface VerificationStatus {
   verified: boolean
@@ -54,13 +53,10 @@ export const useIdentityRegistry = () => {
   const [isAddingZkID, setIsAddingZkID] = useState(false)
   const [isRemovingZkID, setIsRemovingZkID] = useState(false)
   const [removalSuccess, setRemovalSuccess] = useState(false)
-  const [queueId, setQueueId] = useState<string | null>(null)
   const { obsidionAccount } = useAccountContext()
 
   //use unified transaction manager
   const transactionService = TransactionService.getInstance()
-
-  useServiceStatus(identityRegistryService, queueId)
 
   // Use refs to store proofs to avoid state update issues
   const proofsRef = useRef<ProofResult[]>([])
@@ -278,8 +274,11 @@ export const useIdentityRegistry = () => {
         }
 
         // Initialize queue service
-        const newQueueId = transactionService.startTrackingTx(IDAction.ADD, 180000)
-        setQueueId(newQueueId)
+        const newQueueId = transactionService.startTrackingTx(
+          IDAction.ADD,
+          180000,
+          identityRegistryService,
+        )
 
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
         assert(identityRegistryAddress, "Identity registry not deployed yet")
@@ -371,8 +370,11 @@ export const useIdentityRegistry = () => {
         }
 
         // Initialize queue service
-        const newQueueId = transactionService.startTrackingTx(IDAction.REMOVE_ADDRESS, 180000)
-        setQueueId(newQueueId)
+        const newQueueId = transactionService.startTrackingTx(
+          IDAction.REMOVE_ADDRESS,
+          180000,
+          identityRegistryService,
+        )
 
         // Verify that the Identity Registry address exists
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
@@ -455,10 +457,14 @@ export const useIdentityRegistry = () => {
           return false
         }
 
-        const newQueueId = transactionService.startTrackingTx(IDAction.REMOVE_PROOF, 180000, {
-          zkId: verificationStatus.zkID.toString(),
-        })
-        setQueueId(newQueueId)
+        const newQueueId = transactionService.startTrackingTx(
+          IDAction.REMOVE_PROOF,
+          180000,
+          identityRegistryService,
+          {
+            zkId: verificationStatus.zkID.toString(),
+          },
+        )
 
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
         assert(identityRegistryAddress, "Identity registry not deployed yet")
@@ -549,7 +555,6 @@ export const useIdentityRegistry = () => {
     isAddingZkID,
     isRemovingZkID,
     removalSuccess,
-    queueId,
     // ZKPassport functions
     initZKPassport,
     checkExistingZkID,

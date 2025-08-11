@@ -16,6 +16,7 @@ import {
 } from "../../../types"
 import { TransactionStore, TransactionQueueManager } from "./index"
 import { EmailAction, IDAction } from "src/hooks"
+import { EventEmitter } from "eventemitter3"
 
 /**
  * TransactionService - A facade that provides a single interface for managing transactions
@@ -25,6 +26,10 @@ import { EmailAction, IDAction } from "src/hooks"
  */
 export class TransactionService {
   private static instance: TransactionService | null = null
+  private serviceSubscriptions = new Map<
+    string,
+    { service: EventEmitter; handler: (stage: string, progress: number, txHash?: string) => void }
+  >()
 
   private constructor() {}
 
@@ -45,12 +50,13 @@ export class TransactionService {
   }
 
   /**
-   * Start an email registry operation (register, change, unregister, remove)
+   * Start tracking a transaction operation with optional service event subscription
    * Returns the queue ID for tracking
    */
   startTrackingTx(
     operationType: Action,
     estimatedDuration: number = 240000,
+    service: EventEmitter,
     params: {
       //might not need these params
       email?: string
@@ -82,7 +88,30 @@ export class TransactionService {
     }
 
     const description = descriptions[operationType as keyof typeof descriptions] as string
-    return this.createQueueEntry(description, estimatedDuration)
+    const queueId = this.createQueueEntry(description, estimatedDuration)
+
+    // Auto-subscribe if service provided
+    if (service) {
+      this.autoSubscribeToService(service, queueId)
+    }
+
+    return queueId
+  }
+
+  /**
+   * Auto-subscribe to service events for a specific queue item
+   */
+  private autoSubscribeToService(service: EventEmitter, queueId: string) {
+    const queueService = TransactionQueueManager.getInstance()
+
+    const statusHandler = (stage: string, progress: number, txHash?: string) => {
+      queueService.updateStatus(queueId, stage as any, progress, undefined, txHash)
+    }
+
+    service.on("status", statusHandler)
+
+    // Store the subscription for cleanup
+    this.serviceSubscriptions.set(queueId, { service, handler: statusHandler })
   }
 
   /**
@@ -282,7 +311,7 @@ export class TransactionService {
   }
 
   /**
-   * Complete a transaction (success or failure)
+   * Complete a transaction (success or failure) with auto-cleanup of service subscriptions
    */
   completeTransaction(queueId: string, status: QueueStatus, txHash?: string, error?: string): void {
     const queueService = TransactionQueueManager.getInstance()
@@ -296,6 +325,13 @@ export class TransactionService {
     // Update transaction
     const completionTime = Date.now()
     TransactionStore.updateTransactionCompletion(queueId, queueStatus, completionTime)
+
+    // Auto-cleanup service subscription
+    const subscription = this.serviceSubscriptions.get(queueId)
+    if (subscription) {
+      subscription.service.off("status", subscription.handler)
+      this.serviceSubscriptions.delete(queueId)
+    }
   }
 
   /**

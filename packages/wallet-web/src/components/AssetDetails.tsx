@@ -19,14 +19,7 @@ import {
   usePaymentLinkContext,
 } from "src/contexts"
 import { TransactionQueueManager, TransactionService } from "src/backend"
-import {
-  usePayToEmail,
-  useAutoEmailLookup,
-  EMAIL_REGEX,
-  useEmail,
-  useServiceStatus,
-  useTokenAction,
-} from "src/hooks"
+import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail, useTokenAction } from "src/hooks"
 import { SendComponent, AssetDropdown } from "."
 
 const DEBOUNCE_TIME = 750
@@ -63,7 +56,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     tokenService ?? null,
   )
   const { payToEmailService, sendPaylinkEmail } = usePayToEmail()
-  const [queueId, setQueueId] = useState<string | null>(null)
 
   // Get the showPaymentLinkModal function from context
   const { showPaymentLinkModal } = usePaymentLinkContext()
@@ -71,11 +63,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   // Email payment state variables
   const [success, setSuccess] = useState(false)
 
+  // Service status tracking is now handled automatically by TransactionService
   const transactionService = TransactionService.getInstance()
-
-  // Use the service status hook to track transaction progress
-  useServiceStatus(tokenService, queueId)
-  useServiceStatus(payToEmailService, queueId)
 
   const [isSelfTransfer, setIsSelfTransfer] = useState<boolean>(false)
   const [sourceType, setSourceType] = useState<Visibility>(Visibility.PRIVATE)
@@ -101,13 +90,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     oldAddress: string
     newAddress: string
   } | null>(null)
-
-  // Get the global singleton instance instead of creating a new one
-
-  // // Initialize TransactionStore
-  // useEffect(() => {
-  //   TransactionStore.initialize()
-  // }, [])
 
   // Check if recipient input is an email address
   const isEmailRecipient = EMAIL_REGEX.test(recipient.value)
@@ -417,15 +399,17 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       // TODO: replace below with usePayToEmail hook's sendPaymentToEmail
       // Handle email recipient differently than direct transfers
       if (isEmailRecipient) {
-        // Create transaction queue item - estimated 30s for full process
-        newQueueId = transactionService.startTrackingTx(EmailPaymentActionEnum.PAY, 240000)
-        // Set the queue ID for status tracking with useServiceStatus
-        setQueueId(newQueueId)
-
         if (!payToEmailService) {
           setError("Payment service not initialized")
           return
         }
+
+        // Create transaction queue item - estimated 30s for full process
+        newQueueId = transactionService.startTrackingTx(
+          EmailPaymentActionEnum.PAY,
+          240000,
+          payToEmailService,
+        )
 
         // Get payment options
         if (!pxe) {
@@ -544,10 +528,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           )
         }
       } else {
-        // newQueueId = transactionService.startTrackingTx(TokenActionEnum.SEND, 240000)
-        // // Set the queue ID for status tracking with useServiceStatus
-        // setQueueId(newQueueId)
-
         // Regular token transfer handling (existing code)
         // Determine transaction type based on source, destination, and if it's a self-transfer
         if (currentAccount === recipient.value) {
@@ -558,9 +538,16 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           }
         }
 
-        newQueueId = transactionService.startTrackingTx(transactionType as TokenActionEnum, 240000)
-        // Set the queue ID for status tracking with useServiceStatus
-        setQueueId(newQueueId)
+        if (!tokenService) {
+          console.log("tokenService is not available")
+          return
+        }
+
+        newQueueId = transactionService.startTrackingTx(
+          transactionType as TokenActionEnum,
+          240000,
+          tokenService,
+        )
 
         const recipientAddress = AztecAddress.isAddress(recipient.value)
           ? recipient.value

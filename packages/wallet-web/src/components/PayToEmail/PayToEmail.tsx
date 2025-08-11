@@ -17,7 +17,6 @@ import { AssetDropdown } from "../AssetDropdown"
 import { AddressEntry, Asset } from "src/types"
 import {
   usePayToEmail,
-  useServiceStatus,
   useAutoEmailLookup,
   EMAIL_REGEX,
   PaymentData,
@@ -59,7 +58,6 @@ export function PayToEmail() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const [copiedPaylink, setCopiedPaylink] = useState(false)
-  const [queueId, setQueueId] = useState<string | null>(null)
   const [selectedContact, setSelectedContact] = useState<AddressEntry | null>(null)
   const [showSuggestions, setShowSuggestions] = useState(false)
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1)
@@ -280,9 +278,6 @@ export function PayToEmail() {
   // Add a ref to track if we've attempted to load assets
   const hasAttemptedLoad = useRef(false)
 
-  // Connect to service status if queueId exists
-  useServiceStatus(payToEmailService, queueId || currentQueueId)
-
   // Add effect to update selectedAsset when assets are loaded
   useEffect(() => {
     if (tokenService && (!assets || assets.length === 0) && !hasAttemptedLoad.current) {
@@ -362,11 +357,6 @@ export function PayToEmail() {
 
       if (!result.success) {
         throw new Error(result.error || "Failed to send payment")
-      }
-
-      // Set queue ID for service status tracking
-      if (result.queueId) {
-        setQueueId(result.queueId)
       }
 
       // Handle direct transfer to registered email

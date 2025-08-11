@@ -7,7 +7,10 @@ import {
   ObsidionAccountWalletWithKey,
   JwtInput,
   EmailRegistryService,
+  TransactionService,
+  QueueStatus,
 } from "src/backend"
+import { EmailAction } from "src/hooks"
 
 interface EmailRegistrationContextProps {
   registerEmailInBackground: (
@@ -29,6 +32,7 @@ const EmailRegistrationContext = createContext<EmailRegistrationContextProps | u
 export const EmailRegistrationProvider = ({ children }: { children: ReactNode }) => {
   const [isRegisteringEmail, setIsRegisteringEmail] = useState(false)
   const [emailRegistrationError, setEmailRegistrationError] = useState<string | null>(null)
+  const transactionService = TransactionService.getInstance()
 
   const registerEmailInBackground = useCallback(
     async (
@@ -43,14 +47,15 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
       setIsRegisteringEmail(true)
       setEmailRegistrationError(null)
 
-      const queueService = TransactionQueueManager.getInstance()
       const actionType = "Register Email"
-      const newQueueId = queueService.addToQueue(`${actionType} in Registry`, 240000)
-
-      const statusHandler = (stage: string, progress: number, txHash?: string) => {
-        queueService.updateStatus(newQueueId, stage as any, progress, undefined, txHash)
-      }
-      emailRegistryService.on("status", statusHandler)
+      const newQueueId = transactionService.startTrackingTx(
+        actionType,
+        240000,
+        emailRegistryService,
+        {
+          email,
+        },
+      )
 
       try {
         // Register email
@@ -65,16 +70,14 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
         )
 
         const txHash = await resultPromise.txHash
-
-        TransactionStore.createEmailRegistryTransaction(newQueueId, txHash, actionType, email)
+        transactionService.recordTransaction(newQueueId, txHash, EmailAction.Register, {
+          email,
+        })
         try {
           const result = await resultPromise.txPromise
 
-          // Update status to completed
-          queueService.updateStatus(newQueueId, "success", 100, undefined, result.txHash)
-
-          // Update transaction with completion information
-          TransactionStore.updateTransactionCompletion(newQueueId, "success", Date.now())
+          // Complete the transaction
+          transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, result.txHash)
 
           console.log(
             "Saving email to cache for address:",
@@ -88,13 +91,12 @@ export const EmailRegistrationProvider = ({ children }: { children: ReactNode })
           console.log("adding subhash to backend")
           await emailRegistryService.sendSubHashToBackend(preEmailHash, subHash)
         } catch (err) {
-          queueService.updateStatus(
+          transactionService.completeTransaction(
             newQueueId,
-            "failed",
-            100,
+            QueueStatus.FAILED,
+            undefined,
             err instanceof Error ? err.message : "Unknown error",
           )
-          TransactionStore.updateTransactionCompletion(newQueueId, "failed", Date.now())
 
           console.error("Failed to register email: ", err)
           setEmailRegistrationError(
