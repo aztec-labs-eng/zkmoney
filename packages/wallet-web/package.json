@@ -16,6 +16,7 @@
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "test": "pnpm build:sdk && vitest run",
+    "test:skip-build-sdk": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },

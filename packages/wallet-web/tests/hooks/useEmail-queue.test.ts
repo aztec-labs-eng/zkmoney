@@ -1,16 +1,105 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
-import { UnifiedTransactionManager } from "../../src/backend/services/UnifiedTransactionManager"
-import { TransactionService } from "../../src/backend/services/TransactionService"
-import { TransactionQueueService } from "../../src/backend/services/TransactionQueueService"
+
+// Mock utils/faucet first
+vi.mock("../../src/utils/faucet", () => ({
+  faucetAssets: [
+    {
+      name: "WETH",
+      symbol: "WETH",
+      decimals: 18,
+      amount: "1",
+    },
+    {
+      name: "DAI",
+      symbol: "DAI",
+      decimals: 9,
+      amount: "1000",
+    },
+    {
+      name: "USDC",
+      symbol: "USDC",
+      decimals: 6,
+      amount: "1000",
+    },
+  ],
+  getLogoForSymbol: vi.fn((symbol: string) => `https://example.com/${symbol.toLowerCase()}.png`),
+  getPriceForSymbol: vi.fn(() => 1),
+}))
+
+// Mock backend
+vi.mock("../../src/backend", async () => {
+  const actual = await vi.importActual("../../src/backend")
+  return {
+    ...actual,
+    ASSET_CONSTANTS: {
+      WETH: {
+        name: "WETH",
+        symbol: "WETH",
+        color: "blue",
+        logo: "https://example.com/eth.png",
+        price: 1796.55,
+        change: 0.5,
+        changeAmount: 8.98,
+        decimals: 18,
+      },
+      DAI: {
+        name: "DAI",
+        symbol: "DAI",
+        color: "yellow",
+        logo: "https://example.com/dai.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 18,
+      },
+      USDC: {
+        name: "USDC",
+        symbol: "USDC",
+        color: "cyan",
+        logo: "https://example.com/usdc.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 6,
+      },
+      ANY: {
+        name: "Unknown",
+        symbol: "??",
+        color: "gray",
+        logo: "https://example.com/unknown.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 18,
+      },
+    },
+    DEFAULT_DECIMALS: 18,
+    USDC_DECIMALS: 6,
+  }
+})
+
+import { TransactionService, TransactionStore, TransactionQueueManager } from "../../src/backend"
 import { EmailAction } from "../../src/hooks/useEmail"
 import { QueueStatus } from "@obsidion/sdk"
+import EventEmitter from "eventemitter3"
 
 // Mock the services
-vi.mock("../../src/backend/services/TransactionService")
-vi.mock("../../src/backend/services/TransactionQueueService")
+vi.mock("../../src/backend/services/transactions/TransactionStore", () => ({
+  TransactionStore: {
+    createEmailRegistryTransaction: vi.fn(),
+    updateActiveTransactionsFromQueue: vi.fn(),
+    updateTransactionCompletion: vi.fn(),
+  },
+}))
 
-describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
-  let manager: UnifiedTransactionManager
+vi.mock("../../src/backend/services/transactions/TransactionQueueManager", () => ({
+  TransactionQueueManager: {
+    getInstance: vi.fn(),
+  },
+}))
+
+describe("useEmail Queue Integration with TransactionService", () => {
+  let manager: TransactionService
   let mockQueueService: any
   let mockTransactionService: any
 
@@ -20,10 +109,10 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
 
     // Reset singleton instance
     // @ts-expect-error - accessing private property for testing
-    UnifiedTransactionManager.instance = null
+    TransactionService.instance = null
 
     // Get fresh instance
-    manager = UnifiedTransactionManager.getInstance()
+    manager = TransactionService.getInstance()
 
     // Setup mock queue service
     mockQueueService = {
@@ -39,7 +128,7 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
         },
       ]),
     }
-    vi.mocked(TransactionQueueService.getInstance).mockReturnValue(mockQueueService)
+    vi.mocked(TransactionQueueManager.getInstance).mockReturnValue(mockQueueService)
 
     // Setup mock transaction service
     mockTransactionService = {
@@ -48,14 +137,14 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
       updateTransactionCompletion: vi.fn(),
     }
 
-    // Mock TransactionService static methods
-    vi.mocked(TransactionService.createEmailRegistryTransaction).mockImplementation(
+    // Mock TransactionStore static methods
+    vi.mocked(TransactionStore.createEmailRegistryTransaction).mockImplementation(
       mockTransactionService.createEmailRegistryTransaction,
     )
-    vi.mocked(TransactionService.updateActiveTransactionsFromQueue).mockImplementation(
+    vi.mocked(TransactionStore.updateActiveTransactionsFromQueue).mockImplementation(
       mockTransactionService.updateActiveTransactionsFromQueue,
     )
-    vi.mocked(TransactionService.updateTransactionCompletion).mockImplementation(
+    vi.mocked(TransactionStore.updateTransactionCompletion).mockImplementation(
       mockTransactionService.updateTransactionCompletion,
     )
   })
@@ -68,7 +157,9 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
     it("should create queue entry for registering email", () => {
       const email = "user@example.com"
 
-      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, { email })
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter(), {
+        email,
+      })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Register Email in Registry", 240000)
       expect(queueId).toBe("queue123")
@@ -77,7 +168,9 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
     it("should create queue entry for changing email", () => {
       const email = "newuser@example.com"
 
-      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, { email })
+      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, new EventEmitter(), {
+        email,
+      })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Change Email in Registry", 240000)
       expect(queueId).toBe("queue123")
@@ -86,7 +179,9 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
     it("should create queue entry for removing email", () => {
       const email = "user@example.com"
 
-      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, { email })
+      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, new EventEmitter(), {
+        email,
+      })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Removing Email from Registry",
@@ -99,7 +194,14 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
       const email = "user@example.com"
       const customDuration = 180000
 
-      const queueId = manager.startTrackingTx(EmailAction.Register, customDuration, { email })
+      const queueId = manager.startTrackingTx(
+        EmailAction.Register,
+        customDuration,
+        new EventEmitter(),
+        {
+          email,
+        },
+      )
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Register Email in Registry",
@@ -115,7 +217,9 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
       const txHash = "0xtxhash123"
 
       // Step 1: Start email operation
-      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, { email })
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter(), {
+        email,
+      })
       expect(queueId).toBe("queue123")
 
       // Step 2: Create transaction record
@@ -161,7 +265,9 @@ describe("useEmail Queue Integration with UnifiedTransactionManager", () => {
       const error = "Registration failed"
 
       // Step 1: Start email operation
-      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, { email })
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter(), {
+        email,
+      })
 
       // Step 2: Fail the transaction
       manager.completeTransaction(queueId, QueueStatus.FAILED, undefined, error)

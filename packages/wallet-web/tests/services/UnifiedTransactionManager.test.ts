@@ -1,7 +1,84 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
-import { UnifiedTransactionManager } from "../../src/backend/services/UnifiedTransactionManager"
-import { TransactionService } from "../../src/backend/services/TransactionService"
-import { TransactionQueueService } from "../../src/backend/services/TransactionQueueService"
+
+// Mock utils/faucet first
+vi.mock("../../src/utils/faucet", () => ({
+  faucetAssets: [
+    {
+      name: "WETH",
+      symbol: "WETH",
+      decimals: 18,
+      amount: "1",
+    },
+    {
+      name: "DAI",
+      symbol: "DAI",
+      decimals: 9,
+      amount: "1000",
+    },
+    {
+      name: "USDC",
+      symbol: "USDC",
+      decimals: 6,
+      amount: "1000",
+    },
+  ],
+  getLogoForSymbol: vi.fn((symbol: string) => `https://example.com/${symbol.toLowerCase()}.png`),
+  getPriceForSymbol: vi.fn(() => 1),
+}))
+
+// Mock backend
+vi.mock("../../src/backend", async () => {
+  const actual = await vi.importActual("../../src/backend")
+  return {
+    ...actual,
+    ASSET_CONSTANTS: {
+      WETH: {
+        name: "WETH",
+        symbol: "WETH",
+        color: "blue",
+        logo: "https://example.com/eth.png",
+        price: 1796.55,
+        change: 0.5,
+        changeAmount: 8.98,
+        decimals: 18,
+      },
+      DAI: {
+        name: "DAI",
+        symbol: "DAI",
+        color: "yellow",
+        logo: "https://example.com/dai.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 18,
+      },
+      USDC: {
+        name: "USDC",
+        symbol: "USDC",
+        color: "cyan",
+        logo: "https://example.com/usdc.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 6,
+      },
+      ANY: {
+        name: "Unknown",
+        symbol: "??",
+        color: "gray",
+        logo: "https://example.com/unknown.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 18,
+      },
+    },
+    DEFAULT_DECIMALS: 18,
+    USDC_DECIMALS: 6,
+  }
+})
+
+import { TransactionService, TransactionStore, TransactionQueueManager } from "../../src/backend"
 import {
   QueueStatus,
   TransactionProgress,
@@ -12,13 +89,14 @@ import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/
 import { TOKEN_ACTIONS } from "../../src/backend/services/constants"
 import { EmailAction } from "../../src/hooks"
 import { IDAction } from "../../src/hooks/useIdentityRegistry"
+import EventEmitter from "eventemitter3"
 
 // Mock the services
-vi.mock("../../src/backend/services/TransactionService")
-vi.mock("../../src/backend/services/TransactionQueueService")
+vi.mock("../../src/backend/services/transactions/TransactionStore")
+vi.mock("../../src/backend/services/transactions/TransactionQueueManager")
 
-describe("UnifiedTransactionManager", () => {
-  let manager: UnifiedTransactionManager
+describe("TransactionService", () => {
+  let manager: TransactionService
   let mockQueueService: any
   let mockTransactionService: any
   let mockToken: TokenInTxService
@@ -29,10 +107,10 @@ describe("UnifiedTransactionManager", () => {
 
     // Reset singleton instance
     // @ts-expect-error - accessing private property for testing
-    UnifiedTransactionManager.instance = null
+    TransactionService.instance = null
 
     // Get fresh instance
-    manager = UnifiedTransactionManager.getInstance()
+    manager = TransactionService.getInstance()
 
     // Setup mock token
     mockToken = {
@@ -60,7 +138,7 @@ describe("UnifiedTransactionManager", () => {
         },
       ]),
     }
-    vi.mocked(TransactionQueueService.getInstance).mockReturnValue(mockQueueService)
+    vi.mocked(TransactionQueueManager.getInstance).mockReturnValue(mockQueueService)
 
     // Setup mock transaction service
     mockTransactionService = {
@@ -78,43 +156,41 @@ describe("UnifiedTransactionManager", () => {
       isMonitoring: vi.fn().mockReturnValue(false),
     }
 
-    // Mock TransactionService static methods
-    vi.mocked(TransactionService.addTokenTransaction).mockImplementation(
+    // Mock TransactionStore static methods
+    vi.mocked(TransactionStore.addTokenTransaction).mockImplementation(
       mockTransactionService.addTokenTransaction,
     )
-    vi.mocked(TransactionService.addFaucetTransaction).mockImplementation(
+    vi.mocked(TransactionStore.addFaucetTransaction).mockImplementation(
       mockTransactionService.addFaucetTransaction,
     )
-    vi.mocked(TransactionService.createEmailRegistryTransaction).mockImplementation(
+    vi.mocked(TransactionStore.createEmailRegistryTransaction).mockImplementation(
       mockTransactionService.createEmailRegistryTransaction,
     )
-    vi.mocked(TransactionService.createIdentityRegistryTransaction).mockImplementation(
+    vi.mocked(TransactionStore.createIdentityRegistryTransaction).mockImplementation(
       mockTransactionService.createIdentityRegistryTransaction,
     )
-    vi.mocked(TransactionService.createEmailPaymentTransaction).mockImplementation(
+    vi.mocked(TransactionStore.createEmailPaymentTransaction).mockImplementation(
       mockTransactionService.createEmailPaymentTransaction,
     )
-    vi.mocked(TransactionService.updateActiveTransactionsFromQueue).mockImplementation(
+    vi.mocked(TransactionStore.updateActiveTransactionsFromQueue).mockImplementation(
       mockTransactionService.updateActiveTransactionsFromQueue,
     )
-    vi.mocked(TransactionService.updateTransactionCompletion).mockImplementation(
+    vi.mocked(TransactionStore.updateTransactionCompletion).mockImplementation(
       mockTransactionService.updateTransactionCompletion,
     )
-    vi.mocked(TransactionService.getTransactions).mockImplementation(
+    vi.mocked(TransactionStore.getTransactions).mockImplementation(
       mockTransactionService.getTransactions,
     )
-    vi.mocked(TransactionService.checkTransactionStatuses).mockImplementation(
+    vi.mocked(TransactionStore.checkTransactionStatuses).mockImplementation(
       mockTransactionService.checkTransactionStatuses,
     )
-    vi.mocked(TransactionService.clearTransactions).mockImplementation(
+    vi.mocked(TransactionStore.clearTransactions).mockImplementation(
       mockTransactionService.clearTransactions,
     )
-    vi.mocked(TransactionService.disableMonitoring).mockImplementation(
+    vi.mocked(TransactionStore.disableMonitoring).mockImplementation(
       mockTransactionService.disableMonitoring,
     )
-    vi.mocked(TransactionService.isMonitoring).mockImplementation(
-      mockTransactionService.isMonitoring,
-    )
+    vi.mocked(TransactionStore.isMonitoring).mockImplementation(mockTransactionService.isMonitoring)
   })
 
   afterEach(() => {
@@ -123,8 +199,8 @@ describe("UnifiedTransactionManager", () => {
 
   describe("getInstance", () => {
     it("should return singleton instance", () => {
-      const instance1 = UnifiedTransactionManager.getInstance()
-      const instance2 = UnifiedTransactionManager.getInstance()
+      const instance1 = TransactionService.getInstance()
+      const instance2 = TransactionService.getInstance()
       expect(instance1).toBe(instance2)
     })
   })
@@ -313,7 +389,9 @@ describe("UnifiedTransactionManager", () => {
     it("should start register email operation", () => {
       const email = "user@example.com"
 
-      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, { email })
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter(), {
+        email,
+      })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Register Email in Registry", 240000)
       expect(queueId).toBe("queue123")
@@ -322,7 +400,9 @@ describe("UnifiedTransactionManager", () => {
     it("should start change email operation", () => {
       const email = "newuser@example.com"
 
-      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, { email })
+      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, new EventEmitter(), {
+        email,
+      })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Change Email in Registry", 240000)
       expect(queueId).toBe("queue123")
@@ -331,7 +411,9 @@ describe("UnifiedTransactionManager", () => {
     it("should start remove email operation", () => {
       const email = "user@example.com"
 
-      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, { email })
+      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, new EventEmitter(), {
+        email,
+      })
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Removing Email from Registry",
@@ -344,7 +426,12 @@ describe("UnifiedTransactionManager", () => {
       const email = "user@example.com"
       const customDuration = 180000
 
-      const queueId = manager.startTrackingTx(EmailAction.Register, customDuration, { email })
+      const queueId = manager.startTrackingTx(
+        EmailAction.Register,
+        customDuration,
+        new EventEmitter(),
+        { email },
+      )
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Register Email in Registry",
@@ -366,7 +453,7 @@ describe("UnifiedTransactionManager", () => {
       const txHash = "0xtxhash123"
 
       //start tracking tx
-      const queueId = manager.startTrackingTx(action, 120000)
+      const queueId = manager.startTrackingTx(action, 120000, new EventEmitter())
 
       await manager.recordTransaction(queueId, txHash, action, params)
 
@@ -391,7 +478,7 @@ describe("UnifiedTransactionManager", () => {
       const txHash = "0xtxhash123"
 
       //start tracking tx
-      const queueId = manager.startTrackingTx(action, 120000)
+      const queueId = manager.startTrackingTx(action, 120000, new EventEmitter())
 
       // Should not throw - errors are caught and logged
       manager.recordTransaction(queueId, txHash, action)
@@ -671,7 +758,7 @@ describe("UnifiedTransactionManager", () => {
     it("should handle missing required parameters for recordTransaction gracefully", () => {
       const queueId = "queue123"
       const txHash = "0xtxhash123"
-      
+
       // Missing token for faucet transaction - should not throw
       manager.recordTransaction(queueId, txHash, "faucet" as FaucetActionEnum)
       expect(mockTransactionService.addFaucetTransaction).not.toHaveBeenCalled()

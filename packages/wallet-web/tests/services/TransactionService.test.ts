@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
 
-// Mock faucetAssets before any imports that might use it
-vi.mock("../../src/backend", () => ({
-  ...vi.importActual("../../src/backend"),
+// Mock utils/faucet first
+vi.mock("../../src/utils/faucet", () => ({
   faucetAssets: [
     {
       name: "WETH",
@@ -23,24 +22,116 @@ vi.mock("../../src/backend", () => ({
       amount: "1000",
     },
   ],
-  getLogoForSymbol: vi.fn((symbol: string) => `https://example.com/${symbol}.png`),
+  getLogoForSymbol: vi.fn((symbol: string) => `https://example.com/${symbol.toLowerCase()}.png`),
   getPriceForSymbol: vi.fn(() => 1),
 }))
 
 // Mock modules
-vi.mock("../../src/backend/storages")
-vi.mock("../../src/backend/services/TransactionQueueService")
+vi.mock("../../src/backend/storages", () => ({
+  AccountStorage: {
+    getCurrentAccount: vi.fn(),
+    updateAccount: vi.fn(),
+    getAccount: vi.fn(),
+  },
+  NetworkStorage: {
+    getNetworkSync: vi.fn(),
+  },
+}))
 
-import { TransactionService } from "../../src/backend/services/TransactionService"
-import { AccountStorage, NetworkStorage } from "../../src/backend/storages"
+vi.mock("../../src/backend/services/transactions/TransactionQueueManager", () => ({
+  TransactionQueueManager: vi.fn(),
+}))
+
+// Mock backend
+vi.mock("../../src/backend", async () => {
+  const actual = await vi.importActual("../../src/backend")
+  return {
+    ...actual,
+    faucetAssets: [
+      {
+        name: "WETH",
+        symbol: "WETH",
+        decimals: 18,
+        amount: "1",
+      },
+      {
+        name: "DAI",
+        symbol: "DAI",
+        decimals: 9,
+        amount: "1000",
+      },
+      {
+        name: "USDC",
+        symbol: "USDC",
+        decimals: 6,
+        amount: "1000",
+      },
+    ],
+    getLogoForSymbol: vi.fn((symbol: string) => `https://example.com/${symbol}.png`),
+    getPriceForSymbol: vi.fn(() => 1),
+    ASSET_CONSTANTS: {
+      WETH: {
+        name: "WETH",
+        symbol: "WETH",
+        color: "blue",
+        logo: "https://example.com/eth.png",
+        price: 1796.55,
+        change: 0.5,
+        changeAmount: 8.98,
+        decimals: 18,
+      },
+      DAI: {
+        name: "DAI",
+        symbol: "DAI",
+        color: "yellow",
+        logo: "https://example.com/dai.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 18,
+      },
+      USDC: {
+        name: "USDC",
+        symbol: "USDC",
+        color: "cyan",
+        logo: "https://example.com/usdc.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 6,
+      },
+      ANY: {
+        name: "Unknown",
+        symbol: "??",
+        color: "gray",
+        logo: "https://example.com/unknown.png",
+        price: 1.0,
+        change: 0,
+        changeAmount: 0,
+        decimals: 18,
+      },
+    },
+    DEFAULT_DECIMALS: 18,
+    USDC_DECIMALS: 6,
+  }
+})
+
 import {
+  AccountStorage,
+  NetworkStorage,
+  TransactionStore,
+  TransactionQueueManager,
   TransactionQueueItem,
-  TransactionQueueService,
-} from "../../src/backend/services/TransactionQueueService"
+} from "../../src/backend"
 import { createAztecNodeClient, TxStatus } from "@aztec/aztec.js"
-import type { TokenInTxService, TokenAction, ContractCallTransaction } from "../../src/types"
-import { AccountActions } from "../../src/types/account"
+import {
+  TokenInTxService,
+  TokenAction,
+  ContractCallTransaction,
+  AccountActions,
+} from "../../src/types"
 import { QueueStatus } from "@obsidion/sdk"
+
 vi.mock("@aztec/aztec.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@aztec/aztec.js")>()
   return {
@@ -60,7 +151,7 @@ vi.mock("@aztec/aztec.js", async (importOriginal) => {
   }
 })
 
-describe("TransactionService", () => {
+describe("TransactionStore", () => {
   let mockAccountState: any
   let mockNetworkConfig: any
   let mockTransactionQueueService: any
@@ -110,7 +201,7 @@ describe("TransactionService", () => {
     vi.mocked(AccountStorage.getAccount).mockReturnValue(mockAccountState)
     vi.mocked(NetworkStorage.getNetworkSync).mockReturnValue(mockNetworkConfig)
 
-    // Mock TransactionQueueService
+    // Mock TransactionQueueManager
     mockTransactionQueueService = {
       getInstance: vi.fn().mockReturnValue({
         getQueue: vi.fn().mockReturnValue([]),
@@ -119,8 +210,8 @@ describe("TransactionService", () => {
         on: vi.fn(),
       }),
     }
-    vi.mocked(TransactionQueueService).mockImplementation(() => mockTransactionQueueService)
-    TransactionQueueService.getInstance = mockTransactionQueueService.getInstance
+    vi.mocked(TransactionQueueManager).mockImplementation(() => mockTransactionQueueService)
+    TransactionQueueManager.getInstance = mockTransactionQueueService.getInstance
 
     // Mock createAztecNodeClient
     vi.mocked(createAztecNodeClient).mockReturnValue(mockNode)
@@ -140,7 +231,7 @@ describe("TransactionService", () => {
       const mockTransactions = [{ action: "send", timestamp: Date.now(), status: "success" }]
       mockAccountState.transactions = mockTransactions
 
-      const result = await TransactionService.getTransactions()
+      const result = await TransactionStore.getTransactions()
 
       expect(result).toEqual(mockTransactions)
       expect(AccountStorage.getCurrentAccount).toHaveBeenCalled()
@@ -149,7 +240,7 @@ describe("TransactionService", () => {
     it("should throw error when no account is selected", async () => {
       vi.mocked(AccountStorage.getCurrentAccount).mockReturnValue(undefined)
 
-      await expect(TransactionService.getTransactions()).rejects.toThrow("No account selected")
+      await expect(TransactionStore.getTransactions()).rejects.toThrow("No account selected")
     })
   })
 
@@ -166,7 +257,7 @@ describe("TransactionService", () => {
         hasUnknownAmount: false,
       }
 
-      TransactionService.addTokenTransaction(
+      TransactionStore.addTokenTransaction(
         "send",
         token,
         "pending",
@@ -209,7 +300,7 @@ describe("TransactionService", () => {
         hasUnknownAmount: false,
       }
 
-      TransactionService.addTokenTransaction(
+      TransactionStore.addTokenTransaction(
         "send",
         token,
         "pending",
@@ -235,7 +326,7 @@ describe("TransactionService", () => {
 
     it("should throw error when token is null", () => {
       expect(() => {
-        TransactionService.addTokenTransaction("send", null, "pending")
+        TransactionStore.addTokenTransaction("send", null, "pending")
       }).toThrow("Token must be provided")
     })
 
@@ -252,7 +343,7 @@ describe("TransactionService", () => {
       }
 
       expect(() => {
-        TransactionService.addTokenTransaction("" as TokenAction, token, "pending")
+        TransactionStore.addTokenTransaction("" as TokenAction, token, "pending")
       }).toThrow("Action must be token related")
     })
   })
@@ -270,7 +361,7 @@ describe("TransactionService", () => {
         hasUnknownAmount: false,
       }
 
-      TransactionService.addFaucetTransaction(token, "success", "0xtxhash123", "queue123")
+      TransactionStore.addFaucetTransaction(token, "success", "0xtxhash123", "queue123")
 
       expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
         mockAccountState.completeAddress,
@@ -313,7 +404,7 @@ describe("TransactionService", () => {
         hasUnknownAmount: false,
       }
 
-      TransactionService.addFaucetTransaction(token, "pending", "0xtxhash123", "queue123")
+      TransactionStore.addFaucetTransaction(token, "pending", "0xtxhash123", "queue123")
 
       expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
         mockAccountState.completeAddress,
@@ -333,7 +424,7 @@ describe("TransactionService", () => {
 
   describe("addAccountCreationTransaction", () => {
     it("should add account creation transaction successfully", () => {
-      TransactionService.addAccountCreationTransaction(
+      TransactionStore.addAccountCreationTransaction(
         AccountActions.CREATE_ACCOUNT,
         "0xtxhash123",
         QueueStatus.SUCCESS,
@@ -367,7 +458,7 @@ describe("TransactionService", () => {
     })
 
     it("should set correct description for import account action", () => {
-      TransactionService.addAccountCreationTransaction(
+      TransactionStore.addAccountCreationTransaction(
         AccountActions.IMPORT_ACCOUNT,
         "0xtxhash123",
         "success",
@@ -396,7 +487,7 @@ describe("TransactionService", () => {
         { action: "shield", timestamp: Date.now(), status: "pending" },
       ]
 
-      TransactionService.clearTransactions()
+      TransactionStore.clearTransactions()
 
       expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
         mockAccountState.completeAddress,
@@ -449,7 +540,7 @@ describe("TransactionService", () => {
       }
 
       // Call the function to update transactions based on queue state
-      TransactionService.updateActiveTransactionsFromQueue([mockQueueItem])
+      TransactionStore.updateActiveTransactionsFromQueue([mockQueueItem])
 
       // Verify the transaction in mockAccountState was updated
       expect(mockAccountState.transactions[0]).toMatchObject({
@@ -493,7 +584,7 @@ describe("TransactionService", () => {
         },
       ]
 
-      TransactionService.updateActiveTransactionsFromQueue([mockQueueItem])
+      TransactionStore.updateActiveTransactionsFromQueue([mockQueueItem])
 
       expect(AccountStorage.updateAccount).not.toHaveBeenCalled()
     })
@@ -514,7 +605,7 @@ describe("TransactionService", () => {
         status: TxStatus.SUCCESS,
       })
 
-      await TransactionService.checkTransactionStatuses()
+      await TransactionStore.checkTransactionStatuses()
 
       expect(mockNode.getTxReceipt).toHaveBeenCalled()
       expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
@@ -547,7 +638,7 @@ describe("TransactionService", () => {
         status: TxStatus.APP_LOGIC_REVERTED,
       })
 
-      await TransactionService.checkTransactionStatuses()
+      await TransactionStore.checkTransactionStatuses()
 
       expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
         mockAccountState.completeAddress,
@@ -575,7 +666,7 @@ describe("TransactionService", () => {
       mockNode.getTxReceipt.mockRejectedValue(new Error("Transaction not found"))
 
       // Should not throw
-      await expect(TransactionService.checkTransactionStatuses()).resolves.not.toThrow()
+      await expect(TransactionStore.checkTransactionStatuses()).resolves.not.toThrow()
     })
   })
 
@@ -603,7 +694,7 @@ describe("TransactionService", () => {
         hasUnknownAmount: false,
       }
 
-      TransactionService.createEmailPaymentTransaction(
+      TransactionStore.createEmailPaymentTransaction(
         "queue123",
         "0xtxhash123",
         "send_email_payment",
@@ -648,7 +739,7 @@ describe("TransactionService", () => {
         },
       ]
 
-      TransactionService.updateTransactionCompletion("queue123", "success", completionTime)
+      TransactionStore.updateTransactionCompletion("queue123", QueueStatus.SUCCESS, completionTime)
 
       expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
         mockAccountState.completeAddress,
@@ -680,10 +771,10 @@ describe("TransactionService", () => {
 
       vi.mocked(AccountStorage.getAccount).mockReturnValue(mockAccountState)
 
-      TransactionService.updateTransactionCompletionForAccount(
+      TransactionStore.updateTransactionCompletionForAccount(
         accountIndex,
         "queue123",
-        "failed",
+        QueueStatus.FAILED,
         completionTime,
       )
 
@@ -706,7 +797,7 @@ describe("TransactionService", () => {
 
       // Should not throw
       expect(() => {
-        TransactionService.updateTransactionCompletionForAccount(999, "queue123", "success")
+        TransactionStore.updateTransactionCompletionForAccount(999, "queue123", QueueStatus.SUCCESS)
       }).not.toThrow()
 
       expect(AccountStorage.updateAccount).not.toHaveBeenCalled()
@@ -715,13 +806,13 @@ describe("TransactionService", () => {
 
   describe("monitoring methods", () => {
     it("should disable monitoring", () => {
-      TransactionService.disableMonitoring()
-      expect(TransactionService.isMonitoring()).toBe(false)
+      TransactionStore.disableMonitoring()
+      expect(TransactionStore.isMonitoring()).toBe(false)
     })
 
     it("should check if monitoring is active", () => {
       // Default should be false
-      expect(TransactionService.isMonitoring()).toBe(false)
+      expect(TransactionStore.isMonitoring()).toBe(false)
     })
   })
 
@@ -737,7 +828,7 @@ describe("TransactionService", () => {
 
       // Should not throw with empty queue
       expect(() => {
-        TransactionService["updateActiveTransactionsFromQueue"]([])
+        TransactionStore["updateActiveTransactionsFromQueue"]([])
       }).not.toThrow()
     })
 
@@ -745,7 +836,7 @@ describe("TransactionService", () => {
       vi.mocked(AccountStorage.getCurrentAccount).mockReturnValue(undefined)
 
       expect(() => {
-        TransactionService["updateActiveTransactionsFromQueue"]([
+        TransactionStore["updateActiveTransactionsFromQueue"]([
           { id: "queue123" } as TransactionQueueItem,
         ])
       }).not.toThrow()
@@ -755,7 +846,7 @@ describe("TransactionService", () => {
 
     it("should handle transaction without required token gracefully", () => {
       expect(() => {
-        TransactionService["_addTransaction"]({
+        TransactionStore["_addTransaction"]({
           action: "send",
           timestamp: Date.now(),
           status: "pending",

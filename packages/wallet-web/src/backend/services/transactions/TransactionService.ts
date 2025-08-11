@@ -399,8 +399,3 @@ export class TransactionService {
     return TransactionStore.isMonitoring()
   }
 }
-
-// Export a convenient function to get the instance
-export function getUnifiedTransactionManager(): TransactionService {
-  return TransactionService.getInstance()
-}
