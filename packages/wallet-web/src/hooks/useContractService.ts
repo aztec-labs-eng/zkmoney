@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { useNetworkContext } from "src/contexts"
-import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, AztecNode, PXE } from "@aztec/aztec.js"
 import {
   CONTRACT_SERVICE_VERSION,
   ContractName,
@@ -65,21 +65,19 @@ export const useContractService = () => {
       if (versionToBump !== "none") return
 
       try {
-        const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
-
-        // check if the contract is already registered
-        const contractMetadata = await pxe.getContractMetadata(obsidionDeployer.getAddress())
-
-        if (contractMetadata.contractInstance) {
-          console.log("Contract already registered")
-          setObsidionDeployer(obsidionDeployer)
-        }
+        await getObsidionDeployer(pxe, aztecNode)
       } catch (error) {
         console.log("Error initializing obsidion deployer", error)
       }
     }
     initObsidionDeployer()
   }, [pxe, aztecNode, contractService, versionToBump])
+
+  const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
+    const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
+    setObsidionDeployer(obsidionDeployer)
+    return obsidionDeployer
+  }
 
   useEffect(() => {
     if (!contractService) return
@@ -282,6 +280,7 @@ export const useContractService = () => {
     resetConfirmation,
     handleResetConfirm,
     handleResetCancel,
+    getObsidionDeployer,
   }
 }
 

@@ -19,7 +19,7 @@ dotenv.config()
 
 // pnpm test index.test.ts
 
-// aztec start --port 8081 --pxe --pxe.nodeUrl=https://full-node.alpha-testnet.aztec.network --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
+// VERSION=1.1.2 aztec start --port 8081 --pxe --pxe.nodeUrl=https://full-node.alpha-testnet.aztec.network --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
 //for the pxe running for the deployment
 
 const PXE_URL = "http://localhost:8081"
@@ -46,12 +46,12 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0", {
+    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.2.0", "0.2.0", {
       l1Clients,
       uploadArtifacts: true,
       includes: [
         // "obsidionDeployerFPC",
-        "webauthnModule",
+        // "webauthnModule",
         // "devModule",
         // "identityRegistry",
         // "emailRegistry",

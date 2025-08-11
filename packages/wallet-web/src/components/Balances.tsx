@@ -46,6 +46,7 @@ export function Balance() {
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
   useEffect(() => {
+    if (!tokenService) return
     loadAssets()
   }, [tokenService])
 

@@ -1078,7 +1078,6 @@ export class TokenService extends EventEmitter {
           this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
           const options = await getPaymentOptions()
-          console.log("options: ", options)
           this.emit(
             "status",
             QueueStatus.PROVING_AND_SENDING,

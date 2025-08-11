@@ -26,6 +26,7 @@ import {
   ContractService,
   ContractName,
   getObsidionDeployerFPCWallet,
+  ObsidionAccountContract,
 } from "@obsidion/sdk"
 import dotenv from "dotenv"
 import { computeArtifactHash, computePartialAddress } from "@aztec/stdlib/contract"
@@ -288,9 +289,40 @@ export async function deployContracts(
       await pxe.registerContract({ instance: instance, artifact: escrowArtifact })
       await pxe.registerAccount(secret, partialAddress)
       console.log("checking escrow send")
-      await escrow.send({ fee: { paymentMethod: fee.paymentMethod } }).wait({
+      await escrow.send({ fee }).wait({
         timeout,
       })
+    } catch (error) {
+      console.error("Error deploying account escrow:", error)
+      throw error
+    }
+  }
+
+  if (options?.includes?.includes("obsidionAccount")) {
+    // deploy an obsidion account just for the sake of class registration
+    try {
+      // Publicly-register the obsidion account contract class
+      const ret = await ObsidionAccountContract.deploy(obsidionDeployerFPC, obsidionAccountArtifact)
+        .send({
+          skipClassRegistration: false,
+          fee,
+        })
+        .wait({
+          timeout,
+        })
+
+      console.log("ObsidionAccountContract deployed at:", ret.contract.address.toString())
+      if (ret.contract.instance?.currentContractClassId) {
+        const contractClassMetada = await pxe.getContractClassMetadata(
+          ret.contract.instance.currentContractClassId,
+        )
+
+        if (contractClassMetada.isContractClassPubliclyRegistered) {
+          console.log("Contract class is publicly registered!!!")
+        } else {
+          console.log("Contract class is not publicly registered...")
+        }
+      }
     } catch (error) {
       console.error("Error deploying account escrow:", error)
       throw error

@@ -91,13 +91,45 @@ class SchnorrAuthWitnessProvider implements AuthWitnessProvider {
   }
 }
 
+// TODO: below can be ObsiidonDeployerFPCService or smth
+// this maybe makes more sense once we wanna put more logic around this contract, .eg. fee-sponsor logic.
+
+// Cache for the single admin wallet creation promise
+let obsidionDeployerFPCWalletCreationPromise: Promise<AccountWallet> | null = null
+
 export async function getObsidionDeployerFPCWallet(
   pxe: PXE,
   aztecNode: AztecNode,
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<AccountWallet> {
-  console.log("getObsidionDeployerFPCWallet")
+  // If there's already a pending request, return it
+  if (obsidionDeployerFPCWalletCreationPromise) {
+    return obsidionDeployerFPCWalletCreationPromise
+  }
+
+  // Create the wallet creation promise
+  obsidionDeployerFPCWalletCreationPromise = _getObsidionDeployerFPCWallet(
+    pxe,
+    aztecNode,
+    address,
+    signingPrivateKey,
+  )
+
+  // Clean up cache after completion (success or failure)
+  obsidionDeployerFPCWalletCreationPromise.finally(() => {
+    obsidionDeployerFPCWalletCreationPromise = null
+  })
+
+  return obsidionDeployerFPCWalletCreationPromise
+}
+
+async function _getObsidionDeployerFPCWallet(
+  pxe: PXE,
+  aztecNode: AztecNode,
+  address?: AztecAddress,
+  signingPrivateKey?: GrumpkinScalar,
+): Promise<AccountWallet> {
   if (!address || !signingPrivateKey) {
     const instance = ContractService.getInstance()
     address = address ?? (await instance.getContractAddress("obsidionDeployerFPC"))
