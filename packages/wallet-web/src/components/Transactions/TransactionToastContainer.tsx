@@ -1,19 +1,13 @@
 import { useEffect, useState, useRef } from "react"
 import { TransactionToast } from "./TransactionToast"
-import {
-  TransactionQueueManager,
-  TransactionQueueItem,
-} from "../../backend/services/TransactionQueueManager"
+import { TransactionQueueManager, TransactionQueueItem } from "src/backend"
 import { ChevronUp, ChevronDown, X, Minus, Bell } from "lucide-react"
 import { ANIMATION_TIMEOUT, AUTO_CLOSE_TIME, AUTO_COLLAPSE_TIME } from "src/utils"
 
-interface TransactionToastComponentProps {
-  transactionQueueService: TransactionQueueManager
-}
+export function TransactionToastContainer() {
+  // Get the global transaction queue service
+  const transactionQueueService = TransactionQueueManager.getInstance()
 
-export function TransactionToastContainer({
-  transactionQueueService,
-}: TransactionToastComponentProps) {
   const [queue, setQueue] = useState<TransactionQueueItem[]>([])
   const [visibleToasts, setVisibleToasts] = useState<string[]>([])
   const [isTrayExpanded, setIsTrayExpanded] = useState(true)

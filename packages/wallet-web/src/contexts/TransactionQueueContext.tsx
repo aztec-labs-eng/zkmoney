@@ -1,5 +1,5 @@
-import React, { createContext, useContext, ReactNode } from "react"
-import { TransactionQueueManager } from "../backend/services/TransactionQueueManager"
+import { createContext, useContext, ReactNode } from "react"
+import { TransactionQueueManager } from "src/backend"
 
 interface TransactionQueueContextType {
   transactionQueueService: TransactionQueueManager

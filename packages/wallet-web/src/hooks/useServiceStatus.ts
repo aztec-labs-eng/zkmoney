@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { EventEmitter } from "eventemitter3"
-import { TransactionQueueManager } from "../backend/services/TransactionQueueManager"
+import { TransactionQueueManager } from "src/backend"
 
 /**
  * Hook to subscribe to status events from a service that extends EventEmitter

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink, Shield } from "lucide-react"
-import { TransactionQueueItem } from "../../backend/services/TransactionQueueManager"
+import { TransactionQueueItem } from "src/backend"
 import { EXPLORER_URL, shortenTxHash } from "src/utils"
 import { formatTime } from "./utils"
 

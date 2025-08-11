@@ -1,6 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react"
-import { AccountStorage, TransactionStore } from "src/backend"
-import { TransactionQueueManager } from "src/backend/services/TransactionQueueManager"
+import { AccountStorage, TransactionStore, TransactionQueueManager } from "src/backend"
 import { Transaction, EmailPaymentTransaction } from "src/types"
 import { RegeneratePaylink } from "../PayToEmail/RegeneratePaylink"
 import { RefundDeposit } from "../PayToEmail/RefundDeposit"

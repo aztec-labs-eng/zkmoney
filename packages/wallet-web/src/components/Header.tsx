@@ -4,8 +4,7 @@ import { Menu } from "lucide-react"
 import { useNetworkContext, useUIConfigContext } from "src/contexts"
 import { useNetworks } from "src/hooks/useNetworks"
 import { useEffect, useState } from "react"
-import { NetworkConfig } from "src/backend"
-import { TransactionQueueManager } from "src/backend/services/TransactionQueueManager"
+import { NetworkConfig, TransactionQueueManager } from "src/backend"
 import { useNavigate } from "react-router-dom"
 
 export function Header({

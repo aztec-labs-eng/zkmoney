@@ -1,6 +1,5 @@
 import { CheckCircle, Clock, Loader2, XCircle } from "lucide-react"
-import { EmailPaymentActionEnum, OtherActionEnum, TokenActionEnum } from "src/backend"
-import { ACTION } from "src/backend/services/Transaction"
+import { EmailPaymentActionEnum, OtherActionEnum, TokenActionEnum, ACTION } from "src/backend"
 import {
   Transaction,
   TokenTransaction,
