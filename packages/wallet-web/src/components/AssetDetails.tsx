@@ -18,7 +18,7 @@ import {
   useNetworkContext,
   usePaymentLinkContext,
 } from "src/contexts"
-import { TransactionQueueManager, TransactionService } from "src/backend"
+import { TransactionService } from "src/backend"
 import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail, useTokenAction } from "src/hooks"
 import { SendComponent, AssetDropdown } from "."
 
@@ -363,12 +363,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       }
     }
 
-    // // Create a transaction queue item for better UX
-    // const newQueueId = transactionQueueService.addToQueue(
-    //   `Sending ${amount} ${selectedAsset.symbol}`,
-    //   110000, // 2 min 10 minute estimated duration
-    // )
-
     // Always close the modal as in the original behavior
     handleCloseAndReset()
 
@@ -455,51 +449,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           paylink,
         })
 
-        // // Create transaction record
-        // TransactionStore.createEmailPaymentTransaction(
-        //   newQueueId,
-        //   txHash,
-        //   "Pay To Email",
-        //   {
-        //     symbol: selectedAsset.symbol,
-        //     name: selectedAsset.name,
-        //     address: selectedAsset.address,
-        //     logo: selectedAsset.logo,
-        //     amount: parseFloat(amount),
-        //     decimals: selectedAsset.decimals,
-        //     price: selectedAsset.price || 0,
-        //   },
-        //   resultEmail,
-        //   escrowSecret,
-        //   senderAddress,
-        //   partialAddress,
-        //   resultTokenAddress,
-        //   paylink,
-        // )
-
-        // const paymentData = {
-        //   escrowSecret,
-        //   obsidionAccountAddress: senderAddress,
-        //   partialAddress,
-        //   generatedPaylink: paylink,
-        //   timestamp: Date.now(),
-        //   recipientEmail: email,
-        //   amount: amount,
-        //   assetSymbol: selectedAsset.symbol,
-        //   assetPrice: selectedAsset.price || 0,
-        // }
-
-        // // mark as being mined
-        // transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
         // Wait for the transaction to complete
         await result.txPromise
-
-        // // Update status to completed
-        // transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
-
-        // Update transaction with completion information
-        // TransactionStore.updateTransactionCompletion(newQueueId, "success", Date.now())
 
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
 
@@ -560,7 +511,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           decimals: selectedAsset.decimals,
         }
 
-        // transactionQueueService.updateStatus(newQueueId, "proving and sending", 40)
         console.log("recipientAddress: ", recipientAddress)
 
         // Now use the single sendToken method with source and destination types
@@ -590,31 +540,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           },
         )
 
-        // Add token transaction to account storage
-        // TransactionStore.addTokenTransaction(
-        //   transactionType as TokenAction,
-        //   {
-        //     address: selectedAsset.address,
-        //     name: selectedAsset.name,
-        //     symbol: selectedAsset.symbol,
-        //     decimals: selectedAsset.decimals,
-        //     logo: selectedAsset.logo,
-        //     amount: Number(amount),
-        //     price: selectedAsset.price,
-        //   } as TokenInTxService,
-        //   "success",
-        //   txHash,
-        //   recipient.value,
-        //   newQueueId, // Add queue ID here
-        // )
-
-        // transactionQueueService.updateStatus(newQueueId, "mining", 80, undefined, txHash)
-
         // Wait for full transaction result first
         const finalResult = await txResult.txPromise
-
-        // // Update transaction with completion information with the correct timestamp
-        // TransactionStore.updateTransactionCompletion(newQueueId, "success", Date.now())
 
         // transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, finalResult.txHash)
@@ -633,18 +560,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       loadAssets(true)
     } catch (error) {
       console.error("Transaction error:", error)
-      // const completionTime = Date.now()
       setError("Transaction failed: " + (error instanceof Error ? error.message : "Unknown error"))
 
       // Mark completion for failed transaction with the correct timestamp
-      // TransactionStore.updateTransactionCompletion(newQueueId, "failed", completionTime)
-
-      // transactionQueueService.updateStatus(
-      //   newQueueId,
-      //   "failed",
-      //   100,
-      //   error instanceof Error ? error.message : "Transaction failed",
-      // )
       transactionService.completeTransaction(
         newQueueId!, // temp
         QueueStatus.FAILED,

@@ -86,7 +86,7 @@ import {
   TokenActionEnum,
 } from "@obsidion/sdk"
 import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/types"
-import { TOKEN_ACTIONS } from "../../src/backend/services/constants"
+import { TOKEN_ACTIONS } from "../../src/backend/services/transactions/constants"
 import { EmailAction } from "../../src/hooks"
 import { IDAction } from "../../src/hooks/useIdentityRegistry"
 import EventEmitter from "eventemitter3"

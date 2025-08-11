@@ -33,7 +33,7 @@ import {
   QUEUE_STATUS,
   LOG_PREFIX,
   TRANSACTION_ACTIONS,
-} from "../constants"
+} from "./constants"
 
 export class TransactionStore {
   private static isActivelyMonitoring = false

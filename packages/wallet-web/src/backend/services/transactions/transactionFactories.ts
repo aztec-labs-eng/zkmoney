@@ -15,7 +15,7 @@ import {
   AccountCreationAction,
   AccountActions,
 } from "src/types"
-import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "src/backend/services/constants"
+import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "./constants"
 
 export enum ACTION {
   action = "action",
