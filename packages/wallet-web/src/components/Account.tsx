@@ -13,7 +13,7 @@ import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
-  useAccountModal,
+  useAccountCreateModal,
   useNetworkContext,
 } from "src/contexts"
 import numeral from "numeral"
@@ -24,7 +24,7 @@ export function AccountDisplay() {
   const { pxe } = useNetworkContext()
   const { showUnlockModal, obsidionAccount } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset } = useAssetContext()
-  const { showAccountCreateModal } = useAccountModal()
+  const { showAccountCreateModal } = useAccountCreateModal()
 
   const [totalBalanceValue, setTotalBalanceValue] = useState<TotalBalanceValues | null>(null)
 

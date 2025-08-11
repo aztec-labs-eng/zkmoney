@@ -6,10 +6,9 @@ import {
   AssetProvider,
   NetworkProvider,
   UIConfigProvider,
-  AccountModalProvider,
+  AccountCreateModalProvider,
   ContractServiceProvider,
   UserPreferencesProvider,
-  EmailRegistrationProvider,
 } from "src/contexts"
 import { Legal, PrivacyPolicy, TermsOfService } from "./components"
 import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
@@ -52,26 +51,24 @@ const App = () => {
                       <AccountProvider>
                         <AssetProvider>
                           <UserPreferencesProvider>
-                            <EmailRegistrationProvider>
-                              <AccountModalProvider>
-                                <PaymentLinkProvider>
-                                  <Routes>
-                                    <Route path="/" element={<Main />}>
-                                      <Route index element={null} />
-                                      <Route path="transactions" element={null} />
-                                      <Route path="apps" element={null} />
-                                      <Route path="addressbook" element={null} />
-                                      <Route path="email_payments" element={null} />
-                                      <Route path="identity" element={null} />
-                                      <Route path="note_discovery" element={null} />
-                                      <Route path="getinfo" element={null} />
-                                      <Route path="settings" element={null} />
-                                    </Route>
-                                    <Route path="*" element={<NotFound />} />
-                                  </Routes>
-                                </PaymentLinkProvider>
-                              </AccountModalProvider>
-                            </EmailRegistrationProvider>
+                            <AccountCreateModalProvider>
+                              <PaymentLinkProvider>
+                                <Routes>
+                                  <Route path="/" element={<Main />}>
+                                    <Route index element={null} />
+                                    <Route path="transactions" element={null} />
+                                    <Route path="apps" element={null} />
+                                    <Route path="addressbook" element={null} />
+                                    <Route path="email_payments" element={null} />
+                                    <Route path="identity" element={null} />
+                                    <Route path="note_discovery" element={null} />
+                                    <Route path="getinfo" element={null} />
+                                    <Route path="settings" element={null} />
+                                  </Route>
+                                  <Route path="*" element={<NotFound />} />
+                                </Routes>
+                              </PaymentLinkProvider>
+                            </AccountCreateModalProvider>
                           </UserPreferencesProvider>
                         </AssetProvider>
                       </AccountProvider>

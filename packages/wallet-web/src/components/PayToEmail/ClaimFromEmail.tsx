@@ -7,7 +7,7 @@ import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useEmail, usePayToEmail } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TokenService, TokenStorage } from "src/backend"
-import { useAccountModal } from "src/contexts/useAccountModalContext"
+import { useAccountCreateModal } from "src/contexts/useAccountModalContext"
 import assert from "assert"
 
 export function ClaimFromEmail() {
@@ -23,7 +23,7 @@ export function ClaimFromEmail() {
   const [success, setSuccess] = useState(false)
   const { obsidionAccount, accountExists } = useAccountContext()
   const { pxe, aztecNode } = useNetworkContext()
-  const { showAccountCreateModal } = useAccountModal()
+  const { showAccountCreateModal } = useAccountCreateModal()
   const [copiedTxId, setCopiedTxId] = useState(false)
   const [txId, setTxId] = useState<string | null>(null)
 

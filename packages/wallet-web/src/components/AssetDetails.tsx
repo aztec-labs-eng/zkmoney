@@ -2,14 +2,7 @@ import cn from "classnames"
 import { useEffect, useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon, XIcon, Shield, GlobeIcon } from "lucide-react"
 import { AztecAddress } from "@aztec/aztec.js"
-import {
-  EmailPaymentActionEnum,
-  getPaymentOptions,
-  QueueStatus,
-  TokenActionEnum,
-  TokenTransactionResult,
-  Visibility,
-} from "@obsidion/sdk"
+import { QueueStatus, TokenActionEnum, TokenTransactionResult, Visibility } from "@obsidion/sdk"
 import { compAddrToAztecAddrStr, shortenAddress } from "src/utils"
 import {
   useAccountContext,
@@ -50,12 +43,11 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     tokenService,
     abortBalanceLoading,
   } = useAssetContext()
-  const { autoAddEmailRecipient, validateAndUpdateEmailContact } = useEmail()
-
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
   )
-  const { payToEmailService, sendPaylinkEmail } = usePayToEmail()
+  const { autoAddEmailRecipient, validateAndUpdateEmailContact } = useEmail()
+  const { payToEmailService, sendPaylinkEmail, sendPaymentToEmail } = usePayToEmail()
 
   // Get the showPaymentLinkModal function from context
   const { showPaymentLinkModal } = usePaymentLinkContext()
@@ -390,7 +382,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       setError(undefined)
       setSendTxHash(undefined)
 
-      // TODO: replace below with usePayToEmail hook's sendPaymentToEmail
       // Handle email recipient differently than direct transfers
       if (isEmailRecipient) {
         if (!payToEmailService) {
@@ -398,78 +389,31 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           return
         }
 
-        // Create transaction queue item - estimated 30s for full process
-        newQueueId = transactionService.startTrackingTx(
-          EmailPaymentActionEnum.PAY,
-          240000,
-          payToEmailService,
-        )
-
-        // Get payment options
-        if (!pxe) {
-          setError("PXE not initialized")
-          return
-        }
-        const paymentOptions = await getPaymentOptions()
-
-        // Use the escrow process for unregistered emails via the service
-        const result = await payToEmailService.createPayToEmail(
-          email,
-          amount,
-          selectedAsset,
-          paymentOptions,
-        )
-
-        // Get the initial result data
-        const {
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          email: resultEmail,
-          tokenAddress: resultTokenAddress,
-        } = result
-
-        const txHash = (await result.txHash).toString()
-
-        // Generate and store the payment link
-        const paylink = payToEmailService.generatePaymentLink(
-          escrowSecret,
-          senderAddress,
-          partialAddress,
-          resultTokenAddress,
-        )
-
-        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
-          token: { ...usedToken },
-          recipient: email,
-          escrowSecret,
-          obsidionAccountAddress: senderAddress,
-          partialAddress,
-          tokenAddress: resultTokenAddress,
-          paylink,
-        })
-
-        // Wait for the transaction to complete
-        await result.txPromise
-
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
-
-        // Note: We don't auto-add unregistered emails to the address book
-        // since they don't have a real address until they claim the payment
-        const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+        const result = await sendPaymentToEmail(email, amount, selectedAsset, false)
+        const { txHash, paymentLink: paylink } = result
 
         // Show the payment link in a separate modal
         if (showPaymentLinkModal) {
+          // // Get payment options
+          if (!pxe) {
+            setError("PXE not initialized")
+            return
+          }
+
+          // Note: We don't auto-add unregistered emails to the address book
+          // since they don't have a real address until they claim the payment
+          const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+
           //send the email
           let emailSent = false
-          const result = await sendPaylinkEmail(email, paylink, txHash, networkId)
+          const result = await sendPaylinkEmail(email, paylink!, txHash!, networkId)
           if (result) {
             emailSent = true
           }
 
           showPaymentLinkModal(
             {
-              paymentLink: paylink,
+              paymentLink: paylink!,
               email: email,
               amount: amount,
               symbol: selectedAsset.symbol,
@@ -543,7 +487,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         // Wait for full transaction result first
         const finalResult = await txResult.txPromise
 
-        // transactionQueueService.updateStatus(newQueueId, "success", 100, undefined, txHash)
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, finalResult.txHash)
       }
 

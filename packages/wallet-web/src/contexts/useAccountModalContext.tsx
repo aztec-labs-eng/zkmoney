@@ -1,29 +1,67 @@
-import { createContext, useContext, ReactNode, useState, useEffect, useRef } from "react"
+import {
+  createContext,
+  useContext,
+  ReactNode,
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+} from "react"
 import { useLocation } from "react-router-dom"
+import { TxExecutionRequest } from "@aztec/aztec.js"
 import { AccountCreate } from "../components/modals/AccountCreate"
 import { useAccountContext } from "./useAccountContext"
-import { NETWORK, NetworkStorage } from "src/backend"
+import {
+  NETWORK,
+  NetworkStorage,
+  EmailStorage,
+  ObsidionAccountWalletWithKey,
+  JwtInput,
+  EmailRegistryService,
+  TransactionService,
+  QueueStatus,
+} from "src/backend"
+import { EmailAction } from "src/hooks"
 
-interface AccountModalContextProps {
+interface AccountCreateModalContextProps {
   showAccountCreateModal: () => void
+  registerEmailInBackground: (
+    obsidionAccount: ObsidionAccountWalletWithKey,
+    processedJwt: JwtInput,
+    preEmailHash: bigint,
+    subHash: bigint,
+    emailRegistryService: any,
+    email: string,
+    emailTxRequest: TxExecutionRequest,
+  ) => Promise<{ txHash: string; queueId: string }>
+  isRegisteringEmail: boolean
+  emailRegistrationError: string | null
+  clearEmailRegistrationError: () => void
 }
 
-const AccountModalContext = createContext<AccountModalContextProps | undefined>(undefined)
+const AccountCreateModalContext = createContext<AccountCreateModalContextProps | undefined>(
+  undefined,
+)
 
-export const useAccountModal = () => {
-  const context = useContext(AccountModalContext)
+export const useAccountCreateModal = () => {
+  const context = useContext(AccountCreateModalContext)
   if (!context) {
-    throw new Error("useAccountModal must be used within AccountModalProvider")
+    throw new Error("useAccountCreateModal must be used within AccountCreateModalProvider")
   }
   return context
 }
 
 let refreshed = false
 
-export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
+export const AccountCreateModalProvider = ({ children }: { children: ReactNode }) => {
   const { accountExists } = useAccountContext()
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState<boolean>(false)
   const location = useLocation()
+
+  // Email registration state
+  const [isRegisteringEmail, setIsRegisteringEmail] = useState(false)
+  const [emailRegistrationError, setEmailRegistrationError] = useState<string | null>(null)
+  const transactionService = TransactionService.getInstance()
 
   // Keep track of routes where the user has dismissed the modal
   const dismissedRoutes = useRef<Set<string>>(new Set())
@@ -74,10 +112,107 @@ export const AccountModalProvider = ({ children }: { children: ReactNode }) => {
     setAccountCreateModalOpen(true)
   }
 
+  const registerEmailInBackground = useCallback(
+    async (
+      obsidionAccount: ObsidionAccountWalletWithKey,
+      processedJwt: JwtInput,
+      preEmailHash: bigint,
+      subHash: bigint,
+      emailRegistryService: EmailRegistryService,
+      email: string,
+      emailTxRequest: TxExecutionRequest,
+    ) => {
+      setIsRegisteringEmail(true)
+      setEmailRegistrationError(null)
+
+      const actionType = "Register Email"
+      const newQueueId = transactionService.startTrackingTx(
+        actionType,
+        240000,
+        emailRegistryService,
+        {
+          email,
+        },
+      )
+
+      try {
+        // Register email
+        const resultPromise = await emailRegistryService.registerEmail(
+          obsidionAccount,
+          processedJwt,
+          preEmailHash,
+          subHash,
+          undefined,
+          undefined,
+          emailTxRequest,
+        )
+
+        const txHash = await resultPromise.txHash
+        transactionService.recordTransaction(newQueueId, txHash, EmailAction.Register, {
+          email,
+        })
+        try {
+          const result = await resultPromise.txPromise
+
+          // Complete the transaction
+          transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, result.txHash)
+
+          console.log(
+            "Saving email to cache for address:",
+            obsidionAccount.getAddress().toString(),
+            "email:",
+            result.email,
+          )
+          EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), result.email)
+
+          // Add the sub to the backend
+          console.log("adding subhash to backend")
+          await emailRegistryService.sendSubHashToBackend(preEmailHash, subHash)
+        } catch (err) {
+          transactionService.completeTransaction(
+            newQueueId,
+            QueueStatus.FAILED,
+            undefined,
+            err instanceof Error ? err.message : "Unknown error",
+          )
+
+          console.error("Failed to register email: ", err)
+          setEmailRegistrationError(
+            `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
+          )
+        } finally {
+          setIsRegisteringEmail(false)
+        }
+
+        // Return immediately with txHash and queueId
+        return { txHash, queueId: newQueueId }
+      } catch (err) {
+        setIsRegisteringEmail(false)
+        setEmailRegistrationError(
+          `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
+        )
+        throw err
+      }
+    },
+    [],
+  )
+
+  const clearEmailRegistrationError = useCallback(() => {
+    setEmailRegistrationError(null)
+  }, [])
+
   return (
-    <AccountModalContext.Provider value={{ showAccountCreateModal }}>
+    <AccountCreateModalContext.Provider
+      value={{
+        showAccountCreateModal,
+        registerEmailInBackground,
+        isRegisteringEmail,
+        emailRegistrationError,
+        clearEmailRegistrationError,
+      }}
+    >
       <AccountCreate opened={accountCreateModalOpen} onClose={handleCloseModal} />
       {children}
-    </AccountModalContext.Provider>
+    </AccountCreateModalContext.Provider>
   )
 }
