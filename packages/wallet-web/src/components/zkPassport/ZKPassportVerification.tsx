@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { QRCodeSVG } from "qrcode.react"
-import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
 import { useAccountContext, useNetworkContext } from "src/contexts"
+import { useIdentityRegistry } from "src/hooks"
 import { RefreshCw, Shield, Trash2, QrCode, X, Check } from "lucide-react"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
 

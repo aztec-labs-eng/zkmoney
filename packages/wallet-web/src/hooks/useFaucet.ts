@@ -2,14 +2,14 @@ import { useCallback } from "react"
 import { assert } from "ts-essentials"
 import { TokenStorage, TransactionService } from "../backend"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
-import { ContractName, ContractService, TokenService, QueueStatus } from "@obsidion/sdk"
+import { ContractName, ContractService, TokenService, QueueStatus, Token } from "@obsidion/sdk"
 import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils/faucet"
 
 export function useFaucet(tokenService: TokenService | null) {
   // Service status tracking is now handled automatically by TransactionService
 
   const getFaucet = useCallback(
-    async (tokenType: string): Promise<void> => {
+    async (tokenType: string): Promise<Token | undefined> => {
       console.log("deployAndFaucet...")
 
       const transactionService = TransactionService.getInstance()
@@ -75,6 +75,8 @@ export function useFaucet(tokenService: TokenService | null) {
         await result.txPromise
 
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
+
+        return token
       } catch (error) {
         console.error("Error in getFaucet:", error)
         transactionService.completeTransaction(

@@ -285,7 +285,9 @@ export function PayToEmail() {
       hasAttemptedLoad.current = true
 
       // If assets are empty or null, try to load them
-      loadAssets()
+      loadAssets({
+        onlyPrivateOrPublic: "private",
+      })
     } else if (assets && assets.length > 0 && !selectedAsset) {
       setSelectedAsset(assets[0])
       console.log("Setting initial selectedAsset:", assets[0].symbol)
@@ -513,15 +515,13 @@ export function PayToEmail() {
     setIsFaucetLoading(true)
     try {
       // Request tokens from the faucet
-      const token = await faucetService.getFaucet(tokenType)
+      const token = await getFaucet(tokenType)
       if (!token) return
       await loadAssets({
         skipLocal: true,
         tokensToUpdateBalance: [token],
         onlyPrivateOrPublic: "private",
       })
-      await getFaucet(tokenType)
-      await loadAssets(true)
       setIsFaucetModalOpen(false)
     } catch (error) {
       console.error("Faucet error:", error)

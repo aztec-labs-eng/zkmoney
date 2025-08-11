@@ -1,5 +1,5 @@
-import { ASSET_CONSTANTS } from "src/backend"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "src/backend"
+import { ASSET_CONSTANTS } from "./constants"
 
 export type FaucetAsset = {
   name: string

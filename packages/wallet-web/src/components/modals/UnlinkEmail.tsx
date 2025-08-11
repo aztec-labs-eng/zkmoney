@@ -1,7 +1,6 @@
 import { useEffect } from "react"
 import { Loader2, Mail, Info, X } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { useAccountContext } from "src/contexts"
 import { useEmail } from "src/hooks"
 
 interface UnlinkEmailModalProps {
@@ -10,15 +9,7 @@ interface UnlinkEmailModalProps {
 }
 
 export function UnlinkEmailModal({ opened, onClose }: UnlinkEmailModalProps) {
-  const {
-    emailRegistryService,
-    nonce,
-    isProcessing,
-    error,
-    success,
-    handleUnlinkEmailSuccess,
-    resetState,
-  } = useEmail()
+  const { nonce, isProcessing, error, success, handleUnlinkEmailSuccess, resetState } = useEmail()
 
   // Auto-close when email is unlinked
   useEffect(() => {

@@ -21,10 +21,9 @@ import {
   useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText, useTokenAction, useFaucet } from "src/hooks"
+import { useCopyText, useFaucet } from "src/hooks"
 import { TokenStorage } from "src/backend"
-import { AddTokenModal, RemoveTokenModal } from "./modals"
-import { FaucetModal } from "./modals/FaucetModal"
+import { AddTokenModal, RemoveTokenModal, FaucetModal } from "./modals"
 
 const ITEMS_PER_PAGE = 10
 
@@ -57,15 +56,13 @@ export function Balance() {
     setIsFaucetLoading(true)
     try {
       // Request assets from the faucet - pass the asset type if the service supports it
-      const token = await faucetService.getFaucet(tokenType)
+      const token = await getFaucet(tokenType)
       if (!token) return
       loadAssets({
         skipLocal: true,
         tokensToUpdateBalance: [token],
         onlyPrivateOrPublic: "private",
       })
-      await getFaucet(tokenType)
-      loadAssets(true)
     } catch (error) {
       console.error("Faucet error:", error)
       // Update queue status to failed with error message

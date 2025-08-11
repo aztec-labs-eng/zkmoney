@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 import { CopyIconButton } from ".."
 import { useAccountContext, useNetworkContext, useAssetContext } from "src/contexts"
 import { QRCodeSVG } from "qrcode.react"
-import { NetworkStorage, Token } from "src/backend"
+import { NetworkStorage, Token, TokenStorage } from "src/backend"
 import { CreateEntry } from "./CreateEntry"
 import { AddTokenModal } from "./AddToken"
 import { useAddressBook, useTokenAction } from "src/hooks"
@@ -78,15 +78,45 @@ export function ReceiveFunds(
     setAddTokenOpened(false)
   }
 
-  const handleAddToken = async (tokenData: { address: string; tokenInfo?: Token }) => {
+  // TODO: This is a duplicate of the handleAddToken in Balances.tsx
+  const handleAddToken = async (tokenData: { address: string; tokenInfo?: any }) => {
     console.log("Adding token...", tokenData.address)
+    if (!tokenService) {
+      console.error("PXE or Aztec Node or Token Service not found")
+      return
+    }
 
     try {
-      await addToken(tokenData.address)
-      // Refresh assets to show the new token
-      loadAssets(true)
+      let tokenInfo = tokenData.tokenInfo
+
+      // Only fetch token information if not already provided
+      if (!tokenInfo) {
+        console.log("Fetching token information for", tokenData.address)
+        tokenInfo = await tokenService.fetchTokenInformation(tokenData.address)
+        if (!tokenInfo) {
+          console.error("Token information not found")
+          return
+        }
+      } else {
+        console.log("Using provided token information for", tokenData.address)
+      }
+
+      const token = {
+        address: tokenData.address,
+        name: tokenInfo.name,
+        symbol: tokenInfo.symbol,
+        decimals: tokenInfo.decimals,
+      }
+
+      // Just add the token globally now
+      TokenStorage.addToken(token)
+
+      loadAssets({
+        skipLocal: true,
+        tokensToUpdateBalance: [token],
+      })
     } catch (error) {
-      console.error("Error adding token:", error)
+      console.error("Error adding asset:", error)
       throw error
     }
   }
@@ -284,15 +314,3 @@ export function ReceiveFunds(
     </>
   )
 }
-
-// Add these animations to your global CSS or tailwind config
-// @keyframes fadeIn {
-//   from { opacity: 0; }
-//   to { opacity: 1; }
-// }
-// @keyframes scaleIn {
-//   from { transform: scale(0.95); opacity: 0; }
-//   to { transform: scale(1); opacity: 1; }
-// }
-// .animate-fadeIn { animation: fadeIn 0.2s ease-out; }
-// .animate-scaleIn { animation: scaleIn 0.3s ease-out; }

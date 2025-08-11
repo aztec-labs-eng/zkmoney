@@ -1,13 +1,12 @@
 import { useState, useEffect } from "react"
 import { ArrowDownToLine, Copy, CheckCircle, AlertCircle, Loader2 } from "lucide-react"
-import { useAccountContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
 import { JwtInput } from "@obsidion/sdk"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { useEmail, usePayToEmail } from "src/hooks"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TokenService, TokenStorage } from "src/backend"
-import { useAccountCreateModal } from "src/contexts/useAccountModalContext"
+import { useAccountContext, useNetworkContext, useAccountCreateModal } from "src/contexts"
+import { useEmail, usePayToEmail } from "src/hooks"
 import assert from "assert"
 
 export function ClaimFromEmail() {

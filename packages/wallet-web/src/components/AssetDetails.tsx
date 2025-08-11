@@ -35,14 +35,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const {
-    loadAssets,
-    selectedAsset,
-    saveSelectedAsset,
-    assets,
-    tokenService,
-    // abortBalanceLoading,
-  } = useAssetContext()
+  const { loadAssets, selectedAsset, saveSelectedAsset, assets, tokenService } = useAssetContext()
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
   )
@@ -488,6 +481,17 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         const finalResult = await txResult.txPromise
 
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, finalResult.txHash)
+
+        loadAssets({
+          skipLocal: true,
+          tokensToUpdateBalance: [selectedToken],
+          onlyPrivateOrPublic:
+            sourceType === "private" && destinationType === "private"
+              ? "private"
+              : sourceType === "public" && destinationType === "public"
+              ? "public"
+              : undefined,
+        })
       }
 
       if (

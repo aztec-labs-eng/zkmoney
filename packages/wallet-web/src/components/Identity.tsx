@@ -286,7 +286,6 @@ export function Identity() {
       <UnlinkEmailModal
         opened={showUnlinkEmailModal}
         onClose={() => setShowUnlinkEmailModal(false)}
-        accountAddress={currentAccount?.address}
       />
       <UnlinkIdentity
         opened={showUnlinkIdentityModal}

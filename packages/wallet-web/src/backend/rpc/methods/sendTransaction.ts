@@ -11,7 +11,7 @@ import {
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import { getPaymentOptions } from "@obsidion/sdk"
+import { getPaymentOptions, QueueStatus } from "@obsidion/sdk"
 import { AccountStorage, ObsidionAccountWalletWithKey, NetworkStorage } from "src/backend"
 import { UIManager } from "../popupUIManager"
 import { registerContracts } from "./registerContract"
@@ -264,7 +264,7 @@ const addTransactionToAccount = async (
     timestamp: Date.now(),
     // Optional fields that can be added later through monitoring
     queueId: undefined,
-    detailedStatus: status === "pending" ? "mining" : undefined,
+    detailedStatus: status === QueueStatus.PENDING ? QueueStatus.MINING : undefined,
     progress: 0,
     startTime: Date.now(),
     description: "Contract Call",

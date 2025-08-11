@@ -1,6 +1,5 @@
 export * from "./AddressBookService"
 export * from "./ObsidionRpcService"
-export * from "./AssetConstants"
 export * from "./libs"
 export * from "./storages"
 export * from "./transactions"

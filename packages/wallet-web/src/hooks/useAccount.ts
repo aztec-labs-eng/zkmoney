@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from "react"
+import { useEffect, useState } from "react"
 import { CompleteAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
