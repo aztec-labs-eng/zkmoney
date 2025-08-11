@@ -8,15 +8,9 @@ import {
   ContractService,
   getPaymentOptions,
   QueueStatus,
-  TransactionProgress,
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
-import {
-  IdentityStorage,
-  ObsidionAccountWalletWithKey,
-  TransactionQueueManager,
-  TransactionService,
-} from "src/backend"
+import { IdentityStorage, ObsidionAccountWalletWithKey, TransactionService } from "src/backend"
 import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
 import assert from "assert"
 
@@ -253,7 +247,6 @@ export const useIdentityRegistry = () => {
 
   const addZkIDtoRegistry = useCallback(
     async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
-      let queueService: TransactionQueueManager | undefined
       let newQueueId: string | undefined
 
       try {
@@ -283,11 +276,11 @@ export const useIdentityRegistry = () => {
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
         assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsAddingZkID(false)
-        if (queueService && newQueueId && !identityRegistryAddress) {
-          queueService.updateStatus(
+        if (transactionService && newQueueId && !identityRegistryAddress) {
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
-            TransactionProgress.FAILED,
+            undefined,
             "Identity registry not deployed yet",
           )
         }
@@ -325,7 +318,7 @@ export const useIdentityRegistry = () => {
         console.error("Error adding ZKPassport ID to registry:", error)
 
         // Update queue status if queue service was initialized
-        if (queueService && newQueueId) {
+        if (transactionService && newQueueId) {
           transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
@@ -353,7 +346,6 @@ export const useIdentityRegistry = () => {
 
   const removeZkIDWithAddress = useCallback(
     async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
-      let queueService: TransactionQueueManager | undefined
       let newQueueId: string | undefined
 
       try {
@@ -418,7 +410,7 @@ export const useIdentityRegistry = () => {
         console.error("Error removing ZKPassport ID with address:", error)
 
         // Update queue status if queue service was initialized
-        if (queueService && newQueueId) {
+        if (transactionService && newQueueId) {
           transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
@@ -441,7 +433,6 @@ export const useIdentityRegistry = () => {
 
   const removeZkIDWithProof = useCallback(
     async (obsidionAccount?: ObsidionAccountWalletWithKey) => {
-      let queueService: TransactionQueueManager | undefined
       let newQueueId: string | undefined
 
       try {
@@ -469,11 +460,11 @@ export const useIdentityRegistry = () => {
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
         assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsRemovingZkID(false)
-        if (queueService && newQueueId && !identityRegistryAddress) {
-          queueService.updateStatus(
+        if (transactionService && newQueueId && !identityRegistryAddress) {
+          transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
-            TransactionProgress.FAILED,
+            undefined,
             "Identity registry not deployed yet",
           )
         }
@@ -516,7 +507,7 @@ export const useIdentityRegistry = () => {
         console.error("Error removing ZKPassport ID with proof:", error)
 
         // Update queue status if queue service was initialized
-        if (queueService && newQueueId) {
+        if (transactionService && newQueueId) {
           transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
