@@ -2,7 +2,8 @@ import { useState, useEffect } from "react"
 import { useLocation } from "react-router-dom"
 import { Mail, ArrowDownToLine } from "lucide-react"
 import cn from "classnames"
-import { PayToEmail, ClaimFromEmail } from "src/components"
+import { PayToEmail } from "./emailPayment/PayToEmail"
+import { ClaimFromEmail } from "./emailPayment/ClaimFromEmail"
 
 export function EmailPayments() {
   const [activeTab, setActiveTab] = useState<"send" | "claim">("send")

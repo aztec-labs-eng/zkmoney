@@ -3,10 +3,8 @@ export * from "./modals"
 export * from "./popups"
 export * from "./legal"
 export * from "./layout"
-export * from "./transaction"
 export * from "./utils"
 export * from "./asset"
-export * from "./emailPayment"
 
 // page files
 export * from "./Home"

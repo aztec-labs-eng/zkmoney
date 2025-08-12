@@ -16,8 +16,8 @@ import {
   EmailPayments,
   PXEDashboard,
   Identity,
-  TransactionToastContainer,
 } from "src/components"
+import { TransactionToastContainer } from "../components/transaction/TransactionToastContainer"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 
@@ -91,12 +91,6 @@ export function Main() {
         </div>
 
         {/* Global Toast Container with portal styling to keep it above everything */}
-        {/* <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
-          <div className="pointer-events-auto">
-            <TransactionToastContainer transactionQueueService={transactionQueueService} />
-          </div>
-        </div>
-         */}
         <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
           <div className="pointer-events-auto">
             <TransactionToastContainer />

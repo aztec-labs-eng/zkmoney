@@ -1,7 +1,10 @@
 import { useState } from "react"
 import { AccountsManager, AccountCreate } from "./modals"
 import { useNoteDiscovery } from "../hooks/useNoteDiscovery"
-import { LoadingState, RefreshButton, NotesSection, Header } from "./noteDiscovery/index"
+import { Header } from "./noteDiscovery/Header"
+import { NotesSection } from "./noteDiscovery/NotesSection"
+import { RefreshButton } from "./noteDiscovery/RefreshButton"
+import { LoadingState } from "./noteDiscovery/LoadingState"
 
 export function NoteDiscovery() {
   const {

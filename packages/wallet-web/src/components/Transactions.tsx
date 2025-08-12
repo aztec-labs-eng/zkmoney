@@ -1,16 +1,13 @@
 import { useEffect, useState, useCallback, useRef } from "react"
 import { AccountStorage, TransactionStore, TransactionQueueManager } from "src/backend"
 import { Transaction, EmailPaymentTransaction } from "src/types"
-import {
-  RegeneratePaylink,
-  RefundDeposit,
-  FilterToolbar,
-  TransactionList,
-  CopyNotification,
-  ITEMS_PER_PAGE,
-  filterTransactions,
-  canRegeneratePaylink,
-} from "src/components"
+import { canRegeneratePaylink, filterTransactions, ITEMS_PER_PAGE } from "./transaction/utils"
+import { FilterToolbar } from "./transaction/FilterToolbar"
+import { TransactionList } from "./transaction/TransactionList"
+import { CopyNotification } from "./transaction/CopyNotification"
+import { RegeneratePaylink } from "./emailPayment/RegeneratePaylink"
+import { RefundDeposit } from "./emailPayment/RefundDeposit"
+
 export function Transactions() {
   // State for transactions and loading
   const [transactionsLoading, setTransactionsLoading] = useState(false)
