@@ -16,7 +16,6 @@ import { Asset } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
-import { assert } from "ts-essentials"
 
 const SELECTED_ASSET_KEY = "obsidion_selected_asset"
 
@@ -26,6 +25,7 @@ type LoadAssetsOptions = {
   skipLocal?: boolean
   onlyPrivateOrPublic?: OnlyPrivateOrPublic
   tokensToUpdateBalance?: Token[]
+  bypassLoadingCheck?: boolean
 }
 
 export const useAsset = () => {
@@ -90,20 +90,20 @@ export const useAsset = () => {
   }, [tokenService])
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    if (!tokenService || assetsLoading) {
-      console.log("Skipping loadAssets, already loading or no tokenService")
-      return
-    }
+    const { skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } = options
 
-    if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
-      setAssetsLoading(false)
+    if (!tokenService || (assetsLoading && !bypassLoadingCheck)) {
+      console.log("Skipping loadAssets, already loading or no tokenService")
       return
     }
 
     console.log("loadAssets...")
     setAssetsLoading(true)
 
-    const { skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance } = options
+    if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
+      setAssetsLoading(false)
+      return
+    }
 
     // Get all tokens, not just current account tokens
     let tokensToLoad = tokensToUpdateBalance ?? TokenStorage.getTokens()
@@ -433,7 +433,7 @@ export const useAsset = () => {
       switch (message.type) {
         case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ:
           console.log("Received OBSIDION_LOAD_ASSET_REQ request")
-          loadAssets()
+          loadAssets({ bypassLoadingCheck: true })
           break
         default:
           console.warn("Unhandled message type in BroadcastChannel:", message.type)

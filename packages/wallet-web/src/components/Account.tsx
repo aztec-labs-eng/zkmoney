@@ -100,7 +100,9 @@ export function AccountDisplay() {
   }
 
   const handleRefresh = async () => {
-    await loadAssets()
+    await loadAssets({
+      bypassLoadingCheck: true,
+    })
   }
 
   return (

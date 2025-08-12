@@ -6,11 +6,9 @@ import { ContractName, ContractService, TokenService, QueueStatus, Token } from 
 import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
 
 export function useFaucet(tokenService: TokenService | null) {
-  // Service status tracking is now handled automatically by TransactionService
-
   const getFaucet = useCallback(
     async (tokenType: string): Promise<Token | undefined> => {
-      console.log("deployAndFaucet...")
+      console.log("[useFaucet] getFaucet...")
 
       const transactionService = TransactionService.getInstance()
 
@@ -66,8 +64,6 @@ export function useFaucet(tokenService: TokenService | null) {
           price: getPriceForSymbol(token.symbol),
         })
 
-        console.log("receivedTokens in useFaucet: ", receivedTokens[0])
-
         transactionService.recordTransaction(newQueueId, txHash, FaucetActionEnum.FAUCET, {
           token: receivedTokens[0],
         })
@@ -76,7 +72,6 @@ export function useFaucet(tokenService: TokenService | null) {
 
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
 
-        console.log("returning token in getFaucet...")
         return token
       } catch (error) {
         console.error("Error in getFaucet:", error)

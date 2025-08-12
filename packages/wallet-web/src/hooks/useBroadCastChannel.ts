@@ -66,7 +66,13 @@ export function useBroadCastChannel() {
     return origin === getWalletURL()
   }
 
-  const isValidWindow = (from: PopupMessageFrom) => {
+  const isValidWindow = (data: PopupMessage) => {
+    const from = data.from
+    const type = data.type
+
+    // special case: load asset request is allowed from any origin
+    if (type === POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ) return true
+
     const walletURL = getWalletURL()
     if (from === "popup") {
       return window.location.origin === walletURL
@@ -97,7 +103,7 @@ export function useBroadCastChannel() {
       return false
     }
 
-    if (!isValidWindow(event.data.from)) {
+    if (!isValidWindow(event.data)) {
       console.warn("Received message from invalid origin:", event.data.from)
       return false
     }

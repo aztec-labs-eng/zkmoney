@@ -401,6 +401,7 @@ export function PayToEmail() {
               ]
             : [],
           onlyPrivateOrPublic: "private",
+          bypassLoadingCheck: true,
         })
       }
     } catch (err) {

@@ -148,6 +148,13 @@ export const useAccount = () => {
     const newObsidionAccount = await getAccountContract(authenticatorService)
     if (!isDefined(newObsidionAccount, "newObsidionAccount")) return
     setObsidionAccount(newObsidionAccount)
+
+    // Trigger asset loading with bypass-loading-check option after account switch
+    sendMessage({
+      from: "original",
+      type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ,
+      payload: null,
+    } as PopupMessage)
   }
 
   const createAccount = async (

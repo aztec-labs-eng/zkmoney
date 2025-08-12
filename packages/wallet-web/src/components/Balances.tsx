@@ -57,13 +57,12 @@ export function Balance() {
     try {
       // Request assets from the faucet - pass the asset type if the service supports it
       const token = await getFaucet(tokenType)
-      console.log("token in handleFaucet: ", token)
       if (!token) return
-      console.log("calling loadAssets in handleFaucet...")
       loadAssets({
         skipLocal: true,
         tokensToUpdateBalance: [token],
         onlyPrivateOrPublic: "private",
+        bypassLoadingCheck: true,
       })
     } catch (error) {
       console.error("Faucet error:", error)
@@ -108,6 +107,7 @@ export function Balance() {
       loadAssets({
         skipLocal: true,
         tokensToUpdateBalance: [token],
+        bypassLoadingCheck: true,
       })
     } catch (error) {
       console.error("Error adding asset:", error)
@@ -133,6 +133,7 @@ export function Balance() {
         skipLocal: true,
         // Is this necessary???
         tokensToUpdateBalance: [token],
+        bypassLoadingCheck: true,
       })
     }
   }

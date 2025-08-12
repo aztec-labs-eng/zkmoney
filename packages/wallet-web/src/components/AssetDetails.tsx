@@ -491,6 +491,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
               : sourceType === "public" && destinationType === "public"
               ? "public"
               : undefined,
+          bypassLoadingCheck: true,
         })
       }
 

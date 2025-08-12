@@ -114,6 +114,7 @@ export function ReceiveFunds(
       loadAssets({
         skipLocal: true,
         tokensToUpdateBalance: [token],
+        bypassLoadingCheck: true,
       })
     } catch (error) {
       console.error("Error adding asset:", error)
