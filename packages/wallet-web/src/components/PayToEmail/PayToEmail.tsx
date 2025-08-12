@@ -286,7 +286,7 @@ export function PayToEmail() {
 
       // If assets are empty or null, try to load them
       loadAssets({
-        onlyPrivateOrPublic: "private",
+        onlyPrivateOrPublic: Visibility.PRIVATE,
       })
     } else if (assets && assets.length > 0 && !selectedAsset) {
       setSelectedAsset(assets[0])
@@ -400,7 +400,7 @@ export function PayToEmail() {
                 },
               ]
             : [],
-          onlyPrivateOrPublic: "private",
+          onlyPrivateOrPublic: Visibility.PRIVATE,
           bypassLoadingCheck: true,
         })
       }
@@ -521,7 +521,7 @@ export function PayToEmail() {
       await loadAssets({
         skipLocal: true,
         tokensToUpdateBalance: [token],
-        onlyPrivateOrPublic: "private",
+        onlyPrivateOrPublic: Visibility.PRIVATE,
       })
       setIsFaucetModalOpen(false)
     } catch (error) {

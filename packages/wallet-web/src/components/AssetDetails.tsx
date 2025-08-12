@@ -151,7 +151,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
 
     const availableBalance =
-      sourceType === "private" ? selectedAsset.privateBalance : selectedAsset.publicBalance
+      sourceType === Visibility.PRIVATE ? selectedAsset.privateBalance : selectedAsset.publicBalance
     if (parsedAmount > availableBalance) {
       setAmountError(`Insufficient ${sourceType} balance`)
     } else {
@@ -486,10 +486,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           skipLocal: true,
           tokensToUpdateBalance: [selectedToken],
           onlyPrivateOrPublic:
-            sourceType === "private" && destinationType === "private"
-              ? "private"
-              : sourceType === "public" && destinationType === "public"
-              ? "public"
+            sourceType === Visibility.PRIVATE && destinationType === Visibility.PRIVATE
+              ? Visibility.PRIVATE
+              : sourceType === Visibility.PUBLIC && destinationType === Visibility.PUBLIC
+              ? Visibility.PUBLIC
               : undefined,
           bypassLoadingCheck: true,
         })
@@ -603,7 +603,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                         }}
                         className="bg-primary/80 dark:bg-blue-900 h-full rounded-lg flex items-center justify-between px-3 py-2 gap-2 font-semibold shadow-md relative overflow-hidden"
                       >
-                        {sourceType === "private" && amount && (
+                        {sourceType === Visibility.PRIVATE && amount && (
                           <div
                             className="absolute inset-0 bg-white dark:bg-black opacity-40 transition-[width] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
                             style={{

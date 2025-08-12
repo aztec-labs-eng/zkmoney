@@ -1,4 +1,4 @@
-import { Balance } from "src/backend"
+import { Balance, Visibility } from "src/backend"
 
 export const BALANCE_STORAGE_KEY = "obsidion_balances"
 
@@ -47,7 +47,7 @@ export class BalanceStorage {
     accountCompleteAddress: string,
     token: string,
     balance: Balance,
-    onlyPrivateOrPublic?: "private" | "public",
+    onlyPrivateOrPublic?: Visibility,
   ) {
     const balances = this.loadBalances(accountCompleteAddress) ?? new Map<string, Balance>()
 
@@ -55,13 +55,13 @@ export class BalanceStorage {
       // Get existing balance for this token, or create a default one
       const existingBalance = balances.get(token) ?? { privateBalance: 0, publicBalance: 0 }
 
-      if (onlyPrivateOrPublic === "private") {
+      if (onlyPrivateOrPublic === Visibility.PRIVATE) {
         // Only update private balance, keep existing public balance
         balances.set(token, {
           privateBalance: balance.privateBalance,
           publicBalance: existingBalance.publicBalance,
         })
-      } else if (onlyPrivateOrPublic === "public") {
+      } else if (onlyPrivateOrPublic === Visibility.PUBLIC) {
         // Only update public balance, keep existing private balance
         balances.set(token, {
           privateBalance: existingBalance.privateBalance,

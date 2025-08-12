@@ -160,13 +160,13 @@ export function SendComponent({
               }`}
             >
               <div className="flex items-center">
-                {sourceType === "private" ? (
+                {sourceType === Visibility.PRIVATE ? (
                   <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
                 ) : (
                   <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
                 )}
                 <span className="text-sm font-medium">
-                  {sourceType === "private" ? "Private" : "Public"}
+                  {sourceType === Visibility.PRIVATE ? "Private" : "Public"}
                 </span>
               </div>
               {!isUnregisteredEmail && (
@@ -219,13 +219,13 @@ export function SendComponent({
               }`}
             >
               <div className="flex items-center">
-                {destinationType === "private" ? (
+                {destinationType === Visibility.PRIVATE ? (
                   <Shield className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
                 ) : (
                   <GlobeIcon className="w-4 h-4 mr-2 text-purple-500 dark:text-blue-400" />
                 )}
                 <span className="text-sm font-medium">
-                  {destinationType === "private" ? "Private" : "Public"}
+                  {destinationType === Visibility.PRIVATE ? "Private" : "Public"}
                 </span>
               </div>
               {!isUnregisteredEmail && (

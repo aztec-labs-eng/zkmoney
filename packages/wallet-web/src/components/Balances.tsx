@@ -22,7 +22,7 @@ import {
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { useCopyText, useFaucet } from "src/hooks"
-import { TokenStorage } from "src/backend"
+import { TokenStorage, Visibility } from "src/backend"
 import { AddTokenModal, RemoveTokenModal, FaucetModal } from "./modals"
 
 const ITEMS_PER_PAGE = 10
@@ -61,7 +61,7 @@ export function Balance() {
       loadAssets({
         skipLocal: true,
         tokensToUpdateBalance: [token],
-        onlyPrivateOrPublic: "private",
+        onlyPrivateOrPublic: Visibility.PRIVATE,
         bypassLoadingCheck: true,
       })
     } catch (error) {

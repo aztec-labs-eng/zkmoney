@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { useEffect } from "react"
+import { GoogleOAuthProvider } from "@react-oauth/google"
 import "./index.css"
 import {
   AccountProvider,
@@ -9,11 +10,9 @@ import {
   AccountCreateModalProvider,
   ContractServiceProvider,
   UserPreferencesProvider,
+  PaymentLinkProvider,
 } from "src/contexts"
-import { Legal, PrivacyPolicy, TermsOfService } from "./components"
-import { PaymentLinkProvider } from "src/contexts/PaymentLinkContext"
-import { GoogleOAuthProvider } from "@react-oauth/google"
-import { NotFound } from "./components/NotFound"
+import { Legal, PrivacyPolicy, TermsOfService, NotFound } from "./components"
 import { Main, WalletPopup } from "./pages"
 import Plausible from "plausible-tracker"
 

@@ -11,6 +11,7 @@ import {
   NetworkStorage,
   ContractService,
   ContractName,
+  Visibility,
 } from "src/backend"
 import { Asset } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
@@ -19,11 +20,9 @@ import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
 
 const SELECTED_ASSET_KEY = "obsidion_selected_asset"
 
-type OnlyPrivateOrPublic = "private" | "public"
-
 type LoadAssetsOptions = {
   skipLocal?: boolean
-  onlyPrivateOrPublic?: OnlyPrivateOrPublic
+  onlyPrivateOrPublic?: Visibility
   tokensToUpdateBalance?: Token[]
   bypassLoadingCheck?: boolean
 }
@@ -97,7 +96,7 @@ export const useAsset = () => {
       return
     }
 
-    console.log("loadAssets...")
+    console.log("loadAssets w/ options: ", options)
     setAssetsLoading(true)
 
     if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
@@ -140,7 +139,7 @@ export const useAsset = () => {
     tokenService: TokenService,
     tokens: Token[],
     isLocal = false,
-    onlyPrivateOrPublic?: OnlyPrivateOrPublic,
+    onlyPrivateOrPublic?: Visibility,
   ) => {
     try {
       let balances: Balances | undefined = {}
@@ -237,7 +236,7 @@ export const useAsset = () => {
     token: Token,
     isBalanceFetched: boolean,
     balances: Balances,
-    onlyPrivateOrPublic?: OnlyPrivateOrPublic,
+    onlyPrivateOrPublic?: Visibility,
   ) => {
     const constAssetParams = matchTokenToAssetConstant(token)
 
@@ -254,10 +253,10 @@ export const useAsset = () => {
     let privateBalance: number
     let publicBalance: number
 
-    if (isBalanceFetched && onlyPrivateOrPublic === "private") {
+    if (isBalanceFetched && onlyPrivateOrPublic === Visibility.PRIVATE) {
       privateBalance = tokenBalance?.privateBalance ?? 0
       publicBalance = defaultPublicBalance
-    } else if (isBalanceFetched && onlyPrivateOrPublic === "public") {
+    } else if (isBalanceFetched && onlyPrivateOrPublic === Visibility.PUBLIC) {
       privateBalance = defaultPrivateBalance
       publicBalance = tokenBalance?.publicBalance ?? defaultPublicBalance
     } else {
@@ -407,6 +406,9 @@ export const useAsset = () => {
         decimals: asset.decimals,
       }
 
+      // looks duplicate ofTokenStorage.addToken in getFaucet
+      // but this is needed for balance loading after importing account
+      // ( supposin prev token local storage is gone )
       TokenStorage.addToken(token)
 
       if (!isTokensToUpdateBalance) {

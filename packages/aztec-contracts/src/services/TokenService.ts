@@ -836,7 +836,7 @@ export class TokenService extends EventEmitter {
   public async getBalances(
     tokens: Token[],
     wallet?: ObsidionAccountWalletWithKey | AccountWallet,
-    onlyPrivateOrPublic?: "private" | "public",
+    onlyPrivateOrPublic?: Visibility,
   ): Promise<Balances | undefined> {
     wallet = wallet ?? this.userWallet
 
@@ -862,7 +862,7 @@ export class TokenService extends EventEmitter {
         const [privateBalanceResult, publicBalanceResult] = await Promise.all([
           // Private balance
           (async () => {
-            if (onlyPrivateOrPublic === "public") {
+            if (onlyPrivateOrPublic === Visibility.PUBLIC) {
               return 0
             }
             try {
@@ -879,7 +879,7 @@ export class TokenService extends EventEmitter {
 
           // Public balance
           (async () => {
-            if (onlyPrivateOrPublic === "private") {
+            if (onlyPrivateOrPublic === Visibility.PRIVATE) {
               return 0
             }
             try {
