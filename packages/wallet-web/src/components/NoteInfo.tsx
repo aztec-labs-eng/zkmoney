@@ -6,7 +6,7 @@ import { NotesSection } from "./noteDiscovery/NotesSection"
 import { RefreshButton } from "./noteDiscovery/RefreshButton"
 import { LoadingState } from "./noteDiscovery/LoadingState"
 
-export function NoteDiscovery() {
+export function NoteInfo() {
   const {
     notes,
     isLoading,

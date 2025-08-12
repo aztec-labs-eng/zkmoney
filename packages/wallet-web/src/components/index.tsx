@@ -17,7 +17,7 @@ export * from "./AddressBook"
 export * from "./EmailPayments"
 export * from "./Identity"
 export * from "./PXEDashboard"
-export * from "./NoteDiscovery"
+export * from "./NoteInfo"
 export * from "./Settings"
 
 // misc pages

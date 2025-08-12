@@ -7,12 +7,12 @@ import {
   AddressBook,
   Settings,
   AssetDetails,
-  Transactions,
   Home,
   Footer,
   UnlockWithPasskey,
-  NoteDiscovery,
   InitializeApp,
+  Transactions,
+  NoteInfo,
   EmailPayments,
   PXEDashboard,
   Identity,
@@ -67,7 +67,7 @@ export function Main() {
               {selectedPage === "settings" && <Settings />}
               {selectedPage === "email_payments" && <EmailPayments />}
               {selectedPage === "identity" && <Identity />}
-              {selectedPage === "note_discovery" && <NoteDiscovery />}
+              {selectedPage === "note_discovery" && <NoteInfo />}
               {selectedPage === "getinfo" && <PXEDashboard />}
 
               {/* React Router outlet (not used, but needed for routing to work) */}
