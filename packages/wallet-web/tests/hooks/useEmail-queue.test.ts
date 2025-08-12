@@ -155,33 +155,21 @@ describe("useEmail Queue Integration with TransactionService", () => {
 
   describe("Email Operation Queue Management", () => {
     it("should create queue entry for registering email", () => {
-      const email = "user@example.com"
-
-      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter(), {
-        email,
-      })
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter())
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Register Email in Registry", 240000)
       expect(queueId).toBe("queue123")
     })
 
     it("should create queue entry for changing email", () => {
-      const email = "newuser@example.com"
-
-      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, new EventEmitter(), {
-        email,
-      })
+      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, new EventEmitter())
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Change Email in Registry", 240000)
       expect(queueId).toBe("queue123")
     })
 
     it("should create queue entry for removing email", () => {
-      const email = "user@example.com"
-
-      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, new EventEmitter(), {
-        email,
-      })
+      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, new EventEmitter())
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Removing Email from Registry",
@@ -191,16 +179,12 @@ describe("useEmail Queue Integration with TransactionService", () => {
     })
 
     it("should use custom duration for email operations", () => {
-      const email = "user@example.com"
       const customDuration = 180000
 
       const queueId = manager.startTrackingTx(
         EmailAction.Register,
         customDuration,
         new EventEmitter(),
-        {
-          email,
-        },
       )
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
@@ -217,9 +201,7 @@ describe("useEmail Queue Integration with TransactionService", () => {
       const txHash = "0xtxhash123"
 
       // Step 1: Start email operation
-      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter(), {
-        email,
-      })
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter())
       expect(queueId).toBe("queue123")
 
       // Step 2: Create transaction record
@@ -261,13 +243,10 @@ describe("useEmail Queue Integration with TransactionService", () => {
     })
 
     it("should handle email registration failure", () => {
-      const email = "user@example.com"
       const error = "Registration failed"
 
       // Step 1: Start email operation
-      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter(), {
-        email,
-      })
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter())
 
       // Step 2: Fail the transaction
       manager.completeTransaction(queueId, QueueStatus.FAILED, undefined, error)

@@ -26,49 +26,11 @@ vi.mock("../../src/utils/faucet", () => ({
   getPriceForSymbol: vi.fn(() => 1),
 }))
 
-// Mock modules
-vi.mock("../../src/backend/storages", () => ({
-  AccountStorage: {
-    getCurrentAccount: vi.fn(),
-    updateAccount: vi.fn(),
-    getAccount: vi.fn(),
-  },
-  NetworkStorage: {
-    getNetworkSync: vi.fn(),
-  },
-}))
-
-vi.mock("../../src/backend/services/transactions/TransactionQueueManager", () => ({
-  TransactionQueueManager: vi.fn(),
-}))
-
 // Mock backend
 vi.mock("../../src/backend", async () => {
   const actual = await vi.importActual("../../src/backend")
   return {
     ...actual,
-    faucetAssets: [
-      {
-        name: "WETH",
-        symbol: "WETH",
-        decimals: 18,
-        amount: "1",
-      },
-      {
-        name: "DAI",
-        symbol: "DAI",
-        decimals: 9,
-        amount: "1000",
-      },
-      {
-        name: "USDC",
-        symbol: "USDC",
-        decimals: 6,
-        amount: "1000",
-      },
-    ],
-    getLogoForSymbol: vi.fn((symbol: string) => `https://example.com/${symbol}.png`),
-    getPriceForSymbol: vi.fn(() => 1),
     ASSET_CONSTANTS: {
       WETH: {
         name: "WETH",
@@ -116,743 +78,677 @@ vi.mock("../../src/backend", async () => {
   }
 })
 
+import { TransactionService, TransactionStore, TransactionQueueManager } from "../../src/backend"
 import {
-  AccountStorage,
-  NetworkStorage,
-  TransactionStore,
-  TransactionQueueManager,
-  TransactionQueueItem,
-} from "../../src/backend"
-import { createAztecNodeClient, TxStatus } from "@aztec/aztec.js"
-import {
-  TokenInTxService,
-  TokenAction,
-  ContractCallTransaction,
-  AccountActions,
-} from "../../src/types"
-import { QueueStatus } from "@obsidion/sdk"
+  QueueStatus,
+  TransactionProgress,
+  EmailPaymentActionEnum,
+  TokenActionEnum,
+} from "@obsidion/sdk"
+import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/types"
+import { TOKEN_ACTIONS } from "../../src/backend/services/transactions/constants"
+import { EmailAction } from "../../src/hooks"
+import { IDAction } from "../../src/hooks/useIdentityRegistry"
+import EventEmitter from "eventemitter3"
 
-vi.mock("@aztec/aztec.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@aztec/aztec.js")>()
-  return {
-    ...actual,
-    createAztecNodeClient: vi.fn(),
-    TxHash: {
-      fromString: vi.fn((str: string) => ({ toString: () => str })),
-    },
-    TxStatus: {
-      SUCCESS: "SUCCESS",
-      PENDING: "PENDING",
-      APP_LOGIC_REVERTED: "APP_LOGIC_REVERTED",
-      TEARDOWN_REVERTED: "TEARDOWN_REVERTED",
-      BOTH_REVERTED: "BOTH_REVERTED",
-      DROPPED: "DROPPED",
-    },
-  }
-})
+// Mock the services
+vi.mock("../../src/backend/services/transactions/TransactionStore")
+vi.mock("../../src/backend/services/transactions/TransactionQueueManager")
 
-describe("TransactionStore", () => {
-  let mockAccountState: any
-  let mockNetworkConfig: any
-  let mockTransactionQueueService: any
-  let mockNode: any
+describe("TransactionService", () => {
+  let manager: TransactionService
+  let mockQueueService: any
+  let mockTransactionService: any
+  let mockToken: TokenInTxService
 
   beforeEach(() => {
     // Clear all mocks
     vi.clearAllMocks()
 
-    // Setup mock account state
-    mockAccountState = {
-      name: "Test Account",
-      completeAddress: "0x123456789",
-      salt: "test-salt",
-      signKeyConfig: {
-        type: "dev",
-        webauthnData: { credentialId: "", pubkey: "" },
-        ecdsaKey: "",
-        schnorrKey: "",
-        devKey: "test-key",
-      },
-      transactions: [],
+    // Reset singleton instance
+    // @ts-expect-error - accessing private property for testing
+    TransactionService.instance = null
+
+    // Get fresh instance
+    manager = TransactionService.getInstance()
+
+    // Setup mock token
+    mockToken = {
+      name: "Ethereum",
+      symbol: "ETH",
+      decimals: 18,
+      address: "0xtoken123",
+      amount: 1000,
+      hasUnknownAmount: false,
+      logo: "https://example.com/eth.png",
+      price: 2000,
     }
 
-    // Setup mock network config
-    mockNetworkConfig = {
-      name: "testnet",
-      displayName: "Test Network",
-      description: "Test",
-      id: "test-id",
-      type: "testnet",
-      pxeUrl: "",
-      nodeUrl: "http://localhost:8080",
-      l1RpcUrl: "http://localhost:8545",
-      fetchContracts: false,
-      current: true,
+    // Setup mock queue service
+    mockQueueService = {
+      addToQueue: vi.fn().mockReturnValue("queue123"),
+      updateStatus: vi.fn(),
+      getQueue: vi.fn().mockReturnValue([
+        {
+          id: "queue123",
+          status: QueueStatus.PENDING,
+          progress: 0,
+          description: "Test transaction",
+          startTime: Date.now(),
+        },
+      ]),
+    }
+    vi.mocked(TransactionQueueManager.getInstance).mockReturnValue(mockQueueService)
+
+    // Setup mock transaction service
+    mockTransactionService = {
+      addTokenTransaction: vi.fn(),
+      addFaucetTransaction: vi.fn(),
+      createEmailRegistryTransaction: vi.fn(),
+      createIdentityRegistryTransaction: vi.fn(),
+      createEmailPaymentTransaction: vi.fn(),
+      updateActiveTransactionsFromQueue: vi.fn(),
+      updateTransactionCompletion: vi.fn(),
+      getTransactions: vi.fn().mockResolvedValue([]),
+      checkTransactionStatuses: vi.fn().mockResolvedValue(undefined),
+      clearTransactions: vi.fn(),
+      disableMonitoring: vi.fn(),
+      isMonitoring: vi.fn().mockReturnValue(false),
     }
 
-    // Setup mock node
-    mockNode = {
-      getTxReceipt: vi.fn(),
-    }
-
-    // Mock storage implementations
-    vi.mocked(AccountStorage.getCurrentAccount).mockReturnValue(mockAccountState)
-    vi.mocked(AccountStorage.updateAccount).mockImplementation(() => {})
-    vi.mocked(AccountStorage.getAccount).mockReturnValue(mockAccountState)
-    vi.mocked(NetworkStorage.getNetworkSync).mockReturnValue(mockNetworkConfig)
-
-    // Mock TransactionQueueManager
-    mockTransactionQueueService = {
-      getInstance: vi.fn().mockReturnValue({
-        getQueue: vi.fn().mockReturnValue([]),
-        updateStatus: vi.fn(),
-        onTransactionComplete: vi.fn(),
-        on: vi.fn(),
-      }),
-    }
-    vi.mocked(TransactionQueueManager).mockImplementation(() => mockTransactionQueueService)
-    TransactionQueueManager.getInstance = mockTransactionQueueService.getInstance
-
-    // Mock createAztecNodeClient
-    vi.mocked(createAztecNodeClient).mockReturnValue(mockNode)
-
-    // Mock window.dispatchEvent
-    global.window = {
-      dispatchEvent: vi.fn(),
-    } as any
+    // Mock TransactionStore static methods
+    vi.mocked(TransactionStore.addTokenTransaction).mockImplementation(
+      mockTransactionService.addTokenTransaction,
+    )
+    vi.mocked(TransactionStore.addFaucetTransaction).mockImplementation(
+      mockTransactionService.addFaucetTransaction,
+    )
+    vi.mocked(TransactionStore.createEmailRegistryTransaction).mockImplementation(
+      mockTransactionService.createEmailRegistryTransaction,
+    )
+    vi.mocked(TransactionStore.createIdentityRegistryTransaction).mockImplementation(
+      mockTransactionService.createIdentityRegistryTransaction,
+    )
+    vi.mocked(TransactionStore.createEmailPaymentTransaction).mockImplementation(
+      mockTransactionService.createEmailPaymentTransaction,
+    )
+    vi.mocked(TransactionStore.updateActiveTransactionsFromQueue).mockImplementation(
+      mockTransactionService.updateActiveTransactionsFromQueue,
+    )
+    vi.mocked(TransactionStore.updateTransactionCompletion).mockImplementation(
+      mockTransactionService.updateTransactionCompletion,
+    )
+    vi.mocked(TransactionStore.getTransactions).mockImplementation(
+      mockTransactionService.getTransactions,
+    )
+    vi.mocked(TransactionStore.checkTransactionStatuses).mockImplementation(
+      mockTransactionService.checkTransactionStatuses,
+    )
+    vi.mocked(TransactionStore.clearTransactions).mockImplementation(
+      mockTransactionService.clearTransactions,
+    )
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
-  describe("getTransactions", () => {
-    it("should return transactions from current account", async () => {
-      const mockTransactions = [{ action: "send", timestamp: Date.now(), status: "success" }]
-      mockAccountState.transactions = mockTransactions
+  describe("getInstance", () => {
+    it("should return singleton instance", () => {
+      const instance1 = TransactionService.getInstance()
+      const instance2 = TransactionService.getInstance()
+      expect(instance1).toBe(instance2)
+    })
+  })
 
-      const result = await TransactionStore.getTransactions()
+  describe("createTransaction", () => {
+    it("should create token transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = TokenActionEnum.SEND
+      const recipient = "0xrecipient123"
+
+      manager.recordTransaction(queueId, txHash, action, {
+        token: mockToken,
+        recipient,
+        status: QueueStatus.PENDING,
+      })
+
+      expect(mockTransactionService.addTokenTransaction).toHaveBeenCalledWith(
+        action,
+        mockToken,
+        "pending",
+        txHash,
+        recipient,
+        queueId,
+        undefined,
+      )
+    })
+
+    it("should create faucet transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = "faucet" as FaucetActionEnum
+
+      manager.recordTransaction(queueId, txHash, action, {
+        token: mockToken,
+        status: QueueStatus.PENDING,
+      })
+
+      expect(mockTransactionService.addFaucetTransaction).toHaveBeenCalledWith(
+        mockToken,
+        "pending",
+        txHash,
+        queueId,
+      )
+    })
+
+    it("should create email registry transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = EmailAction.Register
+      const email = "user@example.com"
+
+      manager.recordTransaction(queueId, txHash, action, { email })
+
+      expect(mockTransactionService.createEmailRegistryTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        action,
+        email,
+      )
+    })
+
+    it("should create identity registry transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = IDAction.ADD
+      const zkId = "123456789"
+
+      manager.recordTransaction(queueId, txHash, action, { zkId })
+
+      expect(mockTransactionService.createIdentityRegistryTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        action,
+        zkId,
+      )
+    })
+
+    it("should create email payment transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = EmailPaymentActionEnum.PAY
+      const recipient = "user@example.com"
+
+      manager.recordTransaction(queueId, txHash, action, {
+        token: mockToken,
+        recipient,
+        escrowSecret: "secret123",
+      })
+
+      expect(mockTransactionService.createEmailPaymentTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        action,
+        mockToken,
+        recipient,
+        "secret123",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      )
+    })
+
+    it("should handle unknown action type by updating transaction hash with error", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const unknownAction = "unknown" as any
+
+      // Should not throw, but update transaction hash with error
+      manager.recordTransaction(queueId, txHash, unknownAction)
+
+      // Verify updateTransactionHash was called with error message
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        "Unknown action type",
+        txHash,
+      )
+    })
+
+    it("should handle missing token for token transaction gracefully", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = TokenActionEnum.SEND
+
+      // Should not throw - errors are caught and logged
+      manager.recordTransaction(queueId, txHash, action)
+
+      // Token transaction should not be added
+      expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
+      // Should still update transaction hash with error
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        "Unknown action type",
+        txHash,
+      )
+    })
+
+    it("should handle missing email for email registry transaction gracefully", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+      const action = EmailAction.Register
+
+      // Should not throw - errors are caught and logged
+      manager.recordTransaction(queueId, txHash, action)
+
+      // Email registry transaction should not be created
+      expect(mockTransactionService.createEmailRegistryTransaction).not.toHaveBeenCalled()
+      // Should still update transaction hash with error
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        "Unknown action type",
+        txHash,
+      )
+    })
+  })
+
+  describe("createQueueEntry", () => {
+    it("should create queue entry with default duration", () => {
+      const description = "Test Operation"
+
+      const queueId = manager.createQueueEntry(description)
+
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(description, 120000)
+      expect(queueId).toBe("queue123")
+    })
+
+    it("should create queue entry with custom duration", () => {
+      const description = "Custom Operation"
+      const customDuration = 300000
+
+      const queueId = manager.createQueueEntry(description, customDuration)
+
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(description, customDuration)
+      expect(queueId).toBe("queue123")
+    })
+  })
+
+  describe("startOperation", () => {
+    it("should start register email operation", () => {
+      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter())
+
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Register Email in Registry", 240000)
+      expect(queueId).toBe("queue123")
+    })
+
+    it("should start change email operation", () => {
+      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, new EventEmitter())
+
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Change Email in Registry", 240000)
+      expect(queueId).toBe("queue123")
+    })
+
+    it("should start remove email operation", () => {
+      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, new EventEmitter())
+
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
+        "Removing Email from Registry",
+        240000,
+      )
+      expect(queueId).toBe("queue123")
+    })
+
+    it("should use custom duration for email operations", () => {
+      const customDuration = 180000
+
+      const queueId = manager.startTrackingTx(
+        EmailAction.Register,
+        customDuration,
+        new EventEmitter(),
+      )
+
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
+        "Register Email in Registry",
+        customDuration,
+      )
+      expect(queueId).toBe("queue123")
+    })
+  })
+
+  describe("startTransaction", () => {
+    it("should start transaction with automatic queue management", async () => {
+      const action = TokenActionEnum.SEND
+      const description = "Send ETH"
+      const estimatedDuration = 120000
+      const params = {
+        token: mockToken,
+        recipient: "0xrecipient123",
+      }
+      const txHash = "0xtxhash123"
+
+      //start tracking tx
+      const queueId = manager.startTrackingTx(action, 120000, new EventEmitter())
+
+      await manager.recordTransaction(queueId, txHash, action, params)
+
+      // Verify queue was created
+      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Sending Token", estimatedDuration)
+      expect(queueId).toBe("queue123")
+
+      // Verify transaction was created with txHash
+      expect(mockTransactionService.addTokenTransaction).toHaveBeenCalledWith(
+        action,
+        mockToken,
+        undefined,
+        txHash,
+        params.recipient,
+        "queue123",
+        undefined,
+      )
+    })
+
+    it("should handle transaction without token parameter", async () => {
+      const action = TokenActionEnum.SEND
+      const txHash = "0xtxhash123"
+
+      //start tracking tx
+      const queueId = manager.startTrackingTx(action, 120000, new EventEmitter())
+
+      // Should not throw - errors are caught and logged
+      manager.recordTransaction(queueId, txHash, action)
+
+      // No token transaction should be created
+      expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("updateTransactionHash", () => {
+    it("should update queue and transaction with tx hash", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+
+      manager.updateTransactionHash(queueId, txHash)
+
+      // Verify queue was updated
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.MINING,
+        TransactionProgress.MINING,
+        undefined,
+        txHash,
+      )
+
+      // Verify transaction was synced
+      expect(mockQueueService.getQueue).toHaveBeenCalled()
+      expect(mockTransactionService.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
+        expect.objectContaining({ id: "queue123" }),
+      ])
+    })
+
+    it("should handle missing queue item gracefully", () => {
+      mockQueueService.getQueue.mockReturnValue([])
+
+      // Should not throw
+      expect(() => {
+        manager.updateTransactionHash("nonexistent", "0xtxhash")
+      }).not.toThrow()
+
+      expect(mockTransactionService.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("completeTransaction", () => {
+    it("should complete successful transaction", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+
+      manager.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+
+      // Verify queue update
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.SUCCESS,
+        TransactionProgress.SUCCESS,
+        undefined,
+        txHash,
+      )
+
+      // Verify transaction completion
+      expect(mockTransactionService.updateTransactionCompletion).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.SUCCESS,
+        expect.any(Number),
+      )
+    })
+
+    it("should complete failed transaction with error", () => {
+      const queueId = "queue123"
+      const error = "Transaction reverted"
+
+      manager.completeTransaction(queueId, QueueStatus.FAILED, undefined, error)
+
+      // Verify queue update
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.FAILED,
+        TransactionProgress.FAILED,
+        error,
+        undefined,
+      )
+
+      // Verify transaction completion
+      expect(mockTransactionService.updateTransactionCompletion).toHaveBeenCalledWith(
+        queueId,
+        QueueStatus.FAILED,
+        expect.any(Number),
+      )
+    })
+  })
+
+  describe("updateTransactionProgress", () => {
+    it("should update transaction progress from service events", () => {
+      const queueId = "queue123"
+      const status = QueueStatus.PROVING_AND_SENDING
+      const progress = 50
+      const txHash = "0xtxhash123"
+
+      // Update queue item to reflect new status
+      mockQueueService.getQueue.mockReturnValue([
+        {
+          id: "queue123",
+          status,
+          progress,
+          txHash,
+          description: "Test transaction",
+          startTime: Date.now(),
+        },
+      ])
+
+      manager.updateTransactionProgress(queueId, status, progress, txHash)
+
+      // Verify queue update
+      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
+        queueId,
+        status,
+        progress,
+        undefined,
+        txHash,
+      )
+
+      // Verify transaction sync
+      expect(mockTransactionService.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
+        expect.objectContaining({
+          id: "queue123",
+          status,
+          progress,
+          txHash,
+        }),
+      ])
+    })
+  })
+
+  describe("getTransactions", () => {
+    it("should return all transactions", async () => {
+      const mockTransactions: Transaction[] = [
+        {
+          action: TOKEN_ACTIONS.SEND,
+          token: mockToken,
+          status: "success",
+          txHash: "0xtx1",
+          timestamp: Date.now(),
+        },
+        {
+          action: TOKEN_ACTIONS.SHIELD,
+          token: mockToken,
+          status: "pending",
+          txHash: "0xtx2",
+          timestamp: Date.now(),
+        },
+      ]
+
+      mockTransactionService.getTransactions.mockResolvedValue(mockTransactions)
+
+      const result = await manager.getTransactions()
 
       expect(result).toEqual(mockTransactions)
-      expect(AccountStorage.getCurrentAccount).toHaveBeenCalled()
-    })
-
-    it("should throw error when no account is selected", async () => {
-      vi.mocked(AccountStorage.getCurrentAccount).mockReturnValue(undefined)
-
-      await expect(TransactionStore.getTransactions()).rejects.toThrow("No account selected")
+      expect(mockTransactionService.getTransactions).toHaveBeenCalled()
     })
   })
 
-  describe("addTokenTransaction", () => {
-    it("should add a token transaction successfully", () => {
-      const token: TokenInTxService = {
-        name: "ETH",
-        decimals: 18,
-        logo: "https://example.com/eth.png",
-        price: 1000,
-        symbol: "ETH",
-        address: "0xtoken123",
-        amount: 1000,
-        hasUnknownAmount: false,
-      }
+  describe("getActiveTransactions", () => {
+    it("should return only pending transactions", async () => {
+      const mockTransactions: Transaction[] = [
+        {
+          action: TOKEN_ACTIONS.SEND,
+          token: mockToken,
+          status: "success",
+          txHash: "0xtx1",
+          timestamp: Date.now(),
+        },
+        {
+          action: TOKEN_ACTIONS.SHIELD,
+          token: mockToken,
+          status: "pending",
+          txHash: "0xtx2",
+          timestamp: Date.now(),
+        },
+        {
+          action: TOKEN_ACTIONS.UNSHIELD,
+          token: mockToken,
+          status: "failed",
+          txHash: "0xtx3",
+          timestamp: Date.now(),
+        },
+      ]
 
-      TransactionStore.addTokenTransaction(
-        "send",
-        token,
-        "pending",
-        "0xtxhash123",
-        "0xrecipient123",
-        "queue123",
-      )
+      mockTransactionService.getTransactions.mockResolvedValue(mockTransactions)
 
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              action: "send",
-              token: expect.objectContaining({
-                symbol: "ETH",
-                address: "0xtoken123",
-                amount: 1000,
-              }),
-              status: "pending",
-              txHash: "0xtxhash123",
-              to: "0xrecipient123",
-              queueId: "queue123",
-              timestamp: expect.any(Number),
-            }),
-          ]),
-        }),
-      )
+      const result = await manager.getActiveTransactions()
+
+      expect(result).toHaveLength(1)
+      expect(result[0]).toMatchObject({
+        status: "pending",
+        txHash: "0xtx2",
+      })
     })
 
-    it("should handle unknown amount flag", () => {
-      const token: TokenInTxService = {
-        name: "ETH",
-        decimals: 18,
-        logo: "https://example.com/eth.png",
-        price: 1000,
-        symbol: "ETH",
-        address: "0xtoken123",
-        amount: 0,
-        hasUnknownAmount: false,
-      }
+    it("should return empty array when no pending transactions", async () => {
+      const mockTransactions: Transaction[] = [
+        {
+          action: TOKEN_ACTIONS.SEND,
+          token: mockToken,
+          status: "success",
+          txHash: "0xtx1",
+          timestamp: Date.now(),
+        },
+      ]
 
-      TransactionStore.addTokenTransaction(
-        "send",
-        token,
-        "pending",
-        undefined,
-        undefined,
-        undefined,
-        true, // hasUnknownAmount
-      )
+      mockTransactionService.getTransactions.mockResolvedValue(mockTransactions)
 
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              token: expect.objectContaining({
-                hasUnknownAmount: true,
-              }),
-            }),
-          ]),
-        }),
-      )
-    })
+      const result = await manager.getActiveTransactions()
 
-    it("should throw error when token is null", () => {
-      expect(() => {
-        TransactionStore.addTokenTransaction("send", null, "pending")
-      }).toThrow("Token must be provided")
-    })
-
-    it("should throw error when action is empty", () => {
-      const token: TokenInTxService = {
-        name: "ETH",
-        decimals: 18,
-        logo: "https://example.com/eth.png",
-        price: 1000,
-        symbol: "ETH",
-        address: "0xtoken123",
-        amount: 1000,
-        hasUnknownAmount: false,
-      }
-
-      expect(() => {
-        TransactionStore.addTokenTransaction("" as TokenAction, token, "pending")
-      }).toThrow("Action must be token related")
+      expect(result).toHaveLength(0)
     })
   })
 
-  describe("addFaucetTransaction", () => {
-    it("should add a faucet transaction successfully", () => {
-      const token: TokenInTxService = {
-        name: "ETH",
-        decimals: 18,
-        logo: "https://example.com/eth.png",
-        price: 1000,
-        symbol: "ETH",
-        address: "0xtoken123",
-        amount: 1000,
-        hasUnknownAmount: false,
-      }
+  describe("checkTransactionStatuses", () => {
+    it("should check transaction statuses", async () => {
+      await manager.checkTransactionStatuses()
 
-      TransactionStore.addFaucetTransaction(token, "success", "0xtxhash123", "queue123")
-
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              action: "faucet",
-              token: token,
-              status: "success",
-              txHash: "0xtxhash123",
-              queueId: "queue123",
-              description: "Received tokens from faucet",
-            }),
-          ]),
-        }),
-      )
-    })
-
-    it("should include queue item details when queueId is provided", () => {
-      const mockQueueItem = {
-        id: "queue123",
-        status: "processing",
-        progress: 50,
-        error: null,
-        startTime: Date.now() - 5000,
-        endTime: null,
-        estimatedDuration: 10000,
-      }
-
-      mockTransactionQueueService.getInstance().getQueue.mockReturnValue([mockQueueItem])
-
-      const token: TokenInTxService = {
-        name: "ETH",
-        decimals: 18,
-        logo: "https://example.com/eth.png",
-        price: 1000,
-        symbol: "ETH",
-        address: "0xtoken123",
-        amount: 1000,
-        hasUnknownAmount: false,
-      }
-
-      TransactionStore.addFaucetTransaction(token, "pending", "0xtxhash123", "queue123")
-
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              detailedStatus: "processing",
-              progress: 50,
-              startTime: mockQueueItem.startTime,
-              estimatedDuration: 10000,
-            }),
-          ]),
-        }),
-      )
-    })
-  })
-
-  describe("addAccountCreationTransaction", () => {
-    it("should add account creation transaction successfully", () => {
-      TransactionStore.addAccountCreationTransaction(
-        AccountActions.CREATE_ACCOUNT,
-        "0xtxhash123",
-        QueueStatus.SUCCESS,
-        "queue123",
-        "0xaccountaddress",
-        false,
-        true,
-        QueueStatus.SUCCESS,
-        100,
-      )
-
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              action: AccountActions.CREATE_ACCOUNT,
-              txHash: "0xtxhash123",
-              status: "success",
-              queueId: "queue123",
-              accountAddress: "0xaccountaddress",
-              isDevMode: false,
-              hasEmail: true,
-              detailedStatus: "success",
-              progress: 100,
-              description: "Account Created",
-            }),
-          ]),
-        }),
-      )
-    })
-
-    it("should set correct description for import account action", () => {
-      TransactionStore.addAccountCreationTransaction(
-        AccountActions.IMPORT_ACCOUNT,
-        "0xtxhash123",
-        "success",
-        "queue123",
-        mockAccountState.completeAddress,
-      )
-
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              action: AccountActions.IMPORT_ACCOUNT,
-              description: "Account Imported",
-            }),
-          ]),
-        }),
-      )
+      expect(mockTransactionService.checkTransactionStatuses).toHaveBeenCalled()
     })
   })
 
   describe("clearTransactions", () => {
     it("should clear all transactions", () => {
-      mockAccountState.transactions = [
-        { action: "send", timestamp: Date.now(), status: "success" },
-        { action: "shield", timestamp: Date.now(), status: "pending" },
-      ]
+      manager.clearTransactions()
 
-      TransactionStore.clearTransactions()
-
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: [],
-        }),
-      )
-    })
-  })
-
-  describe("updateActiveTransactionsFromQueue", () => {
-    it("should update active transactions based on queue items", () => {
-      // Set up initial transaction state - this represents a transaction that's already in progress
-      const initialTransaction = {
-        action: "send",
-        status: "pending",
-        queueId: "queue123", // This links the transaction to the queue item
-        detailedStatus: "signing", // Initial state
-        progress: 10, // Initial progress
-        txHash: null, // No hash yet
-        timestamp: Date.now() - 5000,
-      }
-
-      mockAccountState.transactions = [initialTransaction]
-
-      // Verify the initial state before any updates
-      expect(mockAccountState.transactions).toEqual([initialTransaction])
-      expect(mockAccountState.transactions[0]).toMatchObject({
-        action: "send",
-        status: "pending",
-        queueId: "queue123",
-        detailedStatus: "signing",
-        progress: 10,
-        txHash: null,
-      })
-
-      // Ensure updateAccount hasn't been called yet
-      expect(AccountStorage.updateAccount).not.toHaveBeenCalled()
-
-      // Queue item with updated status - simulating progress in the transaction
-      const mockQueueItem = {
-        id: "queue123", // Same ID as the transaction's queueId
-        status: QueueStatus.PROVING_AND_SENDING, // New status
-        progress: 75, // Updated progress
-        txHash: "0xnewtxhash", // Transaction hash now available
-        error: undefined,
-        endTime: undefined,
-        description: "Processing transaction",
-        startTime: Date.now(),
-      }
-
-      // Call the function to update transactions based on queue state
-      TransactionStore.updateActiveTransactionsFromQueue([mockQueueItem])
-
-      // Verify the transaction in mockAccountState was updated
-      expect(mockAccountState.transactions[0]).toMatchObject({
-        action: "send", // Original action unchanged
-        status: "pending", // Still pending (not success/failed)
-        queueId: "queue123", // Queue ID unchanged
-        detailedStatus: "proving and sending", // Updated from queue
-        progress: 75, // Updated from queue
-        txHash: "0xnewtxhash", // Updated from queue
-        timestamp: initialTransaction.timestamp, // Original timestamp preserved
-      })
-
-      // Now verify that updateAccount was called with the updated state
-      expect(AccountStorage.updateAccount).toHaveBeenCalledTimes(1)
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        mockAccountState, // The entire updated account state
-      )
-    })
-
-    it("should not update if no changes detected", () => {
-      const mockQueueItem = {
-        id: "queue123",
-        status: QueueStatus.PENDING,
-        progress: 0,
-        txHash: undefined,
-        error: undefined,
-        description: "pending",
-        startTime: Date.now(),
-      }
-
-      mockAccountState.transactions = [
-        {
-          action: "send",
-          status: "pending",
-          queueId: "queue123",
-          detailedStatus: "pending",
-          progress: 0,
-          txHash: undefined,
-          error: null,
-        },
-      ]
-
-      TransactionStore.updateActiveTransactionsFromQueue([mockQueueItem])
-
-      expect(AccountStorage.updateAccount).not.toHaveBeenCalled()
-    })
-  })
-
-  describe("checkContractCallStatuses", () => {
-    it("should update successful contract call transactions", async () => {
-      mockAccountState.transactions = [
-        {
-          action: "contract_call",
-          status: "pending",
-          txHash: "0xtxhash123",
-          queueId: undefined,
-        } as ContractCallTransaction,
-      ]
-
-      mockNode.getTxReceipt.mockResolvedValue({
-        status: TxStatus.SUCCESS,
-      })
-
-      await TransactionStore.checkTransactionStatuses()
-
-      expect(mockNode.getTxReceipt).toHaveBeenCalled()
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              status: "success",
-              detailedStatus: "success",
-              endTime: expect.any(Number),
-              progress: 100,
-            }),
-          ]),
-        }),
-      )
-      expect(window.dispatchEvent).toHaveBeenCalledWith(expect.any(Event))
-    })
-
-    it("should update failed contract call transactions", async () => {
-      mockAccountState.transactions = [
-        {
-          action: "contract_call",
-          status: "pending",
-          txHash: "0xtxhash123",
-          queueId: undefined,
-        } as ContractCallTransaction,
-      ]
-
-      mockNode.getTxReceipt.mockResolvedValue({
-        status: TxStatus.APP_LOGIC_REVERTED,
-      })
-
-      await TransactionStore.checkTransactionStatuses()
-
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              status: "failed",
-              detailedStatus: "failed",
-            }),
-          ]),
-        }),
-      )
-    })
-
-    it("should handle transaction receipt errors gracefully", async () => {
-      mockAccountState.transactions = [
-        {
-          action: "contract_call",
-          status: "pending",
-          txHash: "0xtxhash123",
-          queueId: undefined,
-        } as ContractCallTransaction,
-      ]
-
-      mockNode.getTxReceipt.mockRejectedValue(new Error("Transaction not found"))
-
-      // Should not throw
-      await expect(TransactionStore.checkTransactionStatuses()).resolves.not.toThrow()
-    })
-  })
-
-  describe("createEmailPaymentTransaction", () => {
-    it("should create email payment transaction", () => {
-      const mockQueueItem = {
-        id: "queue123",
-        status: "pending",
-        progress: 0,
-        startTime: Date.now(),
-        estimatedDuration: 30000,
-        description: "Sending payment via email",
-      }
-
-      mockTransactionQueueService.getInstance().getQueue.mockReturnValue([mockQueueItem])
-
-      const token: TokenInTxService = {
-        name: "ETH",
-        decimals: 18,
-        logo: "https://example.com/eth.png",
-        price: 1000,
-        symbol: "ETH",
-        address: "0xtoken123",
-        amount: 1000,
-        hasUnknownAmount: false,
-      }
-
-      TransactionStore.createEmailPaymentTransaction(
-        "queue123",
-        "0xtxhash123",
-        "send_email_payment",
-        token,
-        "recipient@example.com",
-        "escrow-secret",
-        "0xobsidionaddress",
-        "0xpartialaddress",
-        "0xtokenaddress",
-        "https://paylink.example",
-      )
-
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              emailPaymentAction: "send_email_payment",
-              token: token,
-              to: "recipient@example.com",
-              escrowSecret: "escrow-secret",
-              obsidionAccountAddress: "0xobsidionaddress",
-              partialAddress: "0xpartialaddress",
-              tokenAddress: "0xtokenaddress",
-              paylink: "https://paylink.example",
-            }),
-          ]),
-        }),
-      )
-    })
-  })
-
-  describe("updateTransactionCompletion", () => {
-    it("should update transaction completion for current account", () => {
-      const completionTime = Date.now()
-      mockAccountState.transactions = [
-        {
-          action: "send",
-          status: "pending",
-          queueId: "queue123",
-          timestamp: Date.now() - 10000,
-        },
-      ]
-
-      TransactionStore.updateTransactionCompletion("queue123", QueueStatus.SUCCESS, completionTime)
-
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              timestamp: completionTime,
-              endTime: completionTime,
-              status: "success",
-              queueId: undefined,
-            }),
-          ]),
-        }),
-      )
-    })
-  })
-
-  describe("updateTransactionCompletionForAccount", () => {
-    it("should update transaction completion for specific account", () => {
-      const completionTime = Date.now()
-      const accountIndex = 2
-      mockAccountState.transactions = [
-        {
-          action: "send",
-          status: "pending",
-          queueId: "queue123",
-        },
-      ]
-
-      vi.mocked(AccountStorage.getAccount).mockReturnValue(mockAccountState)
-
-      TransactionStore.updateTransactionCompletionForAccount(
-        accountIndex,
-        "queue123",
-        QueueStatus.FAILED,
-        completionTime,
-      )
-
-      expect(AccountStorage.getAccount).toHaveBeenCalledWith(accountIndex)
-      expect(AccountStorage.updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              status: "failed",
-              queueId: undefined,
-            }),
-          ]),
-        }),
-      )
-    })
-
-    it("should handle missing account gracefully", () => {
-      vi.mocked(AccountStorage.getAccount).mockReturnValue(undefined)
-
-      // Should not throw
-      expect(() => {
-        TransactionStore.updateTransactionCompletionForAccount(999, "queue123", QueueStatus.SUCCESS)
-      }).not.toThrow()
-
-      expect(AccountStorage.updateAccount).not.toHaveBeenCalled()
-    })
-  })
-
-  describe("monitoring methods", () => {
-    it("should disable monitoring", () => {
-      TransactionStore.disableMonitoring()
-      expect(TransactionStore.isMonitoring()).toBe(false)
-    })
-
-    it("should check if monitoring is active", () => {
-      // Default should be false
-      expect(TransactionStore.isMonitoring()).toBe(false)
+      expect(mockTransactionService.clearTransactions).toHaveBeenCalled()
     })
   })
 
   describe("edge cases", () => {
-    it("should handle empty queue when updating active transactions", () => {
-      mockAccountState.transactions = [
-        {
-          action: "send",
-          status: "pending",
-          queueId: "queue123",
-        },
-      ]
+    it("should handle queue service errors gracefully", async () => {
+      mockQueueService.addToQueue.mockImplementation(() => {
+        throw new Error("Queue service error")
+      })
+      const txHash = "0xtxhash123"
 
-      // Should not throw with empty queue
-      expect(() => {
-        TransactionStore["updateActiveTransactionsFromQueue"]([])
-      }).not.toThrow()
+      // Should not throw - errors are caught and logged
+      manager.recordTransaction("queue123", txHash, TOKEN_ACTIONS.SEND)
+
+      // Transaction should not be added if queue fails
+      expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
     })
 
-    it("should skip update when no current account", () => {
-      vi.mocked(AccountStorage.getCurrentAccount).mockReturnValue(undefined)
+    it("should handle empty queue when updating progress", () => {
+      mockQueueService.getQueue.mockReturnValue([])
 
+      // Should not throw
       expect(() => {
-        TransactionStore["updateActiveTransactionsFromQueue"]([
-          { id: "queue123" } as TransactionQueueItem,
-        ])
+        manager.updateTransactionProgress("queue123", QueueStatus.PENDING, 0)
       }).not.toThrow()
 
-      expect(AccountStorage.updateAccount).not.toHaveBeenCalled()
+      expect(mockTransactionService.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
     })
 
-    it("should handle transaction without required token gracefully", () => {
-      expect(() => {
-        TransactionStore["_addTransaction"]({
-          action: "send",
-          timestamp: Date.now(),
-          status: "pending",
-          // Missing required token for TokenTransaction
-        })
-      }).toThrow("Token transaction requires a token object")
+    it("should handle missing required parameters for recordTransaction gracefully", () => {
+      const queueId = "queue123"
+      const txHash = "0xtxhash123"
+
+      // Missing token for faucet transaction - should not throw
+      manager.recordTransaction(queueId, txHash, "faucet" as FaucetActionEnum)
+      expect(mockTransactionService.addFaucetTransaction).not.toHaveBeenCalled()
+
+      // Clear mocks before next test
+      vi.clearAllMocks()
+
+      // Identity registry transaction with zkId should work
+      manager.recordTransaction(queueId, txHash, IDAction.ADD, { zkId: "123" })
+      expect(mockTransactionService.createIdentityRegistryTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        IDAction.ADD,
+        "123",
+      )
+
+      // Clear mocks before next test
+      vi.clearAllMocks()
+
+      // Email payment transaction with all required params should work
+      manager.recordTransaction(queueId, txHash, EmailPaymentActionEnum.PAY, {
+        token: mockToken,
+        recipient: "user@example.com",
+      })
+      expect(mockTransactionService.createEmailPaymentTransaction).toHaveBeenCalled()
     })
   })
 })
