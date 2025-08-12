@@ -1,11 +1,9 @@
 import { X, QrCode, Copy, Globe, UserPlus, PlusCircleIcon } from "lucide-react"
 import { useEffect, useState } from "react"
-import { CopyIconButton } from ".."
-import { useAccountContext, useNetworkContext, useAssetContext } from "src/contexts"
 import { QRCodeSVG } from "qrcode.react"
-import { NetworkStorage, Token, TokenStorage } from "src/backend"
-import { CreateEntry } from "./CreateEntry"
-import { AddTokenModal } from "./AddToken"
+import { CopyIconButton, CreateEntry, AddTokenModal } from "src/components"
+import { useAccountContext, useAssetContext } from "src/contexts"
+import { NetworkStorage, TokenStorage } from "src/backend"
 import { useAddressBook, useTokenAction } from "src/hooks"
 
 interface ReceiveFundsModalProps {

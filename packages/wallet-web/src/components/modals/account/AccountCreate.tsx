@@ -2,14 +2,6 @@ import { useState, useEffect, useRef, useCallback } from "react"
 import { Loader2, PartyPopper, User, Key, ArrowLeft, Info } from "lucide-react"
 import { GoogleLogin } from "@react-oauth/google"
 import {
-  useAccountContext,
-  useContractServiceContext,
-  useNetworkContext,
-  useAccountCreateModal,
-} from "src/contexts"
-import { shortenAddress } from "src/utils"
-import { obsidionLogoDark3 } from "src/assets"
-import {
   AUTH_TYPE,
   ContractService,
   ObsidionAccountWalletWithKey,
@@ -18,9 +10,12 @@ import {
   getPaymentOptions,
   prepareJwtFromGoogle,
 } from "@obsidion/sdk"
+import { useAccountContext, useNetworkContext, useAccountCreateModal } from "src/contexts"
+import { shortenAddress } from "src/utils"
+import { obsidionLogoDark3 } from "src/assets"
 import { useEmail } from "src/hooks"
-import { CopyIconButton } from ".."
-import { EmailParams, HashParams } from "src/types/account"
+import { CopyIconButton } from "src/components"
+import { EmailParams, HashParams } from "src/types"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.

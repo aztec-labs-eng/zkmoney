@@ -1,16 +1,11 @@
-export * from "./AccountsManager"
-export * from "./AccountCreate"
-export * from "./AccountRename"
+// folders
+export * from "./account"
+export * from "./asset"
+export * from "./identity"
+
+// files
 export * from "./UnlockWithPasskey"
-export * from "./AddToken"
 export * from "./RevealKey"
 export * from "./CreateEntry"
-export * from "./ReceiveFunds"
-export * from "./RemoveToken"
 export * from "./NetworkModal"
-export * from "./AddEmail"
-export * from "./RemoveEmailConfirm"
 export * from "./TestnetResetConfirmation"
-export * from "./UnlinkEmail"
-export * from "./UnlinkIdentity"
-export * from "./FaucetModal"

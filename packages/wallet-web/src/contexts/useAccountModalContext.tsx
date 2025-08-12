@@ -9,7 +9,7 @@ import {
 } from "react"
 import { useLocation } from "react-router-dom"
 import { TxExecutionRequest } from "@aztec/aztec.js"
-import { AccountCreate } from "../components/modals/AccountCreate"
+import { AccountCreate } from "src/components"
 import { useAccountContext } from "./useAccountContext"
 import {
   NETWORK,

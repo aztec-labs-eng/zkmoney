@@ -10,7 +10,7 @@ import {
   Copy,
   AlertTriangle,
 } from "lucide-react"
-import { useAccountContext, useAssetContext } from "src/contexts"
+import { useAccountContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
 
 type AccountsManagerProps = {
