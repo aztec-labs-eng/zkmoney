@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Search, ChevronLeft, ChevronRight } from "lucide-react"
-import { PXEInfo } from "./pxeInfo/pxeInfo"
+import { PXEInfo } from "./pxeInfo/PXEInfo"
 
 const sections = [
   { id: "node-info", label: "Node Information" },
