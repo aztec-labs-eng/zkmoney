@@ -14,9 +14,8 @@ import {
 } from "src/backend"
 import { Asset } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
-import { compAddrToAztecAddr, ASSET_CONSTANTS } from "src/utils"
+import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel } from "./useBroadCastChannel"
-import { faucetAssets } from "src/utils/faucet"
 import { assert } from "ts-essentials"
 
 const SELECTED_ASSET_KEY = "obsidion_selected_asset"
@@ -96,7 +95,7 @@ export const useAsset = () => {
       return
     }
 
-    if (!(await checkIsSameAccount(obsidionAccount!.getAddress()))) {
+    if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
       setAssetsLoading(false)
       return
     }
@@ -128,31 +127,30 @@ export const useAsset = () => {
     }
 
     if (skipLocal) {
-      await getAssets(tokensToLoad, false, onlyPrivateOrPublic) // from rollup
+      await getAssets(tokenService, tokensToLoad, false, onlyPrivateOrPublic) // from rollup
     } else {
-      getAssets(tokensToLoad, !skipLocal, onlyPrivateOrPublic) // from local storage
-      await getAssets(tokensToLoad, false, onlyPrivateOrPublic)
+      getAssets(tokenService, tokensToLoad, !skipLocal, onlyPrivateOrPublic) // from local storage
+      await getAssets(tokenService, tokensToLoad, false, onlyPrivateOrPublic)
     }
 
     setAssetsLoading(false)
   }
 
   const getAssets = async (
+    tokenService: TokenService,
     tokens: Token[],
     isLocal = false,
     onlyPrivateOrPublic?: OnlyPrivateOrPublic,
   ) => {
     try {
-      const currentAccount = AccountStorage.getCurrentAccount()
-      assert(currentAccount, "No account selected")
-
       let balances: Balances | undefined = {}
       if (isLocal) {
-        // Get all tokens instead of account tokens
-
         // Check balances for all tokens
         tokens.forEach((token) => {
-          const balance = BalanceStorage.getBalance(currentAccount.completeAddress, token.address)
+          const balance = BalanceStorage.getBalance(
+            tokenService.userWallet.getCompleteAddress().toString(),
+            token.address,
+          )
           if (balances && balance) {
             balances[token.address] = balance
           }
@@ -165,7 +163,11 @@ export const useAsset = () => {
           return
         }
       } else {
-        balances = await tokenService!.getBalances(tokens, obsidionAccount, onlyPrivateOrPublic)
+        balances = await tokenService.getBalances(
+          tokens,
+          tokenService.userWallet,
+          onlyPrivateOrPublic,
+        )
 
         if (balances === undefined) {
           console.log("No balances found from on-chain in getAssets")
@@ -173,9 +175,14 @@ export const useAsset = () => {
           return
         }
 
+        if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
+          setAssetsLoading(false)
+          return
+        }
+
         for (const [token, balance] of Object.entries(balances)) {
           BalanceStorage.updateBalance(
-            currentAccount.completeAddress,
+            tokenService.userWallet.getCompleteAddress().toString(),
             token,
             balance as Balance,
             onlyPrivateOrPublic,
@@ -198,6 +205,11 @@ export const useAsset = () => {
         })
         .filter((asset) => asset.balance > 0)
         .sort((a, b) => a.symbol.localeCompare(b.symbol))
+
+      if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
+        setAssetsLoading(false)
+        return
+      }
 
       // 4. Set assets
       setAssets(assetsWithBalances)

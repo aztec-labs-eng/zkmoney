@@ -1,6 +1,6 @@
 import { X, Check, ChevronDown, Shield, Info } from "lucide-react"
 import { useEffect, useState } from "react"
-import { faucetAssets, getLogoForSymbol } from "src/utils/faucet"
+import { faucetAssets, getLogoForSymbol } from "src/utils"
 
 interface FaucetModalProps {
   opened: boolean

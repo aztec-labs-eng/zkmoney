@@ -40,6 +40,7 @@ export function Balance() {
   const [isRemoveTokenModalOpen, setIsRemoveTokenModalOpen] = useState(false)
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
+  const { getFaucet } = useFaucet(tokenService)
 
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
   const endIndex = startIndex + ITEMS_PER_PAGE
@@ -50,15 +51,15 @@ export function Balance() {
     loadAssets()
   }, [tokenService])
 
-  const { getFaucet } = useFaucet(tokenService)
-
   const handleFaucet = async (tokenType: string) => {
     console.log("handleFaucet...", tokenType)
     setIsFaucetLoading(true)
     try {
       // Request assets from the faucet - pass the asset type if the service supports it
       const token = await getFaucet(tokenType)
+      console.log("token in handleFaucet: ", token)
       if (!token) return
+      console.log("calling loadAssets in handleFaucet...")
       loadAssets({
         skipLocal: true,
         tokensToUpdateBalance: [token],

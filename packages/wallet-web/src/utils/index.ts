@@ -2,6 +2,7 @@ export * from "./shortenAddr"
 export * from "./constants"
 export * from "./nukePXE"
 export * from "./compAddrToAztecAddr"
+export * from "./faucet"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   if (value === undefined || value === null) {

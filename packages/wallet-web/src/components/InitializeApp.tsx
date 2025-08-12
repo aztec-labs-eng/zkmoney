@@ -12,7 +12,7 @@ import {
 } from "src/backend"
 import { useNetworkContext, useContractServiceContext } from "src/contexts"
 import { useAuthenticator, useEmail, useIdentityRegistry, useNetworks } from "src/hooks"
-import { faucetAssets } from "src/utils/faucet"
+import { faucetAssets } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks

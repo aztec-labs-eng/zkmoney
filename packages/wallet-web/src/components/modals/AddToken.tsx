@@ -1,9 +1,8 @@
 import { X, ChevronDown, Check, AlertTriangle } from "lucide-react"
 import { useEffect, useState } from "react"
 import { ContractService, Token, TokenStorage } from "src/backend"
-import { shortenAddress } from "src/utils"
+import { shortenAddress, faucetAssets, getLogoForSymbol } from "src/utils"
 import { useAssetContext } from "src/contexts"
-import { faucetAssets, getLogoForSymbol } from "src/utils/faucet"
 
 interface AddTokenModalProps {
   opened: boolean

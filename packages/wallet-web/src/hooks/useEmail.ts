@@ -26,7 +26,6 @@ import {
 } from "src/contexts"
 import { getEmailRegistryURL } from "src/utils"
 import { debounce } from "lodash-es"
-// import { useServiceStatus } from "./useServiceStatus"
 
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
 

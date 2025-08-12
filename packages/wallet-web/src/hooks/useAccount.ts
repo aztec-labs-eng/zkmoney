@@ -279,6 +279,7 @@ export const useAccount = () => {
 
     // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
+
   useEffect(() => {
     if (!obsidionRpcService || !obsidionAccount) return
 

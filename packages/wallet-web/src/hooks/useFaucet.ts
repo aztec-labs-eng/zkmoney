@@ -3,7 +3,7 @@ import { assert } from "ts-essentials"
 import { TokenStorage, TransactionService } from "../backend"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
 import { ContractName, ContractService, TokenService, QueueStatus, Token } from "@obsidion/sdk"
-import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils/faucet"
+import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
 
 export function useFaucet(tokenService: TokenService | null) {
   // Service status tracking is now handled automatically by TransactionService
@@ -76,6 +76,7 @@ export function useFaucet(tokenService: TokenService | null) {
 
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
 
+        console.log("returning token in getFaucet...")
         return token
       } catch (error) {
         console.error("Error in getFaucet:", error)
