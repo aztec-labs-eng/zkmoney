@@ -13,7 +13,7 @@ import {
 } from "lucide-react"
 import { useAssetContext, useNetworkContext } from "src/contexts"
 import cn from "classnames"
-import { AssetDropdown } from "../AssetDropdown"
+import { AssetDropdown, FaucetModal } from "src/components"
 import { AddressEntry, Asset } from "src/types"
 import {
   usePayToEmail,
@@ -25,7 +25,6 @@ import {
   useEmail,
   useFaucet,
 } from "src/hooks"
-import { FaucetModal } from "../modals/FaucetModal"
 import { Visibility } from "@obsidion/sdk"
 
 export function PayToEmail() {

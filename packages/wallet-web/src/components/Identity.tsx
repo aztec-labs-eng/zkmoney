@@ -1,12 +1,16 @@
 import { useState, useEffect } from "react"
 import { ZKPassportVerification } from "./zkPassport/ZKPassportVerification"
 import { Trash2, Settings, Mail, CreditCardIcon as IdCardIcon } from "lucide-react"
+import {
+  AddEmail,
+  RemoveEmailConfirm,
+  AccountsManager,
+  UnlinkEmailModal,
+  UnlinkIdentity,
+} from "./modals"
 import { useAccountContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
-import { AddEmail, RemoveEmailConfirm, AccountsManager } from "./modals"
 import { compAddrToAztecAddrStr } from "src/utils"
-import { UnlinkEmailModal } from "./modals/UnlinkEmail"
-import { UnlinkIdentity } from "./modals/UnlinkIdentity"
 import { useEmail } from "src/hooks"
 
 export function Identity() {

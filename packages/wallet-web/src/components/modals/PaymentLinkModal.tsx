@@ -1,16 +1,6 @@
 import { useState, useEffect } from "react"
-import {
-  XIcon,
-  Copy,
-  Share2,
-  CheckCircle,
-  Mail,
-  Coins,
-  SendIcon,
-  Loader2,
-  AlertCircle,
-} from "lucide-react"
-import { PaymentLinkData } from "../contexts/PaymentLinkContext"
+import { XIcon, Copy, Share2, CheckCircle, Mail, Coins } from "lucide-react"
+import { PaymentLinkData } from "src/contexts"
 
 interface PaymentLinkModalProps {
   paymentLinkData: PaymentLinkData

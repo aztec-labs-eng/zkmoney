@@ -14,11 +14,10 @@ import {
   NoteDiscovery,
   InitializeApp,
   EmailPayments,
-  GetInfo,
+  PXEDashboard,
   Identity,
   TransactionToastContainer,
 } from "src/components"
-import { TransactionQueueManager } from "src/backend"
 import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 
@@ -69,7 +68,7 @@ export function Main() {
               {selectedPage === "email_payments" && <EmailPayments />}
               {selectedPage === "identity" && <Identity />}
               {selectedPage === "note_discovery" && <NoteDiscovery />}
-              {selectedPage === "getinfo" && <GetInfo />}
+              {selectedPage === "getinfo" && <PXEDashboard />}
 
               {/* React Router outlet (not used, but needed for routing to work) */}
               <div style={{ display: "none" }}>

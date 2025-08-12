@@ -10,7 +10,7 @@ import {
   AccountCreationTransaction,
   ContractCallTransaction,
 } from "src/types"
-import { CopyIconButton } from "../CopyIconButton"
+import { CopyIconButton } from "src/components"
 import { usePayToEmail } from "src/hooks"
 import {
   actionAttribution,

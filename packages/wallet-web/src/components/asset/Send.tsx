@@ -12,7 +12,7 @@ import {
 import { Visibility } from "@obsidion/sdk"
 import { Asset } from "src/types"
 import { shortenAddress } from "src/utils"
-import { AddressInput, CopyIconButton } from "."
+import { AddressInput, CopyIconButton } from "src/components"
 
 interface EmailLookupStatus {
   success: boolean

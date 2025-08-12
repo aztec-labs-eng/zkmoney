@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Search, ChevronLeft, ChevronRight } from "lucide-react"
-import { PXEInfo } from "./GetInfoHelpers/pxeInfo"
+import { PXEInfo } from "./pxeInfo/pxeInfo"
 
 const sections = [
   { id: "node-info", label: "Node Information" },
@@ -10,7 +10,7 @@ const sections = [
   { id: "block", label: "Block Information" },
 ]
 
-export function GetInfo() {
+export function PXEDashboard() {
   const [activeSection, setActiveSection] = useState("node-info")
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
 

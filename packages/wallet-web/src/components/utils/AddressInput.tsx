@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react"
-import { AutocompleteInput } from "./AutocompleteInput"
+import { AutocompleteInput } from "src/components"
 import { AccountStorage } from "src/backend"
 import { useAccountContext } from "src/contexts/useAccountContext"
 import { compAddrToAztecAddrStr } from "src/utils"

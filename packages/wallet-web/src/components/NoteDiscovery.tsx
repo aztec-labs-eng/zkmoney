@@ -1,11 +1,7 @@
-import React, { useState } from "react"
-import { AccountsManager } from "./modals/AccountsManager"
-import { AccountCreate } from "./modals/AccountCreate"
+import { useState } from "react"
+import { AccountsManager, AccountCreate } from "./modals"
 import { useNoteDiscovery } from "../hooks/useNoteDiscovery"
-import { LoadingState } from "./NoteDiscovery/LoadingState"
-import { RefreshButton } from "./NoteDiscovery/RefreshButton"
-import { NotesSection } from "./NoteDiscovery/NotesSection"
-import { Header } from "./NoteDiscovery/Header"
+import { LoadingState, RefreshButton, NotesSection, Header } from "./noteDiscovery/index"
 
 export function NoteDiscovery() {
   const {

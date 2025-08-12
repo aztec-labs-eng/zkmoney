@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, ReactNode } from "react"
-import { PaymentLinkModal } from "../components/PaymentLinkModal"
+import { PaymentLinkModal } from "src/components"
 
 // Define the type for the payment link data
 export interface PaymentLinkData {
