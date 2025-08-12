@@ -12,7 +12,7 @@ import {
   EmailPaymentActionEnum,
 } from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
-import { AccountStorage, TransactionService } from "src/backend"
+import { AccountStorage, NETWORK, NetworkStorage, TransactionService } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
 import { getEmailRegistryURL } from "src/utils"
@@ -495,6 +495,11 @@ export const usePayToEmail = (wait?: boolean) => {
     txHash: string,
     networkId: string,
   ): Promise<boolean> => {
+    const network = NetworkStorage.getNetworkSync().type
+    if (network === NETWORK.SANDBOX) {
+      console.log("Skipping paylink email in sandbox")
+      return false
+    }
     const emailRegistryURL = getEmailRegistryURL()
     console.log("Sending paylink email to:", emailRegistryURL)
     console.log("Paylink:", paylink)

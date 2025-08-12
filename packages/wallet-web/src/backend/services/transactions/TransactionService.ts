@@ -57,13 +57,6 @@ export class TransactionService {
     operationType: Action,
     estimatedDuration: number = 240000,
     service: EventEmitter,
-    params: {
-      //might not need these params
-      email?: string
-      zkId?: string
-      token?: TokenInTxService
-      tokenAddress?: string
-    } = {},
   ): string {
     const descriptions = {
       [EmailAction.Register]: "Register Email in Registry",
@@ -388,19 +381,5 @@ export class TransactionService {
    */
   clearTransactions(): void {
     TransactionStore.clearTransactions()
-  }
-
-  /**
-   * Disable transaction monitoring
-   */
-  disableMonitoring(): void {
-    TransactionStore.disableMonitoring()
-  }
-
-  /**
-   * Check if monitoring is active
-   */
-  isMonitoring(): boolean {
-    return TransactionStore.isMonitoring()
   }
 }

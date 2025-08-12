@@ -12,6 +12,7 @@ import {
   EmailStorage,
   IdentityStorage,
   LastJwkIdUpdateStorage,
+  NETWORK,
   NetworkStorage,
   TokenStorage,
 } from "src/backend"
@@ -63,6 +64,13 @@ export const useContractService = () => {
 
       // If the version isn't none, we don't need to initialize the obsidion deployer
       if (versionToBump !== "none") return
+
+      const address = await contractService.getContractAddress("obsidionDeployerFPC")
+      // TODO: does network type matter here?
+      if (!address && contractService.getActiveNetwork() === NETWORK.SANDBOX) {
+        console.log("No obsidion deployer address found, skipping...")
+        return
+      }
 
       try {
         await getObsidionDeployer(pxe, aztecNode)

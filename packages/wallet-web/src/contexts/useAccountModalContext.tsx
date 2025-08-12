@@ -130,9 +130,6 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
         actionType,
         240000,
         emailRegistryService,
-        {
-          email,
-        },
       )
 
       try {

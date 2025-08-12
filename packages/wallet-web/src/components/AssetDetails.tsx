@@ -320,10 +320,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   }
 
   const handleConfirm = async () => {
-    console.log("recipient: ", recipient)
-
-    // await abortBalanceLoading()
-
     if (!tokenService) {
       setError("Token service not available")
       return
@@ -338,27 +334,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       return
     }
 
-    // Enforce private-to-private for unregistered email payments
-    if (isEmailRecipient && emailLookupStatus !== null && !emailLookupStatus.success) {
-      if (sourceType !== Visibility.PRIVATE || destinationType !== Visibility.PRIVATE) {
-        setSourceType(Visibility.PRIVATE)
-        setDestinationType(Visibility.PRIVATE)
-        setError("Payment links to unregistered emails require private-to-private transfers.")
-        return
-      }
-    }
-
     // Always close the modal as in the original behavior
     handleCloseAndReset()
-
-    // transactionQueueService.updateStatus(newQueueId, QueueStatus.INITIALIZING, 10)
-
-    let txResult: TokenTransactionResult | undefined
-    let transactionType = "send"
-    let newQueueId: string | undefined
-
-    const currentAccount = obsidionAccount?.getAddress().toString()
-    const email = isEmailRecipient ? recipient.value : ""
 
     const usedToken = {
       symbol: selectedAsset.symbol,
@@ -371,12 +348,23 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
       hasUnknownAmount: false,
     }
 
-    try {
-      setError(undefined)
-      setSendTxHash(undefined)
+    // Handle email recipient differently than direct transfers
+    if (isEmailRecipient) {
+      const email = recipient.value
+      // Enforce private-to-private for unregistered email payments
+      if (emailLookupStatus !== null && !emailLookupStatus.success) {
+        if (sourceType !== Visibility.PRIVATE || destinationType !== Visibility.PRIVATE) {
+          setSourceType(Visibility.PRIVATE)
+          setDestinationType(Visibility.PRIVATE)
+          setError("Payment links to unregistered emails require private-to-private transfers.")
+          return
+        }
+      }
 
-      // Handle email recipient differently than direct transfers
-      if (isEmailRecipient) {
+      try {
+        setError(undefined)
+        setSendTxHash(undefined)
+
         if (!payToEmailService) {
           setError("Payment service not initialized")
           return
@@ -414,28 +402,45 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
             },
             emailSent,
           )
-        }
-      } else {
-        // Regular token transfer handling (existing code)
-        // Determine transaction type based on source, destination, and if it's a self-transfer
-        if (currentAccount === recipient.value) {
-          if (sourceType === Visibility.PUBLIC && destinationType === Visibility.PRIVATE) {
-            transactionType = "shield"
-          } else if (sourceType === Visibility.PRIVATE && destinationType === Visibility.PUBLIC) {
-            transactionType = "unshield"
+
+          if (
+            originalEmail &&
+            persistedEmailLookupStatus?.success &&
+            persistedEmailLookupStatus.address
+          ) {
+            autoAddEmailRecipient(originalEmail, persistedEmailLookupStatus.address)
+          } else {
+            console.log("Auto-add condition not met")
           }
         }
-
-        if (!tokenService) {
-          console.log("tokenService is not available")
-          return
-        }
-
-        newQueueId = transactionService.startTrackingTx(
-          transactionType as TokenActionEnum,
-          240000,
-          tokenService,
+      } catch (error) {
+        console.error("Transaction error:", error)
+        setError(
+          "Transaction failed: " + (error instanceof Error ? error.message : "Unknown error"),
         )
+      }
+    } else {
+      let transactionType = TokenActionEnum.SEND
+
+      const newQueueId = transactionService.startTrackingTx(
+        transactionType as TokenActionEnum,
+        240000,
+        tokenService,
+      )
+
+      try {
+        setError(undefined)
+        setSendTxHash(undefined)
+
+        // Regular token transfer handling (existing code)
+        // Determine transaction type based on source, destination, and if it's a self-transfer
+        if (tokenService.userWallet.getAddress().toString() === recipient.value) {
+          if (sourceType === Visibility.PUBLIC && destinationType === Visibility.PRIVATE) {
+            transactionType = TokenActionEnum.SHIELD
+          } else if (sourceType === Visibility.PRIVATE && destinationType === Visibility.PUBLIC) {
+            transactionType = TokenActionEnum.UNSHIELD
+          }
+        }
 
         const recipientAddress = AztecAddress.isAddress(recipient.value)
           ? recipient.value
@@ -451,7 +456,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         console.log("recipientAddress: ", recipientAddress)
 
         // Now use the single sendToken method with source and destination types
-        txResult = await sendToken(
+        const txResult: TokenTransactionResult | undefined = await sendToken(
           selectedToken,
           recipientAddress,
           amount,
@@ -493,28 +498,20 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
               : undefined,
           bypassLoadingCheck: true,
         })
-      }
+      } catch (error) {
+        console.error("Transaction error:", error)
+        setError(
+          "Transaction failed: " + (error instanceof Error ? error.message : "Unknown error"),
+        )
 
-      if (
-        originalEmail &&
-        persistedEmailLookupStatus?.success &&
-        persistedEmailLookupStatus.address
-      ) {
-        autoAddEmailRecipient(originalEmail, persistedEmailLookupStatus.address)
-      } else {
-        console.log("Auto-add condition not met")
+        // Mark completion for failed transaction with the correct timestamp
+        transactionService.completeTransaction(
+          newQueueId!, // temp
+          QueueStatus.FAILED,
+          undefined,
+          error instanceof Error ? error.message : "Unknown error",
+        )
       }
-    } catch (error) {
-      console.error("Transaction error:", error)
-      setError("Transaction failed: " + (error instanceof Error ? error.message : "Unknown error"))
-
-      // Mark completion for failed transaction with the correct timestamp
-      transactionService.completeTransaction(
-        newQueueId!, // temp
-        QueueStatus.FAILED,
-        undefined,
-        error instanceof Error ? error.message : "Unknown error",
-      )
     }
   }
 

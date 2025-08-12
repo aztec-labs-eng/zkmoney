@@ -208,9 +208,6 @@ export const useEmail = () => {
           isChangingEmail ? EmailAction.Change : EmailAction.Register,
           240000,
           emailRegistryService,
-          {
-            email,
-          },
         )
 
         const paymentOptions = await getPaymentOptions(false)

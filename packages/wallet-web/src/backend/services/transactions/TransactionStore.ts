@@ -36,9 +36,6 @@ import {
 } from "./constants"
 
 export class TransactionStore {
-  private static isActivelyMonitoring = false
-  private static _refreshInterval: ReturnType<typeof setInterval> | null = null
-
   public static async getTransactions() {
     const currentAccount = AccountStorage.getCurrentAccount()
     assert(currentAccount, "No account selected")
@@ -607,32 +604,5 @@ export class TransactionStore {
       description:
         action === AccountActions.CREATE_ACCOUNT ? "Account Created" : "Account Imported",
     })
-  }
-
-  //DEPRECATED? its singleton
-  // Disable active monitoring,
-  public static disableMonitoring(): void {
-    if (!this.isActivelyMonitoring) return
-
-    this.isActivelyMonitoring = false
-    console.log(`${LOG_PREFIX} Active monitoring disabled`)
-
-    // Stop the background refresher
-    this._stopBackgroundRefresh()
-  }
-
-  //DEPRECATED? do not need to disable monitoring
-  // Stop background refresh
-  private static _stopBackgroundRefresh(): void {
-    if (this._refreshInterval) {
-      clearInterval(this._refreshInterval)
-      this._refreshInterval = null
-    }
-  }
-
-  //DEPRECATED? do not need to check if actively monitoring
-  // Check if actively monitoring
-  public static isMonitoring(): boolean {
-    return this.isActivelyMonitoring
   }
 }

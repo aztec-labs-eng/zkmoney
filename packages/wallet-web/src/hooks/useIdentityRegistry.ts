@@ -448,13 +448,10 @@ export const useIdentityRegistry = () => {
           return false
         }
 
-        const newQueueId = transactionService.startTrackingTx(
+        newQueueId = transactionService.startTrackingTx(
           IDAction.REMOVE_PROOF,
           180000,
           identityRegistryService,
-          {
-            zkId: verificationStatus.zkID.toString(),
-          },
         )
 
         const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
