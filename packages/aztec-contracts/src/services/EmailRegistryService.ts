@@ -31,6 +31,8 @@ import {
   EmailTransactionResult,
   EmailRemoveTransactionResult,
   simulatePublicCall,
+  QueueStatus,
+  TransactionProgress,
 } from "../utils/index.js"
 import { ContractService } from "./ContractService.js"
 import assert from "assert"
@@ -43,6 +45,7 @@ export class EmailRegistryService extends EventEmitter {
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
+  private emailRegistryContract: EmailRegistryContract | undefined
 
   constructor(
     admin: AccountWallet,
@@ -71,6 +74,10 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async getEmailRegistry(): Promise<EmailRegistryContract | undefined> {
+    if (this.emailRegistryContract) {
+      return this.emailRegistryContract
+    }
+
     // If we still don't have an address, try to get it from ContractService
     if (!this.emailRegistryAddress) {
       try {
@@ -86,37 +93,20 @@ export class EmailRegistryService extends EventEmitter {
       }
     }
 
-    if (!this.emailRegistryAddress) {
-      throw new Error("Email registry address not found")
-    }
-
     // At this point we should have an address, create and return the contract instance
     try {
       const artifact = await this.contractService.getArtifactForContract("emailRegistry")
-      return this.contractService.getContractWithArtifactAndAddress(
+      const emailRegistryInstance = await this.contractService.getContractWithArtifactAndAddress(
         this.emailRegistryAddress,
         this.admin,
         artifact,
       )
+      this.emailRegistryContract = emailRegistryInstance
+      return emailRegistryInstance
     } catch (error) {
       console.error("Error creating instance from existing address:", error)
       throw error
     }
-  }
-
-  public async getEmailRegistryWithAddress(
-    emailRegistryAddress: AztecAddress,
-  ): Promise<EmailRegistryContract | undefined> {
-    const artifact = await this.contractService?.getArtifactForContract("emailRegistry")
-    if (!artifact) {
-      throw new Error("Email registry artifact not found")
-    }
-    const emailRegistryInstance = this.contractService?.getContractWithArtifactAndAddress(
-      emailRegistryAddress,
-      this.admin,
-      artifact,
-    )
-    return emailRegistryInstance
   }
 
   public async registerEmail(
@@ -125,34 +115,18 @@ export class EmailRegistryService extends EventEmitter {
     preEmailHash: bigint,
     subHash: bigint,
     options?: SendMethodOptions,
-    emailRegistryAddress?: AztecAddress,
     emailTxRequest?: TxExecutionRequest,
   ): Promise<EmailTransactionResult> {
-    let emailRegistry: EmailRegistryContract | undefined
+    const emailRegistry = await this.getEmailRegistry()
 
-    try {
-      if (emailRegistryAddress) {
-        emailRegistry = await this.getEmailRegistryWithAddress(emailRegistryAddress)
-        if (!emailRegistry) {
-          console.error("Failed to get email registry with provided address")
-          throw new Error("Email registry not found with provided address")
-        }
-      } else {
-        emailRegistry = await this.getEmailRegistry()
-        if (!emailRegistry) {
-          console.error("Failed to retrieve email registry contract")
-          throw new Error("Email registry not found")
-        }
-      }
-    } catch (error) {
-      console.error("Error getting email registry:", error)
-      throw error
+    if (!emailRegistry) {
+      throw new Error("Email registry not found")
     }
 
     console.log("Email registry:", emailRegistry.address.toString())
     assert(emailRegistry, "Email registry not found")
 
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     try {
       console.log("Updating JWK IDs...")
@@ -163,7 +137,7 @@ export class EmailRegistryService extends EventEmitter {
 
       console.log("JWK IDs updated, retrying validation...")
       // Try the validation again
-      this.emit("status", "simulating", 20)
+      this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
 
       if (!this.emailRegistryAddress) {
         throw new Error("Email registry address not found")
@@ -214,13 +188,15 @@ export class EmailRegistryService extends EventEmitter {
         // Initialize and send transaction
         async () => {
           try {
-            this.emit("status", "constructing", 40)
-
             let txResponse: SentTx
 
             // Emit proving status
             // TODO: this status isn't showing up in account creation w/ email flow...
-            this.emit("status", "proving and sending", 60)
+            this.emit(
+              "status",
+              QueueStatus.PROVING_AND_SENDING,
+              TransactionProgress.PROVING_AND_SENDING,
+            )
             if (emailTxRequest) {
               const simulated = await account.simulateTx(emailTxRequest, true)
               const proven = await account.proveTx(emailTxRequest, simulated.privateExecutionResult)
@@ -244,7 +220,7 @@ export class EmailRegistryService extends EventEmitter {
               )
             }
             console.error("Email registration initialization failed:", error)
-            this.emit("status", "failed", 100, undefined)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
             throw error
           }
         },
@@ -252,27 +228,27 @@ export class EmailRegistryService extends EventEmitter {
         async ({ tx, txHash, email }) => {
           try {
             // Mining step
-            this.emit("status", "mining", 80)
+            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
             await tx.wait({
               timeout: TESTNET_TIMEOUT,
             })
 
-            this.emit("status", "success", 100, txHash)
+            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
             await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
 
             return { txHash, email }
           } catch (error) {
             console.error("Email registration failed during wait:", error)
-            this.emit("status", "failed", 100, txHash)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
             throw new Error(error instanceof Error ? error.message : "Email registration failed")
           }
         },
       )
     } catch (error) {
       console.error("Email registration failed:", error)
-      this.emit("status", "failed", 100, undefined)
+      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
       throw new Error(error instanceof Error ? error.message : "Email registration failed")
     }
   }
@@ -290,15 +266,13 @@ export class EmailRegistryService extends EventEmitter {
       throw new Error("Email registry not found")
     }
 
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     const oldEmailHash = await this.getEmailHash(currentEmail)
 
     try {
       console.log("Starting email change...")
       console.log("Account address:", account.getAddress().toString())
-
-      this.emit("status", "simulating", 20)
 
       const sendOptions = await this._getDefaultSendOptions(account, options)
 
@@ -309,13 +283,16 @@ export class EmailRegistryService extends EventEmitter {
         // Initialize and send transaction
         async () => {
           try {
-            this.emit("status", "constructing", 40)
-
+            //this should get the status from the service
             const call = emailRegistry
               .withWallet(account)
               .methods.change_email(oldEmailHash, encodeJwtInput(input))
 
-            this.emit("status", "proving and sending", 60)
+            this.emit(
+              "status",
+              QueueStatus.PROVING_AND_SENDING,
+              TransactionProgress.PROVING_AND_SENDING,
+            )
 
             const txResponse = call.send({ ...sendOptions })
 
@@ -324,7 +301,7 @@ export class EmailRegistryService extends EventEmitter {
             return { tx: txResponse, txHash, email }
           } catch (error) {
             console.error("Email change initialization failed:", error)
-            this.emit("status", "failed", 100, undefined)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
             throw new Error(error instanceof Error ? error.message : "Email change failed")
           }
         },
@@ -332,13 +309,13 @@ export class EmailRegistryService extends EventEmitter {
         async ({ tx, txHash, email }) => {
           try {
             // Wait for transaction to be included in a block
-            this.emit("status", "mining", 80)
+            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
             await tx.wait({
               timeout: TESTNET_TIMEOUT,
             })
 
-            this.emit("status", "success", 100, txHash)
+            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
             console.log("Updating email in registry...")
             await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
@@ -346,14 +323,14 @@ export class EmailRegistryService extends EventEmitter {
             return { txHash, email }
           } catch (error) {
             console.error("Email change failed during wait:", error)
-            this.emit("status", "failed", 100, txHash)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
             throw new Error(error instanceof Error ? error.message : "Email change failed")
           }
         },
       )
     } catch (error) {
       console.error("Email change failed:", error)
-      this.emit("status", "failed", 100, undefined)
+      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
       throw new Error(error instanceof Error ? error.message : "Email change failed")
     }
   }
@@ -363,7 +340,7 @@ export class EmailRegistryService extends EventEmitter {
     email: string,
     options?: SendMethodOptions,
   ): Promise<EmailRemoveTransactionResult> {
-    this.emit("status", "initializing", 10)
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     try {
       const emailRegistry = await this.getEmailRegistry()
@@ -375,19 +352,21 @@ export class EmailRegistryService extends EventEmitter {
 
       const sendOptions = await this._getDefaultSendOptions(account, options)
 
-      this.emit("status", "simulating", 20)
+      this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
 
       return createAsyncTransaction(
         // Initialize and send transaction
         async () => {
           try {
-            this.emit("status", "constructing", 40)
-
             const removeEmailCall = emailRegistry
               .withWallet(account)
               .methods.remove_email(emailHash)
 
-            this.emit("status", "proving and sending", 60)
+            this.emit(
+              "status",
+              QueueStatus.PROVING_AND_SENDING,
+              TransactionProgress.PROVING_AND_SENDING,
+            )
 
             const txResponse = removeEmailCall.send({ ...sendOptions })
 
@@ -397,32 +376,32 @@ export class EmailRegistryService extends EventEmitter {
             return { tx: txResponse, txHash }
           } catch (error) {
             console.error("Failed to remove email initialization:", error)
-            this.emit("status", "failed", 100, undefined)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
             throw new Error(error instanceof Error ? error.message : "Failed to remove email")
           }
         },
         // Wait for transaction completion
         async ({ tx, txHash }) => {
           try {
-            this.emit("status", "mining", 80)
+            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
             await tx.wait({
               timeout: TESTNET_TIMEOUT,
             })
 
-            this.emit("status", "success", 100, txHash)
+            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
             return { txHash }
           } catch (error) {
             console.error("Failed to remove email during wait:", error)
-            this.emit("status", "failed", 100, txHash)
+            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
             throw new Error(error instanceof Error ? error.message : "Failed to remove email")
           }
         },
       )
     } catch (err) {
       console.error("Failed to remove email:", err)
-      this.emit("status", "failed", 100, undefined)
+      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
       throw err
     }
   }
@@ -436,6 +415,7 @@ export class EmailRegistryService extends EventEmitter {
     if (!emailRegistry) {
       throw new Error("Email registry not found")
     }
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     const sendOptions = await this._getDefaultSendOptions(account, options)
     console.log("sendOptions", sendOptions)
@@ -443,12 +423,15 @@ export class EmailRegistryService extends EventEmitter {
     return createAsyncTransaction(
       async () => {
         try {
-          this.emit("status", "constructing", 20)
           const call = emailRegistry
             .withWallet(account)
             .methods.remove_email_with_proof(encodeJwtInput(input))
           // Emit proving status
-          this.emit("status", "proving and sending", 60)
+          this.emit(
+            "status",
+            QueueStatus.PROVING_AND_SENDING,
+            TransactionProgress.PROVING_AND_SENDING,
+          )
 
           const txResponse = call.send({ ...sendOptions })
 
@@ -458,7 +441,7 @@ export class EmailRegistryService extends EventEmitter {
           return { tx: txResponse, txHash }
         } catch (error) {
           console.error("Failed to remove email with proof initialization:", error)
-          this.emit("status", "failed", 100, undefined)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
           throw new Error(
             error instanceof Error ? error.message : "Failed to remove email with proof",
           )
@@ -468,18 +451,18 @@ export class EmailRegistryService extends EventEmitter {
       async ({ tx, txHash }) => {
         try {
           // Mining step
-          this.emit("status", "mining", 80)
+          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
 
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
 
-          this.emit("status", "success", 100, txHash)
+          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
 
           return { txHash }
         } catch (error) {
           console.error("Email registration failed during wait:", error)
-          this.emit("status", "failed", 100, txHash)
+          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
           throw new Error(error instanceof Error ? error.message : "Email registration failed")
         }
       },

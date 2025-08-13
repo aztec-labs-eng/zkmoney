@@ -21,10 +21,9 @@ import {
   useContractServiceContext,
 } from "src/contexts"
 import { shortenAddress } from "src/utils"
-import { useCopyText, useTokenAction } from "src/hooks"
-import { FaucetService, TokenStorage } from "src/backend"
-import { AddTokenModal, RemoveTokenModal } from "./modals"
-import { FaucetModal } from "./modals/FaucetModal"
+import { useCopyText, useFaucet } from "src/hooks"
+import { TokenStorage, Visibility } from "src/backend"
+import { AddTokenModal, RemoveTokenModal, FaucetModal } from "./modals"
 
 const ITEMS_PER_PAGE = 10
 
@@ -34,9 +33,6 @@ export function Balance() {
   const { updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount, accountExists } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
-  const { addToken } = useTokenAction(tokenService)
-
-  const [faucetService, setFaucetService] = useState<FaucetService | null>(null)
 
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
 
@@ -44,6 +40,7 @@ export function Balance() {
   const [isRemoveTokenModalOpen, setIsRemoveTokenModalOpen] = useState(false)
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
+  const { getFaucet } = useFaucet(tokenService)
 
   const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
   const endIndex = startIndex + ITEMS_PER_PAGE
@@ -54,22 +51,19 @@ export function Balance() {
     loadAssets()
   }, [tokenService])
 
-  useEffect(() => {
-    if (!tokenService) return
-
-    const faucetService = new FaucetService(tokenService)
-    setFaucetService(faucetService)
-  }, [tokenService])
-
   const handleFaucet = async (tokenType: string) => {
     console.log("handleFaucet...", tokenType)
-    if (!faucetService) return
-    console.log("faucetService in Balances.tsx", faucetService)
     setIsFaucetLoading(true)
     try {
       // Request assets from the faucet - pass the asset type if the service supports it
-      await faucetService.getFaucet(tokenType)
-      loadAssets(true)
+      const token = await getFaucet(tokenType)
+      if (!token) return
+      loadAssets({
+        skipLocal: true,
+        tokensToUpdateBalance: [token],
+        onlyPrivateOrPublic: Visibility.PRIVATE,
+        bypassLoadingCheck: true,
+      })
     } catch (error) {
       console.error("Faucet error:", error)
       // Update queue status to failed with error message
@@ -100,15 +94,21 @@ export function Balance() {
         console.log("Using provided token information for", tokenData.address)
       }
 
-      // Just add the token globally now
-      TokenStorage.addToken({
+      const token = {
         address: tokenData.address,
         name: tokenInfo.name,
         symbol: tokenInfo.symbol,
         decimals: tokenInfo.decimals,
-      })
+      }
 
-      loadAssets(true)
+      // Just add the token globally now
+      TokenStorage.addToken(token)
+
+      loadAssets({
+        skipLocal: true,
+        tokensToUpdateBalance: [token],
+        bypassLoadingCheck: true,
+      })
     } catch (error) {
       console.error("Error adding asset:", error)
       throw error
@@ -126,8 +126,16 @@ export function Balance() {
     console.log("handleRemoveToken...", address)
     // Just remove the asset globally
     TokenStorage.removeToken(address)
-    //TODO: This might be an issue, need to review this
-    await loadAssets(true)
+
+    const token = TokenStorage.getTokens().find((token) => token.address === address)
+    if (token) {
+      loadAssets({
+        skipLocal: true,
+        // Is this necessary???
+        tokensToUpdateBalance: [token],
+        bypassLoadingCheck: true,
+      })
+    }
   }
 
   return (
@@ -175,7 +183,7 @@ export function Balance() {
 
               {/* Claim Assets Button */}
               <button
-                disabled={!faucetService}
+                disabled={!tokenService}
                 onClick={() => setIsFaucetModalOpen(true)}
                 className="px-4 py-2 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-800 hover:bg-purple-100 dark:hover:bg-blue-900 disabled:bg-gray-400 disabled:cursor-not-allowed rounded-lg transition-colors flex items-center gap-2"
               >

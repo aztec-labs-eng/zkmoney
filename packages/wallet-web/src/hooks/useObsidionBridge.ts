@@ -85,7 +85,7 @@ export function useObsidionBridge(isPopup: boolean) {
 
         await handleJoinBridge(obsidionRpcService, uri, isConnect)
       } else {
-        console.log("Loading bridges...")
+        console.log("Loading connections in useObsidionBridge...")
         await loadBridge(obsidionRpcService)
       }
     }
@@ -113,7 +113,6 @@ export function useObsidionBridge(isPopup: boolean) {
     })
 
     const resumableConnectionIds = await ConnectionStorage.getResumableConnections()
-    console.log("resumableConnectionIds", resumableConnectionIds)
 
     for (const connectionId of resumableConnectionIds) {
       await handleJoinBridge(obsidionRpcService, connectionId, false)

@@ -360,8 +360,6 @@ export const isContractArtifact = (obj: any): obj is ContractArtifact => {
 }
 
 const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOptions) => {
-  console.log("getHardcodedArtifact", contract, options)
-
   const dirPath = options?.dirPath || "../../src/artifacts/target"
   let artifactJson = null
 
@@ -795,7 +793,7 @@ export class ContractService {
       if (!artifact) {
         throw new Error(`No hardcoded artifact found for contract ${contract}`)
       }
-      console.log("setting artifact cache for", contract, artifact.name)
+
       this.storage.setArtifactCache(contract, Promise.resolve(artifact))
       return artifact
     }
@@ -991,20 +989,8 @@ export class ContractService {
     contractName?: ContractName,
   ): Promise<void> {
     try {
-      const obsidionDeployerFPCAddress = this.storage.getContractAddress("obsidionDeployerFPC")
-
-      // Check if already registered
-      let contractInstance: ContractInstanceWithAddress | null = null
-      const metadata = await this.pxe.getContractMetadata(contractAddress)
-      if (metadata && metadata.contractInstance) {
-        if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {
-          // Special case for obsidionDeployerFPC - perform accountManager.register()
-          await this.registerObsidionDeployerAccount(contractAddress, metadata.contractInstance)
-        }
-        return
-      } else {
-        contractInstance = await this.getContractInstanceWithAddress(contractAddress)
-      }
+      const contractInstance: ContractInstanceWithAddress | null =
+        await this.getContractInstanceWithAddress(contractAddress)
 
       if (!contractInstance) {
         throw new Error(`Contract instance not found for contract at ${contractAddress.toString()}`)
@@ -1039,12 +1025,17 @@ export class ContractService {
         }
       }
 
+      // Register Account if the contract is obsidionDeployerFPC
+      const obsidionDeployerFPCAddress = this.storage.getContractAddress("obsidionDeployerFPC")
       if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {
         await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
       }
 
-      // patch for class id mismatch
-      contractInstance.currentContractClassId = contractInstance.originalContractClassId
+      const contractMetadata = await this.pxe.getContractMetadata(contractAddress)
+      if (contractMetadata.contractInstance) {
+        console.log(`Contract ${contractAddress.toString().slice(0, 6)}... is already registered`)
+        return
+      }
 
       // Register the contract with PXE
       await this.pxe.registerContract({
@@ -1052,7 +1043,9 @@ export class ContractService {
         artifact: artifact,
       })
 
-      console.log(`Successfully registered contract at ${contractAddress.toString()}`)
+      console.log(
+        `Successfully registered contract at ${contractAddress.toString().slice(0, 6)}...`,
+      )
     } catch (error) {
       console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
       throw error
@@ -1072,7 +1065,7 @@ export class ContractService {
       // Check if the account is already registered
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
       if (registeredAccounts.some((acc) => acc.address.equals(address))) {
-        console.log(`Obsidion deployer account is already registered`)
+        console.log(`ObsidionDeployerFPC Account is already registered`)
         return
       }
 
@@ -1102,11 +1095,18 @@ export class ContractService {
       const contractMetadata = await this.pxe.getContractMetadata(address)
       if (!contractMetadata || !contractMetadata.contractInstance) {
         const artifact = await this.getArtifactForContract("obsidionAccount")
+
         // Register the contract
         await this.pxe.registerContract({
           instance: instance,
           artifact: artifact,
         })
+
+        console.log(
+          `Successfully registered obsidion account contract at ${address
+            .toString()
+            .slice(0, 6)}...`,
+        )
       }
 
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
@@ -1125,7 +1125,7 @@ export class ContractService {
         }
 
         await this.pxe.registerAccount(secretKey, partialAddress)
-        console.log(`Successfully registered user account at ${address.toString()}`)
+        console.log(`Successfully registered user account at ${address.toString().slice(0, 6)}...`)
       }
     } catch (error) {
       console.error(`Error registering user account:`, error)

@@ -1,15 +1,14 @@
 import { useState, useCallback, useEffect } from "react"
+import { UniqueNote } from "@aztec/aztec.js"
+import { NotesFilter } from "@aztec/stdlib/note"
 import {
   useAssetContext,
   useAccountContext,
   useNetworkContext,
   useUIConfigContext,
 } from "src/contexts"
-import { UniqueNote } from "@aztec/aztec.js"
+import { AccountStorage, TokenStorage } from "src/backend"
 import { NoteStore } from "../types"
-import { AccountStorage } from "src/backend"
-import { NotesFilter } from "@aztec/stdlib/note"
-import { TokenStorage } from "src/backend"
 
 export const useNoteDiscovery = () => {
   const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()
@@ -125,15 +124,26 @@ export const useNoteDiscovery = () => {
             )
 
             // If not found, register it globally (without adding to account.tokens)
-            if (!existingToken) {
+            if (existingToken) {
+              loadAssets({
+                skipLocal: true,
+                tokensToUpdateBalance: [existingToken],
+              })
+            } else {
               console.log("Registering new token in global registry:", contractAddress)
 
-              // Add a basic token definition that can be enhanced later
-              TokenStorage.addToken({
+              const unknownToken = {
                 address: contractAddress,
                 name: "Unknown Token", // Placeholder name
                 symbol: "???", // Placeholder symbol
                 decimals: 18, // Default decimals
+              }
+              // Add a basic token definition that can be enhanced later
+              TokenStorage.addToken(unknownToken)
+
+              loadAssets({
+                skipLocal: true,
+                tokensToUpdateBalance: [unknownToken],
               })
             }
 
@@ -154,8 +164,6 @@ export const useNoteDiscovery = () => {
 
       const processedNotes = validNoteRecords.map((note) => linkNoteWithAsset(note))
       setNotes(processedNotes)
-
-      await loadAssets(true)
     } catch (error) {
       console.error("Error fetching notes:", error)
       setError("Failed to fetch notes. Please try again.")
@@ -234,7 +242,11 @@ export const useNoteDiscovery = () => {
       setIsLoading(true)
 
       await switchAccount(newAccountIndex)
-      await loadAssets(true)
+
+      // Necessary?
+      await loadAssets({
+        skipLocal: true,
+      })
     } catch (error) {
       console.error("Error switching account:", error)
       setError("Failed to switch account. Please try again.")

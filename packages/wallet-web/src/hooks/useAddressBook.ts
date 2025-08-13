@@ -3,7 +3,7 @@ import { AddressBookService } from "src/backend"
 import { AddressEntry } from "src/types"
 import { AztecAddress } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
-import { useEmail } from "./useEmail"
+import { useEmailContext } from "src/contexts"
 
 interface AddContactError {
   addressError?: string
@@ -26,7 +26,7 @@ interface FormattedEntry extends AddressEntry {
 
 export function useAddressBook() {
   const [addressBookService] = useState(() => new AddressBookService())
-  const { getEmailForAddress } = useEmail()
+  const { getEmailForAddress } = useEmailContext()
 
   const addContact = useCallback(
     async (

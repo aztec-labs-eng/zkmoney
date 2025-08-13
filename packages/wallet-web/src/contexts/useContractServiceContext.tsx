@@ -1,8 +1,8 @@
 import { createContext, useContext, ReactNode } from "react"
 import { assert } from "ts-essentials"
-import { useContractService } from "src/hooks/useContractService"
+import { useContractService } from "src/hooks"
 import { useNetworkContext } from "src/contexts"
-import { TestnetResetConfirmation } from "src/components/modals/TestnetResetConfirmation"
+import { TestnetResetConfirmation } from "src/components"
 
 type ContractServiceContextProps = ReturnType<typeof useContractService>
 

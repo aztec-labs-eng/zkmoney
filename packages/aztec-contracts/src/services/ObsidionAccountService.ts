@@ -6,9 +6,11 @@ import {
   CompleteAddress,
   AztecNode,
   DeployMethod,
+  deployInstance,
+  registerContractClass,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { computeContractAddressFromInstance } from "@aztec/stdlib/contract"
 import {
   ObsidionAccountContractClass,
@@ -123,8 +125,6 @@ export class ObsidionAccountService {
       salt,
     )
 
-    console.log("accountManager: ", accountManager.getAddress().toString())
-
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
 
     const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.aztecNode, [
@@ -165,13 +165,26 @@ export class ObsidionAccountService {
       (address) => ObsidionAccountContract.at(address, artifact, wallet),
     )
 
-    return deployMethod.request({
+    const instance = await deployMethod.getInstance({
       skipInitialization: true,
       skipPublicDeployment: false,
-      skipClassRegistration: false,
+      skipClassRegistration: true,
       universalDeploy: true,
       contractAddressSalt: new Fr(accountManager.salt),
     })
+
+    const calls: ExecutionPayload[] = []
+
+    /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
+    if ((await this.aztecNode.getChainId()) === 31337) {
+      const classRegister = await registerContractClass(wallet, artifact)
+      calls.push(await classRegister.request())
+    }
+
+    const publicDeploy = await deployInstance(wallet, instance)
+    calls.push(await publicDeploy.request())
+
+    return mergeExecutionPayloads(calls)
   }
 
   /**

@@ -67,18 +67,16 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
   // Create a separate function to initialize PXE that can be called directly
   const initializePXE = async () => {
-    console.log("initializePXE in useNetworkContext: ", pxe)
+    console.log("initializePXE in useNetworkContext...")
     if (pxe) return // Already initialized
 
     const network = currentNetwork
-    console.log("network in initializePXE: ", network)
     if (!network) return
 
     const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
     const isProd = network.type === NETWORK.TESTNET
     try {
-      console.log("Starting PXE initialization")
       console.time("createPXEService")
 
       const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
@@ -89,8 +87,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         newPxe = createPXEClient(network.pxeUrl)
       } else {
         const config = getPXEServiceConfig()
-        config.l1Contracts = await node.getL1ContractAddresses()
-        config.rollupVersion = await node.getVersion()
 
         config.dataDirectory = network.name
         config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
@@ -103,7 +99,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
           config.proverEnabled = isProd
         }
 
-        console.log("creating pxe with config: ", config)
         newPxe = await createPXEService(node, config)
       }
 

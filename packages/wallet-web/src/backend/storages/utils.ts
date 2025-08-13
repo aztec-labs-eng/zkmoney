@@ -13,58 +13,93 @@ import {
 // Import ContractService directly from the artifact directory to ensure we get the latest version
 import { compAddrToAztecAddrStr } from "src/utils"
 import { AccountState } from "src/types"
+import { createPXEService } from "@aztec/pxe/client/lazy"
 
 // TODO: don't directly rm local storage but use storage classes
 export const resetStorageForNetwork = async (networkName: string) => {
-  const network = NetworkStorage.getNetworkSync()
-  // set isInitialized to false
-  network.isInitialized = false
-  await NetworkStorage.updateNetwork(network.name, network)
+  console.log("resetStorageForNetwork: Starting reset for network", networkName)
 
-  // Get accounts before clearing to handle balance and WebAuthn data
-  const accounts = AccountStorage.getAccounts()
+  try {
+    const network = NetworkStorage.getNetworkSync()
+    // set isInitialized to false
+    network.isInitialized = false
+    await NetworkStorage.updateNetwork(network.name, network)
+    console.log("resetStorageForNetwork: Updated network isInitialized to false")
 
-  // Process accounts asynchronously to collect credential IDs and clear balances
-  await Promise.all(
-    accounts.map(async (account: AccountState) => {
-      // Check if account has WebAuthn credential ID
-      const credentialId = account.signKeyConfig?.webauthnData?.credentialId
-      if (credentialId) {
-        const secretKeysData = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
-        if (secretKeysData) {
-          const secretKeys = JSON.parse(secretKeysData)
-          delete secretKeys[credentialId]
-          localStorage.setItem(SECRET_KEY_STORAGE_KEY, JSON.stringify(secretKeys))
+    // Get accounts before clearing to handle balance and WebAuthn data
+    const accounts = AccountStorage.getAccounts()
+    console.log("resetStorageForNetwork: Found", accounts.length, "accounts to process")
+
+    // Process accounts asynchronously to collect credential IDs and clear balances
+    await Promise.all(
+      accounts.map(async (account: AccountState) => {
+        try {
+          // Check if account has WebAuthn credential ID
+          const credentialId = account.signKeyConfig?.webauthnData?.credentialId
+          if (credentialId) {
+            const secretKeysData = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
+            if (secretKeysData) {
+              const secretKeys = JSON.parse(secretKeysData)
+              delete secretKeys[credentialId]
+              localStorage.setItem(SECRET_KEY_STORAGE_KEY, JSON.stringify(secretKeys))
+            }
+          }
+
+          // Remove balance for each account being deleted
+          await BalanceStorage.removeAllBalances(account.completeAddress)
+
+          // Clear EmailStorage data for accounts
+          await EmailStorage.removeEmailFromRegistry(
+            await compAddrToAztecAddrStr(account.completeAddress),
+          )
+
+          // Clear IdentityStorage data for accounts
+          await IdentityStorage.clearIdentityCache(
+            await compAddrToAztecAddrStr(account.completeAddress),
+          )
+        } catch (error) {
+          console.error(
+            "resetStorageForNetwork: Error processing account",
+            account.completeAddress,
+            error,
+          )
         }
-      }
+      }),
+    )
+    console.log("resetStorageForNetwork: Finished processing accounts")
 
-      // Remove balance for each account being deleted
-      await BalanceStorage.removeAllBalances(account.completeAddress)
+    // Clear all accounts for the current network
+    AccountStorage.clearAllAccountsForCurrentNetwork(networkName)
+    console.log("resetStorageForNetwork: Cleared all accounts for network")
 
-      // Clear EmailStorage data for accounts
-      await EmailStorage.removeEmailFromRegistry(
-        await compAddrToAztecAddrStr(account.completeAddress),
-      )
+    // Clear TokenService data for current network
+    TokenStorage.clearTokensForCurrentNetwork()
+    console.log("resetStorageForNetwork: Cleared tokens for network")
 
-      // Clear IdentityStorage data for accounts
-      await IdentityStorage.clearIdentityCache(
-        await compAddrToAztecAddrStr(account.completeAddress),
-      )
-    }),
-  )
+    // Clear AddressBookService data for current network
+    new AddressBookService().removeAllEntries()
+    console.log("resetStorageForNetwork: Cleared address book entries")
 
-  // Clear all accounts for the current network
-  AccountStorage.clearAllAccountsForCurrentNetwork(networkName)
+    // Clear LastJwkIdUpdateStorage data for current network
+    LastJwkIdUpdateStorage.clearForCurrentNetwork()
+    console.log("resetStorageForNetwork: Cleared LastJwkIdUpdateStorage")
 
-  // Clear TokenService data for current network
-  TokenStorage.clearTokensForCurrentNetwork()
+    try {
+      const contractService = ContractService.getInstance()
+      await contractService.clearCache()
+    } catch (error) {
+      console.error("resetStorageForNetwork: Error clearing contract service cache", error)
 
-  // Clear AddressBookService data for current network
-  new AddressBookService().removeAllEntries()
+      localStorage.removeItem("obsidion_contracts_artifact_hash")
+      localStorage.removeItem("obsidion_contracts_instances")
+      localStorage.removeItem("obsidion_contracts_addresses")
+      localStorage.removeItem("obsidion_contracts_mysc")
+      localStorage.removeItem("obsidion_contracts_version")
+    }
 
-  // Clear LastJwkIdUpdateStorage data for current network
-  LastJwkIdUpdateStorage.clearForCurrentNetwork()
-
-  const contractService = ContractService.getInstance()
-  await contractService.clearCache()
+    console.log("resetStorageForNetwork: Reset completed successfully")
+  } catch (error) {
+    console.error("resetStorageForNetwork: Error during reset", error)
+    throw error
+  }
 }

@@ -1,16 +1,21 @@
 import { useState, useEffect } from "react"
 import { ZKPassportVerification } from "./zkPassport/ZKPassportVerification"
 import { Trash2, Settings, Mail, CreditCardIcon as IdCardIcon } from "lucide-react"
-import { useAccountContext } from "src/contexts"
+import {
+  AddEmail,
+  RemoveEmailConfirm,
+  AccountsManager,
+  UnlinkEmailModal,
+  UnlinkIdentity,
+} from "./modals"
+import { useAccountContext, useEmailContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
-import { AddEmail, RemoveEmailConfirm, AccountsManager } from "./modals"
 import { compAddrToAztecAddrStr } from "src/utils"
-import { UnlinkEmailModal } from "./modals/UnlinkEmail"
-import { UnlinkIdentity } from "./modals/UnlinkIdentity"
-import { useEmail } from "src/hooks"
 
 export function Identity() {
   const { obsidionAccount } = useAccountContext()
+  const { emailRegistryService, getEmailForAddress } = useEmailContext()
+
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
   const [isLoadingEmail, setIsLoadingEmail] = useState(true)
@@ -21,7 +26,6 @@ export function Identity() {
   )
   const [showUnlinkEmailModal, setShowUnlinkEmailModal] = useState(false)
   const [showUnlinkIdentityModal, setShowUnlinkIdentityModal] = useState(false)
-  const { emailRegistryService, getEmailForAddress } = useEmail()
 
   // Load current account
   useEffect(() => {
@@ -286,7 +290,6 @@ export function Identity() {
       <UnlinkEmailModal
         opened={showUnlinkEmailModal}
         onClose={() => setShowUnlinkEmailModal(false)}
-        accountAddress={currentAccount?.address}
       />
       <UnlinkIdentity
         opened={showUnlinkIdentityModal}

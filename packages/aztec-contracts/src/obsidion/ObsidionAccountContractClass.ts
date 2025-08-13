@@ -82,7 +82,6 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
   }
 
   async getDeploymentFunctionAndArgs() {
-    // return await this.authWitnessProvider.getDeploymentFunctionAndArgs()
     return undefined
   }
 

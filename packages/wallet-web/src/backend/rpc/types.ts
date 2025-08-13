@@ -1,7 +1,7 @@
 import { ObsidionAccountWalletWithKey } from "../index"
 import { UIManager } from "./popupUIManager"
 import { PXEService } from "@aztec/pxe/client/lazy"
-import { AztecNode, PXE } from "@aztec/aztec.js"
+import { PXE } from "@aztec/aztec.js"
 
 export type ExtraParams =
   | ExtraSendTransactionParams

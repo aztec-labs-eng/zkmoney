@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { useNetworkContext } from "src/contexts"
-import { AccountWallet, AztecAddress } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, AztecNode, PXE } from "@aztec/aztec.js"
 import {
   CONTRACT_SERVICE_VERSION,
   ContractName,
@@ -12,6 +12,7 @@ import {
   EmailStorage,
   IdentityStorage,
   LastJwkIdUpdateStorage,
+  NETWORK,
   NetworkStorage,
   TokenStorage,
 } from "src/backend"
@@ -64,22 +65,27 @@ export const useContractService = () => {
       // If the version isn't none, we don't need to initialize the obsidion deployer
       if (versionToBump !== "none") return
 
+      const address = await contractService.getContractAddress("obsidionDeployerFPC")
+      // TODO: does network type matter here?
+      if (!address && contractService.getActiveNetwork() === NETWORK.SANDBOX) {
+        console.log("No obsidion deployer address found, skipping...")
+        return
+      }
+
       try {
-        const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
-
-        // check if the contract is already registered
-        const contractMetadata = await pxe.getContractMetadata(obsidionDeployer.getAddress())
-
-        if (contractMetadata.contractInstance) {
-          console.log("Contract already registered")
-          setObsidionDeployer(obsidionDeployer)
-        }
+        await getObsidionDeployer(pxe, aztecNode)
       } catch (error) {
         console.log("Error initializing obsidion deployer", error)
       }
     }
     initObsidionDeployer()
   }, [pxe, aztecNode, contractService, versionToBump])
+
+  const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
+    const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
+    setObsidionDeployer(obsidionDeployer)
+    return obsidionDeployer
+  }
 
   useEffect(() => {
     if (!contractService) return
@@ -282,6 +288,7 @@ export const useContractService = () => {
     resetConfirmation,
     handleResetConfirm,
     handleResetCancel,
+    getObsidionDeployer,
   }
 }
 

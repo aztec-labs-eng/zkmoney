@@ -1,20 +1,12 @@
 import { useState, useEffect } from "react"
 import { QRCodeSVG } from "qrcode.react"
-import { useIdentityRegistry } from "src/hooks/useIdentityRegistry"
-import { useAccountContext, useNetworkContext } from "src/contexts"
+import { useAccountContext, useIdentityContext, useNetworkContext } from "src/contexts"
 import { RefreshCw, Shield, Trash2, QrCode, X, Check } from "lucide-react"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
-import { useServiceStatus } from "src/hooks"
-import { EventEmitter } from "eventemitter3"
 
 export function ZKPassportVerification() {
   const { obsidionAccount } = useAccountContext()
-  const [showQRCode, setShowQRCode] = useState(false)
-  const [showInfoModal, setShowInfoModal] = useState(false)
-  const { pxe } = useNetworkContext()
-
   const {
-    identityRegistryService,
     verificationStatus,
     verificationUrl,
     contractProofData,
@@ -24,31 +16,19 @@ export function ZKPassportVerification() {
     isAddingZkID,
     isRemovingZkID,
     removalSuccess,
-    queueId,
     initZKPassport,
-    checkExistingZkID,
     addZkIDtoRegistry,
     removeZkIDWithAddress,
     resetError,
-  } = useIdentityRegistry()
+  } = useIdentityContext()
 
-  // Use our hook to subscribe to service status events
-  useServiceStatus(
-    identityRegistryService as unknown as EventEmitter<string | symbol, any> | null,
-    queueId,
-  )
+  const [showQRCode, setShowQRCode] = useState(false)
+  const [showInfoModal, setShowInfoModal] = useState(false)
 
   // Initialize ZKPassport when component mounts
   useEffect(() => {
     initZKPassport()
   }, [initZKPassport])
-
-  // Check if the user already has a zkID when component loads and validate against on-chain state
-  useEffect(() => {
-    if (obsidionAccount) {
-      checkExistingZkID(obsidionAccount)
-    }
-  }, [identityRegistryService, obsidionAccount, pxe, checkExistingZkID])
 
   // Auto-close QR code on successful verification
   useEffect(() => {
@@ -63,14 +43,6 @@ export function ZKPassportVerification() {
       }
     }
   }, [verificationStatus.verified, verificationStatus.completed, showQRCode])
-
-  // Function to handle refresh button click
-  const handleRefresh = async () => {
-    if (obsidionAccount) {
-      resetError()
-      await checkExistingZkID(obsidionAccount)
-    }
-  }
 
   const handleAddZkID = async () => {
     if (obsidionAccount) {

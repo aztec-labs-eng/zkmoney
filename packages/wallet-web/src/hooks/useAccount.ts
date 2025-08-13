@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from "react"
+import { useEffect, useState } from "react"
 import { CompleteAddress, Fr } from "@aztec/aztec.js"
 import {
   AccountStorage,
@@ -12,7 +12,7 @@ import {
   AUTH_TYPE,
   ObsidionAuthenticatorService,
 } from "src/backend"
-import { useNetworkContext, useContractServiceContext } from "src/contexts"
+import { useNetworkContext } from "src/contexts"
 import {
   useAuthenticator,
   POPUP_MESSAGE_TYPES,
@@ -33,7 +33,6 @@ export const useAccount = () => {
   // hooks
   const { pxe, aztecNode } = useNetworkContext()
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
-  const { obsidionDeployer } = useContractServiceContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const {
     getConnectionForRequest,
@@ -149,6 +148,13 @@ export const useAccount = () => {
     const newObsidionAccount = await getAccountContract(authenticatorService)
     if (!isDefined(newObsidionAccount, "newObsidionAccount")) return
     setObsidionAccount(newObsidionAccount)
+
+    // Trigger asset loading with bypass-loading-check option after account switch
+    sendMessage({
+      from: "original",
+      type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ,
+      payload: null,
+    } as PopupMessage)
   }
 
   const createAccount = async (
@@ -205,8 +211,6 @@ export const useAccount = () => {
       return obsidionAccount
     } else {
       try {
-        assert(obsidionDeployer, "obsidionDeployer not found")
-
         const secretKey = Fr.random()
         console.log("secretKey in createSecretKey: ", secretKey.toString())
 
@@ -282,13 +286,12 @@ export const useAccount = () => {
 
     // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
+
   useEffect(() => {
     if (!obsidionRpcService || !obsidionAccount) return
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
-      console.log("Queue updated:", queue)
-
       if (queue.length === 0) {
         return
       }

@@ -1,4 +1,4 @@
-import { Balances, Token } from "src/types"
+import { Balances, Token } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage, NetworkStorage } from "./"
 

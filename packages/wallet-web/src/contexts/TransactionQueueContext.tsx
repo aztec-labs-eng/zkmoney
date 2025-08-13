@@ -1,8 +1,8 @@
-import React, { createContext, useContext, ReactNode } from 'react'
-import { TransactionQueueService } from '../backend/services/TransactionQueueService'
+import { createContext, useContext, ReactNode } from "react"
+import { TransactionQueueManager } from "src/backend"
 
 interface TransactionQueueContextType {
-  transactionQueueService: TransactionQueueService
+  queueManager: TransactionQueueManager
 }
 
 const TransactionQueueContext = createContext<TransactionQueueContextType | undefined>(undefined)
@@ -10,23 +10,23 @@ const TransactionQueueContext = createContext<TransactionQueueContextType | unde
 export function useTransactionQueueContext() {
   const context = useContext(TransactionQueueContext)
   if (!context) {
-    throw new Error('useTransactionQueueContext must be used within a TransactionQueueProvider')
+    throw new Error("useTransactionQueueContext must be used within a TransactionQueueProvider")
   }
   return context
 }
 
 interface TransactionQueueProviderProps {
   children: ReactNode
-  transactionQueueService: TransactionQueueService
+  queueManager: TransactionQueueManager
 }
 
-export function TransactionQueueProvider({ 
-  children, 
-  transactionQueueService 
+export function TransactionQueueProvider({
+  children,
+  queueManager,
 }: TransactionQueueProviderProps) {
   return (
-    <TransactionQueueContext.Provider value={{ transactionQueueService }}>
+    <TransactionQueueContext.Provider value={{ queueManager }}>
       {children}
     </TransactionQueueContext.Provider>
   )
-} 
+}

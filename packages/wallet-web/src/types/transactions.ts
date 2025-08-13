@@ -1,3 +1,4 @@
+import { QueueStatus } from "@obsidion/sdk"
 import {
   TokenAction,
   TokenInTxService,
@@ -6,26 +7,18 @@ import {
   IdentityRegistryAction,
 } from "./tokens"
 
+export type TransactionType = "emailPayment" | "emailRegistry" | "identityRegistry" | "token"
+
 // Add a new action type for faucet transactions
 export type FaucetAction = "faucet"
+export enum FaucetActionEnum {
+  FAUCET = "faucet",
+}
 
 export type TransactionStatus = "pending" | "success" | "failed"
 
 export type AccountCreationAction = "create_account" | "import_account"
 // More detailed status that mirrors the queue status
-export type DetailedTransactionStatus =
-  | "pending"
-  | "initializing"
-  | "signing"
-  | "proving"
-  | "simulating"
-  | "proving and sending"
-  | "constructing"
-  | "checking"
-  | "mining"
-  | "sending"
-  | "success"
-  | "failed"
 
 // Base transaction type with common fields
 export type BaseTransaction = {
@@ -34,7 +27,7 @@ export type BaseTransaction = {
   txHash: string
   // Real-time tracking fields
   queueId?: string
-  detailedStatus?: DetailedTransactionStatus
+  detailedStatus?: QueueStatus
   progress?: number
   error?: string
   startTime?: number

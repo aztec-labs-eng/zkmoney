@@ -11,13 +11,12 @@ import {
   WebAuthnAPIBrowser,
   WebAuthnAuthenticatorServiceStorageWeb,
   AUTH_TYPE,
-  getObsidionDeployerFPCWallet,
 } from "src/backend"
 import { AccountWallet, AztecNode, PXE } from "@aztec/aztec.js"
 
 export const useAuthenticator = () => {
   const { pxe, aztecNode } = useNetworkContext()
-  const { obsidionDeployer } = useContractServiceContext()
+  const { obsidionDeployer, getObsidionDeployer } = useContractServiceContext()
   const [webAuthnAuthenticatorService, setWebAuthnService] =
     useState<WebAuthnAuthenticatorService | null>(null)
   const [devModeAuthenticatorService, setDevModeAuthenticatorService] =
@@ -79,10 +78,7 @@ export const useAuthenticator = () => {
   ) {
     let service
     if (!obsidionDeployer) {
-      obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
-    }
-    if (!obsidionDeployer) {
-      throw new Error("Obsidion deployer not found")
+      obsidionDeployer = await getObsidionDeployer(pxe, aztecNode)
     }
 
     if (authType === AUTH_TYPE.WEB_AUTHN) {

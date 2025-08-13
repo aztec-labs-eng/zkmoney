@@ -1,23 +1,30 @@
 import { useEffect, useState, useCallback } from "react"
 import { Pencil, Plus, Search, Trash2, X, Check, Shield, Mail, User, RefreshCw } from "lucide-react"
+import { AztecAddress } from "@aztec/aztec.js"
+import { CreateEntry, CopyIconButton } from "src/components"
+import {
+  useNetworkContext,
+  useAccountContext,
+  useIdentityContext,
+  useEmailContext,
+} from "src/contexts"
+import { useAddressBook } from "src/hooks"
 import { AddressEntry } from "src/types"
 import { shortenAddress } from "src/utils"
-import { AztecAddress } from "@aztec/aztec.js"
-import { CreateEntry } from "./modals/CreateEntry"
-import { useAccountContext } from "src/contexts/useAccountContext"
-import { CopyIconButton } from "./CopyIconButton"
-import { assert } from "ts-essentials"
-import { useNetworkContext } from "src/contexts"
-import { useEmail, useIdentityRegistry, useAddressBook } from "src/hooks"
 import { processBatch } from "@obsidion/sdk"
+import { assert } from "ts-essentials"
 
 const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
 const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 
 export function AddressBook() {
+  // hooks
   const { obsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
+  const { getEmailForAddress, lookupEmailAddress, lookupEmailAdressRaw } = useEmailContext()
+  const { checkOtherUserZkID } = useIdentityContext()
   const { addContact, getContacts, removeContact, addressBookService } = useAddressBook()
+
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
   const [isModalOpen, setIsModalOpen] = useState(false)
@@ -27,13 +34,12 @@ export function AddressBook() {
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [editedEmail, setEditedEmail] = useState("")
   const [editedVerified, setEditedVerified] = useState<boolean | undefined>(undefined)
-  const { getEmailForAddress, lookupEmailAddress, lookupEmailAdressRaw } = useEmail()
+
   const [addressError, setAddressError] = useState<string | undefined>(undefined)
   const [emailError, setEmailError] = useState<string | undefined>(undefined)
   const [nameError, setNameError] = useState<string | undefined>(undefined)
   const [viewFilter, setViewFilter] = useState<"all" | "manual" | "auto">("all")
   const [isSyncing, setIsSyncing] = useState(false)
-  const { checkOtherUserZkID } = useIdentityRegistry()
 
   useEffect(() => {
     const getAddresses = async () => {

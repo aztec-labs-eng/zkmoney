@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react"
+import { CompleteAddress, createAztecNodeClient, type PXE } from "@aztec/aztec.js"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessage,
@@ -15,8 +17,6 @@ import {
 } from "src/backend"
 import { useNetworkContext } from "src/contexts"
 import { assert } from "ts-essentials"
-import { CompleteAddress, createAztecNodeClient, Fr, type PXE } from "@aztec/aztec.js"
-import { useEffect, useState } from "react"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
@@ -46,17 +46,12 @@ export const popupAccountManager = () => {
   ) => {
     console.log("fetched secret key in recoverObsidionAccount: ", secretKey)
     try {
-      console.log("pxeInitPromise in recoverObsidionAccount: ", pxeInitPromise)
       let currentPXE
       if (pxeInitPromise) {
         currentPXE = await pxeInitPromise
       }
 
-      console.log("currentPXE in recoverObsidionAccount: ", currentPXE)
       assert(currentPXE, "PXE not found")
-
-      // assert(secretKey, "Secret key not found")
-
       const accountState = AccountStorage.getCurrentAccount()
       assert(accountState, "Current account not found")
 
@@ -127,8 +122,6 @@ export const popupAccountManager = () => {
       return
     }
     handleGetAccountInProgress = true
-
-    console.log("pxeInitPromise in handleGetAccount: ", pxeInitPromise)
 
     // Create a timeout that will trigger after 10 seconds
     let timeoutId: NodeJS.Timeout
@@ -217,7 +210,6 @@ export const popupAccountManager = () => {
   return {
     pxeInitPromise,
     fetchSecretKeyTimeout,
-    // handleSendSecretKey,
     handleGetAccount,
   }
 }

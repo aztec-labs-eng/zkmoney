@@ -7,24 +7,18 @@ import {
   AddressBook,
   Settings,
   AssetDetails,
-  Transactions,
   Home,
   Footer,
   UnlockWithPasskey,
-  NoteDiscovery,
   InitializeApp,
+  Transactions,
+  NoteInfo,
   EmailPayments,
-  GetInfo,
+  PXEDashboard,
   Identity,
 } from "src/components"
-import { TransactionToastContainer } from "src/components/Transactions/TransactionToastContainer"
-import { TransactionQueueService } from "src/backend/services/TransactionQueueService"
-import {
-  useAccountContext,
-  useAssetContext,
-  useNetworkContext,
-  useUIConfigContext,
-} from "src/contexts"
+import { TransactionToastContainer } from "../components/transaction/TransactionToastContainer"
+import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
 import cn from "classnames"
 
 export function Main() {
@@ -34,9 +28,6 @@ export function Main() {
     useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const location = useLocation()
-
-  // Get the global transaction queue service
-  const transactionQueueService = TransactionQueueService.getInstance()
 
   // Update selectedPage based on URL path
   useEffect(() => {
@@ -76,8 +67,8 @@ export function Main() {
               {selectedPage === "settings" && <Settings />}
               {selectedPage === "email_payments" && <EmailPayments />}
               {selectedPage === "identity" && <Identity />}
-              {selectedPage === "note_discovery" && <NoteDiscovery />}
-              {selectedPage === "getinfo" && <GetInfo />}
+              {selectedPage === "note_discovery" && <NoteInfo />}
+              {selectedPage === "getinfo" && <PXEDashboard />}
 
               {/* React Router outlet (not used, but needed for routing to work) */}
               <div style={{ display: "none" }}>
@@ -102,7 +93,7 @@ export function Main() {
         {/* Global Toast Container with portal styling to keep it above everything */}
         <div className="fixed bottom-8 right-8 z-[9999] pointer-events-none">
           <div className="pointer-events-auto">
-            <TransactionToastContainer transactionQueueService={transactionQueueService} />
+            <TransactionToastContainer />
           </div>
         </div>
       </div>

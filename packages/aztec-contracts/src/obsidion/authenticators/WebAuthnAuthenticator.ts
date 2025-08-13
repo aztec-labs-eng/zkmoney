@@ -101,7 +101,6 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
     }
     lenEach = 0
 
-    console.log("signature.clientDataJSON.length: ", signature.clientDataJSON.length)
     webauthnInput.push(new Fr(signature.clientDataJSON.length))
 
     for (const value of signature.clientDataJSON) {
