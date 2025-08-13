@@ -17,7 +17,6 @@ import {
   TransactionService,
 } from "src/backend"
 import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
-import assert from "assert"
 
 export interface VerificationStatus {
   verified: boolean
@@ -547,6 +546,7 @@ export const useIdentityRegistry = () => {
 
   return {
     identityRegistryService,
+
     // ZKPassport states
     verificationStatus,
     verificationUrl,
@@ -557,9 +557,9 @@ export const useIdentityRegistry = () => {
     isAddingZkID,
     isRemovingZkID,
     removalSuccess,
+
     // ZKPassport functions
     initZKPassport,
-    checkExistingZkID,
     addZkIDtoRegistry,
     removeZkIDWithAddress,
     removeZkIDWithProof,

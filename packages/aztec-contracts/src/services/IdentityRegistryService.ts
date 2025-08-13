@@ -166,15 +166,8 @@ export class IdentityRegistryService extends EventEmitter {
     contractProofData: ContractProofData,
     zk_id: bigint,
     options?: SendMethodOptions,
-    identityRegistryAddress?: AztecAddress,
   ): Promise<IdentityTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-    // let identityRegistry
-    // if (identityRegistryAddress) {
-    //   identityRegistry = await this.getIdentityRegistry(identityRegistryAddress)
-    // } else {
-    //   identityRegistry = await this.getIdentityRegistry()
-    // }
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")

@@ -345,7 +345,6 @@ describe("Account Escrow Contract Happy Path", () => {
       preEmailHash1,
       subHash1,
       options,
-      // emailRegistryAddress,
     )
 
     await result.txPromise

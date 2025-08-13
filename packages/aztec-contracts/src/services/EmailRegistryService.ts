@@ -93,10 +93,6 @@ export class EmailRegistryService extends EventEmitter {
       }
     }
 
-    // if (!this.emailRegistryAddress) {
-    //   throw new Error("Email registry address not found")
-    // }
-
     // At this point we should have an address, create and return the contract instance
     try {
       const artifact = await this.contractService.getArtifactForContract("emailRegistry")
@@ -113,51 +109,14 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
-  // public async getEmailRegistryWithAddress(
-  //   emailRegistryAddress: AztecAddress,
-  // ): Promise<EmailRegistryContract | undefined> {
-  //   console.log("getEmailRegistryWithAddress...")
-  //   const artifact = await this.contractService.getArtifactForContract("emailRegistry")
-  //   if (!artifact) {
-  //     throw new Error("Email registry artifact not found")
-  //   }
-  //   const emailRegistryInstance = this.contractService?.getContractWithArtifactAndAddress(
-  //     emailRegistryAddress,
-  //     this.admin,
-  //     artifact,
-  //   )
-  //   return emailRegistryInstance
-  // }
-
   public async registerEmail(
     account: ObsidionAccountWalletWithKey | AccountWallet,
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
     options?: SendMethodOptions,
-    // emailRegistryAddress?: AztecAddress,
     emailTxRequest?: TxExecutionRequest,
   ): Promise<EmailTransactionResult> {
-    // let emailRegistry: EmailRegistryContract | undefined
-
-    // try {
-    //   if (emailRegistryAddress) {
-    //     emailRegistry = await this.getEmailRegistryWithAddress(emailRegistryAddress)
-    //     if (!emailRegistry) {
-    //       console.error("Failed to get email registry with provided address")
-    //       throw new Error("Email registry not found with provided address")
-    //     }
-    //   } else {
-    //     emailRegistry = await this.getEmailRegistry()
-    //     if (!emailRegistry) {
-    //       console.error("Failed to retrieve email registry contract")
-    //       throw new Error("Email registry not found")
-    //     }
-    //   }
-    // } catch (error) {
-    //   console.error("Error getting email registry:", error)
-    //   throw error
-    // }
     const emailRegistry = await this.getEmailRegistry()
 
     if (!emailRegistry) {

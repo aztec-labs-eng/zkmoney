@@ -6,9 +6,7 @@ import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
 
 export function ZKPassportVerification() {
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
   const {
-    identityRegistryService,
     verificationStatus,
     verificationUrl,
     contractProofData,
@@ -19,7 +17,6 @@ export function ZKPassportVerification() {
     isRemovingZkID,
     removalSuccess,
     initZKPassport,
-    checkExistingZkID,
     addZkIDtoRegistry,
     removeZkIDWithAddress,
     resetError,
