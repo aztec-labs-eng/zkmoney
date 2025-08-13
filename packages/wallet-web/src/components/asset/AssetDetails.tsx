@@ -11,7 +11,7 @@ import {
   useNetworkContext,
   usePaymentLinkContext,
 } from "src/contexts"
-import { TransactionService } from "src/backend"
+import { getEstTime, TransactionService } from "src/backend"
 import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail, useTokenAction } from "src/hooks"
 import { SendComponent, AssetDropdown } from "."
 
@@ -424,7 +424,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
       const newQueueId = transactionService.startTrackingTx(
         transactionType as TokenActionEnum,
-        240000,
+        getEstTime(240000),
         tokenService,
       )
 

@@ -17,6 +17,7 @@ import {
   AddressBookService,
   NetworkStorage,
   TransactionService,
+  getEstTime,
 } from "src/backend"
 import {
   useAccountContext,
@@ -206,7 +207,7 @@ export const useEmail = () => {
         // Create transaction queue item using TransactionService
         const newQueueId = transactionService.startTrackingTx(
           isChangingEmail ? EmailAction.Change : EmailAction.Register,
-          240000,
+          getEstTime(240000),
           emailRegistryService,
         )
 
@@ -315,7 +316,7 @@ export const useEmail = () => {
         // Create transaction queue item using TransactionService
         const newQueueId = transactionService.startTrackingTx(
           EmailAction.Remove,
-          240000,
+          getEstTime(240000),
           emailRegistryService,
         )
 
@@ -390,7 +391,7 @@ export const useEmail = () => {
         // Create transaction queue item using TransactionService
         const newQueueId = transactionService.startTrackingTx(
           EmailAction.Remove,
-          180000,
+          getEstTime(180000),
           emailRegistryService,
         )
 

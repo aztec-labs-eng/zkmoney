@@ -45,8 +45,8 @@ export class TransactionService {
    * Returns the queue ID
    */
   createQueueEntry(description: string, estimatedDuration: number = 120000): string {
-    const queueService = TransactionQueueManager.getInstance()
-    return queueService.addToQueue(description, estimatedDuration)
+    const queueManager = TransactionQueueManager.getInstance()
+    return queueManager.addToQueue(description, estimatedDuration)
   }
 
   /**
@@ -95,10 +95,10 @@ export class TransactionService {
    * Auto-subscribe to service events for a specific queue item
    */
   private autoSubscribeToService(service: EventEmitter, queueId: string) {
-    const queueService = TransactionQueueManager.getInstance()
+    const queueManager = TransactionQueueManager.getInstance()
 
     const statusHandler = (stage: string, progress: number, txHash?: string) => {
-      queueService.updateStatus(queueId, stage as any, progress, undefined, txHash)
+      queueManager.updateStatus(queueId, stage as any, progress, undefined, txHash)
     }
 
     service.on("status", statusHandler)
@@ -290,10 +290,10 @@ export class TransactionService {
    * Update both queue and transaction when a transaction hash becomes available
    */
   updateTransactionHash(queueId: string, txHash: string, error?: string): void {
-    const queueService = TransactionQueueManager.getInstance()
+    const queueManager = TransactionQueueManager.getInstance()
 
     // Update queue with tx hash
-    queueService.updateStatus(
+    queueManager.updateStatus(
       queueId,
       QueueStatus.MINING,
       TransactionProgress.MINING,
@@ -302,7 +302,7 @@ export class TransactionService {
     )
 
     // The transaction will be updated automatically via updateActiveTransactionsFromQueue
-    const queueItem = queueService.getQueue().find((item) => item.id === queueId)
+    const queueItem = queueManager.getQueue().find((item) => item.id === queueId)
     if (queueItem) {
       TransactionStore.updateActiveTransactionsFromQueue([queueItem])
     }
@@ -312,13 +312,13 @@ export class TransactionService {
    * Complete a transaction (success or failure) with auto-cleanup of service subscriptions
    */
   completeTransaction(queueId: string, status: QueueStatus, txHash?: string, error?: string): void {
-    const queueService = TransactionQueueManager.getInstance()
+    const queueManager = TransactionQueueManager.getInstance()
     const queueStatus = status === QueueStatus.SUCCESS ? QueueStatus.SUCCESS : QueueStatus.FAILED
     const progress =
       status === QueueStatus.SUCCESS ? TransactionProgress.SUCCESS : TransactionProgress.FAILED
 
     // Update queue
-    queueService.updateStatus(queueId, queueStatus, progress, error, txHash)
+    queueManager.updateStatus(queueId, queueStatus, progress, error, txHash)
 
     // Update transaction
     const completionTime = Date.now()
@@ -342,13 +342,13 @@ export class TransactionService {
     progress: number,
     txHash?: string,
   ): void {
-    const queueService = TransactionQueueManager.getInstance()
+    const queueManager = TransactionQueueManager.getInstance()
 
     // Update queue
-    queueService.updateStatus(queueId, status, progress, undefined, txHash)
+    queueManager.updateStatus(queueId, status, progress, undefined, txHash)
 
     // Update transaction via queue sync
-    const queueItem = queueService.getQueue().find((item) => item.id === queueId)
+    const queueItem = queueManager.getQueue().find((item) => item.id === queueId)
     if (queueItem) {
       TransactionStore.updateActiveTransactionsFromQueue([queueItem])
     }

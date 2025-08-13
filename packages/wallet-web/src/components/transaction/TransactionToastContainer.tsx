@@ -6,7 +6,7 @@ import { ANIMATION_TIMEOUT, AUTO_CLOSE_TIME, AUTO_COLLAPSE_TIME } from "src/util
 
 export function TransactionToastContainer() {
   // Get the global transaction queue service
-  const transactionQueueService = TransactionQueueManager.getInstance()
+  const queueManager = TransactionQueueManager.getInstance()
 
   const [queue, setQueue] = useState<TransactionQueueItem[]>([])
   const [visibleToasts, setVisibleToasts] = useState<string[]>([])
@@ -59,7 +59,7 @@ export function TransactionToastContainer() {
       setVisibleToasts((prev) => prev.filter((toastId) => toastId !== transactionId))
 
       // Immediately remove from queue (no delay for auto-close)
-      transactionQueueService.removeFromQueue(transactionId)
+      queueManager.removeFromQueue(transactionId)
 
       // Clean up tracking
       autoCloseTimersRef.current.delete(transactionId)
@@ -217,19 +217,19 @@ export function TransactionToastContainer() {
     }
 
     // Get initial queue
-    const initialQueue = transactionQueueService.getQueue()
+    const initialQueue = queueManager.getQueue()
     if (initialQueue.length > 0) {
       handleQueueUpdate(initialQueue)
     }
 
-    transactionQueueService.on("queueUpdated", handleQueueUpdate)
-    transactionQueueService.on("restoreTray", handleRestoreTray)
+    queueManager.on("queueUpdated", handleQueueUpdate)
+    queueManager.on("restoreTray", handleRestoreTray)
 
     return () => {
-      transactionQueueService.off("queueUpdated", handleQueueUpdate)
-      transactionQueueService.off("restoreTray", handleRestoreTray)
+      queueManager.off("queueUpdated", handleQueueUpdate)
+      queueManager.off("restoreTray", handleRestoreTray)
     }
-  }, [transactionQueueService, trayMinimized])
+  }, [queueManager, trayMinimized])
 
   const handleClose = (id: string) => {
     // Clear any auto-close timer for this transaction
@@ -241,7 +241,7 @@ export function TransactionToastContainer() {
     const item = queue.find((item) => item.id === id)
     if (item && (item.status === "success" || item.status === "failed")) {
       setTimeout(() => {
-        transactionQueueService.removeFromQueue(id)
+        queueManager.removeFromQueue(id)
       }, 500)
     }
   }
@@ -262,7 +262,7 @@ export function TransactionToastContainer() {
       const item = queue.find((item) => item.id === id)
       if (item && (item.status === "success" || item.status === "failed")) {
         setTimeout(() => {
-          transactionQueueService.removeFromQueue(id)
+          queueManager.removeFromQueue(id)
         }, 500)
       }
     })

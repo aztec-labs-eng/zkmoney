@@ -10,7 +10,12 @@ import {
   QueueStatus,
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
-import { IdentityStorage, ObsidionAccountWalletWithKey, TransactionService } from "src/backend"
+import {
+  getEstTime,
+  IdentityStorage,
+  ObsidionAccountWalletWithKey,
+  TransactionService,
+} from "src/backend"
 import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
 import assert from "assert"
 
@@ -269,7 +274,7 @@ export const useIdentityRegistry = () => {
         // Initialize queue service
         const newQueueId = transactionService.startTrackingTx(
           IDAction.ADD,
-          180000,
+          getEstTime(),
           identityRegistryService,
         )
 
@@ -364,7 +369,7 @@ export const useIdentityRegistry = () => {
         // Initialize queue service
         const newQueueId = transactionService.startTrackingTx(
           IDAction.REMOVE_ADDRESS,
-          180000,
+          getEstTime(),
           identityRegistryService,
         )
 
@@ -450,7 +455,7 @@ export const useIdentityRegistry = () => {
 
         newQueueId = transactionService.startTrackingTx(
           IDAction.REMOVE_PROOF,
-          180000,
+          getEstTime(),
           identityRegistryService,
         )
 

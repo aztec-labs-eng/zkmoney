@@ -15,6 +15,7 @@ import { AccountStorage, NETWORK, NetworkStorage, TransactionService } from "src
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmail } from "./useEmail"
 import { getEmailRegistryURL } from "src/utils"
+
 export interface EmailPaymentResult {
   success: boolean
   error?: string

@@ -325,8 +325,8 @@ export class TransactionStore {
     if (!currentAccount) return
 
     // Get the transaction queue service
-    const txQueueService = TransactionQueueManager.getInstance()
-    const queueItems = txQueueService.getQueue()
+    const queueManager = TransactionQueueManager.getInstance()
+    const queueItems = queueManager.getQueue()
 
     // Find pending transactions with a queueId
     const pendingTransactions = currentAccount.transactions.filter(
@@ -341,7 +341,7 @@ export class TransactionStore {
         // If we have a txHash but queue is pending/missing, update to success
         if (!queueItem || queueItem.status === QUEUE_STATUS.PENDING) {
           console.log(`${LOG_PREFIX} Transaction ${tx.txHash} has hash but queue status is pending`)
-          txQueueService.updateStatus(
+          queueManager.updateStatus(
             tx.queueId,
             QUEUE_STATUS.SUCCESS,
             TRANSACTION_PROGRESS.COMPLETE,

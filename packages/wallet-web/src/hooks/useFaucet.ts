@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import { assert } from "ts-essentials"
-import { TokenStorage, TransactionService } from "../backend"
+import { TokenStorage, TransactionService, getEstTime } from "../backend"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
 import { ContractName, ContractService, TokenService, QueueStatus, Token } from "@obsidion/sdk"
 import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
@@ -15,10 +15,9 @@ export function useFaucet(tokenService: TokenService | null) {
       if (!tokenService) {
         throw new Error("Token Service not available")
       }
-
       const newQueueId = transactionService.startTrackingTx(
         FaucetActionEnum.FAUCET,
-        150000,
+        getEstTime(150000),
         tokenService,
       )
 

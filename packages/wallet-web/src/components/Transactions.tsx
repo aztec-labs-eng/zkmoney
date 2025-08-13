@@ -102,8 +102,8 @@ export function Transactions() {
     }
 
     // Listen for queue updates to show real-time progress
-    const queueService = TransactionQueueManager.getInstance()
-    queueService.on("queueUpdated", handleQueueUpdate)
+    const queueManager = TransactionQueueManager.getInstance()
+    queueManager.on("queueUpdated", handleQueueUpdate)
 
     // Initial load
     loadTxs()
@@ -113,7 +113,7 @@ export function Transactions() {
       isActive.current = false
       // TransactionStore.disableMonitoring()
       clearInterval(refreshInterval)
-      queueService.off("queueUpdated", handleQueueUpdate)
+      queueManager.off("queueUpdated", handleQueueUpdate)
     }
   }, [loadTxs])
 

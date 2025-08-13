@@ -1,5 +1,6 @@
 // Transaction Service Constants
 import { TokenActionEnum, TransactionStatusEnum, QueueStatus, OtherActionEnum } from "@obsidion/sdk"
+import { NETWORK, NetworkStorage } from "src/backend/storages"
 
 // Progress values
 export const TRANSACTION_PROGRESS = {
@@ -37,3 +38,9 @@ export const QUEUE_STATUS = {
 
 // Log prefixes
 export const LOG_PREFIX = "[TransactionStore]" as const
+
+// util mtehod to get estimated time for a transaction
+export const getEstTime = (time?: number) => {
+  const network = NetworkStorage.getNetworkSync()
+  return network.type === NETWORK.TESTNET ? time || 180000 : 20000 // 20 secs for sandbox
+}

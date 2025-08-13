@@ -20,6 +20,7 @@ import {
   EmailRegistryService,
   TransactionService,
   QueueStatus,
+  getEstTime,
 } from "src/backend"
 import { EmailAction } from "src/hooks"
 
@@ -128,7 +129,7 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
       const actionType = "Register Email"
       const newQueueId = transactionService.startTrackingTx(
         actionType,
-        240000,
+        getEstTime(240000),
         emailRegistryService,
       )
 

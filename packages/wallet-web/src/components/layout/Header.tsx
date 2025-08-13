@@ -24,12 +24,12 @@ export function Header({
   const [bellFeedback, setBellFeedback] = useState(false)
 
   // Get transaction queue service
-  const transactionQueueService = TransactionQueueManager.getInstance()
+  const queueManager = TransactionQueueManager.getInstance()
 
   // Update transaction count when the component mounts
   useEffect(() => {
     const updateTransactionCount = () => {
-      const queue = transactionQueueService.getQueue()
+      const queue = queueManager.getQueue()
       setTransactionCount(queue.length)
     }
 
@@ -37,12 +37,12 @@ export function Header({
     updateTransactionCount()
 
     // Listen for queue updates
-    transactionQueueService.on("queueUpdated", updateTransactionCount)
+    queueManager.on("queueUpdated", updateTransactionCount)
 
     return () => {
-      transactionQueueService.off("queueUpdated", updateTransactionCount)
+      queueManager.off("queueUpdated", updateTransactionCount)
     }
-  }, [transactionQueueService])
+  }, [queueManager])
 
   useEffect(() => {
     if (selectedNetwork) {
@@ -57,7 +57,7 @@ export function Header({
   }
 
   const handleBellClick = () => {
-    const queue = transactionQueueService.getQueue()
+    const queue = queueManager.getQueue()
 
     if (queue.length === 0) {
       // Provide visual feedback when there are no transactions
@@ -65,7 +65,7 @@ export function Header({
       setTimeout(() => setBellFeedback(false), 300)
     } else {
       // Restore transaction toast container if it exists
-      transactionQueueService.emit("restoreTray")
+      queueManager.emit("restoreTray")
     }
   }
 
