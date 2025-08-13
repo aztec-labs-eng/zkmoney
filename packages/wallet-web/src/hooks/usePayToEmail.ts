@@ -13,7 +13,7 @@ import {
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { AccountStorage, NETWORK, NetworkStorage, TransactionService } from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
-import { useEmail } from "./useEmail"
+import { useEmailContext } from "src/contexts"
 import { getEmailRegistryURL } from "src/utils"
 
 export interface EmailPaymentResult {
@@ -61,11 +61,11 @@ export interface EscrowData {
 export const usePayToEmail = () => {
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
+  const { autoAddEmailRecipient } = useEmailContext()
   const { pxe, aztecNode } = useNetworkContext()
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
-  const { autoAddEmailRecipient } = useEmail()
 
   const transactionService = TransactionService.getInstance()
 

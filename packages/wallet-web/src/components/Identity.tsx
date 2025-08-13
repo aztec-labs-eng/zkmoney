@@ -8,13 +8,14 @@ import {
   UnlinkEmailModal,
   UnlinkIdentity,
 } from "./modals"
-import { useAccountContext } from "src/contexts"
+import { useAccountContext, useEmailContext } from "src/contexts"
 import { AccountStorage } from "src/backend"
 import { compAddrToAztecAddrStr } from "src/utils"
-import { useEmail } from "src/hooks"
 
 export function Identity() {
   const { obsidionAccount } = useAccountContext()
+  const { emailRegistryService, getEmailForAddress } = useEmailContext()
+
   const [showEmailModal, setShowEmailModal] = useState(false)
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
   const [isLoadingEmail, setIsLoadingEmail] = useState(true)
@@ -25,7 +26,6 @@ export function Identity() {
   )
   const [showUnlinkEmailModal, setShowUnlinkEmailModal] = useState(false)
   const [showUnlinkIdentityModal, setShowUnlinkIdentityModal] = useState(false)
-  const { emailRegistryService, getEmailForAddress } = useEmail()
 
   // Load current account
   useEffect(() => {

@@ -5,13 +5,21 @@ import { JwtInput } from "@obsidion/sdk"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useLocation, useNavigate } from "react-router-dom"
 import { TokenService, TokenStorage } from "src/backend"
-import { useAccountContext, useNetworkContext, useAccountCreateModal } from "src/contexts"
-import { useEmail, usePayToEmail } from "src/hooks"
+import {
+  useAccountContext,
+  useNetworkContext,
+  useAccountCreateModal,
+  useEmailContext,
+} from "src/contexts"
+import { usePayToEmail } from "src/hooks"
 import assert from "assert"
 
 export function ClaimFromEmail() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { emailRegistryService, nonce, processGoogleCredential } = useEmailContext()
+  const { payToEmailService, isProcessing, claimPayment } = usePayToEmail()
+
   const [email, setEmail] = useState("")
   const [emailVerified, setEmailVerified] = useState(false)
   const [step, setStep] = useState("verify")
@@ -29,8 +37,6 @@ export function ClaimFromEmail() {
   const [jwt, setJwt] = useState<JwtInput | null>(null)
   const [partialAddress, setPartialAddress] = useState("")
   const [tokenAddress, setTokenAddress] = useState<string | null>(null)
-  const { emailRegistryService, nonce, processGoogleCredential } = useEmail()
-  const { payToEmailService, isProcessing, claimPayment } = usePayToEmail()
 
   const [fromPaylink, setFromPaylink] = useState(false)
   const [linkSuccess, setLinkSuccess] = useState(false)

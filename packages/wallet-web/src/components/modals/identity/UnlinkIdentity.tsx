@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react"
 import { Info, Loader2, Shield, X } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
-import { useAccountContext, useNetworkContext } from "src/contexts"
-import { useIdentityRegistry } from "src/hooks"
+import { useAccountContext, useNetworkContext, useIdentityContext } from "src/contexts"
 import { IdentityStorage } from "src/backend"
 
 interface UnlinkIdentityProps {
@@ -27,7 +26,7 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
     initZKPassport,
     removeZkIDWithProof,
     resetError,
-  } = useIdentityRegistry()
+  } = useIdentityContext()
 
   // Initialize ZKPassport when modal is opened
   useEffect(() => {

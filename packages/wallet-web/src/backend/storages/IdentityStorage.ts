@@ -25,8 +25,6 @@ export class IdentityStorage {
 
   public static saveIdentityToCache(address: string, hasZkID: boolean, zkIDValue?: bigint): void {
     try {
-      if (typeof localStorage === "undefined") return
-
       const storageKey = `${ZK_ID_STORAGE_KEY}${address}`
 
       localStorage.setItem(
@@ -50,11 +48,13 @@ export class IdentityStorage {
 
   public static clearIdentityCache(address: string): void {
     try {
-      if (typeof localStorage === "undefined") return
-
       const storageKey = `${ZK_ID_STORAGE_KEY}${address}`
-      localStorage.removeItem(storageKey)
-      console.log(`Cleared zkID status for ${address}`)
+      const existingValue = localStorage.getItem(storageKey)
+
+      if (existingValue !== null) {
+        localStorage.removeItem(storageKey)
+        console.log(`Cleared zkID status for ${address}`)
+      }
     } catch (e) {
       console.error("Failed to clear localStorage:", e)
     }
@@ -62,8 +62,6 @@ export class IdentityStorage {
 
   public static hasIdentity(address: string): boolean {
     try {
-      if (typeof localStorage === "undefined") return false
-
       const storageKey = `${ZK_ID_STORAGE_KEY}${address}`
       const storedZkIDStatus = localStorage?.getItem(storageKey)
 
@@ -76,8 +74,6 @@ export class IdentityStorage {
 
   public static getZkIDValue(address: string): string | null {
     try {
-      if (typeof localStorage === "undefined") return null
-
       const storageKey = `${ZK_ID_STORAGE_KEY}${address}`
       const storedZkIDStatus = localStorage?.getItem(storageKey)
 

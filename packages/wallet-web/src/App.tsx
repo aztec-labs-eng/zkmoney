@@ -1,17 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { useEffect } from "react"
-import { GoogleOAuthProvider } from "@react-oauth/google"
 import "./index.css"
-import {
-  AccountProvider,
-  AssetProvider,
-  NetworkProvider,
-  UIConfigProvider,
-  AccountCreateModalProvider,
-  ContractServiceProvider,
-  UserPreferencesProvider,
-  PaymentLinkProvider,
-} from "src/contexts"
+import { ObsidionAppProvider, ObsidionCoreProvider } from "src/contexts"
 import { Legal, PrivacyPolicy, TermsOfService, NotFound } from "./components"
 import { Main, WalletPopup } from "./pages"
 import Plausible from "plausible-tracker"
@@ -34,51 +24,37 @@ const App = () => {
 
   return (
     <>
-      <UIConfigProvider>
-        <NetworkProvider>
-          <ContractServiceProvider>
-            <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-              <Routes>
-                <Route path="/sign" element={<WalletPopup />} />
-                <Route path="/legal" element={<Legal />} />
-                <Route path="/privacy" element={<PrivacyPolicy />} />
-                <Route path="/terms-of-service" element={<TermsOfService />} />
-                <Route
-                  path="*"
-                  element={
-                    <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-                      <AccountProvider>
-                        <AssetProvider>
-                          <UserPreferencesProvider>
-                            <AccountCreateModalProvider>
-                              <PaymentLinkProvider>
-                                <Routes>
-                                  <Route path="/" element={<Main />}>
-                                    <Route index element={null} />
-                                    <Route path="transactions" element={null} />
-                                    <Route path="apps" element={null} />
-                                    <Route path="addressbook" element={null} />
-                                    <Route path="email_payments" element={null} />
-                                    <Route path="identity" element={null} />
-                                    <Route path="note_discovery" element={null} />
-                                    <Route path="getinfo" element={null} />
-                                    <Route path="settings" element={null} />
-                                  </Route>
-                                  <Route path="*" element={<NotFound />} />
-                                </Routes>
-                              </PaymentLinkProvider>
-                            </AccountCreateModalProvider>
-                          </UserPreferencesProvider>
-                        </AssetProvider>
-                      </AccountProvider>
-                    </GoogleOAuthProvider>
-                  }
-                />
-              </Routes>
-            </BrowserRouter>
-          </ContractServiceProvider>
-        </NetworkProvider>
-      </UIConfigProvider>
+      <ObsidionCoreProvider>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <Routes>
+            <Route path="/sign" element={<WalletPopup />} />
+            <Route path="/legal" element={<Legal />} />
+            <Route path="/privacy" element={<PrivacyPolicy />} />
+            <Route path="/terms-of-service" element={<TermsOfService />} />
+            <Route
+              path="*"
+              element={
+                <ObsidionAppProvider>
+                  <Routes>
+                    <Route path="/" element={<Main />}>
+                      <Route index element={null} />
+                      <Route path="transactions" element={null} />
+                      <Route path="apps" element={null} />
+                      <Route path="addressbook" element={null} />
+                      <Route path="email_payments" element={null} />
+                      <Route path="identity" element={null} />
+                      <Route path="note_discovery" element={null} />
+                      <Route path="getinfo" element={null} />
+                      <Route path="settings" element={null} />
+                    </Route>
+                    <Route path="*" element={<NotFound />} />
+                  </Routes>
+                </ObsidionAppProvider>
+              }
+            />
+          </Routes>
+        </BrowserRouter>
+      </ObsidionCoreProvider>
     </>
   )
 }

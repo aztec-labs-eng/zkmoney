@@ -10,10 +10,14 @@ import {
   getPaymentOptions,
   prepareJwtFromGoogle,
 } from "@obsidion/sdk"
-import { useAccountContext, useNetworkContext, useAccountCreateModal } from "src/contexts"
+import {
+  useAccountContext,
+  useNetworkContext,
+  useAccountCreateModal,
+  useEmailContext,
+} from "src/contexts"
 import { shortenAddress } from "src/utils"
 import { obsidionLogoDark3 } from "src/assets"
-import { useEmail } from "src/hooks"
 import { CopyIconButton } from "src/components"
 import { EmailParams, HashParams } from "src/types"
 
@@ -23,7 +27,7 @@ import { EmailParams, HashParams } from "src/types"
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
-  const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmail()
+  const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmailContext()
   const { registerEmailInBackground } = useAccountCreateModal()
 
   const [error, setError] = useState<string | null>(null)

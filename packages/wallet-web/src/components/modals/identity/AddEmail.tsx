@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { Loader2, Mail, Info, X } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { useEmail } from "src/hooks"
+import { useEmailContext } from "src/contexts"
 
 interface AddEmailProps {
   opened: boolean
@@ -11,7 +11,8 @@ interface AddEmailProps {
 }
 
 export function AddEmail({ opened, onClose, currentEmail }: AddEmailProps) {
-  const { nonce, isProcessing, error, success, handleAddEmailSuccess, resetState } = useEmail()
+  const { nonce, isProcessing, error, success, handleAddEmailSuccess, resetState } =
+    useEmailContext()
 
   const isChangingEmail = !!currentEmail
 

@@ -10,9 +10,10 @@ import {
   useUIConfigContext,
   useNetworkContext,
   usePaymentLinkContext,
+  useEmailContext,
 } from "src/contexts"
 import { getEstTime, TransactionService } from "src/backend"
-import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useEmail, useTokenAction } from "src/hooks"
+import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useTokenAction } from "src/hooks"
 import { SendComponent, AssetDropdown } from "."
 
 const DEBOUNCE_TIME = 750
@@ -39,7 +40,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
   )
-  const { autoAddEmailRecipient, validateAndUpdateEmailContact } = useEmail()
+  const { autoAddEmailRecipient, validateAndUpdateEmailContact } = useEmailContext()
   const { payToEmailService, sendPaylinkEmail, sendPaymentToEmail } = usePayToEmail()
 
   // Get the showPaymentLinkModal function from context

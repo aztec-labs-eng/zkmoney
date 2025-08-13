@@ -1,8 +1,7 @@
 import { X, Search, Shield, Info } from "lucide-react"
 import { useState, useEffect } from "react"
-import { useAccountContext, useNetworkContext } from "src/contexts"
+import { useAccountContext, useNetworkContext, useEmailContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
-import { useEmail } from "src/hooks"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -21,6 +20,9 @@ export function CreateEntry(
   },
 ) {
   const { pxe } = useNetworkContext()
+  const { obsidionAccount } = useAccountContext()
+  const { emailRegistryService } = useEmailContext()
+
   const [name, setName] = useState("")
   const [address, setAddress] = useState("")
   const [email, setEmail] = useState("")
@@ -29,9 +31,7 @@ export function CreateEntry(
   const [emailInputError, setEmailInputError] = useState<string | null>(null)
   const [addressInputError, setAddressInputError] = useState<string | null>(null)
   const [nameInputError, setNameInputError] = useState<string | null>(null)
-  const { emailRegistryService } = useEmail()
   const [isVerified, setIsVerified] = useState<boolean | null>(null)
-  const { obsidionAccount } = useAccountContext()
   const [isEmailVerified, setIsEmailVerified] = useState(false)
 
   // Reset all form state

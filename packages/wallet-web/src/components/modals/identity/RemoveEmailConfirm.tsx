@@ -1,5 +1,5 @@
 import { Loader2, AlertTriangle } from "lucide-react"
-import { useEmail } from "src/hooks"
+import { useEmailContext } from "src/contexts"
 
 interface RemoveEmailConfirmProps {
   opened: boolean
@@ -8,7 +8,7 @@ interface RemoveEmailConfirmProps {
 }
 
 export function RemoveEmailConfirm({ opened, onClose, email }: RemoveEmailConfirmProps) {
-  const { isProcessing, error, handleRemoveEmailSuccess, resetState } = useEmail()
+  const { isProcessing, error, handleRemoveEmailSuccess, resetState } = useEmailContext()
 
   const handleClose = () => {
     resetState()

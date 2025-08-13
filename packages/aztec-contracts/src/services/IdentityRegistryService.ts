@@ -94,7 +94,6 @@ export class IdentityRegistryService extends EventEmitter {
 
     try {
       // Now try to get the artifact and create instance
-      console.log("[identityRegistry] getting artifact and creating instance...")
       const artifact = await this.contractService.getArtifactForContract("identityRegistry")
       const identityRegistryInstance = await this.contractService.getContractWithArtifactAndAddress(
         this.identityRegistryAddress,
@@ -155,7 +154,6 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       const args = [account.getAddress().toField()]
       const valid = await this.simulateIsValidAddress(args, account, identityRegistry.address)
-      console.log("does zkid exist: ", valid)
       return valid
     } catch (error) {
       console.error("Error checking if zkID is valid:", error)

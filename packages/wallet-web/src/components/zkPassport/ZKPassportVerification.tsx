@@ -1,16 +1,12 @@
 import { useState, useEffect } from "react"
 import { QRCodeSVG } from "qrcode.react"
-import { useAccountContext, useNetworkContext } from "src/contexts"
-import { useIdentityRegistry } from "src/hooks"
+import { useAccountContext, useIdentityContext, useNetworkContext } from "src/contexts"
 import { RefreshCw, Shield, Trash2, QrCode, X, Check } from "lucide-react"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
 
 export function ZKPassportVerification() {
   const { obsidionAccount } = useAccountContext()
-  const [showQRCode, setShowQRCode] = useState(false)
-  const [showInfoModal, setShowInfoModal] = useState(false)
   const { pxe } = useNetworkContext()
-
   const {
     identityRegistryService,
     verificationStatus,
@@ -27,19 +23,15 @@ export function ZKPassportVerification() {
     addZkIDtoRegistry,
     removeZkIDWithAddress,
     resetError,
-  } = useIdentityRegistry()
+  } = useIdentityContext()
+
+  const [showQRCode, setShowQRCode] = useState(false)
+  const [showInfoModal, setShowInfoModal] = useState(false)
 
   // Initialize ZKPassport when component mounts
   useEffect(() => {
     initZKPassport()
   }, [initZKPassport])
-
-  // Check if the user already has a zkID when component loads and validate against on-chain state
-  useEffect(() => {
-    if (pxe && obsidionAccount && identityRegistryService) {
-      checkExistingZkID(obsidionAccount)
-    }
-  }, [identityRegistryService, obsidionAccount, pxe])
 
   // Auto-close QR code on successful verification
   useEffect(() => {

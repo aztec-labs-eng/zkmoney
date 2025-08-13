@@ -11,7 +11,7 @@ import {
   GlassWater,
   Shield,
 } from "lucide-react"
-import { useAssetContext, useNetworkContext } from "src/contexts"
+import { useAssetContext, useNetworkContext, useEmailContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown, FaucetModal } from "src/components"
 import { AddressEntry, Asset } from "src/types"
@@ -22,13 +22,15 @@ import {
   PaymentData,
   EscrowData,
   useAddressBookSuggestions,
-  useEmail,
   useFaucet,
 } from "src/hooks"
 import { Visibility } from "@obsidion/sdk"
 
 export function PayToEmail() {
   const { assets, loadAssets, tokenService } = useAssetContext()
+  const { payToEmailService, isProcessing, sendPaymentToEmail, sendPaylinkEmail } = usePayToEmail()
+  const { validateAndUpdateEmailContact } = useEmailContext()
+
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(assets?.[0] || null)
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
@@ -73,11 +75,6 @@ export function PayToEmail() {
 
   // Refs
   const emailInputRef = useRef<HTMLInputElement>(null)
-
-  const { payToEmailService, isProcessing, currentQueueId, sendPaymentToEmail, sendPaylinkEmail } =
-    usePayToEmail()
-
-  const { validateAndUpdateEmailContact } = useEmail()
 
   // Use auto email lookup hook with 750ms debouncing, only if not selected from contacts
   const { isLooking: isCheckingEmail, lookupResult: autoLookupResult } = useAutoEmailLookup(

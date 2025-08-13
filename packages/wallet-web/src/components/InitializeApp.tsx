@@ -10,16 +10,21 @@ import {
   TokenService,
   getPaymentOptions,
 } from "src/backend"
-import { useNetworkContext, useContractServiceContext } from "src/contexts"
-import { useAuthenticator, useEmail, useIdentityRegistry, useNetworks } from "src/hooks"
+import {
+  useNetworkContext,
+  useContractServiceContext,
+  useEmailContext,
+  useIdentityContext,
+} from "src/contexts"
+import { useAuthenticator, useNetworks } from "src/hooks"
 import { faucetAssets } from "src/utils"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
   const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
   const { contractService, obsidionDeployer, setObsidionDeployer } = useContractServiceContext()
-  const { emailRegistryService } = useEmail()
-  const { identityRegistryService } = useIdentityRegistry()
+  const { emailRegistryService } = useEmailContext()
+  const { identityRegistryService } = useIdentityContext()
   const { webAuthnAuthenticatorService, devModeAuthenticatorService } = useAuthenticator()
   const { handleResetNetwork } = useNetworks()
 

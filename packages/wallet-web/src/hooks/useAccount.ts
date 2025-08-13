@@ -292,8 +292,6 @@ export const useAccount = () => {
 
     // Handler for queue updates
     const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
-      console.log("Queue updated:", queue)
-
       if (queue.length === 0) {
         return
       }

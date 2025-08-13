@@ -34,6 +34,7 @@ export enum IDAction {
 
 export const useIdentityRegistry = () => {
   const { pxe, aztecNode } = useNetworkContext()
+  const { obsidionAccount } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
   const [identityRegistryService, setIdentityRegistryService] =
     useState<IdentityRegistryService | null>(null)
@@ -52,13 +53,19 @@ export const useIdentityRegistry = () => {
   const [isAddingZkID, setIsAddingZkID] = useState(false)
   const [isRemovingZkID, setIsRemovingZkID] = useState(false)
   const [removalSuccess, setRemovalSuccess] = useState(false)
-  const { obsidionAccount } = useAccountContext()
 
   //use unified transaction manager
   const transactionService = TransactionService.getInstance()
 
   // Use refs to store proofs to avoid state update issues
   const proofsRef = useRef<ProofResult[]>([])
+
+  // Check if the user already has a zkID when component loads and validate against on-chain state
+  useEffect(() => {
+    if (pxe && obsidionAccount && identityRegistryService) {
+      checkExistingZkID(obsidionAccount)
+    }
+  }, [identityRegistryService, obsidionAccount, pxe])
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
@@ -72,7 +79,6 @@ export const useIdentityRegistry = () => {
         const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
           "identityRegistry",
         )
-        console.log("creating identity registry service...")
         let identityRegistryService
         if (!identityRegistryAddress) {
           identityRegistryService = new IdentityRegistryService(admin)
@@ -238,7 +244,7 @@ export const useIdentityRegistry = () => {
           // ZK ID doesn't exist on-chain, remove from local storage
           IdentityStorage.clearIdentityCache(accountAddress)
           setZkIDAdded(false)
-          console.log("No ZKPassport ID found on-chain, cleared local storage")
+          console.log("No ZKPassport ID found on-chain for current account")
         }
 
         return existsOnChain
@@ -248,7 +254,8 @@ export const useIdentityRegistry = () => {
         return false
       }
     },
-    [identityRegistryService, pxe],
+    [identityRegistryService, pxe, obsidionAccount],
+    //[],
   )
 
   const addZkIDtoRegistry = useCallback(
