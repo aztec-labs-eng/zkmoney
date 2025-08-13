@@ -60,7 +60,7 @@ export const useAsset = () => {
     }
 
     initializeTokenService()
-  }, [pxe, aztecNode, obsidionAccount])
+  }, [pxe, aztecNode, tokenService, obsidionAccount])
 
   // Keep track of all tokens
   useEffect(() => {

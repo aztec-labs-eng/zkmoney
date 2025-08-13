@@ -1,11 +1,10 @@
 import { useState, useEffect } from "react"
-import { useAccountContext, useNetworkContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
 import {
   PayToEmailService,
   JwtInput,
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
-  TokenService,
   getPaymentOptions,
   QueueStatus,
   Visibility,
@@ -58,8 +57,9 @@ export interface EscrowData {
   generatedPaylink: string | null
 }
 
-export const usePayToEmail = (wait?: boolean) => {
+export const usePayToEmail = () => {
   const { obsidionAccount } = useAccountContext()
+  const { tokenService } = useAssetContext()
   const { pxe, aztecNode } = useNetworkContext()
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -70,17 +70,11 @@ export const usePayToEmail = (wait?: boolean) => {
 
   useEffect(() => {
     const initPayToEmailService = async () => {
-      if (!pxe || !obsidionAccount || wait || !aztecNode) return
+      if (!pxe || !aztecNode || !tokenService) return
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        const tokenTransactionService = await TokenService.create(pxe, aztecNode, obsidionAccount)
-        const service = new PayToEmailService(
-          obsidionAccount,
-          aztecNode,
-          pxe,
-          tokenTransactionService,
-        )
+        const service = new PayToEmailService(tokenService.userWallet, aztecNode, pxe, tokenService)
 
         // Set a small delay to ensure any internal setup is complete
         // This helps prevent issues with PXE contract registration
@@ -93,7 +87,7 @@ export const usePayToEmail = (wait?: boolean) => {
     }
 
     initPayToEmailService()
-  }, [pxe, obsidionAccount, wait, aztecNode])
+  }, [pxe, aztecNode, tokenService])
 
   // Helper to mark a transaction as claimed
   const markTransactionAsClaimed = (
