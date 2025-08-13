@@ -36,10 +36,10 @@ export function ZKPassportVerification() {
 
   // Check if the user already has a zkID when component loads and validate against on-chain state
   useEffect(() => {
-    if (obsidionAccount) {
+    if (pxe && obsidionAccount && identityRegistryService) {
       checkExistingZkID(obsidionAccount)
     }
-  }, [identityRegistryService, obsidionAccount, pxe, checkExistingZkID])
+  }, [identityRegistryService, obsidionAccount, pxe])
 
   // Auto-close QR code on successful verification
   useEffect(() => {
@@ -54,14 +54,6 @@ export function ZKPassportVerification() {
       }
     }
   }, [verificationStatus.verified, verificationStatus.completed, showQRCode])
-
-  // Function to handle refresh button click
-  const handleRefresh = async () => {
-    if (obsidionAccount) {
-      resetError()
-      await checkExistingZkID(obsidionAccount)
-    }
-  }
 
   const handleAddZkID = async () => {
     if (obsidionAccount) {

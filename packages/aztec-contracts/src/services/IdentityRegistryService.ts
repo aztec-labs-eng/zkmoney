@@ -48,6 +48,7 @@ export class IdentityRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private admin: AccountWallet
   private identityRegistryAddress: AztecAddress | undefined
+  private identityRegistryContract: IdentityRegistryContract | undefined
 
   constructor(admin: AccountWallet, identityRegistryAddress?: AztecAddress) {
     super()
@@ -67,18 +68,13 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async getIdentityRegistry(
-    identityRegistryAddress?: AztecAddress,
-  ): Promise<IdentityRegistryContract | undefined> {
-    // If address is provided in the params, use it
-    if (identityRegistryAddress) {
-      this.identityRegistryAddress = identityRegistryAddress
+  public async getIdentityRegistry(): Promise<IdentityRegistryContract | undefined> {
+    if (this.identityRegistryContract) {
+      return this.identityRegistryContract
     }
 
     // If we still have no address, try ContractService as fallback
     if (!this.identityRegistryAddress) {
-      // Try to get ContractService if we don't have it yet
-
       try {
         // Get address from ContractService
         this.identityRegistryAddress = await this.contractService.getContractAddress(
@@ -92,47 +88,24 @@ export class IdentityRegistryService extends EventEmitter {
         )
       } catch (error) {
         console.error("Error fetching Identity Registry address from ContractService:", error)
-      }
-
-      if (!this.identityRegistryAddress) {
-        throw new Error("Identity registry address not found")
+        throw error
       }
     }
 
     try {
-      // First check if the contract is already registered with PXE
-      try {
-        // Check if the contract is registered with ContractService
-        await this.contractService.registerContractWithName("identityRegistry")
-        console.log("Successfully registered Identity Registry contract")
-
-        // Now try to get the artifact and create instance
-        const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-        const identityRegistryInstance = this.contractService.getContractWithArtifactAndAddress(
-          this.identityRegistryAddress,
-          this.admin,
-          artifact,
-        )
-        return identityRegistryInstance
-      } catch (registrationError) {
-        console.error("Error registering contract:", registrationError)
-
-        // If registration fails, try to get a contract directly
-        try {
-          // Try to get contract directly using the ContractService
-          const identityRegistryInstance = await this.contractService.getContract(
-            "identityRegistry",
-            this.admin,
-          )
-          return identityRegistryInstance as IdentityRegistryContract
-        } catch (directError) {
-          console.error("Error getting contract directly:", directError)
-          throw new Error("Failed to create Identity Registry contract instance")
-        }
-      }
+      // Now try to get the artifact and create instance
+      console.log("[identityRegistry] getting artifact and creating instance...")
+      const artifact = await this.contractService.getArtifactForContract("identityRegistry")
+      const identityRegistryInstance = await this.contractService.getContractWithArtifactAndAddress(
+        this.identityRegistryAddress,
+        this.admin,
+        artifact,
+      )
+      this.identityRegistryContract = identityRegistryInstance
+      return identityRegistryInstance
     } catch (error) {
-      console.error("Error creating Identity Registry contract instance:", error)
-      return undefined
+      console.error("Error creating instance from existing address:", error)
+      throw error
     }
   }
 
@@ -198,12 +171,13 @@ export class IdentityRegistryService extends EventEmitter {
     identityRegistryAddress?: AztecAddress,
   ): Promise<IdentityTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-    let identityRegistry
-    if (identityRegistryAddress) {
-      identityRegistry = await this.getIdentityRegistry(identityRegistryAddress)
-    } else {
-      identityRegistry = await this.getIdentityRegistry()
-    }
+    // let identityRegistry
+    // if (identityRegistryAddress) {
+    //   identityRegistry = await this.getIdentityRegistry(identityRegistryAddress)
+    // } else {
+    //   identityRegistry = await this.getIdentityRegistry()
+    // }
+    const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }

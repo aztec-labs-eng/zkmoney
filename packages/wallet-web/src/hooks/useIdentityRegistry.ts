@@ -72,6 +72,7 @@ export const useIdentityRegistry = () => {
         const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
           "identityRegistry",
         )
+        console.log("creating identity registry service...")
         let identityRegistryService
         if (!identityRegistryAddress) {
           identityRegistryService = new IdentityRegistryService(admin)
@@ -278,10 +279,11 @@ export const useIdentityRegistry = () => {
           identityRegistryService,
         )
 
-        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
-        assert(identityRegistryAddress, "Identity registry not deployed yet")
+        // const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        // assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsAddingZkID(false)
-        if (transactionService && newQueueId && !identityRegistryAddress) {
+        // if (transactionService && newQueueId && !identityRegistryAddress) {
+        if (transactionService && newQueueId) {
           transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
@@ -374,11 +376,11 @@ export const useIdentityRegistry = () => {
         )
 
         // Verify that the Identity Registry address exists
-        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
-        assert(identityRegistryAddress, "Identity registry not deployed yet")
+        // const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        // assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsRemovingZkID(false)
 
-        console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
+        // console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
         const paymentOptions = await getPaymentOptions(false)
 
         const removeZKID: IdentityTransactionResult =
@@ -459,10 +461,11 @@ export const useIdentityRegistry = () => {
           identityRegistryService,
         )
 
-        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
-        assert(identityRegistryAddress, "Identity registry not deployed yet")
+        // const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        // assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsRemovingZkID(false)
-        if (transactionService && newQueueId && !identityRegistryAddress) {
+        // if (transactionService && newQueueId && !identityRegistryAddress) {
+        if (transactionService && newQueueId) {
           transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
@@ -471,7 +474,7 @@ export const useIdentityRegistry = () => {
           )
         }
 
-        console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
+        // console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
         const paymentOptions = await getPaymentOptions(false)
 
         // Call the actual removal function with proof
@@ -537,7 +540,6 @@ export const useIdentityRegistry = () => {
 
   return {
     identityRegistryService,
-    setIdentityRegistryService,
     // ZKPassport states
     verificationStatus,
     verificationUrl,

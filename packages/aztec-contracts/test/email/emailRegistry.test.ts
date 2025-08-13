@@ -372,7 +372,7 @@ describe("EmailRegistryContract", () => {
       preEmailHash1,
       subHash1,
       options,
-      emailRegistryAddress,
+      // emailRegistryAddress,
     )
 
     await result.txPromise

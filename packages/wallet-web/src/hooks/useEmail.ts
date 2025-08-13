@@ -93,6 +93,7 @@ export const useEmail = () => {
             networkId,
           )
         } else {
+          console.log("creating email registry service with address: ", emailRegistryAddress)
           emailRegistryService = new EmailRegistryService(
             admin,
             getEmailRegistryURL(),
