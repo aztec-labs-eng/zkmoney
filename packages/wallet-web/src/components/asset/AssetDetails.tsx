@@ -13,7 +13,13 @@ import {
   useEmailContext,
 } from "src/contexts"
 import { getEstTime, TransactionService } from "src/backend"
-import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useTokenAction } from "src/hooks"
+import {
+  usePayToEmail,
+  useAutoEmailLookup,
+  EMAIL_REGEX,
+  useTokenAction,
+  useEscape,
+} from "src/hooks"
 import { SendComponent, AssetDropdown } from "."
 
 const DEBOUNCE_TIME = 750
@@ -94,6 +100,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
         address: autoLookupResult.address,
       }
     : null
+
+  useEscape(onClose)
 
   // Update recipient when auto lookup finds an address
   useEffect(() => {
@@ -302,16 +310,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     saveSelectedAsset(undefined)
     handleReset()
   }
-
-  useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        handleCloseAndReset()
-      }
-    }
-    window.addEventListener("keydown", handleEscape)
-    return () => window.removeEventListener("keydown", handleEscape)
-  }, [onClose])
 
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value

@@ -2,6 +2,8 @@ import { useState, useEffect } from "react"
 import { Copy, CheckCheck, Share2, X, Loader2 } from "lucide-react"
 import { EmailPaymentTransaction } from "src/types"
 import { AccountStorage } from "src/backend"
+import { copyToClipboard } from "src/utils"
+import { useEscape } from "src/hooks"
 
 interface RegeneratePaymentProps {
   transaction: EmailPaymentTransaction
@@ -72,6 +74,9 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
     return paylink
   }
 
+  // Add keyboard event handler to close with Escape key
+  useEscape(onClose)
+
   // Automatically generate link when component mounts
   useEffect(() => {
     if (
@@ -88,30 +93,6 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
       return () => clearTimeout(timer)
     }
   }, [])
-
-  // Add keyboard event handler to close with Escape key
-  useEffect(() => {
-    const handleEscapeKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose()
-      }
-    }
-
-    window.addEventListener("keydown", handleEscapeKey)
-    return () => {
-      window.removeEventListener("keydown", handleEscapeKey)
-    }
-  }, [onClose])
-
-  const copyToClipboard = async (text: string, setIsCopied: (copied: boolean) => void) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setIsCopied(true)
-      setTimeout(() => setIsCopied(false), 2000)
-    } catch (err) {
-      console.error("Failed to copy text: ", err)
-    }
-  }
 
   const handleSharePaylink = async () => {
     const link = generatedPaylink || generatePaylink()

@@ -12,11 +12,15 @@ import {
   useEmailContext,
 } from "src/contexts"
 import { usePayToEmail } from "src/hooks"
+import { copyToClipboard } from "src/utils"
 import assert from "assert"
 
 export function ClaimFromEmail() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { pxe, aztecNode } = useNetworkContext()
+  const { obsidionAccount, accountExists } = useAccountContext()
+  const { showAccountCreateModal } = useAccountCreateModal()
   const { emailRegistryService, nonce, processGoogleCredential } = useEmailContext()
   const { payToEmailService, isProcessing, claimPayment } = usePayToEmail()
 
@@ -27,10 +31,7 @@ export function ClaimFromEmail() {
   const [senderAddress, setSenderAddress] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
-  const { obsidionAccount, accountExists } = useAccountContext()
-  const { pxe, aztecNode } = useNetworkContext()
-  const { showAccountCreateModal } = useAccountCreateModal()
+
   const [copiedTxId, setCopiedTxId] = useState(false)
   const [txId, setTxId] = useState<string | null>(null)
 
@@ -269,7 +270,6 @@ export function ClaimFromEmail() {
         setTxId(result.txHash)
       }
       setStep("success")
-      setSuccess(true)
     } catch (err) {
       console.error("Failed to claim payment:", err)
 
@@ -277,17 +277,6 @@ export function ClaimFromEmail() {
       setError(`Failed to claim payment: ${err}`)
     } finally {
       setLoading(false)
-    }
-  }
-
-  const copyToClipboard = async (text: string | null, setIsCopied: (copied: boolean) => void) => {
-    try {
-      if (text === null) return
-      await navigator.clipboard.writeText(text)
-      setIsCopied(true)
-      setTimeout(() => setIsCopied(false), 2000)
-    } catch (err) {
-      console.error("Failed to copy text: ", err)
     }
   }
 

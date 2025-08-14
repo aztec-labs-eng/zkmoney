@@ -33,7 +33,6 @@ export function SendComponent({
   isSelfTransfer,
   selectedAsset,
   amountError,
-  selfTransferError,
   emailLookupStatus,
   isEmailLookupLoading,
   isEmailRecipient,
