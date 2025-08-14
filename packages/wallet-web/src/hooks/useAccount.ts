@@ -515,7 +515,7 @@ export const useAccount = () => {
           if (obsidionRpcService) {
             loadBridge(obsidionRpcService)
           } else {
-            console.warn("obsidionRpcService is undefined")
+            loadBridge()
           }
           break
         case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ACCOUNT_REQ:
