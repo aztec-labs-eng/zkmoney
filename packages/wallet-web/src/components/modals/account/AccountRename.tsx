@@ -1,5 +1,6 @@
 import { X } from "lucide-react"
 import { useState, useEffect, useRef } from "react"
+import { useEscape } from "src/hooks"
 
 interface AccountRenameModalProps {
   opened: boolean
@@ -18,6 +19,7 @@ export function AccountRename(
 ) {
   const [name, setName] = useState(currentName)
   const inputRef = useRef<HTMLInputElement>(null)
+  useEscape(opened ? onClose : () => {})
 
   useEffect(() => {
     if (opened && inputRef.current) {
@@ -30,19 +32,6 @@ export function AccountRename(
       }, 50)
     }
   }, [opened, currentName])
-
-  useEffect(() => {
-    if (!opened) return
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose()
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape)
-    return () => window.removeEventListener("keydown", handleEscape)
-  }, [opened, onClose])
 
   if (!opened) return null
 

@@ -31,12 +31,13 @@ export function RefundDeposit({
   onSuccess,
   onCancel,
 }: RefundDepositProps) {
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const { obsidionAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
   const { payToEmailService, isProcessing, refundPayment, markTransactionAsClaimed } =
     usePayToEmail()
+
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const handleRefundDeposit = async () => {
     console.log("[RefundDeposit] Refund button clicked")

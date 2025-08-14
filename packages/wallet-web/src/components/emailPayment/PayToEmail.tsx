@@ -11,6 +11,7 @@ import {
   GlassWater,
   Shield,
 } from "lucide-react"
+import { Visibility } from "@obsidion/sdk"
 import { useAssetContext, useNetworkContext, useEmailContext } from "src/contexts"
 import cn from "classnames"
 import { AssetDropdown, FaucetModal } from "src/components"
@@ -24,7 +25,7 @@ import {
   useAddressBookSuggestions,
   useFaucet,
 } from "src/hooks"
-import { Visibility } from "@obsidion/sdk"
+import { copyToClipboard } from "src/utils"
 
 export function PayToEmail() {
   const { assets, loadAssets, tokenService } = useAssetContext()
@@ -412,16 +413,6 @@ export function PayToEmail() {
       })
     } finally {
       setLoading(false)
-    }
-  }
-
-  const copyToClipboard = async (text: string, setIsCopied: (copied: boolean) => void) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setIsCopied(true)
-      setTimeout(() => setIsCopied(false), 2000)
-    } catch (err) {
-      console.error("Failed to copy text: ", err)
     }
   }
 

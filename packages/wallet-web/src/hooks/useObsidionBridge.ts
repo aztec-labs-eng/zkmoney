@@ -93,7 +93,13 @@ export function useObsidionBridge(isPopup: boolean) {
     loadBridges()
   }, [searchParams, obsidionRpcService, isPopup])
 
-  const loadBridge = async (obsidionRpcService: ObsidionRpcService) => {
+  const loadBridge = async (obsidionRpcService?: ObsidionRpcService) => {
+    if (!obsidionRpcService) {
+      console.log("loadBridge: obsidionRpcService undefined, creating new one")
+      obsidionRpcService = new ObsidionRpcService()
+      setObsidionRpcService(obsidionRpcService)
+    }
+
     // Clean up expired connections (older than 24 hours) before loading
     const cleanedUpConnections = ConnectionStorage.cleanupExpiredConnections()
 

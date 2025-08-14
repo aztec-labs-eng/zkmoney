@@ -4,7 +4,7 @@ import { QRCodeSVG } from "qrcode.react"
 import { CopyIconButton, CreateEntry, AddTokenModal } from "src/components"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { NetworkStorage, TokenStorage } from "src/backend"
-import { useAddressBook, useTokenAction } from "src/hooks"
+import { useAddressBook, useEscape } from "src/hooks"
 
 interface ReceiveFundsModalProps {
   opened: boolean
@@ -20,7 +20,6 @@ export function ReceiveFunds(
   const { obsidionAccount } = useAccountContext()
   const { tokenService, loadAssets } = useAssetContext()
   const { addContact } = useAddressBook()
-  const { addToken } = useTokenAction(tokenService)
   const [showQR, setShowQR] = useState(false)
   const [activeView, setActiveView] = useState<"qr" | "address">("address")
   const [createEntryOpened, setCreateEntryOpened] = useState(false)
@@ -31,13 +30,6 @@ export function ReceiveFunds(
     nameError?: string
   }>({})
   const address = obsidionAccount?.getAddress().toString() || ""
-
-  // Format address for better readability (first 6 and last 4 chars)
-  const formatAddressForDisplay = (addr: string) => {
-    if (!addr) return ""
-    if (addr.length <= 10) return addr
-    return `${addr.substring(0, 6)}...${addr.substring(addr.length - 4)}`
-  }
 
   const handleCreateEntryClose = () => {
     setCreateEntryOpened(false)
@@ -120,18 +112,8 @@ export function ReceiveFunds(
     }
   }
 
-  useEffect(() => {
-    if (!opened) return
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose()
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape)
-    return () => window.removeEventListener("keydown", handleEscape)
-  }, [opened, onClose])
+  // Add keyboard event handler to close with Escape key
+  useEscape(opened ? onClose : () => {})
 
   // Show QR code with animation when modal opens
   useEffect(() => {

@@ -3,7 +3,6 @@ import {
   ABIParameter,
   createAztecNodeClient,
   decodeFromAbi,
-  encodeArguments,
   FeeJuicePaymentMethod,
   FeePaymentMethod,
   Fr,
@@ -13,6 +12,7 @@ import {
   PXE,
   Wallet,
 } from "@aztec/aztec.js"
+import { encodeArguments, isBoundedVecStruct } from "@aztec/stdlib/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
@@ -220,7 +220,7 @@ async function simulateUtilityEncoded(pxe: PXE, account: Wallet, call: FunctionC
     argsIndex === call.args.length,
     `argsIndex & length mismatch: ${argsIndex} !== ${call.args.length}`,
   )
-  const { result: decodedResult } = await account.simulateUtility(
+  let { result: decodedResult } = await account.simulateUtility(
     call.name,
     decodedArgs,
     call.to,
@@ -229,22 +229,27 @@ async function simulateUtilityEncoded(pxe: PXE, account: Wallet, call: FunctionC
   )
 
   const firstReturnType = call.returnTypes[0]
+
   const isTuple = firstReturnType?.kind === "tuple"
   if (isTuple) {
     call.returnTypes = firstReturnType.fields
   }
+
+  const isVec = firstReturnType && isBoundedVecStruct(firstReturnType)
+  if (isVec) {
+    const boundedVec = decodedResult as { storage: Array<any>; len: bigint }
+    decodedResult = [boundedVec.storage, boundedVec.len]
+  }
+
   const paramsAbi: ABIParameter[] = call.returnTypes.map((type, i) => ({
     type,
     name: `result${i}`,
     visibility: "public",
   }))
+
   const result = encodeArguments(
     { parameters: paramsAbi } as FunctionAbi,
-    isTuple || firstReturnType?.kind === "array"
-      ? [decodedResult]
-      : Array.isArray(decodedResult)
-      ? decodedResult
-      : [decodedResult],
+    (isTuple || isVec) && Array.isArray(decodedResult) ? decodedResult : [decodedResult],
   )
   return result
 }
