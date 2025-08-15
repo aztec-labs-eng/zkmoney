@@ -4,7 +4,7 @@ import { QRCodeSVG } from "qrcode.react"
 import { CopyIconButton, CreateEntry, AddTokenModal } from "src/components"
 import { useAccountContext, useAssetContext } from "src/contexts"
 import { NetworkStorage, TokenStorage } from "src/backend"
-import { useAddressBook, useEscape } from "src/hooks"
+import { useAddressBook } from "src/hooks"
 
 interface ReceiveFundsModalProps {
   opened: boolean
@@ -111,9 +111,6 @@ export function ReceiveFunds(
       throw error
     }
   }
-
-  // Add keyboard event handler to close with Escape key
-  useEscape(opened ? onClose : () => {})
 
   // Show QR code with animation when modal opens
   useEffect(() => {
