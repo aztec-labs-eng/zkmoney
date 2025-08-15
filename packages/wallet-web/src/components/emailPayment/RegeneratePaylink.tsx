@@ -3,7 +3,6 @@ import { Copy, CheckCheck, Share2, X, Loader2 } from "lucide-react"
 import { EmailPaymentTransaction } from "src/types"
 import { AccountStorage } from "src/backend"
 import { copyToClipboard } from "src/utils"
-import { useEscape } from "src/hooks"
 
 interface RegeneratePaymentProps {
   transaction: EmailPaymentTransaction
@@ -73,9 +72,6 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
     setIsGenerating(false)
     return paylink
   }
-
-  // Add keyboard event handler to close with Escape key
-  useEscape(onClose)
 
   // Automatically generate link when component mounts
   useEffect(() => {
