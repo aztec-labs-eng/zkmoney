@@ -12,7 +12,7 @@ import {
   CopyCheck,
 } from "lucide-react"
 import numeral from "numeral"
-import { Asset } from "src/types"
+import { Asset, Token } from "src/types"
 import {
   useAssetContext,
   useUIConfigContext,
@@ -122,20 +122,18 @@ export function Balance() {
     ).toFixed(2)
   }
 
-  const handleRemoveToken = async (address: string) => {
-    console.log("handleRemoveToken...", address)
+  const handleRemoveToken = async (token: Token) => {
+    console.log("handleRemoveToken...", token.address)
     // Just remove the asset globally
-    TokenStorage.removeToken(address)
+    TokenStorage.removeToken(token.address)
 
-    const token = TokenStorage.getTokens().find((token) => token.address === address)
-    if (token) {
-      loadAssets({
-        skipLocal: true,
-        // Is this necessary???
-        tokensToUpdateBalance: [token],
-        bypassLoadingCheck: true,
-      })
-    }
+    // no need to pass token to tokensToLoad,
+    // as TokenStorage.removeToken above has already removed it from TokenStorage.getTokens()
+    loadAssets({
+      skipLocal: true,
+      // Is this necessary???
+      bypassLoadingCheck: true,
+    })
   }
 
   return (
@@ -164,7 +162,7 @@ export function Balance() {
                       <PlusCircleIcon className="w-4 h-4" />
                     </button>
                     <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                      Add Asset
+                      Import Asset
                     </span>
                   </div>
                   <div className="group relative">

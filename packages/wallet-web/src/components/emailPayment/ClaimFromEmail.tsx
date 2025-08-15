@@ -31,7 +31,6 @@ export function ClaimFromEmail() {
   const [senderAddress, setSenderAddress] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
   const [copiedTxId, setCopiedTxId] = useState(false)
   const [txId, setTxId] = useState<string | null>(null)
 
