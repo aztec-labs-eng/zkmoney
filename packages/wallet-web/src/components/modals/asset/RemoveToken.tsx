@@ -8,22 +8,25 @@ interface RemoveTokenModalProps {
   opened: boolean
   tokenService: TokenService | null
   onClose: () => void
-  onSave: (address: string) => Promise<void>
+  onSave: (token: Token) => Promise<void>
 }
 
 export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: RemoveTokenModalProps) {
   const [tokens, setTokens] = useState<Token[]>([])
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault() // Add this line to prevent form submission
-
+    setIsSubmitting(true)
     if (selectedIndex === undefined) {
       console.log("No token selected")
+      setIsSubmitting(false)
       return
     }
 
-    await onSave(tokens[selectedIndex].address)
+    await onSave(tokens[selectedIndex])
+    setIsSubmitting(false)
     onClose()
   }
 
@@ -38,8 +41,14 @@ export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: Remo
 
   if (!opened) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      onClick={isSubmitting ? undefined : onClose}
+    >
+      <div
+        className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Remove Token</h2>
           <button
