@@ -16,7 +16,6 @@ import { AccountStorage } from "src/backend"
 type AccountsManagerProps = {
   opened: boolean
   onClose: () => void
-  onSwitch?: (index: number) => Promise<void>
   onAddAccount?: () => void
   onDeleteAccount?: (completeAddress: string, newCurrentIndex: number | undefined) => Promise<void>
   onDeleteAllAccounts?: () => Promise<void>
@@ -33,14 +32,12 @@ type AccountItem = {
 export function AccountsManager({
   opened,
   onClose,
-  onSwitch,
   onAddAccount,
   onDeleteAccount,
   onDeleteAllAccounts,
   canAddAccount = true,
 }: AccountsManagerProps) {
   const { obsidionAccount, switchAccount } = useAccountContext()
-  // const { abortBalanceLoading } = useAssetContext()
 
   const [accounts, setAccounts] = useState<AccountItem[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
@@ -149,7 +146,7 @@ export function AccountsManager({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fadeIn"
-      onClick={onClose}
+      onClick={isSwitching || isDeleting ? undefined : onClose}
     >
       <div
         className="w-full max-w-[600px] rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-800 animate-scaleIn relative"

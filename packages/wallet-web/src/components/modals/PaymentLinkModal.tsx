@@ -13,18 +13,6 @@ export function PaymentLinkModal({ paymentLinkData, emailSent, onClose }: Paymen
   const [copiedPaylink, setCopiedPaylink] = useState(false)
   const { paymentLink, email, amount, symbol, price } = paymentLinkData
 
-  // Close modal on escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose()
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [onClose])
-
   const handleSharePaylink = async () => {
     // Use Web Share API if available
     if (navigator.share) {
