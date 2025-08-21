@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { ChevronDown, GlassWater } from "lucide-react"
-import { Asset } from "src/types"
 import cn from "classnames"
+import { Asset } from "@obsidion/front-core"
 
 interface AssetDropdownProps {
   selectedAsset: Asset | null

@@ -1,7 +1,7 @@
 import { X, Search, Shield, Info } from "lucide-react"
 import { useState, useEffect } from "react"
-import { useAccountContext, useNetworkContext, useEmailContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
+import { useAccountContext, useNetworkContext, useEmailContext } from "@obsidion/front-core"
 
 interface CreateEntryModalProps {
   opened: boolean

@@ -1,11 +1,15 @@
-import { Moon, Sun, Bell, GlobeIcon, Settings } from "lucide-react"
-import { obsidionLogoDark3 } from "src/assets"
-import { Menu } from "lucide-react"
-import { useNetworkContext, useUIConfigContext } from "src/contexts"
-import { useNetworks } from "src/hooks/useNetworks"
 import { useEffect, useState } from "react"
-import { NetworkConfig, TransactionQueueManager } from "src/backend"
 import { useNavigate } from "react-router-dom"
+import { Moon, Sun, Bell, GlobeIcon, Settings } from "lucide-react"
+import { Menu } from "lucide-react"
+import {
+  obsidionLogoDark3,
+  useNetworks,
+  useNetworkContext,
+  useUIConfigContext,
+  NetworkConfig,
+  TransactionQueueManager,
+} from "@obsidion/front-core"
 
 export function Header({
   isSidebarOpen,

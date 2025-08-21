@@ -12,18 +12,21 @@ import {
   CopyCheck,
 } from "lucide-react"
 import numeral from "numeral"
-import { Asset, Token } from "src/types"
 import {
+  Asset,
+  Token,
   useAssetContext,
   useUIConfigContext,
   useNetworkContext,
   useAccountContext,
   useContractServiceContext,
-} from "src/contexts"
-import { shortenAddress } from "src/utils"
-import { useCopyText, useFaucet } from "src/hooks"
-import { TokenStorage, Visibility } from "src/backend"
+  useFaucet,
+  TokenStorage,
+  shortenAddress,
+} from "@obsidion/front-core"
+import { Visibility } from "@obsidion/sdk"
 import { AddTokenModal, RemoveTokenModal, FaucetModal } from "./modals"
+import { useCopyText } from "src/hooks"
 
 const ITEMS_PER_PAGE = 10
 
@@ -102,7 +105,7 @@ export function Balance() {
       }
 
       // Just add the token globally now
-      TokenStorage.addToken(token)
+      await TokenStorage.get().addToken(token)
 
       loadAssets({
         skipLocal: true,
@@ -125,7 +128,7 @@ export function Balance() {
   const handleRemoveToken = async (token: Token) => {
     console.log("handleRemoveToken...", token.address)
     // Just remove the asset globally
-    TokenStorage.removeToken(token.address)
+    await TokenStorage.get().removeToken(token.address)
 
     // no need to pass token to tokensToLoad,
     // as TokenStorage.removeToken above has already removed it from TokenStorage.getTokens()

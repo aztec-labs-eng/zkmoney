@@ -1,8 +1,7 @@
 import { X } from "lucide-react"
 import { useEffect, useState } from "react"
-import { TokenService, TokenStorage } from "src/backend"
-import { Token } from "src/types"
-import { shortenAddress } from "src/utils"
+import { TokenService } from "@obsidion/sdk"
+import { Token, TokenStorage, shortenAddress } from "@obsidion/front-core"
 
 interface RemoveTokenModalProps {
   opened: boolean
@@ -31,11 +30,13 @@ export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: Remo
   }
 
   useEffect(() => {
-    if (opened && tokenService) {
-      const tokens = TokenStorage.getCurrentAccountTokens()
-      console.log("tokens in RemoveTokenModal: ", tokens)
+    const loadTokens = async () => {
+      const tokens = await TokenStorage.get().getTokens()
       setTokens(tokens)
       setSelectedIndex(0)
+    }
+    if (opened && tokenService) {
+      loadTokens()
     }
   }, [opened, tokenService])
 

@@ -1,10 +1,14 @@
 import { X, QrCode, Copy, Globe, UserPlus, PlusCircleIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { QRCodeSVG } from "qrcode.react"
+import {
+  useAccountContext,
+  useAssetContext,
+  TokenStorage,
+  useAddressBook,
+  useNetworkContext,
+} from "@obsidion/front-core"
 import { CopyIconButton, CreateEntry, AddTokenModal } from "src/components"
-import { useAccountContext, useAssetContext } from "src/contexts"
-import { NetworkStorage, TokenStorage } from "src/backend"
-import { useAddressBook } from "src/hooks"
 
 interface ReceiveFundsModalProps {
   opened: boolean
@@ -19,6 +23,7 @@ export function ReceiveFunds(
 ) {
   const { obsidionAccount } = useAccountContext()
   const { tokenService, loadAssets } = useAssetContext()
+  const { currentNetwork } = useNetworkContext()
   const { addContact } = useAddressBook()
   const [showQR, setShowQR] = useState(false)
   const [activeView, setActiveView] = useState<"qr" | "address">("address")
@@ -99,7 +104,7 @@ export function ReceiveFunds(
       }
 
       // Just add the token globally now
-      TokenStorage.addToken(token)
+      await TokenStorage.get().addToken(token)
 
       loadAssets({
         skipLocal: true,
@@ -152,7 +157,7 @@ export function ReceiveFunds(
             </p>
             <div className="mt-2 flex items-center text-xs text-purple-600 dark:text-blue-400">
               <Globe className="h-3 w-3 mr-1" />
-              <span>Network: {NetworkStorage.getNetworkSync().displayName || "Unknown"}</span>
+              <span>Network: {currentNetwork.displayName || "Unknown"}</span>
             </div>
             <p className="text-gray-600 dark:text-gray-300 mt-2">
               1. Before you can receive an asset, you will need to import the token into your

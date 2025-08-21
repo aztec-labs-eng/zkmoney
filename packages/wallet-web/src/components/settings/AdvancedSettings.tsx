@@ -1,11 +1,10 @@
-import { ToggleLeft, ToggleRight } from "lucide-react"
-import { useUIConfigContext } from "src/contexts"
-import { nukePXE } from "src/utils/nukePXE"
-import nukePXEImage from "src/assets/nuke-pxe.png"
 import { useEffect, useState } from "react"
-import { NETWORK, NetworkStorage } from "src/backend"
+import { ToggleLeft, ToggleRight } from "lucide-react"
+import { useUIConfigContext, NETWORK, nukePXEImage, useNetworkContext } from "@obsidion/front-core"
+import { nukePXE } from "src/utils"
 
 export function AdvancedSettings() {
+  const { currentNetwork } = useNetworkContext()
   const { showNotes, setShowNotes, showGetInfo, setShowGetInfo } = useUIConfigContext()
   const [loading, setLoading] = useState(false)
   const [countdown, setCountdown] = useState(3)
@@ -106,7 +105,7 @@ export function AdvancedSettings() {
       </div>
 
       {/* Nuke PXE Section. Temp: disable for sandbox */}
-      {NetworkStorage.getNetworkSync().type === NETWORK.TESTNET && (
+      {currentNetwork.type === NETWORK.TESTNET && (
         <div className="flex flex-col gap-4">
           <div className="px-4 flex flex-col md:flex-row md:items-center md:justify-between mb-4">
             <div className="flex flex-col  items-start mb-4">

@@ -3,7 +3,7 @@ import termsOfServiceContent from "./ObsidionToS.md?raw"
 import { useNavigate } from "react-router-dom"
 import { ArrowLeft } from "lucide-react"
 import cn from "classnames"
-import { useUIConfigContext } from "src/contexts"
+import { useUIConfigContext } from "@obsidion/front-core"
 
 export function TermsOfService() {
   const navigate = useNavigate()

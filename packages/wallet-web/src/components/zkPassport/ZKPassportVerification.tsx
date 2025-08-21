@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { QRCodeSVG } from "qrcode.react"
-import { useAccountContext, useIdentityContext, useNetworkContext } from "src/contexts"
 import { RefreshCw, Shield, Trash2, QrCode, X, Check } from "lucide-react"
+import { useAccountContext, useIdentityContext } from "@obsidion/front-core"
 import { ZKPassportInfo, ZKPassportInfoButton } from "./Info"
 
 export function ZKPassportVerification() {

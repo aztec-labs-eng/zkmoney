@@ -121,7 +121,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       return this.authenticator
     }
 
-    const webauthnCredential = this.storage.getWebAuthnCredentialForCurrentAccount()
+    const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
     assert(webauthnCredential, "No webauthn data found for current account")
 
     const webauthnModuleAddress = await this.getModuleAddress()
@@ -139,7 +139,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
   }
 
   public async getSecretKey(): Promise<Fr | undefined> {
-    const webauthnCredential = this.storage.getWebAuthnCredentialForCurrentAccount()
+    const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
     assert(webauthnCredential, "No webauthn data found for current account")
 
     let secretKeyString
@@ -336,12 +336,13 @@ export class WebAuthnAuthenticatorServiceStorageNode
     this.secretKeyMap.set(credentialId, secretKey)
   }
 
-  getWebAuthnCredentialForCurrentAccount():
+  async getWebAuthnCredentialForCurrentAccount(): Promise<
     | {
         credentialId: string
         pubkey: string
       }
-    | undefined {
+    | undefined
+  > {
     return this.webauthnData
   }
 

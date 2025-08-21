@@ -1,22 +1,18 @@
 import { useEffect, useState } from "react"
-import { obsidionLogoDark2, obsidionLogoLight2 } from "src/assets"
+import { obsidionLogoDark2, obsidionLogoLight2 } from "@obsidion/front-core"
 import { GlobeIcon } from "lucide-react"
 import { PXE } from "@aztec/aztec.js"
 import {
   ExtraParams,
   AccountStorage,
-  ObsidionAccountWalletWithKey,
-  popupAccountManager,
   RpcQueueRequest,
   ConnectionStorage,
-} from "src/backend"
-import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit, WarningModal } from "src/components"
-import {
   useObsidionBridge,
-  POPUP_MESSAGE_TYPES,
-  useBroadCastChannel,
-  PopupMessage,
-} from "src/hooks"
+} from "@obsidion/front-core"
+import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
+import { popupAccountManager } from "src/backend"
+import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit, WarningModal } from "src/components"
+import { POPUP_MESSAGE_TYPES, useBroadCastChannel, PopupMessage } from "src/hooks"
 import { getWalletURL, isDefined } from "src/utils"
 
 export function WalletPopup() {
@@ -82,7 +78,7 @@ export function WalletPopup() {
       }
 
       // check if acc exists
-      const accLen = AccountStorage.getAccounts().length
+      const accLen = (await AccountStorage.get().getAccounts()).length
       if (accLen == 0) {
         setAccountNotFoundInfo({
           connectionString: connectionString,
@@ -235,7 +231,7 @@ export function WalletPopup() {
         latestRequest.promise.reject(error)
 
         if (connectCall) {
-          ConnectionStorage.removeConnectionState(connectionString)
+          await ConnectionStorage.get().removeConnectionState(connectionString)
         }
 
         // Remove from queue and close window on error

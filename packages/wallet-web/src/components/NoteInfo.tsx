@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { AccountsManager, AccountCreate } from "./modals"
-import { useNoteDiscovery } from "../hooks/useNoteDiscovery"
+import { useNoteDiscovery } from "@obsidion/front-core"
+import { AccountsManager, AccountCreate } from "src/components"
 import { Header } from "./noteDiscovery/Header"
 import { NotesSection } from "./noteDiscovery/NotesSection"
 import { RefreshButton } from "./noteDiscovery/RefreshButton"

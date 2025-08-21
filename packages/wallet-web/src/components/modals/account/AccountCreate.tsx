@@ -13,11 +13,11 @@ import {
 import {
   useAccountContext,
   useNetworkContext,
-  useAccountCreateModal,
   useEmailContext,
-} from "src/contexts"
-import { shortenAddress } from "src/utils"
-import { obsidionLogoDark3 } from "src/assets"
+  obsidionLogoDark3,
+  shortenAddress,
+} from "@obsidion/front-core"
+import { useAccountCreateModal } from "src/contexts"
 import { CopyIconButton } from "src/components"
 import { EmailParams, HashParams } from "src/types"
 

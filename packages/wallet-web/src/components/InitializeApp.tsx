@@ -1,23 +1,24 @@
 import { useEffect, useState } from "react"
 import {
+  createFeeJuiceDeployer,
+  PayToEmailService,
+  TokenService,
+  getPaymentOptions,
+} from "@obsidion/sdk"
+import {
   NetworkStorage,
   LastJwkIdUpdateStorage,
   NETWORK,
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
-  createFeeJuiceDeployer,
-  PayToEmailService,
-  TokenService,
-  getPaymentOptions,
-} from "src/backend"
-import {
   useNetworkContext,
   useContractServiceContext,
   useEmailContext,
   useIdentityContext,
-} from "src/contexts"
-import { useAuthenticator, useNetworks } from "src/hooks"
-import { faucetAssets } from "src/utils"
+  useNetworks,
+  faucetAssets,
+} from "@obsidion/front-core"
+import { useAuthenticator } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
@@ -71,26 +72,29 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [pxe, aztecNode, contractService])
 
   useEffect(() => {
-    if (isObsidionDeployerInitialized && initPhase === 1) {
-      setInitPhase(2)
-    }
+    const loadPhase = async () => {
+      if (isObsidionDeployerInitialized && initPhase === 1) {
+        setInitPhase(2)
+      }
 
-    if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase === 2) {
-      setInitPhase(3)
-    }
+      if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase === 2) {
+        setInitPhase(3)
+      }
 
-    if (isBurnerContractInitialized && isFaucetInitialized && initPhase === 3) {
-      setInitPhase(4)
-    }
+      if (isBurnerContractInitialized && isFaucetInitialized && initPhase === 3) {
+        setInitPhase(4)
+      }
 
-    if (isAuthenticatorModulesInitialized && initPhase === 4) {
-      setInitPhase(5)
+      if (isAuthenticatorModulesInitialized && initPhase === 4) {
+        setInitPhase(5)
 
-      if (currentNetwork) {
-        currentNetwork.isInitialized = true
-        NetworkStorage.updateNetwork(currentNetwork.name, currentNetwork)
+        if (currentNetwork) {
+          currentNetwork.isInitialized = true
+          await NetworkStorage.get().updateNetwork(currentNetwork.name, currentNetwork)
+        }
       }
     }
+    loadPhase()
   }, [
     currentNetwork,
     initPhase,
@@ -216,7 +220,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           console.log("Deploying new Email Registry contract...")
 
           const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
-          await LastJwkIdUpdateStorage.setLastJwkIdUpdateCheck(Date.now())
+          await LastJwkIdUpdateStorage.get().setLastJwkIdUpdateCheck(Date.now())
 
           const emailRegistryAddress = emailRegistry.address.toString()
           console.log("Email Registry deployment complete:", emailRegistryAddress)
@@ -447,11 +451,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   ])
 
   const handleSwitchNetwork = async () => {
-    const network = await NetworkStorage.getNetwork()
+    const network = await NetworkStorage.get().getNetwork()
     if (network.type === NETWORK.TESTNET) {
-      await NetworkStorage.switchNetwork(DEFAULT_SANDBOX_NAME)
+      await NetworkStorage.get().switchNetwork(DEFAULT_SANDBOX_NAME)
     } else {
-      await NetworkStorage.switchNetwork(DEFAULT_TESTNET_NAME)
+      await NetworkStorage.get().switchNetwork(DEFAULT_TESTNET_NAME)
     }
     window.location.reload()
   }
@@ -463,6 +467,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (
       error === "Failed to execute 'get' on 'IDBObjectStore': The transaction is not active." ||
+      error === "Failed to execute 'put' on 'IDBObjectStore': The transaction is not active." ||
       error === "Failed to execute 'put' on 'IDBObjectStore': The transaction has finished."
     ) {
       window.location.reload()

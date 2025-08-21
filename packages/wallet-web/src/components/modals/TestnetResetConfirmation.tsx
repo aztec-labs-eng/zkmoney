@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { AlertTriangle, RefreshCw } from "lucide-react"
-import { DEFAULT_TESTNET_NODE_URL, NetworkStorage } from "src/backend"
+import { DEFAULT_TESTNET_NODE_URL, NetworkStorage } from "@obsidion/front-core"
 
 interface TestnetResetConfirmationProps {
   isOpen: boolean
@@ -29,8 +29,8 @@ export function TestnetResetConfirmation({
 
     const checkStateWipe = async () => {
       try {
-        const storedNetwork = (await NetworkStorage.getAllNetworkConfigs())["testnet"]
-        const currentNetworkId = await NetworkStorage.getNetworkId(DEFAULT_TESTNET_NODE_URL)
+        const storedNetwork = (await NetworkStorage.get().getAllNetworkConfigs())["testnet"]
+        const currentNetworkId = await NetworkStorage.get().getNetworkId(DEFAULT_TESTNET_NODE_URL)
         console.log("storedNetwork", storedNetwork.id)
         console.log("currentNetworkId", currentNetworkId)
 

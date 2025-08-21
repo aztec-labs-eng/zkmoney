@@ -18,7 +18,7 @@ import {
   Identity,
 } from "src/components"
 import { TransactionToastContainer } from "../components/transaction/TransactionToastContainer"
-import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useUIConfigContext } from "@obsidion/front-core"
 import cn from "classnames"
 
 export function Main() {

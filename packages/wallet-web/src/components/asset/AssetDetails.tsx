@@ -3,18 +3,24 @@ import { useEffect, useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon, XIcon, Shield, GlobeIcon } from "lucide-react"
 import { AztecAddress } from "@aztec/aztec.js"
 import { QueueStatus, TokenActionEnum, TokenTransactionResult, Visibility } from "@obsidion/sdk"
-import { compAddrToAztecAddrStr, shortenAddress } from "src/utils"
 import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
   useNetworkContext,
-  usePaymentLinkContext,
   useEmailContext,
-} from "src/contexts"
-import { getEstTime, TransactionService } from "src/backend"
-import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useTokenAction } from "src/hooks"
+  compAddrToAztecAddrStr,
+  shortenAddress,
+  usePayToEmail,
+  useAutoEmailLookup,
+  EMAIL_REGEX,
+  useTokenAction,
+  getEstTime,
+  TransactionService,
+} from "@obsidion/front-core"
+import { usePaymentLinkContext } from "src/contexts"
 import { SendComponent, AssetDropdown } from "."
+import { getEmailRegistryURL, GOOGLE_CLIENT_ID } from "src/utils"
 
 const DEBOUNCE_TIME = 750
 
@@ -82,6 +88,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   // Use auto email lookup hook with 750ms debouncing
   const { isLooking: isEmailLookupLoading, lookupResult: autoLookupResult } = useAutoEmailLookup(
+    getEmailRegistryURL(),
+    GOOGLE_CLIENT_ID,
     recipient.value,
     DEBOUNCE_TIME,
   )
@@ -415,7 +423,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
       const newQueueId = transactionService.startTrackingTx(
         transactionType as TokenActionEnum,
-        getEstTime(240000),
+        await getEstTime(240000),
         tokenService,
       )
 

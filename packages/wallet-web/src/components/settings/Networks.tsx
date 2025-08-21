@@ -1,8 +1,8 @@
 import { Edit, ListRestart, Loader2, Plus, Trash2 } from "lucide-react"
 import { NetworkModal } from "../modals"
-import { useNetworks } from "src/hooks/useNetworks"
+import { useNetworks } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
-import { NetworkConfig } from "src/backend"
+import { NetworkConfig } from "@obsidion/front-core"
 
 export function Networks() {
   const {

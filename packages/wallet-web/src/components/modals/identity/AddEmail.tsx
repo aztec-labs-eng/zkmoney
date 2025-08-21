@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 import { Loader2, Mail, Info, X } from "lucide-react"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
-import { useEmailContext } from "src/contexts"
+import { useEmailContext } from "@obsidion/front-core"
 
 interface AddEmailProps {
   opened: boolean

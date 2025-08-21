@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { type NodeInfo } from "@aztec/aztec.js"
-import { useNetworkContext } from "src/contexts"
+import { useNetworkContext } from "@obsidion/front-core"
 import { KeyValueTable } from "./KeyValueTable"
 import { ArrayTable } from "./ArrayTable"
 import { BlockInfo } from "./BlockInfo"

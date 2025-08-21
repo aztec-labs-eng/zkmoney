@@ -1,17 +1,18 @@
 import { useEffect, useState, useCallback } from "react"
 import { Pencil, Plus, Search, Trash2, X, Check, Shield, Mail, User, RefreshCw } from "lucide-react"
 import { AztecAddress } from "@aztec/aztec.js"
-import { CreateEntry, CopyIconButton } from "src/components"
 import {
   useNetworkContext,
   useAccountContext,
   useIdentityContext,
   useEmailContext,
-} from "src/contexts"
-import { useAddressBook } from "src/hooks"
-import { AddressEntry } from "src/types"
-import { shortenAddress } from "src/utils"
+  useAddressBook,
+  AddressEntry,
+  shortenAddress,
+  AddressBookStorage,
+} from "@obsidion/front-core"
 import { processBatch } from "@obsidion/sdk"
+import { CreateEntry, CopyIconButton } from "src/components"
 import { assert } from "ts-essentials"
 
 const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
@@ -23,7 +24,7 @@ export function AddressBook() {
   const { pxe } = useNetworkContext()
   const { getEmailForAddress, lookupEmailAddress, lookupEmailAdressRaw } = useEmailContext()
   const { checkOtherUserZkID } = useIdentityContext()
-  const { addContact, getContacts, removeContact, addressBookService } = useAddressBook()
+  const { addContact, getContacts, removeContact } = useAddressBook()
 
   const [searchTerm, setSearchTerm] = useState("")
   const [addresses, setAddresses] = useState<AddressEntry[]>([])
@@ -43,8 +44,7 @@ export function AddressBook() {
 
   useEffect(() => {
     const getAddresses = async () => {
-      if (!addressBookService) return
-      const addresses = getContacts()
+      const addresses = await getContacts()
       // Force new array reference to ensure React detects changes
       setAddresses([...addresses])
     }
@@ -102,15 +102,15 @@ export function AddressBook() {
   )
 
   // Helper function to resolve address conflicts
-  const resolveAddressConflicts = (lookupAddress: string, currentAddress: AddressEntry) => {
-    const allEntries = addressBookService.getEntries()
+  const resolveAddressConflicts = async (lookupAddress: string, currentAddress: AddressEntry) => {
+    const allEntries = await AddressBookStorage.get().getEntries()
     const conflictingEntry = allEntries.find(
       (e) => e.address === lookupAddress && e !== currentAddress,
     )
 
     if (conflictingEntry) {
       try {
-        addressBookService.removeEntry(conflictingEntry.address)
+        await AddressBookStorage.get().removeEntry(conflictingEntry.address)
         return true
       } catch (error) {
         console.error("Failed to remove conflicting entry:", error)
@@ -121,7 +121,7 @@ export function AddressBook() {
   }
 
   // Helper function to update a single entry from email lookup
-  const updateEntryFromEmailLookup = (
+  const updateEntryFromEmailLookup = async (
     address: AddressEntry,
     lookupResult: any,
     originalAddress: string,
@@ -145,7 +145,7 @@ export function AddressBook() {
 
     if (needsUpdate) {
       try {
-        addressBookService.modifyEntryFromRegistry(updatedEntry, originalAddress)
+        await AddressBookStorage.get().modifyEntryFromRegistry(updatedEntry, originalAddress)
         return true
       } catch (error) {
         console.error("Failed to update entry in AddressBookService:", error)
@@ -176,10 +176,13 @@ export function AddressBook() {
   )
 
   // Helper function to update verification status for a single entry
-  const updateVerificationStatus = (address: AddressEntry, newVerificationStatus: boolean) => {
+  const updateVerificationStatus = async (
+    address: AddressEntry,
+    newVerificationStatus: boolean,
+  ) => {
     if (newVerificationStatus !== address.verified) {
       try {
-        const wasUpdated = addressBookService.updateVerificationStatus(
+        const wasUpdated = await AddressBookStorage.get().updateVerificationStatus(
           address.address,
           newVerificationStatus,
         )
@@ -193,7 +196,7 @@ export function AddressBook() {
   }
 
   const updateZKPassportStatus = useCallback(async () => {
-    const addresses = addressBookService.getEntries()
+    const addresses = await AddressBookStorage.get().getEntries()
     const BATCH_SIZE = 10
 
     let totalChanges = false
@@ -207,9 +210,9 @@ export function AddressBook() {
         const results = await processBatch(batch, processZKPassportLookup, batchNumber)
 
         // Update entries where verification status has changed
-        results.forEach(({ address, lookupResult }) => {
+        results.forEach(async ({ address, lookupResult }) => {
           const newVerificationStatus = Boolean(lookupResult)
-          const wasUpdated = updateVerificationStatus(address, newVerificationStatus)
+          const wasUpdated = await updateVerificationStatus(address, newVerificationStatus)
 
           if (wasUpdated) {
             batchHasChanges = true
@@ -219,7 +222,7 @@ export function AddressBook() {
 
         // Update state after each batch if there were changes
         if (batchHasChanges) {
-          const updatedAddresses = addressBookService.getEntries()
+          const updatedAddresses = await AddressBookStorage.get().getEntries()
           setAddresses([...updatedAddresses])
           console.log(`Batch ${batchNumber} verification status updates applied`)
         }
@@ -234,11 +237,11 @@ export function AddressBook() {
     } catch (error) {
       console.error("Failed to update ZKPassport verification status:", error)
     }
-  }, [addressBookService, processBatch, processZKPassportLookup])
+  }, [processBatch, processZKPassportLookup])
 
   // Memoize the updateEmailEntries function to prevent unnecessary recreations
   const updateEmailEntries = useCallback(async () => {
-    const addresses = addressBookService.getEntries()
+    const addresses = await AddressBookStorage.get().getEntries()
     const BATCH_SIZE = 10 // Reasonable batch size to avoid overwhelming the service
 
     let hasChanges = false
@@ -256,14 +259,14 @@ export function AddressBook() {
         const entriesToUpdate: Array<{ address: any; lookupResult: any; originalAddress: string }> =
           []
 
-        results.forEach(({ address, lookupResult }) => {
+        results.forEach(async ({ address, lookupResult }) => {
           const originalAddress = address.address
 
           if (lookupResult.success && lookupResult.address) {
             // Email lookup returned an address
             if (lookupResult.address !== address.address) {
               // Registry is source of truth - resolve conflicts first
-              const conflictResolved = resolveAddressConflicts(lookupResult.address, address)
+              const conflictResolved = await resolveAddressConflicts(lookupResult.address, address)
               if (conflictResolved) {
                 entriesToUpdate.push({ address, lookupResult, originalAddress })
               }
@@ -282,8 +285,12 @@ export function AddressBook() {
 
         // Second pass: perform the updates after conflicts are resolved
         let batchHasChanges = false
-        entriesToUpdate.forEach(({ address, lookupResult, originalAddress }) => {
-          const wasUpdated = updateEntryFromEmailLookup(address, lookupResult, originalAddress)
+        entriesToUpdate.forEach(async ({ address, lookupResult, originalAddress }) => {
+          const wasUpdated = await updateEntryFromEmailLookup(
+            address,
+            lookupResult,
+            originalAddress,
+          )
           if (wasUpdated) {
             batchHasChanges = true
             hasChanges = true
@@ -292,7 +299,7 @@ export function AddressBook() {
 
         // Update state after each batch if there were changes
         if (batchHasChanges) {
-          const updatedAddresses = addressBookService.getEntries()
+          const updatedAddresses = await AddressBookStorage.get().getEntries()
           setAddresses([...updatedAddresses])
           console.log(`Batch ${batchNumber} email sync updates applied`)
         }
@@ -300,7 +307,7 @@ export function AddressBook() {
 
       // Final log message
       if (hasChanges) {
-        const finalAddresses = addressBookService.getEntries()
+        const finalAddresses = await AddressBookStorage.get().getEntries()
         setAddresses(finalAddresses)
         console.log("Email sync completed - all changes applied")
       } else {
@@ -309,7 +316,7 @@ export function AddressBook() {
     } catch (error) {
       console.error("Failed to update email entries:", error)
     }
-  }, [addressBookService, processBatch, processEmailLookup])
+  }, [processBatch, processEmailLookup])
 
   // Automatic email sync with time-based throttling
   useEffect(() => {
@@ -325,10 +332,10 @@ export function AddressBook() {
     }
 
     // Run sync when dependencies change, but respect time throttling
-    if (addressBookService) {
+    if (pxe) {
       performAutomaticSync()
     }
-  }, [addressBookService, updateZKPassportStatus, updateEmailEntries])
+  }, [pxe, updateZKPassportStatus, updateEmailEntries])
 
   const handleCreateEntry = async (
     name: string,
@@ -350,7 +357,7 @@ export function AddressBook() {
 
     try {
       addContact(name, address, email, verified)
-      setAddresses([...getContacts()])
+      setAddresses([...(await getContacts())])
       // Close modal on success
       setIsModalOpen(false)
     } catch (error) {
@@ -368,9 +375,9 @@ export function AddressBook() {
     }
   }
 
-  const handleRemoveAddress = (address: string) => {
+  const handleRemoveAddress = async (address: string) => {
     removeContact(address)
-    setAddresses([...getContacts()])
+    setAddresses([...(await getContacts())])
   }
 
   const handleModifyEntry = async (index: number) => {
@@ -412,7 +419,7 @@ export function AddressBook() {
 
       // If the address has changed, fetch the new email
       if (updatedEntry.address !== currentEntry.address) {
-        updatedEntry.email = getEmailForAddress(updatedEntry.address) || undefined
+        updatedEntry.email = (await getEmailForAddress(updatedEntry.address)) || undefined
       }
 
       // If the email has changed, try to fetch the associated address
@@ -429,8 +436,8 @@ export function AddressBook() {
 
       try {
         // Pass the original address to identify which entry to modify
-        addressBookService.modifyEntry(updatedEntry, currentEntry.address)
-        setAddresses(getContacts())
+        await AddressBookStorage.get().modifyEntry(updatedEntry, currentEntry.address)
+        setAddresses([...(await getContacts())])
         setEditingIndex(null)
         setEditedName("")
         setEditedAddress("")

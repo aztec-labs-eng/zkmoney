@@ -8,9 +8,9 @@ import {
   aztecscanLogo,
   somethingHappenedLogo,
   aztecRandomLogo,
-} from "../assets"
+  useUIConfigContext,
+} from "@obsidion/front-core"
 import cn from "classnames"
-import { useUIConfigContext } from "src/contexts"
 
 const categories = ["All categories", "DeFi", "Bridge", "Gaming", "Infra", "NFT", "Social"]
 

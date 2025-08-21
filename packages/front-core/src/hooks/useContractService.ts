@@ -1,0 +1,326 @@
+import { useState, useEffect } from "react"
+import { useNetworkContext } from "src/contexts"
+import { AccountWallet, AztecAddress, AztecNode, PXE } from "@aztec/aztec.js"
+import {
+  CONTRACT_SERVICE_VERSION,
+  ContractName,
+  ContractService,
+  getObsidionDeployerFPCWallet,
+} from "@obsidion/sdk"
+import {
+  BalanceStorage,
+  EmailStorage,
+  IdentityStorage,
+  LastJwkIdUpdateStorage,
+  NETWORK,
+  NetworkStorage,
+  TokenStorage,
+} from "src/backend"
+
+type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefined
+
+interface ResetConfirmationState {
+  isOpen: boolean
+  type: "minor" | "patch" | null
+  contractService?: ContractService
+  contractsChanged?: ContractName[]
+}
+
+export const useContractService = (
+  useHardcodedArtifact: boolean,
+  useLocalArtifactForToken: boolean,
+) => {
+  const { pxe, currentNetwork, aztecNode } = useNetworkContext()
+  const [obsidionDeployer, setObsidionDeployer] = useState<AccountWallet | undefined>(undefined)
+  const [contractService, setContractService] = useState<ContractService | null>(null)
+  const [versionToBump, setVersionToBump] = useState<VersionBump | undefined>(undefined)
+  const [resetConfirmation, setResetConfirmation] = useState<ResetConfirmationState>({
+    isOpen: false,
+    type: null,
+  })
+
+  useEffect(() => {
+    const initializeContractService = async () => {
+      if (!pxe || !aztecNode || !currentNetwork || contractService) return
+
+      try {
+        const network = await NetworkStorage.get().getNetworkSync()
+        console.log("initializing contract service: ", network)
+        setContractService(
+          ContractService.getInstance(aztecNode, pxe, network.type as any, {
+            useHardcodedArtifact,
+            useLocalArtifactForToken,
+          }),
+        )
+      } catch (err) {
+        console.error("Initialization failed:", err)
+        setContractService(null)
+      }
+    }
+    initializeContractService()
+  }, [pxe, aztecNode, currentNetwork, contractService])
+
+  useEffect(() => {
+    const initObsidionDeployer = async () => {
+      if (!pxe || !aztecNode || !contractService || !versionToBump) return
+
+      // If the version isn't none, we don't need to initialize the obsidion deployer
+      if (versionToBump !== "none") return
+
+      const address = await contractService.getContractAddress("obsidionDeployerFPC")
+      // TODO: does network type matter here?
+      if (!address && contractService.getActiveNetwork() === NETWORK.SANDBOX) {
+        console.log("No obsidion deployer address found, skipping...")
+        return
+      }
+
+      try {
+        await getObsidionDeployer(pxe, aztecNode)
+      } catch (error) {
+        console.log("Error initializing obsidion deployer", error)
+      }
+    }
+    initObsidionDeployer()
+  }, [pxe, aztecNode, contractService, versionToBump])
+
+  const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
+    const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
+    setObsidionDeployer(obsidionDeployer)
+    return obsidionDeployer
+  }
+
+  useEffect(() => {
+    if (!contractService) return
+
+    const detectVersionBump = async () => {
+      // detect if app still uses old address storage
+      // if so, force minor bump
+      const data = localStorage.getItem("obsidion_addresses")
+      if (data) {
+        console.log("detected old address storage, forcing minor bump")
+        setVersionToBump("minor")
+        return
+      }
+
+      const currentLocalVersion = contractService.getVersion()
+      const versionBump = getVersionBump(currentLocalVersion, CONTRACT_SERVICE_VERSION)
+      setVersionToBump(versionBump)
+    }
+
+    detectVersionBump()
+  }, [contractService])
+
+  useEffect(() => {
+    const performVersionBump = async () => {
+      if (versionToBump === "downgrade" || versionToBump === "major" || versionToBump === "none") {
+        // Not implemented yet
+        return
+      }
+      if (versionToBump === "minor") {
+        await showMinorVersionBumpConfirmation()
+      }
+
+      if (versionToBump === "patch") {
+        if (!contractService) return
+        await showPatchVersionBumpConfirmation(contractService)
+      }
+    }
+    performVersionBump()
+  }, [versionToBump, contractService])
+
+  const showPatchVersionBumpConfirmation = async (contractService: ContractService) => {
+    try {
+      const response = await fetch(contractService.getAddressRegistryURL())
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch registry: ${response.statusText}`)
+      }
+
+      const data = await response.json()
+      const contractsData = data[CONTRACT_SERVICE_VERSION]
+
+      if (!contractsData) {
+        throw new Error(`No data found for version ${CONTRACT_SERVICE_VERSION} in registry`)
+      }
+
+      // Determine what contracts have changed
+      const contractsChanged: ContractName[] = []
+
+      const contracts = contractService.getContracts()
+      for (const contract of contracts) {
+        const contractData = contractsData[contract]
+        // address is a nested object in the registry
+        const rawAddress = contractData.address?.[contractService.getActiveNetwork()]
+        if (rawAddress && typeof rawAddress === "string") {
+          const address = AztecAddress.fromString(rawAddress)
+          const currentAddress = await contractService.getContractAddress(contract)
+          if (currentAddress && !currentAddress.equals(address)) {
+            // if different, add to contractsChanged
+            contractsChanged.push(contract)
+          }
+        }
+        const artifactHash = contractData.artifactHash
+        if (artifactHash) {
+          const currentArtifactHash = await contractService.getArtifactHashForContract(contract)
+          if (currentArtifactHash && currentArtifactHash !== artifactHash) {
+            // if different, add to contractsChanged
+            contractsChanged.push(contract)
+          }
+        }
+
+        // special cases
+        const obsidionDeployerFPCSigningKey =
+          contractData.signingKey?.[contractService.getActiveNetwork()]
+        if (obsidionDeployerFPCSigningKey) {
+          const currentObsidionDeployerFPCSigningKey = contractService.getMyscContractData(
+            "obsidionDeployerFPCSigningKey",
+          )
+          if (
+            currentObsidionDeployerFPCSigningKey &&
+            currentObsidionDeployerFPCSigningKey !== obsidionDeployerFPCSigningKey
+          ) {
+            // if different, add to contractsChanged
+            contractsChanged.push(contract)
+          }
+        }
+      }
+
+      // Show confirmation modal instead of directly performing reset
+      setResetConfirmation({
+        isOpen: true,
+        type: "patch",
+        contractService,
+        contractsChanged,
+      })
+    } catch (error) {
+      console.error("Error fetching contract registry:", error)
+      throw error
+    }
+  }
+
+  const showMinorVersionBumpConfirmation = async () => {
+    // Show confirmation modal instead of directly performing reset
+    setResetConfirmation({
+      isOpen: true,
+      type: "minor",
+    })
+  }
+
+  const handleResetConfirm = async () => {
+    if (resetConfirmation.type === "patch" && resetConfirmation.contractService) {
+      await performPatchVersionBump(
+        resetConfirmation.contractService,
+        resetConfirmation.contractsChanged || [],
+      )
+    } else if (resetConfirmation.type === "minor") {
+      await performMinorVersionBump()
+    }
+
+    setResetConfirmation({ isOpen: false, type: null })
+  }
+
+  const handleResetCancel = () => {
+    setResetConfirmation({ isOpen: false, type: null })
+  }
+
+  // granular reset for patch version bump
+  const performPatchVersionBump = async (
+    contractService: ContractService,
+    contractsChanged: ContractName[],
+  ) => {
+    let obsidionDeployedUpdated = false
+    if (contractsChanged.includes("obsidionDeployerFPC")) {
+      obsidionDeployedUpdated = true
+      contractService.removeContract("obsidionDeployerFPC")
+      contractService.setMyscContractData("obsidionDeployerFPCSigningKey", "")
+    }
+
+    // email registry
+    if (obsidionDeployedUpdated || contractsChanged.includes("emailRegistry")) {
+      await EmailStorage.get().clear()
+      await LastJwkIdUpdateStorage.get().clear()
+      contractService.removeContract("emailRegistry")
+    }
+
+    // identity registry
+    if (obsidionDeployedUpdated || contractsChanged.includes("identityRegistry")) {
+      await IdentityStorage.get().clear()
+      contractService.removeContract("identityRegistry")
+    }
+
+    // email payment / account escrow
+    if (contractsChanged.includes("accountEscrow")) {
+      contractService.removeContract("accountEscrow")
+      contractService.setMyscContractData("burnerContract", false)
+    }
+
+    // token
+    if (contractsChanged.includes("WETH") || contractsChanged.includes("tokenDripper")) {
+      await BalanceStorage.get().clear()
+      await TokenStorage.get().clear()
+      contractService.removeContract("WETH")
+      contractService.removeContract("DAI")
+      contractService.removeContract("USDC")
+      contractService.removeContract("tokenDripper")
+    }
+
+    contractService.setVersion(CONTRACT_SERVICE_VERSION)
+
+    // reload the page
+    window.location.reload()
+  }
+
+  const performMinorVersionBump = async () => {
+    // Nuke everything
+
+    // 1. delete all local storage
+    localStorage.clear()
+
+    // // 2. nuke all pxe
+    // await nukeAllPXE()
+
+    // 3. reload the page
+    window.location.reload()
+  }
+
+  return {
+    obsidionDeployer,
+    setObsidionDeployer,
+    contractService,
+    resetConfirmation,
+    handleResetConfirm,
+    handleResetCancel,
+    getObsidionDeployer,
+  }
+}
+
+function getVersionBump(v1: string, v2: string): VersionBump {
+  // Split each version into numeric parts
+  const parts1 = v1.split(".").map((x) => parseInt(x, 10))
+  const parts2 = v2.split(".").map((x) => parseInt(x, 10))
+
+  // Determine the maximum length—for missing indices, treat as 0
+  const len = Math.max(parts1.length, parts2.length)
+  for (let i = 0; i < len; i++) {
+    const num1 = i < parts1.length ? parts1[i] : 0
+    const num2 = i < parts2.length ? parts2[i] : 0
+
+    if (num2 > num1) {
+      // v2 is greater than v1 at index `i` → decide bump type by index
+      if (i === 0) return "major"
+      if (i === 1) return "minor"
+      // i ≥ 2 (patch or deeper), treat anything beyond index 2 as a patch bump
+      return "patch"
+    }
+
+    if (num2 < num1) {
+      // v2 is less than v1 at index `i` → it's a downgrade
+      return "downgrade"
+    }
+
+    // Otherwise, parts are equal at this index → continue to next
+  }
+
+  // If every numeric part matched exactly, versions are identical
+  return "none"
+}

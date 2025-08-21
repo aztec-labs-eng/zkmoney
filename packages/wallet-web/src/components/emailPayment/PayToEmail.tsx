@@ -11,12 +11,14 @@ import {
   GlassWater,
   Shield,
 } from "lucide-react"
-import { Visibility } from "@obsidion/sdk"
-import { useAssetContext, useNetworkContext, useEmailContext } from "src/contexts"
 import cn from "classnames"
-import { AssetDropdown, FaucetModal } from "src/components"
-import { AddressEntry, Asset } from "src/types"
+import { Visibility } from "@obsidion/sdk"
 import {
+  AddressEntry,
+  Asset,
+  useAssetContext,
+  useNetworkContext,
+  useEmailContext,
   usePayToEmail,
   useAutoEmailLookup,
   EMAIL_REGEX,
@@ -24,8 +26,9 @@ import {
   EscrowData,
   useAddressBookSuggestions,
   useFaucet,
-} from "src/hooks"
-import { copyToClipboard } from "src/utils"
+} from "@obsidion/front-core"
+import { AssetDropdown, FaucetModal } from "src/components"
+import { copyToClipboard, getEmailRegistryURL, GOOGLE_CLIENT_ID } from "src/utils"
 
 export function PayToEmail() {
   const { assets, loadAssets, tokenService } = useAssetContext()
@@ -79,6 +82,8 @@ export function PayToEmail() {
 
   // Use auto email lookup hook with 750ms debouncing, only if not selected from contacts
   const { isLooking: isCheckingEmail, lookupResult: autoLookupResult } = useAutoEmailLookup(
+    getEmailRegistryURL(),
+    GOOGLE_CLIENT_ID,
     selectedContact ? "" : paymentData.email,
     750,
   )

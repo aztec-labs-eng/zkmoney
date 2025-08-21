@@ -34,7 +34,7 @@ interface ArtifactOptions {
   dirPath?: string
 }
 
-type NetworkType = "testnet" | "sandbox"
+export type NetworkType = "testnet" | "sandbox" | "mainnet"
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {

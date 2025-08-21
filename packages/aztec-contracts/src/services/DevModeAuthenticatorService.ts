@@ -108,7 +108,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
   }
 
   public async getSecretKey(): Promise<Fr | undefined> {
-    const devKey = this.storage.getDevKeyForCurrentAccount()
+    const devKey = await this.storage.getDevKeyForCurrentAccount()
     if (!devKey) return
     return Fr.fromString(devKey)
   }
@@ -132,7 +132,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     const devModuleAddress = await this.getModuleAddress()
     assert(devModuleAddress, "No dev module address found")
 
-    const devKey = this.storage.getDevKeyForCurrentAccount()
+    const devKey = await this.storage.getDevKeyForCurrentAccount()
     assert(devKey, "No dev key found")
 
     this.authenticator = new DevAuthenticator(devModuleAddress, Buffer.from([]))
@@ -155,7 +155,7 @@ export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthentic
     this.devModuleAddress = address
   }
 
-  getDevKeyForCurrentAccount(): string | undefined {
+  async getDevKeyForCurrentAccount(): Promise<string | undefined> {
     return this.devKey
   }
 

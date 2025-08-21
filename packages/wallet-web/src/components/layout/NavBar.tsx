@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Asset } from "src/types"
+import { useNavigate, useLocation, Link } from "react-router-dom"
 import {
   Settings,
   LayoutGrid,
@@ -12,13 +12,16 @@ import {
   ExternalLink,
   IdCardIcon,
   FileText,
+  ArrowLeft,
 } from "lucide-react"
-import { ArrowLeft } from "lucide-react"
-import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
-import { useUIConfigContext } from "src/contexts"
+import {
+  Asset,
+  useUIConfigContext,
+  obsidionLogoDark,
+  obsidionLogoLight,
+  IS_ANYTHING_IN_QUEUE_KEY,
+} from "@obsidion/front-core"
 import cn from "classnames"
-import { useNavigate, useLocation, Link } from "react-router-dom"
-import { IS_ANYTHING_IN_QUEUE_KEY } from "src/backend"
 
 export function NavBar({
   isSidebarOpen,

@@ -8,17 +8,18 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
 } from "lucide-react"
-import { AccountsManager, AccountRename, ReceiveFunds } from "./modals"
 import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
-  useAccountCreateModal,
   useNetworkContext,
-} from "src/contexts"
+  AccountStorage,
+  Account,
+} from "@obsidion/front-core"
+import { useAccountCreateModal } from "src/contexts"
+import { AccountTotalBalanceValues } from "src/types"
+import { AccountsManager, AccountRename, ReceiveFunds } from "src/components"
 import numeral from "numeral"
-import { AccountStorage } from "src/backend"
-import { Account, AccountTotalBalanceValues } from "src/types"
 
 export function AccountDisplay() {
   const { pxe } = useNetworkContext()
@@ -39,7 +40,7 @@ export function AccountDisplay() {
 
   useEffect(() => {
     const loadAccount = async () => {
-      const currentAccount = AccountStorage.getCurrentAccount()
+      const currentAccount = await AccountStorage.get().getCurrentAccount()
       if (!currentAccount) return
 
       const address = currentAccount.completeAddress
@@ -92,10 +93,10 @@ export function AccountDisplay() {
 
   const handleRename = async (newName: string) => {
     if (!obsidionAccount) return
-    const currentIndex = AccountStorage.getCurrentIndex()
+    const currentIndex = await AccountStorage.get().getCurrentIndex()
     if (currentIndex === undefined) return
 
-    AccountStorage.setAccountName(currentIndex, newName)
+    await AccountStorage.get().setAccountName(currentIndex, newName)
     setAccount((prev) => (prev ? { ...prev, name: newName } : null))
   }
 
@@ -259,7 +260,7 @@ export function AccountDisplay() {
         onAddAccount={() => showAccountCreateModal()}
         onDeleteAccount={async (completeAddress, newCurrentIndex) => {
           if (newCurrentIndex === undefined) return
-          const newSelectedAccount = AccountStorage.getAccount(newCurrentIndex)
+          const newSelectedAccount = await AccountStorage.get().getAccount(newCurrentIndex)
           if (!newSelectedAccount) return
 
           setAccount({

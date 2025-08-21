@@ -10,19 +10,21 @@ import {
 import { useLocation } from "react-router-dom"
 import { TxExecutionRequest } from "@aztec/aztec.js"
 import { AccountCreate } from "src/components"
-import { useAccountContext } from "./useAccountContext"
 import {
+  useAccountContext,
+  TransactionService,
   NETWORK,
   NetworkStorage,
+  getEstTime,
+  EmailAction,
   EmailStorage,
+} from "@obsidion/front-core"
+import {
   ObsidionAccountWalletWithKey,
   JwtInput,
   EmailRegistryService,
-  TransactionService,
   QueueStatus,
-  getEstTime,
-} from "src/backend"
-import { EmailAction } from "src/hooks"
+} from "@obsidion/sdk"
 
 interface AccountCreateModalContextProps {
   showAccountCreateModal: () => void
@@ -72,28 +74,31 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
 
   // Only handle route changes, not initialization
   useEffect(() => {
-    // Skip if we're still initializing or on the home page
-    if (accountExists !== false) {
-      return
+    const init = async () => {
+      // Skip if we're still initializing or on the home page
+      if (accountExists !== false) {
+        return
+      }
+
+      const currentNetwork = await NetworkStorage.get().getNetwork()
+      if (currentNetwork.type === NETWORK.SANDBOX && !currentNetwork.isInitialized) {
+        return
+      }
+
+      const currentPath = location.pathname
+      const isNewRoute = currentPath !== prevRouteRef.current && prevRouteRef.current !== null
+      const hasBeenDismissedOnThisRoute = dismissedRoutes.current.has(currentPath)
+
+      // Only show modal on navigation to new routes (not including initial load)
+      if ((isNewRoute && !hasBeenDismissedOnThisRoute) || !refreshed) {
+        refreshed = true
+        setAccountCreateModalOpen(true)
+      }
+
+      // Update previous route ref
+      prevRouteRef.current = currentPath
     }
-
-    const currentNetwork = NetworkStorage.getNetworkSync()
-    if (currentNetwork.type === NETWORK.SANDBOX && !currentNetwork.isInitialized) {
-      return
-    }
-
-    const currentPath = location.pathname
-    const isNewRoute = currentPath !== prevRouteRef.current && prevRouteRef.current !== null
-    const hasBeenDismissedOnThisRoute = dismissedRoutes.current.has(currentPath)
-
-    // Only show modal on navigation to new routes (not including initial load)
-    if ((isNewRoute && !hasBeenDismissedOnThisRoute) || !refreshed) {
-      refreshed = true
-      setAccountCreateModalOpen(true)
-    }
-
-    // Update previous route ref
-    prevRouteRef.current = currentPath
+    init()
   }, [accountExists, location.pathname])
 
   const handleCloseModal = () => {
@@ -103,10 +108,10 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
   }
 
   // Function to show the modal and reset the dismissed state
-  const showAccountCreateModal = () => {
+  const showAccountCreateModal = async () => {
     console.log("setAccountCreateModalOpen 2")
 
-    const currentNetwork = NetworkStorage.getNetworkSync()
+    const currentNetwork = await NetworkStorage.get().getNetwork()
     if (!currentNetwork.isInitialized) return
     // Clear all dismissed routes
     dismissedRoutes.current.clear()
@@ -129,7 +134,7 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
       const actionType = "Register Email"
       const newQueueId = transactionService.startTrackingTx(
         actionType,
-        getEstTime(240000),
+        await getEstTime(240000),
         emailRegistryService,
       )
 
@@ -160,7 +165,10 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
             "email:",
             result.email,
           )
-          EmailStorage.saveEmailToCache(obsidionAccount.getAddress().toString(), result.email)
+          await EmailStorage.get().saveEmailToCache(
+            obsidionAccount.getAddress().toString(),
+            result.email,
+          )
 
           // Add the sub to the backend
           console.log("adding subhash to backend")

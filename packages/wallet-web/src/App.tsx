@@ -1,10 +1,19 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { useEffect } from "react"
 import "./index.css"
-import { ObsidionAppProvider, ObsidionCoreProvider } from "src/contexts"
+import { ObsidionAppProvider, ObsidionCoreProvider, useStorageContext } from "@obsidion/front-core"
 import { Legal, PrivacyPolicy, TermsOfService, NotFound } from "./components"
 import { Main, WalletPopup } from "./pages"
 import Plausible from "plausible-tracker"
+import { useAuthenticator } from "./hooks"
+import { ObsidionModalProvider } from "./contexts"
+import {
+  ENV,
+  getEmailRegistryURL,
+  GOOGLE_CLIENT_ID,
+  useHardcodedArtifact,
+  useLocalArtifactForToken,
+} from "./utils"
 
 const App = () => {
   useEffect(() => {
@@ -24,17 +33,40 @@ const App = () => {
 
   return (
     <>
-      <ObsidionCoreProvider>
-        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-          <Routes>
-            <Route path="/sign" element={<WalletPopup />} />
-            <Route path="/legal" element={<Legal />} />
-            <Route path="/privacy" element={<PrivacyPolicy />} />
-            <Route path="/terms-of-service" element={<TermsOfService />} />
-            <Route
-              path="*"
-              element={
-                <ObsidionAppProvider>
+      <ObsidionCoreProvider
+        env={ENV}
+        useHardcodedArtifact={useHardcodedArtifact}
+        useLocalArtifactForToken={useLocalArtifactForToken}
+      >
+        <AppInner />
+      </ObsidionCoreProvider>
+    </>
+  )
+}
+
+export default App
+
+// exists to use useAuthenticator hook under ObsidionCoreProvider
+const AppInner = () => {
+  const useAuthenticatorHook = useAuthenticator()
+  const { storageInitialized } = useStorageContext()
+  return (
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <Routes>
+        <Route path="/sign" element={<WalletPopup />} />
+        <Route path="/legal" element={<Legal />} />
+        <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/terms-of-service" element={<TermsOfService />} />
+        {storageInitialized && (
+          <Route
+            path="*"
+            element={
+              <ObsidionAppProvider
+                registryUrl={getEmailRegistryURL()}
+                googleClientId={GOOGLE_CLIENT_ID}
+                useAuthenticator={useAuthenticatorHook}
+              >
+                <ObsidionModalProvider>
                   <Routes>
                     <Route path="/" element={<Main />}>
                       <Route index element={null} />
@@ -49,14 +81,12 @@ const App = () => {
                     </Route>
                     <Route path="*" element={<NotFound />} />
                   </Routes>
-                </ObsidionAppProvider>
-              }
-            />
-          </Routes>
-        </BrowserRouter>
-      </ObsidionCoreProvider>
-    </>
+                </ObsidionModalProvider>
+              </ObsidionAppProvider>
+            }
+          />
+        )}
+      </Routes>
+    </BrowserRouter>
   )
 }
-
-export default App

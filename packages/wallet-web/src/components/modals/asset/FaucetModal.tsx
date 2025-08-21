@@ -1,6 +1,6 @@
 import { X, Check, ChevronDown, Shield, Info } from "lucide-react"
 import { useEffect, useState } from "react"
-import { faucetAssets, getLogoForSymbol } from "src/utils"
+import { faucetAssets, getLogoForSymbol } from "@obsidion/front-core"
 
 interface FaucetModalProps {
   opened: boolean

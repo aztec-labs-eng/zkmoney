@@ -1,6 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from "react"
-import { AccountStorage, TransactionStore, TransactionQueueManager } from "src/backend"
-import { Transaction, EmailPaymentTransaction } from "src/types"
+import {
+  AccountStorage,
+  TransactionStore,
+  TransactionQueueManager,
+  Transaction,
+  EmailPaymentTransaction,
+} from "@obsidion/front-core"
 import { canRegeneratePaylink, filterTransactions, ITEMS_PER_PAGE } from "./transaction/utils"
 import { FilterToolbar } from "./transaction/FilterToolbar"
 import { TransactionList } from "./transaction/TransactionList"
@@ -67,7 +72,7 @@ export function Transactions() {
 
   // We use useCallback to define loadTxs to prevent it from changing on each render
   const loadTxs = useCallback(async () => {
-    const currentIndex = AccountStorage.getCurrentIndex()
+    const currentIndex = await AccountStorage.get().getCurrentIndex()
     if (currentIndex === undefined) return
 
     setTransactionsLoading(true)

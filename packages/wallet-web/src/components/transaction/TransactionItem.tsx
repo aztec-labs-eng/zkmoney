@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect } from "react"
-import { SquareArrowOutUpRight, Clock, Copy, ArrowDown } from "lucide-react"
-import { EXPLORER_URL, shortenAddressSm, shortenTxHash } from "src/utils"
+import { SquareArrowOutUpRight, Copy, ArrowDown } from "lucide-react"
 import {
   Transaction,
   EmailPaymentTransaction,
@@ -9,9 +8,12 @@ import {
   TokenTransaction,
   AccountCreationTransaction,
   ContractCallTransaction,
-} from "src/types"
+  usePayToEmail,
+  EXPLORER_URL,
+  shortenAddressSm,
+  shortenTxHash,
+} from "@obsidion/front-core"
 import { CopyIconButton } from "src/components"
-import { usePayToEmail } from "src/hooks"
 import {
   actionAttribution,
   getStatusClassname,
