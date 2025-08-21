@@ -1,12 +1,12 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { useEffect } from "react"
-import "./index.css"
+import Plausible from "plausible-tracker"
 import { ObsidionAppProvider, ObsidionCoreProvider, useStorageContext } from "@obsidion/front-core"
+import "./index.css"
+import { ObsidionModalProvider } from "./contexts"
+import { useAuthenticator, useCommunicator } from "./hooks"
 import { Legal, PrivacyPolicy, TermsOfService, NotFound } from "./components"
 import { Main, WalletPopup } from "./pages"
-import Plausible from "plausible-tracker"
-import { useAuthenticator } from "./hooks"
-import { ObsidionModalProvider } from "./contexts"
 import {
   ENV,
   getEmailRegistryURL,
@@ -48,8 +48,8 @@ export default App
 
 // exists to use useAuthenticator hook under ObsidionCoreProvider
 const AppInner = () => {
-  const useAuthenticatorHook = useAuthenticator()
   const { storageInitialized } = useStorageContext()
+
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
@@ -64,7 +64,8 @@ const AppInner = () => {
               <ObsidionAppProvider
                 registryUrl={getEmailRegistryURL()}
                 googleClientId={GOOGLE_CLIENT_ID}
-                useAuthenticator={useAuthenticatorHook}
+                useAuthenticator={useAuthenticator}
+                useCommunicator={useCommunicator}
               >
                 <ObsidionModalProvider>
                   <Routes>

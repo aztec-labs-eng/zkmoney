@@ -21,7 +21,7 @@ import { assert } from "ts-essentials"
 
 let handleGetAccountInProgress = false
 
-export const popupAccountManager = () => {
+export const usePopupAccount = () => {
   const { pxe, initializePXE, currentNetwork } = useNetworkContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { getAuthenticatorService } = useAuthenticator()

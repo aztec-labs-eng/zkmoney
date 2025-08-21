@@ -10,7 +10,7 @@ import {
   EmailProvider,
   IdentityProvider,
 } from "./"
-import { AuthenticatorDependencies } from "src/hooks"
+import { UseAuthenticator, UseCommunicator } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
@@ -81,16 +81,18 @@ export const ObsidionAppProvider = ({
   registryUrl,
   googleClientId,
   useAuthenticator,
+  useCommunicator,
 }: {
   children: ReactNode
   registryUrl: string
   googleClientId: string
-  useAuthenticator: AuthenticatorDependencies
+  useAuthenticator: UseAuthenticator
+  useCommunicator: UseCommunicator
 }) => {
   return (
     <GoogleOAuthProvider clientId={googleClientId}>
-      <AccountProvider authenticatorDeps={useAuthenticator}>
-        <AssetProvider>
+      <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
+        <AssetProvider useCommunicator={useCommunicator}>
           <UserPreferencesProvider>
             <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
               <IdentityProvider>{children}</IdentityProvider>

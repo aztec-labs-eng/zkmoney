@@ -1,5 +1,5 @@
 {
-  "name": "obsidion-wallet-web",
+  "name": "@obsidion/wallet-web",
   "version": "0.1.0",
   "main": "dist/src/index.js",
   "private": true,
@@ -7,19 +7,15 @@
   "type": "module",
   "scripts": {
     "lint:check": "eslint src",
-    "dev": "pnpm build:sdk && vite",
+    "dev": "pnpm build:sdk && pnpm build:core && vite --force",
     "dev:skip-build": "vite",
-    "dev:core": "pnpm --prefix ../front-core build && vite",
-    "build": "rm -rf dist && pnpm lint:check && pnpm build:sdk && NODE_OPTIONS=--max-old-space-size=8192 vite build",
-    "build:sdk": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/sdk",
-    "build:backend": "pnpm --prefix ../backend build && pnpm update @obsidion/backend",
+    "build": "rm -rf dist && pnpm lint:check && pnpm build:sdk && pnpm build:core && NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "build:sdk": "pnpm --prefix ../aztec-contracts build",
+    "build:core": "pnpm --prefix ../front-core build",
+    "build:backend": "pnpm --prefix ../backend build",
     "preview": "vite preview",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build",
-    "test": "pnpm build:sdk && vitest run",
-    "test:skip-build-sdk": "vitest run",
-    "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "build-storybook": "storybook build"
   },
   "dependencies": {
     "@aztec/aztec.js": "1.1.2",

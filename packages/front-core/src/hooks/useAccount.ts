@@ -6,6 +6,7 @@ import {
   RpcQueueRequest,
   ExtraSimulateTxParams,
   ExtraParams,
+  ObsidionRpcService,
 } from "src/backend"
 import {
   ObsidionAccountWalletWithKey,
@@ -13,21 +14,15 @@ import {
   ObsidionAccountService,
   AUTH_TYPE,
   ObsidionAuthenticatorService,
+  TokenService,
 } from "@obsidion/sdk"
 import { useNetworkContext } from "src/contexts"
-import {
-  // POPUP_MESSAGE_TYPES,
-  // PopupMessageSecretKey,
-  // useBroadCastChannel,
-  // PopupMessage,
-  // PopupMessageIndex,
-  useObsidionBridge,
-} from "./index"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
-// import { AuthenticatorDependencies } from "src/types/authenticator"
+import { BridgeInterface } from "@obsidion/bridge"
+import { LoadAssetsOptions } from "./useAsset"
 
-export interface AuthenticatorDependencies {
+export type UseAuthenticator = () => {
   showUnlockModal: boolean
   authenticatorService: ObsidionAuthenticatorService | undefined
   getAuthenticatorService: (
@@ -38,16 +33,28 @@ export interface AuthenticatorDependencies {
   ) => Promise<ObsidionAuthenticatorService | undefined>
 }
 
-export interface CommunicatorDependencies {
-  // channelRef: BroadcastChannel
-  // sendMessage: (message: PopupMessage) => void
-  sendMessage: (message: any) => void
-  // validateEvent: (event: MessageEvent) => Promise<boolean>
+export type UseCommunicator = (params: {
+  account?: ObsidionAccountWalletWithKey | undefined
+  accountExists?: boolean | undefined
+  tokenService?: TokenService | null
+  switchAccount?: (index: number) => Promise<void>
+  loadAssets?: (options: LoadAssetsOptions) => Promise<void>
+}) => {
+  obsidionRpcService: ObsidionRpcService | null
+  loadBridge: (obsidionRpcService?: ObsidionRpcService) => Promise<void>
+  getConnectionForRequest: (requestId: string) => string | undefined
+  handleSendResponseToHost: (
+    connectionString: string,
+    requestId: string,
+    result: any,
+    _bridge?: BridgeInterface,
+  ) => Promise<boolean>
+  getBridge: (connectionString: string) => BridgeInterface | undefined
 }
 
 export const useAccount = (
-  authenticatorDeps: AuthenticatorDependencies,
-  // communicatorDeps: CommunicatorDependencies,
+  useAuthenticator: UseAuthenticator,
+  useCommunicator: UseCommunicator,
 ) => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
@@ -55,15 +62,7 @@ export const useAccount = (
 
   // hooks
   const { pxe, aztecNode } = useNetworkContext()
-  const { showUnlockModal, authenticatorService, getAuthenticatorService } = authenticatorDeps
-  // const { sendMessage } = communicatorDeps
-  const {
-    getConnectionForRequest,
-    obsidionRpcService,
-    loadBridge,
-    handleSendResponseToHost,
-    getBridge,
-  } = useObsidionBridge(false)
+  const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
 
   useEffect(() => {
     const _getAccountContract = async () => {
@@ -172,13 +171,6 @@ export const useAccount = (
     const newObsidionAccount = await getAccountContract(authenticatorService)
     if (!isDefined(newObsidionAccount, "newObsidionAccount")) return
     setObsidionAccount(newObsidionAccount)
-
-    // Trigger asset loading with bypass-loading-check option after account switch
-    // sendMessage({
-    //   from: "original",
-    //   type: POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ,
-    //   payload: null,
-    // } as PopupMessage)
   }
 
   const createAccount = async (
@@ -310,6 +302,13 @@ export const useAccount = (
 
     // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
+
+  const { obsidionRpcService, getConnectionForRequest, handleSendResponseToHost, getBridge } =
+    useCommunicator({
+      account: obsidionAccount,
+      accountExists: accountExists,
+      switchAccount: switchAccount,
+    })
 
   useEffect(() => {
     if (!obsidionRpcService || !obsidionAccount) return

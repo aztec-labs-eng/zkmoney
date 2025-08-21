@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react"
+import { useEffect, useState } from "react"
 import { AccountWallet, AztecNode, PXE } from "@aztec/aztec.js"
 import {
   ObsidionAuthenticatorService,

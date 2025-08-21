@@ -10,13 +10,12 @@ import {
   useObsidionBridge,
 } from "@obsidion/front-core"
 import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
-import { popupAccountManager } from "src/backend"
 import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit, WarningModal } from "src/components"
-import { POPUP_MESSAGE_TYPES, useBroadCastChannel, PopupMessage } from "src/hooks"
+import { POPUP_MESSAGE_TYPES, useBroadCastChannel, PopupMessage, usePopupAccount } from "src/hooks"
 import { getWalletURL, isDefined } from "src/utils"
 
 export function WalletPopup() {
-  const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = popupAccountManager()
+  const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = usePopupAccount()
   const { sendMessage } = useBroadCastChannel()
   const {
     bridges,
