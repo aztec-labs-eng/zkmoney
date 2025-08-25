@@ -113,7 +113,8 @@ export class TokenService extends EventEmitter {
       "token: ",
       name,
     )
-    minter = minter ?? (await this.contractService.getContractAddress("tokenDripper"))
+    minter =
+      minter ?? (await this.contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))
     const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
     try {

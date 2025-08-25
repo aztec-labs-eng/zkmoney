@@ -8,7 +8,7 @@ import {
   ObsidionAuthenticatorInterface,
 } from "../obsidion/authenticators/index.js"
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
-import { ContractService } from "./index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { WebauthnData } from "../obsidion/authenticators/WebAuthnAuthenticator.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
@@ -46,9 +46,11 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService.registerContractWithName("webauthnModule").catch((error: any) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
+        this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.webauthnModule)
+          .catch((error: any) => {
+            console.error("Failed to register contracts during initialization:", error)
+          })
       }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
@@ -60,7 +62,9 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       return this.webauthnModuleAddress
     }
 
-    const storedAddress = await this.contractService.getContractAddress("webauthnModule")
+    const storedAddress = await this.contractService.getContractAddress(
+      DEFAULT_CONTRACTS.webauthnModule,
+    )
     if (storedAddress) {
       this.webauthnModuleAddress = storedAddress
       return storedAddress
@@ -80,7 +84,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
 
       this.webauthnModuleAddress = moduleAddress
 
-      this.contractService.setContractAddress("webauthnModule", moduleAddress)
+      this.contractService.setContractAddress(DEFAULT_CONTRACTS.webauthnModule, moduleAddress)
 
       return moduleAddress
     } finally {

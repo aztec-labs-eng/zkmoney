@@ -9,6 +9,7 @@ import {
   getPaymentOptions,
   QueueStatus,
   ObsidionAccountWalletWithKey,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { getEstTime, IdentityStorage, TransactionService } from "src/backend"
@@ -72,7 +73,7 @@ export const useIdentityRegistry = () => {
         if (!admin) return
 
         const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
-          "identityRegistry",
+          DEFAULT_CONTRACTS.identityRegistry,
         )
         let identityRegistryService
         if (!identityRegistryAddress) {

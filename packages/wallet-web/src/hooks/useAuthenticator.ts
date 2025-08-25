@@ -31,7 +31,7 @@ export const useAuthenticator = () => {
 
   useEffect(() => {
     const initWebAuthnService = async () => {
-      if (!pxe || !aztecNode || !obsidionDeployer) return
+      if (!obsidionDeployer) return
       const service = createWebAuthnAuthenticatorService(
         {
           browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(),
@@ -42,7 +42,7 @@ export const useAuthenticator = () => {
       setWebAuthnService(service)
     }
     const initDevModeAuthenticatorService = async () => {
-      if (!pxe || !aztecNode || !obsidionDeployer) return
+      if (!obsidionDeployer) return
       const service = createDevModeAuthenticatorService({
         deployer: obsidionDeployer,
         browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
@@ -51,7 +51,7 @@ export const useAuthenticator = () => {
     }
     initWebAuthnService()
     initDevModeAuthenticatorService()
-  }, [pxe, aztecNode, obsidionDeployer])
+  }, [obsidionDeployer])
 
   useEffect(() => {
     const initAuthenticatorService = async () => {

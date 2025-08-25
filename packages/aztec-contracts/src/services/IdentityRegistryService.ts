@@ -12,7 +12,7 @@ import {
   TransactionProgress,
 } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
-import { ContractService } from "./index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 export interface ContractProofData {
@@ -59,9 +59,11 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService.registerContractWithName("identityRegistry").catch((error) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
+        this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.identityRegistry)
+          .catch((error) => {
+            console.error("Failed to register contracts during initialization:", error)
+          })
       }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
@@ -78,7 +80,7 @@ export class IdentityRegistryService extends EventEmitter {
       try {
         // Get address from ContractService
         this.identityRegistryAddress = await this.contractService.getContractAddress(
-          "identityRegistry",
+          DEFAULT_CONTRACTS.identityRegistry,
         )
         if (!this.identityRegistryAddress) {
           throw new Error("Identity registry address not found")

@@ -5,7 +5,7 @@ import {
   DevAuthenticator,
   ObsidionAuthenticatorInterface,
 } from "../obsidion/authenticators/index.js"
-import { ContractService } from "./index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { DevModuleContract } from "../artifacts/DevModule.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
@@ -27,9 +27,11 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService.registerContractWithName("devModule").catch((error) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
+        this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.devModule)
+          .catch((error) => {
+            console.error("Failed to register contracts during initialization:", error)
+          })
       }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
@@ -44,7 +46,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
       return this.devModuleAddress
     }
 
-    const storedAddress = await this.contractService.getContractAddress("devModule")
+    const storedAddress = await this.contractService.getContractAddress(DEFAULT_CONTRACTS.devModule)
     if (storedAddress) {
       this.devModuleAddress = storedAddress
       return storedAddress
@@ -63,7 +65,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
       if (!moduleAddress) return undefined
 
       this.devModuleAddress = moduleAddress
-      this.contractService.setContractAddress("devModule", moduleAddress)
+      this.contractService.setContractAddress(DEFAULT_CONTRACTS.devModule, moduleAddress)
 
       return moduleAddress
     } finally {
@@ -80,7 +82,9 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     }
 
     try {
-      const artifact = await this.contractService.getArtifactForContract("devModule")
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.devModule,
+      )
       const options = await getPaymentOptions(true)
       const devModuleAddress = (
         await DevModuleContract.deploy(this.deployer, artifact).send(options).wait()

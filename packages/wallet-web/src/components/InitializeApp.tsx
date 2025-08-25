@@ -4,6 +4,8 @@ import {
   PayToEmailService,
   TokenService,
   getPaymentOptions,
+  DEFAULT_CONTRACTS,
+  MYSC_CONTRACTS_DATA,
 } from "@obsidion/sdk"
 import {
   NetworkStorage,
@@ -116,7 +118,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       try {
         // fetch address regardless of whether we're in prod or not
         // if undefined, initialize everything
-        const storedFpcAddress = await contractService.getContractAddress("obsidionDeployerFPC")
+        const storedFpcAddress = await contractService.getContractAddress(
+          DEFAULT_CONTRACTS.obsidionDeployerFPC,
+        )
 
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")
@@ -137,11 +141,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             await feeJuicedeployer.setup()
 
           contractService.setContractAddress(
-            "obsidionDeployerFPC",
+            DEFAULT_CONTRACTS.obsidionDeployerFPC,
             obsidionDeployerFPC.getAddress(),
           )
           contractService.setMyscContractData(
-            "obsidionDeployerFPCSigningKey",
+            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
             obsidionDeployerFPCSigningKey,
           )
 
@@ -173,7 +177,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
       try {
         const storedIdentityRegistryAddress = await contractService.getContractAddress(
-          "identityRegistry",
+          DEFAULT_CONTRACTS.identityRegistry,
         )
 
         if (!storedIdentityRegistryAddress) {
@@ -187,7 +191,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // Save the newly deployed address to storage
           const identityRegistryAddress = identityRegistry.address.toString()
           console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
-          contractService.setContractAddress("identityRegistry", identityRegistry.address)
+          contractService.setContractAddress(
+            DEFAULT_CONTRACTS.identityRegistry,
+            identityRegistry.address,
+          )
           console.log("Identity Registry address saved to storage successfully")
 
           setIsIdentityRegistryInitialized(true)
@@ -211,7 +218,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!contractService || !emailRegistryService) return
 
       try {
-        const storedEmailRegistryAddress = await contractService.getContractAddress("emailRegistry")
+        const storedEmailRegistryAddress = await contractService.getContractAddress(
+          DEFAULT_CONTRACTS.emailRegistry,
+        )
 
         if (!storedEmailRegistryAddress) {
           // Only deploy if we're at the right phase AND contract doesn't exist
@@ -247,7 +256,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!pxe || !aztecNode || !contractService || !obsidionDeployer) return
 
       try {
-        const myscContractData = contractService.getMyscContractData("burnerContract")
+        const myscContractData = contractService.getMyscContractData(
+          MYSC_CONTRACTS_DATA.burnerContract,
+        )
 
         if (myscContractData === false) {
           // Only deploy if we're at the right phase AND contract doesn't exist
@@ -269,7 +280,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const paymentMethod = await getPaymentOptions(true)
           await payToEmailService.initializeBurnerAccount(obsidionDeployer, pxe, paymentMethod)
 
-          contractService.setMyscContractData("burnerContract", true)
+          contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
           setIsBurnerContractInitialized(true)
         } else {
           // Contract already exists, mark as initialized
@@ -291,10 +302,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!pxe || !aztecNode || !contractService || !obsidionDeployer) return
 
       try {
-        const storedDripperAddress = await contractService.getContractAddress("tokenDripper")
-        const storedDAIAddress = await contractService.getContractAddress("DAI")
-        const storedUSDCAddress = await contractService.getContractAddress("USDC")
-        const storedETHAddress = await contractService.getContractAddress("WETH")
+        const storedDripperAddress = await contractService.getContractAddress(
+          DEFAULT_CONTRACTS.tokenDripper,
+        )
+        const storedDAIAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.DAI)
+        const storedUSDCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
+        const storedETHAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.WETH)
 
         if (!storedDripperAddress || !storedUSDCAddress || !storedDAIAddress || !storedETHAddress) {
           if (!storedDripperAddress) {
@@ -304,13 +317,15 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             console.log("Deploying new Dripper contract...")
             const options = await getPaymentOptions(true)
             const { DripperContract } = await import("@obsidion/sdk")
-            const dripperArtifact = await contractService.getArtifactForContract("tokenDripper")
+            const dripperArtifact = await contractService.getArtifactForContract(
+              DEFAULT_CONTRACTS.tokenDripper,
+            )
 
             const dripper = await DripperContract.deploy(obsidionDeployer, dripperArtifact)
               .send(options)
               .deployed()
 
-            contractService.setContractAddress("tokenDripper", dripper.address)
+            contractService.setContractAddress(DEFAULT_CONTRACTS.tokenDripper, dripper.address)
           }
 
           const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
@@ -389,9 +404,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
       try {
         const storedWebauthnModuleAddress = await contractService.getContractAddress(
-          "webauthnModule",
+          DEFAULT_CONTRACTS.webauthnModule,
         )
-        const storedDevModuleAddress = await contractService.getContractAddress("devModule")
+        const storedDevModuleAddress = await contractService.getContractAddress(
+          DEFAULT_CONTRACTS.devModule,
+        )
 
         if (!storedWebauthnModuleAddress || !storedDevModuleAddress) {
           // Only deploy if we're at the right phase AND contracts don't exist

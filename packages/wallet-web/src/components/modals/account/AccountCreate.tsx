@@ -4,6 +4,7 @@ import { GoogleLogin } from "@react-oauth/google"
 import {
   AUTH_TYPE,
   ContractService,
+  DEFAULT_CONTRACTS,
   ObsidionAccountWalletWithKey,
   PublicKeyRegistry,
   encodeJwtInput,
@@ -281,7 +282,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
       // Get the email registry address from storage
       const registryAddress = await ContractService.getInstance().getContractAddress(
-        "emailRegistry",
+        DEFAULT_CONTRACTS.emailRegistry,
       )
       if (!registryAddress) {
         throw new Error("Email registry address not found")

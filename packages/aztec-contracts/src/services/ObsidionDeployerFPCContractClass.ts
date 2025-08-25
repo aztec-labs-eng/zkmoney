@@ -13,7 +13,7 @@ import {
 } from "@aztec/aztec.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
-import { ContractService } from "../services/index.js"
+import { ContractService, DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "../services/index.js"
 
 /// TODO: From next deployment, we will have constant signing keys as
 /// validation in this contract isn't actually needed anymore.
@@ -29,7 +29,9 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   public static async create(signingPrivateKey: GrumpkinScalar, aztecNode: AztecNode) {
     try {
       const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
-      await classInstance.contractService.registerContractWithName("obsidionDeployerFPC")
+      await classInstance.contractService.registerContractWithName(
+        DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      )
       // small delay 0.5 secs
       await new Promise((resolve) => setTimeout(resolve, 500))
       return classInstance
@@ -132,11 +134,11 @@ async function _getObsidionDeployerFPCWallet(
 ): Promise<AccountWallet> {
   if (!address || !signingPrivateKey) {
     const instance = ContractService.getInstance()
-    address = address ?? (await instance.getContractAddress("obsidionDeployerFPC"))
+    address = address ?? (await instance.getContractAddress(DEFAULT_CONTRACTS.obsidionDeployerFPC))
     signingPrivateKey =
       signingPrivateKey ??
       GrumpkinScalar.fromString(
-        instance.getMyscContractData("obsidionDeployerFPCSigningKey") as string,
+        instance.getMyscContractData(MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey) as string,
       )
   }
 

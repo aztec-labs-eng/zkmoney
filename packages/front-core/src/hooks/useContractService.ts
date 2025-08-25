@@ -5,7 +5,9 @@ import {
   CONTRACT_SERVICE_VERSION,
   ContractName,
   ContractService,
+  DEFAULT_CONTRACTS,
   getObsidionDeployerFPCWallet,
+  MYSC_CONTRACTS_DATA,
 } from "@obsidion/sdk"
 import {
   BalanceStorage,
@@ -67,7 +69,9 @@ export const useContractService = (
       // If the version isn't none, we don't need to initialize the obsidion deployer
       if (versionToBump !== "none") return
 
-      const address = await contractService.getContractAddress("obsidionDeployerFPC")
+      const address = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      )
       // TODO: does network type matter here?
       if (!address && contractService.getActiveNetwork() === NETWORK.SANDBOX) {
         console.log("No obsidion deployer address found, skipping...")
@@ -93,15 +97,6 @@ export const useContractService = (
     if (!contractService) return
 
     const detectVersionBump = async () => {
-      // detect if app still uses old address storage
-      // if so, force minor bump
-      const data = localStorage.getItem("obsidion_addresses")
-      if (data) {
-        console.log("detected old address storage, forcing minor bump")
-        setVersionToBump("minor")
-        return
-      }
-
       const currentLocalVersion = contractService.getVersion()
       const versionBump = getVersionBump(currentLocalVersion, CONTRACT_SERVICE_VERSION)
       setVersionToBump(versionBump)
@@ -130,7 +125,8 @@ export const useContractService = (
 
   const showPatchVersionBumpConfirmation = async (contractService: ContractService) => {
     try {
-      const response = await fetch(contractService.getAddressRegistryURL())
+      const fetchFunction = contractService.getFetchFunction()
+      const response = await fetchFunction(contractService.getAddressRegistryURL())
 
       if (!response.ok) {
         throw new Error(`Failed to fetch registry: ${response.statusText}`)
@@ -173,7 +169,7 @@ export const useContractService = (
           contractData.signingKey?.[contractService.getActiveNetwork()]
         if (obsidionDeployerFPCSigningKey) {
           const currentObsidionDeployerFPCSigningKey = contractService.getMyscContractData(
-            "obsidionDeployerFPCSigningKey",
+            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
           )
           if (
             currentObsidionDeployerFPCSigningKey &&
@@ -229,39 +225,42 @@ export const useContractService = (
     contractsChanged: ContractName[],
   ) => {
     let obsidionDeployedUpdated = false
-    if (contractsChanged.includes("obsidionDeployerFPC")) {
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
       obsidionDeployedUpdated = true
-      contractService.removeContract("obsidionDeployerFPC")
-      contractService.setMyscContractData("obsidionDeployerFPCSigningKey", "")
+      contractService.removeContract(DEFAULT_CONTRACTS.obsidionDeployerFPC)
+      contractService.setMyscContractData(MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey, "")
     }
 
     // email registry
-    if (obsidionDeployedUpdated || contractsChanged.includes("emailRegistry")) {
+    if (obsidionDeployedUpdated || contractsChanged.includes(DEFAULT_CONTRACTS.emailRegistry)) {
       await EmailStorage.get().clear()
       await LastJwkIdUpdateStorage.get().clear()
-      contractService.removeContract("emailRegistry")
+      contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
     }
 
     // identity registry
-    if (obsidionDeployedUpdated || contractsChanged.includes("identityRegistry")) {
+    if (obsidionDeployedUpdated || contractsChanged.includes(DEFAULT_CONTRACTS.identityRegistry)) {
       await IdentityStorage.get().clear()
-      contractService.removeContract("identityRegistry")
+      contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
     }
 
     // email payment / account escrow
-    if (contractsChanged.includes("accountEscrow")) {
-      contractService.removeContract("accountEscrow")
-      contractService.setMyscContractData("burnerContract", false)
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.accountEscrow)) {
+      contractService.removeContract(DEFAULT_CONTRACTS.accountEscrow)
+      contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, false)
     }
 
     // token
-    if (contractsChanged.includes("WETH") || contractsChanged.includes("tokenDripper")) {
+    if (
+      contractsChanged.includes(DEFAULT_CONTRACTS.WETH) ||
+      contractsChanged.includes(DEFAULT_CONTRACTS.tokenDripper)
+    ) {
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
-      contractService.removeContract("WETH")
-      contractService.removeContract("DAI")
-      contractService.removeContract("USDC")
-      contractService.removeContract("tokenDripper")
+      contractService.removeContract(DEFAULT_CONTRACTS.WETH)
+      contractService.removeContract(DEFAULT_CONTRACTS.DAI)
+      contractService.removeContract(DEFAULT_CONTRACTS.USDC)
+      contractService.removeContract(DEFAULT_CONTRACTS.tokenDripper)
     }
 
     contractService.setVersion(CONTRACT_SERVICE_VERSION)

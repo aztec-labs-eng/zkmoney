@@ -9,6 +9,7 @@ import {
   JwtInput,
   QueueStatus,
   prepareJwtFromGoogle,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import { CredentialResponse } from "@react-oauth/google"
 import {
@@ -78,7 +79,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         const networkId = (await NetworkStorage.get().getNetwork()).id
 
         const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
-          "emailRegistry",
+          DEFAULT_CONTRACTS.emailRegistry,
         )
         let emailRegistryService
         if (!emailRegistryAddress) {
