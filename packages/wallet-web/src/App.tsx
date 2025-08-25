@@ -48,7 +48,7 @@ export default App
 
 // exists to use useAuthenticator hook under ObsidionCoreProvider
 const AppInner = () => {
-  const { storageInitialized } = useStorageContext()
+  const { storageAdapter } = useStorageContext()
 
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -57,7 +57,7 @@ const AppInner = () => {
         <Route path="/legal" element={<Legal />} />
         <Route path="/privacy" element={<PrivacyPolicy />} />
         <Route path="/terms-of-service" element={<TermsOfService />} />
-        {storageInitialized && (
+        {storageAdapter && (
           <Route
             path="*"
             element={

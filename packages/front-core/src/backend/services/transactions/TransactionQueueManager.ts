@@ -1,5 +1,6 @@
 import { QueueStatus } from "@obsidion/sdk"
 import { EventEmitter } from "eventemitter3"
+import { TxServiceStorage } from "src/backend/storages"
 import { TransactionType } from "src/types"
 import { v4 as uuidv4 } from "uuid"
 
@@ -16,14 +17,11 @@ export type TransactionQueueItem = {
   type?: TransactionType
 }
 
-export const IS_ANYTHING_IN_QUEUE_KEY = "obsidion_is_anything_in_queue"
-
 const QUEUE_UPDATE_EVENT = "queueUpdated"
-const TRUE = "true"
-const FALSE = "false"
 const TRANSACTION_COMPLETE = "transactionComplete"
 
 export class TransactionQueueManager extends EventEmitter {
+  private storage = TxServiceStorage.get()
   private queue: TransactionQueueItem[] = []
   private static instance: TransactionQueueManager
 
@@ -41,7 +39,7 @@ export class TransactionQueueManager extends EventEmitter {
     return TransactionQueueManager.instance
   }
 
-  public addToQueue(description: string, estimatedDuration?: number): string {
+  public async addToQueue(description: string, estimatedDuration?: number): Promise<string> {
     const id = uuidv4()
     const item: TransactionQueueItem = {
       id,
@@ -53,7 +51,7 @@ export class TransactionQueueManager extends EventEmitter {
     }
 
     this.queue.push(item)
-    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, TRUE)
+    await this.storage.setIsAnythingInQueue(true)
     this.emit(QUEUE_UPDATE_EVENT, this.queue)
     return id
   }
@@ -77,7 +75,7 @@ export class TransactionQueueManager extends EventEmitter {
 
     if (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED) {
       item.endTime = Date.now()
-      this.emit("transactionComplete", { ...item })
+      this.emit(TRANSACTION_COMPLETE, { ...item })
     }
 
     this.emit(QUEUE_UPDATE_EVENT, this.queue)
@@ -87,36 +85,10 @@ export class TransactionQueueManager extends EventEmitter {
     return [...this.queue]
   }
 
-  public removeFromQueue(id: string) {
+  public async removeFromQueue(id: string) {
     this.queue = this.queue.filter((item) => item.id !== id)
     this.emit(QUEUE_UPDATE_EVENT, this.queue)
-    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, FALSE)
-  }
-
-  public clearCompletedItems() {
-    this.queue = this.queue.filter(
-      (item) => item.status !== QueueStatus.SUCCESS && item.status !== QueueStatus.FAILED,
-    )
-    this.emit(QUEUE_UPDATE_EVENT, this.queue)
-    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, FALSE)
-  }
-
-  public onTransactionComplete(callback: (transaction: TransactionQueueItem) => void) {
-    this.on(TRANSACTION_COMPLETE, callback)
-    return () => {
-      this.off(TRANSACTION_COMPLETE, callback)
-      localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, FALSE)
-    }
-  }
-
-  public updateDescription(id: string, description: string) {
-    const item = this.queue.find((item) => item.id === id)
-    if (!item) {
-      return
-    }
-
-    item.description = description
-    this.emit(QUEUE_UPDATE_EVENT, this.queue)
+    await this.storage.setIsAnythingInQueue(false)
   }
 
   // Method to remove specific listeners for our events and optionally all events

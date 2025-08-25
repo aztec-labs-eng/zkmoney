@@ -132,7 +132,7 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
       setEmailRegistrationError(null)
 
       const actionType = "Register Email"
-      const newQueueId = transactionService.startTrackingTx(
+      const newQueueId = await transactionService.startTrackingTx(
         actionType,
         await getEstTime(240000),
         emailRegistryService,

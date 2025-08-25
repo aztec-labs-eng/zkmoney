@@ -53,8 +53,8 @@ const ObsidionCoreProviderInner = ({
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
 }) => {
-  const { storageInitialized } = useStorageContext()
-  if (!storageInitialized) return null
+  const { storageAdapter } = useStorageContext()
+  if (!storageAdapter) return null
   return (
     <NetworkProvider>
       <ContractServiceProvider

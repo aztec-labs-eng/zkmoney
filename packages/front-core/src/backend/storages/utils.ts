@@ -4,7 +4,6 @@ import {
   AccountStorage,
   BalanceStorage,
   EmailStorage,
-  SECRET_KEY_STORAGE_KEY,
   IdentityStorage,
   TokenStorage,
   LastJwkIdUpdateStorage,
@@ -12,6 +11,7 @@ import {
 } from "src/backend"
 import { compAddrToAztecAddrStr } from "src/utils"
 import { AccountState } from "src/types"
+import { SecretKeyStorage } from "./SecretKeyStorage"
 
 // TODO: don't directly rm local storage but use storage classes
 export const resetStorageForNetwork = async (networkName: string) => {
@@ -35,12 +35,7 @@ export const resetStorageForNetwork = async (networkName: string) => {
           // Check if account has WebAuthn credential ID
           const credentialId = account.signKeyConfig?.webauthnData?.credentialId
           if (credentialId) {
-            const secretKeysData = localStorage.getItem(SECRET_KEY_STORAGE_KEY)
-            if (secretKeysData) {
-              const secretKeys = JSON.parse(secretKeysData)
-              delete secretKeys[credentialId]
-              localStorage.setItem(SECRET_KEY_STORAGE_KEY, JSON.stringify(secretKeys))
-            }
+            await SecretKeyStorage.get().setSecretKey(credentialId, "")
           }
 
           // Remove balance for each account being deleted
@@ -82,18 +77,13 @@ export const resetStorageForNetwork = async (networkName: string) => {
     await LastJwkIdUpdateStorage.get().clearForCurrentNetwork()
     console.log("resetStorageForNetwork: Cleared LastJwkIdUpdateStorage")
 
+    const contractService = ContractService.getInstance()
     try {
-      const contractService = ContractService.getInstance()
       await contractService.clearCache()
     } catch (error) {
       console.error("resetStorageForNetwork: Error clearing contract service cache", error)
 
-      // TODO: use storage adapter
-      localStorage.removeItem("obsidion_contracts_artifact_hash")
-      localStorage.removeItem("obsidion_contracts_instances")
-      localStorage.removeItem("obsidion_contracts_addresses")
-      localStorage.removeItem("obsidion_contracts_mysc")
-      localStorage.removeItem("obsidion_contracts_version")
+      await contractService.forceClearAllCache()
     }
 
     console.log("resetStorageForNetwork: Reset completed successfully")

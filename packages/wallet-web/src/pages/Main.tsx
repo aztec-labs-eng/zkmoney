@@ -82,8 +82,8 @@ export function Main() {
 
           {selectedAsset && (
             <AssetDetails
-              onClose={() => {
-                saveSelectedAsset(undefined)
+              onClose={async () => {
+                await saveSelectedAsset(undefined)
                 updateSelectedAction(undefined)
               }}
             />

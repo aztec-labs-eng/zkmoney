@@ -16,6 +16,9 @@ import {
 } from "@obsidion/front-core"
 import { WebAuthnAPIBrowser, WebAuthnAuthenticatorServiceStorageWeb } from "src/backend"
 
+const storeSecretKeyToLocalStorage =
+  import.meta.env.VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE === "true"
+
 export const useAuthenticator = () => {
   const { pxe, aztecNode } = useNetworkContext()
   const { obsidionDeployer, getObsidionDeployer } = useContractServiceContext()
@@ -34,7 +37,7 @@ export const useAuthenticator = () => {
       if (!obsidionDeployer) return
       const service = createWebAuthnAuthenticatorService(
         {
-          browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(),
+          browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(storeSecretKeyToLocalStorage),
           webauthnAPI: new WebAuthnAPIBrowser(),
         },
         obsidionDeployer,
@@ -86,7 +89,9 @@ export const useAuthenticator = () => {
         webAuthnAuthenticatorService ??
         createWebAuthnAuthenticatorService(
           {
-            browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(),
+            browserStorage: new WebAuthnAuthenticatorServiceStorageWeb(
+              storeSecretKeyToLocalStorage,
+            ),
             webauthnAPI: new WebAuthnAPIBrowser(),
           },
           obsidionDeployer,

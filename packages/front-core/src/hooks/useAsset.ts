@@ -1,6 +1,12 @@
 import { useEffect, useState, useCallback } from "react"
 import { type AztecAddress } from "@aztec/aztec.js"
-import { AccountStorage, BalanceStorage, TokenStorage, NetworkStorage } from "src/backend"
+import {
+  AccountStorage,
+  BalanceStorage,
+  TokenStorage,
+  NetworkStorage,
+  SelectedAssetStorage,
+} from "src/backend"
 import {
   TokenService,
   Balance,
@@ -14,8 +20,6 @@ import { Asset } from "src/types"
 import { useAccountContext, useNetworkContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
 import { UseCommunicator } from "./useAccount"
-
-const SELECTED_ASSET_KEY = "obsidion_selected_asset"
 
 export type LoadAssetsOptions = {
   skipLocal?: boolean
@@ -32,12 +36,18 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
-  const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(() => {
-    if (typeof window === "undefined") return undefined
-    const storedAsset = localStorage.getItem(SELECTED_ASSET_KEY)
-    return storedAsset ? JSON.parse(storedAsset) : undefined
-  })
+  const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(undefined)
   const [assetsLoading, setAssetsLoading] = useState(false)
+
+  useEffect(() => {
+    const initializeSelectedAsset = async () => {
+      const storedAsset = await SelectedAssetStorage.get().getSelectedAsset()
+      if (storedAsset) {
+        setSelectedAsset(storedAsset)
+      }
+    }
+    initializeSelectedAsset()
+  }, [])
 
   // Initialize services and load global tokens
   useEffect(() => {
@@ -212,15 +222,14 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       // 4. Set assets
       setAssets(assetsWithBalances)
 
-      const storedAsset = localStorage.getItem(SELECTED_ASSET_KEY)
+      const storedAsset = await SelectedAssetStorage.get().getSelectedAsset()
       if (storedAsset) {
-        const storedAssetObj = JSON.parse(storedAsset)
         const _selectedAsset = assetsWithBalances.find(
-          (asset: Asset) => asset.address === storedAssetObj.address,
+          (asset: Asset) => asset.address === storedAsset.address,
         )
 
         if (_selectedAsset) {
-          saveSelectedAsset(_selectedAsset)
+          await saveSelectedAsset(_selectedAsset)
         }
       }
     } catch (error: any) {
@@ -368,14 +377,14 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     return isSameAccount
   }
 
-  const saveSelectedAsset = useCallback((asset: Asset | undefined) => {
-    if (typeof window === "undefined") return
+  const saveSelectedAsset = useCallback(async (asset: Asset | undefined) => {
+    console.log("saveSelectedAsset: ", asset)
     if (asset) {
       setSelectedAsset(asset)
-      localStorage.setItem(SELECTED_ASSET_KEY, JSON.stringify(asset))
+      await SelectedAssetStorage.get().setSelectedAsset(asset)
     } else {
       setSelectedAsset(undefined)
-      localStorage.removeItem(SELECTED_ASSET_KEY)
+      await SelectedAssetStorage.get().setSelectedAsset(undefined)
     }
   }, [])
 

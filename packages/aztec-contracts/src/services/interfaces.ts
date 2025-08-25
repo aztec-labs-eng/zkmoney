@@ -21,8 +21,8 @@ export interface IDevModeAuthenticatorServiceStorage {
 }
 
 export interface IWebAuthnAuthenticatorServiceStorage {
-  getSecretKeyForWebAuthn(credentialId: string): string | undefined
-  setSecretKeyForWebAuthn(credentialId: string, key: string): void
+  getSecretKeyForWebAuthn(credentialId: string): Promise<string | undefined>
+  setSecretKeyForWebAuthn(credentialId: string, key: string): Promise<void>
   getIsSecretKeyStoredToLocalStorage(): boolean
 
   getWebAuthnCredentialForCurrentAccount(): Promise<

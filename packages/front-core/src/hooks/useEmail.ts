@@ -202,7 +202,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         }
 
         // Create transaction queue item using TransactionService
-        const newQueueId = transactionService.startTrackingTx(
+        const newQueueId = await transactionService.startTrackingTx(
           isChangingEmail ? EmailAction.Change : EmailAction.Register,
           await getEstTime(240000),
           emailRegistryService,
@@ -314,7 +314,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         const { input, email } = result
 
         // Create transaction queue item using TransactionService
-        const newQueueId = transactionService.startTrackingTx(
+        const newQueueId = await transactionService.startTrackingTx(
           EmailAction.Remove,
           await getEstTime(240000),
           emailRegistryService,
@@ -389,7 +389,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
       try {
         // Create transaction queue item using TransactionService
-        const newQueueId = transactionService.startTrackingTx(
+        const newQueueId = await transactionService.startTrackingTx(
           EmailAction.Remove,
           await getEstTime(180000),
           emailRegistryService,

@@ -11,14 +11,21 @@ import {
   TokenStorage,
   UserPreferencesStorage,
   WebStorageAdapter,
+  SelectedAssetStorage,
+  TxServiceStorage,
+  UIConfigStorage,
+  IStorageAdapter,
 } from "src/backend"
 
 export const useStorage = (env: string) => {
-  const [storageInitialized, setStorageInitialized] = useState(false)
+  const [storageAdapter, setStorageAdapter] = useState<IStorageAdapter | null>(null)
   useEffect(() => {
     const initStorage = async () => {
-      if (storageInitialized || !env) return
+      if (storageAdapter || !env) return
+
+      // make this conditional on env, e.g. mobile -> MobileStorageAdapter, web -> WebStorageAdapter
       const webStorage = new WebStorageAdapter()
+      UIConfigStorage.get(webStorage)
       NetworkStorage.get(webStorage, env)
       AccountStorage.get(webStorage)
       BalanceStorage.get(webStorage)
@@ -29,10 +36,12 @@ export const useStorage = (env: string) => {
       IdentityStorage.get(webStorage)
       UserPreferencesStorage.get(webStorage)
       LastJwkIdUpdateStorage.get(webStorage)
-      setStorageInitialized(true)
+      TxServiceStorage.get(webStorage)
+      SelectedAssetStorage.get(webStorage)
+      setStorageAdapter(webStorage)
     }
     initStorage()
-  }, [storageInitialized])
+  }, [storageAdapter])
 
-  return { storageInitialized }
+  return { storageAdapter }
 }

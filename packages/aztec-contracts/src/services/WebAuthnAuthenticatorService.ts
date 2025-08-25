@@ -148,7 +148,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
 
     let secretKeyString
     if (this.storage.getIsSecretKeyStoredToLocalStorage()) {
-      secretKeyString = this.storage.getSecretKeyForWebAuthn(webauthnCredential.credentialId)
+      secretKeyString = await this.storage.getSecretKeyForWebAuthn(webauthnCredential.credentialId)
     } else {
       // Check if WebAuthn is already in progress
       if (webAuthnLoginInProgress) {
@@ -230,7 +230,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     )
 
     if (this.storage.getIsSecretKeyStoredToLocalStorage()) {
-      this.storage.setSecretKeyForWebAuthn(credential.id, credential.userHandle)
+      await this.storage.setSecretKeyForWebAuthn(credential.id, credential.userHandle)
     }
 
     return {
@@ -332,11 +332,11 @@ export class WebAuthnAuthenticatorServiceStorageNode
     this.webauthnData = webauthnData
   }
 
-  getSecretKeyForWebAuthn(credentialId: string): string | undefined {
+  async getSecretKeyForWebAuthn(credentialId: string): Promise<string | undefined> {
     return this.secretKeyMap.get(credentialId)
   }
 
-  setSecretKeyForWebAuthn(credentialId: string, secretKey: string): void {
+  async setSecretKeyForWebAuthn(credentialId: string, secretKey: string): Promise<void> {
     this.secretKeyMap.set(credentialId, secretKey)
   }
 

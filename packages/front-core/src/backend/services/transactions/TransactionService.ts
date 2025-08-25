@@ -44,20 +44,20 @@ export class TransactionService {
    * Create a queue entry for any transaction type
    * Returns the queue ID
    */
-  createQueueEntry(description: string, estimatedDuration: number = 120000): string {
+  async createQueueEntry(description: string, estimatedDuration: number = 120000): Promise<string> {
     const queueManager = TransactionQueueManager.getInstance()
-    return queueManager.addToQueue(description, estimatedDuration)
+    return await queueManager.addToQueue(description, estimatedDuration)
   }
 
   /**
    * Start tracking a transaction operation with optional service event subscription
    * Returns the queue ID for tracking
    */
-  startTrackingTx(
+  async startTrackingTx(
     operationType: Action,
     estimatedDuration: number = 240000,
     service: EventEmitter,
-  ): string {
+  ): Promise<string> {
     const descriptions = {
       [EmailAction.Register]: "Register Email in Registry",
       [EmailAction.Change]: "Change Email in Registry",
@@ -81,7 +81,7 @@ export class TransactionService {
     }
 
     const description = descriptions[operationType as keyof typeof descriptions] as string
-    const queueId = this.createQueueEntry(description, estimatedDuration)
+    const queueId = await this.createQueueEntry(description, estimatedDuration)
 
     // Auto-subscribe if service provided
     if (service) {

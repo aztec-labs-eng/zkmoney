@@ -84,7 +84,6 @@ export class TransactionStore {
     }
   }
 
-  //UNUSED
   // Update all active transactions based on the current queue state
   public static async updateActiveTransactionsFromQueue(queue: TransactionQueueItem[]) {
     // Exit early if there are no queue items to process

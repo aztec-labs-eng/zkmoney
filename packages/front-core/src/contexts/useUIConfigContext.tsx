@@ -1,19 +1,9 @@
 import { createContext, useContext, ReactNode, useState, useEffect } from "react"
 import { assert } from "ts-essentials"
-
-type TokenAction = "send"
+import { UIConfigStorage, type UIConfig } from "src/backend/storages"
+import { TokenAction } from "src/types"
 
 export type Theme = "light" | "dark"
-
-interface UIConfig {
-  selectedAction: TokenAction | undefined
-  selectedPage: string | undefined
-  isHeaderOpen: boolean
-  isDarkMode: boolean
-  showNotes: boolean
-  showGetInfo: boolean
-  selectedSettingPage: string | undefined
-}
 
 interface UIConfigContextProps {
   isMobile: boolean
@@ -35,8 +25,6 @@ interface UIConfigContextProps {
 
 const UIConfigContext = createContext<UIConfigContextProps | undefined>(undefined)
 
-const key = "obsidion_ui_config"
-
 export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
   const [isMobile, setIsMobile] = useState(true)
   const [isDarkMode, setIsDarkMode] = useState<boolean>(true)
@@ -46,6 +34,7 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
   const [showNotes, setShowNotes] = useState<boolean>(false)
   const [showGetInfo, setShowGetInfo] = useState<boolean>(false)
   const [selectedSettingPage, setSelectedSettingPage] = useState<string>("general")
+  const [storageLoaded, setStorageLoaded] = useState<boolean>(false)
 
   useEffect(() => {
     const checkMobile = () => {
@@ -59,19 +48,25 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const storedConfig = localStorage.getItem(key)
-      if (storedConfig) {
-        const config: UIConfig = JSON.parse(storedConfig)
+    const loadUIConfig = async () => {
+      try {
+        const storage = UIConfigStorage.get()
+        const config = await storage.getUIConfig()
         setIsDarkMode(config.isDarkMode)
         setSelectedAction(config.selectedAction)
         setSelectedPage(config.selectedPage)
         setIsHeaderOpen(config.isHeaderOpen)
-        setShowNotes(config.showNotes ?? false)
-        setShowGetInfo(config.showGetInfo ?? false)
-        setSelectedSettingPage(config.selectedSettingPage ?? "general")
+        setShowNotes(config.showNotes)
+        setShowGetInfo(config.showGetInfo)
+        setSelectedSettingPage(config.selectedSettingPage || "general")
+        setStorageLoaded(true)
+      } catch (error) {
+        console.error("Failed to load UI config:", error)
+        setStorageLoaded(true)
       }
     }
+
+    loadUIConfig()
   }, [])
 
   useEffect(() => {
@@ -81,15 +76,8 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
       document.documentElement.classList.remove("dark")
     }
 
-    if (
-      selectedPage !== undefined ||
-      selectedAction !== undefined ||
-      isHeaderOpen !== undefined ||
-      showNotes !== undefined ||
-      showGetInfo !== undefined ||
-      selectedSettingPage !== undefined
-    ) {
-      saveUIConfig()
+    if (storageLoaded) {
+      saveUIConfig().catch(console.error)
     }
   }, [
     isDarkMode,
@@ -99,6 +87,7 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
     showNotes,
     showGetInfo,
     selectedSettingPage,
+    storageLoaded,
   ])
 
   const toggleTheme = () => {
@@ -124,17 +113,22 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
     setSelectedSettingPage(page)
   }
 
-  const saveUIConfig = () => {
-    const config: UIConfig = {
-      isDarkMode,
-      selectedAction,
-      selectedPage,
-      isHeaderOpen,
-      showNotes,
-      showGetInfo,
-      selectedSettingPage,
+  const saveUIConfig = async () => {
+    try {
+      const storage = UIConfigStorage.get()
+      const config: UIConfig = {
+        isDarkMode,
+        selectedAction,
+        selectedPage,
+        isHeaderOpen,
+        showNotes,
+        showGetInfo,
+        selectedSettingPage,
+      }
+      await storage.setUIConfig(config)
+    } catch (error) {
+      console.error("Failed to save UI config:", error)
     }
-    localStorage.setItem(key, JSON.stringify(config))
   }
 
   return (

@@ -195,10 +195,10 @@ export function AccountDisplay() {
                             <button
                               className="py-2 px-2 text-primary/80 dark:text-blue-900 flex items-center gap-2 rounded-lg bg-gray-100 hover:bg-gray-300 transition-colors duration-200"
                               aria-label="Send funds"
-                              onClick={() => {
+                              onClick={async () => {
                                 updateSelectedAction("send")
                                 if (assets) {
-                                  saveSelectedAsset(assets[0])
+                                  await saveSelectedAsset(assets[0])
                                 }
                               }}
                             >

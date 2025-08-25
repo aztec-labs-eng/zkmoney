@@ -195,7 +195,7 @@ export const usePayToEmail = () => {
 
     try {
       // Create transaction queue item - estimated 30s for full process
-      const newQueueId = transactionService.startTrackingTx(
+      const newQueueId = await transactionService.startTrackingTx(
         EmailPaymentActionEnum.PAY,
         240000,
         payToEmailService,
@@ -335,7 +335,7 @@ export const usePayToEmail = () => {
 
     try {
       // Create claim transaction queue item
-      const claimQueueId = transactionService.startTrackingTx(
+      const claimQueueId = await transactionService.startTrackingTx(
         EmailPaymentActionEnum.CLAIM,
         300000,
         payToEmailService,
@@ -411,7 +411,7 @@ export const usePayToEmail = () => {
 
     try {
       // Create refund transaction queue item
-      const refundQueueId = transactionService.startTrackingTx(
+      const refundQueueId = await transactionService.startTrackingTx(
         EmailPaymentActionEnum.CLAIM_BACK,
         180000,
         payToEmailService,

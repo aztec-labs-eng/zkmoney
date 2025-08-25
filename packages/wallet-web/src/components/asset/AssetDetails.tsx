@@ -304,10 +304,10 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     localStorage.removeItem("obsidion_send_token_input")
   }
 
-  const handleCloseAndReset = () => {
+  const handleCloseAndReset = async () => {
     onClose()
     updateSelectedAction(undefined)
-    saveSelectedAsset(undefined)
+    await saveSelectedAsset(undefined)
     handleReset()
   }
 
@@ -334,7 +334,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
 
     // Always close the modal as in the original behavior
-    handleCloseAndReset()
+    await handleCloseAndReset()
 
     const usedToken = {
       symbol: selectedAsset.symbol,
@@ -421,7 +421,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     } else {
       let transactionType = TokenActionEnum.SEND
 
-      const newQueueId = transactionService.startTrackingTx(
+      const newQueueId = await transactionService.startTrackingTx(
         transactionType as TokenActionEnum,
         await getEstTime(240000),
         tokenService,
@@ -546,7 +546,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 <AssetDropdown
                   selectedAsset={selectedAsset}
                   assets={assets}
-                  onAssetSelect={saveSelectedAsset}
+                  onAssetSelect={async (asset) => {
+                    await saveSelectedAsset(asset)
+                  }}
                 />
               </div>
 

@@ -92,14 +92,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         config.dataDirectory = network.name
         config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
 
-        const storedProverSetting = localStorage.getItem("prover_enabled")
-        if (!isProd && storedProverSetting !== null) {
-          config.proverEnabled =
-            storedProverSetting === "true" ? true : storedProverSetting === "false" ? false : isProd
-        } else {
-          config.proverEnabled = isProd
-        }
-
         newPxe = await createPXEService(node, config)
       }
 

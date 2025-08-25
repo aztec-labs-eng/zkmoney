@@ -1,4 +1,4 @@
-import { AccountCreationAction, FaucetAction } from "./transactions"
+import { FaucetAction } from "./transactions"
 
 export type Token = {
   address: string

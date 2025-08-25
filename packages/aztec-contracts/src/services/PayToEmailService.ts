@@ -46,7 +46,7 @@ import {
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the escrow information is not in the contract service, this should be ok for now
 
-export type Asset = {
+export type PayToEmailAsset = {
   name: string
   symbol: string
   address: string
@@ -83,7 +83,7 @@ export class PayToEmailService extends EventEmitter {
   public async sendDirectToAddress(
     recipientAddress: string,
     amount: string,
-    asset: Asset,
+    asset: PayToEmailAsset,
     email?: string,
     options?: SendMethodOptions,
   ): Promise<PayToEmailSendTransactionResult> {
@@ -223,7 +223,7 @@ export class PayToEmailService extends EventEmitter {
   public async createPayToEmail(
     email: string,
     amount: string,
-    asset: Asset,
+    asset: PayToEmailAsset,
     options?: SendMethodOptions,
   ): Promise<PayToEmailCreateTransactionResult> {
     if (email.length > this.MAX_EMAIL_LENGTH) {

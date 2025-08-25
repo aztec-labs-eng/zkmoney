@@ -20,6 +20,7 @@ import {
   obsidionLogoDark,
   obsidionLogoLight,
   IS_ANYTHING_IN_QUEUE_KEY,
+  TxServiceStorage,
 } from "@obsidion/front-core"
 import cn from "classnames"
 
@@ -30,9 +31,8 @@ export function NavBar({
 }: {
   isSidebarOpen: boolean
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
-  saveSelectedAsset: (asset: Asset | undefined) => void
+  saveSelectedAsset: (asset: Asset | undefined) => Promise<void>
 }) {
-  // const { hasActiveMonitors } = useServiceMonitoring()
   const { isMobile, isDarkMode, selectedPage, updateSelectedPage, showGetInfo, showNotes } =
     useUIConfigContext()
   const navigate = useNavigate()
@@ -40,7 +40,10 @@ export function NavBar({
   const [isDappOpen, setIsDappOpen] = useState(false)
 
   useEffect(() => {
-    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, "false")
+    const setDefault = async () => {
+      await TxServiceStorage.get().setIsAnythingInQueue(false)
+    }
+    setDefault()
   }, [])
 
   // Set sidebar state based on mobile view
@@ -75,7 +78,7 @@ export function NavBar({
     }
   }, [])
 
-  const handleSidebarItemClick = (item: string) => {
+  const handleSidebarItemClick = async (item: string) => {
     console.log("handleSidebarItemClick", "selectedPage", selectedPage, "item", item)
     if (selectedPage === item) {
       return
@@ -88,13 +91,13 @@ export function NavBar({
       return
     }
 
-    const isAnythingInQueue = localStorage.getItem(IS_ANYTHING_IN_QUEUE_KEY)
-    if (selectedPage !== "apps" && item === "apps" && isAnythingInQueue === "true") {
+    const isAnythingInQueue = await TxServiceStorage.get().getIsAnythingInQueue()
+    if (selectedPage !== "apps" && item === "apps" && isAnythingInQueue) {
       alert("Please wait for the current transaction to complete before visiting apps.")
       return
     }
 
-    saveSelectedAsset(undefined)
+    await saveSelectedAsset(undefined)
     updateSelectedPage(item)
 
     // Navigate to the corresponding URL

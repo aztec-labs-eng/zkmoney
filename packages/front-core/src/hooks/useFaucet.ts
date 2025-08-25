@@ -15,7 +15,7 @@ export function useFaucet(tokenService: TokenService | null) {
       if (!tokenService) {
         throw new Error("Token Service not available")
       }
-      const newQueueId = transactionService.startTrackingTx(
+      const newQueueId = await transactionService.startTrackingTx(
         FaucetActionEnum.FAUCET,
         await getEstTime(150000),
         tokenService,

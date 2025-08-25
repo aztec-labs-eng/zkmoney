@@ -4,7 +4,7 @@ import { DEFAULT_TESTNET_NODE_URL, NetworkStorage } from "@obsidion/front-core"
 
 interface TestnetResetConfirmationProps {
   isOpen: boolean
-  onConfirm: () => void
+  onConfirm: () => Promise<void>
   onCancel: () => void
   networkName?: string
   resetMessage?: string
@@ -169,7 +169,10 @@ export function TestnetResetConfirmation({
             Cancel
           </button>
           <button
-            onClick={onConfirm}
+            onClick={async () => {
+              await onConfirm()
+              window.location.reload()
+            }}
             className={`flex-1 px-4 py-2 text-sm font-medium text-white rounded-md transition-colors flex items-center justify-center space-x-2 shadow-sm ${
               isMinorReset
                 ? "bg-red-600 dark:bg-red-600 hover:bg-red-700 dark:hover:bg-red-700"

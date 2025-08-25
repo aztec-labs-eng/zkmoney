@@ -280,9 +280,9 @@ export function Balance() {
                         <div className="flex items-center justify-end gap-2">
                           <div className="group relative">
                             <button
-                              onClick={() => {
+                              onClick={async () => {
                                 updateSelectedAction("send")
-                                saveSelectedAsset(asset)
+                                await saveSelectedAsset(asset)
                               }}
                               className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
                               // title="Send"

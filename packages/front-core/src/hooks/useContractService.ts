@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { useNetworkContext } from "src/contexts"
+import { useNetworkContext, useStorageContext } from "src/contexts"
 import { AccountWallet, AztecAddress, AztecNode, PXE } from "@aztec/aztec.js"
 import {
   CONTRACT_SERVICE_VERSION,
@@ -32,6 +32,7 @@ export const useContractService = (
   useHardcodedArtifact: boolean,
   useLocalArtifactForToken: boolean,
 ) => {
+  const { storageAdapter } = useStorageContext()
   const { pxe, currentNetwork, aztecNode } = useNetworkContext()
   const [obsidionDeployer, setObsidionDeployer] = useState<AccountWallet | undefined>(undefined)
   const [contractService, setContractService] = useState<ContractService | null>(null)
@@ -94,7 +95,7 @@ export const useContractService = (
   }
 
   useEffect(() => {
-    if (!contractService) return
+    if (!contractService || !storageAdapter) return
 
     const detectVersionBump = async () => {
       const currentLocalVersion = contractService.getVersion()
@@ -103,9 +104,11 @@ export const useContractService = (
     }
 
     detectVersionBump()
-  }, [contractService])
+  }, [contractService, storageAdapter])
 
   useEffect(() => {
+    if (!storageAdapter) return
+
     const performVersionBump = async () => {
       if (versionToBump === "downgrade" || versionToBump === "major" || versionToBump === "none") {
         // Not implemented yet
@@ -121,7 +124,7 @@ export const useContractService = (
       }
     }
     performVersionBump()
-  }, [versionToBump, contractService])
+  }, [versionToBump, contractService, storageAdapter])
 
   const showPatchVersionBumpConfirmation = async (contractService: ContractService) => {
     try {
@@ -209,7 +212,12 @@ export const useContractService = (
         resetConfirmation.contractsChanged || [],
       )
     } else if (resetConfirmation.type === "minor") {
-      await performMinorVersionBump()
+      // perform minor version bump
+      if (!storageAdapter) {
+        console.error("No storage adapter found")
+        return null
+      }
+      await storageAdapter.clear()
     }
 
     setResetConfirmation({ isOpen: false, type: null })
@@ -264,22 +272,6 @@ export const useContractService = (
     }
 
     contractService.setVersion(CONTRACT_SERVICE_VERSION)
-
-    // reload the page
-    window.location.reload()
-  }
-
-  const performMinorVersionBump = async () => {
-    // Nuke everything
-
-    // 1. delete all local storage
-    localStorage.clear()
-
-    // // 2. nuke all pxe
-    // await nukeAllPXE()
-
-    // 3. reload the page
-    window.location.reload()
   }
 
   return {
