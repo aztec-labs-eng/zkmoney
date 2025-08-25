@@ -34,10 +34,14 @@ import {
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
-import { TokenService } from "./TokenService.js"
-import { ContractName, ContractService } from "./ContractService.js"
-import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
-import { QueueStatus, TransactionProgress } from "../index.js"
+import {
+  ObsidionAccountWalletWithKey,
+  ContractName,
+  ContractService,
+  QueueStatus,
+  TransactionProgress,
+  TokenService,
+} from "../index.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the escrow information is not in the contract service, this should be ok for now

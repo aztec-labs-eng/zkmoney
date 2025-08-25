@@ -5,7 +5,7 @@ import {
   DevAuthenticator,
   ObsidionAuthenticatorInterface,
 } from "../obsidion/authenticators/index.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService } from "./index.js"
 import { DevModuleContract } from "../artifacts/DevModule.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 

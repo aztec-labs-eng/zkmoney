@@ -12,7 +12,7 @@ import {
   TransactionProgress,
 } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService } from "./index.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 export interface ContractProofData {

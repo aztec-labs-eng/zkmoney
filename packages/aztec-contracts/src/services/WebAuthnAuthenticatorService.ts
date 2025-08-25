@@ -8,7 +8,7 @@ import {
   ObsidionAuthenticatorInterface,
 } from "../obsidion/authenticators/index.js"
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService } from "./index.js"
 import { WebauthnData } from "../obsidion/authenticators/WebAuthnAuthenticator.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 

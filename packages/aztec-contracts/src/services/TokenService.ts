@@ -7,8 +7,6 @@ import {
   AztecNode,
   SendMethodOptions,
   readFieldCompressedString,
-  BatchCall,
-  ContractFunctionInteraction,
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
@@ -22,7 +20,7 @@ import {
   QueueStatus,
   TransactionProgress,
 } from "../utils/index.js"
-import { ContractName, ContractService } from "./ContractService.js"
+import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 import { assert } from "ts-essentials"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
@@ -71,10 +69,10 @@ export class TokenService extends EventEmitter {
     try {
       // Register all contracts concurrently and await them properly
       await Promise.allSettled([
-        instance.contractService.registerContractWithName("DAI"),
-        instance.contractService.registerContractWithName("USDC"),
-        instance.contractService.registerContractWithName("WETH"),
-        instance.contractService.registerContractWithName("tokenDripper"),
+        instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.DAI),
+        instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.USDC),
+        instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.WETH),
+        instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.tokenDripper),
       ])
 
       console.log("TokenService initialized with all contracts registered")

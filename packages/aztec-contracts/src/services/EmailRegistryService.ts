@@ -34,7 +34,7 @@ import {
   QueueStatus,
   TransactionProgress,
 } from "../utils/index.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService } from "./index.js"
 import assert from "assert"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour

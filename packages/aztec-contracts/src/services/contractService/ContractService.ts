@@ -8,417 +8,32 @@ import {
   ContractBase,
   AccountWallet,
   Contract,
-  NoirCompiledContract,
 } from "@aztec/aztec.js"
-import { ContractArtifact, ContractArtifactSchema, loadContractArtifact } from "@aztec/stdlib/abi"
+import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
 import {
   CompleteAddress,
   computePartialAddress,
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
-import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
-import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/constants.js"
+import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/feeJuiceDeployer.js"
+import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
 import { assert } from "ts-essentials"
-
-export const CONTRACT_SERVICE_VERSION = "0.2.0"
-const networks = ["testnet", "sandbox"]
-
-interface MyscContractData {
-  obsidionDeployerFPCSigningKey: string
-  burnerContract: boolean
-}
-
-interface ArtifactOptions {
-  useHardcodedArtifact: boolean
-  useLocalArtifactForToken: boolean
-  dirPath?: string
-}
-
-export type NetworkType = "testnet" | "sandbox" | "mainnet"
-
-// IContractServiceStorage.ts
-export interface IContractServiceStorage {
-  getLocalVersion(): string
-  setLocalVersion(version: string): void
-  switchNetwork(network: NetworkType): void
-  getArtifactCache(): Map<ContractName, Promise<ContractArtifact>>
-  setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
-  getContractAddressMap(): Map<ContractName, AztecAddress>
-  getContractAddress(name: ContractName): AztecAddress | null
-  getInstanceCache(): Map<AztecAddress, ContractInstanceWithAddress>
-  setContractAddress(name: ContractName, address: AztecAddress): void
-  setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void
-  getMyscContractData(): MyscContractData | null
-  setMyscContractData(data: MyscContractData): void
-  getArtifactHashCache(): Map<ContractName, string>
-  setArtifactHashCache(name: ContractName, hash: string): void
-  removeContract(name: ContractName): void
-  clearContractAddressMap(): void
-  clear(): void
-}
-
-// NodeContractServiceStorage.ts
-export class NodeContractServiceStorage implements IContractServiceStorage {
-  // top‐level maps, keyed by network
-  private artifactHashCache = new Map<ContractName, string>()
-  private instanceCache = new Map<NetworkType, Map<AztecAddress, ContractInstanceWithAddress>>()
-  private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
-  private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
-  private myscContractData = new Map<NetworkType, MyscContractData>()
-
-  constructor(private version: string, private network: NetworkType = "testnet") {}
-
-  public switchNetwork(network: NetworkType) {
-    this.network = network
-  }
-
-  getLocalVersion(): string {
-    return this.version
-  }
-
-  setLocalVersion(version: string): void {
-    this.version = version
-  }
-
-  //––– Helpers to lazily initialize per-network maps –––
-  private ensureArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
-    if (!this.artifactCache.has(this.network)) {
-      this.artifactCache.set(this.network, new Map())
-    }
-    return this.artifactCache.get(this.network)!
-  }
-
-  private ensureAddressMap(): Map<ContractName, AztecAddress> {
-    if (!this.contractAddressMap.has(this.network)) {
-      this.contractAddressMap.set(this.network, new Map())
-    }
-    return this.contractAddressMap.get(this.network)!
-  }
-
-  private ensureInstanceCache(): Map<AztecAddress, ContractInstanceWithAddress> {
-    if (!this.instanceCache.has(this.network)) {
-      this.instanceCache.set(this.network, new Map())
-    }
-    return this.instanceCache.get(this.network)!
-  }
-
-  //--- Artifact Hash Cache –––
-  getArtifactHashCache(): Map<ContractName, string> {
-    return this.artifactHashCache
-  }
-  setArtifactHashCache(name: ContractName, hash: string): void {
-    this.artifactHashCache.set(name, hash)
-  }
-
-  //––– Artifact cache –––
-  getArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
-    return this.ensureArtifactCache()
-  }
-  setArtifactCache(name: ContractName, artifactPromise: Promise<ContractArtifact>): void {
-    this.ensureArtifactCache().set(name, artifactPromise)
-  }
-
-  //––– Address map –––
-  getContractAddressMap(): Map<ContractName, AztecAddress> {
-    return this.ensureAddressMap()
-  }
-  getContractAddress(name: ContractName): AztecAddress | null {
-    return this.ensureAddressMap().get(name) ?? null
-  }
-  setContractAddress(name: ContractName, address: AztecAddress): void {
-    this.ensureAddressMap().set(name, address)
-  }
-  clearContractAddressMap(): void {
-    this.ensureAddressMap().clear()
-  }
-
-  //––– Instance cache –––
-  getInstanceCache(): Map<AztecAddress, ContractInstanceWithAddress> {
-    return this.ensureInstanceCache()
-  }
-  setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void {
-    this.ensureInstanceCache().set(address, instance)
-  }
-
-  getMyscContractData(): MyscContractData | null {
-    return this.myscContractData.get(this.network) ?? null
-  }
-  setMyscContractData(data: MyscContractData): void {
-    this.myscContractData.set(this.network, data)
-  }
-
-  removeContract(name: ContractName): void {
-    const address = this.getContractAddress(name)
-    if (!address) return
-    this.artifactHashCache.delete(name)
-    this.ensureArtifactCache().delete(name)
-    this.ensureAddressMap().delete(name)
-    this.ensureInstanceCache().delete(address)
-    this.myscContractData.delete(this.network)
-  }
-
-  //––– Clear everything for *this* network –––
-  clear(): void {
-    this.version = ""
-    this.artifactHashCache.clear()
-    this.ensureArtifactCache().clear()
-    this.ensureAddressMap().clear()
-    this.ensureInstanceCache().clear()
-    this.myscContractData.delete(this.network)
-  }
-}
-
-// BrowserContractServiceStorage.ts
-type NetworkMap<T> = Record<NetworkType, Record<string, T>>
-
-export class BrowserContractServiceStorage implements IContractServiceStorage {
-  private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
-  private readonly STORAGE_KEYS = {
-    ARTIFACT_HASH: "obsidion_contracts_artifact_hash",
-    INSTANCES: "obsidion_contracts_instances",
-    ADDRESSES: "obsidion_contracts_addresses",
-    MYSC: "obsidion_contracts_mysc",
-    VERSION: "obsidion_contracts_version",
-  }
-
-  constructor(private network: NetworkType = "testnet") {
-    this.setLocalVersion(this.getLocalVersion() || CONTRACT_SERVICE_VERSION)
-  }
-
-  public switchNetwork(network: NetworkType) {
-    this.network = network
-  }
-
-  getLocalVersion(): string {
-    return localStorage.getItem(this.STORAGE_KEYS.VERSION) ?? ""
-  }
-
-  setLocalVersion(version: string): void {
-    localStorage.setItem(this.STORAGE_KEYS.VERSION, version)
-  }
-
-  //––– Generic helpers to load/save a network-map from localStorage –––
-  private loadMap<T>(key: keyof typeof this.STORAGE_KEYS): Record<string, T> {
-    try {
-      const raw = localStorage.getItem(this.STORAGE_KEYS[key])
-      if (!raw) return {}
-      const all = JSON.parse(raw) as NetworkMap<T>
-      return (all[this.network] as Record<string, T>) ?? {}
-    } catch (e) {
-      console.warn(`Error loading ${key} for ${this.network}:`, e)
-      return {}
-    }
-  }
-
-  private saveMap<T>(
-    key: keyof typeof this.STORAGE_KEYS,
-    mapForThisNetwork: Record<string, T>,
-  ): void {
-    try {
-      const raw = localStorage.getItem(this.STORAGE_KEYS[key])
-      const all = raw ? (JSON.parse(raw) as NetworkMap<T>) : ({} as NetworkMap<T>)
-      all[this.network] = mapForThisNetwork
-      localStorage.setItem(this.STORAGE_KEYS[key], JSON.stringify(all))
-    } catch (e) {
-      console.warn(`Error saving ${key} for ${this.network}:`, e)
-    }
-  }
-
-  private ensureArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
-    if (!this.artifactCache.has(this.network)) {
-      this.artifactCache.set(this.network, new Map())
-    }
-    return this.artifactCache.get(this.network)!
-  }
-
-  //––– Artifact cache –––
-  getArtifactCache(): Map<ContractName, Promise<ContractArtifact>> {
-    return this.ensureArtifactCache()
-  }
-  setArtifactCache(name: ContractName, artifactPromise: Promise<ContractArtifact>): void {
-    this.ensureArtifactCache().set(name, artifactPromise)
-  }
-
-  //––– Address map –––
-  getContractAddressMap(): Map<ContractName, AztecAddress> {
-    const obj = this.loadMap<string>("ADDRESSES")
-    return new Map(
-      Object.entries(obj).map(([name, address]) => [
-        name as ContractName,
-        AztecAddress.fromString(address),
-      ]),
-    )
-  }
-  getContractAddress(name: ContractName): AztecAddress | null {
-    const obj = this.loadMap<string>("ADDRESSES")
-    return obj[name] ? AztecAddress.fromString(obj[name]) : null
-  }
-  setContractAddress(name: ContractName, address: AztecAddress): void {
-    const obj = this.loadMap<string>("ADDRESSES")
-    obj[name] = address.toString()
-    this.saveMap("ADDRESSES", obj)
-  }
-  clearContractAddressMap(): void {
-    this.saveMap("ADDRESSES", {})
-  }
-
-  //––– Instances –––
-  getInstanceCache(): Map<AztecAddress, ContractInstanceWithAddress> {
-    const obj = this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    return new Map(
-      Object.entries(obj).map(([address, instance]) => [
-        AztecAddress.fromString(address),
-        instance,
-      ]),
-    )
-  }
-
-  setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void {
-    const obj = this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    obj[address.toString()] = instance
-    this.saveMap("INSTANCES", obj)
-  }
-
-  //---Artifact Hash Cache –––
-  getArtifactHashCache(): Map<ContractName, string> {
-    return new Map(Object.entries(this.loadMap<string>("ARTIFACT_HASH"))) as Map<
-      ContractName,
-      string
-    >
-  }
-  setArtifactHashCache(name: ContractName, hash: string): void {
-    const obj = this.loadMap<string>("ARTIFACT_HASH")
-    obj[name] = hash
-    this.saveMap("ARTIFACT_HASH", obj)
-  }
-
-  //––– Mysc Contract Data –––
-  getMyscContractData(): MyscContractData | null {
-    const obj = this.loadMap<MyscContractData>("MYSC")
-    return obj[this.network] ?? null
-  }
-
-  setMyscContractData(data: MyscContractData): void {
-    const obj = this.loadMap<MyscContractData>("MYSC")
-    obj[this.network] = data
-    this.saveMap("MYSC", obj)
-  }
-
-  removeContract(name: ContractName): void {
-    const address = this.getContractAddress(name)
-    if (!address) return
-
-    const obj = this.loadMap<string>("ADDRESSES")
-    delete obj[name]
-    this.saveMap("ADDRESSES", obj)
-
-    const obj2 = this.loadMap<string>("ARTIFACT_HASH")
-    delete obj2[name]
-    this.saveMap("ARTIFACT_HASH", obj2)
-
-    const obj3 = this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    delete obj3[address.toString()]
-    this.saveMap("INSTANCES", obj3)
-
-    // artifact cache
-    this.ensureArtifactCache().delete(name)
-  }
-
-  //––– Clear everything for *this* network –––
-  clear() {
-    try {
-      this.saveMap<string>("ARTIFACT_HASH", {})
-      this.saveMap<ContractInstanceWithAddress>("INSTANCES", {})
-      this.saveMap<MyscContractData>("MYSC", {})
-      this.clearContractAddressMap()
-      this.artifactCache.clear()
-      localStorage.removeItem(this.STORAGE_KEYS.VERSION)
-    } catch (error) {
-      console.warn("Error clearing localStorage:", error)
-    }
-  }
-}
-
-const DEFAULT_CONTRACTS_NAME = [
-  "obsidionAccount",
-  "obsidionDeployerFPC",
-  "webauthnModule",
-  "devModule",
-  "emailRegistry",
-  "identityRegistry",
-  "WETH",
-  "DAI",
-  "USDC",
-  "tokenDripper",
-  "accountEscrow",
-] as const
-
-export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
-
-export const isContractArtifact = (obj: any): obj is ContractArtifact => {
-  return obj && typeof obj === "object" && "functions" in obj && "name" in obj
-}
-
-const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOptions) => {
-  const dirPath = options?.dirPath || "../../src/artifacts/target"
-  let artifactJson = null
-
-  if (contract === "obsidionAccount") {
-    artifactJson = await dynamicImport(`${dirPath}/account/obsidion_account-ObsidionAccount.json`)
-  }
-  if (contract === "obsidionDeployerFPC") {
-    console.log("loading obsidion deployer fpc artifact")
-    artifactJson = await dynamicImport(
-      `${dirPath}/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
-    )
-  }
-  if (contract === "webauthnModule") {
-    artifactJson = await dynamicImport(
-      `${dirPath}/webauthn/webauthn_authenticator-WebauthnModule.json`,
-    )
-  }
-  if (contract === "devModule") {
-    artifactJson = await dynamicImport(`${dirPath}/dev/dev_authenticator-DevModule.json`)
-  }
-  if (contract === "emailRegistry") {
-    artifactJson = await dynamicImport(
-      `${dirPath}/email_registry/email_registry-EmailRegistry.json`,
-    )
-  }
-  if (contract === "identityRegistry") {
-    artifactJson = await dynamicImport(
-      `${dirPath}/identity_registry/identity_registry-IdentityRegistry.json`,
-    )
-  }
-  if (contract === "USDC" || contract === "DAI" || contract === "WETH") {
-    if (options?.useLocalArtifactForToken) {
-      artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
-    } else {
-      return (await import(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`))
-        .TokenContractArtifact as ContractArtifact
-    }
-  }
-  if (contract === "tokenDripper") {
-    if (options?.useLocalArtifactForToken) {
-      artifactJson = await dynamicImport(`${dirPath}/dripper/dripper-Dripper.json`)
-    } else {
-      return (
-        await import(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`)
-      ).DripperContractArtifact as ContractArtifact
-    }
-  }
-  if (contract === "accountEscrow") {
-    artifactJson = await dynamicImport(
-      `${dirPath}/account_escrow/account_escrow-AccountEscrow.json`,
-    )
-  }
-
-  return loadContractArtifact(artifactJson as NoirCompiledContract)
-}
-
-const dynamicImport = async (path: string) => {
-  return await import(/* @vite-ignore */ path)
-}
+import {
+  ArtifactOptions,
+  ContractName,
+  IContractServiceStorage,
+  NetworkType,
+  FetchFunction,
+} from "./types.js"
+import {
+  CONTRACT_SERVICE_VERSION,
+  DEFAULT_CONTRACTS,
+  DEFAULT_CONTRACTS_NAME,
+  MYSC_CONTRACTS_DATA,
+  networks,
+} from "./constants.js"
+import { BrowserContractServiceStorage, NodeContractServiceStorage } from "./storage.js"
+import { getHardcodedArtifact } from "./utils.js"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
 
@@ -434,11 +49,35 @@ export class ContractService {
   private artifactRegistryURL: string
   private contracts: ContractName[]
   private artifactOptions: ArtifactOptions
+  private fetch: FetchFunction
   // Singleton instance
   private static instance: ContractService | null = null
 
   /**
    * Get the singleton instance of ContractService
+   *
+   * @param node - Aztec node instance
+   * @param pxe - PXE instance
+   * @param network - Network type (testnet, sandbox, mainnet)
+   * @param artifactOptions - Artifact configuration options
+   * @param addressRegistryURL - URL for the address registry
+   * @param artifactRegistryURL - URL for the artifact registry
+   * @param contracts - List of contract names to manage
+   * @param fetchFunction - Custom fetch function (useful for different environments like React Native)
+   *
+   * @example
+   * // Browser/Node.js (uses global fetch)
+   * const service = ContractService.getInstance(node, pxe, network)
+   *
+   * @example
+   * // React Native with custom fetch
+   * import { fetch } from 'react-native-fetch-api'
+   * const service = ContractService.getInstance(node, pxe, network, undefined, undefined, undefined, undefined, fetch)
+   *
+   * @example
+   * // Testing with mock fetch
+   * const mockFetch = jest.fn()
+   * const service = ContractService.getInstance(node, pxe, network, undefined, undefined, undefined, undefined, mockFetch)
    */
   public static getInstance(
     node?: AztecNode,
@@ -448,6 +87,7 @@ export class ContractService {
     addressRegistryURL: string = ADDRESS_REGISTRY_URL,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
+    fetchFunction?: FetchFunction,
   ): ContractService {
     if (!ContractService.instance) {
       let storage: IContractServiceStorage
@@ -469,6 +109,7 @@ export class ContractService {
         artifactRegistryURL,
         contracts,
         artifactOptions,
+        fetchFunction,
       )
       console.log("ContractService instance created")
     }
@@ -491,6 +132,7 @@ export class ContractService {
     artifactRegistryURL: string,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
     artifactOptions?: ArtifactOptions,
+    fetchFunction?: FetchFunction,
   ) {
     this.storage = storage
     this.node = node
@@ -503,6 +145,8 @@ export class ContractService {
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
     }
+    // Use provided fetch function or default to global fetch
+    this.fetch = fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
   }
 
   /**
@@ -580,6 +224,35 @@ export class ContractService {
   }
 
   /**
+   * Get the current fetch function
+   */
+  public getFetchFunction(): FetchFunction {
+    return this.fetch
+  }
+
+  /**
+   * Set the fetch function (useful for testing or different environments)
+   *
+   * @param fetchFunction - Custom fetch function
+   *
+   * @example
+   * // Switch to a custom fetch implementation
+   * import { fetch as customFetch } from 'some-fetch-library'
+   * contractService.setFetchFunction(customFetch)
+   *
+   * @example
+   * // For testing with mocked responses
+   * const mockFetch = jest.fn().mockResolvedValue({
+   *   ok: true,
+   *   json: () => Promise.resolve({ mockData: true })
+   * })
+   * contractService.setFetchFunction(mockFetch)
+   */
+  public setFetchFunction(fetchFunction: FetchFunction): void {
+    this.fetch = fetchFunction
+  }
+
+  /**
    * Fetch registry data from the Obsidion registry
    */
   public async fetchAddressesForRegistry(): Promise<void> {
@@ -590,7 +263,7 @@ export class ContractService {
 
     try {
       // TODO: make this promise
-      const response = await fetch(this.addressRegistryURL)
+      const response = await this.fetch(this.addressRegistryURL)
 
       if (!response.ok) {
         throw new Error(`Failed to fetch registry: ${response.statusText}`)
@@ -625,7 +298,10 @@ export class ContractService {
         // special cases
         const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
         if (obsidionDeployerFPCSigningKey) {
-          this.setMyscContractData("obsidionDeployerFPCSigningKey", obsidionDeployerFPCSigningKey)
+          this.setMyscContractData(
+            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+            obsidionDeployerFPCSigningKey,
+          )
         }
       }
 
@@ -891,7 +567,7 @@ export class ContractService {
     // Create and store the fetch promise
     const fetchPromise = (async () => {
       try {
-        const response = await fetch(`${this.artifactRegistryURL}/${artifactHash}`, {
+        const response = await this.fetch(`${this.artifactRegistryURL}/${artifactHash}`, {
           method: "GET",
           headers: {
             "Content-Type": "application/json",
@@ -1026,7 +702,9 @@ export class ContractService {
       }
 
       // Register Account if the contract is obsidionDeployerFPC
-      const obsidionDeployerFPCAddress = this.storage.getContractAddress("obsidionDeployerFPC")
+      const obsidionDeployerFPCAddress = this.storage.getContractAddress(
+        DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      )
       if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {
         await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
       }
@@ -1094,7 +772,7 @@ export class ContractService {
       const address = instance.address
       const contractMetadata = await this.pxe.getContractMetadata(address)
       if (!contractMetadata || !contractMetadata.contractInstance) {
-        const artifact = await this.getArtifactForContract("obsidionAccount")
+        const artifact = await this.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
 
         // Register the contract
         await this.pxe.registerContract({
@@ -1136,9 +814,9 @@ export class ContractService {
   public getMyscContractData(key: string): string | boolean | null {
     const data = this.storage.getMyscContractData()
 
-    if (key === "obsidionDeployerFPCSigningKey" && data) {
+    if (key === MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey && data) {
       return data.obsidionDeployerFPCSigningKey
-    } else if (key === "burnerContract" && data) {
+    } else if (key === MYSC_CONTRACTS_DATA.burnerContract && data) {
       return data.burnerContract
     }
 
@@ -1155,9 +833,9 @@ export class ContractService {
       }
     }
 
-    if (key === "obsidionDeployerFPCSigningKey" && myscContractData) {
+    if (key === MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey && myscContractData) {
       myscContractData.obsidionDeployerFPCSigningKey = data as string
-    } else if (key === "burnerContract" && myscContractData) {
+    } else if (key === MYSC_CONTRACTS_DATA.burnerContract && myscContractData) {
       myscContractData.burnerContract = data as boolean
     }
 
@@ -1197,5 +875,10 @@ export class ContractService {
 
   public clearInstanceCache() {
     this.storage.getInstanceCache().clear()
+  }
+
+  public async forceClearAllCache() {
+    this.storage.clearAll()
+    await new Promise((resolve) => setTimeout(resolve, 1000))
   }
 }

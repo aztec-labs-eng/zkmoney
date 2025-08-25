@@ -13,7 +13,7 @@ import {
 } from "@aztec/aztec.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
-import { ContractService } from "../services/ContractService.js"
+import { ContractService } from "../services/index.js"
 
 /// TODO: From next deployment, we will have constant signing keys as
 /// validation in this contract isn't actually needed anymore.
