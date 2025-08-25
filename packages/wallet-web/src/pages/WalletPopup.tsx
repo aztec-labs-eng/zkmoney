@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react"
-import { obsidionLogoDark2, obsidionLogoLight2 } from "@obsidion/front-core"
 import { GlobeIcon } from "lucide-react"
 import { PXE } from "@aztec/aztec.js"
 import {
+  obsidionLogoDark2,
+  obsidionLogoLight2,
   ExtraParams,
   AccountStorage,
   RpcQueueRequest,

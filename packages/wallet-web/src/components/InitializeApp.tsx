@@ -478,7 +478,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }
 
   const resetNetwork = async () => {
-    await handleResetNetwork()
+    const message = `Are you sure you want to reset all data for Sandbox? This will clear all accounts, balances, tokens, and contacts for this network.`
+
+    if (window.confirm(message)) {
+      const success = await handleResetNetwork()
+      if (success) {
+        window.location.reload()
+      }
+    } else {
+      console.log("handleResetNetwork: User cancelled")
+    }
   }
 
   useEffect(() => {
@@ -529,7 +538,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
                 <button
                   className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium"
-                  onClick={handleSwitchNetwork}
+                  onClick={async () => {
+                    await handleSwitchNetwork()
+                    window.location.reload()
+                  }}
                 >
                   Switch Network to{" "}
                   {currentNetwork && currentNetwork.type === NETWORK.TESTNET

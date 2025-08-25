@@ -213,11 +213,9 @@ export const useContractService = (
       )
     } else if (resetConfirmation.type === "minor") {
       // perform minor version bump
-      if (!storageAdapter) {
-        console.error("No storage adapter found")
-        return null
+      if (storageAdapter) {
+        await storageAdapter.clear()
       }
-      await storageAdapter.clear()
     }
 
     setResetConfirmation({ isOpen: false, type: null })

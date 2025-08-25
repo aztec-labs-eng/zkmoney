@@ -147,9 +147,10 @@ export function Header({
             </div>
             <div className="mt-3 flex gap-2">
               <button
-                onClick={() => {
+                onClick={async () => {
                   if (_selectedNetwork) {
-                    handleSwitchNetwork(_selectedNetwork)
+                    await handleSwitchNetwork(_selectedNetwork)
+                    window.location.reload()
                   }
                 }}
                 disabled={_selectedNetwork?.current}

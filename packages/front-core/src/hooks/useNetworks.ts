@@ -35,8 +35,8 @@ export const useNetworks = () => {
     return 0
   })
 
-  const handleSwitchNetwork = async (selectedNetwork: NetworkConfig) => {
-    if (!selectedNetwork) return
+  const handleSwitchNetwork = async (selectedNetwork: NetworkConfig): Promise<boolean> => {
+    if (!selectedNetwork) return false
     setIsSwitchingNetwork(true)
     // Update networks array to mark the selected network as current
     const updatedNetworks = networks.map((network) => ({
@@ -46,10 +46,17 @@ export const useNetworks = () => {
 
     setNetworks(updatedNetworks)
 
-    // Save the updated networks to storage
-    await NetworkStorage.get().switchNetwork(selectedNetwork.name)
-    setIsSwitchingNetwork(false)
-    window.location.reload()
+    try {
+      // Save the updated networks to storage
+      await NetworkStorage.get().switchNetwork(selectedNetwork.name)
+      setIsSwitchingNetwork(false)
+
+      return true
+    } catch (err) {
+      console.error("Failed to switch network:", err)
+      setIsSwitchingNetwork(false)
+      return false
+    }
   }
 
   const handleAddNetwork = async (network: NetworkConfig) => {
@@ -67,11 +74,9 @@ export const useNetworks = () => {
     if (networks.length <= 1) return
     if (networkToRemove.current) return
 
-    if (window.confirm(`Are you sure you want to remove ${networkToRemove.displayName}?`)) {
-      setNetworks(networks.filter((n) => n.name !== networkToRemove.name))
-      await resetStorageForNetwork(networkToRemove.name)
-      await NetworkStorage.get().removeNetworkConfig(networkToRemove.name)
-    }
+    setNetworks(networks.filter((n) => n.name !== networkToRemove.name))
+    await resetStorageForNetwork(networkToRemove.name)
+    await NetworkStorage.get().removeNetworkConfig(networkToRemove.name)
   }
 
   const handleEditNetwork = async (network: NetworkConfig) => {
@@ -88,34 +93,26 @@ export const useNetworks = () => {
     }
   }
 
-  const handleResetNetwork = async (sandboxRestart: boolean = false) => {
-    if (!selectedNetwork) return
+  const handleResetNetwork = async (): Promise<boolean> => {
+    if (!selectedNetwork) return false
 
-    const message = sandboxRestart
-      ? `It seems that you restarted sandbox "${selectedNetwork.displayName}". Reset all data, e.g. accounts, contracts, tokens, etc?`
-      : `Are you sure you want to reset all data for ${selectedNetwork.displayName}? This will clear all accounts, balances, tokens, and contacts for this network.`
+    // Check if the network ID has changed and update accordingly
+    try {
+      await resetStorageForNetwork(selectedNetwork.name)
 
-    if (window.confirm(message)) {
-      // Check if the network ID has changed and update accordingly
-      try {
-        await resetStorageForNetwork(selectedNetwork.name)
+      const currentNetwork = await NetworkStorage.get().getNetwork()
+      const newNetworkId = await NetworkStorage.get().getNetworkId(currentNetwork.nodeUrl)
 
-        const currentNetwork = await NetworkStorage.get().getNetwork()
-        const newNetworkId = await NetworkStorage.get().getNetworkId(currentNetwork.nodeUrl)
-
-        if (currentNetwork.id !== newNetworkId) {
-          // Update the network with the new ID
-          const updatedNetwork = { ...currentNetwork, id: newNetworkId }
-          await NetworkStorage.get().updateNetwork(currentNetwork.name, updatedNetwork)
-        }
-
-        window.location.reload()
-      } catch (error) {
-        console.error("Failed to reset network:", error)
+      if (currentNetwork.id !== newNetworkId) {
+        // Update the network with the new ID
+        const updatedNetwork = { ...currentNetwork, id: newNetworkId }
+        await NetworkStorage.get().updateNetwork(currentNetwork.name, updatedNetwork)
       }
-      // Reload the page to ensure all state is refreshed
-    } else {
-      console.log("handleResetNetwork: User cancelled")
+
+      return true
+    } catch (error) {
+      console.error("Failed to reset network:", error)
+      return false
     }
   }
 

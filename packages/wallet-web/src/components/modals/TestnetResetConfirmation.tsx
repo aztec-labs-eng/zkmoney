@@ -7,7 +7,6 @@ interface TestnetResetConfirmationProps {
   onConfirm: () => Promise<void>
   onCancel: () => void
   networkName?: string
-  resetMessage?: string
   resetType?: "minor" | "patch" | null
 }
 
@@ -16,7 +15,6 @@ export function TestnetResetConfirmation({
   onConfirm,
   onCancel,
   networkName,
-  resetMessage,
   resetType,
 }: TestnetResetConfirmationProps) {
   const [isStateWipe, setIsStateWipe] = useState(false)
@@ -61,12 +59,9 @@ export function TestnetResetConfirmation({
         networkName || "testnet"
       } have been updated. Obsidion needs to reset affected data to ensure compatibility.`
     }
-    return (
-      resetMessage ||
-      `A new version of the ${
-        networkName || "testnet"
-      } has been deployed. Obsidion needs to reset all local data to ensure compatibility with the new deployment.`
-    )
+    return `A new version of the ${
+      networkName || "testnet"
+    } has been deployed. Obsidion needs to reset all local data to ensure compatibility with the new deployment.`
   }
 
   const getResetItems = () => {

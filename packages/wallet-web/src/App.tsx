@@ -1,11 +1,23 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { useEffect } from "react"
 import Plausible from "plausible-tracker"
-import { ObsidionAppProvider, ObsidionCoreProvider, useStorageContext } from "@obsidion/front-core"
+import {
+  ObsidionAppProvider,
+  ObsidionCoreProvider,
+  useContractServiceContext,
+  useNetworkContext,
+  useStorageContext,
+} from "@obsidion/front-core"
 import "./index.css"
 import { ObsidionModalProvider } from "./contexts"
 import { useAuthenticator, useCommunicator } from "./hooks"
-import { Legal, PrivacyPolicy, TermsOfService, NotFound } from "./components"
+import {
+  Legal,
+  PrivacyPolicy,
+  TermsOfService,
+  NotFound,
+  TestnetResetConfirmation,
+} from "./components"
 import { Main, WalletPopup } from "./pages"
 import {
   ENV,
@@ -49,9 +61,18 @@ export default App
 // exists to use useAuthenticator hook under ObsidionCoreProvider
 const AppInner = () => {
   const { storageAdapter } = useStorageContext()
+  const contractService = useContractServiceContext()
+  const { currentNetwork } = useNetworkContext()
 
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <TestnetResetConfirmation
+        isOpen={contractService.resetConfirmation.isOpen}
+        onConfirm={contractService.handleResetConfirm}
+        onCancel={contractService.handleResetCancel}
+        networkName={currentNetwork?.name || "testnet"}
+        resetType={contractService.resetConfirmation.type}
+      />
       <Routes>
         <Route path="/sign" element={<WalletPopup />} />
         <Route path="/legal" element={<Legal />} />

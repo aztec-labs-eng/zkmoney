@@ -8,8 +8,10 @@ import { AccountCreateModalProvider, PaymentLinkProvider } from "./"
  */
 export const ObsidionModalProvider = ({ children }: { children: ReactNode }) => {
   return (
-    <AccountCreateModalProvider>
-      <PaymentLinkProvider>{children}</PaymentLinkProvider>
-    </AccountCreateModalProvider>
+    <>
+      <AccountCreateModalProvider>
+        <PaymentLinkProvider>{children}</PaymentLinkProvider>
+      </AccountCreateModalProvider>
+    </>
   )
 }
