@@ -4,7 +4,7 @@ import { NETWORK, NetworkStorage } from "src/backend/storages"
 import { assert } from "ts-essentials"
 
 export const validateChain = async (chainId: string) => {
-  const network = await NetworkStorage.get().getNetworkSync()
+  const network = await NetworkStorage.get().getNetwork()
   let expectedChainId = 0
   if (network.type === NETWORK.SANDBOX) {
     expectedChainId = chains.sandbox.id

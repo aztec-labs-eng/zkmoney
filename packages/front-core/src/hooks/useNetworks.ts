@@ -100,7 +100,7 @@ export const useNetworks = () => {
       try {
         await resetStorageForNetwork(selectedNetwork.name)
 
-        const currentNetwork = await NetworkStorage.get().getNetworkSync()
+        const currentNetwork = await NetworkStorage.get().getNetwork()
         const newNetworkId = await NetworkStorage.get().getNetworkId(currentNetwork.nodeUrl)
 
         if (currentNetwork.id !== newNetworkId) {

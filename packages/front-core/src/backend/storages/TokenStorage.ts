@@ -29,7 +29,7 @@ export class TokenStorage {
 
   public async loadTokensFromLocalStorage(): Promise<Map<string, Token>> {
     try {
-      const network = (await NetworkStorage.get().getNetworkSync()).name
+      const network = (await NetworkStorage.get().getNetwork()).name
       const allTokens = await this.getAllNetworkTokens()
       const networkTokens = allTokens[network] || []
       return new Map(networkTokens)
@@ -40,7 +40,7 @@ export class TokenStorage {
   }
 
   private async saveTokensToLocalStorage(tokens: Map<string, Token>) {
-    const network = (await NetworkStorage.get().getNetworkSync()).name
+    const network = (await NetworkStorage.get().getNetwork()).name
     const allTokens = await this.getAllNetworkTokens()
 
     if (tokens) {

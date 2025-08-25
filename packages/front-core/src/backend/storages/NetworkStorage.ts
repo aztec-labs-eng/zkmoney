@@ -98,29 +98,6 @@ export class NetworkStorage {
     return currentNetwork
   }
 
-  // special method for getting the network name without async
-  public async getNetworkSync(): Promise<NetworkConfig> {
-    let configsJson = await this.storage.getItem(NETWORK_STORAGE_KEY)
-    if (!configsJson) {
-      // search for network with current being true from defaultNetworks
-      const currentNetwork = this.defaultNetworks.find((network) => network.current)
-      if (!currentNetwork) {
-        throw new Error("No current network found")
-      }
-
-      return currentNetwork
-    }
-
-    const configs = JSON.parse(configsJson) as Record<string, NetworkConfig>
-    const currentNetwork = Object.values(configs).find((config) => config.current)
-
-    if (!currentNetwork) {
-      throw new Error("No current network found")
-    }
-
-    return currentNetwork
-  }
-
   public async addNetwork(network: NetworkConfig) {
     const networkConfigs = await this.getAllNetworkConfigs()
 
@@ -249,7 +226,7 @@ export class NetworkStorage {
   }
 
   public async isProd(): Promise<boolean> {
-    const network = await this.getNetworkSync()
+    const network = await this.getNetwork()
     return network.type === NETWORK.TESTNET
   }
 

@@ -47,7 +47,7 @@ export const useContractService = (
       if (!pxe || !aztecNode || !currentNetwork || contractService) return
 
       try {
-        const network = await NetworkStorage.get().getNetworkSync()
+        const network = await NetworkStorage.get().getNetwork()
         console.log("initializing contract service: ", network)
         setContractService(
           ContractService.getInstance(aztecNode, pxe, network.type as any, {

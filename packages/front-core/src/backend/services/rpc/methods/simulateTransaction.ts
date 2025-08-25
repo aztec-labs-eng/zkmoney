@@ -94,7 +94,7 @@ export const simulateTransaction = z
     )
 
     try {
-      const nodeUrl = (await NetworkStorage.get().getNetworkSync()).nodeUrl
+      const nodeUrl = (await NetworkStorage.get().getNetwork()).nodeUrl
       const aztecNode = createAztecNodeClient(nodeUrl)
 
       const contractsRegistered = requestParam.registerContracts.length > 0

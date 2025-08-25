@@ -18,7 +18,7 @@ export const resetStorageForNetwork = async (networkName: string) => {
   console.log("resetStorageForNetwork: Starting reset for network", networkName)
 
   try {
-    const network = await NetworkStorage.get().getNetworkSync()
+    const network = await NetworkStorage.get().getNetwork()
     // set isInitialized to false
     network.isInitialized = false
     await NetworkStorage.get().updateNetwork(network.name, network)

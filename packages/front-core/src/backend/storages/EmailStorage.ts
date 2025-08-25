@@ -138,7 +138,7 @@ export class LastJwkIdUpdateStorage {
   }
 
   public async clearForCurrentNetwork() {
-    const network = await NetworkStorage.get().getNetworkSync()
+    const network = await NetworkStorage.get().getNetwork()
     const stored = await this.storage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
     if (!stored) return
 

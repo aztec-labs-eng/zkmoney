@@ -377,7 +377,7 @@ export class TransactionStore {
 
     try {
       // Get node instance to query transaction receipts
-      const network = await NetworkStorage.get().getNetworkSync()
+      const network = await NetworkStorage.get().getNetwork()
       const node = createAztecNodeClient(network.nodeUrl)
 
       for (const tx of pendingContractCalls) {

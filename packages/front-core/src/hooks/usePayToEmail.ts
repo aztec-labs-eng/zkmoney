@@ -489,7 +489,7 @@ export const usePayToEmail = () => {
     txHash: string,
     networkId: string,
   ): Promise<boolean> => {
-    const network = (await NetworkStorage.get().getNetworkSync()).type
+    const network = (await NetworkStorage.get().getNetwork()).type
     if (network === NETWORK.SANDBOX) {
       console.log("Skipping paylink email in sandbox")
       return false

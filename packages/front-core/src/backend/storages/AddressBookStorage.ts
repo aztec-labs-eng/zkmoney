@@ -101,7 +101,7 @@ export class AddressBookStorage {
   }
 
   private async getCurrentNetworkEntries(): Promise<AddressEntry[]> {
-    const network = (await NetworkStorage.get().getNetworkSync()).name
+    const network = (await NetworkStorage.get().getNetwork()).name
     if (!this.networkEntriesMap[network]) {
       this.networkEntriesMap[network] = []
     }
@@ -202,7 +202,7 @@ export class AddressBookStorage {
       if (conflictingEntry) {
         // Remove by filtering out the conflicting entry directly
         const updatedEntries = networkEntries.filter((e) => e.address !== conflictingEntry.address)
-        this.networkEntriesMap[(await NetworkStorage.get().getNetworkSync()).name] = updatedEntries
+        this.networkEntriesMap[(await NetworkStorage.get().getNetwork()).name] = updatedEntries
 
         // Update our entry index since the array might have changed
         const newEntryIndex = updatedEntries.findIndex((e) => e.address === originalAddress)
@@ -315,13 +315,14 @@ export class AddressBookStorage {
 
   public async removeEntry(address: string): Promise<void> {
     const networkEntries = await this.getCurrentNetworkEntries()
-    this.networkEntriesMap[(await NetworkStorage.get().getNetworkSync()).name] =
-      networkEntries.filter((entry) => entry.address !== address)
+    this.networkEntriesMap[(await NetworkStorage.get().getNetwork()).name] = networkEntries.filter(
+      (entry) => entry.address !== address,
+    )
     await this.saveToStorage()
   }
 
   public async removeAllEntries(): Promise<void> {
-    this.networkEntriesMap[(await NetworkStorage.get().getNetworkSync()).name] = []
+    this.networkEntriesMap[(await NetworkStorage.get().getNetwork()).name] = []
     await this.saveToStorage()
   }
 

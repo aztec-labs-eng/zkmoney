@@ -32,7 +32,7 @@ export function useObsidionBridge(isPopup: boolean) {
       if (!isPopup) return
 
       setUiManager(new UIManager())
-      const network = await NetworkStorage.get().getNetworkSync()
+      const network = await NetworkStorage.get().getNetwork()
       if (network) {
         const networkName = network.type.charAt(0).toUpperCase() + network.type.slice(1)
         setCurrentNetworkName(networkName)

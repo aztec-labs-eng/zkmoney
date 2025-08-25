@@ -34,7 +34,7 @@ vi.mock("../../src/backend/storages", () => ({
     getAccount: vi.fn(),
   },
   NetworkStorage: {
-    getNetworkSync: vi.fn(),
+    getNetwork: vi.fn(),
   },
 }))
 
@@ -199,7 +199,7 @@ describe("TransactionStore", () => {
     vi.mocked(AccountStorage.getCurrentAccount).mockReturnValue(mockAccountState)
     vi.mocked(AccountStorage.updateAccount).mockImplementation(() => {})
     vi.mocked(AccountStorage.getAccount).mockReturnValue(mockAccountState)
-    vi.mocked(NetworkStorage.getNetworkSync).mockReturnValue(mockNetworkConfig)
+    vi.mocked(NetworkStorage.getNetwork).mockReturnValue(mockNetworkConfig)
 
     // Mock TransactionQueueManager
     mockTransactionQueueService = {

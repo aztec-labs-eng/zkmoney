@@ -46,7 +46,7 @@ export class AccountStorage {
   }
 
   private async getCurrentNetworkData(): Promise<NetworkWalletData> {
-    const network = (await NetworkStorage.get().getNetworkSync()).name
+    const network = (await NetworkStorage.get().getNetwork()).name
     const walletData = await this.getNetworkWalletData()
     if (!walletData[network]) {
       walletData[network] = {
@@ -61,7 +61,7 @@ export class AccountStorage {
   private async saveAccounts(accounts: Map<number, AccountState>) {
     const accountsArray = Array.from(accounts.entries())
     const walletData = await this.getNetworkWalletData()
-    const network = (await NetworkStorage.get().getNetworkSync()).name
+    const network = (await NetworkStorage.get().getNetwork()).name
     walletData[network] = {
       ...walletData[network],
       accounts: accountsArray,
@@ -224,7 +224,7 @@ export class AccountStorage {
 
   public async setCurrentIndex(index: number | undefined) {
     const walletData = await this.getNetworkWalletData()
-    const network = (await NetworkStorage.get().getNetworkSync()).name
+    const network = (await NetworkStorage.get().getNetwork()).name
     walletData[network] = {
       ...walletData[network],
       currentIndex: index,

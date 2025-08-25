@@ -41,6 +41,6 @@ export const LOG_PREFIX = "[TransactionStore]" as const
 
 // util mtehod to get estimated time for a transaction
 export const getEstTime = async (time?: number) => {
-  const network = await NetworkStorage.get().getNetworkSync()
+  const network = await NetworkStorage.get().getNetwork()
   return network.type === NETWORK.TESTNET ? time || 180000 : 20000 // 20 secs for sandbox
 }
