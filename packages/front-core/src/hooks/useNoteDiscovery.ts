@@ -4,7 +4,7 @@ import { NotesFilter } from "@aztec/stdlib/note"
 import {
   useAssetContext,
   useAccountContext,
-  useNetworkContext,
+  useAztecContext,
   useUIConfigContext,
 } from "src/contexts"
 import { AccountStorage, TokenStorage } from "src/backend"
@@ -24,7 +24,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
   } = options
   const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()
   const { obsidionAccount, switchAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { showNotes } = useUIConfigContext()
 
   const [notes, setNotes] = useState<NoteStore[]>([])

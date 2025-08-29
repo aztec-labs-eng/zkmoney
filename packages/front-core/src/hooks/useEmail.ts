@@ -22,9 +22,9 @@ import {
 } from "src/backend"
 import {
   useAccountContext,
-  useNetworkContext,
   useContractServiceContext,
   useUserPreferencesContext,
+  useAztecContext,
 } from "src/contexts"
 import { debounce } from "lodash-es"
 
@@ -53,7 +53,7 @@ export enum EmailAction {
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const useEmail = (registryUrl: string, googleClientId: string) => {
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useAztecContext()
   const { obsidionDeployer } = useContractServiceContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,

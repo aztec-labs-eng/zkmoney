@@ -13,7 +13,7 @@ import {
   NETWORK,
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
-  useNetworkContext,
+  useAztecContext,
   useContractServiceContext,
   useEmailContext,
   useIdentityContext,
@@ -24,7 +24,7 @@ import { useAuthenticator } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
-  const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
+  const { pxe, aztecNode, networkStatus, currentNetwork } = useAztecContext()
   const { contractService, obsidionDeployer, setObsidionDeployer } = useContractServiceContext()
   const { emailRegistryService } = useEmailContext()
   const { identityRegistryService } = useIdentityContext()

@@ -1,6 +1,6 @@
 export * from "./useAccountContext"
 export * from "./useAssetContext"
-export * from "./useNetworkContext"
+export * from "./useAztecContext"
 export * from "./useUIConfigContext"
 export * from "./useUserPreferencesContext"
 export * from "./useContractServiceContext"

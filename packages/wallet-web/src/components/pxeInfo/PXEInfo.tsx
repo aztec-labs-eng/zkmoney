@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { type NodeInfo } from "@aztec/aztec.js"
-import { useNetworkContext } from "@obsidion/front-core"
+import { useAztecContext } from "@obsidion/front-core"
 import { KeyValueTable } from "./KeyValueTable"
 import { ArrayTable } from "./ArrayTable"
 import { BlockInfo } from "./BlockInfo"
@@ -20,7 +20,7 @@ interface PXEInfoProps {
 }
 
 export function PXEInfo({ activeSection }: PXEInfoProps) {
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const [pxeInfo, setPxeInfo] = useState<PXEInfo>({
     nodeInfo: null,
     contracts: [],

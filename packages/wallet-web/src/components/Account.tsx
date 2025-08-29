@@ -12,7 +12,7 @@ import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
-  useNetworkContext,
+  useAztecContext,
   AccountStorage,
   Account,
 } from "@obsidion/front-core"
@@ -22,7 +22,7 @@ import { AccountsManager, AccountRename, ReceiveFunds } from "src/components"
 import numeral from "numeral"
 
 export function AccountDisplay() {
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { showUnlockModal, obsidionAccount } = useAccountContext()
   const { assets, loadAssets, tokenService, assetsLoading, saveSelectedAsset } = useAssetContext()
   const { showAccountCreateModal } = useAccountCreateModal()

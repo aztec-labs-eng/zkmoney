@@ -9,7 +9,7 @@ import {
   AUTH_TYPE,
 } from "@obsidion/sdk"
 import {
-  useNetworkContext,
+  useAztecContext,
   useContractServiceContext,
   AccountStorage,
   DevModeAuthenticatorServiceStorageBrowser,
@@ -20,7 +20,7 @@ const storeSecretKeyToLocalStorage =
   import.meta.env.VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE === "true"
 
 export const useAuthenticator = () => {
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useAztecContext()
   const { obsidionDeployer, getObsidionDeployer } = useContractServiceContext()
   const [webAuthnAuthenticatorService, setWebAuthnService] =
     useState<WebAuthnAuthenticatorService | null>(null)

@@ -5,7 +5,7 @@ import {
   ObsidionAppProvider,
   ObsidionCoreProvider,
   useContractServiceContext,
-  useNetworkContext,
+  useAztecContext,
   useStorageContext,
 } from "@obsidion/front-core"
 import "./index.css"
@@ -64,7 +64,7 @@ export default App
 const AppInner = () => {
   const { storageAdapter } = useStorageContext()
   const contractService = useContractServiceContext()
-  const { currentNetwork, initializePXE, setPXE } = useNetworkContext()
+  const { currentNetwork, initializePXE, setPXE } = useAztecContext()
 
   useEffect(() => {
     const initPXE = async () => {

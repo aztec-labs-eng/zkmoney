@@ -17,7 +17,7 @@ import {
   AddressEntry,
   Asset,
   useAssetContext,
-  useNetworkContext,
+  useAztecContext,
   useEmailContext,
   usePayToEmail,
   useAutoEmailLookup,
@@ -38,7 +38,7 @@ export function PayToEmail() {
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(assets?.[0] || null)
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
 
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({

@@ -7,7 +7,7 @@ import { JwtInput, TokenService } from "@obsidion/sdk"
 import {
   TokenStorage,
   useAccountContext,
-  useNetworkContext,
+  useAztecContext,
   useEmailContext,
   usePayToEmail,
 } from "@obsidion/front-core"
@@ -18,7 +18,7 @@ import assert from "assert"
 export function ClaimFromEmail() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useAztecContext()
   const { obsidionAccount, accountExists } = useAccountContext()
   const { showAccountCreateModal } = useAccountCreateModal()
   const { emailRegistryService, nonce, processGoogleCredential } = useEmailContext()

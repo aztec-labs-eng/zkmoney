@@ -17,7 +17,7 @@ import {
   Visibility,
 } from "@obsidion/sdk"
 import { Asset } from "src/types"
-import { useAccountContext, useNetworkContext } from "src/contexts"
+import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
 import { UseCommunicator } from "./useAccount"
 
@@ -29,7 +29,7 @@ export type LoadAssetsOptions = {
 }
 
 export const useAsset = (useCommunicator: UseCommunicator) => {
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)

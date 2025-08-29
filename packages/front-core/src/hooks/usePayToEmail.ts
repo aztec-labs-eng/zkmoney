@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { useAccountContext, useAssetContext, useNetworkContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useAztecContext } from "src/contexts"
 import {
   PayToEmailService,
   JwtInput,
@@ -67,7 +67,7 @@ export const usePayToEmail = () => {
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { autoAddEmailRecipient, registryUrl } = useEmailContext()
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useAztecContext()
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)

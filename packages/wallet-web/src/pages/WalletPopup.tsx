@@ -9,7 +9,7 @@ import {
   RpcQueueRequest,
   ConnectionStorage,
   useObsidionBridge,
-  useNetworkContext,
+  useAztecContext,
 } from "@obsidion/front-core"
 import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
 import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit, WarningModal } from "src/components"
@@ -17,7 +17,6 @@ import { POPUP_MESSAGE_TYPES, useBroadCastChannel, PopupMessage, usePopupAccount
 import { getWalletURL, isDefined } from "src/utils"
 
 export function WalletPopup() {
-  const { currentNetwork, initializePXE, setPXE } = useNetworkContext()
   const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = usePopupAccount()
   const { sendMessage } = useBroadCastChannel()
   const {

@@ -1,32 +1,28 @@
 import { useEffect, useState } from "react"
 import { NetworkConfig, NetworkStorage, resetStorageForNetwork } from "src/backend"
-import { useNetworkContext } from "src/contexts"
+import { useAztecContext } from "src/contexts"
 
 export const useNetworks = () => {
-  const {
-    currentNetwork: selectedNetwork,
-    setCurrentNetwork: setSelectedNetwork,
-    networks,
-    setNetworks,
-  } = useNetworkContext()
+  const [editingNetwork, setEditingNetwork] = useState<NetworkConfig | null>(null)
+
+  const { networks, setNetworks, currentNetwork, setCurrentNetwork } = useAztecContext()
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
-  const [editingNetwork, setEditingNetwork] = useState<NetworkConfig | null>(null)
   const [isSwitchingNetwork, setIsSwitchingNetwork] = useState(false)
 
   useEffect(() => {
     const initNetworkId = async () => {
       // If no id, get it from the node
-      if (selectedNetwork && selectedNetwork.id === "") {
-        const newNetworkId = await NetworkStorage.get().getNetworkId(selectedNetwork.nodeUrl)
-        await NetworkStorage.get().updateNetwork(selectedNetwork.name, {
-          ...selectedNetwork,
+      if (currentNetwork && currentNetwork.id === "") {
+        const newNetworkId = await NetworkStorage.get().getNetworkId(currentNetwork.nodeUrl)
+        await NetworkStorage.get().updateNetwork(currentNetwork.name, {
+          ...currentNetwork,
           id: newNetworkId,
         })
       }
     }
     initNetworkId()
-  }, [selectedNetwork])
+  }, [currentNetwork])
 
   // Sort networks to show current network at the top
   const sortedNetworks = [...networks].sort((a, b) => {
@@ -94,19 +90,19 @@ export const useNetworks = () => {
   }
 
   const handleResetNetwork = async (): Promise<boolean> => {
-    if (!selectedNetwork) return false
+    if (!currentNetwork) return false
 
     // Check if the network ID has changed and update accordingly
     try {
-      await resetStorageForNetwork(selectedNetwork.name)
+      await resetStorageForNetwork(currentNetwork.name)
 
-      const currentNetwork = await NetworkStorage.get().getNetwork()
-      const newNetworkId = await NetworkStorage.get().getNetworkId(currentNetwork.nodeUrl)
+      const storedNetwork = await NetworkStorage.get().getNetwork()
+      const newNetworkId = await NetworkStorage.get().getNetworkId(storedNetwork.nodeUrl)
 
-      if (currentNetwork.id !== newNetworkId) {
+      if (storedNetwork.id !== newNetworkId) {
         // Update the network with the new ID
-        const updatedNetwork = { ...currentNetwork, id: newNetworkId }
-        await NetworkStorage.get().updateNetwork(currentNetwork.name, updatedNetwork)
+        const updatedNetwork = { ...storedNetwork, id: newNetworkId }
+        await NetworkStorage.get().updateNetwork(storedNetwork.name, updatedNetwork)
       }
 
       return true
@@ -118,13 +114,13 @@ export const useNetworks = () => {
 
   return {
     networks,
-    selectedNetwork,
+    currentNetwork,
     isSwitchingNetwork,
     isAddModalOpen,
     isEditModalOpen,
     editingNetwork,
     sortedNetworks,
-    setSelectedNetwork,
+    setCurrentNetwork,
     setIsAddModalOpen,
     setIsEditModalOpen,
     setEditingNetwork,

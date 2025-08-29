@@ -17,7 +17,7 @@ import {
   Token,
   useAssetContext,
   useUIConfigContext,
-  useNetworkContext,
+  useAztecContext,
   useAccountContext,
   useContractServiceContext,
   useFaucet,
@@ -31,7 +31,7 @@ import { useCopyText } from "src/hooks"
 const ITEMS_PER_PAGE = 10
 
 export function Balance() {
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount, accountExists } = useAccountContext()

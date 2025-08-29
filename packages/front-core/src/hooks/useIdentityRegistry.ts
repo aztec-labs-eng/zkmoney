@@ -13,7 +13,7 @@ import {
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { getEstTime, IdentityStorage, TransactionService } from "src/backend"
-import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
+import { useAztecContext, useContractServiceContext, useAccountContext } from "src/contexts"
 import { getWalletLogoUrl } from "src/utils"
 
 export interface VerificationStatus {
@@ -30,7 +30,7 @@ export enum IDAction {
 }
 
 export const useIdentityRegistry = () => {
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
   const [identityRegistryService, setIdentityRegistryService] =

@@ -3,7 +3,7 @@ import { Info, Loader2, Shield, X } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import {
   useAccountContext,
-  useNetworkContext,
+  useAztecContext,
   useIdentityContext,
   IdentityStorage,
 } from "@obsidion/front-core"
@@ -15,7 +15,7 @@ interface UnlinkIdentityProps {
 
 export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [identityUnlinked, setIdentityUnlinked] = useState(false)
   const [showQRCode, setShowQRCode] = useState(false)

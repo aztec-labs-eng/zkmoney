@@ -7,7 +7,7 @@ import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
-  useNetworkContext,
+  useAztecContext,
   useEmailContext,
   compAddrToAztecAddrStr,
   shortenAddress,
@@ -41,7 +41,7 @@ type SendTokenInput = {
 export function AssetDetails({ onClose }: { onClose: () => void }) {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { loadAssets, selectedAsset, saveSelectedAsset, assets, tokenService } = useAssetContext()
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,

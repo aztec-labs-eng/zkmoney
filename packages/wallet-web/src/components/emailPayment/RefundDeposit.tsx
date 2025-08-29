@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Loader2, AlertCircle } from "lucide-react"
 import cn from "classnames"
-import { useAccountContext, useNetworkContext, usePayToEmail } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext, usePayToEmail } from "@obsidion/front-core"
 
 interface RefundDepositProps {
   emailHash: string
@@ -31,7 +31,7 @@ export function RefundDeposit({
   onCancel,
 }: RefundDepositProps) {
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { payToEmailService, isProcessing, refundPayment, markTransactionAsClaimed } =
     usePayToEmail()
 

@@ -5,7 +5,7 @@ import { Menu } from "lucide-react"
 import {
   obsidionLogoDark3,
   useNetworks,
-  useNetworkContext,
+  useAztecContext,
   useUIConfigContext,
   NetworkConfig,
   TransactionQueueManager,
@@ -19,11 +19,11 @@ export function Header({
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
 }) {
   const navigate = useNavigate()
-  const { selectedNetwork, isSwitchingNetwork, sortedNetworks, handleSwitchNetwork } = useNetworks()
+  const { currentNetwork, isSwitchingNetwork, sortedNetworks, handleSwitchNetwork } = useNetworks()
   const { isDarkMode, toggleTheme, updateSelectedPage, updateSelectedSettingPage } =
     useUIConfigContext()
-  const { networkStatus } = useNetworkContext()
-  const [_selectedNetwork, _setSelectedNetwork] = useState<NetworkConfig | null>(null)
+  const { networkStatus } = useAztecContext()
+  const [selectedNetwork, setSelectedNetwork] = useState<NetworkConfig | null>(null)
   const [transactionCount, setTransactionCount] = useState(0)
   const [bellFeedback, setBellFeedback] = useState(false)
 
@@ -49,10 +49,10 @@ export function Header({
   }, [queueManager])
 
   useEffect(() => {
-    if (selectedNetwork) {
-      _setSelectedNetwork(selectedNetwork)
+    if (currentNetwork) {
+      setSelectedNetwork(currentNetwork)
     }
-  }, [selectedNetwork])
+  }, [currentNetwork])
 
   const handleVisitNetworkSettings = (e: React.MouseEvent<HTMLButtonElement>) => {
     updateSelectedPage("settings")
@@ -110,7 +110,7 @@ export function Header({
             <GlobeIcon className="w-4 h-4" color={isDarkMode ? "white" : "black"} />
 
             <span className="text-sm text-gray-600 dark:text-gray-200">
-              {selectedNetwork && selectedNetwork.displayName}
+              {currentNetwork && currentNetwork.displayName}
             </span>
             {networkStatus === "stable" && <span className="w-2 h-2 bg-green-400 rounded-full" />}
             {networkStatus === "unstable" && <span className="w-2 h-2 bg-red-400 rounded-full" />}
@@ -135,9 +135,9 @@ export function Header({
                 <div
                   key={network.name}
                   className={`flex items-center justify-between p-2 rounded-md cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 mb-1 ${
-                    _selectedNetwork?.name === network.name ? "bg-gray-100 dark:bg-gray-700" : ""
+                    selectedNetwork?.name === network.name ? "bg-gray-100 dark:bg-gray-700" : ""
                   }`}
-                  onClick={() => _setSelectedNetwork(network)}
+                  onClick={() => setSelectedNetwork(network)}
                 >
                   <span className="text-sm text-center text-gray-700 dark:text-gray-300">
                     {"・ " + network.displayName}
@@ -148,12 +148,12 @@ export function Header({
             <div className="mt-3 flex gap-2">
               <button
                 onClick={async () => {
-                  if (_selectedNetwork) {
-                    await handleSwitchNetwork(_selectedNetwork)
+                  if (selectedNetwork) {
+                    await handleSwitchNetwork(selectedNetwork)
                     window.location.reload()
                   }
                 }}
-                disabled={_selectedNetwork?.current}
+                disabled={selectedNetwork?.current}
                 className="w-full py-2 text-sm text-center text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isSwitchingNetwork ? "Switching Network..." : "Confirm"}

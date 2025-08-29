@@ -13,7 +13,7 @@ import { L1_CHAIN_ID } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 
-interface NetworkContextProps {
+interface AztecContextProps {
   pxe: PXE | null
   aztecNode: AztecNode | null
   l1Client: ExtendedViemWalletClient | null
@@ -28,9 +28,9 @@ interface NetworkContextProps {
 
 type NetworkStatus = "stable" | "unstable"
 
-const NetworkContext = createContext<NetworkContextProps | undefined>(undefined)
+const AztecContext = createContext<AztecContextProps | undefined>(undefined)
 
-export const NetworkProvider = ({ children }: { children: ReactNode }) => {
+export const AztecProvider = ({ children }: { children: ReactNode }) => {
   const [pxe, setPXE] = useState<PXE | null>(null)
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<ExtendedViemWalletClient | null>(null)
@@ -56,7 +56,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
   // Create a separate function to initialize PXE that can be called directly
   const initializePXE = async () => {
-    console.log("initializePXE in useNetworkContext...")
+    console.log("initializePXE in useAztecContext...")
     if (pxe) return // Already initialized
 
     const network = currentNetwork
@@ -102,7 +102,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
   }
 
   return (
-    <NetworkContext.Provider
+    <AztecContext.Provider
       value={{
         pxe,
         aztecNode,
@@ -117,12 +117,12 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
       }}
     >
       {children}
-    </NetworkContext.Provider>
+    </AztecContext.Provider>
   )
 }
 
-export const useNetworkContext = () => {
-  const context = useContext(NetworkContext)
-  assert(context, "useNetworkContext must be used within a NetworkProvider")
+export const useAztecContext = () => {
+  const context = useContext(AztecContext)
+  assert(context, "useAztecContext must be used within an AztecProvider")
   return context
 }

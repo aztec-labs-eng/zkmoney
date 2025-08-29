@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from "react"
 import { Pencil, Plus, Search, Trash2, X, Check, Shield, Mail, User, RefreshCw } from "lucide-react"
 import { AztecAddress } from "@aztec/aztec.js"
 import {
-  useNetworkContext,
+  useAztecContext,
   useAccountContext,
   useIdentityContext,
   useEmailContext,
@@ -21,7 +21,7 @@ const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 export function AddressBook() {
   // hooks
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { getEmailForAddress, lookupEmailAddress, lookupEmailAdressRaw } = useEmailContext()
   const { checkOtherUserZkID } = useIdentityContext()
   const { addContact, getContacts, removeContact } = useAddressBook()

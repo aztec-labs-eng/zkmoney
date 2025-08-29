@@ -12,12 +12,12 @@ import {
   AccountStorage,
   RpcQueueRequest,
 } from "src/backend"
-import { useNetworkContext } from "src/contexts"
+import { useAztecContext } from "src/contexts"
 
 let hasAttemptedJoin = false
 
 export function useObsidionBridge(isPopup: boolean) {
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const [obsidionRpcService, setObsidionRpcService] = useState<ObsidionRpcService | null>(null)
   const [searchParams] = useSearchParams()
   const [bridges, setBridges] = useState<Map<string, BridgeInterface>>(new Map())

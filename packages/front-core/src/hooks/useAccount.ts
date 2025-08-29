@@ -16,7 +16,7 @@ import {
   ObsidionAuthenticatorService,
   TokenService,
 } from "@obsidion/sdk"
-import { useNetworkContext } from "src/contexts"
+import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { BridgeInterface } from "@obsidion/bridge"
@@ -61,7 +61,7 @@ export const useAccount = (
   const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWalletWithKey | undefined>()
 
   // hooks
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useAztecContext()
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
 
   useEffect(() => {

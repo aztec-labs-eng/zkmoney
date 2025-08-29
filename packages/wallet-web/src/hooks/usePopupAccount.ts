@@ -12,7 +12,7 @@ import {
   ObsidionAccountWalletWithKey,
   ContractService,
 } from "@obsidion/sdk"
-import { useNetworkContext, AccountStorage, NetworkStorage } from "@obsidion/front-core"
+import { useAztecContext, AccountStorage, NetworkStorage } from "@obsidion/front-core"
 import { assert } from "ts-essentials"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
@@ -22,7 +22,7 @@ import { assert } from "ts-essentials"
 let handleGetAccountInProgress = false
 
 export const usePopupAccount = () => {
-  const { pxe, initializePXE, currentNetwork } = useNetworkContext()
+  const { pxe, initializePXE, currentNetwork } = useAztecContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { getAuthenticatorService } = useAuthenticator()
   const [fetchSecretKeyTimeout, setFetchSecretKeyTimeout] = useState<boolean>(false)

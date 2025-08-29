@@ -4,7 +4,7 @@ import {
   UIConfigProvider,
   UseWindowDimensions,
   UseThemeSystem,
-  NetworkProvider,
+  AztecProvider,
   ContractServiceProvider,
   AccountProvider,
   AssetProvider,
@@ -18,7 +18,7 @@ import { StorageProvider, useStorageContext } from "./useStorageContext"
 /**
  * ObsidionCoreProvider wraps the core infrastructure providers needed for the Obsidion application:
  * - UIConfigProvider: Manages UI state, theme, and configuration
- * - NetworkProvider: Manages PXE, Aztec node, and network connections
+ * - AztecProvider: Manages PXE, Aztec node, and network connections
  * - ContractServiceProvider: Manages contract services and interactions
  */
 export const ObsidionCoreProvider = ({
@@ -62,14 +62,14 @@ const ObsidionCoreProviderInner = ({
   const { storageAdapter } = useStorageContext()
   if (!storageAdapter) return null
   return (
-    <NetworkProvider>
+    <AztecProvider>
       <ContractServiceProvider
         useHardcodedArtifact={useHardcodedArtifact}
         useLocalArtifactForToken={useLocalArtifactForToken}
       >
         {children}
       </ContractServiceProvider>
-    </NetworkProvider>
+    </AztecProvider>
   )
 }
 

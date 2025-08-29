@@ -13,7 +13,7 @@ import {
 } from "@obsidion/sdk"
 import {
   useAccountContext,
-  useNetworkContext,
+  useAztecContext,
   useEmailContext,
   obsidionLogoDark3,
   shortenAddress,
@@ -27,7 +27,7 @@ import { EmailParams, HashParams } from "src/types"
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmailContext()
   const { registerEmailInBackground } = useAccountCreateModal()
 

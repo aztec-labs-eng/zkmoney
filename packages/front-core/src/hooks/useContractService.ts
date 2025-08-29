@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { useNetworkContext, useStorageContext } from "src/contexts"
+import { useAztecContext, useStorageContext } from "src/contexts"
 import { AccountWallet, AztecAddress, AztecNode, PXE } from "@aztec/aztec.js"
 import {
   CONTRACT_SERVICE_VERSION,
@@ -33,7 +33,7 @@ export const useContractService = (
   useLocalArtifactForToken: boolean,
 ) => {
   const { storageAdapter } = useStorageContext()
-  const { pxe, currentNetwork, aztecNode } = useNetworkContext()
+  const { pxe, currentNetwork, aztecNode } = useAztecContext()
   const [obsidionDeployer, setObsidionDeployer] = useState<AccountWallet | undefined>(undefined)
   const [contractService, setContractService] = useState<ContractService | null>(null)
   const [versionToBump, setVersionToBump] = useState<VersionBump | undefined>(undefined)
