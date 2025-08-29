@@ -45,19 +45,6 @@ export function WalletPopup() {
   >(null)
 
   useEffect(() => {
-    const initPXE = async () => {
-      const isPopup = window.location.pathname.includes("sign")
-      if (!isPopup && currentNetwork !== null) {
-        const pxe = await initializePXE()
-        if (pxe) {
-          setPXE(pxe)
-        }
-      }
-    }
-    initPXE()
-  }, [currentNetwork])
-
-  useEffect(() => {
     if (error) return
     if (!isDefined(uiManager, "uiManager")) return
     if (!isDefined(obsidionRpcService, "obsidionRpcService")) return

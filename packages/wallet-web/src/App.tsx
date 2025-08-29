@@ -64,7 +64,20 @@ export default App
 const AppInner = () => {
   const { storageAdapter } = useStorageContext()
   const contractService = useContractServiceContext()
-  const { currentNetwork } = useNetworkContext()
+  const { currentNetwork, initializePXE, setPXE } = useNetworkContext()
+
+  useEffect(() => {
+    const initPXE = async () => {
+      const isPopup = window.location.pathname.includes("sign")
+      if (!isPopup && currentNetwork !== null) {
+        const pxe = await initializePXE()
+        if (pxe) {
+          setPXE(pxe)
+        }
+      }
+    }
+    initPXE()
+  }, [currentNetwork])
 
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

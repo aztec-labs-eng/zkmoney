@@ -19,6 +19,7 @@ import {
 
 export const useStorage = (env: string) => {
   const [storageAdapter, setStorageAdapter] = useState<IStorageAdapter | null>(null)
+  console.log("storageAdapter", storageAdapter)
   useEffect(() => {
     const initStorage = async () => {
       if (storageAdapter || !env) return
