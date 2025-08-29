@@ -2,6 +2,8 @@ import { ReactNode } from "react"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import {
   UIConfigProvider,
+  UseWindowDimensions,
+  UseThemeSystem,
   NetworkProvider,
   ContractServiceProvider,
   AccountProvider,
@@ -24,14 +26,18 @@ export const ObsidionCoreProvider = ({
   env,
   useHardcodedArtifact,
   useLocalArtifactForToken,
+  useWindowDimensions,
+  useThemeSystem,
 }: {
   children: ReactNode
   env: string
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
+  useWindowDimensions: UseWindowDimensions
+  useThemeSystem: UseThemeSystem
 }) => {
   return (
-    <UIConfigProvider>
+    <UIConfigProvider useWindowDimensions={useWindowDimensions} useThemeSystem={useThemeSystem}>
       <StorageProvider env={env}>
         <ObsidionCoreProviderInner
           useHardcodedArtifact={useHardcodedArtifact}

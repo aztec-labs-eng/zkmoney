@@ -5,6 +5,7 @@ import {
   TransactionQueueManager,
   Transaction,
   EmailPaymentTransaction,
+  globalEventEmitter,
 } from "@obsidion/front-core"
 import { canRegeneratePaylink, filterTransactions, ITEMS_PER_PAGE } from "./transaction/utils"
 import { FilterToolbar } from "./transaction/FilterToolbar"
@@ -131,10 +132,10 @@ export function Transactions() {
     }
 
     // Listen for account update events
-    window.addEventListener("accountUpdated", handleAccountUpdate)
+    globalEventEmitter.onAccountUpdated(handleAccountUpdate)
 
     return () => {
-      window.removeEventListener("accountUpdated", handleAccountUpdate)
+      globalEventEmitter.offAccountUpdated(handleAccountUpdate)
     }
   }, [loadTxs])
 

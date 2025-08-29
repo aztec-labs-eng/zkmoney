@@ -23,7 +23,7 @@ import {
   encodeJwtInput,
 } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { TESTNET_TIMEOUT, WALLET_URL } from "../utils/constants.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 import {
   PayToEmailSendTransactionResult,
@@ -682,7 +682,7 @@ export class PayToEmailService extends EventEmitter {
     tokenAddress: string,
   ): string {
     // Create base URL with origin only
-    const baseUrl = typeof window !== "undefined" ? window.location.origin : ""
+    const baseUrl = typeof window !== "undefined" ? window.location.origin : WALLET_URL
     if (!baseUrl) {
       throw new Error("Cannot generate payment link: window.location.origin is not available")
     }

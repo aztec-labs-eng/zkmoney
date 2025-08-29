@@ -10,7 +10,18 @@ import {
 import { AccountStorage, TokenStorage } from "src/backend"
 import { NoteStore } from "../types"
 
-export const useNoteDiscovery = () => {
+export interface UseNoteDiscoveryOptions {
+  isVisible?: boolean
+  shouldRefetch?: boolean
+  onRefetchComplete?: () => void
+}
+
+export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
+  const {
+    isVisible = true,
+    shouldRefetch: externalShouldRefetch = false,
+    onRefetchComplete,
+  } = options
   const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()
   const { obsidionAccount, switchAccount } = useAccountContext()
   const { pxe } = useNetworkContext()
@@ -19,9 +30,11 @@ export const useNoteDiscovery = () => {
   const [notes, setNotes] = useState<NoteStore[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [shouldRefetch, setShouldRefetch] = useState(false)
-  const [isVisible, setIsVisible] = useState(true)
+  const [internalShouldRefetch, setInternalShouldRefetch] = useState(false)
   const [currentAccountAddress, setCurrentAccountAddress] = useState<string>("")
+
+  // Combine internal and external refetch flags
+  const shouldRefetch = internalShouldRefetch || externalShouldRefetch
 
   // Track account changes
   useEffect(() => {
@@ -29,7 +42,7 @@ export const useNoteDiscovery = () => {
       const newAddress = obsidionAccount.getAddress().toString()
       if (newAddress !== currentAccountAddress) {
         setCurrentAccountAddress(newAddress)
-        setShouldRefetch(true)
+        setInternalShouldRefetch(true)
       }
     }
   }, [obsidionAccount, currentAccountAddress])
@@ -174,45 +187,11 @@ export const useNoteDiscovery = () => {
   }, [obsidionAccount, pxe, showNotes, tokenService, loadAssets, linkNoteWithAsset])
 
   useEffect(() => {
-    const handleVisibilityChange = () => {
-      const isTabVisible = document.visibilityState === "visible"
-      setIsVisible(isTabVisible)
-      if (isTabVisible) {
-        setShouldRefetch(true)
-      }
-    }
-
-    document.addEventListener("visibilitychange", handleVisibilityChange)
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true)
-          setShouldRefetch(true)
-        } else {
-          setIsVisible(false)
-        }
-      },
-      { threshold: 0.1 },
-    )
-
-    const element = document.querySelector("#note-discovery-container")
-    if (element) {
-      observer.observe(element)
-    }
-
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange)
-      observer.disconnect()
-    }
-  }, [])
-
-  useEffect(() => {
     const loadInitialAssets = async () => {
       if (!tokenService || !assets || assets.length === 0) {
         try {
           await loadAssets()
-          setShouldRefetch(true)
+          setInternalShouldRefetch(true)
         } catch (error) {
           console.error("Error loading assets:", error)
           setError("Failed to load assets. Please try refreshing.")
@@ -229,7 +208,8 @@ export const useNoteDiscovery = () => {
         setError("Failed to fetch notes. Please try refreshing.")
         setNotes([])
       })
-      setShouldRefetch(false)
+      setInternalShouldRefetch(false)
+      onRefetchComplete?.()
     }
   }, [obsidionAccount, tokenService, assets, fetchNotes, shouldRefetch])
 
@@ -256,7 +236,7 @@ export const useNoteDiscovery = () => {
   }
 
   const handleRefresh = useCallback(() => {
-    setShouldRefetch(true)
+    setInternalShouldRefetch(true)
   }, [])
 
   return {

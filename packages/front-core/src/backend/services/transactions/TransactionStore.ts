@@ -34,6 +34,7 @@ import {
   LOG_PREFIX,
   TRANSACTION_ACTIONS,
 } from "./constants"
+import { globalEventEmitter } from "../GlobalEventEmitter"
 
 export class TransactionStore {
   public static async getTransactions() {
@@ -436,7 +437,7 @@ export class TransactionStore {
       console.log(`${LOG_PREFIX} ContractCall transaction ${txHash} updated to ${status}`)
 
       // Dispatch account update event to trigger UI refresh
-      window.dispatchEvent(new Event("accountUpdated"))
+      globalEventEmitter.emitAccountUpdated()
     }
   }
 

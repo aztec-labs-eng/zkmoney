@@ -11,7 +11,13 @@ import {
   EmailPaymentActionEnum,
 } from "@obsidion/sdk"
 import { Asset, EmailPaymentTransaction } from "src/types"
-import { AccountStorage, NETWORK, NetworkStorage, TransactionService } from "src/backend"
+import {
+  AccountStorage,
+  NETWORK,
+  NetworkStorage,
+  TransactionService,
+  globalEventEmitter,
+} from "src/backend"
 import { AztecAddress } from "@aztec/aztec.js"
 import { useEmailContext } from "src/contexts"
 
@@ -120,8 +126,7 @@ export const usePayToEmail = () => {
           console.log("[usePayToEmail] Original transaction marked as claimed")
 
           // Trigger the accountUpdated event to refresh UI
-          const event = new Event("accountUpdated")
-          window.dispatchEvent(event)
+          globalEventEmitter.emitAccountUpdated()
 
           return true
         } else {

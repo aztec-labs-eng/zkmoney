@@ -1,0 +1,7 @@
+// React Native version of obsidion logos using require()
+export const obsidionLogoDark = require("./wallet-logo-text-dark.png")
+export const obsidionLogoLight = require("./wallet-logo-text-light.png")
+export const obsidionLogoDark2 = require("./wallet-logo-text-dark@3x.svg")
+export const obsidionLogoLight2 = require("./wallet-logo-text-light@3x.svg")
+export const obsidionLogoDark3 = require("./wallet-logo@3x.svg")
+export const walletLogo = require("./wallet-logo.png")

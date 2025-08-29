@@ -5,6 +5,16 @@ import { TokenAction } from "src/types"
 
 export type Theme = "light" | "dark"
 
+export type UseWindowDimensions = (params: {
+  isMobile: boolean
+  setIsMobile: (mobile: boolean) => void
+}) => void
+
+export type UseThemeSystem = (params: {
+  isDarkMode: boolean
+  setIsDarkMode: (dark: boolean) => void
+}) => void
+
 interface UIConfigContextProps {
   isMobile: boolean
   isDarkMode: boolean
@@ -25,7 +35,15 @@ interface UIConfigContextProps {
 
 const UIConfigContext = createContext<UIConfigContextProps | undefined>(undefined)
 
-export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
+export const UIConfigProvider = ({
+  children,
+  useWindowDimensions,
+  useThemeSystem,
+}: {
+  children: ReactNode
+  useWindowDimensions: UseWindowDimensions
+  useThemeSystem: UseThemeSystem
+}) => {
   const [isMobile, setIsMobile] = useState(true)
   const [isDarkMode, setIsDarkMode] = useState<boolean>(true)
   const [selectedPage, setSelectedPage] = useState<string | undefined>(undefined)
@@ -36,16 +54,9 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
   const [selectedSettingPage, setSelectedSettingPage] = useState<string>("general")
   const [storageLoaded, setStorageLoaded] = useState<boolean>(false)
 
-  useEffect(() => {
-    const checkMobile = () => {
-      const isMobileView = window.innerWidth < 768
-      setIsMobile(isMobileView)
-    }
-
-    checkMobile()
-    window.addEventListener("resize", checkMobile)
-    return () => window.removeEventListener("resize", checkMobile)
-  }, [])
+  // Use injected platform-specific hooks
+  useWindowDimensions({ isMobile, setIsMobile })
+  useThemeSystem({ isDarkMode, setIsDarkMode })
 
   useEffect(() => {
     const loadUIConfig = async () => {
@@ -70,12 +81,6 @@ export const UIConfigProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   useEffect(() => {
-    if (isDarkMode) {
-      document.documentElement.classList.add("dark")
-    } else {
-      document.documentElement.classList.remove("dark")
-    }
-
     if (storageLoaded) {
       saveUIConfig().catch(console.error)
     }

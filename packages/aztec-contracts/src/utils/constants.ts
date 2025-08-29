@@ -20,6 +20,7 @@ export const L1_RPC_URL = {
   MAINNET: "https://eth-mainnet.public.blastapi.io",
 }
 
+export const WALLET_URL = "https://app.obsidion.xyz"
 export const ADDRESS_REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 export const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"

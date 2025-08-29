@@ -14,6 +14,7 @@ import {
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { getEstTime, IdentityStorage, TransactionService } from "src/backend"
 import { useNetworkContext, useContractServiceContext, useAccountContext } from "src/contexts"
+import { getWalletLogoUrl } from "src/utils"
 
 export interface VerificationStatus {
   verified: boolean
@@ -104,7 +105,7 @@ export const useIdentityRegistry = () => {
 
       const queryBuilder = await zkPassport.request({
         name: "Obsidion Wallet",
-        logo: window.location.origin + "/wallet-logo.png",
+        logo: getWalletLogoUrl(),
         purpose: "Prove your personhood",
         scope: serviceScope,
       })

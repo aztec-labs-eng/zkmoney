@@ -22,6 +22,7 @@ interface NetworkContextProps {
   setCurrentNetwork: (network: NetworkConfig) => void
   networks: NetworkConfig[]
   setNetworks: (networks: NetworkConfig[]) => void
+  setPXE: (pxe: PXE | null) => void
   initializePXE: () => Promise<PXE | undefined>
 }
 
@@ -52,19 +53,6 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
 
     loadNetworks()
   }, [])
-
-  useEffect(() => {
-    const initPXE = async () => {
-      const isPopup = window.location.pathname.includes("sign")
-      if (!isPopup && currentNetwork !== null) {
-        const pxe = await initializePXE()
-        if (pxe) {
-          setPXE(pxe)
-        }
-      }
-    }
-    initPXE()
-  }, [currentNetwork])
 
   // Create a separate function to initialize PXE that can be called directly
   const initializePXE = async () => {
@@ -124,6 +112,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
         setCurrentNetwork,
         networks,
         setNetworks,
+        setPXE,
         initializePXE,
       }}
     >

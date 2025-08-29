@@ -4,6 +4,7 @@ import { NetworkStorage } from "./NetworkStorage"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { ACCOUNT_STORAGE_KEY } from "./constants"
 import { IStorageAdapter } from "./adapter"
+import { globalEventEmitter } from "../services"
 
 interface NetworkWalletData {
   accounts: [number, AccountState][]
@@ -106,12 +107,9 @@ export class AccountStorage {
       }`,
     )
 
-    // // Broadcast an event that the account was updated
-    // // This can help components react to changes
-    // const event = new CustomEvent("accountUpdated", {
-    //   detail: { accountId: completeAddress },
-    // })
-    // window.dispatchEvent(event)
+    // Broadcast an event that the account was updated
+    // This can help components react to changes
+    globalEventEmitter.emitAccountUpdated({ accountId: completeAddress })
   }
 
   public async addWebauthnAccount(

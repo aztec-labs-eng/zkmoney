@@ -1,5 +1,5 @@
 import { AUTH_TYPE, EMAIL_REGISTRY_URL, DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/sdk"
-import { daiLogo, ethLogo, unknownLogo, usdcLogo } from "src/assets"
+import { daiLogo, ethLogo, unknownLogo, usdcLogo, walletLogo } from "src/assets"
 
 export const MNEMONIC = "test test test test test test test test test test test junk"
 export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
@@ -61,4 +61,20 @@ export const ASSET_CONSTANTS = {
     changeAmount: 0,
     decimals: DEFAULT_DECIMALS,
   },
+}
+
+/**
+ * Gets the wallet logo URL in a platform-agnostic way
+ * For web: returns a public URL path
+ * For mobile: returns the imported asset reference
+ */
+export const getWalletLogoUrl = (): string => {
+  // Check if we're in a React Native environment
+  if (typeof window === "undefined" || !window.location) {
+    // We're in React Native, return the imported asset
+    return walletLogo as string
+  }
+
+  // We're in a web environment, return the public URL
+  return window.location.origin + "/wallet-logo.png"
 }

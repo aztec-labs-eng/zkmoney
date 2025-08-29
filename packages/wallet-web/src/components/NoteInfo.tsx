@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { useNoteDiscovery } from "@obsidion/front-core"
+import { useNoteVisibility } from "src/hooks"
 import { AccountsManager, AccountCreate } from "src/components"
 import { Header } from "./noteDiscovery/Header"
 import { NotesSection } from "./noteDiscovery/NotesSection"
@@ -7,8 +8,13 @@ import { RefreshButton } from "./noteDiscovery/RefreshButton"
 import { LoadingState } from "./noteDiscovery/LoadingState"
 
 export function NoteInfo() {
+  const { isVisible, shouldRefetch, resetRefetchFlag } = useNoteVisibility()
   const { notes, isLoading, error, handleRefresh, pxe, tokenService, obsidionAccount } =
-    useNoteDiscovery()
+    useNoteDiscovery({
+      isVisible,
+      shouldRefetch,
+      onRefetchComplete: resetRefetchFlag,
+    })
 
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState(false)

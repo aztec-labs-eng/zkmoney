@@ -10,7 +10,7 @@ import {
 } from "@obsidion/front-core"
 import "./index.css"
 import { ObsidionModalProvider } from "./contexts"
-import { useAuthenticator, useCommunicator } from "./hooks"
+import { useAuthenticator, useCommunicator, useWindowDimensions, useThemeSystem } from "./hooks"
 import {
   Legal,
   PrivacyPolicy,
@@ -49,6 +49,8 @@ const App = () => {
         env={ENV}
         useHardcodedArtifact={useHardcodedArtifact}
         useLocalArtifactForToken={useLocalArtifactForToken}
+        useWindowDimensions={useWindowDimensions}
+        useThemeSystem={useThemeSystem}
       >
         <AppInner />
       </ObsidionCoreProvider>
