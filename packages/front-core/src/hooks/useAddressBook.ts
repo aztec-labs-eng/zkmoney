@@ -27,6 +27,13 @@ interface FormattedEntry extends AddressEntry {
 export function useAddressBook() {
   const { getEmailForAddress } = useEmailContext()
 
+  useEffect(() => {
+    const loadAddressBook = async () => {
+      await AddressBookStorage.get().initialize()
+    }
+    loadAddressBook()
+  }, [])
+
   const addContact = useCallback(
     async (
       name: string,

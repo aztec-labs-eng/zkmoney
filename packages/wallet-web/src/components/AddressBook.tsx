@@ -356,7 +356,7 @@ export function AddressBook() {
     console.log("Using email for address:", contactEmail)
 
     try {
-      addContact(name, address, email, verified)
+      await addContact(name, address, email, verified)
       setAddresses([...(await getContacts())])
       // Close modal on success
       setIsModalOpen(false)
@@ -376,7 +376,7 @@ export function AddressBook() {
   }
 
   const handleRemoveAddress = async (address: string) => {
-    removeContact(address)
+    await removeContact(address)
     setAddresses([...(await getContacts())])
   }
 
