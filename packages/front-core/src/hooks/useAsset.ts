@@ -6,6 +6,7 @@ import {
   TokenStorage,
   NetworkStorage,
   SelectedAssetStorage,
+  TokenPriceStorage,
 } from "src/backend"
 import {
   TokenService,
@@ -343,43 +344,80 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     return ASSET_CONSTANTS.ANY
   }
 
-  // TODO: should return price stored in persistent storage if tokenService is null
   const updateAssetPrices = async () => {
-    if (!tokenService) return
-
     try {
-      const priceData = await tokenService.getTokenPrice()
+      // If tokenService is available, fetch from server and store in local storage
+      if (tokenService) {
+        const priceData = await tokenService.getTokenPrice()
 
-      if (!priceData) return false
+        if (!priceData) return false
 
-      // Check which data format we received
-      let ethData = null
+        // Check which data format we received
+        let ethData = null
 
-      if (priceData.ethereum) {
-        // Direct API response or email registry response
-        ethData = priceData.ethereum
-      } else if (priceData.eth) {
-        // Alternate format
-        ethData = priceData.eth
+        if (priceData.ethereum) {
+          // Direct API response or email registry response
+          ethData = priceData.ethereum
+        } else if (priceData.eth) {
+          // Alternate format
+          ethData = priceData.eth
+        }
+
+        if (ethData && ethData.usd) {
+          // Store price data in local storage
+          await TokenPriceStorage.get().setTokenPrice("ethereum", {
+            usd: ethData.usd,
+            usd_24h_change: ethData.usd_24h_change || 0,
+          })
+
+          // Update ASSET_CONSTANTS with fresh data
+          ASSET_CONSTANTS.WETH.price = ethData.usd
+          ASSET_CONSTANTS.WETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
+          ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
+            ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2),
+          )
+        }
+
+        // Keep DAI and USDC at 1.0 USD (also store in local storage for consistency)
+        await TokenPriceStorage.get().setTokenPrice("dai", { usd: 1.0, usd_24h_change: 0 })
+        await TokenPriceStorage.get().setTokenPrice("usdc", { usd: 1.0, usd_24h_change: 0 })
+
+        ASSET_CONSTANTS.DAI.price = 1.0
+        ASSET_CONSTANTS.USDC.price = 1.0
+
+        console.log("Updated asset prices from server:", {
+          WETH: ASSET_CONSTANTS.WETH.price,
+          DAI: ASSET_CONSTANTS.DAI.price,
+          USDC: ASSET_CONSTANTS.USDC.price,
+        })
+      } else {
+        // If tokenService is null, fetch from local storage
+        const storedEthPrice = await TokenPriceStorage.get().getTokenPrice("ethereum")
+        const storedDaiPrice = await TokenPriceStorage.get().getTokenPrice("dai")
+        const storedUsdcPrice = await TokenPriceStorage.get().getTokenPrice("usdc")
+
+        if (storedEthPrice) {
+          ASSET_CONSTANTS.WETH.price = storedEthPrice.usd
+          ASSET_CONSTANTS.WETH.change = parseFloat(storedEthPrice.usd_24h_change.toFixed(2))
+          ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
+            ((storedEthPrice.usd * storedEthPrice.usd_24h_change) / 100).toFixed(2),
+          )
+        }
+
+        if (storedDaiPrice) {
+          ASSET_CONSTANTS.DAI.price = storedDaiPrice.usd
+        }
+
+        if (storedUsdcPrice) {
+          ASSET_CONSTANTS.USDC.price = storedUsdcPrice.usd
+        }
+
+        console.log("Updated asset prices from local storage:", {
+          WETH: ASSET_CONSTANTS.WETH.price,
+          DAI: ASSET_CONSTANTS.DAI.price,
+          USDC: ASSET_CONSTANTS.USDC.price,
+        })
       }
-
-      if (ethData && ethData.usd) {
-        ASSET_CONSTANTS.WETH.price = ethData.usd
-        ASSET_CONSTANTS.WETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
-        ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
-          ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2),
-        )
-      }
-
-      // Keep DAI and USDC at 1.0 USD
-      ASSET_CONSTANTS.DAI.price = 1.0
-      ASSET_CONSTANTS.USDC.price = 1.0
-
-      console.log("Updated asset prices:", {
-        WETH: ASSET_CONSTANTS.WETH.price,
-        DAI: ASSET_CONSTANTS.DAI.price,
-        USDC: ASSET_CONSTANTS.USDC.price,
-      })
 
       return true
     } catch (error) {

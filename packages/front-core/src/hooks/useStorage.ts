@@ -16,6 +16,7 @@ import {
   UIConfigStorage,
   IStorageAdapter,
   SecretKeyStorage,
+  TokenPriceStorage,
 } from "src/backend"
 
 export const useStorage = (env: string) => {
@@ -40,6 +41,7 @@ export const useStorage = (env: string) => {
       TxServiceStorage.get(webStorage)
       SelectedAssetStorage.get(webStorage)
       SecretKeyStorage.get(webStorage)
+      TokenPriceStorage.get(webStorage)
       setStorageAdapter(webStorage)
     }
     initStorage()

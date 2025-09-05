@@ -14,3 +14,4 @@ export const AUTO_ADD_EMAIL_RECIPIENTS_KEY = "obsidion_auto_add_email_recipients
 export const IS_ANYTHING_IN_QUEUE_KEY = "obsidion_is_anything_in_queue"
 export const SELECTED_ASSET_KEY = "obsidion_selected_asset"
 export const UI_CONFIG_STORAGE_KEY = "obsidion_ui_config"
+export const TOKEN_PRICE_STORAGE_KEY = "obsidion_token_prices"
