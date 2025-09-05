@@ -46,7 +46,7 @@ export class TransactionStore {
     }
 
     // Check contract call statuses first
-    await this.checkContractCallStatuses(currentAccount)
+    await this.checkTxStatusFromNode(currentAccount)
 
     // Get transactions
 
@@ -331,20 +331,19 @@ export class TransactionStore {
   }
 
   // Check status of pending contract call transactions using node.getTxReceipt
-  public static async checkContractCallStatuses(currentAccount: AccountState) {
+  public static async checkTxStatusFromNode(currentAccount: AccountState) {
     // Find pending ContractCall transactions without queueId
-    const pendingContractCalls = currentAccount.transactions.filter(
+    const pendingTxs = currentAccount.transactions.filter(
       (tx) =>
-        tx.status === TRANSACTION_STATUS.PENDING &&
-        !tx.queueId &&
-        ACTION.action in tx &&
-        tx.action === TRANSACTION_ACTIONS.CONTRACT_CALL,
+        tx.status === TRANSACTION_STATUS.PENDING ||
+        tx.detailedStatus === QueueStatus.PENDING ||
+        tx.detailedStatus === QueueStatus.MINING,
     ) as ContractCallTransaction[]
 
-    if (pendingContractCalls.length === 0) return
+    if (pendingTxs.length === 0) return
 
     console.log(
-      `${LOG_PREFIX} Checking status of ${pendingContractCalls.length} pending contract call transactions`,
+      `${LOG_PREFIX} Checking status of ${pendingTxs.length} pending contract call transactions`,
     )
 
     try {
@@ -352,7 +351,7 @@ export class TransactionStore {
       const network = await NetworkStorage.get().getNetwork()
       const node = createAztecNodeClient(network.nodeUrl)
 
-      for (const tx of pendingContractCalls) {
+      for (const tx of pendingTxs) {
         if (tx.txHash) {
           try {
             const txHash = TxHash.fromString(tx.txHash)
@@ -362,14 +361,22 @@ export class TransactionStore {
 
             // Update status based on receipt
             if (receipt.status === TxStatus.SUCCESS) {
-              this.updateContractCallTransaction(tx.txHash, TRANSACTION_STATUS.SUCCESS as "success")
+              this.updateContractCallTransaction(
+                currentAccount,
+                tx.txHash,
+                TRANSACTION_STATUS.SUCCESS as "success",
+              )
             } else if (
               receipt.status === TxStatus.APP_LOGIC_REVERTED ||
               receipt.status === TxStatus.TEARDOWN_REVERTED ||
               receipt.status === TxStatus.BOTH_REVERTED ||
               receipt.status === TxStatus.DROPPED
             ) {
-              this.updateContractCallTransaction(tx.txHash, TRANSACTION_STATUS.FAILED as "failed")
+              this.updateContractCallTransaction(
+                currentAccount,
+                tx.txHash,
+                TRANSACTION_STATUS.FAILED as "failed",
+              )
             }
             // If still PENDING, leave it as is
           } catch (error) {
@@ -387,10 +394,11 @@ export class TransactionStore {
   }
 
   // Update a specific contract call transaction status
-  private static async updateContractCallTransaction(txHash: string, status: "success" | "failed") {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
-    if (!currentAccount) return
-
+  private static async updateContractCallTransaction(
+    currentAccount: AccountState,
+    txHash: string,
+    status: "success" | "failed",
+  ) {
     const txIndex = currentAccount.transactions.findIndex((tx) => tx.txHash === txHash)
     if (txIndex >= 0) {
       const tx = currentAccount.transactions[txIndex]
@@ -402,6 +410,7 @@ export class TransactionStore {
         detailedStatus: status === "success" ? QUEUE_STATUS.SUCCESS : QUEUE_STATUS.FAILED,
         endTime: Date.now(),
         progress: TRANSACTION_PROGRESS.COMPLETE,
+        queueId: undefined, // Remove queueId to mark as no longer active
       }
 
       await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)

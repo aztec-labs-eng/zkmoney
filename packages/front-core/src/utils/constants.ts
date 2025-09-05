@@ -26,7 +26,7 @@ export const ASSET_CONSTANTS = {
     symbol: "WETH",
     color: "blue",
     logo: ethLogo,
-    price: 3800.0,
+    price: 4300.0,
     change: 0.5,
     changeAmount: 8.98,
     decimals: DEFAULT_DECIMALS,

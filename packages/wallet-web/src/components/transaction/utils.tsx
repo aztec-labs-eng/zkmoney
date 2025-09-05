@@ -161,8 +161,7 @@ export const getStatusClassname = (tx: Transaction) => {
 
 // Get the time/date info to display
 export const getTimeInfo = (tx: Transaction) => {
-  // For active transactions, show elapsed time
-  if (tx.queueId && tx.startTime) {
+  if (tx.queueId && tx.startTime && tx.endTime) {
     const timeElapsed = Date.now() - tx.startTime
     const estimatedRemaining = tx.estimatedDuration
       ? Math.max(0, tx.estimatedDuration - timeElapsed)
