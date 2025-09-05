@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { useNavigate, useLocation, Link } from "react-router-dom"
 import {
   Settings,
@@ -36,6 +36,7 @@ export function NavBar({
   const navigate = useNavigate()
   const location = useLocation()
   const [isDappOpen, setIsDappOpen] = useState(false)
+  const previousPathRef = useRef<string>("")
 
   useEffect(() => {
     const setDefault = async () => {
@@ -49,10 +50,24 @@ export function NavBar({
     setIsSidebarOpen(!isMobile)
   }, [isMobile, setIsSidebarOpen])
 
-  // Sync selectedPage with URL when the component mounts or URL changes
+  // Initialize selectedPage from URL on mount only
   useEffect(() => {
     const path = location.pathname.substring(1)
-    updateSelectedPage(path || "")
+    // Only sync if selectedPage is not set (initial load)
+    if (selectedPage === undefined) {
+      updateSelectedPage(path || "")
+    }
+  }, []) // Empty dependency array - only run on mount
+
+  // Handle URL changes (including browser back/forward navigation and programmatic navigation)
+  useEffect(() => {
+    const path = location.pathname.substring(1)
+
+    // Only update if the path is different from the previous path
+    if (path !== previousPathRef.current) {
+      previousPathRef.current = path
+      updateSelectedPage(path || "")
+    }
   }, [location.pathname, updateSelectedPage])
 
   useEffect(() => {
@@ -96,15 +111,14 @@ export function NavBar({
     }
 
     await saveSelectedAsset(undefined)
-    updateSelectedPage(item)
 
-    // Navigate to the corresponding URL
+    // Navigate to the corresponding URL - let the useEffect handle selectedPage update
     const previousRoute = sessionStorage.getItem("previousRoute")
     sessionStorage.setItem("previousRoute", item)
     if (item === "apps" || previousRoute === "apps") {
       window.location.href = item ? `/${item}` : "/"
     } else {
-      navigate(item ? `/${item}` : "/")
+      navigate(item ? `/${item}` : "/", { replace: true })
     }
 
     if (isMobile) {

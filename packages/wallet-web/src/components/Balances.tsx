@@ -18,11 +18,10 @@ import {
   useAssetContext,
   useUIConfigContext,
   useAztecContext,
-  useAccountContext,
-  useContractServiceContext,
   useFaucet,
   TokenStorage,
   shortenAddress,
+  useAccountContext,
 } from "@obsidion/front-core"
 import { Visibility } from "@obsidion/sdk"
 import { AddTokenModal, RemoveTokenModal, FaucetModal } from "./modals"
@@ -32,6 +31,7 @@ const ITEMS_PER_PAGE = 10
 
 export function Balance() {
   const { pxe } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
 
@@ -48,19 +48,33 @@ export function Balance() {
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
   useEffect(() => {
-    // if (!tokenService) return
-    // loadAssets()
+    const _loadAssets = async () => {
+      if (tokenService) {
+        if (!obsidionAccount) {
+          console.log("No obsidionAccount found in _loadAssets")
+          return
+        }
 
-    if (tokenService) {
-      loadAssets({
-        skipLocal: true,
-      })
-    } else {
-      loadAssets({
-        onlyLocal: true,
-      })
+        if (tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())) {
+          loadAssets({
+            skipLocal: true,
+          })
+        } else {
+          await tokenService.setUserWallet(obsidionAccount)
+          // likely after switch account
+          loadAssets({
+            // skipLocal: true,
+            bypassLoadingCheck: true,
+          })
+        }
+      } else {
+        loadAssets({
+          onlyLocal: true,
+        })
+      }
     }
-  }, [tokenService])
+    _loadAssets()
+  }, [tokenService, obsidionAccount])
 
   const handleFaucet = async (tokenType: string) => {
     console.log("handleFaucet...", tokenType)
@@ -163,7 +177,7 @@ export function Balance() {
                     >
                       <PlusCircleIcon className="w-4 h-4" />
                     </button>
-                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                       Import Asset
                     </span>
                   </div>
@@ -174,7 +188,7 @@ export function Balance() {
                     >
                       <MinusCircleIcon className="w-4 h-4" />
                     </button>
-                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                       Remove Asset
                     </span>
                   </div>
@@ -287,7 +301,7 @@ export function Balance() {
                             >
                               <Send className="w-4 h-4" />
                             </button>
-                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                               Send
                             </span>
                           </div>
@@ -406,7 +420,7 @@ function AddressCopyButton({ address }: { address: string }) {
         <CopyIcon className="w-4 h-4" />
       )}
       {showTooltip && (
-        <span className="absolute bottom-full right-0 transform translate-y-1 mb-1 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md whitespace-nowrap">
+        <span className="absolute bottom-full right-0 transform translate-y-1 mb-1 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md whitespace-nowrap">
           {copied ? "Copied!" : "Copy"}
         </span>
       )}

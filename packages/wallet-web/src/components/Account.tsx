@@ -106,7 +106,7 @@ export function AccountDisplay() {
       setShowSyncedMessage(true)
       const timer = setTimeout(() => {
         setShowSyncedMessage(false)
-      }, 1500)
+      }, 3000)
 
       return () => clearTimeout(timer)
     }
@@ -151,7 +151,7 @@ export function AccountDisplay() {
                           {account.name}
                         </h2>
                       </button>
-                      <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                      <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                         Rename Account
                       </span>
                     </div>
@@ -164,7 +164,7 @@ export function AccountDisplay() {
                         >
                           <WalletCards className="w-5 h-5" />
                         </button>
-                        <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                        <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                           View Accounts
                         </span>
                       </div>
@@ -228,7 +228,7 @@ export function AccountDisplay() {
                           >
                             <ArrowDownLeft className="w-6 h-6 sm:w-8 sm:h-8" />
                           </button>
-                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                             Receive funds
                           </span>
                         </div>
@@ -248,7 +248,7 @@ export function AccountDisplay() {
                             >
                               <ArrowUpRight className="w-6 h-6 sm:w-8 sm:h-8" />
                             </button>
-                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                               Send funds
                             </span>
                           </div>

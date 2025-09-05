@@ -30,6 +30,8 @@ export type LoadAssetsOptions = {
   bypassLoadingCheck?: boolean
 }
 
+let bypassLoadingCheckCounter = 0
+
 export const useAsset = (useCommunicator: UseCommunicator) => {
   const { pxe, aztecNode } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
@@ -56,15 +58,14 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     if (!pxe || !aztecNode || !obsidionAccount) return
 
     const initializeTokenService = async () => {
-      if (
-        tokenService &&
-        tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())
-      ) {
-        return
+      if (tokenService) {
+        if (!tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())) {
+          await tokenService.setUserWallet(obsidionAccount)
+        }
+      } else {
+        const newTokenService = await TokenService.create(pxe, aztecNode, obsidionAccount)
+        setTokenService(newTokenService)
       }
-
-      const newTokenService = await TokenService.create(pxe, aztecNode, obsidionAccount)
-      setTokenService(newTokenService)
     }
 
     initializeTokenService()
@@ -109,6 +110,8 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     }
 
     console.log("loadAssets w/ options: ", options)
+    bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
+    const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
     setAssetsLoading(true)
 
     let accountCompAddress
@@ -127,13 +130,8 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       return
     }
 
-    if (
-      tokenService &&
-      !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))
-    ) {
-      setAssetsLoading(false)
+    if (tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
       return
-    }
 
     // Get all tokens, not just current account tokens
     let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
@@ -165,7 +163,15 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       await getAssets(tokensToLoad, false, accountCompAddress, tokenService, onlyPrivateOrPublic)
     }
 
+    // if there is another call overriding current call, return w/o setting assetsLoading to false
+    if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
+
     setAssetsLoading(false)
+
+    // if this call is last call happening atm, reset bypassLoadingCheckCounter
+    if (currentBypassLoadingCheckCounter === bypassLoadingCheckCounter) {
+      bypassLoadingCheckCounter = 0
+    }
   }
 
   const getAssets = async (
@@ -213,10 +219,8 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
         if (
           tokenService &&
           !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))
-        ) {
-          setAssetsLoading(false)
+        )
           return
-        }
 
         for (const [token, balance] of Object.entries(balances)) {
           await BalanceStorage.get().updateBalance(
@@ -247,10 +251,8 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       if (
         tokenService && // if tokenService is null, no need to check if same account
         !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))
-      ) {
-        setAssetsLoading(false)
+      )
         return
-      }
 
       // 4. Set assets
       setAssets(assetsWithBalances)
@@ -512,6 +514,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
 
     // assets
     assets,
+    setAssets,
     selectedAsset,
     saveSelectedAsset,
     loadAssets,

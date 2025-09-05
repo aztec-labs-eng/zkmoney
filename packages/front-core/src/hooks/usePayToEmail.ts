@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { useAccountContext, useAssetContext, useAztecContext } from "src/contexts"
+import type { AztecAddress } from "@aztec/aztec.js"
 import {
   PayToEmailService,
   JwtInput,
@@ -10,7 +10,6 @@ import {
   Visibility,
   EmailPaymentActionEnum,
 } from "@obsidion/sdk"
-import { Asset, EmailPaymentTransaction } from "src/types"
 import {
   AccountStorage,
   NETWORK,
@@ -18,8 +17,8 @@ import {
   TransactionService,
   globalEventEmitter,
 } from "src/backend"
-import { AztecAddress } from "@aztec/aztec.js"
-import { useEmailContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
+import { Asset, EmailPaymentTransaction } from "src/types"
 
 export interface EmailPaymentResult {
   success: boolean

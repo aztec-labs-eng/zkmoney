@@ -84,6 +84,10 @@ export class TokenService extends EventEmitter {
     return instance
   }
 
+  public async setUserWallet(userWallet: ObsidionAccountWalletWithKey | AccountWallet) {
+    this.userWallet = userWallet
+  }
+
   private async getTokenInstanceFromAddress(address: AztecAddress) {
     const artifact = await this.contractService.getArtifactForAddress(address)
     if (!artifact) {

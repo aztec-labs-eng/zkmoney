@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react"
-import { useLocation, Outlet } from "react-router-dom"
+import { useState } from "react"
+import { Outlet } from "react-router-dom"
 import {
   NavBar,
   Header,
@@ -24,15 +24,8 @@ import cn from "classnames"
 export function Main() {
   const { showUnlockModal } = useAccountContext()
   const { selectedAsset } = useAssetContext()
-  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedPage } = useUIConfigContext()
+  const { isHeaderOpen, isDarkMode, selectedPage } = useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
-  const location = useLocation()
-
-  // Update selectedPage based on URL path
-  useEffect(() => {
-    const path = location.pathname.substring(1)
-    updateSelectedPage(path || "")
-  }, [location.pathname, updateSelectedPage])
 
   return (
     // InitializeApp only deploys fee juice in local development

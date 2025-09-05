@@ -66,7 +66,7 @@ export function Identity() {
       }
     }
     loadCurrentAccount()
-  }, [showAccountsModal, obsidionAccount])
+  }, [])
 
   // Load email for selected account
   useEffect(() => {
