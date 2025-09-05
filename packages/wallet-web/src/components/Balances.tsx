@@ -34,8 +34,6 @@ export function Balance() {
   const { pxe } = useAztecContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
-  const { obsidionAccount, accountExists } = useAccountContext()
-  const { obsidionDeployer } = useContractServiceContext()
 
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
 
@@ -151,7 +149,6 @@ export function Balance() {
 
   return (
     <>
-      {/* {!pxe || !obsidionDeployer || (accountExists && !obsidionAccount) ? ( */}
       {pxe && (assets || tokenService) ? (
         <>
           <div className="px-6 py-4">
