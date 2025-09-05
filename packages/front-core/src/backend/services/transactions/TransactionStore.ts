@@ -22,12 +22,7 @@ import {
 } from "src/types"
 import { AccountStorage, NetworkStorage } from "../../storages"
 import { assert } from "ts-essentials"
-import {
-  TransactionQueueManager,
-  TransactionQueueItem,
-  createTransactionObject,
-  ACTION,
-} from "./index"
+import { TransactionQueueManager, TransactionQueueItem, createTransactionObject } from "./index"
 import {
   TRANSACTION_PROGRESS,
   TRANSACTION_STATUS,
@@ -84,6 +79,9 @@ export class TransactionStore {
     assert(currentAccount, "No account selected")
 
     try {
+      params.status = params.status
+        ? params.status
+        : (TRANSACTION_STATUS.PENDING as TransactionStatus)
       const transaction = this._createTransactionObject(params)
       if (transaction) {
         currentAccount.transactions.push(transaction)
@@ -342,10 +340,6 @@ export class TransactionStore {
 
     if (pendingTxs.length === 0) return
 
-    console.log(
-      `${LOG_PREFIX} Checking status of ${pendingTxs.length} pending contract call transactions`,
-    )
-
     try {
       // Get node instance to query transaction receipts
       const network = await NetworkStorage.get().getNetwork()
@@ -356,8 +350,6 @@ export class TransactionStore {
           try {
             const txHash = TxHash.fromString(tx.txHash)
             const receipt = await node.getTxReceipt(txHash)
-
-            console.log(`${LOG_PREFIX} Transaction ${tx.txHash} status: ${receipt.status}`)
 
             // Update status based on receipt
             if (receipt.status === TxStatus.SUCCESS) {

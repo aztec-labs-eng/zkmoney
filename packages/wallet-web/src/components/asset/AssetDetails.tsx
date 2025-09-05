@@ -305,11 +305,9 @@ export function AssetDetails() {
   }
 
   const handleCloseAndReset = async () => {
-    console.log("handleCloseAndReset")
+    console.log("handleCloseAndReset...")
     await saveSelectedAsset(undefined)
-    console.log("selectedAsset", selectedAsset)
     updateSelectedAction(undefined)
-    console.log("selectedAsset", selectedAsset)
     handleReset()
   }
 

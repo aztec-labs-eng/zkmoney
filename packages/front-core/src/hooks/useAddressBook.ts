@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from "react"
+import { useState, useCallback, useEffect } from "react"
 import { AddressBookStorage } from "src/backend"
 import { AddressEntry } from "src/types"
 import { AztecAddress } from "@aztec/aztec.js"

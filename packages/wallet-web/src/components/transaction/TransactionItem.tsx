@@ -484,7 +484,7 @@ export function TransactionItem({
               style={{ width: `${tx.progress}%` }}
             ></div>
           </div>
-          <div className="flex justify-between items-center mt-0.5">
+          <div className="flex justify-between items-center mt-2">
             <div className="text-xs text-gray-600 dark:text-gray-400">
               {tx.detailedStatus === "initializing" && "Initializing transaction..."}
               {tx.detailedStatus === "signing" && "Signing transaction with your keys..."}

@@ -343,6 +343,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     return ASSET_CONSTANTS.ANY
   }
 
+  // TODO: should return price stored in persistent storage if tokenService is null
   const updateAssetPrices = async () => {
     if (!tokenService) return
 
@@ -410,7 +411,6 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
   }
 
   const saveSelectedAsset = useCallback(async (asset: Asset | undefined) => {
-    console.log("saveSelectedAsset: ", asset)
     if (asset) {
       setSelectedAsset(asset)
       await SelectedAssetStorage.get().setSelectedAsset(asset)
