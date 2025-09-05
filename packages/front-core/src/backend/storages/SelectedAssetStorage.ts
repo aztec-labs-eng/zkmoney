@@ -33,7 +33,6 @@ export class SelectedAssetStorage {
   }
 
   public async setSelectedAsset(value: Asset | undefined): Promise<void> {
-    if (!value) return
-    await this.storage.setItem(SELECTED_ASSET_KEY, JSON.stringify(value))
+    await this.storage.setItem(SELECTED_ASSET_KEY, JSON.stringify(value ?? ""))
   }
 }

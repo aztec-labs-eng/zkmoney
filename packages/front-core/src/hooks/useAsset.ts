@@ -22,6 +22,7 @@ import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
 import { UseCommunicator } from "./useAccount"
 
 export type LoadAssetsOptions = {
+  onlyLocal?: boolean
   skipLocal?: boolean
   onlyPrivateOrPublic?: Visibility
   tokensToUpdateBalance?: Token[]
@@ -98,9 +99,10 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
   }, [tokenService])
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    const { skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } = options
+    const { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
+      options
 
-    if (!tokenService || (assetsLoading && !bypassLoadingCheck)) {
+    if ((!tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
       console.log("Skipping loadAssets, already loading or no tokenService")
       return
     }
@@ -108,7 +110,26 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     console.log("loadAssets w/ options: ", options)
     setAssetsLoading(true)
 
-    if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
+    let accountCompAddress
+
+    if (tokenService) {
+      accountCompAddress = tokenService.userWallet.getCompleteAddress().toString()
+    } else if (!tokenService && onlyLocal) {
+      const accountFromStorage = await AccountStorage.get().getCurrentAccount()
+      if (!accountFromStorage) {
+        console.log("No account from storage found in loadAssets")
+        setAssetsLoading(false)
+        return
+      }
+      accountCompAddress = accountFromStorage.completeAddress
+    } else {
+      return
+    }
+
+    if (
+      tokenService &&
+      !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))
+    ) {
       setAssetsLoading(false)
       return
     }
@@ -134,31 +155,30 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       return
     }
 
-    if (skipLocal) {
-      await getAssets(tokenService, tokensToLoad, false, onlyPrivateOrPublic) // from rollup
-    } else {
-      getAssets(tokenService, tokensToLoad, !skipLocal, onlyPrivateOrPublic) // from local storage
-      await getAssets(tokenService, tokensToLoad, false, onlyPrivateOrPublic)
+    if (skipLocal && !onlyLocal) {
+      await getAssets(tokensToLoad, false, accountCompAddress, tokenService, onlyPrivateOrPublic) // only on-chain
+    } else if (!skipLocal && onlyLocal) {
+      getAssets(tokensToLoad, true, accountCompAddress, tokenService, onlyPrivateOrPublic) // only local storage
+    } else if (!skipLocal && !onlyLocal) {
+      getAssets(tokensToLoad, !skipLocal, accountCompAddress, tokenService, onlyPrivateOrPublic)
+      await getAssets(tokensToLoad, false, accountCompAddress, tokenService, onlyPrivateOrPublic)
     }
 
     setAssetsLoading(false)
   }
 
   const getAssets = async (
-    tokenService: TokenService,
     tokens: Token[],
     isLocal = false,
+    accountCompAddress: string,
+    tokenService: TokenService | null,
     onlyPrivateOrPublic?: Visibility,
   ) => {
     try {
       let balances: Balances | undefined = {}
       if (isLocal) {
-        // Check balances for all tokens
         tokens.forEach(async (token) => {
-          const balance = await BalanceStorage.get().getBalance(
-            tokenService.userWallet.getCompleteAddress().toString(),
-            token.address,
-          )
+          const balance = await BalanceStorage.get().getBalance(accountCompAddress, token.address)
           if (balances && balance) {
             balances[token.address] = balance
           }
@@ -171,6 +191,12 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
           return
         }
       } else {
+        if (!tokenService) {
+          console.log("No tokenService found in getAssets for on-chain balances")
+          setAssetsLoading(false)
+          return
+        }
+
         balances = await tokenService.getBalances(
           tokens,
           tokenService.userWallet,
@@ -183,14 +209,17 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
           return
         }
 
-        if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
+        if (
+          tokenService &&
+          !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))
+        ) {
           setAssetsLoading(false)
           return
         }
 
         for (const [token, balance] of Object.entries(balances)) {
           await BalanceStorage.get().updateBalance(
-            tokenService.userWallet.getCompleteAddress().toString(),
+            accountCompAddress,
             token,
             balance as Balance,
             onlyPrivateOrPublic,
@@ -214,7 +243,10 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
         .filter((asset) => asset.balance > 0)
         .sort((a, b) => a.symbol.localeCompare(b.symbol))
 
-      if (!(await checkIsSameAccount(tokenService.userWallet.getAddress()))) {
+      if (
+        tokenService && // if tokenService is null, no need to check if same account
+        !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress)))
+      ) {
         setAssetsLoading(false)
         return
       }

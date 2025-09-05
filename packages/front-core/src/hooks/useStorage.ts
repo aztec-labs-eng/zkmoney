@@ -15,6 +15,7 @@ import {
   TxServiceStorage,
   UIConfigStorage,
   IStorageAdapter,
+  SecretKeyStorage,
 } from "src/backend"
 
 export const useStorage = (env: string) => {
@@ -39,6 +40,7 @@ export const useStorage = (env: string) => {
       LastJwkIdUpdateStorage.get(webStorage)
       TxServiceStorage.get(webStorage)
       SelectedAssetStorage.get(webStorage)
+      SecretKeyStorage.get(webStorage)
       setStorageAdapter(webStorage)
     }
     initStorage()

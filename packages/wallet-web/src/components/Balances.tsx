@@ -50,8 +50,18 @@ export function Balance() {
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
   useEffect(() => {
-    if (!tokenService) return
-    loadAssets()
+    // if (!tokenService) return
+    // loadAssets()
+
+    if (tokenService) {
+      loadAssets({
+        skipLocal: true,
+      })
+    } else {
+      loadAssets({
+        onlyLocal: true,
+      })
+    }
   }, [tokenService])
 
   const handleFaucet = async (tokenType: string) => {
@@ -141,16 +151,8 @@ export function Balance() {
 
   return (
     <>
-      {!pxe || !obsidionDeployer || (accountExists && !obsidionAccount) ? (
-        <div className="px-6 py-4 flex justify-center items-center h-80">
-          <div className="flex flex-col items-center animate-fadeIn">
-            <p className="text-lg text-gray-600 dark:text-gray-400 my-15">
-              Loading Obsidion Wallet...
-            </p>
-            <div className="mt-10 animate-spin rounded-full h-24 w-24 border-b-2 border-primary dark:border-blue-500"></div>
-          </div>
-        </div>
-      ) : (
+      {/* {!pxe || !obsidionDeployer || (accountExists && !obsidionAccount) ? ( */}
+      {pxe && (assets || tokenService) ? (
         <>
           <div className="px-6 py-4">
             <div className="flex justify-between items-center mb-1">
@@ -280,12 +282,11 @@ export function Balance() {
                         <div className="flex items-center justify-end gap-2">
                           <div className="group relative">
                             <button
-                              onClick={async () => {
+                              onClick={() => {
                                 updateSelectedAction("send")
-                                await saveSelectedAsset(asset)
+                                saveSelectedAsset(asset)
                               }}
                               className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-                              // title="Send"
                             >
                               <Send className="w-4 h-4" />
                             </button>
@@ -372,6 +373,15 @@ export function Balance() {
             onSave={handleRemoveToken}
           />
         </>
+      ) : (
+        <div className="px-6 py-4 flex justify-center items-center h-80">
+          <div className="flex flex-col items-center animate-fadeIn">
+            <p className="text-lg text-gray-600 dark:text-gray-400 my-15">
+              Loading Obsidion Wallet...
+            </p>
+            <div className="mt-10 animate-spin rounded-full h-24 w-24 border-b-2 border-primary dark:border-blue-500"></div>
+          </div>
+        </div>
       )}
     </>
   )

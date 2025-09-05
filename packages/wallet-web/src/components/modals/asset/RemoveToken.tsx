@@ -1,7 +1,7 @@
 import { X } from "lucide-react"
 import { useEffect, useState } from "react"
 import { TokenService } from "@obsidion/sdk"
-import { Token, TokenStorage, shortenAddress } from "@obsidion/front-core"
+import { Token, TokenStorage, shortenAddress, useAssetContext } from "@obsidion/front-core"
 
 interface RemoveTokenModalProps {
   opened: boolean
@@ -10,8 +10,8 @@ interface RemoveTokenModalProps {
   onSave: (token: Token) => Promise<void>
 }
 
-export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: RemoveTokenModalProps) {
-  const [tokens, setTokens] = useState<Token[]>([])
+export function RemoveTokenModal({ opened, onClose, onSave }: RemoveTokenModalProps) {
+  const { assets } = useAssetContext()
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -24,21 +24,16 @@ export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: Remo
       return
     }
 
-    await onSave(tokens[selectedIndex])
+    if (!assets) {
+      console.log("No assets found")
+      setIsSubmitting(false)
+      return
+    }
+
+    await onSave(assets[selectedIndex])
     setIsSubmitting(false)
     onClose()
   }
-
-  useEffect(() => {
-    const loadTokens = async () => {
-      const tokens = await TokenStorage.get().getTokens()
-      setTokens(tokens)
-      setSelectedIndex(0)
-    }
-    if (opened && tokenService) {
-      loadTokens()
-    }
-  }, [opened, tokenService])
 
   if (!opened) return null
   return (
@@ -62,35 +57,36 @@ export function RemoveTokenModal({ opened, tokenService, onClose, onSave }: Remo
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {tokens.length === 0 ? (
+          {!assets ? (
             <p className="text-gray-500 dark:text-gray-400">No tokens found.</p>
           ) : (
             <div className="space-y-2">
-              {tokens.map((token, index) => (
-                <label
-                  key={token.address}
-                  className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
-                    index === selectedIndex
-                      ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
-                      : "hover:bg-gray-50 dark:hover:bg-gray-700/50"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    checked={index === selectedIndex}
-                    onChange={() => setSelectedIndex(index)}
-                    className="h-5 w-5 text-purple-600 dark:text-blue-400"
-                  />
-                  <div className="flex flex-col flex-grow">
-                    <p className="text-gray-900 dark:text-gray-100">
-                      <span className="font-semibold">{token.name}</span>
-                    </p>
-                    <p className="text-gray-500 dark:text-gray-100/50">
-                      {shortenAddress(token.address)}
-                    </p>
-                  </div>
-                </label>
-              ))}
+              {assets &&
+                assets.map((asset, index) => (
+                  <label
+                    key={asset.address}
+                    className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
+                      index === selectedIndex
+                        ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
+                        : "hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      checked={index === selectedIndex}
+                      onChange={() => setSelectedIndex(index)}
+                      className="h-5 w-5 text-purple-600 dark:text-blue-400"
+                    />
+                    <div className="flex flex-col flex-grow">
+                      <p className="text-gray-900 dark:text-gray-100">
+                        <span className="font-semibold">{asset.name}</span>
+                      </p>
+                      <p className="text-gray-500 dark:text-gray-100/50">
+                        {shortenAddress(asset.address)}
+                      </p>
+                    </div>
+                  </label>
+                ))}
             </div>
           )}
 

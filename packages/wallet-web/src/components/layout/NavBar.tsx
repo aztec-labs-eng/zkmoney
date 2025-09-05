@@ -15,24 +15,22 @@ import {
   ArrowLeft,
 } from "lucide-react"
 import {
-  Asset,
   useUIConfigContext,
   obsidionLogoDark,
   obsidionLogoLight,
-  IS_ANYTHING_IN_QUEUE_KEY,
   TxServiceStorage,
+  useAssetContext,
 } from "@obsidion/front-core"
 import cn from "classnames"
 
 export function NavBar({
   isSidebarOpen,
   setIsSidebarOpen,
-  saveSelectedAsset,
 }: {
   isSidebarOpen: boolean
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
-  saveSelectedAsset: (asset: Asset | undefined) => Promise<void>
 }) {
+  const { saveSelectedAsset } = useAssetContext()
   const { isMobile, isDarkMode, selectedPage, updateSelectedPage, showGetInfo, showNotes } =
     useUIConfigContext()
   const navigate = useNavigate()
