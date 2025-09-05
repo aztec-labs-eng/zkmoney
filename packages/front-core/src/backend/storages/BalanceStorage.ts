@@ -19,7 +19,6 @@ export class BalanceStorage {
       }
 
       BalanceStorage.instance = new BalanceStorage(storage)
-      console.log("BalanceStorage instance created")
     }
     return BalanceStorage.instance
   }

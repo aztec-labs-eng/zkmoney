@@ -17,7 +17,6 @@ export class SelectedAssetStorage {
       }
 
       SelectedAssetStorage.instance = new SelectedAssetStorage(storage)
-      console.log("SelectedAssetStorage instance created")
     }
     return SelectedAssetStorage.instance
   }

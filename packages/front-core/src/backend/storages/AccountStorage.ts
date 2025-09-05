@@ -29,7 +29,6 @@ export class AccountStorage {
       }
 
       AccountStorage.instance = new AccountStorage(storage)
-      console.log("AccountStorage instance created")
     }
     return AccountStorage.instance
   }

@@ -22,7 +22,6 @@ export class EmailStorage {
       }
 
       EmailStorage.instance = new EmailStorage(storage)
-      console.log("EmailStorage instance created")
     }
     return EmailStorage.instance
   }

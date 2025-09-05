@@ -459,7 +459,7 @@ export class ContractService {
     // Check if already cached
     const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
     if (cachedArtifactPromise) {
-      console.log(`Using cached artifact for ${contract}`)
+      // console.log(`Using cached artifact for ${contract}`)
       return await cachedArtifactPromise
     }
 
@@ -556,13 +556,13 @@ export class ContractService {
     // Check if this artifact is already being fetched or cached
     const existingPromise = isArtifactFetchInProgress.get(artifactHash)
     if (existingPromise) {
-      console.log(`Using cached artifact promise for hash ${artifactHash}`)
+      // console.log(`Using cached artifact promise for hash ${artifactHash}`)
       return existingPromise
     }
 
-    console.log(
-      `Getting artifact by hash ${artifactHash} from ${this.artifactRegistryURL}/${artifactHash}`,
-    )
+    // console.log(
+    //   `Getting artifact by hash ${artifactHash} from ${this.artifactRegistryURL}/${artifactHash}`,
+    // )
 
     // Create and store the fetch promise
     const fetchPromise = (async () => {
@@ -597,7 +597,7 @@ export class ContractService {
 
     const cachedArtifactHash = this.storage.getArtifactHashCache().get(contract)
     if (cachedArtifactHash) {
-      console.log(`Using cached artifact hash for ${contract}`)
+      // console.log(`Using cached artifact hash for ${contract}`)
       return cachedArtifactHash
     }
     return undefined
@@ -711,7 +711,7 @@ export class ContractService {
 
       const contractMetadata = await this.pxe.getContractMetadata(contractAddress)
       if (contractMetadata.contractInstance) {
-        console.log(`Contract ${contractAddress.toString().slice(0, 6)}... is already registered`)
+        // console.log(`Contract ${contractAddress.toString().slice(0, 6)}... is already registered`)
         return
       }
 

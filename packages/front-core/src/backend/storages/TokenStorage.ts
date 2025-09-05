@@ -22,7 +22,6 @@ export class TokenStorage {
       }
 
       TokenStorage.instance = new TokenStorage(storage)
-      console.log("TokenStorage instance created")
     }
     return TokenStorage.instance
   }

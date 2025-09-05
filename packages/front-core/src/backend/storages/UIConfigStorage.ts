@@ -37,7 +37,6 @@ export class UIConfigStorage {
       }
 
       UIConfigStorage.instance = new UIConfigStorage(storage)
-      console.log("UIConfigStorage instance created")
     }
     return UIConfigStorage.instance
   }

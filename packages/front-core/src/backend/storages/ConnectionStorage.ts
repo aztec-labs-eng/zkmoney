@@ -31,7 +31,6 @@ export class ConnectionStorage {
       }
 
       ConnectionStorage.instance = new ConnectionStorage(storage)
-      console.log("ConnectionStorage instance created")
     }
     return ConnectionStorage.instance
   }

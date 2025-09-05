@@ -16,7 +16,6 @@ export class UserPreferencesStorage {
       }
 
       UserPreferencesStorage.instance = new UserPreferencesStorage(storage)
-      console.log("UserPreferencesStorage instance created")
     }
     return UserPreferencesStorage.instance
   }

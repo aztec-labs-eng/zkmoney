@@ -16,7 +16,6 @@ export class SecretKeyStorage {
       }
 
       SecretKeyStorage.instance = new SecretKeyStorage(storage)
-      console.log("SecretKeyStorage instance created")
     }
     return SecretKeyStorage.instance
   }

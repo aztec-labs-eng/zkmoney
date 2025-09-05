@@ -16,7 +16,6 @@ export class TxServiceStorage {
       }
 
       TxServiceStorage.instance = new TxServiceStorage(storage)
-      console.log("TxServiceStorage instance created")
     }
     return TxServiceStorage.instance
   }

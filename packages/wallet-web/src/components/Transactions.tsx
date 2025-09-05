@@ -327,8 +327,6 @@ export function Transactions() {
         console.log("[Transactions] Modal is open but no refund data exists, closing modal")
         setShowRefundPopup(false)
       }
-    } else {
-      console.log("[Transactions] RefundDeposit modal closed or not showing")
     }
   }, [showRefundPopup])
 

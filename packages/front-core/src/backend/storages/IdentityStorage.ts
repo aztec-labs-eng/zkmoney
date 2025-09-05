@@ -22,7 +22,6 @@ export class IdentityStorage {
       }
 
       IdentityStorage.instance = new IdentityStorage(storage)
-      console.log("IdentityStorage instance created")
     }
     return IdentityStorage.instance
   }

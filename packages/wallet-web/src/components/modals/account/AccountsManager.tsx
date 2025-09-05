@@ -43,7 +43,7 @@ export function AccountsManager({
   onDeleteAllAccounts,
   canAddAccount = true,
 }: AccountsManagerProps) {
-  const { obsidionAccount, switchAccount } = useAccountContext()
+  const { accountExists, obsidionAccount, switchAccount } = useAccountContext()
   const { loadAssets } = useAssetContext()
 
   const [accounts, setAccounts] = useState<AccountItem[]>([])
@@ -224,7 +224,7 @@ export function AccountsManager({
           </p>
         </div>
 
-        {accounts.length === 0 ? (
+        {!accountExists && accounts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 space-y-4 text-center">
             <div className="rounded-full bg-gray-100 dark:bg-gray-700 p-4">
               <UserCircle className="h-12 w-12 text-gray-400 dark:text-gray-500" />

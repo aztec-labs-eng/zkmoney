@@ -49,7 +49,6 @@ export class NetworkStorage {
       }
 
       NetworkStorage.instance = new NetworkStorage(storage, env)
-      console.log("NetworkStorage instance created")
     }
     return NetworkStorage.instance
   }

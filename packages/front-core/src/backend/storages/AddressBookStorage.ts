@@ -20,7 +20,6 @@ export class AddressBookStorage {
       }
 
       AddressBookStorage.instance = new AddressBookStorage(storage)
-      console.log("AddressBookStorage instance created")
     }
     return AddressBookStorage.instance
   }
