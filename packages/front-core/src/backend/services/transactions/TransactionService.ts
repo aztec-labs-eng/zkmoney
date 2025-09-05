@@ -370,13 +370,6 @@ export class TransactionService {
   }
 
   /**
-   * Check transaction statuses (for contract calls)
-   */
-  async checkTransactionStatuses(): Promise<void> {
-    await TransactionStore.checkTransactionStatuses()
-  }
-
-  /**
    * Clear all transactions
    */
   clearTransactions(): void {

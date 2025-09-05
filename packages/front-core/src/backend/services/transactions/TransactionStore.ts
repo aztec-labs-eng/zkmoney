@@ -18,6 +18,7 @@ import {
   ContractCallTransaction,
   FaucetAction,
   AccountActions,
+  AccountState,
 } from "src/types"
 import { AccountStorage, NetworkStorage } from "../../storages"
 import { assert } from "ts-essentials"
@@ -39,6 +40,16 @@ import { globalEventEmitter } from "../GlobalEventEmitter"
 export class TransactionStore {
   public static async getTransactions() {
     const currentAccount = await AccountStorage.get().getCurrentAccount()
+
+    if (!currentAccount) {
+      return []
+    }
+
+    // Check contract call statuses first
+    await this.checkContractCallStatuses(currentAccount)
+
+    // Get transactions
+
     assert(currentAccount, "No account selected")
     return currentAccount.transactions
   }
@@ -319,48 +330,8 @@ export class TransactionStore {
     })
   }
 
-  // Check and refresh transaction status for transactions that should be completed
-  public static async checkTransactionStatuses() {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
-    if (!currentAccount) return
-
-    // Get the transaction queue service
-    const queueManager = TransactionQueueManager.getInstance()
-    const queueItems = queueManager.getQueue()
-
-    // Find pending transactions with a queueId
-    const pendingTransactions = currentAccount.transactions.filter(
-      (tx) => tx.status === TRANSACTION_STATUS.PENDING && tx.queueId,
-    )
-
-    // Check if any completed transactions weren't updated
-    pendingTransactions.forEach((tx) => {
-      if (tx.txHash && tx.queueId) {
-        const queueItem = queueItems.find((item) => item.id === tx.queueId)
-
-        // If we have a txHash but queue is pending/missing, update to success
-        if (!queueItem || queueItem.status === QUEUE_STATUS.PENDING) {
-          console.log(`${LOG_PREFIX} Transaction ${tx.txHash} has hash but queue status is pending`)
-          queueManager.updateStatus(
-            tx.queueId,
-            QUEUE_STATUS.SUCCESS,
-            TRANSACTION_PROGRESS.COMPLETE,
-            undefined,
-            tx.txHash,
-          )
-        }
-      }
-    })
-
-    // Check contract call transactions
-    await this.checkContractCallStatuses()
-  }
-
   // Check status of pending contract call transactions using node.getTxReceipt
-  private static async checkContractCallStatuses() {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
-    if (!currentAccount) return
-
+  public static async checkContractCallStatuses(currentAccount: AccountState) {
     // Find pending ContractCall transactions without queueId
     const pendingContractCalls = currentAccount.transactions.filter(
       (tx) =>
