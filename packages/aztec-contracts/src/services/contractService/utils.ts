@@ -7,7 +7,7 @@ export const isContractArtifact = (obj: any): obj is ContractArtifact => {
 }
 
 export const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOptions) => {
-  const dirPath = options?.dirPath || "../../src/artifacts/target"
+  const dirPath = options?.dirPath || "../../../src/artifacts/target"
   let artifactJson = null
 
   if (contract === DEFAULT_CONTRACTS.obsidionAccount) {
