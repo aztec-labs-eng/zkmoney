@@ -1,8 +1,7 @@
 import { useState } from "react"
 import { Loader2, AlertCircle } from "lucide-react"
 import cn from "classnames"
-import { useAccountContext, useNetworkContext } from "src/contexts"
-import { usePayToEmail } from "src/hooks"
+import { useAccountContext, useAztecContext, usePayToEmail } from "@obsidion/front-core"
 
 interface RefundDepositProps {
   emailHash: string
@@ -32,7 +31,7 @@ export function RefundDeposit({
   onCancel,
 }: RefundDepositProps) {
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { payToEmailService, isProcessing, refundPayment, markTransactionAsClaimed } =
     usePayToEmail()
 
@@ -103,7 +102,10 @@ export function RefundDeposit({
         console.log("[RefundDeposit] Error indicates payment has already been claimed")
 
         // Mark the transaction as claimed in the account storage
-        const wasMarkedAsClaimed = markTransactionAsClaimed(escrowSecret, obsidionAccountAddress)
+        const wasMarkedAsClaimed = await markTransactionAsClaimed(
+          escrowSecret,
+          obsidionAccountAddress,
+        )
 
         if (wasMarkedAsClaimed) {
           setError("This payment has already been claimed by the recipient. It cannot be refunded.")

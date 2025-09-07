@@ -204,7 +204,7 @@ jobs:
 
       - name: Run Frontend Tests
         run: |
-          cd packages/wallet-web
+          cd packages/front-core
           pnpm test
 
       - name: Stop Background Processes

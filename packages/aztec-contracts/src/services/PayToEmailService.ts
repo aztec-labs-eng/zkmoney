@@ -23,7 +23,7 @@ import {
   encodeJwtInput,
 } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { TESTNET_TIMEOUT, WALLET_URL } from "../utils/constants.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 import {
   PayToEmailSendTransactionResult,
@@ -34,15 +34,19 @@ import {
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import assert from "assert"
-import { TokenService } from "./TokenService.js"
-import { ContractName, ContractService } from "./ContractService.js"
-import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
-import { QueueStatus, TransactionProgress } from "../index.js"
+import {
+  ObsidionAccountWalletWithKey,
+  ContractName,
+  ContractService,
+  QueueStatus,
+  TransactionProgress,
+  TokenService,
+} from "../index.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the escrow information is not in the contract service, this should be ok for now
 
-export type Asset = {
+export type PayToEmailAsset = {
   name: string
   symbol: string
   address: string
@@ -79,7 +83,7 @@ export class PayToEmailService extends EventEmitter {
   public async sendDirectToAddress(
     recipientAddress: string,
     amount: string,
-    asset: Asset,
+    asset: PayToEmailAsset,
     email?: string,
     options?: SendMethodOptions,
   ): Promise<PayToEmailSendTransactionResult> {
@@ -219,7 +223,7 @@ export class PayToEmailService extends EventEmitter {
   public async createPayToEmail(
     email: string,
     amount: string,
-    asset: Asset,
+    asset: PayToEmailAsset,
     options?: SendMethodOptions,
   ): Promise<PayToEmailCreateTransactionResult> {
     if (email.length > this.MAX_EMAIL_LENGTH) {
@@ -678,7 +682,7 @@ export class PayToEmailService extends EventEmitter {
     tokenAddress: string,
   ): string {
     // Create base URL with origin only
-    const baseUrl = typeof window !== "undefined" ? window.location.origin : ""
+    const baseUrl = typeof window !== "undefined" ? window.location.origin : WALLET_URL
     if (!baseUrl) {
       throw new Error("Cannot generate payment link: window.location.origin is not available")
     }

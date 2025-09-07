@@ -1,7 +1,6 @@
-import { UIManager } from "src/backend"
 import { SerializedFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import { shortenAddress } from "src/utils"
-import { CopyIconButton } from ".."
+import { UIManager, shortenAddress } from "@obsidion/front-core"
+import { CopyIconButton } from "src/components"
 import {
   ChevronUp,
   Loader2,

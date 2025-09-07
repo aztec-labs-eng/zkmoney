@@ -1,6 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react"
 import { AccountCreate } from "../components/modals/AccountCreate"
-import { AccountProvider, UIConfigProvider, AssetProvider, NetworkProvider } from "src/contexts"
+import {
+  AccountProvider,
+  UIConfigProvider,
+  AssetProvider,
+  AztecProvider,
+} from "@obsidion/front-core"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { BrowserRouter } from "react-router-dom"
 
@@ -44,7 +49,7 @@ const meta = {
       <div className="dark">
         <div className="w-[600px] h-[600px] relative bg-white dark:bg-gray-800 shadow-xl">
           <UIConfigProvider>
-            <NetworkProvider>
+            <AztecProvider>
               <GoogleOAuthProvider clientId={CLIENT_ID}>
                 <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
                   <AccountProvider>
@@ -54,7 +59,7 @@ const meta = {
                   </AccountProvider>
                 </BrowserRouter>
               </GoogleOAuthProvider>
-            </NetworkProvider>
+            </AztecProvider>
           </UIConfigProvider>
         </div>
       </div>

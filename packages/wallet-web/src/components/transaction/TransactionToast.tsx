@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 import { Loader2, CheckCircle, XCircle, AlertCircle, ExternalLink, Shield } from "lucide-react"
-import { TransactionQueueItem } from "src/backend"
-import { EXPLORER_URL, shortenTxHash } from "src/utils"
+import { TransactionQueueItem, EXPLORER_URL, shortenTxHash } from "@obsidion/front-core"
 import { formatTime } from "./utils"
 
 interface TransactionToastProps {

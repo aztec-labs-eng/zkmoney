@@ -1,6 +1,7 @@
 import { CheckCircle, Clock, Loader2, XCircle } from "lucide-react"
-import { EmailPaymentActionEnum, OtherActionEnum, TokenActionEnum, ACTION } from "src/backend"
+import { EmailPaymentActionEnum, OtherActionEnum, TokenActionEnum } from "@obsidion/sdk"
 import {
+  ACTION,
   Transaction,
   TokenTransaction,
   EmailPaymentTransaction,
@@ -9,7 +10,7 @@ import {
   FaucetTransaction,
   AccountCreationTransaction,
   AccountActions,
-} from "src/types"
+} from "@obsidion/front-core"
 import cn from "classnames"
 
 // Constants
@@ -160,7 +161,6 @@ export const getStatusClassname = (tx: Transaction) => {
 
 // Get the time/date info to display
 export const getTimeInfo = (tx: Transaction) => {
-  // For active transactions, show elapsed time
   if (tx.queueId && tx.startTime) {
     const timeElapsed = Date.now() - tx.startTime
     const estimatedRemaining = tx.estimatedDuration

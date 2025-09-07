@@ -1,8 +1,5 @@
-export * from "./shortenAddr"
 export * from "./constants"
 export * from "./nukePXE"
-export * from "./compAddrToAztecAddr"
-export * from "./faucet"
 export * from "./copyToClipboard"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {

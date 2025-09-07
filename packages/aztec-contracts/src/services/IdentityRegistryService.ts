@@ -12,7 +12,7 @@ import {
   TransactionProgress,
 } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 export interface ContractProofData {
@@ -49,6 +49,7 @@ export class IdentityRegistryService extends EventEmitter {
   private admin: AccountWallet
   private identityRegistryAddress: AztecAddress | undefined
   private identityRegistryContract: IdentityRegistryContract | undefined
+  private contractRegistrationPromise: Promise<void> | null = null
 
   constructor(admin: AccountWallet, identityRegistryAddress?: AztecAddress) {
     super()
@@ -59,12 +60,20 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService.registerContractWithName("identityRegistry").catch((error) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
+        this.contractRegistrationPromise = this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.identityRegistry)
+          .catch((error) => {
+            console.error("Failed to register contracts during initialization:", error)
+          })
       }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
+    }
+  }
+
+  private async ensureContractsRegistered(): Promise<void> {
+    if (this.contractRegistrationPromise) {
+      await this.contractRegistrationPromise
     }
   }
 
@@ -78,7 +87,7 @@ export class IdentityRegistryService extends EventEmitter {
       try {
         // Get address from ContractService
         this.identityRegistryAddress = await this.contractService.getContractAddress(
-          "identityRegistry",
+          DEFAULT_CONTRACTS.identityRegistry,
         )
         if (!this.identityRegistryAddress) {
           throw new Error("Identity registry address not found")
@@ -92,6 +101,7 @@ export class IdentityRegistryService extends EventEmitter {
       }
     }
 
+    await this.ensureContractsRegistered()
     try {
       // Now try to get the artifact and create instance
       const artifact = await this.contractService.getArtifactForContract("identityRegistry")

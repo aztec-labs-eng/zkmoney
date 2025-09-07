@@ -10,8 +10,7 @@ import {
   Mail,
 } from "lucide-react"
 import { Visibility } from "@obsidion/sdk"
-import { Asset } from "src/types"
-import { shortenAddress } from "src/utils"
+import { Asset, shortenAddress } from "@obsidion/front-core"
 import { AddressInput, CopyIconButton } from "src/components"
 
 interface EmailLookupStatus {

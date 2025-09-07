@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react"
-import { Transaction } from "src/types"
+import { Transaction } from "@obsidion/front-core"
 import { TransactionItem } from "./TransactionItem"
 
 type TransactionListProps = {
@@ -24,7 +24,7 @@ export function TransactionList({
   handleRegeneratePaylinkClick,
   handleRefundPaymentClick,
   handleCopyPaylink,
-  canRegeneratePaylink
+  canRegeneratePaylink,
 }: TransactionListProps) {
   return (
     <div className="space-y-4 border-t border-gray-200 dark:border-gray-700 pt-3">
@@ -57,4 +57,4 @@ export function TransactionList({
       )}
     </div>
   )
-} 
+}

@@ -1,4 +1,4 @@
-import { obsidionLogoDark3 } from "src/assets"
+import { obsidionLogoDark3 } from "@obsidion/front-core"
 
 export function UnlockWithPasskey({ opened }: { opened: boolean }) {
   if (!opened) return null

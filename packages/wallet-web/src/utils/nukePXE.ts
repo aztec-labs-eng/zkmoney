@@ -1,4 +1,4 @@
-import { NetworkStorage } from "src/backend"
+import { NetworkStorage } from "@obsidion/front-core"
 
 function deleteIndexedDB(dbName: string): Promise<void> {
   try {
@@ -19,7 +19,7 @@ function deleteIndexedDB(dbName: string): Promise<void> {
 }
 
 export const nukePXE = async () => {
-  const network = NetworkStorage.getNetworkSync()
+  const network = await NetworkStorage.get().getNetworkSync()
 
   try {
     // 1. Clear PXE data from IndexedDB
@@ -27,7 +27,7 @@ export const nukePXE = async () => {
 
     // 2. Clear PXE data from local storage
     network.isInitialized = false
-    await NetworkStorage.updateNetwork(network.name, network)
+    await NetworkStorage.get().updateNetwork(network.name, network)
 
     console.log(`Successfully nuked PXE data for ${network.name}`)
     return true

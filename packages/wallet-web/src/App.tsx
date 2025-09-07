@@ -1,10 +1,31 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { useEffect } from "react"
-import "./index.css"
-import { ObsidionAppProvider, ObsidionCoreProvider } from "src/contexts"
-import { Legal, PrivacyPolicy, TermsOfService, NotFound } from "./components"
-import { Main, WalletPopup } from "./pages"
 import Plausible from "plausible-tracker"
+import {
+  ObsidionAppProvider,
+  ObsidionCoreProvider,
+  useContractServiceContext,
+  useAztecContext,
+  useStorageContext,
+} from "@obsidion/front-core"
+import "./index.css"
+import { ObsidionModalProvider } from "./contexts"
+import { useAuthenticator, useCommunicator, useWindowDimensions, useThemeSystem } from "./hooks"
+import {
+  Legal,
+  PrivacyPolicy,
+  TermsOfService,
+  NotFound,
+  TestnetResetConfirmation,
+} from "./components"
+import { Main, WalletPopup } from "./pages"
+import {
+  ENV,
+  getEmailRegistryURL,
+  GOOGLE_CLIENT_ID,
+  useHardcodedArtifact,
+  useLocalArtifactForToken,
+} from "./utils"
 
 const App = () => {
   useEffect(() => {
@@ -24,17 +45,65 @@ const App = () => {
 
   return (
     <>
-      <ObsidionCoreProvider>
-        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-          <Routes>
-            <Route path="/sign" element={<WalletPopup />} />
-            <Route path="/legal" element={<Legal />} />
-            <Route path="/privacy" element={<PrivacyPolicy />} />
-            <Route path="/terms-of-service" element={<TermsOfService />} />
-            <Route
-              path="*"
-              element={
-                <ObsidionAppProvider>
+      <ObsidionCoreProvider
+        env={ENV}
+        useHardcodedArtifact={useHardcodedArtifact}
+        useLocalArtifactForToken={useLocalArtifactForToken}
+        useWindowDimensions={useWindowDimensions}
+        useThemeSystem={useThemeSystem}
+      >
+        <AppInner />
+      </ObsidionCoreProvider>
+    </>
+  )
+}
+
+export default App
+
+// exists to use useAuthenticator hook under ObsidionCoreProvider
+const AppInner = () => {
+  const { storageAdapter } = useStorageContext()
+  const contractService = useContractServiceContext()
+  const { currentNetwork, initializePXE, setPXE } = useAztecContext()
+
+  useEffect(() => {
+    const initPXE = async () => {
+      const isPopup = window.location.pathname.includes("sign")
+      if (!isPopup && currentNetwork !== null) {
+        const pxe = await initializePXE()
+        if (pxe) {
+          setPXE(pxe)
+        }
+      }
+    }
+    initPXE()
+  }, [currentNetwork])
+
+  return (
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <TestnetResetConfirmation
+        isOpen={contractService.resetConfirmation.isOpen}
+        onConfirm={contractService.handleResetConfirm}
+        onCancel={contractService.handleResetCancel}
+        networkName={currentNetwork?.name || "testnet"}
+        resetType={contractService.resetConfirmation.type}
+      />
+      <Routes>
+        <Route path="/sign" element={<WalletPopup />} />
+        <Route path="/legal" element={<Legal />} />
+        <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/terms-of-service" element={<TermsOfService />} />
+        {storageAdapter && (
+          <Route
+            path="*"
+            element={
+              <ObsidionAppProvider
+                registryUrl={getEmailRegistryURL()}
+                googleClientId={GOOGLE_CLIENT_ID}
+                useAuthenticator={useAuthenticator}
+                useCommunicator={useCommunicator}
+              >
+                <ObsidionModalProvider>
                   <Routes>
                     <Route path="/" element={<Main />}>
                       <Route index element={null} />
@@ -49,14 +118,12 @@ const App = () => {
                     </Route>
                     <Route path="*" element={<NotFound />} />
                   </Routes>
-                </ObsidionAppProvider>
-              }
-            />
-          </Routes>
-        </BrowserRouter>
-      </ObsidionCoreProvider>
-    </>
+                </ObsidionModalProvider>
+              </ObsidionAppProvider>
+            }
+          />
+        )}
+      </Routes>
+    </BrowserRouter>
   )
 }
-
-export default App

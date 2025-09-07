@@ -2,15 +2,18 @@ import { useState, useEffect } from "react"
 import { ZKPassportVerification } from "./zkPassport/ZKPassportVerification"
 import { Trash2, Settings, Mail, CreditCardIcon as IdCardIcon } from "lucide-react"
 import {
+  useAccountContext,
+  useEmailContext,
+  AccountStorage,
+  compAddrToAztecAddrStr,
+} from "@obsidion/front-core"
+import {
   AddEmail,
   RemoveEmailConfirm,
   AccountsManager,
   UnlinkEmailModal,
   UnlinkIdentity,
-} from "./modals"
-import { useAccountContext, useEmailContext } from "src/contexts"
-import { AccountStorage } from "src/backend"
-import { compAddrToAztecAddrStr } from "src/utils"
+} from "src/components"
 
 export function Identity() {
   const { obsidionAccount } = useAccountContext()
@@ -31,11 +34,11 @@ export function Identity() {
   useEffect(() => {
     const loadCurrentAccount = async () => {
       console.log("Loading current account...")
-      const currentIndex = AccountStorage.getCurrentIndex()
+      const currentIndex = await AccountStorage.get().getCurrentIndex()
       console.log("Current index:", currentIndex)
 
       if (currentIndex !== undefined) {
-        const account = AccountStorage.getAccount(currentIndex)
+        const account = await AccountStorage.get().getAccount(currentIndex)
 
         if (account) {
           try {
@@ -63,7 +66,7 @@ export function Identity() {
       }
     }
     loadCurrentAccount()
-  }, [showAccountsModal, obsidionAccount])
+  }, [])
 
   // Load email for selected account
   useEffect(() => {
@@ -91,7 +94,7 @@ export function Identity() {
 
     setIsLoadingEmail(true)
     try {
-      const email = getEmailForAddress(currentAccount.address)
+      const email = await getEmailForAddress(currentAccount.address)
 
       //check if email actually exists
       if (email && obsidionAccount) {

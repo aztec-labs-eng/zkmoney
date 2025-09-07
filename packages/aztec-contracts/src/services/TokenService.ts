@@ -7,8 +7,6 @@ import {
   AztecNode,
   SendMethodOptions,
   readFieldCompressedString,
-  BatchCall,
-  ContractFunctionInteraction,
 } from "@aztec/aztec.js"
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
@@ -22,7 +20,7 @@ import {
   QueueStatus,
   TransactionProgress,
 } from "../utils/index.js"
-import { ContractName, ContractService } from "./ContractService.js"
+import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 import { assert } from "ts-essentials"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
@@ -45,6 +43,7 @@ export type Token = {
 
 export class TokenService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
+  private contractRegistrationPromise: Promise<PromiseSettledResult<void>[]> | null = null
 
   private constructor(
     public pxe: PXE,
@@ -61,32 +60,44 @@ export class TokenService extends EventEmitter {
    * @param userWallet User wallet instance
    * @returns Promise<TokenService> - Fully initialized TokenService instance
    */
-  public static async create(
+  public static create(
     pxe: PXE,
     node: AztecNode,
     userWallet: ObsidionAccountWalletWithKey | AccountWallet,
-  ): Promise<TokenService> {
+  ): TokenService {
     const instance = new TokenService(pxe, node, userWallet)
 
-    try {
-      // Register all contracts concurrently and await them properly
-      await Promise.allSettled([
-        instance.contractService.registerContractWithName("DAI"),
-        instance.contractService.registerContractWithName("USDC"),
-        instance.contractService.registerContractWithName("WETH"),
-        instance.contractService.registerContractWithName("tokenDripper"),
-      ])
+    // Store the registration promise without awaiting it
+    instance.contractRegistrationPromise = Promise.allSettled([
+      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.DAI),
+      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.USDC),
+      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.WETH),
+      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.tokenDripper),
+    ])
 
-      console.log("TokenService initialized with all contracts registered")
-    } catch (error) {
+    // Set up completion logging without blocking
+    instance.contractRegistrationPromise.catch((error) => {
       console.error("Error during TokenService initialization:", error)
-      // Don't throw here since we want the service to be usable even if some contracts fail to register
-    }
+    })
 
     return instance
   }
 
+  /**
+   * Ensures contract registration is complete before proceeding
+   */
+  private async ensureContractsRegistered(): Promise<void> {
+    if (this.contractRegistrationPromise) {
+      await this.contractRegistrationPromise
+    }
+  }
+
+  public async setUserWallet(userWallet: ObsidionAccountWalletWithKey | AccountWallet) {
+    this.userWallet = userWallet
+  }
+
   private async getTokenInstanceFromAddress(address: AztecAddress) {
+    await this.ensureContractsRegistered()
     const artifact = await this.contractService.getArtifactForAddress(address)
     if (!artifact) {
       throw new Error("Artifact not found")
@@ -106,6 +117,7 @@ export class TokenService extends EventEmitter {
     minter?: AztecAddress,
     options?: SendMethodOptions,
   ): Promise<TokenContract> {
+    await this.ensureContractsRegistered()
     deployerWallet = deployerWallet ?? this.userWallet
 
     console.log(
@@ -115,7 +127,8 @@ export class TokenService extends EventEmitter {
       "token: ",
       name,
     )
-    minter = minter ?? (await this.contractService.getContractAddress("tokenDripper"))
+    minter =
+      minter ?? (await this.contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))
     const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
     try {
@@ -686,12 +699,6 @@ export class TokenService extends EventEmitter {
       tokenAddress = AztecAddress.fromString(token)
     }
 
-    try {
-      await this.contractService.registerContractWithAddress(tokenAddress)
-    } catch (error) {
-      console.error("Error registering token contract:", error)
-    }
-
     // Execute all calls in parallel
     const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
       this.getTokenName(tokenAddress),
@@ -736,6 +743,12 @@ export class TokenService extends EventEmitter {
       // Convert hex encoded string to normal characters if it's a hex string
       return tokenName
     } else {
+      try {
+        await this.contractService.registerContractWithAddress(tokenAddress)
+      } catch (error) {
+        console.error("Error registering token contract:", error)
+      }
+
       // For regular AccountWallet, use contract instance
       const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
       if (!tokenInstance) {
@@ -779,6 +792,12 @@ export class TokenService extends EventEmitter {
       // Convert hex encoded string to normal characters if it's a hex string
       return tokenSymbol
     } else {
+      try {
+        await this.contractService.registerContractWithAddress(tokenAddress)
+      } catch (error) {
+        console.error("Error registering token contract:", error)
+      }
+
       // For regular AccountWallet, use contract instance
       const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
       if (!tokenInstance) {
@@ -817,6 +836,11 @@ export class TokenService extends EventEmitter {
       const tokenDecimals = tokenDecimalsFr.toString()
       return parseInt(tokenDecimals)
     } else {
+      try {
+        await this.contractService.registerContractWithAddress(tokenAddress)
+      } catch (error) {
+        console.error("Error registering token contract:", error)
+      }
       // For regular AccountWallet, use contract instance
       const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
       if (!tokenInstance) {
@@ -838,6 +862,7 @@ export class TokenService extends EventEmitter {
     wallet?: ObsidionAccountWalletWithKey | AccountWallet,
     onlyPrivateOrPublic?: Visibility,
   ): Promise<Balances | undefined> {
+    await this.ensureContractsRegistered()
     wallet = wallet ?? this.userWallet
 
     console.log(
@@ -1032,6 +1057,7 @@ export class TokenService extends EventEmitter {
     tokenAddress: AztecAddress,
     userAddress: AztecAddress,
   ): Promise<{ publicBalance: bigint; privateBalance: bigint }> {
+    await this.ensureContractsRegistered()
     // Run balance requests in parallel for efficiency
     const [publicBalance, privateBalance] = await Promise.all([
       this.getPublicBalance(tokenAddress, userAddress),
@@ -1050,6 +1076,7 @@ export class TokenService extends EventEmitter {
     isPublic: boolean,
     userWallet?: ObsidionAccountWalletWithKey | AccountWallet,
   ) {
+    await this.ensureContractsRegistered()
     userWallet = userWallet ?? this.userWallet
 
     if (amount === "0") {

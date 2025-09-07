@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react"
-import { useLocation, Outlet } from "react-router-dom"
+import { useState } from "react"
+import { Outlet } from "react-router-dom"
 import {
   NavBar,
   Header,
@@ -18,22 +18,14 @@ import {
   Identity,
 } from "src/components"
 import { TransactionToastContainer } from "../components/transaction/TransactionToastContainer"
-import { useAccountContext, useAssetContext, useUIConfigContext } from "src/contexts"
+import { useAccountContext, useAssetContext, useUIConfigContext } from "@obsidion/front-core"
 import cn from "classnames"
 
 export function Main() {
   const { showUnlockModal } = useAccountContext()
-  const { selectedAsset, saveSelectedAsset } = useAssetContext()
-  const { isHeaderOpen, isDarkMode, selectedPage, updateSelectedPage, updateSelectedAction } =
-    useUIConfigContext()
+  const { selectedAsset } = useAssetContext()
+  const { isHeaderOpen, isDarkMode, selectedPage } = useUIConfigContext()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
-  const location = useLocation()
-
-  // Update selectedPage based on URL path
-  useEffect(() => {
-    const path = location.pathname.substring(1)
-    updateSelectedPage(path || "")
-  }, [location.pathname, updateSelectedPage])
 
   return (
     // InitializeApp only deploys fee juice in local development
@@ -41,11 +33,7 @@ export function Main() {
       <div className="flex h-screen overflow-y-hidden bg-gray-50 dark:bg-gray-800">
         <UnlockWithPasskey opened={showUnlockModal} />
         {/* Nav bar at left side */}
-        <NavBar
-          isSidebarOpen={isSidebarOpen}
-          setIsSidebarOpen={setIsSidebarOpen}
-          saveSelectedAsset={saveSelectedAsset}
-        />
+        <NavBar isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} />
         {/* Main Content */}
         <div
           className={cn(
@@ -80,14 +68,7 @@ export function Main() {
             </div>
           </div>
 
-          {selectedAsset && (
-            <AssetDetails
-              onClose={() => {
-                saveSelectedAsset(undefined)
-                updateSelectedAction(undefined)
-              }}
-            />
-          )}
+          {selectedAsset && <AssetDetails />}
         </div>
 
         {/* Global Toast Container with portal styling to keep it above everything */}

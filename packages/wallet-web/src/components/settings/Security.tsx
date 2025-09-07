@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { Coins, Eye, Key, ShieldCheck } from "lucide-react"
 import { RevealKey } from "../modals/RevealKey"
-import { AccountStorage, AUTH_TYPE } from "src/backend"
+import { AUTH_TYPE } from "@obsidion/sdk"
+import { AccountStorage } from "@obsidion/front-core"
 
 export function Security() {
   const [signKeyType, setSignKeyType] = useState<string | null>(null)
@@ -18,16 +19,19 @@ export function Security() {
   }, [error])
 
   useEffect(() => {
-    try {
-      const currentIndex = AccountStorage.getCurrentIndex()
-      if (currentIndex === undefined) return
+    const loadSignKeyType = async () => {
+      try {
+        const currentIndex = await AccountStorage.get().getCurrentIndex()
+        if (currentIndex === undefined) return
 
-      const signKeyType = AccountStorage.getSignKeyTypeForCurrentAccount()
+        const signKeyType = await AccountStorage.get().getSignKeyTypeForCurrentAccount()
 
-      setSignKeyType(signKeyType === AUTH_TYPE.WEB_AUTHN ? "Passkey" : "Dev")
-    } catch (error) {
-      console.error("Error fetching key types: ", error)
+        setSignKeyType(signKeyType === AUTH_TYPE.WEB_AUTHN ? "Passkey" : "Dev")
+      } catch (error) {
+        console.error("Error fetching key types: ", error)
+      }
     }
+    loadSignKeyType()
   }, [])
 
   const handleRevealKey = () => {

@@ -1,13 +1,12 @@
-import React, { useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { AlertTriangle, RefreshCw } from "lucide-react"
-import { DEFAULT_TESTNET_NODE_URL, NetworkStorage } from "src/backend"
+import { DEFAULT_TESTNET_NODE_URL, NetworkStorage } from "@obsidion/front-core"
 
 interface TestnetResetConfirmationProps {
   isOpen: boolean
-  onConfirm: () => void
+  onConfirm: () => Promise<void>
   onCancel: () => void
   networkName?: string
-  resetMessage?: string
   resetType?: "minor" | "patch" | null
 }
 
@@ -16,7 +15,6 @@ export function TestnetResetConfirmation({
   onConfirm,
   onCancel,
   networkName,
-  resetMessage,
   resetType,
 }: TestnetResetConfirmationProps) {
   const [isStateWipe, setIsStateWipe] = useState(false)
@@ -29,8 +27,8 @@ export function TestnetResetConfirmation({
 
     const checkStateWipe = async () => {
       try {
-        const storedNetwork = (await NetworkStorage.getAllNetworkConfigs())["testnet"]
-        const currentNetworkId = await NetworkStorage.getNetworkId(DEFAULT_TESTNET_NODE_URL)
+        const storedNetwork = (await NetworkStorage.get().getAllNetworkConfigs())["testnet"]
+        const currentNetworkId = await NetworkStorage.get().getNetworkId(DEFAULT_TESTNET_NODE_URL)
         console.log("storedNetwork", storedNetwork.id)
         console.log("currentNetworkId", currentNetworkId)
 
@@ -61,12 +59,9 @@ export function TestnetResetConfirmation({
         networkName || "testnet"
       } have been updated. Obsidion needs to reset affected data to ensure compatibility.`
     }
-    return (
-      resetMessage ||
-      `A new version of the ${
-        networkName || "testnet"
-      } has been deployed. Obsidion needs to reset all local data to ensure compatibility with the new deployment.`
-    )
+    return `A new version of the ${
+      networkName || "testnet"
+    } has been deployed. Obsidion needs to reset all local data to ensure compatibility with the new deployment.`
   }
 
   const getResetItems = () => {
@@ -169,7 +164,10 @@ export function TestnetResetConfirmation({
             Cancel
           </button>
           <button
-            onClick={onConfirm}
+            onClick={async () => {
+              await onConfirm()
+              window.location.reload()
+            }}
             className={`flex-1 px-4 py-2 text-sm font-medium text-white rounded-md transition-colors flex items-center justify-center space-x-2 shadow-sm ${
               isMinorReset
                 ? "bg-red-600 dark:bg-red-600 hover:bg-red-700 dark:hover:bg-red-700"

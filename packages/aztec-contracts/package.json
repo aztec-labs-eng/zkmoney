@@ -40,7 +40,6 @@
     "@zkpassport/utils": "^0.19.0",
     "dotenv": "^16.4.7",
     "eventemitter3": "^5.0.1",
-    "jwt-decode": "^4.0.0",
     "lodash-es": "^4.17.21",
     "noirnia-cli": "0.1.10",
     "ox": "^0.6.9",

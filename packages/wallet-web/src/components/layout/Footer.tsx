@@ -1,5 +1,5 @@
 import classNames from "classnames"
-import { aztecLogoDark, aztecLogoLight } from "src/assets"
+import { aztecLogoDark, aztecLogoLight } from "@obsidion/front-core"
 
 export function Footer({ isDarkMode }: { isDarkMode: boolean }) {
   return (

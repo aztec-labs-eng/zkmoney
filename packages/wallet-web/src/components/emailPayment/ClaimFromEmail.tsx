@@ -1,24 +1,24 @@
 import { useState, useEffect } from "react"
 import { ArrowDownToLine, Copy, CheckCircle, AlertCircle, Loader2 } from "lucide-react"
 import cn from "classnames"
-import { JwtInput } from "@obsidion/sdk"
 import { CredentialResponse, GoogleLogin } from "@react-oauth/google"
 import { useLocation, useNavigate } from "react-router-dom"
-import { TokenService, TokenStorage } from "src/backend"
+import { JwtInput, TokenService } from "@obsidion/sdk"
 import {
+  TokenStorage,
   useAccountContext,
-  useNetworkContext,
-  useAccountCreateModal,
+  useAztecContext,
   useEmailContext,
-} from "src/contexts"
-import { usePayToEmail } from "src/hooks"
+  usePayToEmail,
+} from "@obsidion/front-core"
+import { useAccountCreateModal } from "src/contexts"
 import { copyToClipboard } from "src/utils"
 import assert from "assert"
 
 export function ClaimFromEmail() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { pxe, aztecNode } = useNetworkContext()
+  const { pxe, aztecNode } = useAztecContext()
   const { obsidionAccount, accountExists } = useAccountContext()
   const { showAccountCreateModal } = useAccountCreateModal()
   const { emailRegistryService, nonce, processGoogleCredential } = useEmailContext()
@@ -254,9 +254,9 @@ export function ClaimFromEmail() {
 
       // fetch token information
       if (tokenAddress) {
-        const tokenService = await TokenService.create(pxe, aztecNode, obsidionAccount)
+        const tokenService = TokenService.create(pxe, aztecNode, obsidionAccount)
         const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress)
-        TokenStorage.addToken({
+        await TokenStorage.get().addToken({
           address: tokenAddress,
           name: tokenInfo.name,
           symbol: tokenInfo.symbol,

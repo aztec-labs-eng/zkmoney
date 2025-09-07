@@ -1,5 +1,5 @@
 import { Loader2, AlertTriangle } from "lucide-react"
-import { useEmailContext } from "src/contexts"
+import { useEmailContext } from "@obsidion/front-core"
 
 interface RemoveEmailConfirmProps {
   opened: boolean
