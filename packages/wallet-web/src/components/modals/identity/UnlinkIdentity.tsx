@@ -1,8 +1,12 @@
 import { useState, useEffect } from "react"
 import { Info, Loader2, Shield, X } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
-import { useAccountContext, useNetworkContext, useIdentityContext } from "src/contexts"
-import { IdentityStorage } from "src/backend"
+import {
+  useAccountContext,
+  useAztecContext,
+  useIdentityContext,
+  IdentityStorage,
+} from "@obsidion/front-core"
 
 interface UnlinkIdentityProps {
   opened: boolean
@@ -11,7 +15,7 @@ interface UnlinkIdentityProps {
 
 export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [identityUnlinked, setIdentityUnlinked] = useState(false)
   const [showQRCode, setShowQRCode] = useState(false)
@@ -78,14 +82,14 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
       if (success) {
         // Check if the removed zkID is for the current account and remove from local storage if so
         const currentAccountAddress = obsidionAccount.getAddress().toString()
-        const storedIdentity = await IdentityStorage.getIdentity(currentAccountAddress)
+        const storedIdentity = await IdentityStorage.get().getIdentity(currentAccountAddress)
 
         console.log("storedIdentity", storedIdentity)
         console.log("zkID", verificationStatus.zkID.toString())
 
         if (storedIdentity && storedIdentity.zkIDValue === verificationStatus.zkID.toString()) {
           console.log("Removing identity from local storage for account:", currentAccountAddress)
-          IdentityStorage.clearIdentityCache(currentAccountAddress)
+          await IdentityStorage.get().clearIdentityCache(currentAccountAddress)
         }
 
         console.log("Identity unlink transaction completed")

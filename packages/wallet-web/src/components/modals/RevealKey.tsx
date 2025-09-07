@@ -1,6 +1,6 @@
 import { Copy } from "lucide-react"
 import { useState } from "react"
-import { useAccountContext } from "src/contexts"
+import { useAccountContext } from "@obsidion/front-core"
 import { useCopyText } from "src/hooks"
 
 interface RevealKeyModalProps {

@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react"
 import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText } from "lucide-react"
 import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
-import { LoadingStatus, UIManager } from "src/backend"
-import { shortenAddress } from "src/utils"
-import { CopyIconButton } from ".."
+import { LoadingStatus, UIManager, shortenAddress } from "@obsidion/front-core"
+import { CopyIconButton } from "src/components"
 import numeral from "numeral"
 
 type ConfirmTxProps = {

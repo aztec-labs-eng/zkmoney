@@ -1,7 +1,6 @@
 import { useState } from "react"
 import { ChevronDown, ToggleLeft, ToggleRight } from "lucide-react"
-import { useUIConfigContext } from "src/contexts"
-import { useUserPreferencesContext } from "src/contexts/useUserPreferencesContext"
+import { useUIConfigContext, useUserPreferencesContext } from "@obsidion/front-core"
 
 export function General() {
   const [currency, setCurrency] = useState("USD")

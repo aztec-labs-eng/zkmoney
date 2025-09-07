@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react"
-import { AccountStorage, UIManager } from "src/backend"
-import { compAddrToAztecAddrStr, shortenAddressSm } from "src/utils"
 import { CheckCircle2, Loader2, Shield } from "lucide-react"
+import {
+  AccountStorage,
+  UIManager,
+  compAddrToAztecAddrStr,
+  shortenAddressSm,
+} from "@obsidion/front-core"
 import { POPUP_MESSAGE_TYPES, PopupMessage, useBroadCastChannel } from "src/hooks"
 
 type ConnectWalletProps = {
@@ -29,14 +33,16 @@ export function ConnectWallet({ uiManager }: ConnectWalletProps) {
     const getAccounts = async () => {
       try {
         const accountAddrs = await Promise.all(
-          AccountStorage.getAccounts().map(async (acc, index) => ({
+          (
+            await AccountStorage.get().getAccounts()
+          ).map(async (acc, index) => ({
             id: index,
             address: await compAddrToAztecAddrStr(acc.completeAddress),
             name: acc.name,
           })),
         )
         setAccounts(accountAddrs)
-        const index = AccountStorage.getCurrentIndex()
+        const index = await AccountStorage.get().getCurrentIndex()
         if (index !== undefined) {
           setSelectedIndex(index)
         } else if (accountAddrs.length > 0) {

@@ -1,5 +1,5 @@
 import React from "react"
-import { NoteStore } from "src/types"
+import { NoteStore } from "@obsidion/front-core"
 
 interface NoteCardProps {
   note: NoteStore

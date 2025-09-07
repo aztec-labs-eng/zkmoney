@@ -12,27 +12,28 @@ import {
   CopyCheck,
 } from "lucide-react"
 import numeral from "numeral"
-import { Asset, Token } from "src/types"
 import {
+  Asset,
+  Token,
   useAssetContext,
   useUIConfigContext,
-  useNetworkContext,
+  useAztecContext,
+  useFaucet,
+  TokenStorage,
+  shortenAddress,
   useAccountContext,
-  useContractServiceContext,
-} from "src/contexts"
-import { shortenAddress } from "src/utils"
-import { useCopyText, useFaucet } from "src/hooks"
-import { TokenStorage, Visibility } from "src/backend"
+} from "@obsidion/front-core"
+import { Visibility } from "@obsidion/sdk"
 import { AddTokenModal, RemoveTokenModal, FaucetModal } from "./modals"
+import { useCopyText } from "src/hooks"
 
 const ITEMS_PER_PAGE = 10
 
 export function Balance() {
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
-  const { obsidionAccount, accountExists } = useAccountContext()
-  const { obsidionDeployer } = useContractServiceContext()
 
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
 
@@ -47,9 +48,33 @@ export function Balance() {
   const currentAssets = assets?.slice(startIndex, endIndex) || []
 
   useEffect(() => {
-    if (!tokenService) return
-    loadAssets()
-  }, [tokenService])
+    const _loadAssets = async () => {
+      if (tokenService) {
+        if (!obsidionAccount) {
+          console.log("No obsidionAccount found in _loadAssets")
+          return
+        }
+
+        if (tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())) {
+          loadAssets({
+            skipLocal: true,
+          })
+        } else {
+          // after switch account
+          await tokenService.setUserWallet(obsidionAccount)
+          loadAssets({
+            bypassLoadingCheck: true,
+          })
+        }
+      } else {
+        // only after page reload for quick balance display
+        loadAssets({
+          onlyLocal: true,
+        })
+      }
+    }
+    _loadAssets()
+  }, [tokenService, obsidionAccount])
 
   const handleFaucet = async (tokenType: string) => {
     console.log("handleFaucet...", tokenType)
@@ -102,7 +127,7 @@ export function Balance() {
       }
 
       // Just add the token globally now
-      TokenStorage.addToken(token)
+      await TokenStorage.get().addToken(token)
 
       loadAssets({
         skipLocal: true,
@@ -125,7 +150,7 @@ export function Balance() {
   const handleRemoveToken = async (token: Token) => {
     console.log("handleRemoveToken...", token.address)
     // Just remove the asset globally
-    TokenStorage.removeToken(token.address)
+    await TokenStorage.get().removeToken(token.address)
 
     // no need to pass token to tokensToLoad,
     // as TokenStorage.removeToken above has already removed it from TokenStorage.getTokens()
@@ -138,16 +163,7 @@ export function Balance() {
 
   return (
     <>
-      {!pxe || !obsidionDeployer || (accountExists && !obsidionAccount) ? (
-        <div className="px-6 py-4 flex justify-center items-center h-80">
-          <div className="flex flex-col items-center animate-fadeIn">
-            <p className="text-lg text-gray-600 dark:text-gray-400 my-15">
-              Loading Obsidion Wallet...
-            </p>
-            <div className="mt-10 animate-spin rounded-full h-24 w-24 border-b-2 border-primary dark:border-blue-500"></div>
-          </div>
-        </div>
-      ) : (
+      {pxe && (obsidionAccount || tokenService || assets) ? (
         <>
           <div className="px-6 py-4">
             <div className="flex justify-between items-center mb-1">
@@ -161,7 +177,7 @@ export function Balance() {
                     >
                       <PlusCircleIcon className="w-4 h-4" />
                     </button>
-                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                       Import Asset
                     </span>
                   </div>
@@ -172,7 +188,7 @@ export function Balance() {
                     >
                       <MinusCircleIcon className="w-4 h-4" />
                     </button>
-                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                    <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                       Remove Asset
                     </span>
                   </div>
@@ -282,11 +298,10 @@ export function Balance() {
                                 saveSelectedAsset(asset)
                               }}
                               className="p-1.5 text-sm font-medium text-primary/80 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors"
-                              // title="Send"
                             >
                               <Send className="w-4 h-4" />
                             </button>
-                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                               Send
                             </span>
                           </div>
@@ -339,10 +354,17 @@ export function Balance() {
               (assets.length === 0 && (
                 <div className="py-5 mt-4 items-center text-center space-y-4">
                   {assetsLoading ? (
-                    <>
-                      <h2 className="text-gray-800 dark:text-gray-200">Loading assets...</h2>
-                      <Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
-                    </>
+                    !obsidionAccount ? (
+                      <>
+                        <h2 className="text-gray-800 dark:text-gray-200">Loading account...</h2>
+                        <Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+                      </>
+                    ) : (
+                      <>
+                        <h2 className="text-gray-800 dark:text-gray-200">Loading assets...</h2>
+                        <Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+                      </>
+                    )
                   ) : (
                     <>
                       <h2 className="text-gray-800 dark:text-gray-200">No assets found</h2>
@@ -369,6 +391,15 @@ export function Balance() {
             onSave={handleRemoveToken}
           />
         </>
+      ) : (
+        <div className="px-6 py-4 flex justify-center items-center h-80">
+          <div className="flex flex-col items-center animate-fadeIn">
+            <p className="text-lg text-gray-600 dark:text-gray-400 my-15">
+              Loading Obsidion Wallet...
+            </p>
+            <div className="mt-10 animate-spin rounded-full h-24 w-24 border-b-2 border-primary dark:border-blue-500"></div>
+          </div>
+        </div>
       )}
     </>
   )
@@ -396,7 +427,7 @@ function AddressCopyButton({ address }: { address: string }) {
         <CopyIcon className="w-4 h-4" />
       )}
       {showTooltip && (
-        <span className="absolute bottom-full right-0 transform translate-y-1 mb-1 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md whitespace-nowrap">
+        <span className="absolute bottom-full right-0 transform translate-y-1 mb-1 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md whitespace-nowrap">
           {copied ? "Copied!" : "Copy"}
         </span>
       )}

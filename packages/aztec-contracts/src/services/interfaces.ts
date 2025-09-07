@@ -16,19 +16,20 @@ export interface ObsidionAuthenticatorService {
 }
 
 export interface IDevModeAuthenticatorServiceStorage {
-  getDevKeyForCurrentAccount(): string | undefined
+  getDevKeyForCurrentAccount(): Promise<string | undefined>
   setDevKeyForCurrentAccount(key: string): void
 }
 
 export interface IWebAuthnAuthenticatorServiceStorage {
-  getSecretKeyForWebAuthn(credentialId: string): string | undefined
-  setSecretKeyForWebAuthn(credentialId: string, key: string): void
+  getSecretKeyForWebAuthn(credentialId: string): Promise<string | undefined>
+  setSecretKeyForWebAuthn(credentialId: string, key: string): Promise<void>
   getIsSecretKeyStoredToLocalStorage(): boolean
 
-  getWebAuthnCredentialForCurrentAccount():
+  getWebAuthnCredentialForCurrentAccount(): Promise<
     | {
         credentialId: string
         pubkey: string
       }
     | undefined
+  >
 }

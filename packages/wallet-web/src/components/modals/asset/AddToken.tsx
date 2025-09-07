@@ -1,8 +1,14 @@
 import { X, ChevronDown, Check, AlertTriangle } from "lucide-react"
 import { useEffect, useState } from "react"
-import { ContractService, Token, TokenStorage } from "src/backend"
-import { shortenAddress, faucetAssets, getLogoForSymbol } from "src/utils"
-import { useAssetContext } from "src/contexts"
+import { ContractService } from "@obsidion/sdk"
+import {
+  useAssetContext,
+  shortenAddress,
+  Token,
+  TokenStorage,
+  faucetAssets,
+  getLogoForSymbol,
+} from "@obsidion/front-core"
 
 interface AddTokenModalProps {
   opened: boolean
@@ -31,8 +37,8 @@ export function AddTokenModal(
   const [manualTokensInfo, setManualTokensInfo] = useState<Map<string, Token>>(new Map())
 
   // Helper function to check if a token already exists in storage
-  const isTokenAlreadyAdded = (address: string): boolean => {
-    const existingTokens = TokenStorage.getTokens()
+  const isTokenAlreadyAdded = async (address: string): Promise<boolean> => {
+    const existingTokens = await TokenStorage.get().getTokens()
     return existingTokens.some((token) => token.address.toLowerCase() === address.toLowerCase())
   }
 
@@ -107,8 +113,8 @@ export function AddTokenModal(
 
       // Add selected popular assets (they already have token info)
       if (selectedTokens.size > 0) {
-        Array.from(selectedTokens).forEach((address) => {
-          if (isTokenAlreadyAdded(address)) {
+        Array.from(selectedTokens).forEach(async (address) => {
+          if (await isTokenAlreadyAdded(address)) {
             skippedTokens.push(address)
           } else {
             const popularToken = popularTokens.find((t) => t.address === address)
@@ -129,8 +135,8 @@ export function AddTokenModal(
 
       // Add manual tokens (they have fetched token info)
       if (manualTokens.size > 0) {
-        Array.from(manualTokens).forEach((address) => {
-          if (isTokenAlreadyAdded(address)) {
+        Array.from(manualTokens).forEach(async (address) => {
+          if (await isTokenAlreadyAdded(address)) {
             skippedTokens.push(address)
           } else {
             const tokenInfo = manualTokensInfo.get(address)
@@ -144,7 +150,7 @@ export function AddTokenModal(
 
       // Add current manual address if provided and not already in manual tokens
       if (address.trim() && !manualTokens.has(address.trim())) {
-        if (isTokenAlreadyAdded(address.trim())) {
+        if (await isTokenAlreadyAdded(address.trim())) {
           skippedTokens.push(address.trim())
         } else {
           tokensToAdd.push({
@@ -204,7 +210,7 @@ export function AddTokenModal(
         setWarning(null)
 
         // Check if token already exists in storage
-        if (isTokenAlreadyAdded(trimmedAddress)) {
+        if (await isTokenAlreadyAdded(trimmedAddress)) {
           setWarning("This token is already in your wallet!")
           return
         }

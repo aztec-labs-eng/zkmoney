@@ -1,0 +1,285 @@
+import { z } from "zod"
+import {
+  AuthWitness,
+  AztecAddress,
+  Fr,
+  SentTx,
+  computeAuthWitMessageHash,
+  createAztecNodeClient,
+  PXE,
+} from "@aztec/aztec.js"
+import { FeeOptions } from "@aztec/entrypoints/interfaces"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
+import { ObsidionAccountWalletWithKey, getPaymentOptions, QueueStatus } from "@obsidion/sdk"
+import { AccountStorage, NetworkStorage } from "src/backend"
+import { UIManager } from "../UIManager"
+import { registerContracts } from "./registerContract"
+import { assert } from "ts-essentials"
+import { TransactionStatus, ContractCallTransaction } from "src/types"
+import { validateChain } from "./validateChain"
+
+export const sendTransaction = z
+  .function()
+  .args(
+    z.tuple([
+      z.object({
+        from: z.string(),
+        calls: z.array(
+          z.object({
+            to: z.string(),
+            selector: z.string(),
+            args: z.array(z.string()),
+          }),
+        ),
+        chainId: z.string(),
+        authWitnesses: z.array(
+          z.object({
+            caller: z.string(),
+            action: z.object({
+              to: z.string(),
+              selector: z.string(),
+              args: z.array(z.string()),
+            }),
+          }),
+        ),
+        capsules: z
+          .array(
+            z.object({
+              contract: z.string(),
+              storageSlot: z.string(),
+              data: z.array(z.string()),
+            }),
+          )
+          .optional()
+          .default([]),
+        registerContracts: z
+          .array(
+            z.object({
+              address: z.string(),
+              instance: z
+                .object({
+                  version: z.string(),
+                  salt: z.string(),
+                  deployer: z.string(),
+                  originalContractClassId: z.string(),
+                  currentContractClassId: z.string(),
+                  initializationHash: z.string(),
+                  publicKeys: z.string(),
+                })
+                .optional(),
+              artifact: z
+                .union([
+                  z.object({
+                    type: z.literal("url"),
+                    url: z.string(),
+                  }),
+                  z.object({
+                    type: z.literal("literal"),
+                    literal: z.object({}).passthrough(),
+                  }),
+                ])
+                .optional(),
+            }),
+          )
+          .optional()
+          .default([]),
+      }),
+    ]),
+    z.object({
+      pxeInitPromise: z.instanceof(Promise<PXE>),
+      accountPromise: z.instanceof(Promise<ObsidionAccountWalletWithKey>),
+      uiManager: z.instanceof(UIManager),
+    }),
+  )
+  .implement(async ([requestParam], extraParams) => {
+    console.log("sendTransaction...")
+    console.log("requestParam: ", requestParam)
+
+    await validateChain(requestParam.chainId)
+
+    const { pxeInitPromise, accountPromise, uiManager } = extraParams
+    assert(accountPromise, "Account promise not provided")
+
+    try {
+      if (requestParam.authWitnesses.length > 0) {
+        const authwitConfirmed = await uiManager.changeUIToConfirmAuthWit({
+          authWitnesses: requestParam.authWitnesses,
+        })
+
+        assert(authwitConfirmed, "User rejected auth witness")
+      }
+
+      const contractsRegistered = requestParam.registerContracts.length > 0
+      let registerContractPromise
+
+      if (contractsRegistered) {
+        console.log("registering contracts...")
+        const nodeUrl = (await NetworkStorage.get().getNetwork()).nodeUrl
+        const aztecNode = createAztecNodeClient(nodeUrl)
+        registerContractPromise = registerContracts(
+          aztecNode,
+          pxeInitPromise,
+          requestParam.registerContracts,
+        )
+      }
+
+      const signed = await uiManager.changeUIToSignTx({ requestParam })
+      assert(signed, "User rejected signature")
+      await uiManager.updateLoadingStatus("loading")
+
+      console.log("resolving pxeInitPromise...")
+      const pxe = await pxeInitPromise
+      console.log("pxe resolved")
+
+      console.log("resolving account...")
+      const account = await accountPromise
+      console.log("account resolved")
+      assert(
+        account.getAddress().toString() === requestParam.from,
+        `Account address mismatch: ${account.getAddress().toString()} !== ${
+          requestParam.from
+        }. Caller account doesn't match the current account in the wallet.`,
+      )
+
+      console.log("resolving registerContractPromise...")
+      await uiManager.updateLoadingStatus("registering")
+      await registerContractPromise
+      console.log("registerContractPromise resolved")
+
+      await uiManager.updateLoadingStatus("signing")
+
+      const authWitRequests = await Promise.all(
+        requestParam.authWitnesses.map(async (authWitness) => ({
+          caller: AztecAddress.fromString(authWitness.caller),
+          action: await decodeFunctionCall(pxe, authWitness.action),
+        })),
+      )
+
+      // approve auth witnesses
+      const requestHashes: Fr[] = []
+      for (const authWitRequest of authWitRequests) {
+        const requestHash = await computeAuthWitMessageHash(authWitRequest, {
+          chainId: account.getChainId(),
+          version: account.getVersion(),
+        })
+
+        requestHashes.push(requestHash)
+      }
+
+      const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
+
+      const options = await getPaymentOptions()
+      console.log("options: ", options)
+
+      const payload = new ExecutionPayload(
+        calls,
+        requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
+        await decodeCapsules(requestParam.capsules ?? []),
+      )
+
+      // creating authwit for the tx hash, optionally along with non-tx msg hashes
+      const txRequest = await account.createTxExecutionRequest(
+        payload,
+        options.fee as FeeOptions,
+        {},
+      )
+
+      await uiManager.updateLoadingStatus("simulating")
+
+      const simulatedTx = await account.simulateTx(
+        txRequest,
+        true, // simulatePublic
+      )
+
+      // This data might be useful later on for other info to display on the popup
+      // beyond just the fees
+      await uiManager.simulationCompleted(simulatedTx)
+
+      const daFees =
+        simulatedTx.gasUsed.totalGas.daGas *
+        (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas
+          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerDaGas)
+          : 0)
+      const l2Fees =
+        simulatedTx.gasUsed.totalGas.l2Gas *
+        (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas
+          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerL2Gas)
+          : 0)
+
+      await uiManager.feesEstimated({ daFees, l2Fees })
+
+      await uiManager.updateLoadingStatus("proving")
+
+      const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
+
+      const confirmed = await uiManager.changeUIToConfirmTx({ requestParam })
+      assert(confirmed, "User rejected transaction")
+
+      await uiManager.updateLoadingStatus("sending")
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
+      const txHash = await new SentTx(pxe, () => account.sendTx(tx.toTx())).getTxHash()
+      const txHashStr = txHash.toString()
+
+      console.log("txHashStr: ", txHashStr)
+
+      // Add transaction to account storage
+      await Promise.all(
+        calls.map(async (call) =>
+          addTransactionToAccount(
+            txHashStr,
+            requestParam.from,
+            call.to.toString(),
+            call.name,
+            "pending",
+          ),
+        ),
+      )
+
+      return txHashStr
+    } catch (e) {
+      console.error("Error in sendTransaction: ", e)
+      throw e
+    }
+  })
+
+const addTransactionToAccount = async (
+  txHash: string,
+  from: string,
+  to: string,
+  functionName: string,
+  status: TransactionStatus,
+) => {
+  const account = await AccountStorage.get().getCurrentAccount()
+  assert(account, "No account selected")
+
+  const transaction: ContractCallTransaction = {
+    action: "contract_call",
+    txHash,
+    from,
+    to,
+    functionName,
+    status,
+    timestamp: Date.now(),
+    // Optional fields that can be added later through monitoring
+    queueId: undefined,
+    detailedStatus: status === QueueStatus.PENDING ? QueueStatus.MINING : undefined,
+    progress: 0,
+    startTime: Date.now(),
+    description: "Contract Call",
+  }
+
+  // Add transaction to the account's transactions array
+  account.transactions.push(transaction)
+
+  // Update the account in storage
+  await AccountStorage.get().updateAccount(account.completeAddress, account)
+
+  console.log("Added contract call transaction to account:", {
+    txHash,
+    from,
+    to,
+    status,
+  })
+}

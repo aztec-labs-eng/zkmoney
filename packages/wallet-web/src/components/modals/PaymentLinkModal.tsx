@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { XIcon, Copy, Share2, CheckCircle, Mail, Coins } from "lucide-react"
 import { PaymentLinkData } from "src/contexts"
 import { copyToClipboard } from "src/utils"

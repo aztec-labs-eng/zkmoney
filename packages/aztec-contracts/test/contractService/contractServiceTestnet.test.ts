@@ -765,4 +765,84 @@ describe("Contract Service Tests", () => {
       .wait()
     expect(tx2).toBeDefined()
   })
+
+  it("should break time", async () => {
+    await new Promise((resolve) => setTimeout(resolve, 6000))
+  }, 10000)
+})
+
+describe("Contract Service Fetch Function Tests", () => {
+  let mockNode: AztecNode
+  let mockPxe: PXE
+
+  beforeAll(() => {
+    // Create minimal mock objects for testing
+    mockNode = {} as AztecNode
+    mockPxe = {} as PXE
+  })
+
+  afterAll(() => {
+    ContractService.resetInstance()
+  })
+
+  it("should use default fetch when no custom fetch is provided", () => {
+    const contractService = ContractService.getInstance(mockNode, mockPxe, "testnet")
+    const fetchFunction = contractService.getFetchFunction()
+
+    // Should be a function (either global fetch or fallback)
+    expect(typeof fetchFunction).toBe("function")
+  })
+
+  it("should use custom fetch function when provided", () => {
+    ContractService.resetInstance()
+
+    const customFetch = vi.fn()
+    const contractService = ContractService.getInstance(
+      mockNode,
+      mockPxe,
+      "testnet",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      customFetch,
+    )
+
+    const fetchFunction = contractService.getFetchFunction()
+    expect(fetchFunction).toBe(customFetch)
+  })
+
+  it("should allow updating fetch function after initialization", () => {
+    ContractService.resetInstance()
+
+    const contractService = ContractService.getInstance(mockNode, mockPxe, "testnet")
+    const newFetch = vi.fn()
+
+    contractService.setFetchFunction(newFetch)
+    const fetchFunction = contractService.getFetchFunction()
+
+    expect(fetchFunction).toBe(newFetch)
+  })
+
+  it("should maintain singleton behavior with custom fetch", () => {
+    ContractService.resetInstance()
+
+    const customFetch = vi.fn()
+    const service1 = ContractService.getInstance(
+      mockNode,
+      mockPxe,
+      "testnet",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      customFetch,
+    )
+
+    // Second call should return the same instance
+    const service2 = ContractService.getInstance()
+
+    expect(service1).toBe(service2)
+    expect(service2.getFetchFunction()).toBe(customFetch)
+  })
 })

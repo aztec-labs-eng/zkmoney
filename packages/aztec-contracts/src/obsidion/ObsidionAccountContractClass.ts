@@ -1,23 +1,21 @@
-import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import {
   Fr,
   AuthWitness,
   AztecAddress,
   CompleteAddress,
   type ContractArtifact,
-  loadContractArtifact,
-  NoirCompiledContract,
   ContractInstanceWithAddress,
   deriveKeys,
+  AuthWitnessProvider,
 } from "@aztec/aztec.js"
-import { AuthWitnessProvider } from "@aztec/aztec.js"
-import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { ContractService } from "../services/ContractService.js"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
   getContractClassFromArtifact,
 } from "@aztec/stdlib/contract"
+import { DefaultAccountContract } from "@aztec/accounts/defaults"
+import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ContractService } from "../services/index.js"
 
 export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -30,16 +28,20 @@ export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvide
 export class ObsidionAccountContractClass extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
   private artifact: ContractArtifact | null = null
+  private contractRegistration: Promise<void> | null = null
   private instance: ContractInstanceWithAddress | null = null
 
   public static async create(authWitnessProvider: ObsidionAuthenticatorInterface, secretKey?: Fr) {
-    console.log("[ObsidionAccountContractClass] create...")
     try {
       const classInstance = new ObsidionAccountContractClass(authWitnessProvider)
       if (secretKey) {
         // if secret key is provided, we need to register the account
         const instance = await classInstance.getContractInstance(secretKey)
-        await classInstance.contractService.registerUserAccount(instance, secretKey)
+        classInstance.contractRegistration = classInstance.contractService
+          .registerUserAccount(instance, secretKey)
+          .catch((error) => {
+            console.error("Error during ObsidionAccountContractClass initialization:", error)
+          })
       }
       return classInstance
     } catch (error) {
@@ -54,10 +56,21 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     super()
   }
 
+  /**
+   * Ensures contract registration is complete before proceeding
+   */
+  private async ensureContractsRegistered(): Promise<void> {
+    if (this.contractRegistration) {
+      await this.contractRegistration
+    }
+  }
+
   async getContractArtifact(): Promise<ContractArtifact> {
     if (this.artifact) {
       return this.artifact
     }
+
+    await this.ensureContractsRegistered()
     this.artifact = await this.contractService.getArtifactForContract("obsidionAccount")
     return this.artifact
   }

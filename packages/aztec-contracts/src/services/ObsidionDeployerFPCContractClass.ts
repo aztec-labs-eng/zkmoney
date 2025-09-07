@@ -1,8 +1,3 @@
-import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
-import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
-import { GrumpkinScalar, type Fr } from "@aztec/foundation/fields"
-import { type AccountWallet, getWallet } from "@aztec/aztec.js/wallet"
-import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import {
   AuthWitness,
   AztecAddress,
@@ -11,9 +6,15 @@ import {
   PXE,
   Schnorr,
 } from "@aztec/aztec.js"
+import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
+import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
+import { Fr, GrumpkinScalar } from "@aztec/foundation/fields"
+import { AccountWallet } from "@aztec/aztec.js/wallet"
+import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
-import { ContractService } from "../services/ContractService.js"
+import { ContractService, DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "../services/index.js"
+import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 
 /// TODO: From next deployment, we will have constant signing keys as
 /// validation in this contract isn't actually needed anymore.
@@ -24,14 +25,20 @@ import { ContractService } from "../services/ContractService.js"
  */
 export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
+  private contractRegistration: Promise<void> | null = null
   private artifact: ContractArtifact | null = null
 
   public static async create(signingPrivateKey: GrumpkinScalar, aztecNode: AztecNode) {
     try {
       const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
-      await classInstance.contractService.registerContractWithName("obsidionDeployerFPC")
-      // small delay 0.5 secs
-      await new Promise((resolve) => setTimeout(resolve, 500))
+      classInstance.contractRegistration = classInstance.contractService.registerContractWithName(
+        DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      )
+
+      classInstance.contractRegistration.catch((error) => {
+        console.error("Error during ObsidionDeployerFPCContractClass initialization:", error)
+      })
+
       return classInstance
     } catch (error) {
       console.error("Error registering obsidion deployer fpc contract:", error)
@@ -41,6 +48,15 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
 
   private constructor(private signingPrivateKey: GrumpkinScalar, private aztecNode: AztecNode) {
     super()
+  }
+
+  /**
+   * Ensures contract registration is complete before proceeding
+   */
+  private async ensureContractsRegistered(): Promise<void> {
+    if (this.contractRegistration) {
+      await this.contractRegistration
+    }
   }
 
   async getDeploymentFunctionAndArgs() {
@@ -55,6 +71,8 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
     if (this.artifact) {
       return this.artifact
     }
+
+    await this.ensureContractsRegistered()
     this.artifact = await this.contractService.getArtifactForContract("obsidionDeployerFPC")
     return this.artifact
   }
@@ -130,13 +148,17 @@ async function _getObsidionDeployerFPCWallet(
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<AccountWallet> {
+  const contractService = ContractService.getInstance()
+
   if (!address || !signingPrivateKey) {
-    const instance = ContractService.getInstance()
-    address = address ?? (await instance.getContractAddress("obsidionDeployerFPC"))
+    address =
+      address ?? (await contractService.getContractAddress(DEFAULT_CONTRACTS.obsidionDeployerFPC))
     signingPrivateKey =
       signingPrivateKey ??
       GrumpkinScalar.fromString(
-        instance.getMyscContractData("obsidionDeployerFPCSigningKey") as string,
+        contractService.getMyscContractData(
+          MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+        ) as string,
       )
   }
 
@@ -149,5 +171,19 @@ async function _getObsidionDeployerFPCWallet(
     aztecNode,
   )
 
-  return getWallet(pxe, address, obsidionDeployerService)
+  let completeAddress = (await pxe.getRegisteredAccounts()).find((completeAddress) =>
+    completeAddress.address.equals(address),
+  )
+  if (!completeAddress) {
+    const contractInstance = await contractService.getContractInstance(
+      DEFAULT_CONTRACTS.obsidionDeployerFPC,
+    )
+    completeAddress = await CompleteAddress.fromSecretKeyAndInstance(
+      Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+      contractInstance,
+    )
+  }
+  const nodeInfo = await pxe.getNodeInfo()
+  const entrypoint = obsidionDeployerService.getInterface(completeAddress, nodeInfo)
+  return new AccountWallet(pxe, entrypoint)
 }

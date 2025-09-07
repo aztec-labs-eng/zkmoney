@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import {
   RefreshCcw,
   GlobeIcon,
@@ -8,20 +8,21 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
 } from "lucide-react"
-import { AccountsManager, AccountRename, ReceiveFunds } from "./modals"
 import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
-  useAccountCreateModal,
-  useNetworkContext,
-} from "src/contexts"
+  useAztecContext,
+  AccountStorage,
+  Account,
+} from "@obsidion/front-core"
+import { useAccountCreateModal } from "src/contexts"
+import { AccountTotalBalanceValues } from "src/types"
+import { AccountsManager, AccountRename, ReceiveFunds } from "src/components"
 import numeral from "numeral"
-import { AccountStorage } from "src/backend"
-import { Account, AccountTotalBalanceValues } from "src/types"
 
 export function AccountDisplay() {
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { showUnlockModal, obsidionAccount } = useAccountContext()
   const { assets, loadAssets, tokenService, assetsLoading, saveSelectedAsset } = useAssetContext()
   const { showAccountCreateModal } = useAccountCreateModal()
@@ -36,10 +37,13 @@ export function AccountDisplay() {
   const [privateBalancePercentage, setPrivateBalancePercentage] = useState<string>("0")
   const [publicBalancePercentage, setPublicBalancePercentage] = useState<string>("0")
   const [accountRenameModalOpen, setAccountRenameModalOpen] = useState<boolean>(false)
+  const [showSyncedMessage, setShowSyncedMessage] = useState<boolean>(false)
+
+  const prevAssetsLoadingRef = useRef<boolean>(false)
 
   useEffect(() => {
     const loadAccount = async () => {
-      const currentAccount = AccountStorage.getCurrentAccount()
+      const currentAccount = await AccountStorage.get().getCurrentAccount()
       if (!currentAccount) return
 
       const address = currentAccount.completeAddress
@@ -90,17 +94,39 @@ export function AccountDisplay() {
     }
   }, [totalBalanceValue])
 
+  useEffect(() => {
+    // Show synced message when assets finish loading (transition from true to false)
+    if (
+      !assetsLoading &&
+      prevAssetsLoadingRef.current &&
+      tokenService &&
+      assets &&
+      assets.length > 0
+    ) {
+      setShowSyncedMessage(true)
+      const timer = setTimeout(() => {
+        setShowSyncedMessage(false)
+      }, 3000)
+
+      return () => clearTimeout(timer)
+    }
+
+    // Update the ref with current assetsLoading state
+    prevAssetsLoadingRef.current = assetsLoading
+  }, [assetsLoading, tokenService, assets])
+
   const handleRename = async (newName: string) => {
     if (!obsidionAccount) return
-    const currentIndex = AccountStorage.getCurrentIndex()
+    const currentIndex = await AccountStorage.get().getCurrentIndex()
     if (currentIndex === undefined) return
 
-    AccountStorage.setAccountName(currentIndex, newName)
+    await AccountStorage.get().setAccountName(currentIndex, newName)
     setAccount((prev) => (prev ? { ...prev, name: newName } : null))
   }
 
   const handleRefresh = async () => {
     await loadAssets({
+      skipLocal: true,
       bypassLoadingCheck: true,
     })
   }
@@ -126,7 +152,7 @@ export function AccountDisplay() {
                           {account.name}
                         </h2>
                       </button>
-                      <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                      <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                         Rename Account
                       </span>
                     </div>
@@ -139,7 +165,7 @@ export function AccountDisplay() {
                         >
                           <WalletCards className="w-5 h-5" />
                         </button>
-                        <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                        <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                           View Accounts
                         </span>
                       </div>
@@ -150,22 +176,42 @@ export function AccountDisplay() {
                           disabled={assetsLoading || !tokenService}
                           onClick={handleRefresh}
                         >
-                          {assetsLoading ? (
+                          {!tokenService || assetsLoading ? (
                             <Loader2 className="w-5 h-5 animate-spin" />
                           ) : (
-                            <RefreshCcw className="w-5 h-5" /> // ✅ No onClick here
+                            <RefreshCcw className="w-5 h-5" />
                           )}
                         </button>
-                        <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
-                          {assetsLoading ? "Loading Assets..." : "Refresh"}
-                        </span>
+                        {/* Always visible tooltip for loading states */}
+                        {!tokenService && (
+                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md whitespace-nowrap">
+                            Loading Account...
+                          </span>
+                        )}
+                        {tokenService && assetsLoading && (
+                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md whitespace-nowrap">
+                            Loading Assets...
+                          </span>
+                        )}
+                        {/* Success message after assets load */}
+                        {showSyncedMessage && (
+                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md whitespace-nowrap">
+                            Balances fully synced!
+                          </span>
+                        )}
+                        {/* Hover-only tooltip for refresh */}
+                        {tokenService && !assetsLoading && (
+                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                            Refresh
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
                   <div className="flex gap-4 sm:gap-6 items-center">
                     <p
                       className={`text-[3rem] leading-[3rem] sm:text-[4rem] sm:leading-[4rem] font-light ${
-                        !pxe ? "text-white/50" : "text-white"
+                        !tokenService || assetsLoading ? "text-white animate-pulse" : "text-white"
                       }`}
                     >
                       {numeral(totalBalanceValue?.totalCryptoUSD).format("$0,0.00")}
@@ -183,7 +229,7 @@ export function AccountDisplay() {
                           >
                             <ArrowDownLeft className="w-6 h-6 sm:w-8 sm:h-8" />
                           </button>
-                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                          <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                             Receive funds
                           </span>
                         </div>
@@ -203,7 +249,7 @@ export function AccountDisplay() {
                             >
                               <ArrowUpRight className="w-6 h-6 sm:w-8 sm:h-8" />
                             </button>
-                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-900 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
+                            <span className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs font-medium text-white bg-gray-500 dark:bg-gray-700 rounded-md opacity-0 group-hover:opacity-100 transition-opacity duration-300 whitespace-nowrap">
                               Send funds
                             </span>
                           </div>
@@ -259,7 +305,7 @@ export function AccountDisplay() {
         onAddAccount={() => showAccountCreateModal()}
         onDeleteAccount={async (completeAddress, newCurrentIndex) => {
           if (newCurrentIndex === undefined) return
-          const newSelectedAccount = AccountStorage.getAccount(newCurrentIndex)
+          const newSelectedAccount = await AccountStorage.get().getAccount(newCurrentIndex)
           if (!newSelectedAccount) return
 
           setAccount({

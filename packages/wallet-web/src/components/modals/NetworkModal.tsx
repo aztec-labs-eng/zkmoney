@@ -5,7 +5,7 @@ import {
   NETWORK,
   NetworkConfig,
   NetworkStorage,
-} from "src/backend"
+} from "@obsidion/front-core"
 
 interface NetworkModalProps {
   isOpen: boolean
@@ -100,7 +100,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     try {
       if (!formData.id) {
         try {
-          const id = await NetworkStorage.getNetworkId(formData.nodeUrl)
+          const id = await NetworkStorage.get().getNetworkId(formData.nodeUrl)
           formData.id = id
         } catch (err) {
           setError("Failed to connect to PXE URL. Please check the URL and try again.")

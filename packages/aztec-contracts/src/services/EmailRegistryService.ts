@@ -34,7 +34,7 @@ import {
   QueueStatus,
   TransactionProgress,
 } from "../utils/index.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import assert from "assert"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
@@ -46,6 +46,7 @@ export class EmailRegistryService extends EventEmitter {
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
   private emailRegistryContract: EmailRegistryContract | undefined
+  private contractRegistrationPromise: Promise<void> | null = null
 
   constructor(
     admin: AccountWallet,
@@ -64,12 +65,20 @@ export class EmailRegistryService extends EventEmitter {
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService.registerContractWithName("emailRegistry").catch((error) => {
-          console.error("Error registering email registry contract:", error)
-        })
+        this.contractRegistrationPromise = this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.emailRegistry)
+          .catch((error) => {
+            console.error("Error registering email registry contract:", error)
+          })
       }
     } catch (error) {
       console.error("Error getting ContractService instance:", error)
+    }
+  }
+
+  private async ensureContractsRegistered(): Promise<void> {
+    if (this.contractRegistrationPromise) {
+      await this.contractRegistrationPromise
     }
   }
 
@@ -82,7 +91,9 @@ export class EmailRegistryService extends EventEmitter {
     if (!this.emailRegistryAddress) {
       try {
         //get address from contract service
-        this.emailRegistryAddress = await this.contractService.getContractAddress("emailRegistry")
+        this.emailRegistryAddress = await this.contractService.getContractAddress(
+          DEFAULT_CONTRACTS.emailRegistry,
+        )
         if (!this.emailRegistryAddress) {
           throw new Error("Email registry address not found")
         }
@@ -93,9 +104,13 @@ export class EmailRegistryService extends EventEmitter {
       }
     }
 
+    await this.ensureContractsRegistered()
+
     // At this point we should have an address, create and return the contract instance
     try {
-      const artifact = await this.contractService.getArtifactForContract("emailRegistry")
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.emailRegistry,
+      )
       const emailRegistryInstance = await this.contractService.getContractWithArtifactAndAddress(
         this.emailRegistryAddress,
         this.admin,
