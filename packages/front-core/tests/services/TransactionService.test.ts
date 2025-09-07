@@ -181,9 +181,6 @@ describe("TransactionService", () => {
     vi.mocked(TransactionStore.getTransactions).mockImplementation(
       mockTransactionService.getTransactions,
     )
-    vi.mocked(TransactionStore.checkTransactionStatuses).mockImplementation(
-      mockTransactionService.checkTransactionStatuses,
-    )
     vi.mocked(TransactionStore.clearTransactions).mockImplementation(
       mockTransactionService.clearTransactions,
     )
@@ -361,20 +358,20 @@ describe("TransactionService", () => {
   })
 
   describe("createQueueEntry", () => {
-    it("should create queue entry with default duration", () => {
+    it("should create queue entry with default duration", async () => {
       const description = "Test Operation"
 
-      const queueId = manager.createQueueEntry(description)
+      const queueId = await manager.createQueueEntry(description)
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(description, 120000)
       expect(queueId).toBe("queue123")
     })
 
-    it("should create queue entry with custom duration", () => {
+    it("should create queue entry with custom duration", async () => {
       const description = "Custom Operation"
       const customDuration = 300000
 
-      const queueId = manager.createQueueEntry(description, customDuration)
+      const queueId = await manager.createQueueEntry(description, customDuration)
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(description, customDuration)
       expect(queueId).toBe("queue123")
@@ -382,22 +379,26 @@ describe("TransactionService", () => {
   })
 
   describe("startOperation", () => {
-    it("should start register email operation", () => {
-      const queueId = manager.startTrackingTx(EmailAction.Register, 240000, new EventEmitter())
+    it("should start register email operation", async () => {
+      const queueId = await manager.startTrackingTx(
+        EmailAction.Register,
+        240000,
+        new EventEmitter(),
+      )
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Register Email in Registry", 240000)
       expect(queueId).toBe("queue123")
     })
 
-    it("should start change email operation", () => {
-      const queueId = manager.startTrackingTx(EmailAction.Change, 240000, new EventEmitter())
+    it("should start change email operation", async () => {
+      const queueId = await manager.startTrackingTx(EmailAction.Change, 240000, new EventEmitter())
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Change Email in Registry", 240000)
       expect(queueId).toBe("queue123")
     })
 
-    it("should start remove email operation", () => {
-      const queueId = manager.startTrackingTx(EmailAction.Remove, 240000, new EventEmitter())
+    it("should start remove email operation", async () => {
+      const queueId = await manager.startTrackingTx(EmailAction.Remove, 240000, new EventEmitter())
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
         "Removing Email from Registry",
@@ -406,10 +407,10 @@ describe("TransactionService", () => {
       expect(queueId).toBe("queue123")
     })
 
-    it("should use custom duration for email operations", () => {
+    it("should use custom duration for email operations", async () => {
       const customDuration = 180000
 
-      const queueId = manager.startTrackingTx(
+      const queueId = await manager.startTrackingTx(
         EmailAction.Register,
         customDuration,
         new EventEmitter(),
@@ -435,7 +436,7 @@ describe("TransactionService", () => {
       const txHash = "0xtxhash123"
 
       //start tracking tx
-      const queueId = manager.startTrackingTx(action, 120000, new EventEmitter())
+      const queueId = await manager.startTrackingTx(action, 120000, new EventEmitter())
 
       await manager.recordTransaction(queueId, txHash, action, params)
 
@@ -460,7 +461,7 @@ describe("TransactionService", () => {
       const txHash = "0xtxhash123"
 
       //start tracking tx
-      const queueId = manager.startTrackingTx(action, 120000, new EventEmitter())
+      const queueId = await manager.startTrackingTx(action, 120000, new EventEmitter())
 
       // Should not throw - errors are caught and logged
       manager.recordTransaction(queueId, txHash, action)
@@ -676,14 +677,6 @@ describe("TransactionService", () => {
       const result = await manager.getActiveTransactions()
 
       expect(result).toHaveLength(0)
-    })
-  })
-
-  describe("checkTransactionStatuses", () => {
-    it("should check transaction statuses", async () => {
-      await manager.checkTransactionStatuses()
-
-      expect(mockTransactionService.checkTransactionStatuses).toHaveBeenCalled()
     })
   })
 
