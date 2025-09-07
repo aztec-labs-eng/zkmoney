@@ -152,7 +152,7 @@ describe("Account Escrow Contract Happy Path", () => {
     deployer = (await getInitialTestAccountsWallets(pxe))[0]
     contractService = getContractService(pxe, node, deployer.getAddress())
 
-    tokenService = await TokenService.create(pxe, node, deployer)
+    tokenService = TokenService.create(pxe, node, deployer)
 
     console.log("deployer address: ", deployer.getAddress().toString())
 

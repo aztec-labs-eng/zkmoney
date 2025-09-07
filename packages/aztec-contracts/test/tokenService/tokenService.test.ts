@@ -60,7 +60,7 @@ describe("TokenService", () => {
     recipientWallet = (await getDeployedTestAccountsWallets(pxe))[2]
 
     //new token transaction service
-    tokenService = await TokenService.create(pxe, node, deployerWallet)
+    tokenService = TokenService.create(pxe, node, deployerWallet)
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
@@ -581,7 +581,7 @@ describe("TokenService", () => {
   describe("Additional coverage tests", () => {
     it("should handle error when getting balances for invalid token", async () => {
       // Create a new TokenService without initializing contractService
-      const tempService = await TokenService.create(pxe, node, userWallet)
+      const tempService = TokenService.create(pxe, node, userWallet)
 
       // Test error handling in getBalances
       const nonExistentAddress = await AztecAddress.random()
@@ -607,7 +607,7 @@ describe("TokenService", () => {
 
     it("should set contract service", async () => {
       // Create a new service without contractService)
-      const tempService = await TokenService.create(pxe, node, userWallet)
+      const tempService = TokenService.create(pxe, node, userWallet)
 
       // Now try to use a method that requires contractService
       const tokenInfo = await tempService.fetchTokenInformation(tokenContract.address.toString())
@@ -814,7 +814,7 @@ describe("TokenService", () => {
       console.log("Obsidion Account: ", obsidionAccount.getAddress().toString())
 
       // Create a token transaction service using the obsidion account
-      obsidionAccountTokenService = await TokenService.create(pxe, node, obsidionAccount)
+      obsidionAccountTokenService = TokenService.create(pxe, node, obsidionAccount)
 
       // Deploy a token contract using the obsidion account for testing
       usdcContract = (await tokenService.deployToken(

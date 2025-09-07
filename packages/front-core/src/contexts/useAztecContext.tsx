@@ -79,6 +79,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
         config.dataDirectory = network.name
         config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
+        config.proverEnabled = isProd
 
         newPxe = await createPXEService(node, config)
       }

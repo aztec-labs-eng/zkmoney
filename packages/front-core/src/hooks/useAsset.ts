@@ -136,7 +136,6 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     } else if (!_tokenService && onlyLocal) {
       const accountFromStorage = await AccountStorage.get().getCurrentAccount()
       if (!accountFromStorage) {
-        console.log("No account from storage found in loadAssets")
         setAssetsLoading(false)
         return
       }
