@@ -2,6 +2,7 @@
   "name": "@obsidion/front-core",
   "version": "0.1.0",
   "main": "dist/index.js",
+  "react-native": "dist/index.native.js",
   "private": true,
   "license": "(MIT-0 OR Apache-2.0)",
   "type": "module",
