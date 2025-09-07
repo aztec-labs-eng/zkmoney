@@ -49,6 +49,7 @@ export class IdentityRegistryService extends EventEmitter {
   private admin: AccountWallet
   private identityRegistryAddress: AztecAddress | undefined
   private identityRegistryContract: IdentityRegistryContract | undefined
+  private contractRegistrationPromise: Promise<void> | null = null
 
   constructor(admin: AccountWallet, identityRegistryAddress?: AztecAddress) {
     super()
@@ -59,7 +60,7 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService
+        this.contractRegistrationPromise = this.contractService
           .registerContractWithName(DEFAULT_CONTRACTS.identityRegistry)
           .catch((error) => {
             console.error("Failed to register contracts during initialization:", error)
@@ -67,6 +68,12 @@ export class IdentityRegistryService extends EventEmitter {
       }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
+    }
+  }
+
+  private async ensureContractsRegistered(): Promise<void> {
+    if (this.contractRegistrationPromise) {
+      await this.contractRegistrationPromise
     }
   }
 
@@ -94,6 +101,7 @@ export class IdentityRegistryService extends EventEmitter {
       }
     }
 
+    await this.ensureContractsRegistered()
     try {
       // Now try to get the artifact and create instance
       const artifact = await this.contractService.getArtifactForContract("identityRegistry")

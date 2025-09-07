@@ -267,7 +267,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // This is just to have the contract class initialized
 
           //need new tokenServiec for this
-          const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
+          const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           // Use PayToEmailService to deploy the escrow contract
           const payToEmailService = new PayToEmailService(
@@ -328,7 +328,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             contractService.setContractAddress(DEFAULT_CONTRACTS.tokenDripper, dripper.address)
           }
 
-          const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
+          const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           if (!storedUSDCAddress) {
             // Only deploy if we're at the right phase AND contracts don't exist

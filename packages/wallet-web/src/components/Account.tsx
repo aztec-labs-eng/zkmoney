@@ -126,6 +126,7 @@ export function AccountDisplay() {
 
   const handleRefresh = async () => {
     await loadAssets({
+      skipLocal: true,
       bypassLoadingCheck: true,
     })
   }

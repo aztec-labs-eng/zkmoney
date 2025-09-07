@@ -254,7 +254,7 @@ export function ClaimFromEmail() {
 
       // fetch token information
       if (tokenAddress) {
-        const tokenService = await TokenService.create(pxe, aztecNode, obsidionAccount)
+        const tokenService = TokenService.create(pxe, aztecNode, obsidionAccount)
         const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress)
         await TokenStorage.get().addToken({
           address: tokenAddress,

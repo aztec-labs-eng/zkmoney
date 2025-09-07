@@ -509,7 +509,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
                     </div>
                   ) : (
                     <div className="w-full mb-4">
-                      {nonce ? (
+                      {emailRegistryService && nonce ? (
                         <div className="hidden flex justify-center">
                           <GoogleLogin
                             onSuccess={handleGoogleSuccess}

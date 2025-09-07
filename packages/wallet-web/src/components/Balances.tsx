@@ -60,14 +60,14 @@ export function Balance() {
             skipLocal: true,
           })
         } else {
+          // after switch account
           await tokenService.setUserWallet(obsidionAccount)
-          // likely after switch account
           loadAssets({
-            // skipLocal: true,
             bypassLoadingCheck: true,
           })
         }
       } else {
+        // only after page reload for quick balance display
         loadAssets({
           onlyLocal: true,
         })
@@ -163,7 +163,7 @@ export function Balance() {
 
   return (
     <>
-      {pxe && (assets || tokenService) ? (
+      {pxe && (obsidionAccount || tokenService || assets) ? (
         <>
           <div className="px-6 py-4">
             <div className="flex justify-between items-center mb-1">
@@ -354,10 +354,17 @@ export function Balance() {
               (assets.length === 0 && (
                 <div className="py-5 mt-4 items-center text-center space-y-4">
                   {assetsLoading ? (
-                    <>
-                      <h2 className="text-gray-800 dark:text-gray-200">Loading assets...</h2>
-                      <Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
-                    </>
+                    !obsidionAccount ? (
+                      <>
+                        <h2 className="text-gray-800 dark:text-gray-200">Loading account...</h2>
+                        <Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+                      </>
+                    ) : (
+                      <>
+                        <h2 className="text-gray-800 dark:text-gray-200">Loading assets...</h2>
+                        <Loader2 className="w-5 h-5 animate-spin mx-auto text-gray-800 dark:text-gray-200" />
+                      </>
+                    )
                   ) : (
                     <>
                       <h2 className="text-gray-800 dark:text-gray-200">No assets found</h2>

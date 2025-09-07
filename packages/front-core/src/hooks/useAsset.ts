@@ -28,6 +28,7 @@ export type LoadAssetsOptions = {
   onlyPrivateOrPublic?: Visibility
   tokensToUpdateBalance?: Token[]
   bypassLoadingCheck?: boolean
+  tokenService?: TokenService
 }
 
 let bypassLoadingCheckCounter = 0
@@ -63,8 +64,14 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
           await tokenService.setUserWallet(obsidionAccount)
         }
       } else {
-        const newTokenService = await TokenService.create(pxe, aztecNode, obsidionAccount)
+        const newTokenService = TokenService.create(pxe, aztecNode, obsidionAccount)
         setTokenService(newTokenService)
+
+        loadAssets({
+          skipLocal: true,
+          bypassLoadingCheck: true,
+          tokenService: newTokenService,
+        })
       }
     }
 
@@ -104,8 +111,16 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     const { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
       options
 
-    if ((!tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
-      console.log("Skipping loadAssets, already loading or no tokenService")
+    const _tokenService = options.tokenService ?? tokenService
+
+    if ((!_tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
+      console.log(
+        "Skipping loadAssets...",
+        "((!_tokenService && !onlyLocal): ",
+        !_tokenService && !onlyLocal,
+        "(assetsLoading && !bypassLoadingCheck): ",
+        assetsLoading && !bypassLoadingCheck,
+      )
       return
     }
 
@@ -116,9 +131,9 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
 
     let accountCompAddress
 
-    if (tokenService) {
-      accountCompAddress = tokenService.userWallet.getCompleteAddress().toString()
-    } else if (!tokenService && onlyLocal) {
+    if (_tokenService) {
+      accountCompAddress = _tokenService.userWallet.getCompleteAddress().toString()
+    } else if (!_tokenService && onlyLocal) {
       const accountFromStorage = await AccountStorage.get().getCurrentAccount()
       if (!accountFromStorage) {
         console.log("No account from storage found in loadAssets")
@@ -130,7 +145,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       return
     }
 
-    if (tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
+    if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
       return
 
     // Get all tokens, not just current account tokens
@@ -155,16 +170,19 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     }
 
     if (skipLocal && !onlyLocal) {
-      await getAssets(tokensToLoad, false, accountCompAddress, tokenService, onlyPrivateOrPublic) // only on-chain
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only on-chain
     } else if (!skipLocal && onlyLocal) {
-      getAssets(tokensToLoad, true, accountCompAddress, tokenService, onlyPrivateOrPublic) // only local storage
+      getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only local storage
     } else if (!skipLocal && !onlyLocal) {
-      getAssets(tokensToLoad, !skipLocal, accountCompAddress, tokenService, onlyPrivateOrPublic)
-      await getAssets(tokensToLoad, false, accountCompAddress, tokenService, onlyPrivateOrPublic)
+      getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
     }
 
     // if there is another call overriding current call, return w/o setting assetsLoading to false
     if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
+
+    // loadAsset w/ onlyLocal always comes w/ subsequent loadAssets for on-chain balance fetching. no need to set assetsLoading to false
+    if (onlyLocal) return
 
     setAssetsLoading(false)
 

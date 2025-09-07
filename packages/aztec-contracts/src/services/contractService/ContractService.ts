@@ -454,6 +454,39 @@ export class ContractService {
   // also, in sandbox, you wanna load the artifact with the class id deployed on testnet.
   // how to handle this?
 
+  /**
+   * Try to get artifact from PXE cache first before fetching from server
+   */
+  private async tryGetArtifactFromPXE(address: AztecAddress): Promise<ContractArtifact | null> {
+    try {
+      const contractMetadata = await this.pxe.getContractMetadata(address)
+
+      if (contractMetadata.contractInstance) {
+        // Then get the artifact using the class ID
+        const classMetadata = await this.pxe.getContractClassMetadata(
+          contractMetadata.contractInstance.currentContractClassId,
+          true,
+        )
+
+        if (classMetadata.artifact) {
+          // console.log(
+          //   `Found artifact in PXE cache for address ${address.toString().slice(0, 6)}...`,
+          // )
+          return classMetadata.artifact
+        }
+      }
+    } catch (error) {
+      // If PXE doesn't have the artifact, we'll fall back to server fetch
+      console.log(
+        `Artifact not found in PXE cache for address ${address
+          .toString()
+          .slice(0, 6)}..., will fetch from server`,
+      )
+    }
+
+    return null
+  }
+
   public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
     console.log("getting artifact for contract", contract, "on network", this.network)
     // Check if already cached
@@ -478,7 +511,16 @@ export class ContractService {
       // Create a new promise for fetching the artifact
       const artifactPromise = (async () => {
         try {
-          // Get the artifact hash for the contract
+          // First, try to get the contract address and check PXE cache
+          const contractAddress = await this.getContractAddress(contract)
+          if (contractAddress) {
+            const pxeArtifact = await this.tryGetArtifactFromPXE(contractAddress)
+            if (pxeArtifact) {
+              return pxeArtifact
+            }
+          }
+
+          // If not found in PXE, fall back to server fetch
           const artifactHash = await this.getArtifactHashForContract(contract)
           if (!artifactHash) {
             throw new Error(`No artifact hash found for contract ${contract}`)
@@ -532,7 +574,13 @@ export class ContractService {
           return artifact
         }
 
-        // Fallback to existing logic
+        // First, try to get artifact from PXE cache
+        const pxeArtifact = await this.tryGetArtifactFromPXE(address)
+        if (pxeArtifact) {
+          return pxeArtifact
+        }
+
+        // Fallback to existing logic - fetch from server
         const instance = await this.getContractInstanceWithAddress(address)
         const classId = instance.currentContractClassId
         const artifactHash = await this.getArtifactHashByClassId(classId)
@@ -560,9 +608,9 @@ export class ContractService {
       return existingPromise
     }
 
-    // console.log(
-    //   `Getting artifact by hash ${artifactHash} from ${this.artifactRegistryURL}/${artifactHash}`,
-    // )
+    console.log(
+      `Getting artifact by hash ${artifactHash} from ${this.artifactRegistryURL}/${artifactHash}`,
+    )
 
     // Create and store the fetch promise
     const fetchPromise = (async () => {
@@ -695,7 +743,13 @@ export class ContractService {
         )?.[0]
 
         if (!contractName) {
-          artifact = await this.getArtifactByHash(contractClass.artifactHash.toString())
+          // First try PXE cache before fetching from server
+          const pxeArtifact = await this.tryGetArtifactFromPXE(contractAddress)
+          if (pxeArtifact) {
+            artifact = pxeArtifact
+          } else {
+            artifact = await this.getArtifactByHash(contractClass.artifactHash.toString())
+          }
         } else {
           artifact = await this.getArtifactForContract(contractName)
         }

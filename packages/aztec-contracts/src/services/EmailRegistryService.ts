@@ -46,6 +46,7 @@ export class EmailRegistryService extends EventEmitter {
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
   private emailRegistryContract: EmailRegistryContract | undefined
+  private contractRegistrationPromise: Promise<void> | null = null
 
   constructor(
     admin: AccountWallet,
@@ -64,7 +65,7 @@ export class EmailRegistryService extends EventEmitter {
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService
+        this.contractRegistrationPromise = this.contractService
           .registerContractWithName(DEFAULT_CONTRACTS.emailRegistry)
           .catch((error) => {
             console.error("Error registering email registry contract:", error)
@@ -72,6 +73,12 @@ export class EmailRegistryService extends EventEmitter {
       }
     } catch (error) {
       console.error("Error getting ContractService instance:", error)
+    }
+  }
+
+  private async ensureContractsRegistered(): Promise<void> {
+    if (this.contractRegistrationPromise) {
+      await this.contractRegistrationPromise
     }
   }
 
@@ -96,6 +103,8 @@ export class EmailRegistryService extends EventEmitter {
         throw error
       }
     }
+
+    await this.ensureContractsRegistered()
 
     // At this point we should have an address, create and return the contract instance
     try {
