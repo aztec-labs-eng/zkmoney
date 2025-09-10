@@ -4,6 +4,16 @@ const path = require("path")
 
 const config = getDefaultConfig(__dirname)
 
+// Temp: Silence circular dependency warnings
+const originalWarn = console.warn
+console.warn = (...args) => {
+  const message = args.join(" ")
+  if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+    return // Suppress circular dependency warnings
+  }
+  originalWarn.apply(console, args)
+}
+
 // Configure resolver for better ES module handling
 config.resolver.alias = {
   ...(config.resolver.alias || {}),

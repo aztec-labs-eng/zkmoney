@@ -382,26 +382,33 @@ export class BarretenbergApiSync {
   }
 }
 
+let barretenbergSyncSingletonPromise
+let barretenbergSyncSingleton
+
 // Mock BarretenbergSync class
 export class BarretenbergSync extends BarretenbergApiSync {
-  constructor(wasm) {
+  constructor(wasm = {}) {
     super(wasm)
   }
 
+  static async new(wasmPath, logger) {
+    return new BarretenbergSync(wasm)
+  }
+
   static async initSingleton(wasmPath, logger) {
-    throw new Error(
-      "BarretenbergSync initialization is not supported in React Native environments. " +
-        "WebAssembly operations are not available in React Native. " +
-        "Please use a remote service for cryptographic operations.",
-    )
+    if (!barretenbergSyncSingletonPromise) {
+      barretenbergSyncSingletonPromise = BarretenbergSync.new(wasmPath, logger)
+    }
+
+    barretenbergSyncSingleton = await barretenbergSyncSingletonPromise
+    return barretenbergSyncSingleton
   }
 
   static getSingleton() {
-    throw new Error(
-      "BarretenbergSync singleton is not available in React Native environments. " +
-        "WebAssembly operations are not available in React Native. " +
-        "Please use a remote service for cryptographic operations.",
-    )
+    if (!barretenbergSyncSingleton) {
+      throw new Error("First call BarretenbergSync.initSingleton() on @aztec/bb.js module.")
+    }
+    return barretenbergSyncSingleton
   }
 
   getWasm() {
