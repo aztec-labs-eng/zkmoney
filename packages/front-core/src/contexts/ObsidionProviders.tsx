@@ -14,6 +14,7 @@ import {
 } from "./"
 import { UseAuthenticator, UseCommunicator } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
+import { IStorageAdapter } from "src/backend"
 
 /**
  * ObsidionCoreProvider wraps the core infrastructure providers needed for the Obsidion application:
@@ -24,6 +25,7 @@ import { StorageProvider, useStorageContext } from "./useStorageContext"
 export const ObsidionCoreProvider = ({
   children,
   env,
+  storageAdapter,
   useHardcodedArtifact,
   useLocalArtifactForToken,
   useWindowDimensions,
@@ -31,6 +33,7 @@ export const ObsidionCoreProvider = ({
 }: {
   children: ReactNode
   env: string
+  storageAdapter: IStorageAdapter
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
   useWindowDimensions: UseWindowDimensions
@@ -38,7 +41,7 @@ export const ObsidionCoreProvider = ({
 }) => {
   return (
     <UIConfigProvider useWindowDimensions={useWindowDimensions} useThemeSystem={useThemeSystem}>
-      <StorageProvider env={env}>
+      <StorageProvider env={env} storageAdapter={storageAdapter}>
         <ObsidionCoreProviderInner
           useHardcodedArtifact={useHardcodedArtifact}
           useLocalArtifactForToken={useLocalArtifactForToken}

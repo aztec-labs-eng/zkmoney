@@ -7,7 +7,7 @@ import { Header } from "./layout/Header"
 import { Footer } from "./layout/Footer"
 import { Home } from "./Home"
 
-export const WalletLayout: React.FC = () => {
+export const MainPage: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [isDarkMode, setIsDarkMode] = useState(false)
   const [selectedPage, setSelectedPage] = useState("home")

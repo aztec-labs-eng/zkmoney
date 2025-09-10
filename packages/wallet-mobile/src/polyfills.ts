@@ -1,6 +1,7 @@
 // React Native polyfills for crypto and web APIs
 import "react-native-get-random-values"
 import "react-native-url-polyfill/auto"
+import Constants from "expo-constants"
 
 // Type declaration for global object
 declare const global: any
@@ -15,6 +16,14 @@ if (typeof global.crypto === "undefined") {
   global.crypto = require("react-native-get-random-values").getRandomValues as any
 }
 
+if (typeof global.crypto.randomBytes === "undefined") {
+  global.crypto.randomBytes = (len: number) => {
+    const array = new Uint8Array(len)
+    global.crypto.getRandomValues(array)
+    return Buffer.from(array)
+  }
+}
+
 // Add Buffer global if needed
 if (typeof global.Buffer === "undefined") {
   global.Buffer = require("buffer").Buffer
@@ -24,6 +33,27 @@ if (typeof global.Buffer === "undefined") {
 if (typeof global.process === "undefined") {
   global.process = require("process")
 }
+
+// Add environment variables for React Native web compatibility
+if (typeof global.process.env === "undefined") {
+  global.process.env = {}
+}
+
+// Set up environment variables from expo-constants
+// This reads from .env file and app.json extra config
+global.process.env.ENV = Constants.expoConfig?.extra?.ENV || process.env.ENV || "development"
+global.process.env.USE_HARDCODED_ARTIFACT =
+  Constants.expoConfig?.extra?.USE_HARDCODED_ARTIFACT ||
+  process.env.USE_HARDCODED_ARTIFACT ||
+  "false"
+global.process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN =
+  Constants.expoConfig?.extra?.USE_LOCAL_ARTIFACT_FOR_TOKEN ||
+  process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN ||
+  "false"
+global.process.env.STORE_SECRET_KEY_TO_LOCAL_STORAGE =
+  Constants.expoConfig?.extra?.STORE_SECRET_KEY_TO_LOCAL_STORAGE ||
+  process.env.STORE_SECRET_KEY_TO_LOCAL_STORAGE ||
+  "false"
 
 // Performance polyfill for React Native
 if (typeof global.performance === "undefined") {

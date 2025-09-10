@@ -26,6 +26,9 @@ import {
   useHardcodedArtifact,
   useLocalArtifactForToken,
 } from "./utils"
+import { WebStorageAdapter } from "./backend"
+
+const storageAdapter = new WebStorageAdapter()
 
 const App = () => {
   useEffect(() => {
@@ -47,6 +50,7 @@ const App = () => {
     <>
       <ObsidionCoreProvider
         env={ENV}
+        storageAdapter={storageAdapter}
         useHardcodedArtifact={useHardcodedArtifact}
         useLocalArtifactForToken={useLocalArtifactForToken}
         useWindowDimensions={useWindowDimensions}

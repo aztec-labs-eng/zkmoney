@@ -1,5 +1,5 @@
 import { TxSimulationResult } from "@aztec/stdlib/tx"
-import { EventEmitter } from "events"
+import { EventEmitter } from "eventemitter3"
 import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
 
 export type UIState = {

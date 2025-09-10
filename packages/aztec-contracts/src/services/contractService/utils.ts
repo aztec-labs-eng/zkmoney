@@ -68,5 +68,7 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
 }
 
 const dynamicImport = async (path: string) => {
-  return await import(/* @vite-ignore */ path)
+  // return await import(/* @vite-ignore */ path)
+  // return await import(path)
+  return {} as NoirCompiledContract
 }
