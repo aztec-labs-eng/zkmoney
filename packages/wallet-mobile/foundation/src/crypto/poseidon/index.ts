@@ -24,7 +24,6 @@ export async function poseidon2Hash(input: Fieldable[]): Promise<Fr> {
  * @returns The poseidon hash.
  */
 export async function poseidon2HashWithSeparator(input: Fieldable[], separator: number): Promise<Fr> {
-  console.log("poseidon2HashWithSeparator", input, separator)
   const inputFields = serializeToFields(input);
   // Don't add separator here - the BB server will add it
   
