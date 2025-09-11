@@ -91,7 +91,120 @@ config.resolver.extraNodeModules = {
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   // Debug logging for all @aztec modules
   if (moduleName.startsWith("@aztec/")) {
-    console.log(`🔍 Attempting to resolve: ${moduleName}`)
+    // console.log(`🔍 Attempting to resolve: ${moduleName}`)
+  }
+
+  // PRIORITY: Redirect ALL @aztec/foundation imports to our forked version
+  // This handles imports from front-core, aztec-contracts, and anywhere else
+  if (moduleName.startsWith("@aztec/foundation")) {
+    const foundationPath = path.resolve(__dirname, "foundation")
+
+    try {
+      // Handle base package import (@aztec/foundation)
+      if (moduleName === "@aztec/foundation") {
+        const mainFile = path.join(foundationPath, "dest/index.js")
+        if (require("fs").existsSync(mainFile)) {
+          console.log(`🔄 Redirecting ${moduleName} to forked foundation: ${mainFile}`)
+          return {
+            filePath: mainFile,
+            type: "sourceFile",
+          }
+        }
+      }
+
+      // Handle sub-path imports (@aztec/foundation/crypto, @aztec/foundation/fields, etc.)
+      if (moduleName.includes("/") && moduleName !== "@aztec/foundation") {
+        const packageJsonPath = path.join(foundationPath, "package.json")
+        if (require("fs").existsSync(packageJsonPath)) {
+          const packageJson = require(packageJsonPath)
+
+          // Extract the sub-path correctly
+          const subPath = moduleName.replace("@aztec/foundation", "")
+          const exportKey = `.${subPath}` // Add the dot prefix
+
+          // console.log(`🔍 Looking for export key: ${exportKey} in forked foundation`)
+
+          // Check if the export exists in our forked foundation
+          if (packageJson.exports && packageJson.exports[exportKey]) {
+            const targetPath = packageJson.exports[exportKey]
+            const resolvedPath = path.join(foundationPath, targetPath)
+
+            if (require("fs").existsSync(resolvedPath)) {
+              console.log(`🔄 Redirecting ${moduleName} to forked foundation: ${resolvedPath}`)
+              return {
+                filePath: resolvedPath,
+                type: "sourceFile",
+              }
+            } else {
+              console.log(`❌ Forked foundation file not found: ${resolvedPath}`)
+            }
+          } else {
+            console.log(`❌ Export key ${exportKey} not found in forked foundation`)
+            console.log(`Available exports:`, Object.keys(packageJson.exports || {}))
+          }
+        }
+      }
+    } catch (error) {
+      console.log(`❌ Failed to resolve ${moduleName} to forked foundation:`, error.message)
+    }
+
+    // If we can't resolve to forked foundation, fall through to original resolution
+    // This ensures we don't break anything if the forked foundation is incomplete
+  }
+
+  if (moduleName === "@aztec/pxe/client/lazy") {
+    console.log(`🔄 Mocking @aztec/pxe/client/lazy for React Native compatibility`)
+    return {
+      filePath: path.resolve(__dirname, "mocks/@aztec/pxe/client/lazy.js"),
+      type: "sourceFile",
+    }
+  }
+
+  if (moduleName === "@aztec/bb.js") {
+    return {
+      filePath: path.resolve(__dirname, "mocks/@aztec/bb.js/index.ts"),
+      type: "sourceFile",
+    }
+  }
+
+  // PRIORITY: Mock @zkpassport/sdk to avoid @aztec/bb.js dependency
+  if (moduleName === "@zkpassport/sdk") {
+    console.log(`🔄 Mocking @zkpassport/sdk for React Native compatibility`)
+    return {
+      filePath: path.resolve(__dirname, "mocks/@zkpassport/sdk.ts"),
+      type: "sourceFile",
+    }
+  }
+
+  // Handle .js extensions in TypeScript files within our mocks
+  if (
+    (moduleName.endsWith(".js") &&
+      context.originModulePath &&
+      context.originModulePath.includes("mocks/@zkpassport/sdk")) ||
+    context.originModulePath.includes("mocks/@aztec/bb.js")
+  ) {
+    const tsModuleName = moduleName.replace(/\.js$/, ".ts")
+    const jsModuleName = moduleName.replace(/\.js$/, "")
+
+    // Try to resolve as TypeScript file first
+    try {
+      const tsResult = context.resolveRequest(context, tsModuleName, platform)
+      if (tsResult) {
+        // console.log(`🔄 Resolved ${moduleName} -> ${tsModuleName}`)
+        return tsResult
+      }
+    } catch (e) {
+      // If .ts doesn't work, try without extension (will pick up index.ts)
+      try {
+        const indexResult = context.resolveRequest(context, jsModuleName, platform)
+        if (indexResult) {
+          //   console.log(`🔄 Resolved ${moduleName} -> ${jsModuleName} (index)`)
+          return indexResult
+        }
+      } catch (e2) {
+        // Continue to other resolvers
+      }
+    }
   }
 
   // Handle ethers v6 compatibility - ethers/utils was moved to ethers in v6
@@ -148,13 +261,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
           const subPath = moduleName.replace(basePackageName, "")
           const exportKey = `.${subPath}` // Add the dot prefix
 
-          console.log(`🔍 Looking for export key: ${exportKey} in ${basePackageName}`)
+          //   console.log(`🔍 Looking for export key: ${exportKey} in ${basePackageName}`)
 
           // First try exact match
           if (packageJson.exports[exportKey]) {
             const mainFile = path.join(packagePath, packageJson.exports[exportKey])
             if (require("fs").existsSync(mainFile)) {
-              console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+              //   console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
               return {
                 filePath: mainFile,
                 type: "sourceFile",
@@ -169,7 +282,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
             for (const [pattern, targetPath] of Object.entries(exports)) {
               if (pattern.includes("*")) {
-                console.log(`🔍 Trying pattern ${pattern} for ${exportKey}`)
+                // console.log(`🔍 Trying pattern ${pattern} for ${exportKey}`)
 
                 // Handle different glob patterns
                 if (pattern === "./*") {
@@ -187,12 +300,12 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
                       fullTargetPath = targetPath + relativePath
                     }
 
-                    console.log(`✅ Pattern match: ${pattern} -> ${fullTargetPath}`)
+                    // console.log(`✅ Pattern match: ${pattern} -> ${fullTargetPath}`)
                     const resolvedPath = path.resolve(packagePath, fullTargetPath)
                     if (require("fs").existsSync(resolvedPath)) {
-                      console.log(
-                        `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
-                      )
+                      //   console.log(
+                      //     `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
+                      //   )
                       return { filePath: resolvedPath, type: "sourceFile" }
                     }
                   }
@@ -206,14 +319,14 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
                     const middlePart = exportKey.slice(prefix.length, -suffix.length) // "auth-registry"
                     const fullTargetPath = targetPath.replace("*", middlePart)
 
-                    console.log(
-                      `✅ Pattern match: ${pattern} -> ${fullTargetPath} (middle: ${middlePart})`,
-                    )
+                    // console.log(
+                    //   `✅ Pattern match: ${pattern} -> ${fullTargetPath} (middle: ${middlePart})`,
+                    // )
                     const resolvedPath = path.resolve(packagePath, fullTargetPath)
                     if (require("fs").existsSync(resolvedPath)) {
-                      console.log(
-                        `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
-                      )
+                      //   console.log(
+                      //     `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
+                      //   )
                       return { filePath: resolvedPath, type: "sourceFile" }
                     }
                   }
@@ -232,12 +345,12 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
                       fullTargetPath = targetPath + relativePath
                     }
 
-                    console.log(`✅ Pattern match: ${pattern} -> ${fullTargetPath}`)
+                    // console.log(`✅ Pattern match: ${pattern} -> ${fullTargetPath}`)
                     const resolvedPath = path.resolve(packagePath, fullTargetPath)
                     if (require("fs").existsSync(resolvedPath)) {
-                      console.log(
-                        `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
-                      )
+                      //   console.log(
+                      //     `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
+                      //   )
                       return { filePath: resolvedPath, type: "sourceFile" }
                     }
                   }
@@ -256,7 +369,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
         if (moduleName === basePackageName && packageJson.exports && packageJson.exports["."]) {
           const mainFile = path.join(packagePath, packageJson.exports["."])
           if (require("fs").existsSync(mainFile)) {
-            console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+            // console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
             return {
               filePath: mainFile,
               type: "sourceFile",
@@ -268,7 +381,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
         if (moduleName === basePackageName && packageJson.main) {
           const mainFile = path.join(packagePath, packageJson.main)
           if (require("fs").existsSync(mainFile)) {
-            console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+            // console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
             return {
               filePath: mainFile,
               type: "sourceFile",
@@ -302,7 +415,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
           const subPath = moduleName.replace(basePackageName, "")
           const exportKey = `.${subPath}` // Add the dot prefix
 
-          console.log(`🔍 Looking for export key: ${exportKey} in ${basePackageName}`)
+          //   console.log(`🔍 Looking for export key: ${exportKey} in ${basePackageName}`)
 
           // First try exact match
           if (packageJson.exports[exportKey]) {
@@ -315,13 +428,13 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
             const mainFile = path.join(packagePath, targetPath)
             if (require("fs").existsSync(mainFile)) {
-              console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+              //   console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
               return {
                 filePath: mainFile,
                 type: "sourceFile",
               }
             } else {
-              console.log(`❌ File not found: ${mainFile}`)
+              //   console.log(`❌ File not found: ${mainFile}`)
             }
           } else {
             // Try glob patterns like "./*"
@@ -358,9 +471,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
                   const mainFile = path.join(packagePath, fullTargetPath)
 
                   if (require("fs").existsSync(mainFile)) {
-                    console.log(
-                      `✅ Resolved ${moduleName} from ${mainFile} (via pattern ${pattern} -> ${actualTargetPath})`,
-                    )
+                    // console.log(
+                    //   `✅ Resolved ${moduleName} from ${mainFile} (via pattern ${pattern} -> ${actualTargetPath})`,
+                    // )
                     resolved = true
                     return {
                       filePath: mainFile,
@@ -389,7 +502,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
           const mainFile = path.join(packagePath, targetPath)
           if (require("fs").existsSync(mainFile)) {
-            console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+            // console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
             return {
               filePath: mainFile,
               type: "sourceFile",
@@ -437,7 +550,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
             const mainFile = path.join(packagePath, targetPath)
             if (require("fs").existsSync(mainFile)) {
-              console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+              //   console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
               return {
                 filePath: mainFile,
                 type: "sourceFile",
@@ -462,7 +575,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
           const mainFile = path.join(packagePath, targetPath)
           if (require("fs").existsSync(mainFile)) {
-            console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+            // console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
             return {
               filePath: mainFile,
               type: "sourceFile",
@@ -483,20 +596,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   //       type: "sourceFile",
   //     }
   //   }
-
-  if (moduleName === "@aztec/bb.js") {
-    return {
-      filePath: path.resolve(__dirname, "mocks/@aztec/bb.js.js"),
-      type: "sourceFile",
-    }
-  }
-
-  if (moduleName === "@aztec/pxe/client/lazy") {
-    return {
-      filePath: path.resolve(__dirname, "mocks/@aztec/pxe/client/lazy.js"),
-      type: "sourceFile",
-    }
-  }
 
   // Use default resolver for other files
   return context.resolveRequest(context, moduleName, platform)

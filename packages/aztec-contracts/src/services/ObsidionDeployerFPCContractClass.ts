@@ -166,22 +166,30 @@ async function _getObsidionDeployerFPCWallet(
     throw new Error("Address or signing private key not found")
   }
 
+  console.log("address: ", address.toString())
+  console.log("signingPrivateKey: ", signingPrivateKey.toString())
+
   const obsidionDeployerService = await ObsidionDeployerFPCContractClass.create(
     signingPrivateKey,
     aztecNode,
   )
 
+  console.log("obsidionDeployerService: ", obsidionDeployerService)
+
   let completeAddress = (await pxe.getRegisteredAccounts()).find((completeAddress) =>
     completeAddress.address.equals(address),
   )
+  console.log("completeAddress: ", completeAddress?.toString())
   if (!completeAddress) {
     const contractInstance = await contractService.getContractInstance(
       DEFAULT_CONTRACTS.obsidionDeployerFPC,
     )
+    console.log("contractInstance: ", contractInstance)
     completeAddress = await CompleteAddress.fromSecretKeyAndInstance(
       Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
       contractInstance,
     )
+    console.log("completeAddress: ", completeAddress?.toString())
   }
   const nodeInfo = await pxe.getNodeInfo()
   const entrypoint = obsidionDeployerService.getInterface(completeAddress, nodeInfo)

@@ -20,12 +20,13 @@
   const originalMethods = {
     warn: console.warn,
     error: console.error,
-    log: console.log,
+    // log: console.log,
     info: console.info,
   }
 
   // Override all console methods
-  ;["warn", "error", "log", "info"].forEach((method) => {
+  //   ;["warn", "error", "log", "info"].forEach((method) => {
+  ;["warn", "error", "info"].forEach((method) => {
     console[method] = function (...args) {
       const message = args.join(" ")
       if (shouldSilence(message)) {
@@ -40,11 +41,11 @@
     const globalOriginalMethods = {
       warn: global.console.warn,
       error: global.console.error,
-      log: global.console.log,
+      // log: global.console.log,
       info: global.console.info,
     }
 
-    ;["warn", "error", "log", "info"].forEach((method) => {
+    ;["warn", "error", "info"].forEach((method) => {
       global.console[method] = function (...args) {
         const message = args.join(" ")
         if (shouldSilence(message)) {
@@ -66,7 +67,7 @@
       info: window.console.info,
     }
 
-    ;["warn", "error", "log", "info"].forEach((method) => {
+    ;["warn", "error", "info"].forEach((method) => {
       window.console[method] = function (...args) {
         const message = args.join(" ")
         if (shouldSilence(message)) {
