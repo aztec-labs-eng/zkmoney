@@ -1,3 +1,6 @@
+// Silence warnings before anything else loads
+require("../silence-warnings.js")
+
 // React Native polyfills for crypto and web APIs
 import "react-native-get-random-values"
 import "react-native-url-polyfill/auto"
@@ -74,3 +77,63 @@ if (typeof global.setTimeout === "undefined") {
 if (typeof global.console === "undefined") {
   global.console = console
 }
+
+// Silence circular dependency warnings early in the loading process
+const silenceCircularWarnings = () => {
+  const patterns = ["Require cycle:", "require cycles are allowed", "circular dependency"]
+
+  const shouldSilence = (message: string) => {
+    return patterns.some((pattern) => message.includes(pattern))
+  }
+
+  // Override console methods
+  const originalWarn = console.warn
+  const originalError = console.error
+  const originalLog = console.log
+
+  console.warn = (...args: any[]) => {
+    const message = args.join(" ")
+    if (shouldSilence(message)) return
+    originalWarn.apply(console, args)
+  }
+
+  console.error = (...args: any[]) => {
+    const message = args.join(" ")
+    if (shouldSilence(message)) return
+    originalError.apply(console, args)
+  }
+
+  console.log = (...args: any[]) => {
+    const message = args.join(" ")
+    if (shouldSilence(message)) return
+    originalLog.apply(console, args)
+  }
+
+  // Also override global console if it exists
+  if (typeof global.console !== "undefined") {
+    const globalOriginalWarn = global.console.warn
+    const globalOriginalError = global.console.error
+    const globalOriginalLog = global.console.log
+
+    global.console.warn = (...args: any[]) => {
+      const message = args.join(" ")
+      if (shouldSilence(message)) return
+      globalOriginalWarn?.apply(global.console, args)
+    }
+
+    global.console.error = (...args: any[]) => {
+      const message = args.join(" ")
+      if (shouldSilence(message)) return
+      globalOriginalError?.apply(global.console, args)
+    }
+
+    global.console.log = (...args: any[]) => {
+      const message = args.join(" ")
+      if (shouldSilence(message)) return
+      globalOriginalLog?.apply(global.console, args)
+    }
+  }
+}
+
+// Apply the silencing immediately
+silenceCircularWarnings()

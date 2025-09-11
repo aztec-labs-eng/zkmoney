@@ -1,5 +1,70 @@
 import "./src/polyfills"
 
+// Silence circular dependency warnings at runtime
+const silenceRuntimeWarnings = () => {
+  if (typeof window !== "undefined" && window.console) {
+    const originalWarn = window.console.warn
+    const originalError = window.console.error
+    const originalLog = window.console.log
+
+    window.console.warn = (...args) => {
+      const message = args.join(" ")
+      if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+        return
+      }
+      originalWarn.apply(window.console, args)
+    }
+
+    window.console.error = (...args) => {
+      const message = args.join(" ")
+      if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+        return
+      }
+      originalError.apply(window.console, args)
+    }
+
+    window.console.log = (...args) => {
+      const message = args.join(" ")
+      if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+        return
+      }
+      originalLog.apply(window.console, args)
+    }
+  }
+
+  // Also override global console for React Native
+  const originalWarn = console.warn
+  const originalError = console.error
+  const originalLog = console.log
+
+  console.warn = (...args) => {
+    const message = args.join(" ")
+    if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+      return
+    }
+    originalWarn.apply(console, args)
+  }
+
+  console.error = (...args) => {
+    const message = args.join(" ")
+    if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+      return
+    }
+    originalError.apply(console, args)
+  }
+
+  console.log = (...args) => {
+    const message = args.join(" ")
+    if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+      return
+    }
+    originalLog.apply(console, args)
+  }
+}
+
+// Apply immediately
+silenceRuntimeWarnings()
+
 import React, { useEffect } from "react"
 import { StyleSheet } from "react-native"
 

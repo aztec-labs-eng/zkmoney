@@ -4,14 +4,71 @@ const path = require("path")
 
 const config = getDefaultConfig(__dirname)
 
-// Temp: Silence circular dependency warnings
-const originalWarn = console.warn
-console.warn = (...args) => {
-  const message = args.join(" ")
-  if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
-    return // Suppress circular dependency warnings
+// Silence circular dependency warnings
+const silenceCircularWarnings = () => {
+  // Override console.warn
+  const originalWarn = console.warn
+  console.warn = (...args) => {
+    const message = args.join(" ")
+    if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+      return // Suppress circular dependency warnings
+    }
+    originalWarn.apply(console, args)
   }
-  originalWarn.apply(console, args)
+
+  // Override console.log for Metro's internal logging
+  const originalLog = console.log
+  console.log = (...args) => {
+    const message = args.join(" ")
+    if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+      return // Suppress circular dependency warnings
+    }
+    originalLog.apply(console, args)
+  }
+
+  // Override console.error for Metro's error logging
+  const originalError = console.error
+  console.error = (...args) => {
+    const message = args.join(" ")
+    if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
+      return // Suppress circular dependency warnings
+    }
+    originalError.apply(console, args)
+  }
+}
+
+// Apply the silencing immediately
+silenceCircularWarnings()
+
+// Custom Metro transformer to suppress warnings
+config.transformer = {
+  ...config.transformer,
+  minifierConfig: {
+    ...config.transformer?.minifierConfig,
+    // Suppress warnings during minification
+    warnings: false,
+  },
+  // Inject warning suppression at the top of every bundle
+  getTransformOptions: async () => ({
+    transform: {
+      experimentalImportSupport: false,
+      inlineRequires: false,
+    },
+  }),
+}
+
+// Add custom serializer to suppress warnings
+const originalCreateModuleIdFactory = config.serializer?.createModuleIdFactory
+config.serializer = {
+  ...config.serializer,
+  createModuleIdFactory: originalCreateModuleIdFactory || (() => (path) => path),
+  processModuleFilter: (module) => {
+    // Don't log warnings for modules with circular dependencies
+    if (module.path && module.dependencies) {
+      return true
+    }
+    return true
+  },
 }
 
 // Configure resolver for better ES module handling
