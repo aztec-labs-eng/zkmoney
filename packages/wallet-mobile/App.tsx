@@ -1,4 +1,5 @@
 import "./src/polyfills"
+import "./global.css"
 
 // Silence circular dependency warnings at runtime
 const silenceRuntimeWarnings = () => {
@@ -22,14 +23,6 @@ const silenceRuntimeWarnings = () => {
       }
       originalError.apply(window.console, args)
     }
-
-    // window.console.log = (...args) => {
-    //   const message = args.join(" ")
-    //   if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
-    //     return
-    //   }
-    //   originalLog.apply(window.console, args)
-    // }
   }
 
   // Also override global console for React Native
@@ -52,14 +45,6 @@ const silenceRuntimeWarnings = () => {
     }
     originalError.apply(console, args)
   }
-
-  // console.log = (...args) => {
-  //   const message = args.join(" ")
-  //   if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
-  //     return
-  //   }
-  //   originalLog.apply(console, args)
-  // }
 }
 
 // Apply immediately
@@ -67,18 +52,24 @@ silenceRuntimeWarnings()
 
 import React, { useEffect } from "react"
 import { StyleSheet } from "react-native"
+import { EMAIL_REGISTRY_URL, GOOGLE_CLIENT_ID } from "@obsidion/sdk"
 
 // Import front-core providers
 import {
   NetworkStorage,
   ObsidionCoreProvider,
+  ObsidionAppProvider,
   useAztecContext,
   useStorageContext,
 } from "@obsidion/front-core"
 
 // Import our React Native storage provider and components
-import { asyncStorageAdapter } from "./src/adapters/AsyncStorageAdapter"
+import { AsyncStorageAdapter } from "./src/adapters"
+
+// Create the storage adapter instance
+const asyncStorageAdapter = new AsyncStorageAdapter()
 import { MainPage } from "./src/components"
+import { useAuthenticator, useCommunicator } from "./src/hooks"
 
 // Mock hooks for React Native (we'll implement these properly later)
 const useWindowDimensions = () => ({ width: 375, height: 812 })
@@ -111,7 +102,16 @@ function AppInner() {
     initPXE()
   }, [currentNetwork])
 
-  return storageAdapter ? <MainPage /> : null
+  return storageAdapter ? (
+    <ObsidionAppProvider
+      registryUrl={EMAIL_REGISTRY_URL}
+      googleClientId={""}
+      useAuthenticator={useAuthenticator}
+      useCommunicator={useCommunicator}
+    >
+      <MainPage />
+    </ObsidionAppProvider>
+  ) : null
 }
 
 export default function App() {
@@ -132,52 +132,3 @@ export default function App() {
     </ObsidionCoreProvider>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#f5f5f5",
-  },
-  scrollContent: {
-    flexGrow: 1,
-    padding: 20,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: "bold",
-    textAlign: "center",
-    marginBottom: 8,
-    color: "#333",
-  },
-  subtitle: {
-    fontSize: 16,
-    textAlign: "center",
-    marginBottom: 30,
-    color: "#666",
-  },
-  section: {
-    backgroundColor: "white",
-    padding: 20,
-    borderRadius: 10,
-    marginBottom: 20,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 10,
-    color: "#333",
-  },
-  text: {
-    fontSize: 14,
-    marginBottom: 5,
-    color: "#555",
-  },
-})

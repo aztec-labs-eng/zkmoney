@@ -1,5 +1,5 @@
 import React from "react"
-import { View, Text, StyleSheet, TouchableOpacity, Image } from "react-native"
+import { View, Text, TouchableOpacity, Image } from "react-native"
 
 interface HeaderProps {
   onMenuPress: () => void
@@ -14,176 +14,56 @@ export const Header: React.FC<HeaderProps> = ({ onMenuPress, isDarkMode, onTheme
   const obsidionLogo = isDarkMode ? obsidionLogoLight : obsidionLogoDark
 
   return (
-    <View style={[styles.header, isDarkMode && styles.headerDark]}>
-      <View style={styles.leftSection}>
-        <TouchableOpacity onPress={onMenuPress} style={styles.menuButton}>
-          <Text style={[styles.menuIcon, isDarkMode && styles.iconDark]}>☰</Text>
+    <View
+      className={`h-16 flex-row items-center justify-between px-4 ${
+        isDarkMode ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"
+      } border-b`}
+    >
+      <View className="flex-row items-center">
+        <TouchableOpacity onPress={onMenuPress} className="p-2 rounded-lg mr-2">
+          <Text className={`text-2xl ${isDarkMode ? "text-gray-300" : "text-gray-500"}`}>☰</Text>
         </TouchableOpacity>
 
         {/* Obsidion Logo */}
-        <View style={styles.logoContainer}>
-          <Image source={obsidionLogo} style={styles.logoImage} resizeMode="contain" />
+        <View className="ml-2 w-18 h-4 overflow-hidden flex items-center justify-center">
+          <Text className="text-sm font-bold text-purple-600">OBSIDION</Text>
         </View>
       </View>
 
-      <View style={styles.rightSection}>
+      <View className="flex-row items-center gap-4">
         {/* Network Selector */}
-        <TouchableOpacity style={[styles.networkButton, isDarkMode && styles.networkButtonDark]}>
-          <Text style={[styles.networkDot, { backgroundColor: "#10b981" }]}>●</Text>
-          <Text style={[styles.networkText, isDarkMode && styles.networkTextDark]}>
+        <TouchableOpacity
+          className={`flex-row items-center px-3 py-2 rounded-lg border ${
+            isDarkMode ? "bg-gray-700 border-gray-600" : "bg-gray-50 border-gray-200"
+          }`}
+        >
+          <Text className="w-2 h-2 rounded-full bg-green-500 mr-2">●</Text>
+          <Text className={`text-sm ${isDarkMode ? "text-gray-300" : "text-gray-700"} mr-2`}>
             Local Development
           </Text>
-          <Text style={[styles.chevron, isDarkMode && styles.chevronDark]}>▼</Text>
+          <Text className={`text-xs ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}>▼</Text>
         </TouchableOpacity>
 
         {/* Theme Toggle */}
-        <TouchableOpacity onPress={onThemeToggle} style={styles.themeButton}>
-          <Text style={[styles.themeIcon, isDarkMode && styles.iconDark]}>
+        <TouchableOpacity onPress={onThemeToggle} className="p-2 rounded-lg">
+          <Text className={`text-xl ${isDarkMode ? "text-gray-300" : "text-gray-500"}`}>
             {isDarkMode ? "☀️" : "🌙"}
           </Text>
         </TouchableOpacity>
 
         {/* Notifications */}
-        <TouchableOpacity style={styles.notificationButton}>
-          <Text style={[styles.notificationIcon, isDarkMode && styles.iconDark]}>🔔</Text>
-          <View style={styles.notificationBadge}>
-            <Text style={styles.badgeText}>0</Text>
+        <TouchableOpacity className="p-2 rounded-lg relative">
+          <Text className={`text-xl ${isDarkMode ? "text-gray-300" : "text-gray-500"}`}>🔔</Text>
+          <View className="absolute top-1 right-1 bg-red-500 rounded-full min-w-[16px] h-4 items-center justify-center">
+            <Text className="text-xs text-white font-bold">0</Text>
           </View>
         </TouchableOpacity>
 
         {/* Settings */}
-        <TouchableOpacity style={styles.settingsButton}>
-          <Text style={[styles.settingsIcon, isDarkMode && styles.iconDark]}>⚙️</Text>
+        <TouchableOpacity className="p-2 rounded-lg">
+          <Text className={`text-xl ${isDarkMode ? "text-gray-300" : "text-gray-500"}`}>⚙️</Text>
         </TouchableOpacity>
       </View>
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  header: {
-    height: 64,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    backgroundColor: "#ffffff",
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5e7eb",
-  },
-  headerDark: {
-    backgroundColor: "#1f2937",
-    borderBottomColor: "#374151",
-  },
-  leftSection: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  menuButton: {
-    padding: 8,
-    borderRadius: 8,
-    marginRight: 8,
-  },
-  menuIcon: {
-    fontSize: 24,
-    color: "#6b7280",
-  },
-  logoContainer: {
-    marginLeft: 8,
-  },
-  logoImage: {
-    width: 120,
-    height: 32,
-  },
-  logoFallback: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: "#1f2937",
-  },
-  logoFallbackDark: {
-    color: "#f9fafb",
-  },
-  iconDark: {
-    color: "#d1d5db",
-  },
-  rightSection: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-  },
-  networkButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: "#f9fafb",
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  networkButtonDark: {
-    backgroundColor: "#374151",
-    borderColor: "#4b5563",
-  },
-  networkDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 8,
-  },
-  networkText: {
-    fontSize: 14,
-    color: "#374151",
-    marginRight: 8,
-  },
-  networkTextDark: {
-    color: "#d1d5db",
-  },
-  chevron: {
-    fontSize: 12,
-    color: "#6b7280",
-  },
-  chevronDark: {
-    color: "#9ca3af",
-  },
-  themeButton: {
-    padding: 8,
-    borderRadius: 8,
-  },
-  themeIcon: {
-    fontSize: 20,
-  },
-  notificationButton: {
-    padding: 8,
-    borderRadius: 8,
-    position: "relative",
-  },
-  notificationIcon: {
-    fontSize: 20,
-    color: "#6b7280",
-  },
-  notificationBadge: {
-    position: "absolute",
-    top: 4,
-    right: 4,
-    backgroundColor: "#ef4444",
-    borderRadius: 8,
-    minWidth: 16,
-    height: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeText: {
-    fontSize: 10,
-    color: "#ffffff",
-    fontWeight: "bold",
-  },
-  settingsButton: {
-    padding: 8,
-    borderRadius: 8,
-  },
-  settingsIcon: {
-    fontSize: 20,
-    color: "#6b7280",
-  },
-})

@@ -1,5 +1,5 @@
 import React, { useState } from "react"
-import { View, StyleSheet, SafeAreaView, Text } from "react-native"
+import { View, SafeAreaView, Text } from "react-native"
 import { StatusBar } from "expo-status-bar"
 
 import { NavBar } from "./layout/NavBar"
@@ -34,56 +34,70 @@ export const MainPage: React.FC = () => {
         return <Home isDarkMode={isDarkMode} />
       case "transactions":
         return (
-          <View style={styles.comingSoon}>
-            <Text style={[styles.comingSoonText, isDarkMode && styles.comingSoonTextDark]}>
+          <View className="flex-1 justify-center items-center p-8">
+            <Text
+              className={`text-2xl ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+            >
               📝 Transactions - Coming Soon
             </Text>
           </View>
         )
       case "apps":
         return (
-          <View style={styles.comingSoon}>
-            <Text style={[styles.comingSoonText, isDarkMode && styles.comingSoonTextDark]}>
+          <View className="flex-1 justify-center items-center p-8">
+            <Text
+              className={`text-2xl ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+            >
               📱 Apps - Coming Soon
             </Text>
           </View>
         )
       case "addressbook":
         return (
-          <View style={styles.comingSoon}>
-            <Text style={[styles.comingSoonText, isDarkMode && styles.comingSoonTextDark]}>
+          <View className="flex-1 justify-center items-center p-8">
+            <Text
+              className={`text-2xl ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+            >
               📖 Address Book - Coming Soon
             </Text>
           </View>
         )
       case "email_payments":
         return (
-          <View style={styles.comingSoon}>
-            <Text style={[styles.comingSoonText, isDarkMode && styles.comingSoonTextDark]}>
+          <View className="flex-1 justify-center items-center p-8">
+            <Text
+              className={`text-2xl ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+            >
               📧 Email Payments - Coming Soon
             </Text>
           </View>
         )
       case "identity":
         return (
-          <View style={styles.comingSoon}>
-            <Text style={[styles.comingSoonText, isDarkMode && styles.comingSoonTextDark]}>
+          <View className="flex-1 justify-center items-center p-8">
+            <Text
+              className={`text-2xl ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+            >
               🆔 Identity - Coming Soon
             </Text>
           </View>
         )
       case "note_discovery":
         return (
-          <View style={styles.comingSoon}>
-            <Text style={[styles.comingSoonText, isDarkMode && styles.comingSoonTextDark]}>
+          <View className="flex-1 justify-center items-center p-8">
+            <Text
+              className={`text-2xl ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+            >
               🔍 Note Discovery - Coming Soon
             </Text>
           </View>
         )
       case "settings":
         return (
-          <View style={styles.comingSoon}>
-            <Text style={[styles.comingSoonText, isDarkMode && styles.comingSoonTextDark]}>
+          <View className="flex-1 justify-center items-center p-8">
+            <Text
+              className={`text-2xl ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+            >
               ⚙️ Settings - Coming Soon
             </Text>
           </View>
@@ -94,7 +108,7 @@ export const MainPage: React.FC = () => {
   }
 
   return (
-    <SafeAreaView style={[styles.container, isDarkMode && styles.containerDark]}>
+    <SafeAreaView className={`flex-1 ${isDarkMode ? "bg-gray-900" : "bg-gray-50"}`}>
       <StatusBar style={isDarkMode ? "light" : "dark"} />
 
       {/* Header */}
@@ -105,8 +119,8 @@ export const MainPage: React.FC = () => {
       />
 
       {/* Main Content */}
-      <View style={styles.mainContent}>
-        <View style={styles.contentArea}>{renderContent()}</View>
+      <View className="flex-1 flex-col">
+        <View className="flex-1">{renderContent()}</View>
 
         {/* Footer */}
         <Footer isDarkMode={isDarkMode} />
@@ -122,34 +136,3 @@ export const MainPage: React.FC = () => {
     </SafeAreaView>
   )
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#f9fafb",
-  },
-  containerDark: {
-    backgroundColor: "#111827",
-  },
-  mainContent: {
-    flex: 1,
-    flexDirection: "column",
-  },
-  contentArea: {
-    flex: 1,
-  },
-  comingSoon: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 32,
-  },
-  comingSoonText: {
-    fontSize: 24,
-    color: "#6b7280",
-    textAlign: "center",
-  },
-  comingSoonTextDark: {
-    color: "#9ca3af",
-  },
-})

@@ -16,7 +16,29 @@ if (typeof global === "undefined") {
 
 // Add global crypto polyfill if needed
 if (typeof global.crypto === "undefined") {
-  global.crypto = require("react-native-get-random-values").getRandomValues as any
+  // Check if running in Expo Go (which doesn't support react-native-get-random-values)
+  const isExpoGo = Constants.appOwnership === "expo"
+
+  if (isExpoGo) {
+    // Use Web Crypto API fallback for Expo Go
+    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      global.crypto = crypto
+    } else {
+      // Final fallback for environments without Web Crypto API
+      global.crypto = {
+        getRandomValues: (array: Uint8Array) => {
+          console.warn("Using pseudo-random fallback in Expo Go - not cryptographically secure!")
+          for (let i = 0; i < array.length; i++) {
+            array[i] = Math.floor(Math.random() * 256)
+          }
+          return array
+        },
+      } as any
+    }
+  } else {
+    // Use react-native-get-random-values for development builds
+    global.crypto = require("react-native-get-random-values").getRandomValues as any
+  }
 }
 
 if (typeof global.crypto.randomBytes === "undefined") {

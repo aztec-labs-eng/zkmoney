@@ -1,4 +1,4 @@
-import assert from "assert"
+import { assert } from "ts-essentials"
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 import { UserPreferencesStorage } from "src/backend"
 

@@ -104,7 +104,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       if (moduleName === "@aztec/foundation") {
         const mainFile = path.join(foundationPath, "dest/index.js")
         if (require("fs").existsSync(mainFile)) {
-          console.log(`🔄 Redirecting ${moduleName} to forked foundation: ${mainFile}`)
+          // console.log(`🔄 Redirecting ${moduleName} to forked foundation: ${mainFile}`)
           return {
             filePath: mainFile,
             type: "sourceFile",
@@ -130,7 +130,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
             const resolvedPath = path.join(foundationPath, targetPath)
 
             if (require("fs").existsSync(resolvedPath)) {
-              console.log(`🔄 Redirecting ${moduleName} to forked foundation: ${resolvedPath}`)
+              // console.log(`🔄 Redirecting ${moduleName} to forked foundation: ${resolvedPath}`)
               return {
                 filePath: resolvedPath,
                 type: "sourceFile",
@@ -153,7 +153,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   }
 
   if (moduleName === "@aztec/pxe/client/lazy") {
-    console.log(`🔄 Mocking @aztec/pxe/client/lazy for React Native compatibility`)
+    // console.log(`🔄 Mocking @aztec/pxe/client/lazy for React Native compatibility`)
     return {
       filePath: path.resolve(__dirname, "mocks/@aztec/pxe/client/lazy.js"),
       type: "sourceFile",
@@ -169,7 +169,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
   // PRIORITY: Mock @zkpassport/sdk to avoid @aztec/bb.js dependency
   if (moduleName === "@zkpassport/sdk") {
-    console.log(`🔄 Mocking @zkpassport/sdk for React Native compatibility`)
+    // console.log(`🔄 Mocking @zkpassport/sdk for React Native compatibility`)
     return {
       filePath: path.resolve(__dirname, "mocks/@zkpassport/sdk.ts"),
       type: "sourceFile",
@@ -209,7 +209,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
   // Handle ethers v6 compatibility - ethers/utils was moved to ethers in v6
   if (moduleName === "ethers/utils") {
-    console.log(`🔄 Mocking ethers/utils for React Native compatibility`)
+    // console.log(`🔄 Mocking ethers/utils for React Native compatibility`)
     return {
       filePath: path.resolve(__dirname, "mocks/ethers-utils-mock.js"),
       type: "sourceFile",
@@ -218,7 +218,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
   // Handle svelte/store - not compatible with React Native
   if (moduleName === "svelte/store") {
-    console.log(`🔄 Mocking svelte/store for React Native compatibility`)
+    // console.log(`🔄 Mocking svelte/store for React Native compatibility`)
     return {
       filePath: path.resolve(__dirname, "mocks/svelte-store-mock.js"),
       type: "sourceFile",

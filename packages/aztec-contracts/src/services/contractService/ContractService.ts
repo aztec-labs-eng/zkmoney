@@ -392,7 +392,6 @@ export class ContractService {
   private async getContractInstanceWithAddress(
     address: AztecAddress,
   ): Promise<ContractInstanceWithAddress> {
-    console.log("getContractInstanceWithAddress: ", address.toString())
     const cachedInstance = this.storage.getInstanceCache().get(address)
     if (cachedInstance) {
       console.log(`Using cached instance for contract at ${address}`)
@@ -401,7 +400,6 @@ export class ContractService {
 
     try {
       const instance = await this.node.getContract(address)
-      console.log("instance: ", instance)
 
       if (!instance) {
         throw new Error(`Could not get contract instance for contract at ${address.toString()}`)
@@ -419,7 +417,6 @@ export class ContractService {
    * Get the class ID for a contract
    */
   public async getClassIdForContract(contract: ContractName): Promise<Fr> {
-    console.log("getClassIdForContract. contract:", contract)
     // First get the address
     try {
       const address = await this.getContractAddress(contract)
@@ -490,7 +487,6 @@ export class ContractService {
   }
 
   public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
-    console.log("getting artifact for contract", contract, "on network", this.network)
     // Check if already cached
     const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
     if (cachedArtifactPromise) {
@@ -677,14 +673,10 @@ export class ContractService {
     await this.loadContractsIfNeeded()
 
     for (const contract of this.contracts) {
-      console.log(`contract: ${contract}`)
       const cachedAddress = this.storage.getContractAddress(contract)
-      console.log(`cachedAddress: ${cachedAddress}`)
       if (cachedAddress) {
         try {
-          console.log(`Using cached address for ${contract}`)
           await this.registerContractWithName(contract)
-          console.log(`Successfully registered ${contract}`)
         } catch (error) {
           console.error(`Error registering ${contract}:`, error)
         }
@@ -699,7 +691,6 @@ export class ContractService {
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
-      console.log("contractAddress: ", contractAddress?.toString())
       if (!contractAddress) {
         return
       }
@@ -719,7 +710,6 @@ export class ContractService {
       const contractInstance: ContractInstanceWithAddress | null =
         await this.getContractInstanceWithAddress(contractAddress)
 
-      console.log("contractInstance: ", contractInstance)
       if (!contractInstance) {
         throw new Error(`Contract instance not found for contract at ${contractAddress.toString()}`)
       }
@@ -735,7 +725,7 @@ export class ContractService {
         const contractClass = await this.node.getContractClass(
           contractInstance.currentContractClassId,
         )
-        console.log("contractClass: ", contractClass)
+
         if (!contractClass || !contractClass.artifactHash) {
           throw new Error(
             `No artifact hash found for contract instance ${contractInstance.currentContractClassId}`,
@@ -747,22 +737,16 @@ export class ContractService {
           },
         )?.[0]
 
-        console.log("1")
-
         if (!contractName) {
-          console.log("2")
           // First try PXE cache before fetching from server
           const pxeArtifact = await this.tryGetArtifactFromPXE(contractAddress)
 
-          console.log("3")
           if (pxeArtifact) {
             artifact = pxeArtifact
           } else {
-            console.log("4")
             artifact = await this.getArtifactByHash(contractClass.artifactHash.toString())
           }
         } else {
-          console.log("5")
           artifact = await this.getArtifactForContract(contractName)
         }
       }
@@ -771,7 +755,7 @@ export class ContractService {
       const obsidionDeployerFPCAddress = this.storage.getContractAddress(
         DEFAULT_CONTRACTS.obsidionDeployerFPC,
       )
-      console.log("obsidionDeployerFPCAddress: ", obsidionDeployerFPCAddress?.toString())
+
       if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {
         await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
       }
