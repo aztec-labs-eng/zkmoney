@@ -11,6 +11,7 @@ import {
   UserPreferencesProvider,
   EmailProvider,
   IdentityProvider,
+  useContractServiceContext,
 } from "./"
 import { UseAuthenticator, UseCommunicator } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
@@ -98,6 +99,8 @@ export const ObsidionAppProvider = ({
   useAuthenticator: UseAuthenticator
   useCommunicator: UseCommunicator
 }) => {
+  const { contractService } = useContractServiceContext()
+  if (!contractService) return null
   return (
     <GoogleOAuthProvider clientId={googleClientId}>
       <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>

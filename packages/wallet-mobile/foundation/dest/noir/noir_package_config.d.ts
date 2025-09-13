@@ -30,8 +30,8 @@ declare const noirPackageConfigSchema: z.ZodObject<{
         backend: z.ZodOptional<z.ZodString>;
         license: z.ZodOptional<z.ZodString>;
     }, "strip", z.ZodTypeAny, {
-        type: "lib" | "contract" | "bin";
         name: string;
+        type: "lib" | "contract" | "bin";
         description?: string | undefined;
         entry?: string | undefined;
         authors?: string[] | undefined;
@@ -39,9 +39,9 @@ declare const noirPackageConfigSchema: z.ZodObject<{
         backend?: string | undefined;
         license?: string | undefined;
     }, {
+        name?: string | undefined;
         type?: "lib" | "contract" | "bin" | undefined;
         description?: string | undefined;
-        name?: string | undefined;
         entry?: string | undefined;
         authors?: string[] | undefined;
         compiler_version?: string | undefined;
@@ -69,8 +69,8 @@ declare const noirPackageConfigSchema: z.ZodObject<{
     }>]>>>;
 }, "strip", z.ZodTypeAny, {
     package: {
-        type: "lib" | "contract" | "bin";
         name: string;
+        type: "lib" | "contract" | "bin";
         description?: string | undefined;
         entry?: string | undefined;
         authors?: string[] | undefined;
@@ -87,9 +87,9 @@ declare const noirPackageConfigSchema: z.ZodObject<{
     }>;
 }, {
     package: {
+        name?: string | undefined;
         type?: "lib" | "contract" | "bin" | undefined;
         description?: string | undefined;
-        name?: string | undefined;
         entry?: string | undefined;
         authors?: string[] | undefined;
         compiler_version?: string | undefined;

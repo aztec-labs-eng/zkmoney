@@ -34,8 +34,6 @@ contract AccountEscrow {
     },
     EmailRegistry
     };
-
-
     
     #[storage]
     struct Storage<Context> {
@@ -65,9 +63,11 @@ contract AccountEscrow {
 
       //include a timestamp here for the deposit for refunding
       AccountEscrow::at(context.this_address()).add_timestamp().enqueue(&mut context);
+
+      // Porco: should we emit event as a private log for data availability?
     }
 
-
+    /// Poroc: not constraining email registry address here is safe?
     #[private]
     fn claim(jwt: JWTInput, email_registry_address: AztecAddress) {
 

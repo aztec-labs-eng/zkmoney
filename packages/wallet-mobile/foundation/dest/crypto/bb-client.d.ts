@@ -5,23 +5,35 @@
  * for all cryptographic operations in the foundation library.
  */
 import { Buffer } from 'buffer';
-/**
- * BB Server Client
- *
- * A client library for communicating with the bb-server from the forked foundation library.
- * This replaces direct BarretenbergSync calls with HTTP requests.
- */
 export interface BBServerConfig {
     baseUrl: string;
     timeout?: number;
+    maxRetries?: number;
+    retryDelay?: number;
 }
 export declare class BBServerClient {
     private baseUrl;
     private timeout;
+    private maxRetries;
+    private retryDelay;
+    private requestQueue;
+    private lastRequestTime;
+    private minRequestInterval;
+    private cache;
+    private cacheTimeout;
     constructor(config: BBServerConfig);
-    private request;
+    private sleep;
+    private getCacheKey;
+    private isCacheable;
+    private throttledRequest;
+    private executeRequest;
     private bufferToHex;
     private hexToBuffer;
+    clearCache(): void;
+    getCacheStats(): {
+        size: number;
+        keys: string[];
+    };
     health(): Promise<{
         status: string;
         timestamp: string;
@@ -75,8 +87,10 @@ export declare function getBBClient(): any;
  * Initialize the BB server client with custom configuration
  * @param baseUrl - BB server base URL
  * @param timeout - Request timeout in milliseconds
+ * @param maxRetries - Maximum number of retry attempts
+ * @param retryDelay - Initial delay between retries in milliseconds
  */
-export declare function initBBClient(baseUrl: string, timeout?: number): void;
+export declare function initBBClient(baseUrl: string, timeout?: number, maxRetries?: number, retryDelay?: number): void;
 /**
  * Reset the BB server client (mainly for testing)
  */

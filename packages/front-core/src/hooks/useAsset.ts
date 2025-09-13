@@ -151,7 +151,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
 
     // if testnet, push faucet assets to tokens (avoiding duplicates)
-    if (await NetworkStorage.get().isProd()) {
+    if ((await NetworkStorage.get().isProd()) && tokensToUpdateBalance) {
       tokensToLoad = await addFaucetAssetsOnTestnet(
         tokensToLoad,
         tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,

@@ -5,13 +5,17 @@
   "private": true,
   "license": "(MIT-0 OR Apache-2.0)",
   "scripts": {
-    "start": "expo web",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "start": "npx expo web",
+    "android": "npx expo start --android",
+    "ios": "npx expo start --ios --go",
+    "ios:iphone16": "EXPO_IOS_SIMULATOR_DEVICE_NAME='iPhone 16' npx expo start --ios --go",
+    "ios:iphone16-pro": "EXPO_IOS_SIMULATOR_DEVICE_NAME='iPhone 16 Pro' npx expo start --ios --go",
     "web": "pnpm build:sdk && pnpm build:core && pnpm build:foundation && expo start --web --port 5273",
     "build:core": "pnpm --prefix ../front-core build",
     "build:sdk": "pnpm --prefix ../aztec-contracts build",
-    "build:foundation": "pnpm --prefix foundation build"
+    "build:foundation": "pnpm --prefix foundation build",
+    "dev:ios": "pnpm build:sdk && pnpm build:core && pnpm build:foundation && npx expo start --ios --go",
+    "dev:iphone16": "pnpm build:sdk && pnpm build:core && pnpm build:foundation && EXPO_IOS_SIMULATOR_DEVICE_NAME='iPhone 16' npx expo start --ios --go"
   },
   "dependencies": {
     "@aztec/foundation": "file:./foundation",

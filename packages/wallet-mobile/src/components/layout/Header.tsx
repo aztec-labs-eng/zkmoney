@@ -1,5 +1,6 @@
 import React from "react"
 import { View, Text, TouchableOpacity, Image } from "react-native"
+import { useAztecContext } from "@obsidion/front-core"
 
 interface HeaderProps {
   onMenuPress: () => void
@@ -8,6 +9,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onMenuPress, isDarkMode, onThemeToggle }) => {
+  const { currentNetwork } = useAztecContext()
   // Use local assets to avoid Metro resolution issues
   const obsidionLogoDark = require("../../../assets/wallet-logo-text-dark.png")
   const obsidionLogoLight = require("../../../assets/wallet-logo-text-light.png")
@@ -39,7 +41,7 @@ export const Header: React.FC<HeaderProps> = ({ onMenuPress, isDarkMode, onTheme
         >
           <Text className="w-2 h-2 rounded-full bg-green-500 mr-2">●</Text>
           <Text className={`text-sm ${isDarkMode ? "text-gray-300" : "text-gray-700"} mr-2`}>
-            Local Development
+            {currentNetwork ? currentNetwork.displayName : "Unknown Network"}
           </Text>
           <Text className={`text-xs ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}>▼</Text>
         </TouchableOpacity>

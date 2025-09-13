@@ -94,6 +94,23 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     // console.log(`🔍 Attempting to resolve: ${moduleName}`)
   }
 
+  // // PRIORITY: Mock problematic Aztec contract artifacts that cause class inheritance errors
+  // const problematicModules = [
+  //   "slashing_proposer",
+  //   "rollup",
+  //   "registry",
+  //   "l1-contracts",
+  //   "protocol-contracts",
+  // ]
+
+  // if (problematicModules.some((mod) => moduleName.includes(mod))) {
+  //   console.log(`🔄 Mocking problematic module: ${moduleName}`)
+  //   return {
+  //     filePath: path.resolve(__dirname, "mocks/aztec-contract-mock.js"),
+  //     type: "sourceFile",
+  //   }
+  // }
+
   // PRIORITY: Redirect ALL @aztec/foundation imports to our forked version
   // This handles imports from front-core, aztec-contracts, and anywhere else
   if (moduleName.startsWith("@aztec/foundation")) {
@@ -536,7 +553,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
           const subPath = moduleName.replace(basePackageName, "")
           const exportKey = `.${subPath}` // Add the dot prefix
 
-          console.log(`🔍 Looking for export key: ${exportKey} in ${basePackageName}`)
+          // console.log(`🔍 Looking for export key: ${exportKey} in ${basePackageName}`)
 
           // First try exact match
           if (packageJson.exports[exportKey]) {

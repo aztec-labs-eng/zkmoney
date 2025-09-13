@@ -51,8 +51,7 @@ const silenceRuntimeWarnings = () => {
 silenceRuntimeWarnings()
 
 import React, { useEffect } from "react"
-import { StyleSheet } from "react-native"
-import { EMAIL_REGISTRY_URL, GOOGLE_CLIENT_ID } from "@obsidion/sdk"
+import { EMAIL_REGISTRY_URL } from "@obsidion/sdk"
 
 // Import front-core providers
 import {

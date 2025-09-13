@@ -1,7 +1,12 @@
-import React, { useState } from "react"
+import React, { useEffect, useState } from "react"
 import { View, Text, ScrollView, TouchableOpacity, Alert } from "react-native"
-import { useAccountContext } from "@obsidion/front-core"
-import { AUTH_TYPE } from "@obsidion/sdk"
+import {
+  ASSET_CONSTANTS,
+  useAccountContext,
+  useAssetContext,
+  useFaucet,
+} from "@obsidion/front-core"
+import { AUTH_TYPE, ContractService, Visibility } from "@obsidion/sdk"
 import { CopyButton } from "./CopyButton"
 
 interface HomeProps {
@@ -10,8 +15,12 @@ interface HomeProps {
 
 export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
   const { accountExists, setObsidionAccount, obsidionAccount, createAccount } = useAccountContext()
+  const { assets, loadAssets, tokenService } = useAssetContext()
+  const { getFaucet } = useFaucet(tokenService)
+
   const [isCreatingAccount, setIsCreatingAccount] = useState(false)
   const [accountStatus, setAccountStatus] = useState("")
+  const [isFaucetLoading, setIsFaucetLoading] = useState(false)
 
   const handleCreateAccount = async () => {
     if (isCreatingAccount) return
@@ -30,6 +39,11 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
       setAccountStatus("")
       setObsidionAccount(newAccount)
       Alert.alert("Success", "Account created successfully!", [{ text: "OK" }])
+
+      // Load assets after account creation
+      if (newAccount) {
+        await loadAssets()
+      }
     } catch (error) {
       console.error("Failed to create account:", error)
       setAccountStatus("")
@@ -42,6 +56,103 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
       setIsCreatingAccount(false)
     }
   }
+
+  const handleFaucet = async () => {
+    if (!accountExists || isFaucetLoading) return
+
+    try {
+      setIsFaucetLoading(true)
+      const result = await getFaucet("WETH")
+
+      if (result) {
+        Alert.alert("Success", "WETH tokens received from faucet!", [{ text: "OK" }])
+        // Reload assets to show updated balance
+        const weth = ASSET_CONSTANTS.WETH
+        const wethAddr = await ContractService.getInstance().getContractAddress("WETH")
+        if (wethAddr) {
+          await loadAssets({
+            bypassLoadingCheck: true,
+            onlyPrivateOrPublic: Visibility.PRIVATE,
+            tokensToUpdateBalance: [
+              {
+                address: wethAddr.toString(),
+                symbol: weth.symbol,
+                decimals: weth.decimals,
+                name: weth.name,
+              },
+            ],
+          })
+        }
+      } else {
+        Alert.alert("Error", "Failed to get tokens from faucet", [{ text: "OK" }])
+      }
+    } catch (error) {
+      console.error("Faucet error:", error)
+      Alert.alert(
+        "Error",
+        `Faucet failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+        [{ text: "OK" }],
+      )
+    } finally {
+      setIsFaucetLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    const _loadAssets = async () => {
+      const weth = ASSET_CONSTANTS.WETH
+      const wethAddr = await ContractService.getInstance().getContractAddress("WETH")
+
+      if (tokenService) {
+        if (!obsidionAccount) {
+          console.log("No obsidionAccount found in _loadAssets")
+          return
+        }
+
+        if (tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())) {
+          loadAssets({
+            skipLocal: true,
+            onlyPrivateOrPublic: Visibility.PRIVATE,
+            tokensToUpdateBalance: [
+              {
+                address: wethAddr?.toString() || "",
+                symbol: weth.symbol,
+                decimals: weth.decimals,
+                name: weth.name,
+              },
+            ],
+          })
+        } else {
+          // after switch account
+          await tokenService.setUserWallet(obsidionAccount)
+          loadAssets({
+            bypassLoadingCheck: true,
+          })
+        }
+      } else {
+        // only after page reload for quick balance display
+        loadAssets({
+          onlyLocal: true,
+          onlyPrivateOrPublic: Visibility.PRIVATE,
+          tokensToUpdateBalance: [
+            {
+              address: wethAddr?.toString() || "",
+              symbol: weth.symbol,
+              decimals: weth.decimals,
+              name: weth.name,
+            },
+          ],
+        })
+      }
+    }
+    _loadAssets()
+  }, [tokenService, obsidionAccount])
+
+  // Get WETH asset for display
+  const wethAsset = assets?.find((asset) => asset.symbol === "WETH")
+  const hasWethBalance =
+    wethAsset &&
+    (wethAsset.balance > 0 || wethAsset.privateBalance > 0 || wethAsset.publicBalance > 0)
 
   return (
     <ScrollView
@@ -112,18 +223,6 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
               )}
             </View>
           </View>
-          <View className="flex-row justify-between items-center">
-            <Text
-              className={`text-base font-medium ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}
-            >
-              Network:
-            </Text>
-            <Text
-              className={`text-base font-medium ${isDarkMode ? "text-gray-300" : "text-gray-800"}`}
-            >
-              Testnet
-            </Text>
-          </View>
         </View>
       </View>
 
@@ -137,29 +236,70 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
           </Text>
           <TouchableOpacity
             className={`border px-3 py-1.5 rounded-lg ${
-              isDarkMode ? "border-gray-600" : "border-gray-300"
-            }`}
+              isDarkMode ? "border-gray-600 bg-blue-600" : "border-gray-300 bg-blue-500"
+            } ${!accountExists || isFaucetLoading ? "opacity-50" : ""}`}
+            onPress={handleFaucet}
+            disabled={!accountExists || isFaucetLoading}
           >
-            <Text className="text-gray-500 text-sm font-medium">+ Add Token</Text>
+            <Text className="text-white text-sm font-medium">
+              {isFaucetLoading ? "Getting..." : "🚰 Get WETH"}
+            </Text>
           </TouchableOpacity>
         </View>
 
         <View className="min-h-[120px]">
-          <View className="items-center justify-center py-8">
-            <Text className="text-5xl mb-3">💰</Text>
-            <Text
-              className={`text-lg font-semibold ${
-                isDarkMode ? "text-gray-300" : "text-gray-700"
-              } mb-2`}
-            >
-              No tokens yet
-            </Text>
-            <Text
-              className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
-            >
-              Create an account to start managing your tokens
-            </Text>
-          </View>
+          {hasWethBalance ? (
+            <View className="py-4">
+              {/* WETH Balance Display */}
+              <View className={`p-4 rounded-lg ${isDarkMode ? "bg-gray-700" : "bg-gray-50"} mb-3`}>
+                <View className="flex-row justify-between items-center mb-2">
+                  <View className="flex-row items-center">
+                    <Text className="text-2xl mr-3">Ξ</Text>
+                    <View>
+                      <Text
+                        className={`text-lg font-semibold ${
+                          isDarkMode ? "text-white" : "text-gray-800"
+                        }`}
+                      >
+                        WETH
+                      </Text>
+                      <Text className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}>
+                        Wrapped Ethereum
+                      </Text>
+                    </View>
+                  </View>
+                  <View className="items-end">
+                    <Text
+                      className={`text-lg font-bold ${isDarkMode ? "text-white" : "text-gray-800"}`}
+                    >
+                      {wethAsset?.balance.toFixed(4)} WETH
+                    </Text>
+                    <Text className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}>
+                      ${((wethAsset?.balance || 0) * (wethAsset?.price || 0)).toFixed(2)}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <View className="items-center justify-center py-8">
+              <Text className="text-5xl mb-3">💰</Text>
+              <Text
+                className={`text-lg font-semibold ${
+                  isDarkMode ? "text-gray-300" : "text-gray-700"
+                } mb-2`}
+              >
+                No WETH yet
+              </Text>
+              <Text
+                className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+              >
+                {accountExists
+                  ? "Tap 'Get WETH' to receive tokens from faucet"
+                  : "Create an account to start managing your tokens"}
+              </Text>
+            </View>
+          )}
         </View>
       </View>
 
