@@ -126,26 +126,12 @@ const silenceCircularWarnings = () => {
 
   // Override console methods
   const originalWarn = console.warn
-  const originalError = console.error
-  // const originalLog = console.log
 
   console.warn = (...args: any[]) => {
     const message = args.join(" ")
     if (shouldSilence(message)) return
     originalWarn.apply(console, args)
   }
-
-  console.error = (...args: any[]) => {
-    const message = args.join(" ")
-    if (shouldSilence(message)) return
-    originalError.apply(console, args)
-  }
-
-  // console.log = (...args: any[]) => {
-  //   const message = args.join(" ")
-  //   if (shouldSilence(message)) return
-  //   originalLog.apply(console, args)
-  // }
 
   // Also override global console if it exists
   if (typeof global.console !== "undefined") {
@@ -158,18 +144,6 @@ const silenceCircularWarnings = () => {
       if (shouldSilence(message)) return
       globalOriginalWarn?.apply(global.console, args)
     }
-
-    global.console.error = (...args: any[]) => {
-      const message = args.join(" ")
-      if (shouldSilence(message)) return
-      globalOriginalError?.apply(global.console, args)
-    }
-
-    // global.console.log = (...args: any[]) => {
-    //   const message = args.join(" ")
-    //   if (shouldSilence(message)) return
-    //   globalOriginalLog?.apply(global.console, args)
-    // }
   }
 }
 

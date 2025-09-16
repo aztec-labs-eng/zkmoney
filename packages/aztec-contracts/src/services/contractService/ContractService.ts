@@ -26,13 +26,11 @@ import {
   FetchFunction,
 } from "./types.js"
 import {
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
   MYSC_CONTRACTS_DATA,
   networks,
 } from "./constants.js"
-import { BrowserContractServiceStorage, NodeContractServiceStorage } from "./storage.js"
 import { getHardcodedArtifact } from "./utils.js"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null

@@ -143,8 +143,3 @@ export class ZKPassport {
     }
   }
 }
-
-// // Export default for compatibility
-// export default {
-//   ZKPassport,
-// }

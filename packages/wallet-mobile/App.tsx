@@ -63,7 +63,7 @@ import {
 } from "@obsidion/front-core"
 
 // Import our React Native storage provider and components
-import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/adapters"
+import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
 
 // Create the storage adapter instances
 const asyncStorageAdapter = new AsyncStorageAdapter()

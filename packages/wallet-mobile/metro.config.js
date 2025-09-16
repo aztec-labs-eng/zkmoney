@@ -15,26 +15,6 @@ const silenceCircularWarnings = () => {
     }
     originalWarn.apply(console, args)
   }
-
-  // Override console.log for Metro's internal logging
-  const originalLog = console.log
-  console.log = (...args) => {
-    const message = args.join(" ")
-    if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
-      return // Suppress circular dependency warnings
-    }
-    originalLog.apply(console, args)
-  }
-
-  // Override console.error for Metro's error logging
-  const originalError = console.error
-  console.error = (...args) => {
-    const message = args.join(" ")
-    if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
-      return // Suppress circular dependency warnings
-    }
-    originalError.apply(console, args)
-  }
 }
 
 // Apply the silencing immediately
@@ -92,28 +72,6 @@ config.resolver.extraNodeModules = {
 
 // Custom resolver to handle SVG files and problematic imports
 config.resolver.resolveRequest = (context, moduleName, platform) => {
-  // Debug logging for all @aztec modules
-  if (moduleName.startsWith("@aztec/")) {
-    // console.log(`🔍 Attempting to resolve: ${moduleName}`)
-  }
-
-  // // PRIORITY: Mock problematic Aztec contract artifacts that cause class inheritance errors
-  // const problematicModules = [
-  //   "slashing_proposer",
-  //   "rollup",
-  //   "registry",
-  //   "l1-contracts",
-  //   "protocol-contracts",
-  // ]
-
-  // if (problematicModules.some((mod) => moduleName.includes(mod))) {
-  //   console.log(`🔄 Mocking problematic module: ${moduleName}`)
-  //   return {
-  //     filePath: path.resolve(__dirname, "mocks/aztec-contract-mock.js"),
-  //     type: "sourceFile",
-  //   }
-  // }
-
   // PRIORITY: Redirect ALL @aztec/foundation imports to our forked version
   // This handles imports from front-core, aztec-contracts, and anywhere else
   if (moduleName.startsWith("@aztec/foundation")) {
@@ -167,9 +125,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     } catch (error) {
       console.log(`❌ Failed to resolve ${moduleName} to forked foundation:`, error.message)
     }
-
-    // If we can't resolve to forked foundation, fall through to original resolution
-    // This ensures we don't break anything if the forked foundation is incomplete
   }
 
   if (moduleName === "@aztec/pxe/client/lazy") {
@@ -187,14 +142,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     }
   }
 
-  // // Mock @aztec/noir-protocol-circuits-types to avoid WASM dependencies
-  // if (moduleName === "@aztec/noir-protocol-circuits-types") {
-  //   return {
-  //     filePath: path.resolve(__dirname, "mocks/@aztec/noir-protocol-circuits-types.ts"),
-  //     type: "sourceFile",
-  //   }
-  // }
-
   // Mock @aztec/noir-acvm_js to avoid WASM dependencies
   if (moduleName === "@aztec/noir-acvm_js") {
     return {
@@ -208,46 +155,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     return {
       filePath: path.resolve(__dirname, "mocks/@aztec/noir-noirc_abi.ts"),
       type: "sourceFile",
-    }
-  }
-
-  // PRIORITY: Mock @zkpassport/sdk to avoid @aztec/bb.js dependency
-  if (moduleName === "@zkpassport/sdk") {
-    // console.log(`🔄 Mocking @zkpassport/sdk for React Native compatibility`)
-    return {
-      filePath: path.resolve(__dirname, "mocks/@zkpassport/sdk.ts"),
-      type: "sourceFile",
-    }
-  }
-
-  // Handle .js extensions in TypeScript files within our mocks
-  if (
-    (moduleName.endsWith(".js") &&
-      context.originModulePath &&
-      context.originModulePath.includes("mocks/@zkpassport/sdk")) ||
-    context.originModulePath.includes("mocks/@aztec/bb.js")
-  ) {
-    const tsModuleName = moduleName.replace(/\.js$/, ".ts")
-    const jsModuleName = moduleName.replace(/\.js$/, "")
-
-    // Try to resolve as TypeScript file first
-    try {
-      const tsResult = context.resolveRequest(context, tsModuleName, platform)
-      if (tsResult) {
-        // console.log(`🔄 Resolved ${moduleName} -> ${tsModuleName}`)
-        return tsResult
-      }
-    } catch (e) {
-      // If .ts doesn't work, try without extension (will pick up index.ts)
-      try {
-        const indexResult = context.resolveRequest(context, jsModuleName, platform)
-        if (indexResult) {
-          //   console.log(`🔄 Resolved ${moduleName} -> ${jsModuleName} (index)`)
-          return indexResult
-        }
-      } catch (e2) {
-        // Continue to other resolvers
-      }
     }
   }
 
@@ -265,23 +172,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     // console.log(`🔄 Mocking svelte/store for React Native compatibility`)
     return {
       filePath: path.resolve(__dirname, "mocks/svelte-store-mock.js"),
-      type: "sourceFile",
-    }
-  }
-
-  // Handle SVG imports by returning our mock file
-  if (moduleName.includes(".svg")) {
-    return {
-      filePath: path.resolve(__dirname, "svg-mock.js"),
-      type: "sourceFile",
-    }
-  }
-
-  // Handle problematic dynamic imports from aztec-contracts utils
-  if (moduleName.includes("contractService/utils") && true) {
-    // Return a mock or alternative implementation for web
-    return {
-      filePath: path.resolve(__dirname, "utils-mock.js"),
       type: "sourceFile",
     }
   }
@@ -633,13 +523,6 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       console.log(`❌ Failed to resolve ${moduleName}:`, error.message)
     }
   }
-
-  //   if (moduleName === "util") {
-  //     return {
-  //       filePath: path.resolve(__dirname, "mocks/util.js"),
-  //       type: "sourceFile",
-  //     }
-  //   }
 
   // Use default resolver for other files
   return context.resolveRequest(context, moduleName, platform)

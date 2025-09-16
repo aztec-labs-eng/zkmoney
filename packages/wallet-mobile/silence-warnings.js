@@ -19,14 +19,13 @@
   // Store original console methods
   const originalMethods = {
     warn: console.warn,
-    error: console.error,
+    // error: console.error,
     // log: console.log,
     info: console.info,
   }
 
   // Override all console methods
-  //   ;["warn", "error", "log", "info"].forEach((method) => {
-  ;["warn", "error", "info"].forEach((method) => {
+  ;["warn", "info"].forEach((method) => {
     console[method] = function (...args) {
       const message = args.join(" ")
       if (shouldSilence(message)) {
@@ -40,12 +39,10 @@
   if (typeof global !== "undefined" && global.console) {
     const globalOriginalMethods = {
       warn: global.console.warn,
-      error: global.console.error,
-      // log: global.console.log,
       info: global.console.info,
     }
 
-    ;["warn", "error", "info"].forEach((method) => {
+    ;["warn", "info"].forEach((method) => {
       global.console[method] = function (...args) {
         const message = args.join(" ")
         if (shouldSilence(message)) {
@@ -62,12 +59,10 @@
   if (typeof window !== "undefined" && window.console) {
     const windowOriginalMethods = {
       warn: window.console.warn,
-      error: window.console.error,
-      log: window.console.log,
       info: window.console.info,
     }
 
-    ;["warn", "error", "info"].forEach((method) => {
+    ;["warn", "info"].forEach((method) => {
       window.console[method] = function (...args) {
         const message = args.join(" ")
         if (shouldSilence(message)) {
