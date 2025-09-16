@@ -88,7 +88,10 @@ abstract class BaseField {
 
   toBigInt(): bigint {
     if (this.asBigInt === undefined) {
-      this.asBigInt = toBigIntBE(this.asBuffer!);
+      if (!this.asBuffer) {
+        throw new Error('Field has neither asBigInt nor asBuffer set - this should not happen');
+      }
+      this.asBigInt = toBigIntBE(this.asBuffer);
       if (this.asBigInt >= this.modulus()) {
         throw new Error(`Value 0x${this.asBigInt.toString(16)} is greater or equal to field modulus.`);
       }

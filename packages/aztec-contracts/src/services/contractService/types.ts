@@ -19,24 +19,24 @@ export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Pr
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {
-  getLocalVersion(): string
-  setLocalVersion(version: string): void
+  getLocalVersion(): Promise<string>
+  setLocalVersion(version: string): Promise<void>
   switchNetwork(network: NetworkType): void
   getArtifactCache(): Map<ContractName, Promise<ContractArtifact>>
   setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
-  getContractAddressMap(): Map<ContractName, AztecAddress>
-  getContractAddress(name: ContractName): AztecAddress | null
-  getInstanceCache(): Map<AztecAddress, ContractInstanceWithAddress>
-  setContractAddress(name: ContractName, address: AztecAddress): void
-  setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): void
-  getMyscContractData(): MyscContractData | null
-  setMyscContractData(data: MyscContractData): void
-  getArtifactHashCache(): Map<ContractName, string>
-  setArtifactHashCache(name: ContractName, hash: string): void
-  removeContract(name: ContractName): void
-  clearContractAddressMap(): void
-  clear(): void
-  clearAll(): void
+  getContractAddressMap(): Promise<Map<ContractName, AztecAddress>>
+  getContractAddress(name: ContractName): Promise<AztecAddress | null>
+  getInstanceCache(): Promise<Map<AztecAddress, ContractInstanceWithAddress>>
+  setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
+  setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): Promise<void>
+  getMyscContractData(): Promise<MyscContractData | null>
+  setMyscContractData(data: MyscContractData): Promise<void>
+  getArtifactHashCache(): Promise<Map<ContractName, string>>
+  setArtifactHashCache(name: ContractName, hash: string): Promise<void>
+  removeContract(name: ContractName): Promise<void>
+  clearContractAddressMap(): Promise<void>
+  clear(): Promise<void>
+  clearAll(): Promise<void>
 }
 
 export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]

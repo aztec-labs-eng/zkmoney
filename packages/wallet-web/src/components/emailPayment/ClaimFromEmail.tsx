@@ -13,7 +13,7 @@ import {
 } from "@obsidion/front-core"
 import { useAccountCreateModal } from "src/contexts"
 import { copyToClipboard } from "src/utils"
-import assert from "assert"
+import { assert } from "ts-essentials"
 
 export function ClaimFromEmail() {
   const location = useLocation()

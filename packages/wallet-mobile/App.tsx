@@ -63,10 +63,11 @@ import {
 } from "@obsidion/front-core"
 
 // Import our React Native storage provider and components
-import { AsyncStorageAdapter } from "./src/adapters"
+import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/adapters"
 
-// Create the storage adapter instance
+// Create the storage adapter instances
 const asyncStorageAdapter = new AsyncStorageAdapter()
+const contractServiceStorage = new MobileContractServiceStorage("testnet")
 import { MainPage } from "./src/components"
 import { useAuthenticator, useCommunicator } from "./src/hooks"
 
@@ -115,19 +116,43 @@ function AppInner() {
 
 export default function App() {
   console.log("App...")
-  console.log("process.env.ENV", process.env.ENV)
-  console.log("process.env.USE_HARDCODED_ARTIFACT", process.env.USE_HARDCODED_ARTIFACT)
-  console.log("process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN", process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN)
-  return (
-    <ObsidionCoreProvider
-      env={process.env.ENV}
-      storageAdapter={asyncStorageAdapter}
-      useHardcodedArtifact={process.env.USE_HARDCODED_ARTIFACT === "true"}
-      useLocalArtifactForToken={process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"}
-      useWindowDimensions={useWindowDimensions}
-      useThemeSystem={useThemeSystem}
-    >
-      <AppInner />
-    </ObsidionCoreProvider>
-  )
+
+  try {
+    console.log("process.env.ENV", process.env.ENV)
+    console.log("process.env.USE_HARDCODED_ARTIFACT", process.env.USE_HARDCODED_ARTIFACT)
+    console.log(
+      "process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN",
+      process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN,
+    )
+
+    console.log("Creating storage adapters...")
+    const envValue = process.env.ENV
+    console.log("env value:", envValue, typeof envValue)
+
+    const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
+    const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+
+    console.log("useHardcodedArtifact:", useHardcodedArtifact)
+    console.log("useLocalArtifactForToken:", useLocalArtifactForToken)
+
+    console.log("About to render ObsidionCoreProvider...")
+
+    // Add error boundary to catch initialization errors
+    return (
+      <ObsidionCoreProvider
+        env={envValue}
+        storageAdapter={asyncStorageAdapter}
+        contractServiceStorage={contractServiceStorage}
+        useHardcodedArtifact={useHardcodedArtifact}
+        useLocalArtifactForToken={useLocalArtifactForToken}
+        useWindowDimensions={useWindowDimensions}
+        useThemeSystem={useThemeSystem}
+      >
+        <AppInner />
+      </ObsidionCoreProvider>
+    )
+  } catch (error) {
+    console.error("App initialization error:", error)
+    return null
+  }
 }

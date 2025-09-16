@@ -37,7 +37,10 @@ if (typeof global.crypto === "undefined") {
     }
   } else {
     // Use react-native-get-random-values for development builds
-    global.crypto = require("react-native-get-random-values").getRandomValues as any
+    const getRandomValues = require("react-native-get-random-values")
+    global.crypto = {
+      getRandomValues: getRandomValues,
+    } as any
   }
 }
 
@@ -52,6 +55,19 @@ if (typeof global.crypto.randomBytes === "undefined") {
 // Add Buffer global if needed
 if (typeof global.Buffer === "undefined") {
   global.Buffer = require("buffer").Buffer
+}
+
+// Add BigInt global if needed (React Native compatibility)
+if (typeof global.BigInt === "undefined") {
+  if (typeof BigInt !== "undefined") {
+    global.BigInt = BigInt
+  } else {
+    // Fallback for environments without BigInt support
+    console.warn("BigInt not supported in this environment")
+    global.BigInt = (value: any) => {
+      throw new Error("BigInt not supported in this environment")
+    }
+  }
 }
 
 // Add process global if needed

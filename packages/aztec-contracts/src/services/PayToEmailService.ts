@@ -33,7 +33,7 @@ import {
 } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
-import assert from "assert"
+import { assert } from "ts-essentials"
 import {
   ObsidionAccountWalletWithKey,
   ContractName,

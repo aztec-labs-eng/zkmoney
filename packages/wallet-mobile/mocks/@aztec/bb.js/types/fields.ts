@@ -57,7 +57,17 @@ export class Fr {
   }
 
   static fromString(str: string) {
-    return this.fromBuffer(Buffer.from(str.replace(/^0x/i, ""), "hex"))
+    // If the string only consists of numbers, we assume we are parsing a bigint
+    if (str.match(/^\d+$/) !== null) {
+      return new Fr(BigInt(str))
+    }
+    // If it starts with 0x, treat it as hex and convert directly to bigint
+    if (str.match(/^0x/i) !== null) {
+      const hexStr = str.replace(/^0x/i, "")
+      return new Fr(BigInt("0x" + hexStr))
+    }
+
+    throw new Error(`Tried to create a Fr from an invalid string: ${str}`)
   }
 
   toBuffer() {
@@ -109,7 +119,17 @@ export class Fq {
   }
 
   static fromString(str: string) {
-    return this.fromBuffer(Buffer.from(str.replace(/^0x/i, ""), "hex"))
+    // If the string only consists of numbers, we assume we are parsing a bigint
+    if (str.match(/^\d+$/) !== null) {
+      return new Fq(BigInt(str))
+    }
+    // If it starts with 0x, treat it as hex and convert directly to bigint
+    if (str.match(/^0x/i) !== null) {
+      const hexStr = str.replace(/^0x/i, "")
+      return new Fq(BigInt("0x" + hexStr))
+    }
+
+    throw new Error(`Tried to create a Fq from an invalid string: ${str}`)
   }
 
   toBuffer() {

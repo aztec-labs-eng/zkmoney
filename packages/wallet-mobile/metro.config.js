@@ -85,6 +85,9 @@ config.resolver.extraNodeModules = {
   util: require.resolve("util/"), // note the trailing slash -> browser entry
   buffer: require.resolve("buffer/"),
   process: require.resolve("process/browser"),
+  path: require.resolve("path-browserify"),
+  fs: require.resolve("./mocks/fs-mock.js"),
+  crypto: require.resolve("./mocks/crypto-mock.js"),
 }
 
 // Custom resolver to handle SVG files and problematic imports
@@ -180,6 +183,30 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (moduleName === "@aztec/bb.js") {
     return {
       filePath: path.resolve(__dirname, "mocks/@aztec/bb.js/index.ts"),
+      type: "sourceFile",
+    }
+  }
+
+  // // Mock @aztec/noir-protocol-circuits-types to avoid WASM dependencies
+  // if (moduleName === "@aztec/noir-protocol-circuits-types") {
+  //   return {
+  //     filePath: path.resolve(__dirname, "mocks/@aztec/noir-protocol-circuits-types.ts"),
+  //     type: "sourceFile",
+  //   }
+  // }
+
+  // Mock @aztec/noir-acvm_js to avoid WASM dependencies
+  if (moduleName === "@aztec/noir-acvm_js") {
+    return {
+      filePath: path.resolve(__dirname, "mocks/@aztec/noir-acvm_js.ts"),
+      type: "sourceFile",
+    }
+  }
+
+  // Mock @aztec/noir-noirc_abi to avoid WASM dependencies
+  if (moduleName === "@aztec/noir-noirc_abi") {
+    return {
+      filePath: path.resolve(__dirname, "mocks/@aztec/noir-noirc_abi.ts"),
       type: "sourceFile",
     }
   }

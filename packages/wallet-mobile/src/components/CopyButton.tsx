@@ -10,8 +10,8 @@ interface CopyButtonProps {
 export const CopyButton: React.FC<CopyButtonProps> = ({ text, isDarkMode = false }) => {
   const { copied, copyText } = useCopyText()
 
-  const handleCopy = () => {
-    copyText(text)
+  const handleCopy = async () => {
+    await copyText(text)
   }
 
   return (

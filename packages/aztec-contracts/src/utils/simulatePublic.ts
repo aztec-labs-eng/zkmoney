@@ -116,6 +116,7 @@ export async function createTxFromPublicCalls(
       }),
     ),
     getVKTreeRoot(),
+    // Fr.ZERO,
     protocolContractTreeRoot,
   )
 

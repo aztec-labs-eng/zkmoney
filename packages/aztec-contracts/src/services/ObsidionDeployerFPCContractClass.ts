@@ -153,13 +153,15 @@ async function _getObsidionDeployerFPCWallet(
   if (!address || !signingPrivateKey) {
     address =
       address ?? (await contractService.getContractAddress(DEFAULT_CONTRACTS.obsidionDeployerFPC))
-    signingPrivateKey =
-      signingPrivateKey ??
-      GrumpkinScalar.fromString(
-        contractService.getMyscContractData(
-          MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-        ) as string,
+
+    if (!signingPrivateKey) {
+      const signingKeyData = await contractService.getMyscContractData(
+        MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
       )
+      if (signingKeyData && typeof signingKeyData === "string") {
+        signingPrivateKey = GrumpkinScalar.fromString(signingKeyData)
+      }
+    }
   }
 
   if (!address || !signingPrivateKey) {

@@ -3,8 +3,8 @@ import { render, fireEvent } from "@testing-library/react-native"
 import { CopyButton } from "../CopyButton"
 
 // Mock the clipboard
-jest.mock("@react-native-clipboard/clipboard", () => ({
-  setString: jest.fn(),
+jest.mock("expo-clipboard", () => ({
+  setStringAsync: jest.fn(),
 }))
 
 describe("CopyButton", () => {
@@ -26,12 +26,12 @@ describe("CopyButton", () => {
   })
 
   it("calls clipboard with correct text", () => {
-    const Clipboard = require("@react-native-clipboard/clipboard")
+    const Clipboard = require("expo-clipboard")
     const { getByRole } = render(<CopyButton text="test-address-123" />)
 
     const button = getByRole("button")
     fireEvent.press(button)
 
-    expect(Clipboard.setString).toHaveBeenCalledWith("test-address-123")
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith("test-address-123")
   })
 })

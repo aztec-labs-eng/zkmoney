@@ -1,13 +1,13 @@
 import { useState } from "react"
-import Clipboard from "@react-native-clipboard/clipboard"
+import * as Clipboard from "expo-clipboard"
 
 export const useCopyText = () => {
   const [copied, setCopied] = useState(false)
 
-  const copyText = (text: string) => {
+  const copyText = async (text: string) => {
     if (!text) return
 
-    Clipboard.setString(text)
+    await Clipboard.setStringAsync(text)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }

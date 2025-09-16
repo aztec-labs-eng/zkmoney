@@ -489,9 +489,6 @@ importers:
       '@react-native-async-storage/async-storage':
         specifier: ^1.23.1
         version: 1.23.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))
-      '@react-native-clipboard/clipboard':
-        specifier: ^1.16.3
-        version: 1.16.3(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1)
       '@react-native-community/netinfo':
         specifier: ^11.4.1
         version: 11.4.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))
@@ -501,6 +498,9 @@ importers:
       expo:
         specifier: ~52.0.47
         version: 52.0.47(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1)
+      expo-clipboard:
+        specifier: ~7.0.1
+        version: 7.0.1(expo@52.0.47(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1)
       expo-constants:
         specifier: ^17.0.8
         version: 17.0.8(expo@52.0.47(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))
@@ -510,6 +510,9 @@ importers:
       metro-minify-terser:
         specifier: ^0.82.0
         version: 0.82.5
+      path-browserify:
+        specifier: ^1.0.1
+        version: 1.0.1
       process:
         specifier: ^0.11.10
         version: 0.11.10
@@ -2293,7 +2296,7 @@ packages:
 
   '@expo/bunyan@4.0.1':
     resolution: {integrity: sha512-+Lla7nYSiHZirgK+U/uYzsLv/X+HaJienbD5AKX1UQZHYfWaP+9uuQluRB4GrEVWF0GZ7vEVp/jzaOT9k/SQlg==}
-    engines: {'0': node >=0.10.0}
+    engines: {node: '>=0.10.0'}
 
   '@expo/cli@0.22.26':
     resolution: {integrity: sha512-I689wc8Fn/AX7aUGiwrh3HnssiORMJtR2fpksX+JIe8Cj/EDleblYMSwRPd0025wrwOV9UN1KM/RuEt/QjCS3Q==}
@@ -2926,19 +2929,6 @@ packages:
     resolution: {integrity: sha512-Qd2kQ3yi6Y3+AcUlrHxSLlnBvpdCEMVGFlVBneVOjaFaPU61g1huc38g339ysXspwY1QZA2aNhrk/KlHGO+ewA==}
     peerDependencies:
       react-native: ^0.0.0-0 || >=0.60 <1.0
-
-  '@react-native-clipboard/clipboard@1.16.3':
-    resolution: {integrity: sha512-cMIcvoZKIrShzJHEaHbTAp458R9WOv0fB6UyC7Ek4Qk561Ow/DrzmmJmH/rAZg21Z6ixJ4YSdFDC14crqIBmCQ==}
-    peerDependencies:
-      react: '>= 16.9.0'
-      react-native: '>= 0.61.5'
-      react-native-macos: '>= 0.61.0'
-      react-native-windows: '>= 0.61.0'
-    peerDependenciesMeta:
-      react-native-macos:
-        optional: true
-      react-native-windows:
-        optional: true
 
   '@react-native-community/netinfo@11.4.1':
     resolution: {integrity: sha512-B0BYAkghz3Q2V09BF88RA601XursIEA111tnc2JOaN7axJWmNefmfjZqw/KdSxKZp7CZUuPpjBmz/WCR9uaHYg==}
@@ -5923,6 +5913,13 @@ packages:
 
   expo-asset@11.0.5:
     resolution: {integrity: sha512-TL60LmMBGVzs3NQcO8ylWqBumMh4sx0lmeJsn7+9C88fylGDhyyVnKZ1PyTXo9CVDBkndutZx2JUEQWM9BaiXw==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
+      react-native: '*'
+
+  expo-clipboard@7.0.1:
+    resolution: {integrity: sha512-rqYk0+WoqitPcPKxmMxSpLonX1E5Ije3LBYfnYMbH3xU5Gr8EAH9QnOWOi4BgahUPvcot6nbFEnx+DqARrmxKQ==}
     peerDependencies:
       expo: '*'
       react: '*'
@@ -14097,11 +14094,6 @@ snapshots:
       merge-options: 3.0.4
       react-native: 0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)
 
-  '@react-native-clipboard/clipboard@1.16.3(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1)':
-    dependencies:
-      react: 18.3.1
-      react-native: 0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)
-
   '@react-native-community/netinfo@11.4.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))':
     dependencies:
       react-native: 0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)
@@ -17963,6 +17955,12 @@ snapshots:
       react-native: 0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)
     transitivePeerDependencies:
       - supports-color
+
+  expo-clipboard@7.0.1(expo@52.0.47(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1):
+    dependencies:
+      expo: 52.0.47(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1)
+      react: 18.3.1
+      react-native: 0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)
 
   expo-constants@17.0.8(expo@52.0.47(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@expo/metro-runtime@4.0.1(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1))(react@18.3.1))(react-native@0.76.9(@babel/core@7.27.3)(@babel/preset-env@7.28.3(@babel/core@7.27.3))(@types/react@18.3.23)(react@18.3.1)):
     dependencies:
@@ -23387,7 +23385,7 @@ snapshots:
       '@tsconfig/node14': 1.0.3
       '@tsconfig/node16': 1.0.4
       '@types/node': 22.15.22
-      acorn: 8.15.0
+      acorn: 8.14.1
       acorn-walk: 8.3.4
       arg: 4.1.3
       create-require: 1.1.1

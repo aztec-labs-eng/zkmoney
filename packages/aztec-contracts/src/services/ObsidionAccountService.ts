@@ -70,14 +70,32 @@ export class ObsidionAccountService {
       authWitnessProvider,
     )
 
-    const accountManager = await AccountManager.create(
-      this.pxe,
-      secretKey,
-      obsidionAccountContractClass,
-      SALT,
-    )
+    console.log("About to call AccountManager.create...")
+    console.log("Parameters:", {
+      secretKey: secretKey.toString(),
+      SALT: SALT?.toString(),
+      contractClass: typeof obsidionAccountContractClass,
+    })
 
-    console.log("accountManager address: ", accountManager.getAddress().toString())
+    let accountManager
+    try {
+      accountManager = await AccountManager.create(
+        this.pxe,
+        secretKey,
+        obsidionAccountContractClass,
+        SALT,
+      )
+      console.log("AccountManager.create succeeded!")
+      console.log("accountManager address: ", accountManager.getAddress().toString())
+    } catch (accountManagerError) {
+      console.error("AccountManager.create failed:", accountManagerError)
+      console.error("Error details:", {
+        message:
+          accountManagerError instanceof Error ? accountManagerError.message : "Unknown error",
+        stack: accountManagerError instanceof Error ? accountManagerError.stack : "No stack",
+      })
+      throw accountManagerError
+    }
 
     // Note: wonder if this registration is needed here when registerAccount is done in getDeployPayloadPromise
     // If registerContract is also done under the hood, we can remove this

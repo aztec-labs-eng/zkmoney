@@ -35,7 +35,7 @@ import {
   TransactionProgress,
 } from "../utils/index.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import assert from "assert"
+import { assert } from "ts-essentials"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 let contractRegistrationInProgress = false
