@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react"
 import { View, Text, ScrollView, TouchableOpacity, Alert } from "react-native"
+import * as Updates from "expo-updates"
 import {
   ASSET_CONSTANTS,
   useAccountContext,
@@ -21,6 +22,48 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
   const [isCreatingAccount, setIsCreatingAccount] = useState(false)
   const [accountStatus, setAccountStatus] = useState("")
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
+  const [isReloading, setIsReloading] = useState(false)
+
+  const handleReload = async () => {
+    if (isReloading) return
+
+    Alert.alert("Reload App", "This will completely reload the app. Continue?", [
+      {
+        text: "Cancel",
+        style: "cancel",
+      },
+      {
+        text: "Reload",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            setIsReloading(true)
+            console.log("🔄 RELOAD: Reloading app...")
+
+            // In development/Expo Go, use reloadAsync
+            if (__DEV__) {
+              await Updates.reloadAsync()
+            } else {
+              // In production, you might want to check for updates first
+              const update = await Updates.checkForUpdateAsync()
+              if (update.isAvailable) {
+                await Updates.fetchUpdateAsync()
+              }
+              await Updates.reloadAsync()
+            }
+          } catch (error) {
+            console.error("🔄 RELOAD: Failed to reload app:", error)
+            Alert.alert(
+              "Reload Failed",
+              `Failed to reload app: ${error instanceof Error ? error.message : "Unknown error"}`,
+              [{ text: "OK" }],
+            )
+            setIsReloading(false)
+          }
+        },
+      },
+    ])
+  }
 
   const handleCreateAccount = async () => {
     if (isCreatingAccount) return
@@ -167,21 +210,34 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
           >
             Account
           </Text>
-          <TouchableOpacity
-            className={`px-4 py-2 rounded-lg ${isDarkMode ? "bg-purple-700" : "bg-purple-500"} ${
-              isCreatingAccount || accountExists ? "bg-gray-400 opacity-60" : ""
-            }`}
-            onPress={handleCreateAccount}
-            disabled={isCreatingAccount || accountExists}
-          >
-            <Text className="text-white text-sm font-semibold">
-              {isCreatingAccount
-                ? "Creating..."
-                : accountExists
-                ? "Account Created"
-                : "+ Create Account"}
-            </Text>
-          </TouchableOpacity>
+          <View className="flex-row gap-2">
+            <TouchableOpacity
+              className={`px-3 py-2 rounded-lg ${isDarkMode ? "bg-gray-600" : "bg-gray-400"} ${
+                isReloading ? "opacity-60" : ""
+              }`}
+              onPress={handleReload}
+              disabled={isReloading}
+            >
+              <Text className="text-white text-sm font-semibold">
+                {isReloading ? "🔄" : "🔄 Reload"}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              className={`px-4 py-2 rounded-lg ${isDarkMode ? "bg-purple-700" : "bg-purple-500"} ${
+                isCreatingAccount || accountExists ? "bg-gray-400 opacity-60" : ""
+              }`}
+              onPress={handleCreateAccount}
+              disabled={isCreatingAccount || accountExists}
+            >
+              <Text className="text-white text-sm font-semibold">
+                {isCreatingAccount
+                  ? "Creating..."
+                  : accountExists
+                  ? "Account Created"
+                  : "+ Create Account"}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View className="gap-3">
