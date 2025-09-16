@@ -19,6 +19,7 @@
     "dev:iphone16": "pnpm build:sdk && pnpm build:core && pnpm build:foundation && EXPO_IOS_SIMULATOR_DEVICE_NAME='iPhone 16' npx expo start --ios --go"
   },
   "dependencies": {
+    "@aztec/aztec.js": "1.1.2",
     "@aztec/foundation": "file:./foundation",
     "@babel/runtime": "^7.28.4",
     "@expo/metro-runtime": "~4.0.1",
