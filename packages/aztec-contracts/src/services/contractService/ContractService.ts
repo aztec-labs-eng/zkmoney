@@ -389,7 +389,7 @@ export class ContractService {
       throw new Error(`Could not get contract address for contract ${contract}`)
     }
 
-    return this.getContractInstanceWithAddress(address)
+    return await this.getContractInstanceWithAddress(address)
   }
 
   private async getContractInstanceWithAddress(

@@ -62,6 +62,7 @@ app.get("/health", (req, res) => {
 
 // AES128 endpoints
 app.post("/aes128/encrypt", async (req, res) => {
+  console.log("🔐 AES128 ENCRYPT called with:", req.body)
   try {
     const { data, iv, key, length } = req.body
     const dataBuffer = hexToBuffer(data)
@@ -75,13 +76,16 @@ app.post("/aes128/encrypt", async (req, res) => {
       length || dataBuffer.length,
     )
 
+    console.log("✅ AES128 ENCRYPT result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ AES128 ENCRYPT error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/aes128/decrypt", async (req, res) => {
+  console.log("🔓 AES128 DECRYPT called with:", req.body)
   try {
     const { data, iv, key, length } = req.body
     const dataBuffer = hexToBuffer(data)
@@ -95,14 +99,17 @@ app.post("/aes128/decrypt", async (req, res) => {
       length || dataBuffer.length,
     )
 
+    console.log("✅ AES128 DECRYPT result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ AES128 DECRYPT error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // ECDSA endpoints
 app.post("/ecdsa/computePublicKey", async (req, res) => {
+  console.log("🔑 ECDSA COMPUTE PUBLIC KEY called with:", req.body)
   try {
     const { privateKey, curve = "secp256k1" } = req.body
     const privateKeyBuffer = hexToBuffer(privateKey)
@@ -112,13 +119,16 @@ app.post("/ecdsa/computePublicKey", async (req, res) => {
       .getWasm()
       .callWasmExport(`ecdsa_${curvePrefix}_compute_public_key`, [privateKeyBuffer], [64])
 
+    console.log("✅ ECDSA COMPUTE PUBLIC KEY result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ ECDSA COMPUTE PUBLIC KEY error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/ecdsa/constructSignature", async (req, res) => {
+  console.log("✍️ ECDSA CONSTRUCT SIGNATURE called with:", req.body)
   try {
     const { message, privateKey, curve = "secp256k1" } = req.body
     const messageBuffer = hexToBuffer(message)
@@ -133,17 +143,21 @@ app.post("/ecdsa/constructSignature", async (req, res) => {
         [32, 32, 1],
       )
 
-    res.json({
+    const result = {
       r: bufferToHex(r),
       s: bufferToHex(s),
       v: bufferToHex(v),
-    })
+    }
+    console.log("✅ ECDSA CONSTRUCT SIGNATURE result:", result)
+    res.json(result)
   } catch (error) {
+    console.error("❌ ECDSA CONSTRUCT SIGNATURE error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/ecdsa/recoverPublicKey", async (req, res) => {
+  console.log("🔍 ECDSA RECOVER PUBLIC KEY called with:", req.body)
   try {
     const { message, r, s, v, curve = "secp256k1" } = req.body
     const messageBuffer = hexToBuffer(message)
@@ -160,13 +174,16 @@ app.post("/ecdsa/recoverPublicKey", async (req, res) => {
         [64],
       )
 
+    console.log("✅ ECDSA RECOVER PUBLIC KEY result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ ECDSA RECOVER PUBLIC KEY error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/ecdsa/verifySignature", async (req, res) => {
+  console.log("✔️ ECDSA VERIFY SIGNATURE called with:", req.body)
   try {
     const { message, publicKey, r, s, v, curve = "secp256k1" } = req.body
     const messageBuffer = hexToBuffer(message)
@@ -184,14 +201,18 @@ app.post("/ecdsa/verifySignature", async (req, res) => {
         [1],
       )
 
-    res.json({ result: result[0] === 1 })
+    const verified = result[0] === 1
+    console.log("✅ ECDSA VERIFY SIGNATURE result:", verified)
+    res.json({ result: verified })
   } catch (error) {
+    console.error("❌ ECDSA VERIFY SIGNATURE error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // Grumpkin endpoints
 app.post("/grumpkin/mul", async (req, res) => {
+  console.log("🔢 GRUMPKIN MUL called with:", req.body)
   try {
     const { point, scalar } = req.body
     const pointBuffer = hexToBuffer(point)
@@ -201,13 +222,16 @@ app.post("/grumpkin/mul", async (req, res) => {
       .getWasm()
       .callWasmExport("ecc_grumpkin__mul", [pointBuffer, scalarBuffer], [64])
 
+    console.log("✅ GRUMPKIN MUL result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ GRUMPKIN MUL error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/grumpkin/add", async (req, res) => {
+  console.log("➕ GRUMPKIN ADD called with:", req.body)
   try {
     const { pointA, pointB } = req.body
     const pointABuffer = hexToBuffer(pointA)
@@ -217,13 +241,19 @@ app.post("/grumpkin/add", async (req, res) => {
       .getWasm()
       .callWasmExport("ecc_grumpkin__add", [pointABuffer, pointBBuffer], [64])
 
+    console.log("✅ GRUMPKIN ADD result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ GRUMPKIN ADD error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/grumpkin/batchMul", async (req, res) => {
+  console.log("🔢📦 GRUMPKIN BATCH MUL called with:", {
+    points: `${req.body.points?.length} points`,
+    scalar: req.body.scalar,
+  })
   try {
     const { points, scalar } = req.body
     const pointsBuffer = Buffer.concat(points.map((p: string) => hexToBuffer(p)))
@@ -244,25 +274,31 @@ app.post("/grumpkin/batchMul", async (req, res) => {
       parsedResults.push(bufferToHex(result.subarray(i, i + 64)))
     }
 
+    console.log("✅ GRUMPKIN BATCH MUL result:", `${parsedResults.length} results`)
     res.json({ result: parsedResults })
   } catch (error) {
+    console.error("❌ GRUMPKIN BATCH MUL error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/grumpkin/getRandomScalar", async (req, res) => {
+  console.log("🎲 GRUMPKIN GET RANDOM SCALAR called")
   try {
     const [result] = bbApi
       .getWasm()
       .callWasmExport("ecc_grumpkin__get_random_scalar_mod_circuit_modulus", [], [32])
 
+    console.log("✅ GRUMPKIN GET RANDOM SCALAR result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ GRUMPKIN GET RANDOM SCALAR error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/grumpkin/reduce512Buffer", async (req, res) => {
+  console.log("📉 GRUMPKIN REDUCE 512 BUFFER called with:", req.body)
   try {
     const { buffer } = req.body
     const bufferData = hexToBuffer(buffer)
@@ -271,14 +307,17 @@ app.post("/grumpkin/reduce512Buffer", async (req, res) => {
       .getWasm()
       .callWasmExport("ecc_grumpkin__reduce512_buffer_mod_circuit_modulus", [bufferData], [32])
 
+    console.log("✅ GRUMPKIN REDUCE 512 BUFFER result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ GRUMPKIN REDUCE 512 BUFFER error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // Schnorr endpoints
 app.post("/schnorr/computePublicKey", async (req, res) => {
+  console.log("🔑 SCHNORR COMPUTE PUBLIC KEY called with:", req.body)
   try {
     const { privateKey } = req.body
     const privateKeyBuffer = hexToBuffer(privateKey)
@@ -287,13 +326,16 @@ app.post("/schnorr/computePublicKey", async (req, res) => {
       .getWasm()
       .callWasmExport("schnorr_compute_public_key", [privateKeyBuffer], [64])
 
+    console.log("✅ SCHNORR COMPUTE PUBLIC KEY result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ SCHNORR COMPUTE PUBLIC KEY error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/schnorr/constructSignature", async (req, res) => {
+  console.log("✍️ SCHNORR CONSTRUCT SIGNATURE called with:", req.body)
   try {
     const { message, privateKey } = req.body
     const messageBuffer = hexToBuffer(message)
@@ -303,16 +345,20 @@ app.post("/schnorr/constructSignature", async (req, res) => {
       .getWasm()
       .callWasmExport("schnorr_construct_signature", [messageBuffer, privateKeyBuffer], [32, 32])
 
-    res.json({
+    const result = {
       s: bufferToHex(s),
       e: bufferToHex(e),
-    })
+    }
+    console.log("✅ SCHNORR CONSTRUCT SIGNATURE result:", result)
+    res.json(result)
   } catch (error) {
+    console.error("❌ SCHNORR CONSTRUCT SIGNATURE error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/schnorr/verifySignature", async (req, res) => {
+  console.log("✔️ SCHNORR VERIFY SIGNATURE called with:", req.body)
   try {
     const { message, publicKey, s, e } = req.body
     const messageBuffer = hexToBuffer(message)
@@ -328,14 +374,18 @@ app.post("/schnorr/verifySignature", async (req, res) => {
         [1],
       )
 
-    res.json({ result: result[0] === 1 })
+    const verified = result[0] === 1
+    console.log("✅ SCHNORR VERIFY SIGNATURE result:", verified)
+    res.json({ result: verified })
   } catch (error) {
+    console.error("❌ SCHNORR VERIFY SIGNATURE error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // Secp256k1 endpoints
 app.post("/secp256k1/mul", async (req, res) => {
+  console.log("🔢 SECP256K1 MUL called with:", req.body)
   try {
     const { point, scalar } = req.body
     const pointBuffer = hexToBuffer(point)
@@ -345,25 +395,31 @@ app.post("/secp256k1/mul", async (req, res) => {
       .getWasm()
       .callWasmExport("ecc_secp256k1__mul", [pointBuffer, scalarBuffer], [64])
 
+    console.log("✅ SECP256K1 MUL result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ SECP256K1 MUL error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/secp256k1/getRandomScalar", async (req, res) => {
+  console.log("🎲 SECP256K1 GET RANDOM SCALAR called")
   try {
     const [result] = bbApi
       .getWasm()
       .callWasmExport("ecc_secp256k1__get_random_scalar_mod_circuit_modulus", [], [32])
 
+    console.log("✅ SECP256K1 GET RANDOM SCALAR result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ SECP256K1 GET RANDOM SCALAR error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/secp256k1/reduce512Buffer", async (req, res) => {
+  console.log("📉 SECP256K1 REDUCE 512 BUFFER called with:", req.body)
   try {
     const { buffer } = req.body
     const bufferData = hexToBuffer(buffer)
@@ -372,14 +428,17 @@ app.post("/secp256k1/reduce512Buffer", async (req, res) => {
       .getWasm()
       .callWasmExport("ecc_secp256k1__reduce512_buffer_mod_circuit_modulus", [bufferData], [32])
 
+    console.log("✅ SECP256K1 REDUCE 512 BUFFER result:", bufferToHex(result))
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ SECP256K1 REDUCE 512 BUFFER error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // BN254 field operations
 app.post("/bn254/sqrt", async (req, res) => {
+  console.log("√ BN254 SQRT called with:", req.body)
   try {
     const { field } = req.body
     const fieldBuffer = hexToBuffer(field)
@@ -392,20 +451,25 @@ app.post("/bn254/sqrt", async (req, res) => {
 
     const isSqrt = buf[0] === 1
     if (!isSqrt) {
+      console.log("✅ BN254 SQRT result: no square root exists")
       res.json({ result: null, success: false })
     } else {
+      const result = bufferToHex(buf.slice(1))
+      console.log("✅ BN254 SQRT result:", result)
       res.json({
-        result: bufferToHex(buf.slice(1)),
+        result: result,
         success: true,
       })
     }
   } catch (error) {
+    console.error("❌ BN254 SQRT error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // ACIR VK as fields
 app.post("/acir/vkAsFieldsMegaHonk", async (req, res) => {
+  console.log("🔧 ACIR VK AS FIELDS MEGA HONK called with input length:", req.body.input?.length)
   try {
     const { input } = req.body
     const inputBuffer = hexToBuffer(input)
@@ -413,71 +477,101 @@ app.post("/acir/vkAsFieldsMegaHonk", async (req, res) => {
     const result = bbApi.acirVkAsFieldsMegaHonk(new RawBuffer(inputBuffer))
     const fields = result.map((bbFr: any) => bufferToHex(bbFr.toBuffer()))
 
+    console.log("✅ ACIR VK AS FIELDS MEGA HONK result:", `${fields.length} fields`)
     res.json({ result: fields })
   } catch (error) {
+    console.error("❌ ACIR VK AS FIELDS MEGA HONK error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // Pedersen endpoints
 app.post("/pedersen/commit", async (req, res) => {
+  console.log("🔒 PEDERSEN COMMIT called with:", {
+    inputLength: req.body.input?.length,
+    offset: req.body.offset,
+  })
   try {
     const { input, offset = 0 } = req.body
     const inputBuffers = input.map((hex: string) => new FrBarretenberg(hexToBuffer(hex)))
 
     const point = bbApi.pedersenCommit(inputBuffers, offset)
 
-    res.json({
+    const result = {
       x: bufferToHex(point.x.toBuffer()),
       y: bufferToHex(point.y.toBuffer()),
-    })
+    }
+    console.log("✅ PEDERSEN COMMIT result:", result)
+    res.json(result)
   } catch (error) {
+    console.error("❌ PEDERSEN COMMIT error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/pedersen/hash", async (req, res) => {
+  console.log("🔗 PEDERSEN HASH called with:", {
+    inputLength: req.body.input?.length,
+    index: req.body.index,
+  })
   try {
     const { input, index = 0 } = req.body
     const inputBuffers = input.map((hex: string) => new FrBarretenberg(hexToBuffer(hex)))
 
     const hash = bbApi.pedersenHash(inputBuffers, index)
 
-    res.json({ result: bufferToHex(hash.toBuffer()) })
+    const result = bufferToHex(hash.toBuffer())
+    console.log("✅ PEDERSEN HASH result:", result)
+    res.json({ result: result })
   } catch (error) {
+    console.error("❌ PEDERSEN HASH error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/pedersen/hashBuffer", async (req, res) => {
+  console.log("🔗📦 PEDERSEN HASH BUFFER called with:", {
+    inputLength: req.body.input?.length,
+    index: req.body.index,
+  })
   try {
     const { input, index = 0 } = req.body
     const inputBuffer = hexToBuffer(input)
 
     const result = bbApi.pedersenHashBuffer(inputBuffer, index)
 
-    res.json({ result: bufferToHex(result.toBuffer()) })
+    const hashResult = bufferToHex(result.toBuffer())
+    console.log("✅ PEDERSEN HASH BUFFER result:", hashResult)
+    res.json({ result: hashResult })
   } catch (error) {
+    console.error("❌ PEDERSEN HASH BUFFER error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // Poseidon2 endpoints
 app.post("/poseidon2/hash", async (req, res) => {
+  console.log("🌊 POSEIDON2 HASH called with:", { inputLength: req.body.input?.length })
   try {
     const { input } = req.body
     const inputBuffers = input.map((hex: string) => new FrBarretenberg(hexToBuffer(hex)))
 
     const hash = bbApi.poseidon2Hash(inputBuffers)
 
-    res.json({ result: bufferToHex(hash.toBuffer()) })
+    const result = bufferToHex(hash.toBuffer())
+    console.log("✅ POSEIDON2 HASH result:", result)
+    res.json({ result: result })
   } catch (error) {
+    console.error("❌ POSEIDON2 HASH error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/poseidon2/hashWithSeparator", async (req, res) => {
-  console.log("poseidon2/hashWithSeparator", req.body)
+  console.log("🌊🔗 POSEIDON2 HASH WITH SEPARATOR called with:", {
+    inputLength: req.body.input?.length,
+    separator: req.body.separator,
+  })
   try {
     const { input, separator } = req.body
 
@@ -500,39 +594,53 @@ app.post("/poseidon2/hashWithSeparator", async (req, res) => {
 
     const hash = bbApi.poseidon2Hash(inputBuffers)
 
-    res.json({ result: bufferToHex(hash.toBuffer()) })
+    const result = bufferToHex(hash.toBuffer())
+    console.log("✅ POSEIDON2 HASH WITH SEPARATOR result:", result)
+    res.json({ result: result })
   } catch (error) {
+    console.error("❌ POSEIDON2 HASH WITH SEPARATOR error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/poseidon2/hashAccumulate", async (req, res) => {
+  console.log("🌊📈 POSEIDON2 HASH ACCUMULATE called with:", {
+    inputLength: req.body.input?.length,
+  })
   try {
     const { input } = req.body
     const inputBuffers = input.map((hex: string) => new FrBarretenberg(hexToBuffer(hex)))
 
     const result = bbApi.poseidon2HashAccumulate(inputBuffers)
 
-    res.json({ result: bufferToHex(result.toBuffer()) })
+    const hashResult = bufferToHex(result.toBuffer())
+    console.log("✅ POSEIDON2 HASH ACCUMULATE result:", hashResult)
+    res.json({ result: hashResult })
   } catch (error) {
+    console.error("❌ POSEIDON2 HASH ACCUMULATE error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/poseidon2/permutation", async (req, res) => {
+  console.log("🌊🔄 POSEIDON2 PERMUTATION called with:", { inputLength: req.body.input?.length })
   try {
     const { input } = req.body
     const inputBuffers = input.map((hex: string) => new FrBarretenberg(hexToBuffer(hex)))
 
     const res_data = bbApi.poseidon2Permutation(inputBuffers)
 
-    res.json({ result: res_data.map((o: any) => bufferToHex(o.toBuffer())) })
+    const result = res_data.map((o: any) => bufferToHex(o.toBuffer()))
+    console.log("✅ POSEIDON2 PERMUTATION result:", `${result.length} permutation results`)
+    res.json({ result: result })
   } catch (error) {
+    console.error("❌ POSEIDON2 PERMUTATION error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 app.post("/poseidon2/hashBytes", async (req, res) => {
+  console.log("🌊📦 POSEIDON2 HASH BYTES called with input length:", req.body.input?.length)
   try {
     const { input } = req.body
     const inputBuffer = hexToBuffer(input)
@@ -548,20 +656,26 @@ app.post("/poseidon2/hashBytes", async (req, res) => {
 
     const result = bbApi.poseidon2Hash(inputFields)
 
-    res.json({ result: bufferToHex(result.toBuffer()) })
+    const hashResult = bufferToHex(result.toBuffer())
+    console.log("✅ POSEIDON2 HASH BYTES result:", hashResult)
+    res.json({ result: hashResult })
   } catch (error) {
+    console.error("❌ POSEIDON2 HASH BYTES error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
 
 // Random bytes endpoint
 app.post("/randomBytes", async (req, res) => {
+  console.log("🎲📦 RANDOM BYTES called with:", req.body)
   try {
     const { length } = req.body
     const result = bbApi.randomBytes(length)
 
+    console.log("✅ RANDOM BYTES result length:", result.length)
     res.json({ result: bufferToHex(result) })
   } catch (error) {
+    console.error("❌ RANDOM BYTES error:", error)
     res.status(500).json({ error: getErrorMessage(error) })
   }
 })
