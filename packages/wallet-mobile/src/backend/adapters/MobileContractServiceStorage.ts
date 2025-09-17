@@ -6,10 +6,8 @@ import {
   MyscContractData,
   NetworkType,
   CONTRACT_SERVICE_VERSION,
+  NetworkMap,
 } from "@obsidion/sdk"
-
-// NetworkMap type for organizing data by network
-type NetworkMap<T> = Record<NetworkType, Record<string, T>>
 
 export class MobileContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()

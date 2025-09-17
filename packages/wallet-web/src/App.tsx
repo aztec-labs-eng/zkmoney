@@ -8,7 +8,6 @@ import {
   useAztecContext,
   useStorageContext,
 } from "@obsidion/front-core"
-import { createContractServiceStorage } from "@obsidion/sdk"
 import "./index.css"
 import { ObsidionModalProvider } from "./contexts"
 import { useAuthenticator, useCommunicator, useWindowDimensions, useThemeSystem } from "./hooks"
@@ -28,9 +27,10 @@ import {
   useLocalArtifactForToken,
 } from "./utils"
 import { WebStorageAdapter } from "./backend"
+import { BrowserContractServiceStorage } from "./backend/BrowserContractServiceStorage"
 
 const storageAdapter = new WebStorageAdapter()
-const contractServiceStorage = createContractServiceStorage("testnet")
+const contractServiceStorage = new BrowserContractServiceStorage()
 
 const App = () => {
   useEffect(() => {

@@ -19,3 +19,5 @@ packages/backend/email-registry/data/*.json
 packages/wallet-web/public/*.wasm
 
 coverage/
+
+.cursor/rules/*

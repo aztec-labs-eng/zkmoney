@@ -14,6 +14,8 @@ export interface ArtifactOptions {
 
 export type NetworkType = "testnet" | "sandbox" | "mainnet"
 
+export type NetworkMap<T> = Record<NetworkType, Record<string, T>>
+
 // FetchFunction type for pluggable fetch method
 export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
