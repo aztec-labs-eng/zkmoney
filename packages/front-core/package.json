@@ -15,11 +15,11 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@aztec/aztec.js": "1.1.2",
-    "@aztec/entrypoints": "1.1.2",
-    "@aztec/ethereum": "1.1.2",
-    "@aztec/pxe": "1.1.2",
-    "@aztec/stdlib": "1.1.2",
+    "@aztec/aztec.js": "2.0.3",
+    "@aztec/entrypoints": "2.0.3",
+    "@aztec/ethereum": "2.0.3",
+    "@aztec/pxe": "2.0.3",
+    "@aztec/stdlib": "2.0.3",
     "@nemi-fi/wallet-sdk": "1.0.0",
     "@noble/curves": "^1.7.0",
     "@obsidion/bridge": "0.10.2",

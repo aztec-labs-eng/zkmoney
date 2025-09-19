@@ -6,11 +6,10 @@ use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 use dep::sha256::sha256_var;
 
 // TODO: use official noir base64 library when it supports base64url
-mod noir_base64;
+// mod noir_base64;
 
 use crate::jwt::helpers::bytes_to_fields;
 use dep::aztec::oracle::debug_log::debug_log_format;
-use std::hash::poseidon2;
 
 // Note: keep in sync with JS
 // TODO(security): if sub is too long, account is lost
@@ -55,7 +54,7 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
     );
 
     // Verify RSA signature
-    let hash = sha256_var(header_and_payload.storage, header_and_payload.len() as u64);
+    let hash = sha256_var(header_and_payload.storage(), header_and_payload.len() as u64);
     let params: BigNumParams<18, 2048> = BigNumParams::new(false, pubkey_limbs, pubkey_redc_limbs);
     let signature: RBN2048 = RBN2048::from_array(params, signature);
     let result = verify_sha256_pkcs1v15(hash, signature, 65537);
@@ -155,7 +154,7 @@ pub fn get_sub_hash<let N: u32>(payload_json: [u8; N]) -> Field {
     }
     assert(stop, "jwt.sub is too long");
     let data_fields: [Field; JWT_SUB_MAX_LEN] = bytes_to_fields(data);
-    let sub_hash = poseidon2::Poseidon2::hash(data_fields, JWT_SUB_MAX_LEN);
+    let sub_hash = dep::poseidon::poseidon2::Poseidon2::hash(data_fields, JWT_SUB_MAX_LEN);
     sub_hash
 }
 
@@ -168,7 +167,7 @@ pub fn compute_aud_hash<let N: u32>(
 
     let check_aud_bytes: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
     let aud_fields: [Field; JWT_AUD_MAX_LEN] = bytes_to_fields(check_aud_bytes);
-    let aud_hash = poseidon2::Poseidon2::hash(aud_fields, JWT_AUD_MAX_LEN);
+    let aud_hash = dep::poseidon::poseidon2::Poseidon2::hash(aud_fields, JWT_AUD_MAX_LEN);
     aud_hash
 }
 
@@ -207,13 +206,14 @@ fn assert_payloads_match<let N: u32, let M: u32, let M2: u32>(
 ) {
     assert(M2 == nodash::div_ceil(M, 3) * 4, "payload_json_padded length mismatch");
     let from_index = unsafe {
-        let dot_index = find_dot(header_and_payload.storage);
-        assert(header_and_payload.storage[dot_index] == ".".as_bytes()[0], "dot not found");
+        let dot_index = find_dot(header_and_payload.storage());
+        assert(header_and_payload.storage()[dot_index] == ".".as_bytes()[0], "dot not found");
         dot_index + 1
     };
 
+    // comment out this for now until to_be_radix becomes public: https://github.com/noir-lang/noir/pull/9916 
     // noir team switched it up, decode is encode
-    let encoded: [u8; M2] = noir_base64::base64url_decode(payload_json_padded);
+    // let encoded: [u8; M2] = noir_base64::base64url_decode(payload_json_padded);
 
     for i in 0..M2 {
         let j = from_index + i;

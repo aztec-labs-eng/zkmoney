@@ -1,23 +1,11 @@
-import { createPXEClient, waitForPXE } from "@aztec/aztec.js"
+import { createAztecNodeClient } from "@aztec/aztec.js"
 import { describe, it } from "vitest"
 
-const PXE_URL = "http://localhost:8080"
-// const PXE_URL = "https://pxe.obsidion.xyz"
-const pxe = createPXEClient(PXE_URL)
+const node = createAztecNodeClient("https://aztec-alpha-testnet-fullnode.zkv.xyz")
 
-async function getPXEAndNodeInfo() {
-  console.log("Waiting for PXE...")
-  await waitForPXE(pxe)
-
-  const pxeInfo = await pxe.getPXEInfo()
-  if (!pxeInfo) {
-    throw new Error("PXE not found")
-  }
-
-  console.log("pxeInfo: ", pxeInfo)
-
+async function getNodeInfo() {
   console.log("Getting first block...")
-  const nodeInfo = await pxe.getNodeInfo()
+  const nodeInfo = await node.getNodeInfo()
   if (!nodeInfo) {
     throw new Error("First block not found")
   }
@@ -27,6 +15,6 @@ async function getPXEAndNodeInfo() {
 
 describe("Script", async () => {
   it("script", async () => {
-    await getPXEAndNodeInfo()
+    await getNodeInfo()
   })
 })

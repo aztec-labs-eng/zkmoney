@@ -19,11 +19,12 @@ global CHALLENGE_LEN: u32 = 43;
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{
+        context::PrivateContext,
         messages::logs::note::encode_and_encrypt_note_unconstrained,
         macros::{functions::{private, public, view, internal, utility}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{Map, PrivateContext, PrivateMutable, SharedMutable, PrivateImmutable},
         protocol_types::{address::AztecAddress, traits::{ToField, FromField}},
+        state_vars::{Map, PrivateMutable, DelayedPublicMutable, PrivateImmutable},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
@@ -41,7 +42,7 @@ contract WebauthnModule {
     #[storage]
     struct Storage<Context> {
         public_keys: Map<AztecAddress, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
-        pubkey_index: Map<AztecAddress, SharedMutable<Field, SHARED_MUTABLE_DELAY, Context>, Context>,
+        pubkey_index: Map<AztecAddress, DelayedPublicMutable<Field, SHARED_MUTABLE_DELAY, Context>, Context>,
     }
 
     #[private]
@@ -59,7 +60,7 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender),
         );
 
         // update the pubkey_index in the storage
@@ -91,7 +92,7 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender),
         );
 
         // update the pubkey_index in the storage
@@ -133,7 +134,7 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender),
         );
 
         // update the pubkey_index in the storage
@@ -232,8 +233,8 @@ contract WebauthnModule {
         }
 
         // Turn into bounded vec
-        let authenticator_data_vec = BoundedVec { storage: authenticator_data, len: AUTHENTICATOR_DATA_LEN };
-        let client_data_json_vec = BoundedVec { storage: client_data_json, len: client_data_json_len };
+        let authenticator_data_vec = BoundedVec::from_parts(authenticator_data, AUTHENTICATOR_DATA_LEN);
+        let client_data_json_vec = BoundedVec::from_parts(client_data_json, client_data_json_len);
 
         // Compute client_data_json_hash
         let client_data_json_hash: [u8; 32] = sha256_var(

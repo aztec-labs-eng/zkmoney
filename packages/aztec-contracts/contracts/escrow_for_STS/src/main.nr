@@ -20,7 +20,7 @@ contract EscrowForSTS {
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note, note_getter_options::NoteGetterOptions, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
         context::PrivateContext,
-        state_vars::{Map, SharedMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable},
+        state_vars::{Map, DelayedPublicMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable},
         protocol_types::{traits::{ToField, FromField, Serialize}, address::AztecAddress, constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL},
     };
 

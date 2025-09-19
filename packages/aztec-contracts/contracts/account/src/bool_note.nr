@@ -1,11 +1,17 @@
 use dep::aztec::{
-    macros::notes::note, oracle::random::random, protocol_types::address::AztecAddress,
+    macros::notes::note, oracle::random::random, 
+    protocol_types::{
+      address::AztecAddress,
+      traits::{Serialize, Packable},
+    },
+   
 };
 
+
+#[derive(Eq, Serialize, Packable)]
 #[note]
-#[derive(Eq)]
 pub struct BoolNote {
-    boolean: bool,
+    pub boolean: bool,
     owner: AztecAddress,
     randomness: Field,
 }

@@ -1,7 +1,10 @@
 // mod test;
 
 use aztec::macros::aztec;
-use balance_set;
+
+
+// comment out metehods involved in commitments
+// compile error: commitment is private for commitment.commitment in _initialize_transfer_commitment
 
 #[aztec]
 pub contract Token {
@@ -9,14 +12,15 @@ pub contract Token {
     use aztec::{
         context::{PrivateContext, PublicContext},
         macros::{
-            functions::{initializer, internal, private, public, utility, view},
+            functions::{initializer, internal, private, public, utility, view, authorize_once},
             storage::storage,
         },
+        
         messages::logs::note::encode_and_encrypt_note,
         state_vars::{Map, PublicImmutable, PublicMutable},
 
         protocol_types::{
-            constants::DEPLOYER_CONTRACT_ADDRESS, contract_class_id::ContractClassId,
+            constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS, contract_class_id::ContractClassId,
             traits::FromField,
             address::AztecAddress,
         },
@@ -28,11 +32,10 @@ pub contract Token {
     use uint_note::uint_note::{PartialUintNote, UintNote};
     // compression library
     use compressed_string::FieldCompressedString;
-    // contract instance deployer
-    use contract_instance_deployer::ContractInstanceDeployer;
+    // contract instance registry
+    use contract_instance_registry::ContractInstanceRegistry;
     // private balance library
-    // use crate::types::balance_set::BalanceSet;
-    use balance_set::balance_set::BalanceSet;
+    use balance_set::BalanceSet;
 
     // gas-optimized max notes for initial transfer call
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
@@ -119,14 +122,15 @@ pub contract Token {
     /// @param to The address of the recipient
     /// @param amount The amount of tokens to transfer
     /// @param _nonce The nonce used for authwitness
+    #[authorize_once("from", "authwit_nonce")]
     #[private]
     fn transfer_private_to_public(
         from: AztecAddress,
         to: AztecAddress,
         amount: u128,
-        _nonce: Field,
+        authwit_nonce: Field,
     ) {
-        _validate_from_private(&mut context, from);
+        // _validate_from_private(&mut context, from);
 
         _decrease_private_balance(
             &mut context,
@@ -141,46 +145,46 @@ pub contract Token {
         );
     }
 
-    /// @notice Transfer tokens from private balance to public balance and initializes a commitment
-    /// @dev Spends notes, emits a new note (UintNote) with any remaining change, enqueues a public call, and returns a partial note.
-    ///      The sender will be used as the completer for the initialized partial note.
-    /// @param from The address of the sender
-    /// @param to The address of the recipient
-    /// @param amount The amount of tokens to transfer
-    /// @param _nonce The nonce used for authwitness
-    /// @return commitment The partial note utilized for the transfer commitment (privacy entrance)
-    #[private]
-    fn transfer_private_to_public_with_commitment(
-        from: AztecAddress,
-        to: AztecAddress,
-        amount: u128,
-        _nonce: Field,
-    ) -> Field {
-        _validate_from_private(&mut context, from);
+    // /// @notice Transfer tokens from private balance to public balance and initializes a commitment
+    // /// @dev Spends notes, emits a new note (UintNote) with any remaining change, enqueues a public call, and returns a partial note.
+    // ///      The sender will be used as the completer for the initialized partial note.
+    // /// @param from The address of the sender
+    // /// @param to The address of the recipient
+    // /// @param amount The amount of tokens to transfer
+    // /// @param _nonce The nonce used for authwitness
+    // /// @return commitment The partial note utilized for the transfer commitment (privacy entrance)
+    // #[private]
+    // fn transfer_private_to_public_with_commitment(
+    //     from: AztecAddress,
+    //     to: AztecAddress,
+    //     amount: u128,
+    //     authwit_nonce: Field,
+    // ) -> Field {
+    //     _validate_from_private(&mut context, from);
 
-        _decrease_private_balance(
-            &mut context,
-            storage.private_balances,
-            from,
-            amount,
-            INITIAL_TRANSFER_CALL_MAX_NOTES,
-        );
+    //     _decrease_private_balance(
+    //         &mut context,
+    //         storage.private_balances,
+    //         from,
+    //         amount,
+    //         INITIAL_TRANSFER_CALL_MAX_NOTES,
+    //     );
 
-        Token::at(context.this_address()).increase_public_balance_internal(to, amount).enqueue(
-            &mut context,
-        );
+    //     Token::at(context.this_address()).increase_public_balance_internal(to, amount).enqueue(
+    //         &mut context,
+    //     );
 
-        // Only the sender will be able to complete the partial note
-        let completer = context.msg_sender();
-        let commitment = _initialize_transfer_commitment(
-            &mut context,
-            storage.private_balances,
-            from,
-            to,
-            completer,
-        );
-        commitment.commitment
-    }
+    //     // Only the sender will be able to complete the partial note
+    //     let completer = context.msg_sender();
+    //     let commitment = _initialize_transfer_commitment(
+    //         &mut context,
+    //         storage.private_balances,
+    //         from,
+    //         to,
+    //         completer,
+    //     );
+    //     commitment.commitment
+    // }
 
     /// @notice Transfer tokens from private balance to another private balance
     /// @dev Spends notes, emits a new note (UintNote) with any remaining change, and sends a note to the recipient
@@ -188,14 +192,15 @@ pub contract Token {
     /// @param to The address of the recipient
     /// @param amount The amount of tokens to transfer
     /// @param _nonce The nonce used for authwitness
+    #[authorize_once("from", "authwit_nonce")]
     #[private]
     fn transfer_private_to_private(
         from: AztecAddress,
         to: AztecAddress,
         amount: u128,
-        _nonce: Field,
+        authwit_nonce: Field,
     ) {
-        _validate_from_private(&mut context, from);
+        // _validate_from_private(&mut context, from);
 
         _decrease_private_balance(
             &mut context,
@@ -208,34 +213,34 @@ pub contract Token {
         _increase_private_balance(&mut context, storage.private_balances, from, to, amount);
     }
 
-    /// @notice Transfer tokens from private balance to the recipient's commitment (recipient must create a commitment first)
-    /// @dev Spends notes, emits a new note (UintNote) with any remaining change, and enqueues a public call
-    ///      `from` will also be the completer of the partial note
-    /// @param from The address of the sender
-    /// @param commitment The partial note representing the commitment (privacy entrance that the recipient shares with the sender)
-    /// @param amount The amount of tokens to transfer
-    /// @param _nonce The nonce used for authwitness
-    #[private]
-    fn transfer_private_to_commitment(
-        from: AztecAddress,
-        commitment: Field,
-        amount: u128,
-        _nonce: Field,
-    ) {
-        _validate_from_private(&mut context, from);
+    // /// @notice Transfer tokens from private balance to the recipient's commitment (recipient must create a commitment first)
+    // /// @dev Spends notes, emits a new note (UintNote) with any remaining change, and enqueues a public call
+    // ///      `from` will also be the completer of the partial note
+    // /// @param from The address of the sender
+    // /// @param commitment The partial note representing the commitment (privacy entrance that the recipient shares with the sender)
+    // /// @param amount The amount of tokens to transfer
+    // /// @param _nonce The nonce used for authwitness
+    // #[private]
+    // fn transfer_private_to_commitment(
+    //     from: AztecAddress,
+    //     commitment: Field,
+    //     amount: u128,
+    //     authwit_nonce: Field,
+    // ) {
+    //     _validate_from_private(&mut context, from);
 
-        _decrease_private_balance(
-            &mut context,
-            storage.private_balances,
-            from,
-            amount,
-            INITIAL_TRANSFER_CALL_MAX_NOTES,
-        );
+    //     _decrease_private_balance(
+    //         &mut context,
+    //         storage.private_balances,
+    //         from,
+    //         amount,
+    //         INITIAL_TRANSFER_CALL_MAX_NOTES,
+    //     );
 
-        Token::at(context.this_address())
-            .increase_commitment_balance_internal(PartialUintNote { commitment }, from, amount)
-            .enqueue(&mut context);
-    }
+    //     Token::at(context.this_address())
+    //         .increase_commitment_balance_internal(PartialUintNote { commitment }, from, amount)
+    //         .enqueue(&mut context);
+    // }
 
     /// @notice Transfer tokens from public balance to private balance
     /// @dev Enqueues a public call to decrease account balance and emits a new note with balance difference
@@ -243,14 +248,15 @@ pub contract Token {
     /// @param to The address of the recipient
     /// @param amount The amount of tokens to transfer
     /// @param _nonce The nonce used for authwitness
+    #[authorize_once("from", "authwit_nonce")]
     #[private]
     fn transfer_public_to_private(
         from: AztecAddress,
         to: AztecAddress,
         amount: u128,
-        _nonce: Field,
+        authwit_nonce: Field,
     ) {
-        _validate_from_private(&mut context, from);
+        // _validate_from_private(&mut context, from);
 
         Token::at(context.this_address()).decrease_public_balance_internal(from, amount).enqueue(
             &mut context,
@@ -259,27 +265,27 @@ pub contract Token {
         _increase_private_balance(&mut context, storage.private_balances, from, to, amount);
     }
 
-    /// @notice Initializes a transfer commitment to be used for transfers/mints
-    /// @dev Returns a partial note that can be used to execute transfers/mints
-    ///      `from` will also be the completer of the partial note.
-    /// @param from The address of the sender
-    /// @param to The address of the recipient
-    /// @return commitment The partial note initialized for the transfer/mint commitment
-    #[private]
-    fn initialize_transfer_commitment(
-        from: AztecAddress,
-        to: AztecAddress,
-        completer: AztecAddress,
-    ) -> Field {
-        let commitment = _initialize_transfer_commitment(
-            &mut context,
-            storage.private_balances,
-            from,
-            to,
-            completer,
-        );
-        commitment.commitment
-    }
+    // /// @notice Initializes a transfer commitment to be used for transfers/mints
+    // /// @dev Returns a partial note that can be used to execute transfers/mints
+    // ///      `from` will also be the completer of the partial note.
+    // /// @param from The address of the sender
+    // /// @param to The address of the recipient
+    // /// @return commitment The partial note initialized for the transfer/mint commitment
+    // #[private]
+    // fn initialize_transfer_commitment(
+    //     from: AztecAddress,
+    //     to: AztecAddress,
+    //     completer: AztecAddress,
+    // ) -> Field {
+    //     let commitment = _initialize_transfer_commitment(
+    //         &mut context,
+    //         storage.private_balances,
+    //         from,
+    //         to,
+    //         completer,
+    //     );
+    //     commitment.commitment
+    // }
 
     /// @notice Recursively subtracts balance from commitment
     /// @dev Used to subtract balances that exceed the max notes limit
@@ -308,46 +314,47 @@ pub contract Token {
     /// @param to The address of the recipient
     /// @param amount The amount of tokens to transfer
     /// @param _nonce The nonce used for authwitness
+    #[authorize_once("from", "authwit_nonce")]
     #[public]
     fn transfer_public_to_public(
         from: AztecAddress,
         to: AztecAddress,
         amount: u128,
-        _nonce: Field,
+        authwit_nonce: Field,
     ) {
-        _validate_from_public(&mut context, from);
+        // _validate_from_public(&mut context, from);
 
         _decrease_public_balance(storage.public_balances, from, amount);
         _increase_public_balance(storage.public_balances, to, amount);
     }
 
-    /// @notice Finalizes a transfer of token `amount` from public balance of `from` to a commitment of `to`
-    /// @dev The transfer must be prepared by calling `initialize_transfer_commitment` first and the resulting
-    /// `commitment` must be passed as an argument to this function.
-    /// @dev The sender will be used as the completer for the partial note.
-    /// @param from The address of the sender
-    /// @param commitment The partial note representing the commitment (privacy entrance)
-    /// @param amount The amount of tokens to transfer
-    /// @param _nonce The nonce used for authwitness
-    #[public]
-    fn transfer_public_to_commitment(
-        from: AztecAddress,
-        commitment: Field,
-        amount: u128,
-        _nonce: Field,
-    ) {
-        _validate_from_public(&mut context, from);
+    // /// @notice Finalizes a transfer of token `amount` from public balance of `from` to a commitment of `to`
+    // /// @dev The transfer must be prepared by calling `initialize_transfer_commitment` first and the resulting
+    // /// `commitment` must be passed as an argument to this function.
+    // /// @dev The sender will be used as the completer for the partial note.
+    // /// @param from The address of the sender
+    // /// @param commitment The partial note representing the commitment (privacy entrance)
+    // /// @param amount The amount of tokens to transfer
+    // /// @param _nonce The nonce used for authwitness
+    // #[public]
+    // fn transfer_public_to_commitment(
+    //     from: AztecAddress,
+    //     commitment: Field,
+    //     amount: u128,
+    //     authwit_nonce: Field,
+    // ) {
+    //     _validate_from_public(&mut context, from);
 
-        _decrease_public_balance(storage.public_balances, from, amount);
+    //     _decrease_public_balance(storage.public_balances, from, amount);
 
-        let completer = context.msg_sender();
-        _increase_commitment_balance(
-            &mut context,
-            PartialUintNote { commitment },
-            completer,
-            amount,
-        );
-    }
+    //     let completer = context.msg_sender();
+    //     _increase_commitment_balance(
+    //         &mut context,
+    //         PartialUintNote { commitment },
+    //         completer,
+    //         amount,
+    //     );
+    // }
 
     /// @notice Increases the public balance of `to` by `amount`
     /// @param to The address of the recipient
@@ -429,7 +436,7 @@ pub contract Token {
      * ===================== UNCONSTRAINED =======================
      * ======================================================== */
     #[utility]
-    pub unconstrained fn balance_of_private(owner: AztecAddress) -> u128 {
+    unconstrained fn balance_of_private(owner: AztecAddress) -> u128 {
         storage.private_balances.at(owner).balance_of()
     }
 
@@ -466,23 +473,23 @@ pub contract Token {
         _increase_total_supply(storage.total_supply, amount);
     }
 
-    /// @notice Finalizes a mint to a commitment
-    /// @dev Finalizes a mint to a commitment and updates the total supply
-    /// @param commitment The partial note representing the mint commitment (privacy entrance)
-    /// @param amount The amount of tokens to mint
-    #[public]
-    fn mint_to_commitment(commitment: Field, amount: u128) {
-        let sender = context.msg_sender();
-        _validate_minter(sender, storage.minter.read());
-        let completer = sender;
-        _increase_total_supply(storage.total_supply, amount);
-        _increase_commitment_balance(
-            &mut context,
-            PartialUintNote { commitment },
-            completer,
-            amount,
-        );
-    }
+    // /// @notice Finalizes a mint to a commitment
+    // /// @dev Finalizes a mint to a commitment and updates the total supply
+    // /// @param commitment The partial note representing the mint commitment (privacy entrance)
+    // /// @param amount The amount of tokens to mint
+    // #[public]
+    // fn mint_to_commitment(commitment: Field, amount: u128) {
+    //     let sender = context.msg_sender();
+    //     _validate_minter(sender, storage.minter.read());
+    //     let completer = sender;
+    //     _increase_total_supply(storage.total_supply, amount);
+    //     _increase_commitment_balance(
+    //         &mut context,
+    //         PartialUintNote { commitment },
+    //         completer,
+    //         amount,
+    //     );
+    // }
 
     #[public]
     #[internal]
@@ -499,9 +506,10 @@ pub contract Token {
     /// @param from The address of the sender
     /// @param amount The amount of tokens to burn
     /// @param _nonce The nonce used for authwitness
+    #[authorize_once("from", "authwit_nonce")]
     #[private]
-    fn burn_private(from: AztecAddress, amount: u128, _nonce: Field) {
-        _validate_from_private(&mut context, from);
+    fn burn_private(from: AztecAddress, amount: u128, authwit_nonce: Field) {
+        // _validate_from_private(&mut context, from);
 
         _decrease_private_balance(
             &mut context,
@@ -521,9 +529,10 @@ pub contract Token {
     /// @param from The address of the sender
     /// @param amount The amount of tokens to burn
     /// @param _nonce The nonce used for authwitness
+    #[authorize_once("from", "authwit_nonce")]
     #[public]
-    fn burn_public(from: AztecAddress, amount: u128, _nonce: Field) {
-        _validate_from_public(&mut context, from);
+    fn burn_public(from: AztecAddress, amount: u128, authwit_nonce: Field) {
+        // _validate_from_public(&mut context, from);
 
         _decrease_public_balance(storage.public_balances, from, amount);
         _decrease_total_supply(storage.total_supply, amount);
@@ -562,7 +571,6 @@ pub contract Token {
         private_balances.at(account).add(account, change).emit(encode_and_encrypt_note(
             context,
             account,
-            account,
         ));
     }
 
@@ -579,7 +587,7 @@ pub contract Token {
         amount: u128,
     ) {
         // Increases `amount` to the private balance of `to`, and emits a private balance note to `to` from `from`
-        private_balances.at(to).add(to, amount).emit(encode_and_encrypt_note(context, to, from));
+        private_balances.at(to).add(to, amount).emit(encode_and_encrypt_note(context, to));
     }
 
     /// @notice Updates the given storage pointer `public_balances` to increase the public balance of `to` by `amount`
@@ -679,32 +687,32 @@ pub contract Token {
         total_supply.write(new_supply);
     }
 
-    /// @notice Initializes a transfer commitment to be used for transfers/mints
-    /// @param context The context of the private call
-    /// @param private_balances The storage pointer to the private balances
-    /// @param from The address of the sender
-    /// @param to The address of the recipient
-    /// @param completer The address used to compute the validity commitment
-    /// @return The partial note that can be used to execute the transfer/mint
-    #[contract_library_method]
-    fn _initialize_transfer_commitment(
-        context: &mut PrivateContext,
-        private_balances: Map<AztecAddress, BalanceSet<&mut PrivateContext>, &mut PrivateContext>,
-        from: AztecAddress,
-        to: AztecAddress,
-        completer: AztecAddress,
-    ) -> PartialUintNote {
-        let commitment = UintNote::partial(
-            to,
-            private_balances.at(to).set.storage_slot,
-            context,
-            to,
-            from,
-            completer,
-        );
+    // /// @notice Initializes a transfer commitment to be used for transfers/mints
+    // /// @param context The context of the private call
+    // /// @param private_balances The storage pointer to the private balances
+    // /// @param from The address of the sender
+    // /// @param to The address of the recipient
+    // /// @param completer The address used to compute the validity commitment
+    // /// @return The partial note that can be used to execute the transfer/mint
+    // #[contract_library_method]
+    // fn _initialize_transfer_commitment(
+    //     context: &mut PrivateContext,
+    //     private_balances: Map<AztecAddress, BalanceSet<&mut PrivateContext>, &mut PrivateContext>,
+    //     from: AztecAddress,
+    //     to: AztecAddress,
+    //     completer: AztecAddress,
+    // ) -> PartialUintNote {
+    //     let commitment = UintNote::partial(
+    //         to,
+    //         private_balances.at(to).set.storage_slot,
+    //         context,
+    //         to,
+    //         from,
+    //         completer,
+    //     );
 
-        commitment
-    }
+    //     commitment
+    // }
 
     /** ==========================================================
      * ===================  UPGRADEABLE  =========================
@@ -721,7 +729,7 @@ pub contract Token {
         assert(!upgrade_authority.eq(AztecAddress::zero()), "upgrade authority not set");
         assert(context.msg_sender().eq(upgrade_authority), "caller is not upgrade authority");
 
-        ContractInstanceDeployer::at(DEPLOYER_CONTRACT_ADDRESS)
+        ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
             .update(ContractClassId::from_field(new_contract_class_id))
             .call(&mut context);
     }
@@ -730,23 +738,23 @@ pub contract Token {
      * ================== AUTH LIBRARIES =========================
      * ======================================================== */
 
-    /// @notice Validates that the caller possesses authwit from the `from` address or the caller is the `from` address
-    /// @param context The context of the private call
-    /// @param from The address of the sender
-    #[contract_library_method]
-    fn _validate_from_private(context: &mut PrivateContext, from: AztecAddress) {
-        if (!from.eq(context.msg_sender())) {
-            assert_current_call_valid_authwit(context, from);
-        }
-    }
+    // /// @notice Validates that the caller possesses authwit from the `from` address or the caller is the `from` address
+    // /// @param context The context of the private call
+    // /// @param from The address of the sender
+    // #[contract_library_method]
+    // fn _validate_from_private(context: &mut PrivateContext, from: AztecAddress) {
+    //     if (!from.eq(context.msg_sender())) {
+    //         assert_current_call_valid_authwit(context, from);
+    //     }
+    // }
 
-    /// @notice Validates that the caller possesses authwit from the `from` address or the caller is the `from` address
-    /// @param context The context of the public call
-    /// @param from The address of the sender
-    #[contract_library_method]
-    unconstrained fn _validate_from_public(context: &mut PublicContext, from: AztecAddress) {
-        if (!from.eq(context.msg_sender())) {
-            assert_current_call_valid_authwit_public(context, from);
-        }
-    }
+    // /// @notice Validates that the caller possesses authwit from the `from` address or the caller is the `from` address
+    // /// @param context The context of the public call
+    // /// @param from The address of the sender
+    // #[contract_library_method]
+    // unconstrained fn _validate_from_public(context: &mut PublicContext, from: AztecAddress) {
+    //     if (!from.eq(context.msg_sender())) {
+    //         assert_current_call_valid_authwit_public(context, from);
+    //     }
+    // }
 }

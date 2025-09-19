@@ -3,11 +3,11 @@
 //      - Lookup Functionality: Retrieve the Aztec address associated with a given email hash.
 
 // mod test;
-mod jwt;
+pub mod jwt;
 use dep::aztec::macros::aztec;
 
 #[aztec]
-contract EmailRegistry {
+pub contract EmailRegistry {
     use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verify_public_key};
     use crate::jwt::lib::{get_sub_hash, compute_aud_hash};
     use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
@@ -21,7 +21,6 @@ contract EmailRegistry {
             traits::{ToField, FromField},
         },
     };
-    use std::hash::poseidon2;
 
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
@@ -130,7 +129,7 @@ contract EmailRegistry {
         verify_jwt(jwt);
         let sub_hash = get_sub_hash(jwt.payload_json);
         let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
-        let email_hash = poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
+        let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
         EmailRegistry::at(context.this_address())
             ._add_email_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat, address)
@@ -182,7 +181,7 @@ contract EmailRegistry {
 
         let sub_hash = get_sub_hash(jwt.payload_json);
         let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
-        let new_email_hash = poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
+        let new_email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
         //enquue public call for ownership of old email to remove
         EmailRegistry::at(context.this_address())
@@ -254,7 +253,7 @@ contract EmailRegistry {
         verify_jwt(jwt);
         let sub_hash = get_sub_hash(jwt.payload_json);
         let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
-        let email_hash = poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
+        let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
         EmailRegistry::at(context.this_address())
             ._remove_email_with_proof_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat)

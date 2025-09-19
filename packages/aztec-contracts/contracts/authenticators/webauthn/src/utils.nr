@@ -33,19 +33,20 @@ pub fn concatenate_arrays(a: [u8; 37], b: [u8; 32]) -> [u8; 69] {
 
 pub fn concat<let N: u32, let S: u32>(a: BoundedVec<u8, N>, b: [u8; 32]) -> BoundedVec<u8, S> {
     assert_eq(N + 32, S, "combined bounded vec length does not match return bounded vec length");
-    let mut result = [0 as u8; S];
-    let mut j = 0;
-    for i in 0..N {
-        if (i < a.len()) {
-            result[j] = a.get(i);
-            j += 1;
-        }
+    
+    let mut result = BoundedVec::new();
+    
+    // Copy elements from the first BoundedVec
+    for i in 0..a.len() {
+        result.push(a.get(i));
     }
+    
+    // Copy elements from the array
     for i in 0..b.len() {
-        result[j] = b[i];
-        j += 1;
+        result.push(b[i]);
     }
-    BoundedVec { storage: result, len: j }
+    
+    result
 }
 
 

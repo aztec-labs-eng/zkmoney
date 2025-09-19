@@ -14,7 +14,7 @@ contract AccountEscrow {
             storage::storage,
             events::event,
         },
-        messages::logs::{note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained}},
+        messages::logs::note::encode_and_encrypt_note,
         event::event_interface::EventInterface,
         note::{lifecycle::{destroy_note_unsafe}, note_getter::get_note, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
@@ -32,7 +32,7 @@ contract AccountEscrow {
       lib::{compute_aud_hash},
       helpers::{verify_public_key, emailHashFromBytes},
     },
-    EmailRegistry
+      EmailRegistry
     };
 
 
@@ -58,7 +58,7 @@ contract AccountEscrow {
       let sts_note = STSNote::new(emailhash, amount, token, sender, this);
 
       //4. emit the note
-      storage.sts_notes.at(emailhash).initialize(sts_note).emit(encode_and_encrypt_note(&mut context, this, this));
+      storage.sts_notes.at(emailhash).initialize(sts_note).emit(encode_and_encrypt_note(&mut context, this));
 
       //5. transfer the tokens to the account escrow, 
       // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
