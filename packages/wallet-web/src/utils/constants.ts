@@ -7,6 +7,7 @@ export const ENV = import.meta.env.VITE_ENV
 export const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID
 export const useHardcodedArtifact = import.meta.env.VITE_USE_HARDCODED_ARTIFACT === "true"
 export const useLocalArtifactForToken = import.meta.env.VITE_USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+export const UNDER_MAINTENANCE = import.meta.env.VITE_UNDER_MAINTENANCE === "true"
 
 // feels like this is better to remain here for security reasons
 // instead of being replaced with window.location.hostname
