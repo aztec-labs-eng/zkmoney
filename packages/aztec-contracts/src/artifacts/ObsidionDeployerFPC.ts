@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -132,14 +130,6 @@ export class ObsidionDeployerFPCContract extends ContractBase {
     } as ContractStorageLayout<"signing_public_key">
   }
 
-  public static get notes(): ContractNotes<"PublicKeyNote"> {
-    return {
-      PublicKeyNote: {
-        id: new NoteSelector(0),
-      },
-    } as ContractNotes<"PublicKeyNote">
-  }
-
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     /** constructor(signing_pub_key_x: field, signing_pub_key_y: field) */
@@ -210,10 +200,6 @@ export class ObsidionDeployerFPCContract extends ContractBase {
         recipient: AztecAddressLike
       },
     ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** public_dispatch(selector: field) */
-    public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** sync_private_state() */

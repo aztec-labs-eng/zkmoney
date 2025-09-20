@@ -33,7 +33,7 @@ import {
 } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
-import assert from "assert"
+import { assert } from "ts-essentials"
 import {
   ObsidionAccountWalletWithKey,
   ContractName,
@@ -268,14 +268,15 @@ export class PayToEmailService extends EventEmitter {
           const deployMethod = AccountEscrowContract.deployWithPublicKeys(
             escrowPublicKeys,
             this.sender,
+            artifacta,
             sendAmount,
             emailHash,
             AztecAddress.fromString(asset.address),
-            artifacta,
           )
           const deployOptions: DeployOptions = {
-            skipClassRegistration: false,
-            skipPublicDeployment: false,
+            from: this.sender.getAddress(),
+            skipClassPublication: false,
+            skipInstancePublication: false,
             skipInitialization: false,
           }
           // Register the not-yet-deployed contract
@@ -322,7 +323,7 @@ export class PayToEmailService extends EventEmitter {
               TransactionProgress.PROVING_AND_SENDING,
             )
 
-            const deployTxSend = deployTx.send({ ...options })
+            const deployTxSend = deployTx.send({ ...options, from: this.sender.getAddress() })
 
             // Get the transaction hash immediately
             const txHash = (await deployTxSend.getTxHash()).toString()
@@ -427,7 +428,7 @@ export class PayToEmailService extends EventEmitter {
           const claimTx = escrowInstance.methods.claim(encodeJwtInput(jwt), emailRegistryAddress)
 
           // Execute the transaction
-          const claimTxSend = claimTx.send({ ...options })
+          const claimTxSend = claimTx.send({ ...options, from: this.sender.getAddress() })
 
           // Get the transaction hash immediately
           const txHash = (await claimTxSend.getTxHash()).toString()
@@ -532,7 +533,7 @@ export class PayToEmailService extends EventEmitter {
               TransactionProgress.PROVING_AND_SENDING,
             )
 
-            const refundTxSend = refundTx.send({ ...options })
+            const refundTxSend = refundTx.send({ ...options, from: this.sender.getAddress() })
 
             // Get the transaction hash immediately
             const txHash = (await refundTxSend.getTxHash()).toString()
@@ -604,10 +605,10 @@ export class PayToEmailService extends EventEmitter {
       const escrow = AccountEscrowContract.deployWithPublicKeys(
         pubKeys,
         admin as Wallet,
+        artifact,
         amount,
         emailHash,
         admin.getAddress(),
-        artifact,
       )
 
       console.log("Registering escrow contract...")
@@ -629,6 +630,7 @@ export class PayToEmailService extends EventEmitter {
       await pxe.registerAccount(secret, partialAddress)
 
       const deployOptions: SendMethodOptions = {
+        from: this.sender.getAddress(),
         txNonce: options?.txNonce,
         fee: options?.fee
           ? {

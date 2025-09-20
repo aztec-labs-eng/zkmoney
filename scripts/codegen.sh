@@ -12,8 +12,8 @@ set -e
 #
 # It will:
 #   1) Find each directory containing Nargo.toml under aztec-contracts/contracts.
-#   2) Find the JSON file in the target directory
-#   3) Run noirnia-cli codegen directly on that JSON file to generate artifacts in .../src/artifacts
+#   2) Find the JSON file in the compiled artifacts target directory
+#   3) Run aztec codegen directly on that JSON file to generate artifacts in .../src/artifacts
 # -----------------------------------------------
 
 # Debug mode is disabled by default
@@ -98,18 +98,14 @@ REPO_ROOT=$(git rev-parse --show-toplevel)
 AZTEC_CONTRACTS_DIR="$REPO_ROOT/packages/aztec-contracts"
 ARTIFACTS_DIR="$AZTEC_CONTRACTS_DIR/src/artifacts"
 
-# Find the noirnia-cli package
-NOIRNIA_CLI_DIR=$(find "$REPO_ROOT/node_modules" -path "*/noirnia-cli/dist" -type d | head -1)
-NOIRNIA_MAIN_JS=""
-
-if [ -d "$NOIRNIA_CLI_DIR" ]; then
-  NOIRNIA_MAIN_JS="$NOIRNIA_CLI_DIR/main.js"
-  if [[ "$DEBUG" -eq 1 ]]; then
-    echo "Debug: Found noirnia-cli at: $NOIRNIA_MAIN_JS"
-  fi
-else
-  echo "ERROR: Could not find noirnia-cli package in node_modules. Please ensure it's installed."
+# Check if aztec command is available
+if ! command -v aztec &> /dev/null; then
+  echo "ERROR: 'aztec' command not found. Please ensure Aztec CLI is installed and in your PATH."
   exit 1
+fi
+
+if [[ "$DEBUG" -eq 1 ]]; then
+  echo "Debug: Using aztec codegen command"
 fi
 
 # Ensure artifacts directory exists
@@ -171,8 +167,8 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   # Get the absolute path of the contract directory
   ABSOLUTE_CONTRACT_DIR=$(cd "$CONTRACT_DIR" && pwd)
   
-  # Use the absolute path to the target directory
-  TARGET_DIR="$ABSOLUTE_CONTRACT_DIR/target"
+  # Use the compiled artifacts target directory
+  TARGET_DIR="$ARTIFACTS_DIR/target/$CONTRACT_NAME"
   
   if [[ "$DEBUG" -eq 1 ]]; then
     echo "Debug: Absolute contract directory: $ABSOLUTE_CONTRACT_DIR"
@@ -206,11 +202,11 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
       
       # Run codegen with error handling - if it fails, log the error but continue
       if [[ "$DEBUG" -eq 1 ]]; then
-        echo "Running noirnia codegen for: $CONTRACT_DIR"
+        echo "Running aztec codegen for: $CONTRACT_DIR"
       fi
       
-      # Use node to directly execute the main.js file of noirnia-cli
-      CODEGEN_CMD="node --no-warnings \"$NOIRNIA_MAIN_JS\" codegen \"$CONTRACT_JSON\" -o \"$ARTIFACTS_DIR\""
+      # Use aztec codegen command
+      CODEGEN_CMD="aztec codegen \"$CONTRACT_JSON\" -o \"$ARTIFACTS_DIR\""
       
       if [[ "$DEBUG" -eq 1 ]]; then
         echo "Debug: Running command: $CODEGEN_CMD"

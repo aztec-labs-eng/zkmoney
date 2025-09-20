@@ -295,7 +295,7 @@ export const useIdentityRegistry = () => {
             "Identity registry not deployed yet",
           )
         }
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
           obsidionAccount,
@@ -389,7 +389,7 @@ export const useIdentityRegistry = () => {
         setIsRemovingZkID(false)
 
         // console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         const removeZKID: IdentityTransactionResult =
           await identityRegistryService.remove_zkID_with_address(obsidionAccount, paymentOptions)
@@ -483,7 +483,7 @@ export const useIdentityRegistry = () => {
         }
 
         // console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         // Call the actual removal function with proof
         const removeZKID = await identityRegistryService.remove_zkID_with_proof(

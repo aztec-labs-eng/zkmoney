@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react"
-import { UniqueNote } from "@aztec/aztec.js"
+import { AztecAddress, UniqueNote } from "@aztec/aztec.js"
 import { NotesFilter } from "@aztec/stdlib/note"
 import {
   useAssetContext,
@@ -102,10 +102,17 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
     setError(null)
 
     try {
-      const filter: NotesFilter = {
-        recipient: obsidionAccount.getAddress(),
+      const tokens = await TokenStorage.get().getTokens()
+
+      let newNotes: UniqueNote[] = []
+      for (const token of tokens) {
+        const filter: NotesFilter = {
+          recipient: obsidionAccount.getAddress(),
+          contractAddress: AztecAddress.fromString(token.address),
+        }
+        const newNotes = await pxe.getNotes(filter)
+        newNotes.push(...newNotes)
       }
-      const newNotes = await pxe.getNotes(filter)
 
       if (!newNotes || newNotes.length === 0) {
         setNotes([])

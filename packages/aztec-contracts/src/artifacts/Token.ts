@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -53,7 +51,7 @@ export class TokenContract extends ContractBase {
    * @returns A promise that resolves to a new Contract instance.
    */
   public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return (await Contract.at(address, artifact, wallet)) as TokenContract
+    return Contract.at(address, artifact, wallet) as Promise<TokenContract>
   }
 
   /**
@@ -61,20 +59,20 @@ export class TokenContract extends ContractBase {
    */
   public static deploy(
     wallet: Wallet,
+    artifact: ContractArtifact,
     name: string,
     symbol: string,
     decimals: bigint | number,
     initial_supply: bigint | number,
     to: AztecAddressLike,
     upgrade_authority: AztecAddressLike,
-    artifact: ContractArtifact,
   ) {
     return new DeployMethod<TokenContract>(
       PublicKeys.default(),
       wallet,
       artifact,
       (address, w) => TokenContract.at(address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -84,20 +82,20 @@ export class TokenContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
+    artifact: ContractArtifact,
     name: string,
     symbol: string,
     decimals: bigint | number,
     initial_supply: bigint | number,
     to: AztecAddressLike,
     upgrade_authority: AztecAddressLike,
-    artifact: ContractArtifact,
   ) {
     return new DeployMethod<TokenContract>(
       publicKeys,
       wallet,
       artifact,
       (address, w) => TokenContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 
@@ -179,14 +177,6 @@ export class TokenContract extends ContractBase {
     >
   }
 
-  public static get notes(): ContractNotes<"UintNote"> {
-    return {
-      UintNote: {
-        id: new NoteSelector(0),
-      },
-    } as ContractNotes<"UintNote">
-  }
-
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     /** balance_of_private(owner: struct) */
@@ -197,19 +187,19 @@ export class TokenContract extends ContractBase {
     balance_of_public: ((owner: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** burn_private(from: struct, amount: integer, _nonce: field) */
+    /** burn_private(from: struct, amount: integer, authwit_nonce: field) */
     burn_private: ((
       from: AztecAddressLike,
       amount: bigint | number,
-      _nonce: FieldLike,
+      authwit_nonce: FieldLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** burn_public(from: struct, amount: integer, _nonce: field) */
+    /** burn_public(from: struct, amount: integer, authwit_nonce: field) */
     burn_public: ((
       from: AztecAddressLike,
       amount: bigint | number,
-      _nonce: FieldLike,
+      authwit_nonce: FieldLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
@@ -236,21 +226,6 @@ export class TokenContract extends ContractBase {
 
     /** decimals() */
     decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** initialize_transfer_commitment(from: struct, to: struct, completer: struct) */
-    initialize_transfer_commitment: ((
-      from: AztecAddressLike,
-      to: AztecAddressLike,
-      completer: AztecAddressLike,
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** mint_to_commitment(commitment: field, amount: integer) */
-    mint_to_commitment: ((
-      commitment: FieldLike,
-      amount: bigint | number,
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
 
     /** mint_to_private(from: struct, to: struct, amount: integer) */
     mint_to_private: ((
@@ -295,66 +270,39 @@ export class TokenContract extends ContractBase {
     /** total_supply() */
     total_supply: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
-    /** transfer_private_to_commitment(from: struct, commitment: field, amount: integer, _nonce: field) */
-    transfer_private_to_commitment: ((
-      from: AztecAddressLike,
-      commitment: FieldLike,
-      amount: bigint | number,
-      _nonce: FieldLike,
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** transfer_private_to_private(from: struct, to: struct, amount: integer, _nonce: field) */
+    /** transfer_private_to_private(from: struct, to: struct, amount: integer, authwit_nonce: field) */
     transfer_private_to_private: ((
       from: AztecAddressLike,
       to: AztecAddressLike,
       amount: bigint | number,
-      _nonce: FieldLike,
+      authwit_nonce: FieldLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** transfer_private_to_public(from: struct, to: struct, amount: integer, _nonce: field) */
+    /** transfer_private_to_public(from: struct, to: struct, amount: integer, authwit_nonce: field) */
     transfer_private_to_public: ((
       from: AztecAddressLike,
       to: AztecAddressLike,
       amount: bigint | number,
-      _nonce: FieldLike,
+      authwit_nonce: FieldLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** transfer_private_to_public_with_commitment(from: struct, to: struct, amount: integer, _nonce: field) */
-    transfer_private_to_public_with_commitment: ((
-      from: AztecAddressLike,
-      to: AztecAddressLike,
-      amount: bigint | number,
-      _nonce: FieldLike,
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** transfer_public_to_commitment(from: struct, commitment: field, amount: integer, _nonce: field) */
-    transfer_public_to_commitment: ((
-      from: AztecAddressLike,
-      commitment: FieldLike,
-      amount: bigint | number,
-      _nonce: FieldLike,
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** transfer_public_to_private(from: struct, to: struct, amount: integer, _nonce: field) */
+    /** transfer_public_to_private(from: struct, to: struct, amount: integer, authwit_nonce: field) */
     transfer_public_to_private: ((
       from: AztecAddressLike,
       to: AztecAddressLike,
       amount: bigint | number,
-      _nonce: FieldLike,
+      authwit_nonce: FieldLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** transfer_public_to_public(from: struct, to: struct, amount: integer, _nonce: field) */
+    /** transfer_public_to_public(from: struct, to: struct, amount: integer, authwit_nonce: field) */
     transfer_public_to_public: ((
       from: AztecAddressLike,
       to: AztecAddressLike,
       amount: bigint | number,
-      _nonce: FieldLike,
+      authwit_nonce: FieldLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 

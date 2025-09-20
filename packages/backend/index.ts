@@ -280,7 +280,7 @@ export async function deployContracts(
       )
 
       console.log("checking escrow registration")
-      await escrow.register({ skipClassRegistration: false })
+      await escrow.register({ skipClassPublication: false })
       const instance = await escrow.getInstance()
       const partialAddress = await escrow.partialAddress
       if (!partialAddress) {
@@ -304,7 +304,7 @@ export async function deployContracts(
       // Publicly-register the obsidion account contract class
       const ret = await ObsidionAccountContract.deploy(obsidionDeployerFPC, obsidionAccountArtifact)
         .send({
-          skipClassRegistration: false,
+          skipClassPublication: false,
           fee,
         })
         .wait({

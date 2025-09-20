@@ -35,7 +35,7 @@ import {
   TransactionProgress,
 } from "../utils/index.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import assert from "assert"
+import { assert } from "ts-essentials"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 let contractRegistrationInProgress = false
@@ -171,7 +171,7 @@ export class EmailRegistryService extends EventEmitter {
         isNowValid = await emailRegistry
           .withWallet(account)
           .methods.is_valid_jwk(Fr.fromString(input.jwk_id))
-          .simulate()
+          .simulate({ from: this.admin.getAddress() })
       }
       console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
 
@@ -215,7 +215,9 @@ export class EmailRegistryService extends EventEmitter {
             if (emailTxRequest) {
               const simulated = await account.simulateTx(emailTxRequest, true)
               const proven = await account.proveTx(emailTxRequest, simulated.privateExecutionResult)
-              txResponse = new SentTx(account, () => account.sendTx(proven.toTx()))
+
+              const sendTx = async () => account.sendTx(await proven.toTx())
+              txResponse = new SentTx(account, sendTx)
             } else {
               const call = emailRegistry
                 .withWallet(account)
@@ -529,7 +531,7 @@ export class EmailRegistryService extends EventEmitter {
         associatedAddress = await emailRegistry
           .withWallet(account)
           .methods.get_associated_address(emailHash)
-          .simulate()
+          .simulate({ from: this.admin.getAddress() })
       }
       return associatedAddress
     } catch (error) {
@@ -575,11 +577,17 @@ export class EmailRegistryService extends EventEmitter {
         )
       } else {
         // Fallback to direct contract simulation if no account provided
-        valid = await emailRegistry.withWallet(this.admin).methods.is_valid_jwk(hash).simulate()
+        valid = await emailRegistry
+          .withWallet(this.admin)
+          .methods.is_valid_jwk(hash)
+          .simulate({ from: this.admin.getAddress() })
       }
 
       if (!valid) {
-        const tx = await emailRegistry.withWallet(this.admin).methods.add_jwk(hash).send()
+        const tx = await emailRegistry
+          .withWallet(this.admin)
+          .methods.add_jwk(hash)
+          .send({ from: this.admin.getAddress() })
 
         await tx.wait({
           timeout: TESTNET_TIMEOUT,
@@ -630,7 +638,9 @@ export class EmailRegistryService extends EventEmitter {
         emailRegistry.artifact,
       )
     } else {
-      valid = await emailRegistry.methods.is_valid_jwk(jwkId).simulate()
+      valid = await emailRegistry.methods
+        .is_valid_jwk(jwkId)
+        .simulate({ from: this.admin.getAddress() })
     }
     return valid
   }
@@ -668,7 +678,7 @@ export class EmailRegistryService extends EventEmitter {
           isStillValid = await emailRegistry
             .withWallet(this.admin)
             .methods.is_valid_jwk(Fr.fromString(storedJwkId))
-            .simulate()
+            .simulate({ from: this.admin.getAddress() })
         }
 
         if (isStillValid) {
@@ -676,7 +686,7 @@ export class EmailRegistryService extends EventEmitter {
           const tx = await emailRegistry
             .withWallet(this.admin)
             .methods.remove_jwk(Fr.fromString(storedJwkId))
-            .send()
+            .send({ from: this.admin.getAddress() })
 
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
@@ -704,13 +714,15 @@ export class EmailRegistryService extends EventEmitter {
     }
 
     try {
-      const isAudInContract = await emailRegistry.methods.is_aud_allowed(audHashFr).simulate()
+      const isAudInContract = await emailRegistry.methods
+        .is_aud_allowed(audHashFr)
+        .simulate({ from: this.admin.getAddress() })
       if (isAudInContract) {
         console.log("Aud already in contract")
         return
       }
 
-      const tx = await emailRegistry.methods.add_aud(audHashFr).send()
+      const tx = emailRegistry.methods.add_aud(audHashFr).send({ from: this.admin.getAddress() })
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -726,7 +738,9 @@ export class EmailRegistryService extends EventEmitter {
       throw new Error("Email registry not found")
     }
     try {
-      const tx = await emailRegistry.methods.remove_aud(Fr.fromString(processAud(aud))).send()
+      const tx = emailRegistry.methods
+        .remove_aud(Fr.fromString(processAud(aud)))
+        .send({ from: this.admin.getAddress() })
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -758,13 +772,16 @@ export class EmailRegistryService extends EventEmitter {
     const contract = EmailRegistryContract.deployWithPublicKeys(
       emailRegistryPublicKeys,
       this.admin,
-      this.admin.getAddress(),
       artifact,
     )
 
-    const deployed = await contract.send().deployed({
-      timeout: TESTNET_TIMEOUT,
-    })
+    const deployed = await contract
+      .send({
+        from: this.admin.getAddress(),
+      })
+      .deployed({
+        timeout: TESTNET_TIMEOUT,
+      })
     this.emailRegistryAddress = deployed.address
     console.log("Email registry deployed to address:", deployed.address)
     return deployed
@@ -850,6 +867,7 @@ export class EmailRegistryService extends EventEmitter {
       return existingOptions
     }
     return {
+      from: account.getAddress(),
       fee: {
         gasSettings: GasSettings.default({
           maxFeesPerGas: (await account.getCurrentBaseFees()).mul(FEE_MULTIPLIER),

@@ -12,60 +12,62 @@ export function useNotePolling(
   const processedNoteHashes = useRef(new Set<string>())
   const isPolling = useRef(false)
 
-  useEffect(() => {
-    if (!enabled || !account || !pxe || isPolling.current) {
-      return
-    }
+  /// Temp disabled cuz now note filter requires a specific contract address, which is no longer optional
 
-    isPolling.current = true
-    let intervalId: NodeJS.Timeout
+  // useEffect(() => {
+  //   if (!enabled || !account || !pxe || isPolling.current) {
+  //     return
+  //   }
 
-    const checkForNewNotes = async () => {
-      try {
-        const address = await compAddrToAztecAddr(account.completeAddress)
-        const filter: NotesFilter = {
-          recipient: address,
-        }
+  //   isPolling.current = true
+  //   let intervalId: NodeJS.Timeout
 
-        const newNotes = await pxe.getNotes(filter)
-        if (!newNotes) return
+  //   const checkForNewNotes = async () => {
+  //     try {
+  //       const address = await compAddrToAztecAddr(account.completeAddress)
+  //       const filter: NotesFilter = {
+  //         recipient: address,
+  //       }
 
-        for (const note of newNotes) {
-          const txHash = note.txHash.toString()
-          if (processedNoteHashes.current.has(txHash)) continue
+  //       const newNotes = await pxe.getNotes(filter)
+  //       if (!newNotes) return
 
-          const blockNumber = await pxe.getBlockNumber()
-          const noteRecord: NoteStore = {
-            owner: address.toString(),
-            note: {
-              contractAddress: note.contractAddress.toString(),
-              storageSlot: note.storageSlot.toString(),
-              recipient: note.recipient.toString(),
-              txHash,
-              nonce: note.nonce.toString(),
-              items: note.note?.items.map((item: any) => item.toString()) || [],
-            },
-            blockNumber: blockNumber ?? 0,
-          }
+  //       for (const note of newNotes) {
+  //         const txHash = note.txHash.toString()
+  //         if (processedNoteHashes.current.has(txHash)) continue
 
-          processedNoteHashes.current.add(txHash)
-          onNewNote(noteRecord)
-        }
-      } catch (err) {
-        console.error("Error in checkForNewNotes:", err)
-      }
-    }
+  //         const blockNumber = await pxe.getBlockNumber()
+  //         const noteRecord: NoteStore = {
+  //           owner: address.toString(),
+  //           note: {
+  //             contractAddress: note.contractAddress.toString(),
+  //             storageSlot: note.storageSlot.toString(),
+  //             recipient: note.recipient.toString(),
+  //             txHash,
+  //             nonce: note.nonce.toString(),
+  //             items: note.note?.items.map((item: any) => item.toString()) || [],
+  //           },
+  //           blockNumber: blockNumber ?? 0,
+  //         }
 
-    // Initial check
-    checkForNewNotes()
-    // Set up interval
-    intervalId = setInterval(checkForNewNotes, 10000)
+  //         processedNoteHashes.current.add(txHash)
+  //         onNewNote(noteRecord)
+  //       }
+  //     } catch (err) {
+  //       console.error("Error in checkForNewNotes:", err)
+  //     }
+  //   }
 
-    return () => {
-      isPolling.current = false
-      clearInterval(intervalId)
-    }
-  }, [pxe, account, onNewNote, enabled])
+  //   // Initial check
+  //   checkForNewNotes()
+  //   // Set up interval
+  //   intervalId = setInterval(checkForNewNotes, 10000)
+
+  //   return () => {
+  //     isPolling.current = false
+  //     clearInterval(intervalId)
+  //   }
+  // }, [pxe, account, onNewNote, enabled])
 
   // Clear processed hashes when account changes
   useEffect(() => {

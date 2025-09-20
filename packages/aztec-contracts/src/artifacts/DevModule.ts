@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -117,16 +115,12 @@ export class DevModuleContract extends ContractBase {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
-  public static get notes(): ContractNotes<"EcdsaPublicKeyNote"> {
-    return {
-      EcdsaPublicKeyNote: {
-        id: new NoteSelector(0),
-      },
-    } as ContractNotes<"EcdsaPublicKeyNote">
-  }
-
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
+    /** get_current_pubkey_index(account: struct) */
+    get_current_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** install(keys: array) */
     install: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
@@ -148,6 +142,10 @@ export class DevModuleContract extends ContractBase {
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** reinstall(keys: array) */
+    reinstall: ((keys: FieldLike[]) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** rotate(pub_key_x: array, pub_key_y: array) */

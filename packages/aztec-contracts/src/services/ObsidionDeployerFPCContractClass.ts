@@ -59,14 +59,6 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
     }
   }
 
-  async getDeploymentFunctionAndArgs() {
-    const signingPublicKey = await new Schnorr().computePublicKey(this.signingPrivateKey)
-    return {
-      constructorName: "constructor",
-      constructorArgs: [signingPublicKey.x, signingPublicKey.y],
-    }
-  }
-
   async getContractArtifact(): Promise<ContractArtifact> {
     if (this.artifact) {
       return this.artifact
@@ -79,6 +71,14 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
     return new SchnorrAuthWitnessProvider()
+  }
+
+  async getInitializationFunctionAndArgs() {
+    const signingPublicKey = await new Schnorr().computePublicKey(this.signingPrivateKey)
+    return {
+      constructorName: "constructor",
+      constructorArgs: [signingPublicKey.x, signingPublicKey.y],
+    }
   }
 
   async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {

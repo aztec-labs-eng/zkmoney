@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -133,17 +131,6 @@ export class DepositContract extends ContractBase {
     } as ContractStorageLayout<"shared_mutable" | "private_immutable" | "private_mutable">
   }
 
-  public static get notes(): ContractNotes<"UintNote" | "ValueNote"> {
-    return {
-      UintNote: {
-        id: new NoteSelector(0),
-      },
-      ValueNote: {
-        id: new NoteSelector(1),
-      },
-    } as ContractNotes<"UintNote" | "ValueNote">
-  }
-
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     /** deposit_private(from: struct, amount: integer, nonce: field, asset: struct) */
@@ -181,10 +168,6 @@ export class DepositContract extends ContractBase {
         recipient: AztecAddressLike
       },
     ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** public_dispatch(selector: field) */
-    public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** sync_private_state() */

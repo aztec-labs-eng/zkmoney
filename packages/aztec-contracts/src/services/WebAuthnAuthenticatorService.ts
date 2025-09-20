@@ -102,13 +102,13 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
 
     try {
       const artifact = await this.contractService.getArtifactForContract("webauthnModule")
-      const options = await getPaymentOptions(true)
+      const options = await getPaymentOptions(this.deployer.getAddress(), true)
 
       const webauthnModuleAddress = (
         await WebauthnModuleContract.deploy(this.deployer, artifact)
           .send({
             ...options,
-            skipPublicDeployment: false,
+            skipInstancePublication: false,
             skipInitialization: false,
           })
           .wait()
@@ -263,7 +263,9 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       }
 
       const module = webauthnModule as WebauthnModuleContract
-      const result = module.methods.rotate(signingPubKeysX, signingPubKeysY).send(options)
+      const result = module.methods
+        .rotate(signingPubKeysX, signingPubKeysY)
+        .send({ ...options, from: wallet.getAddress() })
       const tx = await result.wait()
 
       console.log("Rotation tx: ", tx.txHash.toString())

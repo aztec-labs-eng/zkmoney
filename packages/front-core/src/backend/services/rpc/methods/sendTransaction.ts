@@ -10,7 +10,8 @@ import {
 } from "@aztec/aztec.js"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
+// import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
+import { decodeCapsules, decodeFunctionCall } from "../sdk-mock"
 import { ObsidionAccountWalletWithKey, getPaymentOptions, QueueStatus } from "@obsidion/sdk"
 import { AccountStorage, NetworkStorage } from "src/backend"
 import { UIManager } from "../UIManager"
@@ -169,7 +170,7 @@ export const sendTransaction = z
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const options = await getPaymentOptions()
+      const options = await getPaymentOptions(account.getAddress(), true)
       console.log("options: ", options)
 
       const payload = new ExecutionPayload(
@@ -219,7 +220,7 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("sending")
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      const txHash = await new SentTx(pxe, () => account.sendTx(tx.toTx())).getTxHash()
+      const txHash = await new SentTx(pxe, async () => account.sendTx(await tx.toTx())).getTxHash()
       const txHashStr = txHash.toString()
 
       console.log("txHashStr: ", txHashStr)

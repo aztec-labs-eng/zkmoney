@@ -143,8 +143,8 @@ export class FeeJuiceDeployer {
               maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
             }),
           },
-          skipClassRegistration: false,
-          skipPublicDeployment: false,
+          skipClassPublication: true,
+          skipInstancePublication: false,
           deployWallet: this.deployer,
         })
         .wait({
@@ -162,7 +162,9 @@ export class FeeJuiceDeployer {
     if (!this.feeJuiceContract) {
       throw new Error("FeeJuice contract not initialized")
     }
-    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
+    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate({
+      from: address,
+    })
 
     //TODO: test, version using simualte public
     //this is an initializer function and not user facing
@@ -288,8 +290,8 @@ export class FeeJuiceDeployer {
               ).mul(FEE_MULTIPLIER),
             }),
           },
-          skipClassRegistration: false,
-          skipPublicDeployment: false,
+          skipClassPublication: false,
+          skipInstancePublication: false,
         })
         .wait({
           timeout: this.isTestnet ? TESTNET_TIMEOUT : undefined,
@@ -307,6 +309,7 @@ export class FeeJuiceDeployer {
       tx = await this.feeJuiceContract.methods
         .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
         .send({
+          from: this.obsidionDeployerFPC.getAddress(),
           fee: {
             paymentMethod: this.deployer
               ? new FeeJuicePaymentMethod(this.deployer.getAddress())
@@ -327,7 +330,9 @@ export class FeeJuiceDeployer {
 
     const balance = await this.feeJuiceContract.methods
       .balance_of_public(this.obsidionDeployerFPC.getAddress())
-      .simulate()
+      .simulate({
+        from: this.obsidionDeployerFPC.getAddress(),
+      })
 
     this.logger.info(`Obsidion Deployer FPC funded with ${balance.toString()} fee juice`)
 

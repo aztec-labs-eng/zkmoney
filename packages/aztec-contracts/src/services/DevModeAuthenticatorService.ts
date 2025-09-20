@@ -85,7 +85,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.devModule,
       )
-      const options = await getPaymentOptions(true)
+      const options = await getPaymentOptions(this.deployer.getAddress(), true)
       const devModuleAddress = (
         await DevModuleContract.deploy(this.deployer, artifact).send(options).wait()
       ).contract.address

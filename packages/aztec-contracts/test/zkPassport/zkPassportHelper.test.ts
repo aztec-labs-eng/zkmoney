@@ -20,7 +20,7 @@ import {
 } from "../../src"
 import { createAccountWithoutSecretKey, createAztecNode, getContractService } from "../utils"
 import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import assert from "assert"
+import { assert } from "ts-essentials"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let pxe: PXE

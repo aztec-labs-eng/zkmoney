@@ -132,7 +132,7 @@ export class TokenService extends EventEmitter {
     const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
     try {
-      options = options ?? (await getPaymentOptions(true))
+      options = options ?? (await getPaymentOptions(deployerWallet.getAddress(), true))
 
       const deploy = await Contract.deploy(
         deployerWallet,
@@ -255,7 +255,7 @@ export class TokenService extends EventEmitter {
       ? BigInt(amount)
       : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
 
-    options = options ?? (await getPaymentOptions())
+    options = options ?? (await getPaymentOptions(userWallet.getAddress()))
 
     try {
       return createAsyncTransaction(
@@ -459,7 +459,7 @@ export class TokenService extends EventEmitter {
 
     try {
       const tokenAddress = AztecAddress.fromString(token.address)
-      const options = await getPaymentOptions()
+      const options = await getPaymentOptions(userWallet.getAddress())
 
       if (isPublic) {
         return this.mintTokensPublic(tokenAddress, amount, recipient, userWallet, options)
@@ -1104,7 +1104,7 @@ export class TokenService extends EventEmitter {
         async () => {
           this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
-          const options = await getPaymentOptions()
+          const options = await getPaymentOptions(userWallet.getAddress())
           this.emit(
             "status",
             QueueStatus.PROVING_AND_SENDING,

@@ -128,13 +128,17 @@ export class IdentityRegistryService extends EventEmitter {
       const contract = IdentityRegistryContract.deployWithPublicKeys(
         identityRegistryPublicKeys,
         this.admin,
-        this.admin.getAddress(),
         artifact,
+        this.admin.getAddress(),
       )
 
-      const deployed = await contract.send().deployed({
-        timeout: TESTNET_TIMEOUT,
-      })
+      const deployed = await contract
+        .send({
+          from: this.admin.getAddress(),
+        })
+        .deployed({
+          timeout: TESTNET_TIMEOUT,
+        })
       this.identityRegistryAddress = deployed.address
       return deployed
     } catch (error) {
@@ -370,7 +374,9 @@ export class IdentityRegistryService extends EventEmitter {
         const args = [Fr.fromString(zk_id.toString())]
         isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
       } else {
-        isValid = await identityRegistry.methods.is_valid_zkID(zk_id).simulate()
+        isValid = await identityRegistry.methods.is_valid_zkID(zk_id).simulate({
+          from: this.admin.getAddress(),
+        })
       }
       console.log("isValid: ", isValid)
       return isValid
@@ -407,7 +413,7 @@ export class IdentityRegistryService extends EventEmitter {
         address = await identityRegistry
           .withWallet(account)
           .methods.get_address_from_zkID(zk_id)
-          .simulate()
+          .simulate({ from: this.admin.getAddress() })
       }
       console.log("address: ", address)
       return address
@@ -444,7 +450,7 @@ export class IdentityRegistryService extends EventEmitter {
         zkID = await identityRegistry
           .withWallet(account)
           .methods.get_zkID_from_address(address)
-          .simulate()
+          .simulate({ from: this.admin.getAddress() })
         console.log("zkID: ", zkID)
         return zkID
       }
@@ -551,6 +557,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async sendOptionsAdmin(options?: SendMethodOptions) {
     const sendOptions: SendMethodOptions = options ?? {
+      from: this.admin.getAddress(),
       fee: {
         gasSettings: GasSettings.default({
           maxFeesPerGas: (await this.admin.getCurrentBaseFees()).mul(FEE_MULTIPLIER),

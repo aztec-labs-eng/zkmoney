@@ -15,7 +15,7 @@ import {
 } from "@zkpassport/utils"
 import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
-import assert from "assert"
+import { assert } from "ts-essentials"
 
 const ZKPASSPORT_CONFIG = {
   PROOF_SIZE: 508,

@@ -84,7 +84,7 @@ beforeAll(async () => {
   // deploy Validators
   ecdsaAuthenticatorContract = (
     await EcdsaK256ModuleContract.deploy(deployer, artifact)
-      .send({ fee: { paymentMethod: feePaymentMethod }, skipPublicDeployment: false })
+      .send({ fee: { paymentMethod: feePaymentMethod }, skipInstancePublication: false })
       .wait()
   ).contract
 
@@ -369,7 +369,7 @@ describe("E2E obsidion account setup", () => {
 
     secondEcdsaAuthenticatorContract = (
       await EcdsaK256ModuleContract.deploy(deployer, artifact)
-        .send({ fee: { paymentMethod: feePaymentMethod }, skipPublicDeployment: false })
+        .send({ fee: { paymentMethod: feePaymentMethod }, skipInstancePublication: false })
         .wait()
     ).contract
 

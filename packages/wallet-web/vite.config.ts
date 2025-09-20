@@ -1,13 +1,24 @@
 import path from "path"
-import { defineConfig, loadEnv, Plugin } from "vite"
+import { defineConfig, Plugin } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
 
+// const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
+//   return {
+//     ...nodePolyfills(options),
+//     resolveId(source: string) {
+//       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
+//       if (m) {
+//         return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
+//       }
+//     },
+//   }
+// }
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
     ...nodePolyfills(options),
     resolveId(source: string) {
-      const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
+      const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process|fs)$/.exec(source)
       if (m) {
         return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
       }
@@ -35,12 +46,9 @@ function addCorsHeaders(): Plugin {
 }
 
 export default defineConfig(() => {
-  console.log("process.env.NODE_ENV", process.env.NODE_ENV)
-  const isDev = process.env.NODE_ENV === "development"
-
   return {
     plugins: [
-      nodePolyfillsFix({ protocolImports: true }),
+      nodePolyfillsFix({ include: ["buffer", "path", "process", "fs"] }),
       visualizer({
         filename: "dist/stats.html",
         open: true,
@@ -54,15 +62,6 @@ export default defineConfig(() => {
       alias: {
         src: path.resolve(__dirname, "src"),
       },
-    },
-    define: {
-      // ...(isDev
-      //   ? {
-      //       "process.env": JSON.stringify({
-      //         LOG_LEVEL: "verbose",
-      //       }),
-      //     }
-      //   : {}),
     },
     base: "/",
     optimizeDeps: {

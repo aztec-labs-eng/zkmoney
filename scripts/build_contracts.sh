@@ -16,10 +16,15 @@ echo "Using version: $VERSION"
 # Example usage:
 #   ./scripts/build_contracts.sh                         # Build all contracts
 #   ./scripts/build_contracts.sh -contract_name identity # Build only contract containing "identity"
+#   ./scripts/build_contracts.sh -exclude identity       # Build all contracts except those containing "identity"
+#   ./scripts/build_contracts.sh -exclude identity token # Build all except contracts containing "identity" or "token"
 #   or from pnpm:
 #   pnpm build-contracts                                 # Build all contracts
 #   pnpm build-contracts -c identity                     # Short form with single parameter
 #   pnpm build-contracts -contract identity              # Short parameter name (without _name)
+#   pnpm build-contracts -e identity                     # Exclude contracts containing "identity"
+#   pnpm build-contracts -exclude identity               # Exclude contracts containing "identity"
+#   pnpm build-contracts -exclude identity token escrow  # Exclude multiple contracts
 #
 # It will:
 #   1) Find each directory containing Nargo.toml under aztec-contracts/contracts.
@@ -31,6 +36,7 @@ echo "Using version: $VERSION"
 
 # Parse command line arguments - more flexible parsing
 TARGET_CONTRACT=""
+EXCLUDE_CONTRACTS=()
 
 # Process all arguments
 i=1
@@ -44,6 +50,19 @@ while [ $i -le $# ]; do
     if [ $i -le $# ]; then
       TARGET_CONTRACT="${!i}"
     fi
+  elif [[ "$arg" == "-exclude" || "$arg" == "-e" ]]; then
+    # Get all following arguments until we hit another flag or end of args
+    i=$((i+1))
+    while [ $i -le $# ]; do
+      next_arg="${!i}"
+      # Stop if we hit another flag
+      if [[ "$next_arg" == -* ]]; then
+        i=$((i-1))  # Back up one to reprocess this flag
+        break
+      fi
+      EXCLUDE_CONTRACTS+=("$next_arg")
+      i=$((i+1))
+    done
   elif [[ "$arg" == -* && "$arg" != "--" ]]; then
     # Handle case where flag and value are combined (e.g. -identityRegistry)
     TARGET_CONTRACT="${arg#-}"
@@ -54,6 +73,10 @@ done
 
 if [[ -n "$TARGET_CONTRACT" ]]; then
   echo "Building only contract containing: $TARGET_CONTRACT"
+fi
+
+if [[ ${#EXCLUDE_CONTRACTS[@]} -gt 0 ]]; then
+  echo "Excluding contracts containing: ${EXCLUDE_CONTRACTS[*]}"
 fi
 
 # Clean up all codegenCache.json files first
@@ -89,6 +112,20 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   
   # Skip if we're targeting a specific contract and this isn't it
   if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
+    continue
+  fi
+
+  # Skip if we're excluding contracts and this matches any exclude pattern
+  should_exclude=false
+  for exclude_pattern in "${EXCLUDE_CONTRACTS[@]}"; do
+    if [[ "$CONTRACT_DIR" == *"$exclude_pattern"* ]]; then
+      echo "Skipping excluded contract: $CONTRACT_DIR (matches pattern: $exclude_pattern)"
+      should_exclude=true
+      break
+    fi
+  done
+  
+  if [[ "$should_exclude" == true ]]; then
     continue
   fi
 

@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -117,23 +115,17 @@ export class ObsidionAccountContract extends ContractBase {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
-  public static get storage(): ContractStorageLayout<"authenticator_enabled" | "initialized"> {
+  public static get storage(): ContractStorageLayout<
+    "authenticator_enabled" | "used_meta_payloads_hashes"
+  > {
     return {
       authenticator_enabled: {
         slot: new Fr(1n),
       },
-      initialized: {
+      used_meta_payloads_hashes: {
         slot: new Fr(2n),
       },
-    } as ContractStorageLayout<"authenticator_enabled" | "initialized">
-  }
-
-  public static get notes(): ContractNotes<"BoolNote"> {
-    return {
-      BoolNote: {
-        id: new NoteSelector(0),
-      },
-    } as ContractNotes<"BoolNote">
+    } as ContractStorageLayout<"authenticator_enabled" | "used_meta_payloads_hashes">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
@@ -148,7 +140,7 @@ export class ObsidionAccountContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        nonce: FieldLike
+        tx_nonce: FieldLike
       },
       fee_payload: {
         function_calls: {
@@ -158,7 +150,7 @@ export class ObsidionAccountContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        nonce: FieldLike
+        tx_nonce: FieldLike
         is_fee_payer: boolean
       },
       cancellable: boolean,
@@ -175,7 +167,7 @@ export class ObsidionAccountContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        nonce: FieldLike
+        tx_nonce: FieldLike
       },
       fee_payload: {
         function_calls: {
@@ -185,17 +177,11 @@ export class ObsidionAccountContract extends ContractBase {
           is_public: boolean
           is_static: boolean
         }[]
-        nonce: FieldLike
+        tx_nonce: FieldLike
         is_fee_payer: boolean
       },
       intent_hashes: FieldLike[],
       cancellable: boolean,
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** get_current_authenticator_enabled_delay(authenticator: struct) */
-    get_current_authenticator_enabled_delay: ((
-      authenticator: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
@@ -208,6 +194,18 @@ export class ObsidionAccountContract extends ContractBase {
 
     /** is_authenticator_enabled(authenticator: struct) */
     is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** process_message(message_ciphertext: struct, message_context: struct) */
+    process_message: ((
+      message_ciphertext: FieldLike[],
+      message_context: {
+        tx_hash: FieldLike
+        unique_note_hashes_in_tx: FieldLike[]
+        first_nullifier_in_tx: FieldLike
+        recipient: AztecAddressLike
+      },
+    ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** public_dispatch(selector: field) */

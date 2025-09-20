@@ -73,7 +73,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const paymentOptions = await getPaymentOptions()
+      const paymentOptions = await getPaymentOptions(tokenService.userWallet.getAddress(), false)
 
       const sentTx = await tokenService.sendToken(
         token,

@@ -20,7 +20,6 @@
     "@aztec/ethereum": "2.0.3",
     "@aztec/pxe": "2.0.3",
     "@aztec/stdlib": "2.0.3",
-    "@nemi-fi/wallet-sdk": "1.0.0",
     "@noble/curves": "^1.7.0",
     "@obsidion/bridge": "0.10.2",
     "@obsidion/sdk": "workspace:*",
