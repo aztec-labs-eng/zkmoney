@@ -41,16 +41,19 @@ dotenv.config()
 
 // Local imports
 const getTokenArtifact = async () => {
-  // const artifactJson = await import(
-  //   "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-  // )
+  if (process.env.USE_LOCAL_ARTIFACT === "true") {
+    const artifactJson = await import(
+      "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
+    )
 
-  // const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-
-  const artifact = (
-    await import("@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js")
-  ).TokenContractArtifact
-  return artifact
+    const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+    return artifact
+  } else {
+    const artifact = await import(
+      "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
+    )
+    return artifact.TokenContractArtifact
+  }
 }
 
 const getDripperArtifact = async () => {
@@ -203,7 +206,9 @@ export async function deployToken(
   // Create payment method using feeMan parameter
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-  const contract = await deployment.send({ fee: { paymentMethod } }).deployed()
+  const contract = await deployment
+    .send({ from: adminWallet.getAddress(), fee: { paymentMethod } })
+    .deployed()
 
   if (initialAdminBalance > 0n) {
     // Minter is minting to herself so contract as minter is the same as contract as recipient
@@ -240,7 +245,7 @@ export async function mintTokensToPrivate(
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
   const mintTx = await (tokenAsMinter.methods as any)
     .mint_to_private(from, recipient, amount)
-    .send({ fee: { paymentMethod } })
+    .send({ from, fee: { paymentMethod } })
     .wait()
 }
 
@@ -396,18 +401,24 @@ export class FeesTest {
       )
 
       this.logger.info("Bridge complete, forcing block creation...")
-      await this.feeJuiceContract.methods.check_balance(0n).send().wait()
-      await this.feeJuiceContract.methods.check_balance(0n).send().wait()
+      await this.feeJuiceContract.methods
+        .check_balance(0n)
+        .send({ from: this.aliceWallet.getAddress() })
+        .wait()
+      await this.feeJuiceContract.methods
+        .check_balance(0n)
+        .send({ from: this.aliceWallet.getAddress() })
+        .wait()
 
       this.logger.info("Claiming tokens...")
       await this.feeJuiceContract.methods
         .claim(contractAddress, claimAmount, claimSecret, messageLeafIndex)
-        .send()
+        .send({ from: this.aliceWallet.getAddress() })
         .wait()
 
       const balance = await this.feeJuiceContract.methods
         .balance_of_public(contractAddress)
-        .simulate()
+        .simulate({ from: this.aliceWallet.getAddress() })
 
       this.logger.info(`Bridging complete. Contract balance: ${balance}`)
       return balance
@@ -418,7 +429,9 @@ export class FeesTest {
   }
 
   async getFeeJuiceBalance(address: AztecAddress) {
-    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
+    const balance = await this.feeJuiceContract.methods
+      .balance_of_public(address)
+      .simulate({ from: this.aliceWallet.getAddress() })
     return balance
   }
 }

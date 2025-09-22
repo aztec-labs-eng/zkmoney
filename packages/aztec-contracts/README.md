@@ -19,7 +19,7 @@ cd ~/.aztec && docker-compose -f ./docker-compose.sandbox.yml up
 run this in terminal 2
 
 ```shell
-aztec start --port 8081 --pxe --pxe.nodeUrl=http://host.docker.internal:8080/
+aztec start --port 8081 --pxe --pxe.nodeUrl=http://host.docker.internal:8080/ --pxe.proverEnabled false
 ```
 
 #### Run test

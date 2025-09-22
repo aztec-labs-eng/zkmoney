@@ -730,12 +730,13 @@ describe("Contract Service Tests", () => {
     const contract = IdentityRegistryContract.deployWithPublicKeys(
       identityRegistryPublicKeys,
       userWallet,
-      userWallet.getAddress(),
       artifact,
+      userWallet.getAddress(),
     )
 
     // Use send() with correct fee format
     const tx = contract.send({
+      from: userWallet.getAddress(),
       fee: { paymentMethod },
     })
     const receipt = await tx.deployed({ timeout: TESTNET_TIMEOUT })

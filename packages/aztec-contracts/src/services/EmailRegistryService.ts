@@ -760,9 +760,6 @@ export class EmailRegistryService extends EventEmitter {
   async deployEmailRegistry() {
     console.log("Deploying new registry contract...")
 
-    const emailRegistrySecretKey = Fr.random()
-    const emailRegistryPublicKeys = (await deriveKeys(emailRegistrySecretKey)).publicKeys
-
     if (!this.contractService) {
       throw new Error("Contract service not found")
     }
@@ -771,22 +768,7 @@ export class EmailRegistryService extends EventEmitter {
       DEFAULT_CONTRACTS.emailRegistry,
     )
 
-    console.log("this.admin", this.admin.getAddress().toString())
-
-    // const contract = EmailRegistryContract.deployWithPublicKeys(
-    //   emailRegistryPublicKeys,
-    //   this.admin,
-    //   artifact,
-    // )
-    const contract = EmailRegistryContract.deploy(
-      // emailRegistryPublicKeys,
-      this.admin,
-      artifact,
-      this.admin.getAddress(),
-    )
-
-    console.log("contract: ", contract)
-    console.log("contract.address: ", contract.address?.toString)
+    const contract = EmailRegistryContract.deploy(this.admin, artifact, this.admin.getAddress())
 
     const deployed = await contract
       .send({

@@ -65,6 +65,7 @@ describe("Dripper", () => {
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
     options = {
+      from: deployerWallet.getAddress(),
       fee: {
         gasSettings,
         paymentMethod,
@@ -96,6 +97,8 @@ describe("Dripper", () => {
   })
 
   it("should drip to public", async () => {
+    options.from = recipientWallet.getAddress()
+
     const dripTx = await dripperContract
       .withWallet(recipientWallet)
       .methods.drip_to_public(tokenContract.address, amount)
@@ -104,9 +107,10 @@ describe("Dripper", () => {
     expect(dripTx.status).toBe("success")
 
     //get the balance of the recipient
-    const balance = await tokenContract.methods
-      .balance_of_public(recipientWallet.getAddress())
-      .simulate()
+    const balance = await tokenContract
+      .withWallet(recipientWallet)
+      .methods.balance_of_public(recipientWallet.getAddress())
+      .simulate({ from: recipientWallet.getAddress() })
     console.log("balance: ", balance)
     expect(balance).toBe(amount)
   })
@@ -115,14 +119,15 @@ describe("Dripper", () => {
     const dripTx = await dripperContract
       .withWallet(recipientWallet)
       .methods.drip_to_private(tokenContract.address, amount)
-      .send(options)
+      .send({ from: recipientWallet.getAddress() })
       .wait()
     expect(dripTx.status).toBe("success")
 
     //get the balance of the recipient
-    const balance = await tokenContract.methods
-      .balance_of_private(recipientWallet.getAddress())
-      .simulate()
+    const balance = await tokenContract
+      .withWallet(recipientWallet)
+      .methods.balance_of_private(recipientWallet.getAddress())
+      .simulate({ from: recipientWallet.getAddress() })
     console.log("balance: ", balance)
     expect(balance).toBe(amount)
   })

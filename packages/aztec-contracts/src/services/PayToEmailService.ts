@@ -3,7 +3,6 @@ import {
   AztecAddress,
   Fr,
   SendMethodOptions,
-  Wallet,
   BatchCall,
   deriveKeys,
   PXE,
@@ -42,7 +41,6 @@ import {
   TransactionProgress,
   TokenService,
   DEFAULT_CONTRACTS,
-  getPaymentOptions,
 } from "../index.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
@@ -418,7 +416,6 @@ export class PayToEmailService extends EventEmitter {
           console.log("escrowAddress: ", escrowAddress.toString())
 
           // Initialize the escrow contract
-          // const escrowInstance = await AccountEscrowContract.at(escrowAddress, recipient, artifact)
           const escrowInstance = await AccountEscrowContract.at(escrowAddress, artifact, recipient)
           this.emit(
             "status",
@@ -430,7 +427,7 @@ export class PayToEmailService extends EventEmitter {
           const claimTx = escrowInstance.methods.claim(encodeJwtInput(jwt), emailRegistryAddress)
 
           // Execute the transaction
-          const claimTxSend = claimTx.send({ ...options, from: this.sender.getAddress() })
+          const claimTxSend = claimTx.send({ ...options, from: recipient.getAddress() })
 
           // Get the transaction hash immediately
           const txHash = (await claimTxSend.getTxHash()).toString()

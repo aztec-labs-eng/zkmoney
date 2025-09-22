@@ -69,6 +69,7 @@ describe("TokenService", () => {
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
     options = {
+      from: deployerWallet.getAddress(),
       fee: {
         gasSettings,
         paymentMethod,
@@ -97,9 +98,13 @@ describe("TokenService", () => {
 
   it("should get token information", async () => {
     //for baseline, lets query directly from the contract
-    const pretokenName = await tokenContract.methods.name().simulate()
+    const pretokenName = await tokenContract.methods.name().simulate({
+      from: deployerWallet.getAddress(),
+    })
     const tokenName = readFieldCompressedString(pretokenName)
-    const pretokenSymbol = await tokenContract.methods.symbol().simulate()
+    const pretokenSymbol = await tokenContract.methods.symbol().simulate({
+      from: deployerWallet.getAddress(),
+    })
     const tokenSymbol = readFieldCompressedString(pretokenSymbol)
 
     const testToken = {
@@ -157,7 +162,7 @@ describe("TokenService", () => {
     // Verify the balance after minting using raw contract calls
     const balance_public = await tokenContract.methods
       .balance_of_public(deployerWallet.getAddress())
-      .simulate()
+      .simulate({ from: deployerWallet.getAddress() })
     console.log("Raw balance after minting: ", balance_public.toString())
     console.log("Human readable balance: ", formatUnits(balance_public, tokenDecimals))
 
@@ -166,7 +171,7 @@ describe("TokenService", () => {
 
     const balance_private = await tokenContract.methods
       .balance_of_private(deployerWallet.getAddress())
-      .simulate()
+      .simulate({ from: deployerWallet.getAddress() })
     console.log("Private balance after minting: ", balance_private.toString())
     console.log("Human readable private balance: ", formatUnits(balance_private, tokenDecimals))
     expect(balance_private.toString()).toBe(rawMintAmount.toString())
@@ -277,7 +282,10 @@ describe("TokenService", () => {
         sourceView,
         destinationView,
         fromWallet,
-        options,
+        {
+          ...options,
+          from: fromWallet.getAddress(),
+        },
       )
 
       // Wait for completion
@@ -784,7 +792,10 @@ describe("TokenService", () => {
       // Deploy the authenticator contract first
       ecdsaAuthenticatorContract = (
         await EcdsaK256ModuleContract.deploy(deployerWallet, artifact)
-          .send({ fee: { paymentMethod: obsidionPaymentMethod } })
+          .send({
+            from: deployerWallet.getAddress(),
+            fee: { paymentMethod: obsidionPaymentMethod },
+          })
           .wait()
       ).contract
 
@@ -813,6 +824,7 @@ describe("TokenService", () => {
         maxFeesPerGas: await pxe.getCurrentBaseFees(),
       })
       options = {
+        from: obsidionAccount.getAddress(),
         fee: {
           gasSettings,
           paymentMethod: obsidionPaymentMethod,
@@ -829,7 +841,7 @@ describe("TokenService", () => {
         "USDC Coin",
         "USDC",
         tokenDecimalsnew,
-        deployerWallet,
+        obsidionAccount,
         obsidionAccount.getAddress(),
         options,
       )) as TokenContract
@@ -850,7 +862,7 @@ describe("TokenService", () => {
           obsidionAccount.getAddress(),
           parseUnits(mintAmount, tokenDecimalsnew),
         )
-        .send({ fee: { paymentMethod: obsidionPaymentMethod } })
+        .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: obsidionPaymentMethod } })
         .wait()
     })
 

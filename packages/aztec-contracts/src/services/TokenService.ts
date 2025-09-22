@@ -756,7 +756,9 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenNameFr = await tokenInstance.methods.name().simulate()
+        const tokenNameFr = await tokenInstance.methods.name().simulate({
+          from: this.userWallet.getAddress(),
+        })
         const tokenName = readFieldCompressedString(tokenNameFr)
         return tokenName
       } catch (error) {
@@ -805,7 +807,9 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenSymbolFr = await tokenInstance.methods.symbol().simulate()
+        const tokenSymbolFr = await tokenInstance.methods.symbol().simulate({
+          from: this.userWallet.getAddress(),
+        })
         const tokenSymbol = readFieldCompressedString(tokenSymbolFr)
         return tokenSymbol
       } catch (error) {
@@ -848,7 +852,9 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenDecimals = await tokenInstance.methods.decimals().simulate()
+        const tokenDecimals = await tokenInstance.methods.decimals().simulate({
+          from: this.userWallet.getAddress(),
+        })
         return parseInt(tokenDecimals)
       } catch (error) {
         console.error("Error getting token decimals:", error)
@@ -997,7 +1003,9 @@ export class TokenService extends EventEmitter {
         // For regular AccountWallet, use contract instance directly
         const rawPublicBalance = await tokenInstance.methods
           .balance_of_public(userAddress)
-          .simulate()
+          .simulate({
+            from: this.userWallet.getAddress(),
+          })
         return BigInt(rawPublicBalance.toString())
       }
     } catch (error) {

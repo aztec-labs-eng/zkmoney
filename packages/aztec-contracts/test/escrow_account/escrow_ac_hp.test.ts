@@ -27,6 +27,7 @@ import {
   SponsoredFeePaymentMethod,
   ContractService,
   TokenContract,
+  DEFAULT_CONTRACTS,
 } from "../../src"
 import {
   SANDBOX_URL,
@@ -186,14 +187,14 @@ describe("Account Escrow Contract Happy Path", () => {
     const mintToSenderTx = await token
       .withWallet(tokenOwner)
       .methods.mint_to_private(tokenOwner.getAddress(), sender.getAddress(), mint_amount)
-      .send({ fee: { paymentMethod } })
+      .send({ from: tokenOwner.getAddress(), fee: { paymentMethod } })
       .wait()
 
     //check the balance of the sender
     const senderBalance = await token
       .withWallet(tokenOwner)
       .methods.balance_of_private(sender.getAddress())
-      .simulate()
+      .simulate({ from: tokenOwner.getAddress() })
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount)
   })
@@ -208,17 +209,17 @@ describe("Account Escrow Contract Happy Path", () => {
     const escrowSecret = Fr.random()
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
 
-    const artifact = await contractService.getArtifactForContract("accountEscrow")
+    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.accountEscrow)
 
     console.log("deploying")
     // Initialize the deployment method
-    const deployMethod = await AccountEscrowContract.deployWithPublicKeys(
+    const deployMethod = AccountEscrowContract.deployWithPublicKeys(
       escrowPublicKeys,
       sender,
+      artifact,
       send_amount,
       preEmailHash1,
       token.address,
-      artifact,
     )
 
     // Register the not-yet-deployed contract
@@ -242,14 +243,14 @@ describe("Account Escrow Contract Happy Path", () => {
 
     // Batch the deployment and transfer together
     await new BatchCall(sender, [deployMethod, transferMethod])
-      .send({ fee: { paymentMethod } })
+      .send({ from: sender.getAddress(), fee: { paymentMethod } })
       .wait()
 
     // Check the balance of the sender
     const senderBalance = await token
-      .withWallet(tokenOwner)
+      .withWallet(sender)
       .methods.balance_of_private(sender.getAddress())
-      .simulate()
+      .simulate({ from: sender.getAddress() })
 
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount - send_amount)
@@ -264,7 +265,7 @@ describe("Account Escrow Contract Happy Path", () => {
       escrowContract
         .withWallet(wrongPerson)
         .methods.claim(encodeJwtInput(processedJwt2), emailRegistryAddress)
-        .send({ fee: { paymentMethod } })
+        .send({ from: wrongPerson.getAddress(), fee: { paymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })
@@ -276,7 +277,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const claimProfile = await escrowContract
       .withWallet(receiver)
       .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
-      .profile({ profileMode: "gates" })
+      .profile({ from: receiver.getAddress(), profileMode: "gates" })
     console.log("claimProfile", claimProfile)
     const claimTotalGates = calculateTotalGates(claimProfile)
     console.log("Claim total gates:", claimTotalGates)
@@ -285,7 +286,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const claimMethod = await escrowContract
       .withWallet(receiver)
       .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
-      .send({ fee: { paymentMethod } })
+      .send({ from: receiver.getAddress(), fee: { paymentMethod } })
       .wait()
     expect(claimMethod).toBeDefined()
 
@@ -295,7 +296,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const receiverBalance = await token
       .withWallet(receiver)
       .methods.balance_of_private(receiver.getAddress())
-      .simulate()
+      .simulate({ from: receiver.getAddress() })
     console.log("receiverBalance", receiverBalance)
     expect(receiverBalance).toBe(send_amount)
   })
@@ -306,7 +307,7 @@ describe("Account Escrow Contract Happy Path", () => {
       escrowContract
         .withWallet(receiver)
         .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
-        .send({ fee: { paymentMethod } })
+        .send({ from: receiver.getAddress(), fee: { paymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })
@@ -316,14 +317,14 @@ describe("Account Escrow Contract Happy Path", () => {
     const senderBalanceBeforeRefund = await token
       .withWallet(sender)
       .methods.balance_of_private(sender.getAddress())
-      .simulate()
+      .simulate({ from: sender.getAddress() })
     console.log("senderBalanceBeforeRefund", senderBalanceBeforeRefund)
 
     //profile the refund
     const refundProfile = await escrowContract
       .withWallet(sender)
       .methods.refund_deposit(preEmailHash1)
-      .profile({ profileMode: "gates" })
+      .profile({ from: sender.getAddress(), profileMode: "gates" })
     console.log("refundProfile", refundProfile)
     const refundTotalGates = calculateTotalGates(refundProfile)
     console.log("Refund total gates:", refundTotalGates)
@@ -332,7 +333,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const refundMethod = await escrowContract
       .withWallet(sender)
       .methods.refund_deposit(preEmailHash1)
-      .send({ fee: { paymentMethod } })
+      .send({ from: sender.getAddress(), fee: { paymentMethod } })
       .wait()
     expect(refundMethod).toBeDefined()
 
@@ -340,7 +341,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const senderBalance = await token
       .withWallet(sender)
       .methods.balance_of_private(sender.getAddress())
-      .simulate()
+      .simulate({ from: sender.getAddress() })
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(senderBalanceBeforeRefund + send_amount)
   })
@@ -351,7 +352,7 @@ describe("Account Escrow Contract Happy Path", () => {
       escrowContract
         .withWallet(sender)
         .methods.refund_deposit(preEmailHash1)
-        .send({ fee: { paymentMethod } })
+        .send({ from: sender.getAddress(), fee: { paymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })
@@ -362,7 +363,7 @@ describe("Account Escrow Contract Happy Path", () => {
       escrowContract
         .withWallet(receiver)
         .methods.claim(processedJwt, emailRegistryAddress)
-        .send({ fee: { paymentMethod } })
+        .send({ from: sender.getAddress(), fee: { paymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })

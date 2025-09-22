@@ -266,6 +266,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
 
     // Configure transaction options
     options = {
+      from: deployerWallet.getAddress(),
       fee: {
         gasSettings,
         paymentMethod: obsidionPaymentMethod,
@@ -301,6 +302,8 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     )
 
     console.log("Obsidion account created at:", obsidionAccount.getAddress().toString())
+
+    options.from = obsidionAccount.getAddress()
   })
 
   // Restore the original fetch after all tests
@@ -461,7 +464,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
       emailRegistryContract
         .withWallet(deployerWallet)
         .methods.get_associated_address(emailHash)
-        .simulate(),
+        .simulate({ from: obsidionAccount.getAddress() }),
     ).rejects.toThrow()
   })
 })

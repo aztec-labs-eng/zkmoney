@@ -196,14 +196,14 @@ describe("Account Escrow Contract Happy Path", () => {
     const mintToSenderTx = await token
       .withWallet(tokenOwner)
       .methods.mint_to_private(tokenOwner.getAddress(), sender.getAddress(), mint_amount)
-      .send({ fee: { paymentMethod: paymentMethod1 } })
+      .send({ from: tokenOwner.getAddress(), fee: { paymentMethod: paymentMethod1 } })
       .wait()
 
     //check the balance of the sender
     const senderBalance = await token
       .withWallet(tokenOwner)
       .methods.balance_of_private(sender.getAddress())
-      .simulate()
+      .simulate({ from: tokenOwner.getAddress() })
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount)
   })
@@ -223,10 +223,10 @@ describe("Account Escrow Contract Happy Path", () => {
     const deployMethod = AccountEscrowContract.deployWithPublicKeys(
       escrowPublicKeys,
       sender,
+      artifact,
       send_amount,
       preEmailHash1,
       token.address,
-      artifact,
     )
 
     // Register the not-yet-deployed contract
@@ -250,14 +250,14 @@ describe("Account Escrow Contract Happy Path", () => {
 
     // Batch the deployment and transfer together
     await new BatchCall(sender, [deployMethod, transferMethod])
-      .send({ fee: { paymentMethod: paymentMethod1 } })
+      .send({ from: sender.getAddress(), fee: { paymentMethod: paymentMethod1 } })
       .wait()
 
     // Check the balance of the sender
     const senderBalance = await token
-      .withWallet(tokenOwner)
+      .withWallet(sender)
       .methods.balance_of_private(sender.getAddress())
-      .simulate()
+      .simulate({ from: sender.getAddress() })
 
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount - send_amount)
@@ -283,9 +283,10 @@ describe("Account Escrow Contract Happy Path", () => {
     })
 
     //check the balance of the contract
-    const contractBalance = await token.methods
-      .balance_of_private(escrowContract.address)
-      .simulate()
+    const contractBalance = await token
+      .withWallet(sender)
+      .methods.balance_of_private(escrowContract.address)
+      .simulate({ from: sender.getAddress() })
     expect(contractBalance).toBe(send_amount)
 
     //receiver calls the claim method
@@ -302,9 +303,10 @@ describe("Account Escrow Contract Happy Path", () => {
     )
 
     console.log("claim...")
-    const claimMethod = await escrowInstanceReceiver.methods
-      .claim(encodeJwtInput(processedJwt), emailRegistryAddress)
-      .send({ fee: { paymentMethod: paymentMethod2 } })
+    const claimMethod = await escrowInstanceReceiver
+      .withWallet(receiver)
+      .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
+      .send({ from: receiver.getAddress(), fee: { paymentMethod: paymentMethod2 } })
       .wait()
     expect(claimMethod).toBeDefined()
 
@@ -313,7 +315,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const receiverBalance = await token
       .withWallet(receiver)
       .methods.balance_of_private(receiver.getAddress())
-      .simulate()
+      .simulate({ from: receiver.getAddress() })
     console.log("receiverBalance", receiverBalance)
     expect(receiverBalance).toBe(send_amount)
   })

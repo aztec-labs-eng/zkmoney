@@ -142,7 +142,7 @@ jobs:
 
       - name: Start PXE on Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8081 --pxe --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=http://localhost:8545 &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8081 --pxe --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=http://localhost:8545 --pxe.proverEnabled false &
           # Wait for pxe to be ready (adjust sleep time if needed)
           sleep 10
 
