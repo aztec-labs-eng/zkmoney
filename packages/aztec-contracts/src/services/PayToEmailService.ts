@@ -41,6 +41,8 @@ import {
   QueueStatus,
   TransactionProgress,
   TokenService,
+  DEFAULT_CONTRACTS,
+  getPaymentOptions,
 } from "../index.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
@@ -583,11 +585,7 @@ export class PayToEmailService extends EventEmitter {
     )
   }
 
-  public async initializeBurnerAccount(
-    admin: AccountWallet,
-    pxe: PXE,
-    options?: SendMethodOptions,
-  ) {
+  public async initializeBurnerAccount(admin: AccountWallet, options?: SendMethodOptions) {
     try {
       const secret = Fr.random()
       const pubKeys = (await deriveKeys(secret)).publicKeys
@@ -595,20 +593,18 @@ export class PayToEmailService extends EventEmitter {
       let amount = 0
 
       const artifact = await this.contractService.getArtifactForContract(
-        "accountEscrow" as ContractName,
+        DEFAULT_CONTRACTS.accountEscrow,
       )
 
       // Set the artifact on the AccountEscrowContract class
-      // AccountEscrowContract.artifact = artifact
-
       // Create the deployment method with clearly defined parameters
       const escrow = AccountEscrowContract.deployWithPublicKeys(
         pubKeys,
-        admin as Wallet,
+        admin,
         artifact,
         amount,
         emailHash,
-        admin.getAddress(),
+        await AztecAddress.random(),
       )
 
       console.log("Registering escrow contract...")
@@ -621,23 +617,21 @@ export class PayToEmailService extends EventEmitter {
       }
 
       console.log("Registering contract instance...")
-      await pxe.registerContract({
+      await this.pxe.registerContract({
         instance: instance,
         artifact: artifact, // Use the loaded artifact directly
       })
 
       console.log("Registering account with secret...")
-      await pxe.registerAccount(secret, partialAddress)
+      await this.pxe.registerAccount(secret, partialAddress)
 
+      console.log("Sending deployment transaction...")
       const deployOptions: SendMethodOptions = {
-        from: this.sender.getAddress(),
+        from: admin.getAddress(),
         txNonce: options?.txNonce,
-        fee: options?.fee
-          ? {
-              gasSettings: options.fee.gasSettings,
-            }
-          : undefined,
+        fee: options?.fee,
       }
+      console.log("Deploy options: ", deployOptions)
       await escrow.send(deployOptions).wait()
       console.log("Burner account initialized successfully")
     } catch (error) {

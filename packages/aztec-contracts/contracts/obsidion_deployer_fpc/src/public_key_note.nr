@@ -59,7 +59,7 @@ use aztec::{macros::notes::note, protocol_types::{address::AztecAddress, traits:
 pub struct PublicKeyNote {
     pub x: Field,
     pub y: Field,
-    owner: AztecAddress,
+    pub owner: AztecAddress,
 }
 
 impl PublicKeyNote {

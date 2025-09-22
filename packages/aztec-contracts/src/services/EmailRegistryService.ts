@@ -767,13 +767,26 @@ export class EmailRegistryService extends EventEmitter {
       throw new Error("Contract service not found")
     }
 
-    const artifact = await this.contractService.getArtifactForContract("emailRegistry")
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.emailRegistry,
+    )
 
-    const contract = EmailRegistryContract.deployWithPublicKeys(
-      emailRegistryPublicKeys,
+    console.log("this.admin", this.admin.getAddress().toString())
+
+    // const contract = EmailRegistryContract.deployWithPublicKeys(
+    //   emailRegistryPublicKeys,
+    //   this.admin,
+    //   artifact,
+    // )
+    const contract = EmailRegistryContract.deploy(
+      // emailRegistryPublicKeys,
       this.admin,
       artifact,
+      this.admin.getAddress(),
     )
+
+    console.log("contract: ", contract)
+    console.log("contract.address: ", contract.address?.toString)
 
     const deployed = await contract
       .send({

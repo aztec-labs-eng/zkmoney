@@ -180,28 +180,29 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           DEFAULT_CONTRACTS.identityRegistry,
         )
 
-        if (!storedIdentityRegistryAddress) {
-          // Only deploy if we're at the right phase AND contract doesn't exist
-          if (initPhase < 2) return
+        // if (!storedIdentityRegistryAddress) {
+        //   // Only deploy if we're at the right phase AND contract doesn't exist
+        //   if (initPhase < 2) return
 
-          console.log("Deploying new Identity Registry contract...")
+        //   console.log("Deploying new Identity Registry contract...")
 
-          const identityRegistry = await identityRegistryService.deployIdentityRegistry()
+        //   const identityRegistry = await identityRegistryService.deployIdentityRegistry()
 
-          // Save the newly deployed address to storage
-          const identityRegistryAddress = identityRegistry.address.toString()
-          console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
-          contractService.setContractAddress(
-            DEFAULT_CONTRACTS.identityRegistry,
-            identityRegistry.address,
-          )
-          console.log("Identity Registry address saved to storage successfully")
+        //   // Save the newly deployed address to storage
+        //   const identityRegistryAddress = identityRegistry.address.toString()
+        //   console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
+        //   contractService.setContractAddress(
+        //     DEFAULT_CONTRACTS.identityRegistry,
+        //     identityRegistry.address,
+        //   )
+        //   console.log("Identity Registry address saved to storage successfully")
 
-          setIsIdentityRegistryInitialized(true)
-        } else {
-          // Contract already exists, mark as initialized
-          setIsIdentityRegistryInitialized(true)
-        }
+        //   setIsIdentityRegistryInitialized(true)
+        // } else {
+        //   // Contract already exists, mark as initialized
+        //   setIsIdentityRegistryInitialized(true)
+        // }
+        setIsIdentityRegistryInitialized(true)
       } catch (err) {
         console.error("Identity Registry initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")
@@ -277,8 +278,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             tokenService,
           )
 
-          const paymentMethod = await getPaymentOptions(true)
-          await payToEmailService.initializeBurnerAccount(obsidionDeployer, pxe, paymentMethod)
+          const paymentMethod = await getPaymentOptions(obsidionDeployer.getAddress(), true)
+          await payToEmailService.initializeBurnerAccount(obsidionDeployer, paymentMethod)
 
           contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
           setIsBurnerContractInitialized(true)
@@ -315,7 +316,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             if (initPhase < 3) return
 
             console.log("Deploying new Dripper contract...")
-            const options = await getPaymentOptions(true)
+            const options = await getPaymentOptions(obsidionDeployer.getAddress(), true)
             const { DripperContract } = await import("@obsidion/sdk")
             const dripperArtifact = await contractService.getArtifactForContract(
               DEFAULT_CONTRACTS.tokenDripper,

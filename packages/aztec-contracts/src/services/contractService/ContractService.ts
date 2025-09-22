@@ -694,12 +694,16 @@ export class ContractService {
    * Register a contract with PXE
    */
   public async registerContractWithName(contract: ContractName): Promise<void> {
+    console.log(`registerContractWithName: ${contract}`)
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
+      console.log(`contractAddress: ${contractAddress}`)
       if (!contractAddress) {
         return
       }
+
+      console.log(`contractAddress: ${contractAddress.toString()}`)
 
       await this.registerContractWithAddress(contractAddress, contract)
     } catch (error) {
@@ -713,8 +717,10 @@ export class ContractService {
     contractName?: ContractName,
   ): Promise<void> {
     try {
+      console.log(`registerContractWithAddress: ${contractAddress}`)
       const contractInstance: ContractInstanceWithAddress | null =
         await this.getContractInstanceWithAddress(contractAddress)
+      console.log(`contractInstance: ${contractInstance}`)
 
       if (!contractInstance) {
         throw new Error(`Contract instance not found for contract at ${contractAddress.toString()}`)
@@ -759,11 +765,13 @@ export class ContractService {
       const obsidionDeployerFPCAddress = this.storage.getContractAddress(
         DEFAULT_CONTRACTS.obsidionDeployerFPC,
       )
+      console.log(`obsidionDeployerFPCAddress: ${obsidionDeployerFPCAddress?.toString()}`)
       if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {
         await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
       }
 
       const contractMetadata = await this.pxe.getContractMetadata(contractAddress)
+      console.log(`contractMetadata: ${contractMetadata}`)
       if (contractMetadata.contractInstance) {
         // console.log(`Contract ${contractAddress.toString().slice(0, 6)}... is already registered`)
         return

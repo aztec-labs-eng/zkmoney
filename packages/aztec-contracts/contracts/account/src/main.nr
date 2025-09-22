@@ -14,6 +14,7 @@ contract ObsidionAccount {
         oracle::{
             debug_log::{debug_log, debug_log_format},
             auth_witness::get_auth_witness,
+            notes::{get_sender_for_tags, set_sender_for_tags},
         },
         authwit::{
             auth::IS_VALID_SELECTOR,
@@ -55,6 +56,9 @@ contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint...");
+
+        unsafe { set_sender_for_tags(context.this_address()) };
+
         let actions = AccountActions::init(&mut context, is_valid_impl);
         actions._entrypoint(app_payload, fee_payload, cancellable);
         debug_log("[ObsidionAccount] actions entrypoint done");       

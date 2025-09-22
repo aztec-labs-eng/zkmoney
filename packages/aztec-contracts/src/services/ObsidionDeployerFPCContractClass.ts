@@ -54,18 +54,22 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
    * Ensures contract registration is complete before proceeding
    */
   private async ensureContractsRegistered(): Promise<void> {
+    console.log("ensureContractsRegistered")
     if (this.contractRegistration) {
       await this.contractRegistration
     }
   }
 
   async getContractArtifact(): Promise<ContractArtifact> {
+    console.log("getContractArtifact")
     if (this.artifact) {
       return this.artifact
     }
 
     await this.ensureContractsRegistered()
     this.artifact = await this.contractService.getArtifactForContract("obsidionDeployerFPC")
+    console.log("artifact.name:", this.artifact.name)
+    console.log("artifact.functions:", this.artifact.functions)
     return this.artifact
   }
 
@@ -148,6 +152,7 @@ async function _getObsidionDeployerFPCWallet(
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<AccountWallet> {
+  console.log(`_getObsidionDeployerFPCWallet: ${address}`)
   const contractService = ContractService.getInstance()
 
   if (!address || !signingPrivateKey) {
@@ -166,10 +171,14 @@ async function _getObsidionDeployerFPCWallet(
     throw new Error("Address or signing private key not found")
   }
 
+  console.log(`address: ${address}`)
+
   const obsidionDeployerService = await ObsidionDeployerFPCContractClass.create(
     signingPrivateKey,
     aztecNode,
   )
+
+  console.log(`obsidionDeployerService: ${obsidionDeployerService}`)
 
   let completeAddress = (await pxe.getRegisteredAccounts()).find((completeAddress) =>
     completeAddress.address.equals(address),

@@ -1,5 +1,4 @@
 use dep::aztec::protocol_types::traits::{Deserialize, Serialize};
-
 // Should change this to below? but tests passed lol
 // global VKEY_SIZE: u32 = 115;
 // global PROOF_SIZE: u32 = 508;

@@ -151,15 +151,15 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   fi
 
   # 4) Generate artifacts using aztec codegen
-  if should_skip "$CONTRACT_DIR"; then
-    echo "Skipping aztec codegen for: $CONTRACT_DIR"
-  else
-    # Run codegen with error handling - if it fails, log the error but continue
-    echo "Running codegen for: $CONTRACT_DIR"
-    if ! npx noirnia-cli codegen ./ -o $ARTIFACTS_DIR; then
-      echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
-    fi
-  fi
+  # if should_skip "$CONTRACT_DIR"; then
+  #   echo "Skipping aztec codegen for: $CONTRACT_DIR"
+  # else
+  #   # Run codegen with error handling - if it fails, log the error but continue
+  #   echo "Running codegen for: $CONTRACT_DIR"
+  #   if ! npx noirnia-cli codegen ./ -o $ARTIFACTS_DIR; then
+  #     echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
+  #   fi
+  # fi
 
   # 5) Copy target folder contents to the central target directory
   if [ -d "./target" ]; then
@@ -179,6 +179,14 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
 
   cd - > /dev/null
 done  
+
+# 6) Run aztec-postprocess-contract after all contracts are compiled
+echo "============================================================"
+echo "Running aztec-postprocess-contract..."
+echo "============================================================"
+cd "$ARTIFACTS_DIR"
+VERSION=$VERSION aztec-postprocess-contract
+cd - > /dev/null
 
 if [[ -n "$TARGET_CONTRACT" ]]; then
   echo "Finished building contracts containing: $TARGET_CONTRACT"

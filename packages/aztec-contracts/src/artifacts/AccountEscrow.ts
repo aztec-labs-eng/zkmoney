@@ -69,7 +69,7 @@ export class AccountEscrowContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => AccountEscrowContract.at(address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -89,7 +89,7 @@ export class AccountEscrowContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => AccountEscrowContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 

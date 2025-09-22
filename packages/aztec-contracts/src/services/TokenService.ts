@@ -1034,7 +1034,9 @@ export class TokenService extends EventEmitter {
           method = "private_balance_of"
         }
 
-        const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate()
+        const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate({
+          from: userWallet.getAddress(),
+        })
         console.log("rawPrivateBalance in getPrivateBalance: ", rawPrivateBalance)
         return BigInt(rawPrivateBalance.toString())
       } catch (error) {

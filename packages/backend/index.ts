@@ -273,10 +273,10 @@ export async function deployContracts(
       const escrow = AccountEscrowContract.deployWithPublicKeys(
         pubKeys,
         obsidionDeployerFPC,
+        escrowArtifact,
         amount,
         emailHash,
         AztecAddress.ZERO,
-        escrowArtifact,
       )
 
       console.log("checking escrow registration")

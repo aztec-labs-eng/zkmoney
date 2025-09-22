@@ -29,10 +29,9 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
-//everything is done on one pxe for now.
 
 const MONEYMONEY = 1000000000000000000n
-const MONEYMONEY_SANDBOX = 1000000000000000000n
+const MONEYMONEY_SANDBOX = 1000000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const logger = createLogger("FeeJuice")
 
@@ -116,6 +115,7 @@ export class FeeJuiceDeployer {
       signinigKey,
       this.aztecNode,
     )
+    console.log("accountContract:", accountContract)
 
     console.log("secretKey:", secretKey.toString())
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
@@ -143,8 +143,9 @@ export class FeeJuiceDeployer {
               maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
             }),
           },
-          skipClassPublication: true,
+          skipClassPublication: false,
           skipInstancePublication: false,
+          skipInitialization: false,
           deployWallet: this.deployer,
         })
         .wait({
