@@ -145,6 +145,9 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   # Compile the Noir contract with VERSION environment variable
   VERSION=$VERSION aztec-nargo compile --silence-warnings
 
+  # Postprocess the Noir contract, generates the VKEYS
+  VERSION=$VERSION aztec-postprocess-contract 
+
   # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
     rm codegenCache.json
@@ -156,7 +159,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   else
     # Run codegen with error handling - if it fails, log the error but continue
     echo "Running codegen for: $CONTRACT_DIR"
-    if ! npx noirnia-cli codegen ./ -o $ARTIFACTS_DIR; then
+    if !aztec-nargo codegen ./ -o $ARTIFACTS_DIR; then
       echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
     fi
   fi

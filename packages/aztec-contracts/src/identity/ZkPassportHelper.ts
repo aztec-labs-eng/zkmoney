@@ -30,7 +30,7 @@ const ZKPASSPORT_CONFIG = {
   PUBLIC_INPUT_SIZES: {
     input_a: 2,
     input_b: 2,
-    input_c: 10,
+    input_c: 3,
     input_d: 5,
   },
 } as const
@@ -65,6 +65,10 @@ export class ZKPassportHelper {
     commitments: bigint[],
     circuitType: CircuitType,
   ): void {
+    console.log("vkey length: ", vkey.length)
+    console.log("formattedProofData length: ", formattedProofData.length)
+    console.log("publicInputs length: ", publicInputs.length)
+    console.log("commitments length: ", commitments.length)
     if (vkey.length !== this.VKEY_SIZE) {
       throw new Error(
         `Invalid vkey size for circuit ${circuitType}: expected ${this.VKEY_SIZE}, got ${vkey.length}`,
@@ -75,7 +79,7 @@ export class ZKPassportHelper {
         `Invalid proof size for circuit ${circuitType}: expected ${this.PROOF_SIZE}, got ${formattedProofData.length}`,
       )
     }
-    if (![2, 5, 10].includes(publicInputs.length)) {
+    if (![2, 5, 3].includes(publicInputs.length)) {
       throw new Error(
         `Invalid public inputs size for circuit ${circuitType}: expected 2, 5, or 10, got ${publicInputs.length}`,
       )
@@ -152,7 +156,6 @@ export class ZKPassportHelper {
     proofs: ProofResult[],
   ): Promise<ContractProofData | undefined> {
     try {
-      console.log("Starting formatProofsForContract with proofs:", proofs)
       // Validate number of proofs
       if (proofs.length !== 4) {
         console.error(`Incorrect number of proofs: expected 4, got ${proofs.length}`)
@@ -361,6 +364,7 @@ export class ZKPassportHelper {
         proofResult.proof as string,
         getNumberOfPublicInputs(proofResult.name!),
       )
+
       const formattedProofData = this.proofToBigIntArray(proofData.proof)
 
       // Get verification key
@@ -373,6 +377,8 @@ export class ZKPassportHelper {
         circuitType,
         proofResult.name,
       )
+
+      console.log("Public inputs: for proof", proofResult.name, publicInputs)
 
       // Validate all data
       this.validateProofData(

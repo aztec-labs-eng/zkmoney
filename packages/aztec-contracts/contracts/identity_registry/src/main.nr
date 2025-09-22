@@ -14,7 +14,8 @@ contract IdentityRegistry {
         protocol_types::{
             address::AztecAddress,
             abis::function_selector::FunctionSelector, 
-            traits::{Deserialize, Serialize, FromField, ToField}
+            // traits::{Deserialize, Serialize, FromField, ToField}
+            traits::{FromField, ToField}
         },
     };
     use std::{verify_proof_with_type};
@@ -85,39 +86,38 @@ contract IdentityRegistry {
         //will need to add root certificate registry here
 
         assert(circuitInputs.public_inputs.input_a[1] == circuitInputs.public_inputs.input_b[0], "comm_out of proof_a does not match comm_in of proof_b");
-        assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[8], "comm_out of proof_b does not match comm_in of proof_c");
-        assert(circuitInputs.public_inputs.input_c[9] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_c does not match comm_in of proof_d");
+        assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[1], "comm_out of proof_b does not match comm_in of proof_c");
+        assert(circuitInputs.public_inputs.input_c[2] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_c does not match comm_in of proof_d");
         assert(circuitInputs.public_inputs.input_d[4] == zk_id, "scoped nullifier of proof_d does not match zk_id");
         // Verify all proofs
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_a,
-        //     circuitInputs.proofs.proof_a,
-        //     circuitInputs.public_inputs.input_a,
-        //     circuitInputs.vkey_hashes.vkey_hash_a,
-        //     HONK_IDENTIFIER,
-        // );
-
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_b,
-        //     circuitInputs.proofs.proof_b,
-        //     circuitInputs.public_inputs.input_b,
-        //     circuitInputs.vkey_hashes.vkey_hash_b,
-        //     HONK_IDENTIFIER,
-        // );
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_c,
-        //     circuitInputs.proofs.proof_c,
-        //     circuitInputs.public_inputs.input_c,
-        //     circuitInputs.vkey_hashes.vkey_hash_c,
-        //     HONK_IDENTIFIER,
-        // );
-        // verify_proof_with_type(
-        //     circuitInputs.vkeys.vkey_d,
-        //     circuitInputs.proofs.proof_d,
-        //     circuitInputs.public_inputs.input_d,
-        //     circuitInputs.vkey_hashes.vkey_hash_d,
-        //     HONK_IDENTIFIER,
-        // );
+        verify_proof_with_type(
+            circuitInputs.vkeys.vkey_a,
+            circuitInputs.proofs.proof_a,
+            circuitInputs.public_inputs.input_a,
+            circuitInputs.vkey_hashes.vkey_hash_a,
+            HONK_IDENTIFIER,
+        );
+        verify_proof_with_type(
+            circuitInputs.vkeys.vkey_b,
+            circuitInputs.proofs.proof_b,
+            circuitInputs.public_inputs.input_b,
+            circuitInputs.vkey_hashes.vkey_hash_b,
+            HONK_IDENTIFIER,
+        );
+        verify_proof_with_type(
+            circuitInputs.vkeys.vkey_c,
+            circuitInputs.proofs.proof_c,
+            circuitInputs.public_inputs.input_c,
+            circuitInputs.vkey_hashes.vkey_hash_c,
+            HONK_IDENTIFIER,
+        );
+        verify_proof_with_type(
+            circuitInputs.vkeys.vkey_d,
+            circuitInputs.proofs.proof_d,
+            circuitInputs.public_inputs.input_d,
+            circuitInputs.vkey_hashes.vkey_hash_d,
+            HONK_IDENTIFIER,
+        );
         
         // Add the zkID to storage
         let address = context.msg_sender();
