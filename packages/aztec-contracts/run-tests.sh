@@ -11,6 +11,53 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
+# Default exclude options
+EXCLUDE_CONTRACT_SERVICE=false
+EXCLUDE_ZK_PASSPORT=false
+USE_LOCAL_ARTIFACT=${USE_LOCAL_ARTIFACT:-"false"}
+
+# Parse command line arguments
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --exclude-contract-service)
+            EXCLUDE_CONTRACT_SERVICE=true
+            shift
+            ;;
+        --exclude-zk-passport)
+            EXCLUDE_ZK_PASSPORT=true
+            shift
+            ;;
+        --exclude-contract-service,zk-passport|--exclude-zk-passport,contract-service)
+            EXCLUDE_CONTRACT_SERVICE=true
+            EXCLUDE_ZK_PASSPORT=true
+            shift
+            ;;
+        --use-local-artifacts)
+            USE_LOCAL_ARTIFACT="true"
+            shift
+            ;;
+        --use-remote-artifacts)
+            USE_LOCAL_ARTIFACT="false"
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: $0 [OPTIONS]"
+            echo "Options:"
+            echo "  --exclude-contract-service    Skip contract service tests (also skips testnet PXE)"
+            echo "  --exclude-zk-passport         Skip zkPassport tests"
+            echo "  --use-local-artifacts         Use local contract artifacts instead of remote ones"
+            echo "  --use-remote-artifacts        Use remote contract artifacts (default)"
+            echo "  -h, --help                    Show this help message"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1"
+            echo "Use -h or --help for usage information"
+            exit 1
+            ;;
+    esac
+done
+
 # Function to print colored output
 print_status() {
     echo -e "${BLUE}[INFO]${NC} $1"
@@ -27,6 +74,19 @@ print_warning() {
 print_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
+
+# Print exclude status
+if [ "$EXCLUDE_CONTRACT_SERVICE" = true ]; then
+    print_warning "Contract service tests will be excluded (testnet PXE will be skipped)"
+fi
+if [ "$EXCLUDE_ZK_PASSPORT" = true ]; then
+    print_warning "zkPassport tests will be excluded"
+fi
+if [ "$USE_LOCAL_ARTIFACT" = "true" ]; then
+    print_warning "Using local contract artifacts"
+else
+    print_warning "Using remote contract artifacts"
+fi
 
 # Function to cleanup background processes
 cleanup() {
@@ -183,7 +243,7 @@ check_requirements() {
 }
 
 # Get Aztec version from environment or use default
-AZTEC_VERSION=${AZTEC_VERSION:-"1.1.2"}
+AZTEC_VERSION=${AZTEC_VERSION:-"2.0.3"}
 print_status "Using Aztec version: $AZTEC_VERSION"
 
 # Check requirements
@@ -214,25 +274,13 @@ print_status "Aztec Sandbox started with PID: $AZTEC_SANDBOX_PID"
 
 # Wait for sandbox to be ready
 print_status "Waiting for Aztec Sandbox to be ready..."
-sleep 30
+sleep 45
 
 # Check if sandbox is running
 if ! kill -0 $AZTEC_SANDBOX_PID 2>/dev/null; then
     print_error "Aztec Sandbox failed to start"
     exit 1
 fi
-
-# ===== PHASE 2: Run Contract Service Test with Testnet PXE =====
-print_status "=== PHASE 2: Running Contract Service Test with Testnet PXE ==="
-
-# Start PXE on Testnet at port 8082
-print_status "Starting PXE on Testnet at port 8082..."
-VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
-AZTEC_PXE_TESTNET_PID=$!
-print_status "Testnet PXE started with PID: $AZTEC_PXE_TESTNET_PID"
-
-# Wait for testnet PXE to be ready
-wait_for_port 8082 "Testnet PXE"
 
 # Function to run a test and handle errors
 run_test() {
@@ -241,7 +289,7 @@ run_test() {
     
     print_status "Running $test_name..."
     # Run test with console logs suppressed but test results visible
-    if USE_LOCAL_ARTIFACT=false HIDE_CONSOLE_LOGS=true pnpm test -- "$test_file"; then
+    if USE_LOCAL_ARTIFACT=$USE_LOCAL_ARTIFACT HIDE_CONSOLE_LOGS=true pnpm test -- "$test_file"; then
         print_success "$test_name completed successfully"
     else
         print_error "$test_name failed"
@@ -249,26 +297,42 @@ run_test() {
     fi
 }
 
-# Run contract service test
-print_status "Running contract service tests..."
-run_test "Contract Service Tests" "contractServiceTestnet.test.ts"
+# ===== PHASE 2: Run Contract Service Test with Testnet PXE (if not excluded) =====
+if [ "$EXCLUDE_CONTRACT_SERVICE" = false ]; then
+    print_status "=== PHASE 2: Running Contract Service Test with Testnet PXE ==="
 
-# Stop testnet PXE
-stop_pxe 8082 "Testnet PXE"
+    # Start PXE on Testnet at port 8082
+    print_status "Starting PXE on Testnet at port 8082..."
+    VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
+    AZTEC_PXE_TESTNET_PID=$!
+    print_status "Testnet PXE started with PID: $AZTEC_PXE_TESTNET_PID"
+
+    # Wait for testnet PXE to be ready
+    wait_for_port 8082 "Testnet PXE"
+
+    # Run contract service test
+    print_status "Running contract service tests..."
+    run_test "Contract Service Tests" "contractServiceTestnet.test.ts"
+
+    # Stop testnet PXE
+    stop_pxe 8082 "Testnet PXE"
+else
+    print_status "=== PHASE 2: Skipping Contract Service Tests (excluded) ==="
+fi
 
 # ===== PHASE 3: Run All Other Tests with Sandbox =====
 print_status "=== PHASE 3: Running All Other Tests with Sandbox ==="
 
 # Start second PXE on Sandbox at port 8081
 print_status "Starting second PXE on Sandbox at port 8081..."
-VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --port 8081 --pxe --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=http://localhost:8545 &
+VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --port 8081 --pxe --pxe.nodeUrl=http://host.docker.internal:8080/  --pxe.proverEnabled=false &
 AZTEC_PXE_SANDBOX_PID=$!
 print_status "Second PXE - Sandbox started with PID: $AZTEC_PXE_SANDBOX_PID"
 
 # Wait for second PXE to be ready
-wait_for_port 8081 "Second PXE - Sandbox"
+wait_for_port 8081 "Second Sandbox PXE"
 
-# Run all other tests in the same order as CI
+# Run all other tests in the same order as CI (excluding specified tests)
 print_status "Running email registry tests..."
 run_test "Email Registry Tests" "emailRegistry.test.ts"
 
@@ -278,8 +342,16 @@ run_test "Email Registry Obsidion Account Tests" "emailRegistryObsidionAccount.t
 print_status "Running account email tests..."
 run_test "Account Email Tests" "accountEmail.test.ts"
 
-print_status "Running identity registry tests..."
-run_test "Identity Registry Tests" "identityRegistry.test.ts"
+# Run zkPassport tests only if not excluded
+if [ "$EXCLUDE_ZK_PASSPORT" = false ]; then
+    print_status "Running identity registry tests..."
+    run_test "Identity Registry Tests" "identityRegistry.test.ts"
+    
+    print_status "Running zkPassport helper tests..."
+    run_test "ZkPassport Helper Tests" "zkPassportHelper.test.ts"
+else
+    print_status "Skipping zkPassport tests (identity registry and zkPassport helper excluded)"
+fi
 
 print_status "Running obsidion tests..."
 run_test "Obsidion Tests" "obsidion.test.ts"
