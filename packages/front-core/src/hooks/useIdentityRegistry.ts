@@ -283,18 +283,6 @@ export const useIdentityRegistry = () => {
           identityRegistryService,
         )
 
-        // const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
-        // assert(identityRegistryAddress, "Identity registry not deployed yet")
-        setIsAddingZkID(false)
-        // if (transactionService && newQueueId && !identityRegistryAddress) {
-        if (transactionService && newQueueId) {
-          transactionService.completeTransaction(
-            newQueueId,
-            QueueStatus.FAILED,
-            undefined,
-            "Identity registry not deployed yet",
-          )
-        }
         const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(

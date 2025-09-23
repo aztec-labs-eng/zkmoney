@@ -47,7 +47,7 @@ describe("Contract Service Tests", () => {
   let userWallet: AccountWalletWithSecretKey
   let paymentMethod: SponsoredFeePaymentMethod
 
-  const TESTNET_NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
+  const TESTNET_NODE_URL = "https://aztec-testnet-fullnode.zkv.xyz"
   const TESTNET_PXE_URL = "http://localhost:8082"
   const SANDBOX_PXE_URL = "http://localhost:8080"
   const NETWORK_TYPE = "testnet"

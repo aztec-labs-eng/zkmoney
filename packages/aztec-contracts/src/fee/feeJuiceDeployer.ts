@@ -30,7 +30,7 @@ import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../u
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
 
-const MONEYMONEY = 1000000000000000000n
+const MONEYMONEY = 1000000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const logger = createLogger("FeeJuice")

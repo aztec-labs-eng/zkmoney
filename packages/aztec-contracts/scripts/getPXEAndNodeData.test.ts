@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js"
 import { describe, it } from "vitest"
 
-const node = createAztecNodeClient("https://aztec-alpha-testnet-fullnode.zkv.xyz")
+const node = createAztecNodeClient("https://aztec-testnet-fullnode.zkv.xyz")
 
 async function getNodeInfo() {
   console.log("Getting first block...")

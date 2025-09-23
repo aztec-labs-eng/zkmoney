@@ -27,6 +27,7 @@ import {
   ContractName,
   getObsidionDeployerFPCWallet,
   ObsidionAccountContract,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import dotenv from "dotenv"
 import { computeArtifactHash, computePartialAddress } from "@aztec/stdlib/contract"
@@ -108,15 +109,27 @@ export async function deployContracts(
   })
 
   // get artifacts
-  const webauthnModuleArtifact = await contractService.getArtifactForContract("webauthnModule")
-  const devModuleArtifact = await contractService.getArtifactForContract("devModule")
-  const escrowArtifact = await contractService.getArtifactForContract("accountEscrow")
-  const obsidionAccountArtifact = await contractService.getArtifactForContract("obsidionAccount")
-  const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
-    "obsidionDeployerFPC",
+  const webauthnModuleArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.webauthnModule,
   )
-  const emailRegistryArtifact = await contractService.getArtifactForContract("emailRegistry")
-  const identityRegistryArtifact = await contractService.getArtifactForContract("identityRegistry")
+  const devModuleArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.devModule,
+  )
+  const escrowArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.accountEscrow,
+  )
+  const obsidionAccountArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.obsidionAccount,
+  )
+  const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.obsidionDeployerFPC,
+  )
+  const emailRegistryArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.emailRegistry,
+  )
+  const identityRegistryArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.identityRegistry,
+  )
 
   let obsidionDeployerFPC: AccountWallet
   let obsidionDeployerFPCSigningKey: string
@@ -124,7 +137,7 @@ export async function deployContracts(
   try {
     console.log("Deploying contracts...")
 
-    if (options?.includes?.includes("obsidionDeployerFPC")) {
+    if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
       const feeJuiceDeployer = await createFeeJuiceDeployer(
         pxe,
         aztecNode,
@@ -182,7 +195,7 @@ export async function deployContracts(
   // Deploy the contract
 
   let webauthnModuleAddress: string
-  if (options?.includes?.includes("webauthnModule")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.webauthnModule)) {
     try {
       console.log("Deploying WebauthnModule...")
       const webauthnModule = await WebauthnModuleContract.deploy(
@@ -202,7 +215,7 @@ export async function deployContracts(
   }
 
   let devModuleAddress: string
-  if (options?.includes?.includes("devModule")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.devModule)) {
     try {
       console.log("Deploying DevModule...")
       const devModule = await DevModuleContract.deploy(obsidionDeployerFPC, devModuleArtifact)
@@ -220,7 +233,7 @@ export async function deployContracts(
 
   // Deploy the identity registry contract
   let identityRegistryAddress: string
-  if (options?.includes?.includes("identityRegistry")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.identityRegistry)) {
     try {
       console.log("Deploying identity registry...")
 
@@ -236,7 +249,7 @@ export async function deployContracts(
 
   // Deploy the email registry contract
   let emailRegistryAddress: string
-  if (options?.includes?.includes("emailRegistry")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.emailRegistry)) {
     try {
       // Deploy the email registry contract
       if (!process.env.GOOGLE_CLIENT_ID || !process.env.BACKEND_URL) {
@@ -262,7 +275,7 @@ export async function deployContracts(
     }
   }
 
-  if (options?.includes?.includes("accountEscrow")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.accountEscrow)) {
     try {
       // Deploy the account escrow contract
       const secret = Fr.random()
@@ -298,7 +311,7 @@ export async function deployContracts(
     }
   }
 
-  if (options?.includes?.includes("obsidionAccount")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionAccount)) {
     // deploy an obsidion account just for the sake of class registration
     try {
       // Publicly-register the obsidion account contract class
@@ -374,25 +387,25 @@ export async function deployContracts(
   if (options?.uploadArtifacts) {
     console.log("Uploading artifacts to server...")
     try {
-      if (options?.includes?.includes("obsidionDeployerFPC")) {
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
         await uploadArtifactsToServer(obsidionDeployerFPCArtifact)
       }
-      if (options?.includes?.includes("webauthnModule")) {
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.webauthnModule)) {
         await uploadArtifactsToServer(webauthnModuleArtifact)
       }
-      if (options?.includes?.includes("devModule")) {
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.devModule)) {
         await uploadArtifactsToServer(devModuleArtifact)
       }
-      if (options?.includes?.includes("accountEscrow")) {
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.accountEscrow)) {
         await uploadArtifactsToServer(escrowArtifact)
       }
-      if (options?.includes?.includes("obsidionAccount")) {
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionAccount)) {
         await uploadArtifactsToServer(obsidionAccountArtifact)
       }
-      if (options?.includes?.includes("emailRegistry")) {
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.emailRegistry)) {
         await uploadArtifactsToServer(emailRegistryArtifact)
       }
-      if (options?.includes?.includes("identityRegistry")) {
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.identityRegistry)) {
         await uploadArtifactsToServer(identityRegistryArtifact)
       }
       console.log("All artifacts uploaded successfully")
@@ -467,7 +480,7 @@ export async function deployContracts(
     ...existingContractInfo,
   }
 
-  if (options?.includes?.includes("obsidionDeployerFPC")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
     updatedContractInfo.obsidionDeployerFPC = {
       address: {
         ...existingContractInfo.obsidionDeployerFPC.address,
@@ -482,7 +495,7 @@ export async function deployContracts(
   }
 
   // Only update webauthnModule if it was deployed
-  if (options?.includes?.includes("webauthnModule")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.webauthnModule)) {
     updatedContractInfo.webauthnModule = {
       address: {
         ...existingContractInfo.webauthnModule.address,
@@ -493,7 +506,7 @@ export async function deployContracts(
   }
 
   // Only update devModule if it was deployed
-  if (options?.includes?.includes("devModule")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.devModule)) {
     updatedContractInfo.devModule = {
       address: {
         ...existingContractInfo.devModule.address,
@@ -504,7 +517,7 @@ export async function deployContracts(
   }
 
   // Only update emailRegistry if it was deployed
-  if (options?.includes?.includes("emailRegistry")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.emailRegistry)) {
     updatedContractInfo.emailRegistry = {
       address: {
         ...existingContractInfo.emailRegistry.address,
@@ -515,7 +528,7 @@ export async function deployContracts(
   }
 
   // Only update identityRegistry if it was deployed
-  if (options?.includes?.includes("identityRegistry")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.identityRegistry)) {
     updatedContractInfo.identityRegistry = {
       address: {
         ...existingContractInfo.identityRegistry.address,
@@ -558,13 +571,13 @@ export async function deployContracts(
   }
 
   // Update artifact hashes for contracts that don't have network-specific addresses
-  if (options?.includes?.includes("obsidionAccount")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionAccount)) {
     updatedContractInfo.obsidionAccount = {
       artifactHash: (await computeArtifactHash(obsidionAccountArtifact)).toString(),
     }
   }
 
-  if (options?.includes?.includes("accountEscrow")) {
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.accountEscrow)) {
     updatedContractInfo.accountEscrow = {
       artifactHash: (await computeArtifactHash(escrowArtifact)).toString(),
     }
@@ -640,7 +653,7 @@ const getDeployedObsidionDeployerFPC = async (
       await computePartialAddress(contract),
     )
     const obsidionDeployerFPCArtifact = await ContractService.getInstance().getArtifactForContract(
-      "obsidionDeployerFPC",
+      DEFAULT_CONTRACTS.obsidionDeployerFPC,
     )
     await pxe.registerContract({
       instance: contract,

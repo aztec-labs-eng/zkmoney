@@ -5,11 +5,7 @@ import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
 import { assert } from "ts-essentials"
 
-export async function getPaymentOptions(
-  from: AztecAddress,
-  isObsidionDeployerSender = false,
-  network?: string,
-) {
+export async function getPaymentOptions(from: AztecAddress, isObsidionDeployerSender = false) {
   const contractServiceInstance = ContractService.getInstance()
   const fpcAddress = await contractServiceInstance.getContractAddress(
     DEFAULT_CONTRACTS.obsidionDeployerFPC,

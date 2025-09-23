@@ -1,4 +1,4 @@
-export const CONTRACT_SERVICE_VERSION = "0.2.0"
+export const CONTRACT_SERVICE_VERSION = "0.3.0"
 export const networks = ["testnet", "sandbox"]
 
 export const DEFAULT_CONTRACTS = {

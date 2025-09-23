@@ -22,7 +22,7 @@ dotenv.config()
 //for the pxe running for the deployment
 
 const PXE_URL = "http://localhost:8081"
-const NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
+const NODE_URL = "https://aztec-testnet-fullnode.zkv.xyz"
 const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 const NETWORK_NAME = "testnet"
 

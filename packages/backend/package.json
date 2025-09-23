@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && pnpm build:sdk",
-    "build:sdk": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/sdk",
+    "build:sdk": "pnpm --prefix ../aztec-contracts build",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "deploy": "vite-node --config vite.config.ts --env-file=.env ./index.ts",
     "test": "vitest run"

@@ -272,7 +272,9 @@ export class ContractService {
       const data = await response.json()
       const contractsData = data[this.storage.getLocalVersion()]
       if (!contractsData) {
-        throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
+        // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
+        console.log(`No data found for version ${this.storage.getLocalVersion()} in registry`)
+        return
       }
 
       // Set the contract addresses into map
