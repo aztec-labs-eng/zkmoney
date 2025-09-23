@@ -120,13 +120,11 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async deployIdentityRegistry(): Promise<IdentityRegistryContract> {
     try {
-      const identityRegistrySecretKey = Fr.random()
-      const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.identityRegistry,
+      )
 
-      const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-
-      const contract = IdentityRegistryContract.deployWithPublicKeys(
-        identityRegistryPublicKeys,
+      const contract = IdentityRegistryContract.deploy(
         this.admin,
         artifact,
         this.admin.getAddress(),
