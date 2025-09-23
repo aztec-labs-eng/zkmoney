@@ -145,21 +145,24 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   # Compile the Noir contract with VERSION environment variable
   VERSION=$VERSION aztec-nargo compile --silence-warnings
 
+  # Postprocess the Noir contract, generates the VKEYS
+  VERSION=$VERSION aztec-postprocess-contract 
+
   # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
     rm codegenCache.json
   fi
 
   # 4) Generate artifacts using aztec codegen
-  # if should_skip "$CONTRACT_DIR"; then
-  #   echo "Skipping aztec codegen for: $CONTRACT_DIR"
-  # else
-  #   # Run codegen with error handling - if it fails, log the error but continue
-  #   echo "Running codegen for: $CONTRACT_DIR"
-  #   if ! npx noirnia-cli codegen ./ -o $ARTIFACTS_DIR; then
-  #     echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
-  #   fi
-  # fi
+  if should_skip "$CONTRACT_DIR"; then
+    echo "Skipping aztec codegen for: $CONTRACT_DIR"
+  else
+    # Run codegen with error handling - if it fails, log the error but continue
+    echo "Running codegen for: $CONTRACT_DIR"
+    if !aztec-nargo codegen ./ -o $ARTIFACTS_DIR; then
+      echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
+    fi
+  fi
 
   # 5) Copy target folder contents to the central target directory
   if [ -d "./target" ]; then

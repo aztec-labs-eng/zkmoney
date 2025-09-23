@@ -74,6 +74,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
 
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
+      from: user.getAddress(),
       fee: { paymentMethod },
       txNonce: Fr.random(),
       cancellable: true,
@@ -114,12 +115,10 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     console.log("ZkID from address matches expected zkID:", retrievedZkID.toString())
   })
 
-  it.skip("should remove a zkID from the registry using IdentityRegistryService", async () => {
-    //again this will fail with the fixtures as the zkid is 0
-    //part of the check in the contract is that the zkid is not 0
-
+  it("should remove a zkID from the registry using IdentityRegistryService", async () => {
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
+      from: user.getAddress(),
       fee: { paymentMethod },
       txNonce: Fr.random(),
       cancellable: true,
@@ -139,6 +138,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
       sendOptions,
     )
 
+    await result.txPromise
     expect(result).toBeDefined()
     expect(result.txHash).toBeDefined()
     console.log("Removed zkID with proof - transaction hash:", result.txHash.toString())
