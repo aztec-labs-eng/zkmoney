@@ -189,7 +189,7 @@ export async function deployContracts(
         obsidionDeployerFPC,
         webauthnModuleArtifact,
       )
-        .send({ fee })
+        .send({ from: obsidionDeployerFPC.getAddress(), fee })
         .wait({
           timeout,
         })
@@ -206,7 +206,7 @@ export async function deployContracts(
     try {
       console.log("Deploying DevModule...")
       const devModule = await DevModuleContract.deploy(obsidionDeployerFPC, devModuleArtifact)
-        .send({ fee })
+        .send({ from: obsidionDeployerFPC.getAddress(), fee })
         .wait({
           timeout,
         })
@@ -289,7 +289,7 @@ export async function deployContracts(
       await pxe.registerContract({ instance: instance, artifact: escrowArtifact })
       await pxe.registerAccount(secret, partialAddress)
       console.log("checking escrow send")
-      await escrow.send({ fee }).wait({
+      await escrow.send({ from: obsidionDeployerFPC.getAddress(), fee }).wait({
         timeout,
       })
     } catch (error) {
@@ -304,6 +304,7 @@ export async function deployContracts(
       // Publicly-register the obsidion account contract class
       const ret = await ObsidionAccountContract.deploy(obsidionDeployerFPC, obsidionAccountArtifact)
         .send({
+          from: obsidionDeployerFPC.getAddress(),
           skipClassPublication: false,
           fee,
         })

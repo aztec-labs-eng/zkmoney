@@ -11,14 +11,12 @@ import {
   deriveKeys,
   Fr,
   makeFetch,
-  PublicKeys,
   PXE,
 } from "@aztec/aztec.js"
 import {
   ContractService,
   isContractArtifact,
   getSponsoredFeePaymentMethod,
-  OBSIDION_DEPLOYER_SECRET_KEY,
   SponsoredFeePaymentMethod,
   ADDRESS_REGISTRY_URL,
   ARTIFACT_REGISTRY_URL,

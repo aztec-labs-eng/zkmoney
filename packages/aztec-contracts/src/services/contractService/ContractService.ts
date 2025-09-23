@@ -17,7 +17,6 @@ import {
 } from "@aztec/stdlib/contract"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
-import { assert } from "ts-essentials"
 import {
   ArtifactOptions,
   ContractName,
