@@ -33,6 +33,7 @@ import {
 } from "./constants.js"
 import { BrowserContractServiceStorage, NodeContractServiceStorage } from "./storage.js"
 import { getHardcodedArtifact } from "./utils.js"
+import { ContractClassMetadata } from "@aztec/stdlib/interfaces/client"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
 
@@ -689,7 +690,6 @@ export class ContractService {
    * Register a contract with PXE
    */
   public async registerContractWithName(contract: ContractName): Promise<void> {
-    console.log(`registerContractWithName: ${contract}`)
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
@@ -709,22 +709,31 @@ export class ContractService {
     contractName?: ContractName,
   ): Promise<void> {
     try {
+      let classMetadata: ContractClassMetadata | null = null
+
       const contractMetadata = await this.pxe.getContractMetadata(contractAddress)
+
+      const isObsidionDeployerFPC = this.isObsidionDeployerFPC(contractAddress)
+
       if (contractMetadata.contractInstance) {
-        const classMetadata = await this.pxe.getContractClassMetadata(
+        classMetadata = await this.pxe.getContractClassMetadata(
           contractMetadata.contractInstance.currentContractClassId,
+          true,
         )
 
         // if instance and artifact are present, we can skip registration unless it's obsidion deployer fpc
-        if (classMetadata.artifact && !this.isObsidionDeployerFPC(contractAddress)) {
-          console.log(`Contract ${contractAddress.toString().slice(0, 6)}... is already registered`)
+        if (classMetadata.artifact && !isObsidionDeployerFPC) {
+          console.log(
+            `Contract ${
+              contractName ?? contractAddress.toString().slice(0, 6) + "..."
+            } is already registered`,
+          )
           return
         }
       }
 
       const contractInstance: ContractInstanceWithAddress | null =
         await this.getContractInstanceWithAddress(contractAddress)
-      console.log(`contractInstance: ${contractInstance}`)
 
       if (!contractInstance) {
         throw new Error(`Contract instance not found for contract at ${contractAddress.toString()}`)
@@ -770,8 +779,14 @@ export class ContractService {
       }
 
       // Register Account if the contract is obsidionDeployerFPC
-      if (this.isObsidionDeployerFPC(contractAddress)) {
+      if (isObsidionDeployerFPC) {
         await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
+
+        // if instance and artifact are present, we can skip registration obsidion deployer fpc
+        if (contractMetadata.contractInstance && classMetadata?.artifact) {
+          console.log(`Contract ObsidionDeployerFPC is already registered`)
+          return
+        }
       }
 
       // Register the contract with PXE
@@ -809,7 +824,7 @@ export class ContractService {
       // Check if the account is already registered
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
       if (registeredAccounts.some((acc) => acc.address.equals(address))) {
-        console.log(`ObsidionDeployerFPC Account is already registered`)
+        console.log(`Account ObsidionDeployerFPC is already registered`)
         return
       }
 

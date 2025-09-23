@@ -92,7 +92,6 @@ export function NavBar({
   }, [])
 
   const handleSidebarItemClick = async (item: string) => {
-    console.log("handleSidebarItemClick", "selectedPage", selectedPage, "item", item)
     if (selectedPage === item) {
       return
     }

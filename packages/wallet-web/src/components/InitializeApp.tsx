@@ -180,29 +180,28 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           DEFAULT_CONTRACTS.identityRegistry,
         )
 
-        // if (!storedIdentityRegistryAddress) {
-        //   // Only deploy if we're at the right phase AND contract doesn't exist
-        //   if (initPhase < 2) return
+        if (!storedIdentityRegistryAddress) {
+          // Only deploy if we're at the right phase AND contract doesn't exist
+          if (initPhase < 2) return
 
-        //   console.log("Deploying new Identity Registry contract...")
+          console.log("Deploying new Identity Registry contract...")
 
-        //   const identityRegistry = await identityRegistryService.deployIdentityRegistry()
+          const identityRegistry = await identityRegistryService.deployIdentityRegistry()
 
-        //   // Save the newly deployed address to storage
-        //   const identityRegistryAddress = identityRegistry.address.toString()
-        //   console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
-        //   contractService.setContractAddress(
-        //     DEFAULT_CONTRACTS.identityRegistry,
-        //     identityRegistry.address,
-        //   )
-        //   console.log("Identity Registry address saved to storage successfully")
+          // Save the newly deployed address to storage
+          const identityRegistryAddress = identityRegistry.address.toString()
+          console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
+          contractService.setContractAddress(
+            DEFAULT_CONTRACTS.identityRegistry,
+            identityRegistry.address,
+          )
+          console.log("Identity Registry address saved to storage successfully")
 
-        //   setIsIdentityRegistryInitialized(true)
-        // } else {
-        //   // Contract already exists, mark as initialized
-        //   setIsIdentityRegistryInitialized(true)
-        // }
-        setIsIdentityRegistryInitialized(true)
+          setIsIdentityRegistryInitialized(true)
+        } else {
+          // Contract already exists, mark as initialized
+          setIsIdentityRegistryInitialized(true)
+        }
       } catch (err) {
         console.error("Identity Registry initialization failed:", err)
         setError(err instanceof Error ? err.message : "Failed to initialize app")

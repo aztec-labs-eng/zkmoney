@@ -151,7 +151,7 @@ export const useIdentityRegistry = () => {
           uniqueIdentifier?: string
           verified: boolean
           result: QueryResult
-          queryResultErrors?: QueryResultErrors
+          queryResultErrors?: Partial<QueryResultErrors>
         }) => {
           console.log("proofs are valid", verified)
           console.log("unique identifier", uniqueIdentifier)

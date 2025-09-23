@@ -706,9 +706,14 @@ export class TokenService extends EventEmitter {
       this.getTokenDecimals(tokenAddress),
     ])
 
-    console.log("tokenName: ", decodedName)
-    console.log("tokenSymbol: ", decodedSymbol)
-    console.log("tokenDecimals: ", parsedDecimals)
+    console.log(
+      "tokenName: ",
+      decodedName,
+      "tokenSymbol: ",
+      decodedSymbol,
+      "tokenDecimals: ",
+      parsedDecimals,
+    )
 
     return {
       name: decodedName,
@@ -785,7 +790,7 @@ export class TokenService extends EventEmitter {
         tokenAddress,
         [],
       )
-      console.log("tokenSymbolFr: ", tokenSymbolFr)
+
       if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
         throw new Error("Failed to get token symbol")
       }

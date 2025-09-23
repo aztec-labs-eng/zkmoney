@@ -303,7 +303,7 @@ if [ "$EXCLUDE_CONTRACT_SERVICE" = false ]; then
 
     # Start PXE on Testnet at port 8082
     print_status "Starting PXE on Testnet at port 8082..."
-    VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
+    VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
     AZTEC_PXE_TESTNET_PID=$!
     print_status "Testnet PXE started with PID: $AZTEC_PXE_TESTNET_PID"
 

@@ -115,11 +115,8 @@ export class FeeJuiceDeployer {
       signinigKey,
       this.aztecNode,
     )
-    console.log("accountContract:", accountContract)
 
-    console.log("secretKey:", secretKey.toString())
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
-    console.log("accountManager:", this.accountManager)
 
     this.logger.info("Obsidion account created:", {
       address: this.accountManager.getAddress().toString(),

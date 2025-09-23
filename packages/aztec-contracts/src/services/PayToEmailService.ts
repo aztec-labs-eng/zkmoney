@@ -261,7 +261,7 @@ export class PayToEmailService extends EventEmitter {
           // Derive public keys for escrow account
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const artifacta = await this.contractService.getArtifactForContract(
-            "accountEscrow" as ContractName,
+            DEFAULT_CONTRACTS.accountEscrow as ContractName,
           )
 
           // Initialize the deployment method
@@ -402,15 +402,14 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", QueueStatus.SIGNING, TransactionProgress.SIGNING)
 
           const artifact = await this.contractService.getArtifactForContract(
-            "accountEscrow" as ContractName,
+            DEFAULT_CONTRACTS.accountEscrow,
           )
 
           // Register account and sender with PXE
           const escrowAddress = await this.getEscrowContractData(secret, sender, paddy, artifact)
 
-          this.contractService.setContractAddress("accountEscrow", escrowAddress)
+          this.contractService.setContractAddress(DEFAULT_CONTRACTS.accountEscrow, escrowAddress)
 
-          console.log("importing token")
           await this.tokenService.fetchTokenInformation(tokenAddressStr)
 
           console.log("escrowAddress: ", escrowAddress.toString())
@@ -503,7 +502,7 @@ export class PayToEmailService extends EventEmitter {
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
           const artifact = await this.contractService.getArtifactForContract(
-            "accountEscrow" as ContractName,
+            DEFAULT_CONTRACTS.accountEscrow as ContractName,
           )
 
           const escrowContract = await AccountEscrowContract.at(

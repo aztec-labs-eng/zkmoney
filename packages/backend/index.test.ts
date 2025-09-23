@@ -5,7 +5,6 @@ import {
   AztecAddress,
   createAztecNodeClient,
   createPXEClient,
-  FeeJuicePaymentMethod,
   Fr,
   makeFetch,
 } from "@aztec/aztec.js"
@@ -19,11 +18,11 @@ dotenv.config()
 
 // pnpm test index.test.ts
 
-// VERSION=1.1.2 aztec start --port 8081 --pxe --pxe.nodeUrl=https://full-node.alpha-testnet.aztec.network --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
+// VERSION=2.0.3 aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
 //for the pxe running for the deployment
 
 const PXE_URL = "http://localhost:8081"
-const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
+const NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
 const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 const NETWORK_NAME = "testnet"
 
@@ -53,7 +52,7 @@ describe("Backend", async () => {
         "obsidionDeployerFPC",
         "webauthnModule",
         "devModule",
-        // "identityRegistry",
+        "identityRegistry",
         "emailRegistry",
         "obsidionAccount",
         "accountEscrow",
