@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { AccountStorage, useBridgeContext, LoadAssetsOptions } from "@obsidion/front-core"
+import { AccountStorage, LoadAssetsOptions, useObsidionBridgeContext } from "@obsidion/front-core"
 import { ObsidionAccountWalletWithKey, TokenService } from "@obsidion/sdk"
 import {
   POPUP_MESSAGE_TYPES,
@@ -31,7 +31,7 @@ export function useCommunicator(params: {
     getConnectionForRequest,
     handleSendResponseToHost,
     getBridge,
-  } = useBridgeContext()
+  } = useObsidionBridgeContext()
 
   // When popup newly creates an account, this event listener is triggered
   // and reloads the account storage in the original page

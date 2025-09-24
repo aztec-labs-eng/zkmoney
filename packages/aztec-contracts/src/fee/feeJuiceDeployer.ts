@@ -248,10 +248,18 @@ export class FeeJuiceDeployer {
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
     console.log("FPC Address:", fpcAddress.toString())
 
+    const l1FeeJuiceBalance = await portalManager
+      .getTokenManager()
+      .getL1TokenBalance(l1Clients.account.address)
+    console.log("L1 Fee Juice Balance:", l1FeeJuiceBalance)
+
+    const mint = l1FeeJuiceBalance < this.feeJuiceAmount
+    console.log("Mint?:", mint, l1FeeJuiceBalance, this.feeJuiceAmount)
+
     // Bridge tokens from L1 to L2
     console.log("Starting bridgeTokensPublic call...")
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
-      await portalManager.bridgeTokensPublic(fpcAddress, this.feeJuiceAmount, true)
+      await portalManager.bridgeTokensPublic(fpcAddress, this.feeJuiceAmount, mint)
     console.log("bridgeTokensPublic completed")
 
     this.logger.info("Waiting for L1->L2 message inclusion...")

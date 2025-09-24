@@ -39,6 +39,8 @@ pnpm test index.test.ts
 tmux new -s address
 # run the script
 node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
+# or
+tsx serve
 ```
 
 ## Artifact Registry

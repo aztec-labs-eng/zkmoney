@@ -109,6 +109,40 @@ export class TokenService extends EventEmitter {
     )
   }
 
+  public async deployDripper(
+    deployerWallet?: ObsidionAccountWalletWithKey | AccountWallet,
+    options?: SendMethodOptions,
+  ): Promise<DripperContract> {
+    await this.ensureContractsRegistered()
+    deployerWallet = deployerWallet ?? this.userWallet
+
+    const dripperArtifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.tokenDripper,
+    )
+
+    try {
+      options = options ?? (await getPaymentOptions(deployerWallet.getAddress(), true))
+
+      const dripper = await DripperContract.deploy(deployerWallet, dripperArtifact)
+        .send({
+          ...options,
+          contractAddressSalt: Fr.random(),
+          universalDeploy: true,
+        })
+        .wait({ timeout: TESTNET_TIMEOUT })
+
+      this.contractService.setContractAddress(
+        DEFAULT_CONTRACTS.tokenDripper,
+        dripper.contract.address,
+      )
+
+      return dripper.contract as DripperContract
+    } catch (error) {
+      console.error("Error deploying dripper:", error)
+      throw error
+    }
+  }
+
   public async deployToken(
     name: string,
     symbol: string,

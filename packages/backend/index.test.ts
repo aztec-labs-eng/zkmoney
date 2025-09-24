@@ -45,19 +45,20 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.2.0", "0.3.0", {
+    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.3.0", "0.3.0", {
       l1Clients,
       uploadArtifacts: true,
-      onlyUploadArtifacts: true,
+      // onlyUploadArtifacts: true,
       includes: [
-        "obsidionDeployerFPC",
-        "webauthnModule",
-        "devModule",
-        "identityRegistry",
-        "emailRegistry",
-        "obsidionAccount",
-        "accountEscrow",
+        // "obsidionDeployerFPC",
+        // "webauthnModule",
+        // "devModule",
+        // "identityRegistry",
+        // "emailRegistry",
+        // "obsidionAccount",
+        // "accountEscrow",
       ],
+      deployLocalTokens: true,
       // tokenAddresses: {
       //   WETH: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
       //   DAI: "0x0e681c896f114ed3c8e31eca23b5741b8f1c48895e636b916daee0ce4f18deb2",

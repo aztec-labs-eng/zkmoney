@@ -25,10 +25,11 @@ import {
   FEE_MULTIPLIER,
   ContractService,
   ContractName,
-  getObsidionDeployerFPCWallet,
   ObsidionAccountContract,
   DEFAULT_CONTRACTS,
+  TokenService,
 } from "@obsidion/sdk"
+import { getObsidionDeployerFPCWallet } from "../aztec-contracts/dist/services/ObsidionDeployerFPCContractClass.js"
 import dotenv from "dotenv"
 import { computeArtifactHash, computePartialAddress } from "@aztec/stdlib/contract"
 import { type ExtendedViemWalletClient } from "@aztec/ethereum"
@@ -42,6 +43,7 @@ type DeployContractOptions = {
   uploadArtifacts?: boolean
   onlyUploadArtifacts?: boolean
   includes?: Exclude<ContractName, "tokenDripper" | "WETH" | "DAI" | "USDC">[]
+  deployLocalTokens?: boolean
   tokenAddresses?: {
     USDC: string
     DAI: string
@@ -106,7 +108,7 @@ export async function deployContracts(
 
   const contractService = ContractService.getInstance(aztecNode, pxe, networkName as any, {
     useHardcodedArtifact: true,
-    useLocalArtifactForToken: false,
+    useLocalArtifactForToken: true,
   })
 
   // get artifacts
@@ -132,7 +134,14 @@ export async function deployContracts(
     DEFAULT_CONTRACTS.identityRegistry,
   )
 
-  const localTokenArtifacts = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+  let localTokenArtifacts: ContractArtifact | undefined = undefined
+  let localDripperArtifact: ContractArtifact | undefined = undefined
+  if (options?.deployLocalTokens) {
+    localTokenArtifacts = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    localDripperArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.tokenDripper,
+    )
+  }
 
   // Upload artifacts if option is enabled
   if (options?.uploadArtifacts) {
@@ -160,7 +169,14 @@ export async function deployContracts(
         await uploadArtifactsToServer(identityRegistryArtifact)
       }
 
-      await uploadArtifactsToServer(localTokenArtifacts)
+      if (options?.deployLocalTokens && localTokenArtifacts) {
+        console.log("Uploading local token artifacts...")
+        await uploadArtifactsToServer(localTokenArtifacts)
+      }
+      if (options?.deployLocalTokens && localDripperArtifact) {
+        console.log("Uploading local dripper artifact...")
+        await uploadArtifactsToServer(localDripperArtifact)
+      }
       console.log("All artifacts uploaded successfully")
 
       if (options.tokenAddresses) {
@@ -215,6 +231,11 @@ export async function deployContracts(
       )
       obsidionDeployerFPC = _obsidionDeployerFPC
       obsidionDeployerFPCSigningKey = _obsidionDeployerFPCSigningKey
+
+      contractService.setContractAddress(
+        DEFAULT_CONTRACTS.obsidionDeployerFPC,
+        _obsidionDeployerFPC.getAddress(),
+      )
     }
 
     console.log("Deployer:", obsidionDeployerFPC.getAddress().toString())
@@ -391,7 +412,10 @@ export async function deployContracts(
   let tokenDripperArtifactHash: string = ""
   let tokenArtifactHash: string = ""
 
-  if (options?.tokenAddresses) {
+  let deployedAddresses: { name: string; address: string }[] = []
+  let deployedDripperAddress: string = ""
+
+  if (options?.tokenAddresses && !options?.deployLocalTokens) {
     const { USDC, tokenDripper } = options.tokenAddresses
 
     const tokenDripperInstance = await aztecNode.getContract(AztecAddress.fromString(tokenDripper))
@@ -425,6 +449,48 @@ export async function deployContracts(
       throw new Error("Token artifact hash not found")
     }
     tokenArtifactHash = contractArtifactHash.toString()
+  } else if (options?.deployLocalTokens && localTokenArtifacts && localDripperArtifact) {
+    try {
+      console.log("Deploying local tokens...")
+
+      const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployerFPC)
+
+      const dripper = await tokenService.deployDripper(obsidionDeployerFPC)
+      deployedDripperAddress = dripper.address.toString()
+      console.log("Dripper deployed at:", deployedDripperAddress)
+
+      tokenDripperArtifactHash = (await computeArtifactHash(localDripperArtifact)).toString()
+      console.log("Dripper artifact hash:", tokenDripperArtifactHash)
+
+      const tokens = [
+        { name: "USDC", symbol: "USDC", decimals: 6 },
+        { name: "DAI", symbol: "DAI", decimals: 9 },
+        { name: "WETH", symbol: "WETH", decimals: 18 },
+      ]
+
+      for (let i = 0; i < 3; i++) {
+        const deployedToken = await tokenService.deployToken(
+          tokens[i].name,
+          tokens[i].symbol,
+          tokens[i].decimals,
+          obsidionDeployerFPC,
+          dripper.address,
+        )
+
+        deployedAddresses.push({
+          name: tokens[i].name,
+          address: deployedToken.address.toString(),
+        })
+      }
+
+      tokenArtifactHash = (await computeArtifactHash(localTokenArtifacts)).toString()
+      console.log("Token artifact hash:", tokenArtifactHash)
+
+      console.log("Local tokens deployed:", deployedAddresses)
+    } catch (error) {
+      console.error("Error deploying local tokens:", error)
+      throw error
+    }
   }
 
   // Read existing deployed contracts data
@@ -548,32 +614,32 @@ export async function deployContracts(
   }
 
   // Update token addresses and artifact hashes if tokenAddresses option is provided
-  if (options?.tokenAddresses) {
+  if (options?.tokenAddresses || (options?.deployLocalTokens && deployedAddresses.length > 0)) {
     updatedContractInfo.USDC = {
       address: {
         ...existingContractInfo.USDC.address,
-        [networkName]: options.tokenAddresses?.USDC!,
+        [networkName]: options.tokenAddresses?.USDC || deployedAddresses[0].address,
       },
       artifactHash: tokenArtifactHash,
     }
     updatedContractInfo.DAI = {
       address: {
         ...existingContractInfo.DAI.address,
-        [networkName]: options.tokenAddresses?.DAI!,
+        [networkName]: options.tokenAddresses?.DAI || deployedAddresses[1].address,
       },
       artifactHash: tokenArtifactHash,
     }
     updatedContractInfo.WETH = {
       address: {
         ...existingContractInfo.WETH.address,
-        [networkName]: options.tokenAddresses?.WETH!,
+        [networkName]: options.tokenAddresses?.WETH || deployedAddresses[2].address,
       },
       artifactHash: tokenArtifactHash,
     }
     updatedContractInfo.tokenDripper = {
       address: {
         ...existingContractInfo.tokenDripper.address,
-        [networkName]: options.tokenAddresses?.tokenDripper!,
+        [networkName]: options.tokenAddresses?.tokenDripper || deployedDripperAddress,
       },
       artifactHash: tokenDripperArtifactHash,
     }
@@ -598,6 +664,8 @@ export async function deployContracts(
     [newVersion]: updatedContractInfo,
   }
 
+  console.log("contractInfoByVersion: ", contractInfoByVersion[newVersion])
+
   writeFileSync(
     "./address-registry/deployed-contracts.json",
     JSON.stringify(contractInfoByVersion, null, 2),
@@ -620,7 +688,7 @@ const getDeployedObsidionDeployerFPC = async (
   const contractInfo = JSON.parse(
     readFileSync("./address-registry/deployed-contracts.json", "utf8"),
   )
-  console.log("contractInfo", contractInfo)
+
   const signingKey = contractInfo[version].obsidionDeployerFPC.signingKey[networkName]
   const obsidionDeployerFPCAddress = AztecAddress.fromString(
     contractInfo[version].obsidionDeployerFPC.address[networkName],
@@ -638,10 +706,14 @@ const getDeployedObsidionDeployerFPC = async (
       GrumpkinScalar.fromString(signingKey),
     )
   } catch (error) {
+    console.log("error: ", error)
     console.log("obsidionDeployerFPCWallet not found in pxe, so fetching from node")
     // in case pxe is no longer the instance that deployed the contract
     const node = createAztecNodeClient(nodeUrl)
+
+    console.log("obsidionDeployerFPCAddress: ", obsidionDeployerFPCAddress.toString())
     const contract = await node.getContract(obsidionDeployerFPCAddress)
+    console.log("contract: ", contract)
     if (!contract) {
       throw new Error("Contract not found")
     }

@@ -310,25 +310,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const storedETHAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.WETH)
 
         if (!storedDripperAddress || !storedUSDCAddress || !storedDAIAddress || !storedETHAddress) {
+          const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployer)
+
           if (!storedDripperAddress) {
             // Only deploy if we're at the right phase AND contract doesn't exist
             if (initPhase < 3) return
 
             console.log("Deploying new Dripper contract...")
-            const options = await getPaymentOptions(obsidionDeployer.getAddress(), true)
-            const { DripperContract } = await import("@obsidion/sdk")
-            const dripperArtifact = await contractService.getArtifactForContract(
-              DEFAULT_CONTRACTS.tokenDripper,
-            )
 
-            const dripper = await DripperContract.deploy(obsidionDeployer, dripperArtifact)
-              .send(options)
-              .deployed()
-
-            contractService.setContractAddress(DEFAULT_CONTRACTS.tokenDripper, dripper.address)
+            await tokenService.deployDripper(obsidionDeployer)
           }
-
-          const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           if (!storedUSDCAddress) {
             // Only deploy if we're at the right phase AND contracts don't exist

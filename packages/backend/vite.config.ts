@@ -1,12 +1,18 @@
 import { defineConfig } from "vitest/config"
+import path from "path"
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@obsidion/sdk": path.resolve(__dirname, "../aztec-contracts/dist/index.js"),
+    },
+  },
   test: {
     include: ["**/*.test.{js,ts}"],
     hookTimeout: 9999999,
     testTimeout: 9999999,
     deps: {
-      inline: [/@zkpassport\/utils/],
+      inline: [/@zkpassport\/utils/, /@obsidion\/sdk/],
     },
   },
 })

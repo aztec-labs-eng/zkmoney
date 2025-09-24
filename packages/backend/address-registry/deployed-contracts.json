@@ -237,5 +237,80 @@
     "accountEscrow": {
       "artifactHash": "0x1983f729767d16106b8e180fcab2eadbe737c836ad90f44c38574aa63ae86fe8"
     }
+  },
+  "0.3.0": {
+    "obsidionDeployerFPC": {
+      "address": {
+        "testnet": "0x11e10a818df3a27bf0d44490efe0284070da8de4dbaa0a6fff5b4abc853e837f",
+        "mainnet": ""
+      },
+      "artifactHash": "0x24effd601215eb2a3aa94ad354ad029e113a7e30f7ae59ebc4c43bc7faec1204",
+      "signingKey": {
+        "testnet": "0x1e78609174f7a6744565658f486964f9105ad7e8c1469aa466c994b447be9675",
+        "mainnet": ""
+      }
+    },
+    "webauthnModule": {
+      "address": {
+        "testnet": "0x11e5a31c8b5e067d7b411e5219f8569158eb4afd454c05b0192c6dbdfddb38d9",
+        "mainnet": ""
+      },
+      "artifactHash": "0x249d190fe4475713912a56400a9d58bceb49979fabe241f5db3f3d7a0e7b71f5"
+    },
+    "devModule": {
+      "address": {
+        "testnet": "0x1e23652b0fd949760118da3a3ec2933dbb3c4bcdb44432ccd7a0749f485be72c",
+        "mainnet": ""
+      },
+      "artifactHash": "0x0487469204ad8e023ebbc847acc85c7d9986cc82f76fc1e91e4a0e7182102c27"
+    },
+    "emailRegistry": {
+      "address": {
+        "testnet": "0x18603f91e0fa0712a6e46ef0a00a972fc7ec83f13ba409488ece8dcd59f643aa",
+        "mainnet": ""
+      },
+      "artifactHash": "0x12a4181bdb38601df3a67c44008e3f0e3ceba26ea8c6f3b0923d6ec7d483a067"
+    },
+    "identityRegistry": {
+      "address": {
+        "testnet": "0x137193f99d5972c66e4bce51a36e1aac5a22b46cdc476a2d26b20fc550af7af5",
+        "mainnet": ""
+      },
+      "artifactHash": "0x06c9cb3d729f8c270b8df69d4168e78b099c90de4c8d18831d5a85f92a4acad0"
+    },
+    "USDC": {
+      "address": {
+        "testnet": "0x1c0129c0cf2fe0c98818d9750761cbc1123dc95fb0dceddf09a583288944820f",
+        "mainnet": ""
+      },
+      "artifactHash": "0x0e66769e60af5fe8bc0d9b9df5537c63b875011d2e27c6eef776fd5351e1f8da"
+    },
+    "DAI": {
+      "address": {
+        "testnet": "0x040311bd1040f87588e6790c6c5e831f0e3322af047aaaed2a7f7f0fc9f9d9c0",
+        "mainnet": ""
+      },
+      "artifactHash": "0x0e66769e60af5fe8bc0d9b9df5537c63b875011d2e27c6eef776fd5351e1f8da"
+    },
+    "WETH": {
+      "address": {
+        "testnet": "0x21ad39c132f79b0593f77de4ebc01d239207b6aa87a44e7702e9fe2af3779d53",
+        "mainnet": ""
+      },
+      "artifactHash": "0x0e66769e60af5fe8bc0d9b9df5537c63b875011d2e27c6eef776fd5351e1f8da"
+    },
+    "tokenDripper": {
+      "address": {
+        "testnet": "0x1df9a90e65348cb3ed498e92fead8ecf29347d4dfd1bbadeeff06d557bb41715",
+        "mainnet": ""
+      },
+      "artifactHash": "0x14c2d55cffedaec983663bf74590acabbb8411e0414b49548a77ba6bbf4347da"
+    },
+    "obsidionAccount": {
+      "artifactHash": "0x15ef4a3e56d492dd8b595e7101e3962c2ff7713eb8d2725c9658b440598a4412"
+    },
+    "accountEscrow": {
+      "artifactHash": "0x0840b36a9cf933ed7c4f260ad3760ee072fdedc3c2d07033de227613e6b5fe6b"
+    }
   }
 }
