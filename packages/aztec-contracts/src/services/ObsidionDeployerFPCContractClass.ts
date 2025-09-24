@@ -148,7 +148,6 @@ async function _getObsidionDeployerFPCWallet(
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<AccountWallet> {
-  console.log(`_getObsidionDeployerFPCWallet: ${address}`)
   const contractService = ContractService.getInstance()
 
   if (!address || !signingPrivateKey) {

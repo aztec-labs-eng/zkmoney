@@ -162,7 +162,6 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     await updateAssetPrices()
 
     if (tokensToLoad.length === 0) {
-      console.log("No tokens found. len: ", tokensToLoad.length)
       setAssets([])
       setAssetsLoading(false)
       return
@@ -403,12 +402,6 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
 
         ASSET_CONSTANTS.DAI.price = 1.0
         ASSET_CONSTANTS.USDC.price = 1.0
-
-        console.log("Updated asset prices from server:", {
-          WETH: ASSET_CONSTANTS.WETH.price,
-          DAI: ASSET_CONSTANTS.DAI.price,
-          USDC: ASSET_CONSTANTS.USDC.price,
-        })
       } else {
         // If tokenService is null, fetch from local storage
         const storedEthPrice = await TokenPriceStorage.get().getTokenPrice("ethereum")
@@ -430,12 +423,6 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
         if (storedUsdcPrice) {
           ASSET_CONSTANTS.USDC.price = storedUsdcPrice.usd
         }
-
-        console.log("Updated asset prices from local storage:", {
-          WETH: ASSET_CONSTANTS.WETH.price,
-          DAI: ASSET_CONSTANTS.DAI.price,
-          USDC: ASSET_CONSTANTS.USDC.price,
-        })
       }
 
       return true
