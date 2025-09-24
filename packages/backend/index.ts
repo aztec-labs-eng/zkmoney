@@ -40,6 +40,7 @@ type DeployContractOptions = {
   deployerOfDeployerFPC?: AccountWallet
   l1Clients?: ExtendedViemWalletClient
   uploadArtifacts?: boolean
+  onlyUploadArtifacts?: boolean
   includes?: Exclude<ContractName, "tokenDripper" | "WETH" | "DAI" | "USDC">[]
   tokenAddresses?: {
     USDC: string
@@ -130,6 +131,49 @@ export async function deployContracts(
   const identityRegistryArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.identityRegistry,
   )
+
+  const localTokenArtifacts = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+
+  // Upload artifacts if option is enabled
+  if (options?.uploadArtifacts) {
+    console.log("Uploading artifacts to server...")
+    try {
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
+        await uploadArtifactsToServer(obsidionDeployerFPCArtifact)
+      }
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.webauthnModule)) {
+        await uploadArtifactsToServer(webauthnModuleArtifact)
+      }
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.devModule)) {
+        await uploadArtifactsToServer(devModuleArtifact)
+      }
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.accountEscrow)) {
+        await uploadArtifactsToServer(escrowArtifact)
+      }
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionAccount)) {
+        await uploadArtifactsToServer(obsidionAccountArtifact)
+      }
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.emailRegistry)) {
+        await uploadArtifactsToServer(emailRegistryArtifact)
+      }
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.identityRegistry)) {
+        await uploadArtifactsToServer(identityRegistryArtifact)
+      }
+
+      await uploadArtifactsToServer(localTokenArtifacts)
+      console.log("All artifacts uploaded successfully")
+
+      if (options.tokenAddresses) {
+        // TODO: use wonderland's npm package to upload the token artifacts to the server
+      }
+
+      if (options?.onlyUploadArtifacts) {
+        return
+      }
+    } catch (error) {
+      console.error("Error uploading artifacts:", error)
+    }
+  }
 
   let obsidionDeployerFPC: AccountWallet
   let obsidionDeployerFPCSigningKey: string
@@ -381,41 +425,6 @@ export async function deployContracts(
       throw new Error("Token artifact hash not found")
     }
     tokenArtifactHash = contractArtifactHash.toString()
-  }
-
-  // Upload artifacts if option is enabled
-  if (options?.uploadArtifacts) {
-    console.log("Uploading artifacts to server...")
-    try {
-      if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
-        await uploadArtifactsToServer(obsidionDeployerFPCArtifact)
-      }
-      if (options?.includes?.includes(DEFAULT_CONTRACTS.webauthnModule)) {
-        await uploadArtifactsToServer(webauthnModuleArtifact)
-      }
-      if (options?.includes?.includes(DEFAULT_CONTRACTS.devModule)) {
-        await uploadArtifactsToServer(devModuleArtifact)
-      }
-      if (options?.includes?.includes(DEFAULT_CONTRACTS.accountEscrow)) {
-        await uploadArtifactsToServer(escrowArtifact)
-      }
-      if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionAccount)) {
-        await uploadArtifactsToServer(obsidionAccountArtifact)
-      }
-      if (options?.includes?.includes(DEFAULT_CONTRACTS.emailRegistry)) {
-        await uploadArtifactsToServer(emailRegistryArtifact)
-      }
-      if (options?.includes?.includes(DEFAULT_CONTRACTS.identityRegistry)) {
-        await uploadArtifactsToServer(identityRegistryArtifact)
-      }
-      console.log("All artifacts uploaded successfully")
-
-      if (options.tokenAddresses) {
-        // TODO: use wonderland's npm package to upload the token artifacts to the server
-      }
-    } catch (error) {
-      console.error("Error uploading artifacts:", error)
-    }
   }
 
   // Read existing deployed contracts data

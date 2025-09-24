@@ -48,6 +48,7 @@ describe("Backend", async () => {
     await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.2.0", "0.3.0", {
       l1Clients,
       uploadArtifacts: true,
+      onlyUploadArtifacts: true,
       includes: [
         "obsidionDeployerFPC",
         "webauthnModule",

@@ -1,5 +1,5 @@
-// import { chains } from "@nemi-fi/wallet-sdk"
-import { chains } from "../sdk-mock"
+import { chains } from "@nemi-fi/wallet-sdk"
+// import { chains } from "../sdk-mock"
 import { Hex } from "ox"
 import { NETWORK, NetworkStorage } from "src/backend/storages"
 import { assert } from "ts-essentials"

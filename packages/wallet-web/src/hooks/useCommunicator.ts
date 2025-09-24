@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { AccountStorage, useObsidionBridge, LoadAssetsOptions } from "@obsidion/front-core"
+import { AccountStorage, useBridgeContext, LoadAssetsOptions } from "@obsidion/front-core"
 import { ObsidionAccountWalletWithKey, TokenService } from "@obsidion/sdk"
 import {
   POPUP_MESSAGE_TYPES,
@@ -31,7 +31,7 @@ export function useCommunicator(params: {
     getConnectionForRequest,
     handleSendResponseToHost,
     getBridge,
-  } = useObsidionBridge(false)
+  } = useBridgeContext()
 
   // When popup newly creates an account, this event listener is triggered
   // and reloads the account storage in the original page
@@ -102,6 +102,16 @@ export function useCommunicator(params: {
             console.warn("index is invalid or switchAccount is undefined", indexPayload)
           }
           break
+
+        case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ:
+          console.log("Received OBSIDION_LOAD_ASSET_REQ request", tokenService, loadAssets)
+          if (!tokenService) return
+
+          if (loadAssets) {
+            console.log("Loading assets")
+            loadAssets({ bypassLoadingCheck: true })
+          }
+          break
         // Handle other message types if necessary
         default:
           console.warn("Unhandled message type in BroadcastChannel:", message.type)
@@ -113,41 +123,41 @@ export function useCommunicator(params: {
     return () => {
       channelRef.current?.removeEventListener("message", handleMessage)
     }
-  }, [accountExists, obsidionAccount, obsidionRpcService])
+  }, [accountExists, obsidionAccount, obsidionRpcService, tokenService, loadAssets])
 
-  useEffect(() => {
-    if (!tokenService) return
+  // useEffect(() => {
+  //   if (!tokenService) return
 
-    const handleMessage = async (event: MessageEvent) => {
-      console.log("Received event in useAccount: ", event)
-      const isValid = await validateEvent(event)
-      if (!isValid) {
-        console.warn("Invalid message event in useAccount")
-        return
-      }
+  //   const handleMessage = async (event: MessageEvent) => {
+  //     console.log("Received event in useAccount: ", event)
+  //     const isValid = await validateEvent(event)
+  //     if (!isValid) {
+  //       console.warn("Invalid message event in useAccount")
+  //       return
+  //     }
 
-      const message = event.data
-      console.log("message in useAccount: ", message)
+  //     const message = event.data
+  //     console.log("message in useAccount: ", message)
 
-      // Handle specific message types
-      switch (message.type) {
-        case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ:
-          console.log("Received OBSIDION_LOAD_ASSET_REQ request")
-          if (loadAssets) {
-            loadAssets({ bypassLoadingCheck: true })
-          }
-          break
-        default:
-          console.warn("Unhandled message type in BroadcastChannel:", message.type)
-      }
-    }
-    channelRef.current?.addEventListener("message", handleMessage)
+  //     // Handle specific message types
+  //     switch (message.type) {
+  //       case POPUP_MESSAGE_TYPES.OBSIDION_LOAD_ASSET_REQ:
+  //         console.log("Received OBSIDION_LOAD_ASSET_REQ request")
+  //         if (loadAssets) {
+  //           loadAssets({ bypassLoadingCheck: true })
+  //         }
+  //         break
+  //       default:
+  //         console.warn("Unhandled message type in BroadcastChannel:", message.type)
+  //     }
+  //   }
+  //   channelRef.current?.addEventListener("message", handleMessage)
 
-    // Cleanup function to remove the event listener
-    return () => {
-      channelRef.current?.removeEventListener("message", handleMessage)
-    }
-  }, [tokenService, loadAssets, validateEvent, channelRef])
+  //   // Cleanup function to remove the event listener
+  //   return () => {
+  //     channelRef.current?.removeEventListener("message", handleMessage)
+  //   }
+  // }, [tokenService, loadAssets, validateEvent, channelRef])
 
   return {
     obsidionRpcService,

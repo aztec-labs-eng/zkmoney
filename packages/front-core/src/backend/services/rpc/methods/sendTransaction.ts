@@ -10,8 +10,8 @@ import {
 } from "@aztec/aztec.js"
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
-// import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import { decodeCapsules, decodeFunctionCall } from "../sdk-mock"
+import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
+// import { decodeCapsules, decodeFunctionCall } from "../sdk-mock"
 import { ObsidionAccountWalletWithKey, getPaymentOptions, QueueStatus } from "@obsidion/sdk"
 import { AccountStorage, NetworkStorage } from "src/backend"
 import { UIManager } from "../UIManager"
@@ -170,7 +170,7 @@ export const sendTransaction = z
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const options = await getPaymentOptions(account.getAddress(), true)
+      const options = await getPaymentOptions(account.getAddress(), false)
       console.log("options: ", options)
 
       const payload = new ExecutionPayload(

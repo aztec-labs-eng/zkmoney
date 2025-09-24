@@ -14,6 +14,7 @@ import {
 } from "@obsidion/sdk"
 import { useAztecContext, AccountStorage, NetworkStorage } from "@obsidion/front-core"
 import { assert } from "ts-essentials"
+import { useHardcodedArtifact } from "src/utils"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
@@ -54,11 +55,10 @@ export const usePopupAccount = () => {
       const network = await NetworkStorage.get().getNetwork()
       const aztecNode = createAztecNodeClient(network.nodeUrl)
 
-      const isHardcodedArtifact = import.meta.env.VITE_USE_HARDCODED_ARTIFACTS === "true"
-      console.log("isHardcodedArtifact: ", isHardcodedArtifact)
+      console.log("isHardcodedArtifact: ", useHardcodedArtifact)
       ContractService.getInstance(aztecNode, currentPXE, network.type as any, {
-        useHardcodedArtifact: isHardcodedArtifact,
-        useLocalArtifactForToken: isHardcodedArtifact,
+        useHardcodedArtifact: useHardcodedArtifact,
+        useLocalArtifactForToken: useHardcodedArtifact,
       })
 
       const authenticatorService = await getAuthenticatorService(
