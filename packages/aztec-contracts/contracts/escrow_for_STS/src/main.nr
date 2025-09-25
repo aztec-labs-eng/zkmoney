@@ -4,8 +4,8 @@ use dep::aztec::macros::aztec;
 mod notes;
 // mod test;
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+// VERSION=2.0.3 aztec-nargo compile
+// rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
 
 #[aztec]
 contract EscrowForSTS {
@@ -35,7 +35,6 @@ contract EscrowForSTS {
     };
 
     global SCHEDULED_DELAY_CHANGE: u32 = 3; 
-
 
     #[derive(Serialize)]
     #[event]

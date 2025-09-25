@@ -4,8 +4,8 @@ mod utils;
 mod base64;
 mod webauthn_authwit;
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../../src/artifacts
+// VERSION=2.0.3 aztec-nargo compile
+// rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../../src/artifacts
 
 global SIGNATURE_LEN: u32 = 64;
 global AUTHENTICATOR_DATA_LEN: u32 = 37;

@@ -115,7 +115,6 @@ export const sendTransaction = z
       let registerContractPromise
 
       if (contractsRegistered) {
-        console.log("registering contracts...")
         const nodeUrl = (await NetworkStorage.get().getNetwork()).nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         registerContractPromise = registerContracts(
@@ -125,17 +124,14 @@ export const sendTransaction = z
         )
       }
 
-      const signed = await uiManager.changeUIToSignTx({ requestParam })
-      assert(signed, "User rejected signature")
+      const signResult = await uiManager.changeUIToSignTx({ requestParam })
+      assert(signResult, "User rejected signature")
       await uiManager.updateLoadingStatus("loading")
 
-      console.log("resolving pxeInitPromise...")
       const pxe = await pxeInitPromise
-      console.log("pxe resolved")
 
-      console.log("resolving account...")
       const account = await accountPromise
-      console.log("account resolved")
+
       assert(
         account.getAddress().toString() === requestParam.from,
         `Account address mismatch: ${account.getAddress().toString()} !== ${
@@ -143,10 +139,8 @@ export const sendTransaction = z
         }. Caller account doesn't match the current account in the wallet.`,
       )
 
-      console.log("resolving registerContractPromise...")
       await uiManager.updateLoadingStatus("registering")
       await registerContractPromise
-      console.log("registerContractPromise resolved")
 
       await uiManager.updateLoadingStatus("signing")
 

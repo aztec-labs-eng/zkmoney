@@ -65,10 +65,6 @@ export class ZKPassportHelper {
     commitments: bigint[],
     circuitType: CircuitType,
   ): void {
-    console.log("vkey length: ", vkey.length)
-    console.log("formattedProofData length: ", formattedProofData.length)
-    console.log("publicInputs length: ", publicInputs.length)
-    console.log("commitments length: ", commitments.length)
     if (vkey.length !== this.VKEY_SIZE) {
       throw new Error(
         `Invalid vkey size for circuit ${circuitType}: expected ${this.VKEY_SIZE}, got ${vkey.length}`,
@@ -263,7 +259,6 @@ export class ZKPassportHelper {
       formattedProofD.commitments[1] === BigInt(scopedNullifier),
     ]
 
-    console.log("Chain connections:", chainConnections)
     const isValid = chainConnections.every((check) => check)
 
     return { isValid, scopedNullifier }

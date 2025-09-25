@@ -1,8 +1,8 @@
 //this is a prototype of the account escrow contract that porco suggested for send to social accounts
 //this is just email for now
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+// VERSION=2.0.3 aztec-nargo compile
+// rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
 mod notes;
 use dep::aztec::macros::aztec;
 

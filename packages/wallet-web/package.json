@@ -26,6 +26,7 @@
     "@obsidion/bridge": "0.10.2",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
+    "@nemi-fi/wallet-sdk": "file:../../../wallet-sdk",
     "@react-oauth/google": "^0.12.1",
     "@sentry/react": "^9.15.0",
     "@testing-library/react": "^16.3.0",
