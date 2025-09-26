@@ -17,9 +17,14 @@ import {
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
   ZKPassportHelper,
+  CompressedProofHelper,
+  SubCircuitProof,
 } from "../../src"
 import { createAccountWithoutSecretKey, createAztecNode, getContractService } from "../utils"
-import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
+import {
+  bundleProofsFromFixture,
+  getCompressedProofFromFixture,
+} from "../fixtures/zkPassport/zkPassportFixtures"
 import { assert } from "ts-essentials"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
@@ -30,7 +35,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   let identityRegistryService: IdentityRegistryService
   let passportId: bigint
   let paymentMethod: SponsoredFeePaymentMethod
-  let formattedProofs: ContractProofData
+  let formattedProofs: SubCircuitProof
   let zkID: bigint
   let contractService: ContractService
   let node: AztecNode
@@ -61,12 +66,11 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   })
 
   it("should extract the vkeys from the fixture data", async () => {
-    const { proof } = await bundleProofsFromFixture()
+    const proof = await getCompressedProofFromFixture()
+    console.log("proof: ", proof.length)
     //format proofs for contract
-    const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
-    const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
-    assert(formattedProof)
-    formattedProofs = formattedProof
+    const formattedProof = await CompressedProofHelper.formatCompressedProofForContract(proof)
+    formattedProofs = formattedProof!
   })
 
   it("should add a zkID to the registry using IdentityRegistryService", async () => {
@@ -81,7 +85,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     }
 
     // Extract the zkID
-    zkID = formattedProofs.public_inputs.input_d[4]
+    zkID = formattedProofs.public_inputs[6]
 
     // Add zkID to registry
     const result = await identityRegistryService.add_zkID(user, formattedProofs, zkID, sendOptions)

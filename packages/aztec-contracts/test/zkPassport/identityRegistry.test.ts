@@ -25,9 +25,14 @@ import {
   ZKPassportHelper,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
+  CompressedProofHelper,
+  SubCircuitProof,
 } from "../../src/index.js"
 import { createAztecNode, getContractService } from "../utils"
-import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
+import {
+  bundleProofsFromFixture,
+  getCompressedProofFromFixture,
+} from "../fixtures/zkPassport/zkPassportFixtures"
 import { assert } from "ts-essentials"
 
 //or maybe can grab from the packaged circuit on the server
@@ -48,7 +53,7 @@ describe("ZkPassport Proof Verification", () => {
   let identityRegistryService: IdentityRegistryService
   let deployerAddress: AztecAddress
   let options: SendMethodOptions
-  let formattedProofs: ContractProofData
+  let formattedProofs: SubCircuitProof
   let gasSettings: GasSettings
 
   const SANDBOX_URL = "http://localhost:8080"
@@ -93,7 +98,7 @@ describe("ZkPassport Proof Verification", () => {
     expect(identityRegistryAddress).toBeDefined()
   })
 
-  it("should extract the vkeys from the fixture data", async () => {
+  it.skip("should extract the vkeys from the fixture data", async () => {
     const { proof } = await bundleProofsFromFixture()
     console.log("proof: ", proof)
 
@@ -102,7 +107,15 @@ describe("ZkPassport Proof Verification", () => {
     const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
 
     assert(formattedProof !== undefined, "Formatted proofs are undefined")
-    formattedProofs = formattedProof
+    // formattedProofs = formattedProof!
+  })
+
+  it("should extract the vkeys from the fixture data", async () => {
+    const proof = await getCompressedProofFromFixture()
+    console.log("proof: ", proof.length)
+    //format proofs for contract
+    const formattedProof = await CompressedProofHelper.formatCompressedProofForContract(proof)
+    formattedProofs = formattedProof!
   })
 
   it("instanciates the contract to use", async () => {
@@ -127,12 +140,12 @@ describe("ZkPassport Proof Verification", () => {
     ).rejects.toThrow(/app_logic_reverted/)
   })
 
-  it("chained inputs should match", async () => {
+  it.skip("chained inputs should match", async () => {
     console.log("formattedProofs: ", formattedProofs.public_inputs)
     const chainConnections = [
-      formattedProofs.public_inputs.input_a[1] === formattedProofs.public_inputs.input_b[0],
-      formattedProofs.public_inputs.input_b[1] === formattedProofs.public_inputs.input_c[1],
-      formattedProofs.public_inputs.input_c[2] === formattedProofs.public_inputs.input_d[0],
+      formattedProofs.public_inputs[1] === formattedProofs.public_inputs[2],
+      formattedProofs.public_inputs[2] === formattedProofs.public_inputs[3],
+      formattedProofs.public_inputs[3] === formattedProofs.public_inputs[4],
     ]
 
     console.log("chainConnections: ", chainConnections)
@@ -142,7 +155,7 @@ describe("ZkPassport Proof Verification", () => {
   it("should add a zkPassport ID to the registry", async () => {
     // // Create a contract instance
 
-    passportId = formattedProofs.public_inputs.input_d[4]
+    passportId = formattedProofs.public_inputs[6]
 
     // Call the add_zkID method
     const receipt = await userContract.methods

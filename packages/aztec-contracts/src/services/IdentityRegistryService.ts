@@ -1,4 +1,11 @@
-import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import {
+  AccountWallet,
+  AztecAddress,
+  Contract,
+  deriveKeys,
+  Fr,
+  SendMethodOptions,
+} from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
 import {
@@ -14,6 +21,7 @@ import {
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { SubCircuitProof } from "../identity/ZkPassportHelper.js"
 
 export interface ContractProofData {
   vkeys: {
@@ -124,13 +132,14 @@ export class IdentityRegistryService extends EventEmitter {
         DEFAULT_CONTRACTS.identityRegistry,
       )
 
-      const contract = IdentityRegistryContract.deploy(
+      const deploy = await Contract.deploy(
         this.admin,
         artifact,
-        this.admin.getAddress(),
+        [this.admin.getAddress()],
+        "constructor",
       )
 
-      const deployed = await contract
+      const deployed = await deploy
         .send({
           from: this.admin.getAddress(),
         })
@@ -138,7 +147,7 @@ export class IdentityRegistryService extends EventEmitter {
           timeout: TESTNET_TIMEOUT,
         })
       this.identityRegistryAddress = deployed.address
-      return deployed
+      return deployed as IdentityRegistryContract
     } catch (error) {
       console.error("Error deploying identity registry:", error)
       throw error
@@ -175,7 +184,12 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async add_zkID(
     account: ObsidionAccountWalletWithKey | AccountWallet,
-    contractProofData: ContractProofData,
+    contractProofData: {
+      vkey: bigint[]
+      vkey_hash: bigint
+      proof: bigint[]
+      public_inputs: bigint[]
+    },
     zk_id: bigint,
     options?: SendMethodOptions,
   ): Promise<IdentityTransactionResult> {
@@ -190,6 +204,16 @@ export class IdentityRegistryService extends EventEmitter {
       async () => {
         try {
           console.log("Adding user to identity registry...")
+          console.log("contractProofData: ", contractProofData)
+
+          // removes the unused committed inputs
+          const newContractProofData = {
+            vkey: contractProofData.vkey,
+            vkey_hash: contractProofData.vkey_hash,
+            proof: contractProofData.proof,
+            public_inputs: contractProofData.public_inputs,
+          }
+
           const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
           this.emit(
@@ -200,7 +224,7 @@ export class IdentityRegistryService extends EventEmitter {
 
           const tx = identityRegistry
             .withWallet(account)
-            .methods.verify_zkID(contractProofData, zk_id, true, false)
+            .methods.verify_zkID(newContractProofData, zk_id, true, false)
             .send(sendOptions)
 
           const txHash = (await tx.getTxHash()).toString()
@@ -241,7 +265,12 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async remove_zkID_with_proof(
     account: ObsidionAccountWalletWithKey | AccountWallet,
-    contractProofData: ContractProofData,
+    contractProofData: {
+      vkey: bigint[]
+      vkey_hash: bigint
+      proof: bigint[]
+      public_inputs: bigint[]
+    },
     zk_id: bigint,
     options?: SendMethodOptions,
   ): Promise<IdentityTransactionResult> {
@@ -258,6 +287,14 @@ export class IdentityRegistryService extends EventEmitter {
           console.log("Removing user from identity registry...")
           const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
+          // removes the unused committed inputs
+          const newContractProofData = {
+            vkey: contractProofData.vkey,
+            vkey_hash: contractProofData.vkey_hash,
+            proof: contractProofData.proof,
+            public_inputs: contractProofData.public_inputs,
+          }
+
           this.emit(
             "status",
             QueueStatus.PROVING_AND_SENDING,
@@ -266,7 +303,7 @@ export class IdentityRegistryService extends EventEmitter {
 
           const tx = identityRegistry
             .withWallet(account)
-            .methods.verify_zkID(contractProofData, zk_id, false, true)
+            .methods.verify_zkID(newContractProofData, zk_id, false, true)
             .send(sendOptions)
 
           const txHash = (await tx.getTxHash()).toString()

@@ -63,7 +63,7 @@ export class IdentityRegistryContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => IdentityRegistryContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(1),
     )
   }
 
@@ -81,7 +81,7 @@ export class IdentityRegistryContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => IdentityRegistryContract.at(address, artifact, w),
-      Array.from(arguments).slice(3),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -179,30 +179,10 @@ export class IdentityRegistryContract extends ContractBase {
     /** verify_zkID(circuitInputs: struct, zk_id: field, add_zkID: boolean, remove_zkID: boolean) */
     verify_zkID: ((
       circuitInputs: {
-        vkeys: {
-          vkey_a: FieldLike[]
-          vkey_b: FieldLike[]
-          vkey_c: FieldLike[]
-          vkey_d: FieldLike[]
-        }
-        vkey_hashes: {
-          vkey_hash_a: FieldLike
-          vkey_hash_b: FieldLike
-          vkey_hash_c: FieldLike
-          vkey_hash_d: FieldLike
-        }
-        proofs: {
-          proof_a: FieldLike[]
-          proof_b: FieldLike[]
-          proof_c: FieldLike[]
-          proof_d: FieldLike[]
-        }
-        public_inputs: {
-          input_a: FieldLike[]
-          input_b: FieldLike[]
-          input_c: FieldLike[]
-          input_d: FieldLike[]
-        }
+        vkey: FieldLike[]
+        vkey_hash: FieldLike
+        proof: FieldLike[]
+        public_inputs: FieldLike[]
       },
       zk_id: FieldLike,
       add_zkID: boolean,

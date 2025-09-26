@@ -6,27 +6,25 @@ use dep::aztec::macros::aztec;
 //has a 1:1 mapping between a zkpassportID and a user address.
 //should be able to be linked, unlinked, needs to verfiy the proof in the function
 
+// We need to make a proper aztec verifier, checking the certificate root etc.
+
 #[aztec]
 contract IdentityRegistry {
+    use crate::types::{HONK_IDENTIFIER, ProofInputs};
     use dep::aztec::{
-        state_vars::{Map, PublicMutable},
         macros::{functions::{initializer, internal, private, public, view}, storage::storage},
         protocol_types::{
+            abis::function_selector::FunctionSelector,
             address::AztecAddress,
-            abis::function_selector::FunctionSelector, 
-            // traits::{Deserialize, Serialize, FromField, ToField}
-            traits::{FromField, ToField}
+            traits::{FromField, ToField},
         },
+        state_vars::{Map, PublicMutable},
     };
-    use std::{verify_proof_with_type};
-    use crate::types::{SubProofInputs, HONK_IDENTIFIER, KEY_HASH};
+    use std::verify_proof_with_type;
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
     global ZERO_FIELD: Field = 0x0000000000000000000000000000000000000000000000000000000000000000;
-   
-
-   
 
     #[storage]
     struct Storage<Context> {
@@ -51,7 +49,6 @@ contract IdentityRegistry {
         }
         truth
     }
-    
 
     #[public]
     #[view]
@@ -77,59 +74,34 @@ contract IdentityRegistry {
     }
 
     #[private]
-    fn verify_zkID(
-        circuitInputs: SubProofInputs,
-        zk_id: Field,
-        add_zkID: bool,
-        remove_zkID: bool,
-    ) {
+    fn verify_zkID(circuitInputs: ProofInputs, zk_id: Field, add_zkID: bool, remove_zkID: bool) {
         //will need to add root certificate registry here
 
-        assert(circuitInputs.public_inputs.input_a[1] == circuitInputs.public_inputs.input_b[0], "comm_out of proof_a does not match comm_in of proof_b");
-        assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[1], "comm_out of proof_b does not match comm_in of proof_c");
-        assert(circuitInputs.public_inputs.input_c[2] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_c does not match comm_in of proof_d");
-        assert(circuitInputs.public_inputs.input_d[4] == zk_id, "scoped nullifier of proof_d does not match zk_id");
+        assert(
+            circuitInputs.public_inputs[6] == zk_id,
+            "scoped nullifier of proof_d does not match zk_id",
+        );
+
         // Verify all proofs
         verify_proof_with_type(
-            circuitInputs.vkeys.vkey_a,
-            circuitInputs.proofs.proof_a,
-            circuitInputs.public_inputs.input_a,
-            circuitInputs.vkey_hashes.vkey_hash_a,
+            circuitInputs.vkey,
+            circuitInputs.proof,
+            circuitInputs.public_inputs,
+            circuitInputs.vkey_hash,
             HONK_IDENTIFIER,
         );
-        verify_proof_with_type(
-            circuitInputs.vkeys.vkey_b,
-            circuitInputs.proofs.proof_b,
-            circuitInputs.public_inputs.input_b,
-            circuitInputs.vkey_hashes.vkey_hash_b,
-            HONK_IDENTIFIER,
-        );
-        verify_proof_with_type(
-            circuitInputs.vkeys.vkey_c,
-            circuitInputs.proofs.proof_c,
-            circuitInputs.public_inputs.input_c,
-            circuitInputs.vkey_hashes.vkey_hash_c,
-            HONK_IDENTIFIER,
-        );
-        verify_proof_with_type(
-            circuitInputs.vkeys.vkey_d,
-            circuitInputs.proofs.proof_d,
-            circuitInputs.public_inputs.input_d,
-            circuitInputs.vkey_hashes.vkey_hash_d,
-            HONK_IDENTIFIER,
-        );
-        
+
         // Add the zkID to storage
         let address = context.msg_sender();
 
         if remove_zkID & !add_zkID {
             IdentityRegistry::at(context.this_address())._remove_zkID(zk_id).enqueue(&mut context);
+        } else {
+            IdentityRegistry::at(context.this_address())._add_zkID(zk_id, address).enqueue(
+                &mut context,
+            );
         }
-        else {
-            IdentityRegistry::at(context.this_address())._add_zkID(zk_id, address).enqueue(&mut context);
-        }
-    } 
-
+    }
 
     #[public]
     #[internal]
@@ -162,8 +134,7 @@ contract IdentityRegistry {
         if passport_id != 0 {
             storage.zkPassportIDtoAddress.at(passport_id).write(ZERO_ADDRESS);
             storage.addressToZKPassportID.at(address).write(0);
-        }
-        else {
+        } else {
             assert(false, "No zkID found for address");
         }
     }
