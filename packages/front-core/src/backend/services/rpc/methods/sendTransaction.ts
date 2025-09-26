@@ -11,7 +11,6 @@ import {
 import { FeeOptions } from "@aztec/entrypoints/interfaces"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-// import { decodeCapsules, decodeFunctionCall } from "../sdk-mock"
 import { ObsidionAccountWalletWithKey, getPaymentOptions, QueueStatus } from "@obsidion/sdk"
 import { AccountStorage, NetworkStorage } from "src/backend"
 import { UIManager } from "../UIManager"
