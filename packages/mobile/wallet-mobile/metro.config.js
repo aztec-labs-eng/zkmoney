@@ -178,7 +178,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
   // Handle ALL @aztec packages - resolve them all from aztec-contracts
   if (moduleName.startsWith("@aztec/")) {
-    const aztecContractsPath = path.resolve(__dirname, "../aztec-contracts/node_modules")
+    const aztecContractsPath = path.resolve(__dirname, "../../aztec-contracts/node_modules")
 
     // For sub-path imports like @aztec/foundation/fields, we need to resolve the base package first
     const basePackageName = moduleName.split("/").slice(0, 2).join("/") // @aztec/foundation
@@ -332,7 +332,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
   // Handle @nemi-fi packages - resolve them from front-core
   if (moduleName.startsWith("@nemi-fi/")) {
-    const frontCorePath = path.resolve(__dirname, "../front-core/node_modules")
+    const frontCorePath = path.resolve(__dirname, "../../front-core/node_modules")
 
     // For sub-path imports like @nemi-fi/wallet-sdk/internal
     const basePackageName = moduleName.split("/").slice(0, 2).join("/") // @nemi-fi/wallet-sdk
@@ -453,7 +453,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 
   // Handle @zkpassport packages - resolve them from aztec-contracts
   if (moduleName.startsWith("@zkpassport/")) {
-    const aztecContractsPath = path.resolve(__dirname, "../aztec-contracts/node_modules")
+    const aztecContractsPath = path.resolve(__dirname, "../../aztec-contracts/node_modules")
 
     // For sub-path imports like @zkpassport/utils/circuits
     const basePackageName = moduleName.split("/").slice(0, 2).join("/") // @zkpassport/utils
@@ -531,9 +531,12 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 // Add node modules resolution for workspace packages
 config.resolver.nodeModulesPaths = [
   path.resolve(__dirname, "node_modules"),
-  path.resolve(__dirname, "../aztec-contracts/node_modules"), // Prioritize aztec-contracts
-  path.resolve(__dirname, "../front-core/node_modules"),
-  path.resolve(__dirname, "../../node_modules"),
+  // path.resolve(__dirname, "../aztec-contracts/node_modules"), // Prioritize aztec-contracts
+  // path.resolve(__dirname, "../front-core/node_modules"),
+  // path.resolve(__dirname, "../../node_modules"),
+  path.resolve(__dirname, "../../aztec-contracts/node_modules"),
+  path.resolve(__dirname, "../../front-core/node_modules"),
+  path.resolve(__dirname, "../../../node_modules"),
 ]
 
 module.exports = withNativeWind(config, { input: "./global.css" })

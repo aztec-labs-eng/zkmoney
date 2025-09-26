@@ -1,0 +1,23 @@
+[package]
+name = "bbswift"
+version = "1.0.0-nightly.20250723"
+authors = ["Porco", "Bartosz Nowak", "Théo Madzou"]
+license = "Apache-2.0"
+edition = "2021"
+
+[lib]
+crate-type = ["staticlib"]
+
+[build-dependencies]
+swift-bridge-build = "0.1"
+
+[dependencies]
+swift-bridge = "0.1"
+bb_rs = { path = "../../../../../aztec-packages/barretenberg/bb_rs"}
+thiserror = "1.0.58"
+tracing = "0.1"
+
+[profile.release]
+strip = "symbols"
+lto = true
+  

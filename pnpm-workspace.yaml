@@ -1,2 +1,9 @@
 packages:
-  - packages/*
+  - packages/aztec-contracts
+  - packages/example-app
+  - packages/front-core
+  - packages/backend
+  - packages/wallet-web
+  - packages/mobile/wallet-mobile
+  - packages/mobile/bb-swift
+  - packages/mobile/bb-rn.js

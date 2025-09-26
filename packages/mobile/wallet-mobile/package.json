@@ -10,8 +10,8 @@
     "ios:build": "pnpm build:all && EXPO_IOS_SIMULATOR_DEVICE_NAME='iPhone 16' npx expo start --ios --go --clear --port 5273",
     "web": "pnpm build:all && expo start --web --port 5273",
     "build:all": "pnpm build:sdk && pnpm build:core && pnpm build:foundation",
-    "build:core": "pnpm --prefix ../front-core build",
-    "build:sdk": "pnpm --prefix ../aztec-contracts build",
+    "build:core": "pnpm --prefix ../../front-core build",
+    "build:sdk": "pnpm --prefix ../../aztec-contracts build",
     "build:foundation": "pnpm --prefix foundation build"
   },
   "dependencies": {

@@ -1,0 +1,6 @@
+.artifacts
+.build
+Frameworks
+.DS_Store
+target
+lib/

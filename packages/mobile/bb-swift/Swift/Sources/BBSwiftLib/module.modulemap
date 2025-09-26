@@ -1,0 +1,5 @@
+module BBSwiftLib {
+    header "BBSwiftLib.h"
+    link "bbswift"
+    export *
+} 
