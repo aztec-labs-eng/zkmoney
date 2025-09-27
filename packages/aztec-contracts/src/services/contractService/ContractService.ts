@@ -9,12 +9,13 @@ import {
   AccountWallet,
   Contract,
 } from "@aztec/aztec.js"
-import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
 import {
   CompleteAddress,
   computePartialAddress,
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
+import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
+import { ContractClassMetadata } from "@aztec/stdlib/interfaces/client"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
 import {
@@ -33,7 +34,6 @@ import {
 } from "./constants.js"
 import { BrowserContractServiceStorage, NodeContractServiceStorage } from "./storage.js"
 import { getHardcodedArtifact } from "./utils.js"
-import { ContractClassMetadata } from "@aztec/stdlib/interfaces/client"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
 
