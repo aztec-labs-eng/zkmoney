@@ -252,66 +252,79 @@ export class ContractService {
     this.fetch = fetchFunction
   }
 
+  private fetchAddressPromise: Promise<void> | null = null
+
   /**
    * Fetch registry data from the Obsidion registry
    */
   public async fetchAddressesForRegistry(): Promise<void> {
+    if (this.fetchAddressPromise) {
+      return await this.fetchAddressPromise
+    }
+
     console.log(`fetchAddressesForRegistry...`)
 
     // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
     if (this.artifactOptions.useHardcodedArtifact && this.network === "sandbox") return
 
-    try {
-      // TODO: make this promise
-      const response = await this.fetch(this.addressRegistryURL)
+    // Create and store the promise to prevent duplicate fetches
+    this.fetchAddressPromise = (async () => {
+      try {
+        const response = await this.fetch(this.addressRegistryURL)
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch registry: ${response.statusText}`)
-      }
+        if (!response.ok) {
+          throw new Error(`Failed to fetch registry: ${response.statusText}`)
+        }
 
-      const data = await response.json()
-      const contractsData = data[this.storage.getLocalVersion()]
-      if (!contractsData) {
-        // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
-        console.log(`No data found for version ${this.storage.getLocalVersion()} in registry`)
-        return
-      }
+        const data = await response.json()
+        const contractsData = data[this.storage.getLocalVersion()]
+        if (!contractsData) {
+          // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
+          console.log(`No data found for version ${this.storage.getLocalVersion()} in registry`)
+          return
+        }
 
-      // Set the contract addresses into map
-      for (const contract of this.contracts) {
-        const contractData = contractsData[contract]
+        // Set the contract addresses into map
+        for (const contract of this.contracts) {
+          const contractData = contractsData[contract]
 
-        // address is a nested object in the registry
-        const rawAddress = contractData.address?.[this.network]
-        if (rawAddress && typeof rawAddress === "string") {
-          try {
-            const address = AztecAddress.fromString(rawAddress)
-            this.storage.setContractAddress(contract, address)
-          } catch (error) {
-            console.error(`Error parsing address for ${contract}:`, error)
+          // address is a nested object in the registry
+          const rawAddress = contractData.address?.[this.network]
+          if (rawAddress && typeof rawAddress === "string") {
+            try {
+              const address = AztecAddress.fromString(rawAddress)
+              this.storage.setContractAddress(contract, address)
+            } catch (error) {
+              console.error(`Error parsing address for ${contract}:`, error)
+            }
+          }
+
+          const artifactHash = contractData.artifactHash
+          if (artifactHash) {
+            this.storage.setArtifactHashCache(contract, artifactHash)
+          }
+
+          // special cases
+          const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
+          if (obsidionDeployerFPCSigningKey) {
+            this.setMyscContractData(
+              MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+              obsidionDeployerFPCSigningKey,
+            )
           }
         }
-
-        const artifactHash = contractData.artifactHash
-        if (artifactHash) {
-          this.storage.setArtifactHashCache(contract, artifactHash)
-        }
-
-        // special cases
-        const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
-        if (obsidionDeployerFPCSigningKey) {
-          this.setMyscContractData(
-            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-            obsidionDeployerFPCSigningKey,
-          )
-        }
+      } catch (error) {
+        console.error("Error fetching contract registry:", error)
+        // Clear the promise on error so it can be retried
+        this.fetchAddressPromise = null
+        throw error
+      } finally {
+        // Clear the promise after completion (success or failure)
+        this.fetchAddressPromise = null
       }
+    })()
 
-      // return data
-    } catch (error) {
-      console.error("Error fetching contract registry:", error)
-      throw error
-    }
+    return await this.fetchAddressPromise
   }
 
   /**
@@ -329,7 +342,7 @@ export class ContractService {
     const hasAnyContractAddress = this.storage.getContractAddressMap().size > 0
     const hasContract = this.contracts.some((contract) => this.storage.getContractAddress(contract))
     if (!hasAnyContractAddress || !hasContract) {
-      console.log(`Contract address map is empty, loading addresses first...`)
+      // console.log(`Contract address map is empty, loading addresses first...`)
       await this.fetchAddressesForRegistry()
     }
   }

@@ -87,7 +87,7 @@ type ContractInfo = {
   }
 }
 
-type ContractInfoByVersion = {
+export type ContractInfoByVersion = {
   [version: string]: ContractInfo
 }
 
