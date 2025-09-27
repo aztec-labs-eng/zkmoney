@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react"
-import { AccountProvider, UIConfigProvider, AssetProvider, NetworkProvider } from "src/contexts"
+import {
+  AccountProvider,
+  UIConfigProvider,
+  AssetProvider,
+  AztecProvider,
+} from "@obsidion/front-core"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { AddressBook } from "src/components/AddressBook"
 
@@ -43,7 +48,7 @@ const meta = {
       <div className="dark">
         <div className="w-[600px] h-[600px] relative bg-white dark:bg-gray-800 shadow-xl">
           <UIConfigProvider>
-            <NetworkProvider>
+            <AztecProvider>
               <AccountProvider>
                 <AssetProvider>
                   <GoogleOAuthProvider clientId={CLIENT_ID}>
@@ -51,7 +56,7 @@ const meta = {
                   </GoogleOAuthProvider>
                 </AssetProvider>
               </AccountProvider>
-            </NetworkProvider>
+            </AztecProvider>
           </UIConfigProvider>
         </div>
       </div>

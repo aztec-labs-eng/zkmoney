@@ -1,23 +1,19 @@
 import { Edit, ListRestart, Loader2, Plus, Trash2 } from "lucide-react"
 import { NetworkModal } from "../modals"
-import { useNetworks } from "src/hooks/useNetworks"
+import { useNetworks, NetworkConfig } from "@obsidion/front-core"
 import { useEffect, useState } from "react"
-import { NetworkConfig } from "src/backend"
 
 export function Networks() {
   const {
     networks,
-    isAddModalOpen,
     isEditModalOpen,
     editingNetwork,
     selectedNetwork,
     isSwitchingNetwork,
     sortedNetworks,
-    setIsAddModalOpen,
     setIsEditModalOpen,
     setEditingNetwork,
     handleSwitchNetwork,
-    handleAddNetwork,
     handleRemoveNetwork,
     handleEditNetwork,
     handleResetNetwork,
@@ -77,7 +73,16 @@ export function Networks() {
                             <button
                               type="button"
                               className="p-2 text-gray-400 hover:text-yellow-500 dark:text-gray-500 dark:hover:text-yellow-400 rounded-md hover:bg-yellow-50 dark:hover:bg-yellow-900/20 transition-colors mr-2"
-                              onClick={() => handleResetNetwork(false)}
+                              onClick={async () => {
+                                const message = `Are you sure you want to reset all data for Sandbox? This will clear all accounts, balances, tokens, and contacts for this network.`
+
+                                if (window.confirm(message)) {
+                                  const success = await handleResetNetwork()
+                                  if (success) {
+                                    window.location.reload()
+                                  }
+                                }
+                              }}
                               aria-label="Reset network"
                             >
                               <ListRestart className="w-4 h-4" />
@@ -91,9 +96,13 @@ export function Networks() {
                           <div className="group relative">
                             <button
                               className="p-2 text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors mr-2"
-                              onClick={(e) => {
+                              onClick={async (e) => {
                                 e.preventDefault()
-                                handleRemoveNetwork(network)
+                                const message = `Are you sure you want to remove the ${network.displayName} network?`
+
+                                if (window.confirm(message)) {
+                                  await handleRemoveNetwork(network)
+                                }
                               }}
                               aria-label="Remove network"
                             >
@@ -155,7 +164,10 @@ export function Networks() {
               <button
                 type="button"
                 disabled={_selectedNetwork.current}
-                onClick={() => handleSwitchNetwork(_selectedNetwork)}
+                onClick={async () => {
+                  await handleSwitchNetwork(_selectedNetwork)
+                  window.location.reload()
+                }}
                 className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Switch Network

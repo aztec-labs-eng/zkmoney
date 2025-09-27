@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -59,13 +57,13 @@ export class IdentityRegistryContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, admin: AztecAddressLike, artifact: ContractArtifact) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, admin: AztecAddressLike) {
     return new DeployMethod<IdentityRegistryContract>(
       PublicKeys.default(),
       wallet,
       artifact,
       (address, w) => IdentityRegistryContract.at(address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -75,15 +73,15 @@ export class IdentityRegistryContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    admin: AztecAddressLike,
     artifact: ContractArtifact,
+    admin: AztecAddressLike,
   ) {
     return new DeployMethod<IdentityRegistryContract>(
       publicKeys,
       wallet,
       artifact,
       (address, w) => IdentityRegistryContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 

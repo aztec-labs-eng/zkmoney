@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react"
-import { AccountProvider, UIConfigProvider, AssetProvider, NetworkProvider } from "src/contexts"
+import {
+  AccountProvider,
+  UIConfigProvider,
+  AssetProvider,
+  AztecProvider,
+} from "@obsidion/front-core"
 import { GoogleOAuthProvider } from "@react-oauth/google"
 import { EmailPayments } from "../components/PayToEmail/EmailPayments"
 import { BrowserRouter } from "react-router-dom"
@@ -49,7 +54,7 @@ const mockAssetContext = {
 }
 
 // Mock network context
-const mockNetworkContext = {
+const mockAztecContext = {
   pxe: {
     getBlockNumber: async () => 12345,
     registerAccount: async () => {},
@@ -74,7 +79,7 @@ const meta = {
       <div className="dark">
         <div className="w-[800px] min-h-[600px] relative bg-white dark:bg-gray-800 shadow-xl p-0 overflow-hidden">
           <UIConfigProvider>
-            <NetworkProvider>
+            <AztecProvider>
               <AccountProvider>
                 <AssetProvider>
                   <GoogleOAuthProvider clientId={CLIENT_ID}>
@@ -84,7 +89,7 @@ const meta = {
                   </GoogleOAuthProvider>
                 </AssetProvider>
               </AccountProvider>
-            </NetworkProvider>
+            </AztecProvider>
           </UIConfigProvider>
         </div>
       </div>

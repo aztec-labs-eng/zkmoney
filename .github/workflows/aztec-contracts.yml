@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  AZTEC_VERSION: 1.1.2
+  AZTEC_VERSION: 2.0.3
 
 jobs:
   test:
@@ -75,7 +75,7 @@ jobs:
 
       - name: Start PXE on Testnet
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io --rollup-version 1714840162 &
           # Wait for pxe to be ready (adjust sleep time if needed)
           sleep 10
 
@@ -142,7 +142,7 @@ jobs:
 
       - name: Start PXE on Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8081 --pxe --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=http://localhost:8545 &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8081 --pxe --pxe.nodeUrl=http://localhost:8080 --l1-rpc-urls=http://localhost:8545 --pxe.proverEnabled false &
           # Wait for pxe to be ready (adjust sleep time if needed)
           sleep 10
 
@@ -204,7 +204,7 @@ jobs:
 
       - name: Run Frontend Tests
         run: |
-          cd packages/wallet-web
+          cd packages/front-core
           pnpm test
 
       - name: Stop Background Processes

@@ -12,7 +12,7 @@ import {
   TransactionProgress,
 } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 
 export interface ContractProofData {
@@ -49,6 +49,7 @@ export class IdentityRegistryService extends EventEmitter {
   private admin: AccountWallet
   private identityRegistryAddress: AztecAddress | undefined
   private identityRegistryContract: IdentityRegistryContract | undefined
+  private contractRegistrationPromise: Promise<void> | null = null
 
   constructor(admin: AccountWallet, identityRegistryAddress?: AztecAddress) {
     super()
@@ -59,12 +60,20 @@ export class IdentityRegistryService extends EventEmitter {
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService.registerContractWithName("identityRegistry").catch((error) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
+        this.contractRegistrationPromise = this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.identityRegistry)
+          .catch((error) => {
+            console.error("Failed to register contracts during initialization:", error)
+          })
       }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
+    }
+  }
+
+  private async ensureContractsRegistered(): Promise<void> {
+    if (this.contractRegistrationPromise) {
+      await this.contractRegistrationPromise
     }
   }
 
@@ -78,7 +87,7 @@ export class IdentityRegistryService extends EventEmitter {
       try {
         // Get address from ContractService
         this.identityRegistryAddress = await this.contractService.getContractAddress(
-          "identityRegistry",
+          DEFAULT_CONTRACTS.identityRegistry,
         )
         if (!this.identityRegistryAddress) {
           throw new Error("Identity registry address not found")
@@ -92,6 +101,7 @@ export class IdentityRegistryService extends EventEmitter {
       }
     }
 
+    await this.ensureContractsRegistered()
     try {
       // Now try to get the artifact and create instance
       const artifact = await this.contractService.getArtifactForContract("identityRegistry")
@@ -110,21 +120,23 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async deployIdentityRegistry(): Promise<IdentityRegistryContract> {
     try {
-      const identityRegistrySecretKey = Fr.random()
-      const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
-
-      const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-
-      const contract = IdentityRegistryContract.deployWithPublicKeys(
-        identityRegistryPublicKeys,
-        this.admin,
-        this.admin.getAddress(),
-        artifact,
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.identityRegistry,
       )
 
-      const deployed = await contract.send().deployed({
-        timeout: TESTNET_TIMEOUT,
-      })
+      const contract = IdentityRegistryContract.deploy(
+        this.admin,
+        artifact,
+        this.admin.getAddress(),
+      )
+
+      const deployed = await contract
+        .send({
+          from: this.admin.getAddress(),
+        })
+        .deployed({
+          timeout: TESTNET_TIMEOUT,
+        })
       this.identityRegistryAddress = deployed.address
       return deployed
     } catch (error) {
@@ -360,7 +372,9 @@ export class IdentityRegistryService extends EventEmitter {
         const args = [Fr.fromString(zk_id.toString())]
         isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
       } else {
-        isValid = await identityRegistry.methods.is_valid_zkID(zk_id).simulate()
+        isValid = await identityRegistry.methods.is_valid_zkID(zk_id).simulate({
+          from: this.admin.getAddress(),
+        })
       }
       console.log("isValid: ", isValid)
       return isValid
@@ -397,7 +411,7 @@ export class IdentityRegistryService extends EventEmitter {
         address = await identityRegistry
           .withWallet(account)
           .methods.get_address_from_zkID(zk_id)
-          .simulate()
+          .simulate({ from: this.admin.getAddress() })
       }
       console.log("address: ", address)
       return address
@@ -434,7 +448,7 @@ export class IdentityRegistryService extends EventEmitter {
         zkID = await identityRegistry
           .withWallet(account)
           .methods.get_zkID_from_address(address)
-          .simulate()
+          .simulate({ from: this.admin.getAddress() })
         console.log("zkID: ", zkID)
         return zkID
       }
@@ -541,6 +555,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async sendOptionsAdmin(options?: SendMethodOptions) {
     const sendOptions: SendMethodOptions = options ?? {
+      from: this.admin.getAddress(),
       fee: {
         gasSettings: GasSettings.default({
           maxFeesPerGas: (await this.admin.getCurrentBaseFees()).mul(FEE_MULTIPLIER),

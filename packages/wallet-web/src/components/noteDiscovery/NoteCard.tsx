@@ -1,5 +1,5 @@
 import React from "react"
-import { NoteStore } from "src/types"
+import { NoteStore } from "@obsidion/front-core"
 
 interface NoteCardProps {
   note: NoteStore
@@ -11,6 +11,14 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
     const start = str.slice(0, 13)
     const end = str.slice(-10)
     return `${start}...${end}`
+  }
+
+  const formatValue = (value: string | undefined) => {
+    console.log("value: ", value)
+    if (!value || value === "N/A" || isNaN(Number(value))) {
+      return "N/A"
+    }
+    return Number(value).toFixed(2)
   }
 
   return (
@@ -29,7 +37,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
           <div className="flex gap-2 justify-between">
             <div className="flex flex-col">
               <p className="text-sm text-primary/80 font-semibold dark:text-white">
-                {Number(truncateMiddle(note.processedNote?.value || "")).toFixed(2)}
+                {formatValue(note.processedNote?.value)}
               </p>
               <p className="text-xs text-gray-400">
                 {truncateMiddle(note.processedNote?.value || "")} {note.tokenSymbol}

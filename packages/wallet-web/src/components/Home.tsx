@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react"
 import { AccountDisplay } from "./Account"
 import { Balance } from "./Balances"
-import { useAccountContext, useAccountCreateModal } from "../contexts"
+import { useAccountContext } from "@obsidion/front-core"
+import { useAccountCreateModal } from "src/contexts"
 
 export function Home() {
   const { accountExists } = useAccountContext()

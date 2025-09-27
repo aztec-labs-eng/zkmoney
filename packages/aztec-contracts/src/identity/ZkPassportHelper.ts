@@ -15,7 +15,7 @@ import {
 } from "@zkpassport/utils"
 import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
-import assert from "assert"
+import { assert } from "ts-essentials"
 
 const ZKPASSPORT_CONFIG = {
   PROOF_SIZE: 508,
@@ -30,7 +30,7 @@ const ZKPASSPORT_CONFIG = {
   PUBLIC_INPUT_SIZES: {
     input_a: 2,
     input_b: 2,
-    input_c: 10,
+    input_c: 3,
     input_d: 5,
   },
 } as const
@@ -75,7 +75,7 @@ export class ZKPassportHelper {
         `Invalid proof size for circuit ${circuitType}: expected ${this.PROOF_SIZE}, got ${formattedProofData.length}`,
       )
     }
-    if (![2, 5, 10].includes(publicInputs.length)) {
+    if (![2, 5, 3].includes(publicInputs.length)) {
       throw new Error(
         `Invalid public inputs size for circuit ${circuitType}: expected 2, 5, or 10, got ${publicInputs.length}`,
       )
@@ -152,7 +152,6 @@ export class ZKPassportHelper {
     proofs: ProofResult[],
   ): Promise<ContractProofData | undefined> {
     try {
-      console.log("Starting formatProofsForContract with proofs:", proofs)
       // Validate number of proofs
       if (proofs.length !== 4) {
         console.error(`Incorrect number of proofs: expected 4, got ${proofs.length}`)
@@ -260,7 +259,6 @@ export class ZKPassportHelper {
       formattedProofD.commitments[1] === BigInt(scopedNullifier),
     ]
 
-    console.log("Chain connections:", chainConnections)
     const isValid = chainConnections.every((check) => check)
 
     return { isValid, scopedNullifier }
@@ -361,6 +359,7 @@ export class ZKPassportHelper {
         proofResult.proof as string,
         getNumberOfPublicInputs(proofResult.name!),
       )
+
       const formattedProofData = this.proofToBigIntArray(proofData.proof)
 
       // Get verification key
@@ -373,6 +372,8 @@ export class ZKPassportHelper {
         circuitType,
         proofResult.name,
       )
+
+      console.log("Public inputs: for proof", proofResult.name, publicInputs)
 
       // Validate all data
       this.validateProofData(

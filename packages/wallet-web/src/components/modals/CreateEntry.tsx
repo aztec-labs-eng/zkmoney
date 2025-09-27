@@ -1,7 +1,7 @@
 import { X, Search, Shield, Info } from "lucide-react"
 import { useState, useEffect } from "react"
-import { useAccountContext, useNetworkContext, useEmailContext } from "src/contexts"
 import { AztecAddress } from "@aztec/aztec.js"
+import { useAccountContext, useAztecContext, useEmailContext } from "@obsidion/front-core"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -19,7 +19,7 @@ export function CreateEntry(
     onSave: () => {},
   },
 ) {
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { emailRegistryService } = useEmailContext()
 
@@ -158,8 +158,14 @@ export function CreateEntry(
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      onClick={isSearching ? undefined : handleClose}
+    >
+      <div
+        className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">Add contact</h2>
           <button

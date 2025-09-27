@@ -10,20 +10,20 @@ use aztec::protocol_types::traits::Deserialize;
 use dep::constants::MAX_WITNESS_LEN;
 use dep::parser::{u8_64_to_field_array, u8_256_to_field_array};
 
-global SIGNATURE_LEN: u32 = 64;
-global AUTHENTICATOR_DATA_LEN: u32 = 37;
-global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
-global CHALLENGE_LEN: u32 = 43;
+pub global SIGNATURE_LEN: u32 = 64;
+pub global AUTHENTICATOR_DATA_LEN: u32 = 37;
+pub global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
+pub global CHALLENGE_LEN: u32 = 43;
 
 pub struct WebauthnAuthWitness {
-    is_stateless: bool, // 0 
-    authmod_address: AztecAddress, // 1
-    signature: [u8; 64], // 2 - 65
-    authenticator_data: [u8; 37], // 66 - 102
-    client_data_json_len: u32, // 103
-    client_data_json: [u8; 256], // 104 - 359
-    pubkeys: [Field; 64], // 360 - 423
-    class_id: ContractClassId, // 424
+    pub is_stateless: bool, // 0 
+    pub authmod_address: AztecAddress, // 1
+    pub signature: [u8; 64], // 2 - 65
+    pub authenticator_data: [u8; 37], // 66 - 102
+    pub client_data_json_len: u32, // 103
+    pub client_data_json: [u8; 256], // 104 - 359
+    pub pubkeys: [Field; 64], // 360 - 423
+    pub class_id: ContractClassId, // 424
 }
 
 impl WebauthnAuthWitness {

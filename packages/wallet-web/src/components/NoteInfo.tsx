@@ -1,22 +1,20 @@
 import { useState } from "react"
-import { AccountsManager, AccountCreate } from "./modals"
-import { useNoteDiscovery } from "../hooks/useNoteDiscovery"
+import { useNoteDiscovery } from "@obsidion/front-core"
+import { useNoteVisibility } from "src/hooks"
+import { AccountsManager, AccountCreate } from "src/components"
 import { Header } from "./noteDiscovery/Header"
 import { NotesSection } from "./noteDiscovery/NotesSection"
 import { RefreshButton } from "./noteDiscovery/RefreshButton"
 import { LoadingState } from "./noteDiscovery/LoadingState"
 
 export function NoteInfo() {
-  const {
-    notes,
-    isLoading,
-    error,
-    handleRefresh,
-    handleSwitchAccount,
-    pxe,
-    tokenService,
-    obsidionAccount,
-  } = useNoteDiscovery()
+  const { isVisible, shouldRefetch, resetRefetchFlag } = useNoteVisibility()
+  const { notes, isLoading, error, handleRefresh, pxe, tokenService, obsidionAccount } =
+    useNoteDiscovery({
+      isVisible,
+      shouldRefetch,
+      onRefetchComplete: resetRefetchFlag,
+    })
 
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState(false)
@@ -33,11 +31,6 @@ export function NoteInfo() {
     return <LoadingState message={error} />
   }
 
-  const handleAccountSwitch = async (newAccountIndex: number) => {
-    await handleSwitchAccount(newAccountIndex)
-    setAccountSwitchModalOpen(false)
-  }
-
   return (
     <div
       id="note-discovery-container"
@@ -52,7 +45,6 @@ export function NoteInfo() {
         <AccountsManager
           opened={accountSwitchModalOpen}
           onClose={() => setAccountSwitchModalOpen(false)}
-          onSwitch={handleAccountSwitch}
           onAddAccount={() => {
             setAccountSwitchModalOpen(false)
             setAccountCreateModalOpen(true)

@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react"
-import { shortenAddress, getAuthTypeIdToName, compAddrToAztecAddrStr } from "src/utils"
 import {
   X,
   Trash2,
@@ -10,13 +9,19 @@ import {
   Copy,
   AlertTriangle,
 } from "lucide-react"
-import { useAccountContext } from "src/contexts"
-import { AccountStorage } from "src/backend"
+import {
+  shortenAddress,
+  getAuthTypeIdToName,
+  compAddrToAztecAddrStr,
+  useAccountContext,
+  AccountStorage,
+  AccountState,
+  useAssetContext,
+} from "@obsidion/front-core"
 
 type AccountsManagerProps = {
   opened: boolean
   onClose: () => void
-  onSwitch?: (index: number) => Promise<void>
   onAddAccount?: () => void
   onDeleteAccount?: (completeAddress: string, newCurrentIndex: number | undefined) => Promise<void>
   onDeleteAllAccounts?: () => Promise<void>
@@ -33,14 +38,13 @@ type AccountItem = {
 export function AccountsManager({
   opened,
   onClose,
-  onSwitch,
   onAddAccount,
   onDeleteAccount,
   onDeleteAllAccounts,
   canAddAccount = true,
 }: AccountsManagerProps) {
-  const { obsidionAccount, switchAccount } = useAccountContext()
-  // const { abortBalanceLoading } = useAssetContext()
+  const { accountExists, obsidionAccount, switchAccount } = useAccountContext()
+  const { loadAssets, setAssets } = useAssetContext()
 
   const [accounts, setAccounts] = useState<AccountItem[]>([])
   const [currentIndex, setCurrentIndex] = useState<number | undefined>(undefined)
@@ -55,7 +59,7 @@ export function AccountsManager({
     ;(async () => {
       if (!obsidionAccount) return
 
-      const loadedAccounts = AccountStorage.getAccounts()
+      const loadedAccounts: AccountState[] = await AccountStorage.get().getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
           address: await compAddrToAztecAddrStr(acc.completeAddress),
@@ -64,7 +68,7 @@ export function AccountsManager({
         })),
       )
       setAccounts(accounts)
-      const index = AccountStorage.getCurrentIndex()
+      const index = await AccountStorage.get().getCurrentIndex()
       setCurrentIndex(index)
       setSelectedIndex(index)
     })()
@@ -74,8 +78,11 @@ export function AccountsManager({
     if (selectedIndex !== undefined && selectedIndex !== currentIndex) {
       console.log("handleConfirm...")
       setIsSwitching(true)
+      setAssets([])
       await switchAccount(selectedIndex)
-      // await abortBalanceLoading()
+      // loadAssets({
+      //   bypassLoadingCheck: true,
+      // })
       onClose()
       setIsSwitching(false)
     }
@@ -83,7 +90,7 @@ export function AccountsManager({
 
   const handleDeleteAccount = async (index: number) => {
     setIsDeleting(true)
-    const completeAddress = AccountStorage.getAccount(index)?.completeAddress
+    const completeAddress = (await AccountStorage.get().getAccounts())[index]?.completeAddress
     if (!completeAddress) {
       setIsDeleting(false)
       return
@@ -95,7 +102,7 @@ export function AccountsManager({
         const isCurrentAccount = index === currentIndex
 
         // Update the accounts list
-        const loadedAccounts = AccountStorage.getAccounts()
+        const loadedAccounts: AccountState[] = await AccountStorage.get().getAccounts()
         const _accounts = (
           await Promise.all(
             loadedAccounts.map(async (acc) => ({
@@ -107,14 +114,17 @@ export function AccountsManager({
         ).filter((x) => x.address !== address)
 
         // Remove the account
-        const newCurrentIndex = AccountStorage.removeAccount(index)
+        const newCurrentIndex = await AccountStorage.get().removeAccount(index)
 
         setAccounts(_accounts)
         if (newCurrentIndex !== undefined) {
           setIsSwitching(true)
           await switchAccount(newCurrentIndex)
-          // await abortBalanceLoading()
           setIsSwitching(false)
+          await loadAssets({
+            skipLocal: true,
+            bypassLoadingCheck: true,
+          })
         }
         setCurrentIndex(newCurrentIndex)
         setSelectedIndex(newCurrentIndex)
@@ -149,7 +159,7 @@ export function AccountsManager({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-fadeIn"
-      onClick={onClose}
+      onClick={isSwitching || isDeleting ? undefined : onClose}
     >
       <div
         className="w-full max-w-[600px] rounded-xl bg-white p-6 shadow-2xl dark:bg-gray-800 animate-scaleIn relative"
@@ -218,7 +228,7 @@ export function AccountsManager({
           </p>
         </div>
 
-        {accounts.length === 0 && AccountStorage.getTotalAccountLen() === 0 ? (
+        {!accountExists && accounts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 space-y-4 text-center">
             <div className="rounded-full bg-gray-100 dark:bg-gray-700 p-4">
               <UserCircle className="h-12 w-12 text-gray-400 dark:text-gray-500" />

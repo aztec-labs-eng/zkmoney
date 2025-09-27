@@ -29,10 +29,9 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
-//everything is done on one pxe for now.
 
-const MONEYMONEY = 1000000000000000000n
-const MONEYMONEY_SANDBOX = 1000000000000000000n
+const MONEYMONEY = 1000000000000000000000n
+const MONEYMONEY_SANDBOX = 1000000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const logger = createLogger("FeeJuice")
 
@@ -117,9 +116,7 @@ export class FeeJuiceDeployer {
       this.aztecNode,
     )
 
-    console.log("secretKey:", secretKey.toString())
     this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
-    console.log("accountManager:", this.accountManager)
 
     this.logger.info("Obsidion account created:", {
       address: this.accountManager.getAddress().toString(),
@@ -143,8 +140,9 @@ export class FeeJuiceDeployer {
               maxFeesPerGas: (await this.pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
             }),
           },
-          skipClassRegistration: false,
-          skipPublicDeployment: false,
+          skipClassPublication: false,
+          skipInstancePublication: false,
+          skipInitialization: false,
           deployWallet: this.deployer,
         })
         .wait({
@@ -162,7 +160,9 @@ export class FeeJuiceDeployer {
     if (!this.feeJuiceContract) {
       throw new Error("FeeJuice contract not initialized")
     }
-    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate()
+    const balance = await this.feeJuiceContract.methods.balance_of_public(address).simulate({
+      from: address,
+    })
 
     //TODO: test, version using simualte public
     //this is an initializer function and not user facing
@@ -248,10 +248,18 @@ export class FeeJuiceDeployer {
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
     console.log("FPC Address:", fpcAddress.toString())
 
+    const l1FeeJuiceBalance = await portalManager
+      .getTokenManager()
+      .getL1TokenBalance(l1Clients.account.address)
+    console.log("L1 Fee Juice Balance:", l1FeeJuiceBalance)
+
+    const mint = l1FeeJuiceBalance < this.feeJuiceAmount
+    console.log("Mint?:", mint, l1FeeJuiceBalance, this.feeJuiceAmount)
+
     // Bridge tokens from L1 to L2
     console.log("Starting bridgeTokensPublic call...")
     const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
-      await portalManager.bridgeTokensPublic(fpcAddress, this.feeJuiceAmount, true)
+      await portalManager.bridgeTokensPublic(fpcAddress, this.feeJuiceAmount, mint)
     console.log("bridgeTokensPublic completed")
 
     this.logger.info("Waiting for L1->L2 message inclusion...")
@@ -288,8 +296,8 @@ export class FeeJuiceDeployer {
               ).mul(FEE_MULTIPLIER),
             }),
           },
-          skipClassRegistration: false,
-          skipPublicDeployment: false,
+          skipClassPublication: false,
+          skipInstancePublication: false,
         })
         .wait({
           timeout: this.isTestnet ? TESTNET_TIMEOUT : undefined,
@@ -307,6 +315,7 @@ export class FeeJuiceDeployer {
       tx = await this.feeJuiceContract.methods
         .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
         .send({
+          from: this.obsidionDeployerFPC.getAddress(),
           fee: {
             paymentMethod: this.deployer
               ? new FeeJuicePaymentMethod(this.deployer.getAddress())
@@ -327,7 +336,9 @@ export class FeeJuiceDeployer {
 
     const balance = await this.feeJuiceContract.methods
       .balance_of_public(this.obsidionDeployerFPC.getAddress())
-      .simulate()
+      .simulate({
+        from: this.obsidionDeployerFPC.getAddress(),
+      })
 
     this.logger.info(`Obsidion Deployer FPC funded with ${balance.toString()} fee juice`)
 

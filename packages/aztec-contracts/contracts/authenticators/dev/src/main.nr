@@ -3,9 +3,9 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract DevModule {
     use dep::aztec::{
-        macros::{functions::{initializer, private, public, view, internal, utility}},
+        macros::{functions::{private, public, view, utility}},
         oracle::debug_log::{debug_log, debug_log_format},
-        prelude::{AztecAddress,  NoteGetterOptions, PrivateContext},
+        protocol_types::{address::AztecAddress},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;

@@ -1,27 +1,30 @@
 import { useEffect, useState } from "react"
 import {
+  createFeeJuiceDeployer,
+  PayToEmailService,
+  TokenService,
+  getPaymentOptions,
+  DEFAULT_CONTRACTS,
+  MYSC_CONTRACTS_DATA,
+} from "@obsidion/sdk"
+import {
   NetworkStorage,
   LastJwkIdUpdateStorage,
   NETWORK,
   DEFAULT_SANDBOX_NAME,
   DEFAULT_TESTNET_NAME,
-  createFeeJuiceDeployer,
-  PayToEmailService,
-  TokenService,
-  getPaymentOptions,
-} from "src/backend"
-import {
-  useNetworkContext,
+  useAztecContext,
   useContractServiceContext,
   useEmailContext,
   useIdentityContext,
-} from "src/contexts"
-import { useAuthenticator, useNetworks } from "src/hooks"
-import { faucetAssets } from "src/utils"
+  useNetworks,
+  faucetAssets,
+} from "@obsidion/front-core"
+import { useAuthenticator } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
-  const { pxe, aztecNode, networkStatus, currentNetwork } = useNetworkContext()
+  const { pxe, aztecNode, networkStatus, currentNetwork } = useAztecContext()
   const { contractService, obsidionDeployer, setObsidionDeployer } = useContractServiceContext()
   const { emailRegistryService } = useEmailContext()
   const { identityRegistryService } = useIdentityContext()
@@ -71,26 +74,29 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [pxe, aztecNode, contractService])
 
   useEffect(() => {
-    if (isObsidionDeployerInitialized && initPhase === 1) {
-      setInitPhase(2)
-    }
+    const loadPhase = async () => {
+      if (isObsidionDeployerInitialized && initPhase === 1) {
+        setInitPhase(2)
+      }
 
-    if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase === 2) {
-      setInitPhase(3)
-    }
+      if (isIdentityRegistryInitialized && isEmailRegistryInitialized && initPhase === 2) {
+        setInitPhase(3)
+      }
 
-    if (isBurnerContractInitialized && isFaucetInitialized && initPhase === 3) {
-      setInitPhase(4)
-    }
+      if (isBurnerContractInitialized && isFaucetInitialized && initPhase === 3) {
+        setInitPhase(4)
+      }
 
-    if (isAuthenticatorModulesInitialized && initPhase === 4) {
-      setInitPhase(5)
+      if (isAuthenticatorModulesInitialized && initPhase === 4) {
+        setInitPhase(5)
 
-      if (currentNetwork) {
-        currentNetwork.isInitialized = true
-        NetworkStorage.updateNetwork(currentNetwork.name, currentNetwork)
+        if (currentNetwork) {
+          currentNetwork.isInitialized = true
+          await NetworkStorage.get().updateNetwork(currentNetwork.name, currentNetwork)
+        }
       }
     }
+    loadPhase()
   }, [
     currentNetwork,
     initPhase,
@@ -112,7 +118,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       try {
         // fetch address regardless of whether we're in prod or not
         // if undefined, initialize everything
-        const storedFpcAddress = await contractService.getContractAddress("obsidionDeployerFPC")
+        const storedFpcAddress = await contractService.getContractAddress(
+          DEFAULT_CONTRACTS.obsidionDeployerFPC,
+        )
 
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")
@@ -133,11 +141,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             await feeJuicedeployer.setup()
 
           contractService.setContractAddress(
-            "obsidionDeployerFPC",
+            DEFAULT_CONTRACTS.obsidionDeployerFPC,
             obsidionDeployerFPC.getAddress(),
           )
           contractService.setMyscContractData(
-            "obsidionDeployerFPCSigningKey",
+            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
             obsidionDeployerFPCSigningKey,
           )
 
@@ -169,7 +177,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
       try {
         const storedIdentityRegistryAddress = await contractService.getContractAddress(
-          "identityRegistry",
+          DEFAULT_CONTRACTS.identityRegistry,
         )
 
         if (!storedIdentityRegistryAddress) {
@@ -183,7 +191,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // Save the newly deployed address to storage
           const identityRegistryAddress = identityRegistry.address.toString()
           console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
-          contractService.setContractAddress("identityRegistry", identityRegistry.address)
+          contractService.setContractAddress(
+            DEFAULT_CONTRACTS.identityRegistry,
+            identityRegistry.address,
+          )
           console.log("Identity Registry address saved to storage successfully")
 
           setIsIdentityRegistryInitialized(true)
@@ -207,7 +218,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!contractService || !emailRegistryService) return
 
       try {
-        const storedEmailRegistryAddress = await contractService.getContractAddress("emailRegistry")
+        const storedEmailRegistryAddress = await contractService.getContractAddress(
+          DEFAULT_CONTRACTS.emailRegistry,
+        )
 
         if (!storedEmailRegistryAddress) {
           // Only deploy if we're at the right phase AND contract doesn't exist
@@ -216,7 +229,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           console.log("Deploying new Email Registry contract...")
 
           const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize()
-          await LastJwkIdUpdateStorage.setLastJwkIdUpdateCheck(Date.now())
+          await LastJwkIdUpdateStorage.get().setLastJwkIdUpdateCheck(Date.now())
 
           const emailRegistryAddress = emailRegistry.address.toString()
           console.log("Email Registry deployment complete:", emailRegistryAddress)
@@ -243,7 +256,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!pxe || !aztecNode || !contractService || !obsidionDeployer) return
 
       try {
-        const myscContractData = contractService.getMyscContractData("burnerContract")
+        const myscContractData = contractService.getMyscContractData(
+          MYSC_CONTRACTS_DATA.burnerContract,
+        )
 
         if (myscContractData === false) {
           // Only deploy if we're at the right phase AND contract doesn't exist
@@ -252,7 +267,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // This is just to have the contract class initialized
 
           //need new tokenServiec for this
-          const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
+          const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           // Use PayToEmailService to deploy the escrow contract
           const payToEmailService = new PayToEmailService(
@@ -262,10 +277,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
             tokenService,
           )
 
-          const paymentMethod = await getPaymentOptions(true)
-          await payToEmailService.initializeBurnerAccount(obsidionDeployer, pxe, paymentMethod)
+          const paymentMethod = await getPaymentOptions(obsidionDeployer.getAddress(), true)
+          await payToEmailService.initializeBurnerAccount(obsidionDeployer, paymentMethod)
 
-          contractService.setMyscContractData("burnerContract", true)
+          contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
           setIsBurnerContractInitialized(true)
         } else {
           // Contract already exists, mark as initialized
@@ -287,29 +302,24 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!pxe || !aztecNode || !contractService || !obsidionDeployer) return
 
       try {
-        const storedDripperAddress = await contractService.getContractAddress("tokenDripper")
-        const storedDAIAddress = await contractService.getContractAddress("DAI")
-        const storedUSDCAddress = await contractService.getContractAddress("USDC")
-        const storedETHAddress = await contractService.getContractAddress("WETH")
+        const storedDripperAddress = await contractService.getContractAddress(
+          DEFAULT_CONTRACTS.tokenDripper,
+        )
+        const storedDAIAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.DAI)
+        const storedUSDCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
+        const storedETHAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.WETH)
 
         if (!storedDripperAddress || !storedUSDCAddress || !storedDAIAddress || !storedETHAddress) {
+          const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployer)
+
           if (!storedDripperAddress) {
             // Only deploy if we're at the right phase AND contract doesn't exist
             if (initPhase < 3) return
 
             console.log("Deploying new Dripper contract...")
-            const options = await getPaymentOptions(true)
-            const { DripperContract } = await import("@obsidion/sdk")
-            const dripperArtifact = await contractService.getArtifactForContract("tokenDripper")
 
-            const dripper = await DripperContract.deploy(obsidionDeployer, dripperArtifact)
-              .send(options)
-              .deployed()
-
-            contractService.setContractAddress("tokenDripper", dripper.address)
+            await tokenService.deployDripper(obsidionDeployer)
           }
-
-          const tokenService = await TokenService.create(pxe, aztecNode, obsidionDeployer)
 
           if (!storedUSDCAddress) {
             // Only deploy if we're at the right phase AND contracts don't exist
@@ -385,9 +395,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
       try {
         const storedWebauthnModuleAddress = await contractService.getContractAddress(
-          "webauthnModule",
+          DEFAULT_CONTRACTS.webauthnModule,
         )
-        const storedDevModuleAddress = await contractService.getContractAddress("devModule")
+        const storedDevModuleAddress = await contractService.getContractAddress(
+          DEFAULT_CONTRACTS.devModule,
+        )
 
         if (!storedWebauthnModuleAddress || !storedDevModuleAddress) {
           // Only deploy if we're at the right phase AND contracts don't exist
@@ -447,22 +459,32 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   ])
 
   const handleSwitchNetwork = async () => {
-    const network = await NetworkStorage.getNetwork()
+    const network = await NetworkStorage.get().getNetwork()
     if (network.type === NETWORK.TESTNET) {
-      await NetworkStorage.switchNetwork(DEFAULT_SANDBOX_NAME)
+      await NetworkStorage.get().switchNetwork(DEFAULT_SANDBOX_NAME)
     } else {
-      await NetworkStorage.switchNetwork(DEFAULT_TESTNET_NAME)
+      await NetworkStorage.get().switchNetwork(DEFAULT_TESTNET_NAME)
     }
     window.location.reload()
   }
 
   const resetNetwork = async () => {
-    await handleResetNetwork()
+    const message = `Are you sure you want to reset all data for Sandbox? This will clear all accounts, balances, tokens, and contacts for this network.`
+
+    if (window.confirm(message)) {
+      const success = await handleResetNetwork()
+      if (success) {
+        window.location.reload()
+      }
+    } else {
+      console.log("handleResetNetwork: User cancelled")
+    }
   }
 
   useEffect(() => {
     if (
       error === "Failed to execute 'get' on 'IDBObjectStore': The transaction is not active." ||
+      error === "Failed to execute 'put' on 'IDBObjectStore': The transaction is not active." ||
       error === "Failed to execute 'put' on 'IDBObjectStore': The transaction has finished."
     ) {
       window.location.reload()
@@ -507,7 +529,10 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
                 <button
                   className="text-purple-600 dark:text-white bg-purple-50 dark:bg-blue-900 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800 transition-colors whitespace-nowrap px-4 py-2 text-sm font-medium"
-                  onClick={handleSwitchNetwork}
+                  onClick={async () => {
+                    await handleSwitchNetwork()
+                    window.location.reload()
+                  }}
                 >
                   Switch Network to{" "}
                   {currentNetwork && currentNetwork.type === NETWORK.TESTNET

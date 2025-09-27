@@ -3,18 +3,24 @@ import { useEffect, useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon, XIcon, Shield, GlobeIcon } from "lucide-react"
 import { AztecAddress } from "@aztec/aztec.js"
 import { QueueStatus, TokenActionEnum, TokenTransactionResult, Visibility } from "@obsidion/sdk"
-import { compAddrToAztecAddrStr, shortenAddress } from "src/utils"
 import {
   useAccountContext,
   useAssetContext,
   useUIConfigContext,
-  useNetworkContext,
-  usePaymentLinkContext,
+  useAztecContext,
   useEmailContext,
-} from "src/contexts"
-import { getEstTime, TransactionService } from "src/backend"
-import { usePayToEmail, useAutoEmailLookup, EMAIL_REGEX, useTokenAction } from "src/hooks"
+  compAddrToAztecAddrStr,
+  shortenAddress,
+  usePayToEmail,
+  useAutoEmailLookup,
+  EMAIL_REGEX,
+  useTokenAction,
+  getEstTime,
+  TransactionService,
+} from "@obsidion/front-core"
+import { usePaymentLinkContext } from "src/contexts"
 import { SendComponent, AssetDropdown } from "."
+import { getEmailRegistryURL, GOOGLE_CLIENT_ID } from "src/utils"
 
 const DEBOUNCE_TIME = 750
 
@@ -32,10 +38,10 @@ type SendTokenInput = {
   amount: string
 }
 
-export function AssetDetails({ onClose }: { onClose: () => void }) {
+export function AssetDetails() {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
   const { loadAssets, selectedAsset, saveSelectedAsset, assets, tokenService } = useAssetContext()
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
@@ -82,6 +88,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
 
   // Use auto email lookup hook with 750ms debouncing
   const { isLooking: isEmailLookupLoading, lookupResult: autoLookupResult } = useAutoEmailLookup(
+    getEmailRegistryURL(),
+    GOOGLE_CLIENT_ID,
     recipient.value,
     DEBOUNCE_TIME,
   )
@@ -296,22 +304,12 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     localStorage.removeItem("obsidion_send_token_input")
   }
 
-  const handleCloseAndReset = () => {
-    onClose()
+  const handleCloseAndReset = async () => {
+    console.log("handleCloseAndReset...")
+    await saveSelectedAsset(undefined)
     updateSelectedAction(undefined)
-    saveSelectedAsset(undefined)
     handleReset()
   }
-
-  useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        handleCloseAndReset()
-      }
-    }
-    window.addEventListener("keydown", handleEscape)
-    return () => window.removeEventListener("keydown", handleEscape)
-  }, [onClose])
 
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value
@@ -336,7 +334,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     }
 
     // Always close the modal as in the original behavior
-    handleCloseAndReset()
+    await handleCloseAndReset()
 
     const usedToken = {
       symbol: selectedAsset.symbol,
@@ -423,9 +421,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     } else {
       let transactionType = TokenActionEnum.SEND
 
-      const newQueueId = transactionService.startTrackingTx(
+      const newQueueId = await transactionService.startTrackingTx(
         transactionType as TokenActionEnum,
-        getEstTime(240000),
+        await getEstTime(240000),
         tokenService,
       )
 
@@ -453,8 +451,6 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           symbol: selectedAsset.symbol,
           decimals: selectedAsset.decimals,
         }
-
-        console.log("recipientAddress: ", recipientAddress)
 
         // Now use the single sendToken method with source and destination types
         const txResult: TokenTransactionResult | undefined = await sendToken(
@@ -524,8 +520,8 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
     <>
       <div
         className="fixed inset-0 bg-black bg-opacity-25 transition-opacity"
-        onClick={() => {
-          handleCloseAndReset()
+        onClick={async () => {
+          await handleCloseAndReset()
         }}
       />
       <div className="fixed inset-y-0 right-0 w-full sm:w-[400px] bg-white dark:bg-gray-900 shadow-xl transform transition-transform duration-300 ease-in-out overflow-y-auto">
@@ -533,7 +529,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
           <div className="flex justify-between items-center mb-6">
             <p className="text-xl font-semibold text-gray-900 dark:text-gray-100">Send Asset</p>
             <button
-              onClick={handleCloseAndReset}
+              onClick={async () => {
+                await handleCloseAndReset()
+              }}
               className="ml-4 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors"
               aria-label="Close"
             >
@@ -548,7 +546,7 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 <AssetDropdown
                   selectedAsset={selectedAsset}
                   assets={assets}
-                  onAssetSelect={saveSelectedAsset}
+                  onAssetSelect={(asset) => saveSelectedAsset(asset)}
                 />
               </div>
 
@@ -688,7 +686,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                 {!isLoading && !sendTxHash && !error && !success && (
                   <div className="flex justify-end gap-2">
                     <button
-                      onClick={handleCloseAndReset}
+                      onClick={async () => {
+                        await handleCloseAndReset()
+                      }}
                       className={`
                     flex-1 py-2 px-4 rounded-xl font-medium transition-colors
                     ${
@@ -747,7 +747,9 @@ export function AssetDetails({ onClose }: { onClose: () => void }) {
                       Try again
                     </button>
                     <button
-                      onClick={handleCloseAndReset}
+                      onClick={async () => {
+                        await handleCloseAndReset()
+                      }}
                       className={`
                     flex-1 py-2 px-4 rounded-xl font-medium text-white transition-colors
                     ${

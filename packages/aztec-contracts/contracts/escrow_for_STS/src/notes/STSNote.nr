@@ -7,7 +7,7 @@ use aztec::{
         constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL
     },
     context::PrivateContext,
-    state_vars::{Map, SharedMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable},
+    state_vars::{Map, DelayedPublicMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable},
     note::{note_getter_options::NoteGetterOptions, retrieved_note::RetrievedNote},
 };
 

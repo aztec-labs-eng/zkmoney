@@ -1,6 +1,6 @@
 import express from "express"
 import { readFileSync } from "fs"
-import { DeployedContractAddresses } from "../index.js"
+import { ContractInfoByVersion } from "../index.js"
 
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
 // rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry/
@@ -14,7 +14,7 @@ function serve() {
     // fetch deployed contracts from deployed-contracts.json
     const deployedContracts = JSON.parse(
       readFileSync("deployed-contracts.json", "utf8"),
-    ) as DeployedContractAddresses
+    ) as ContractInfoByVersion
 
     res.json(deployedContracts)
   })

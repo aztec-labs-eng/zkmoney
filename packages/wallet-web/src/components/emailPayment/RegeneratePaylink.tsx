@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react"
 import { Copy, CheckCheck, Share2, X, Loader2 } from "lucide-react"
-import { EmailPaymentTransaction } from "src/types"
-import { AccountStorage } from "src/backend"
+import { EmailPaymentTransaction, AccountStorage, AccountState } from "@obsidion/front-core"
+import { copyToClipboard } from "src/utils"
 
 interface RegeneratePaymentProps {
   transaction: EmailPaymentTransaction
@@ -16,7 +16,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
   const [isGenerating, setIsGenerating] = useState(!transaction.paylink)
 
   // Generate payment link from transaction data
-  const generatePaylink = () => {
+  const generatePaylink = async () => {
     if (
       !transaction.escrowSecret ||
       !transaction.obsidionAccountAddress ||
@@ -43,7 +43,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
 
     // Save the paylink to the transaction record
     try {
-      const currentAccount = AccountStorage.getCurrentAccount()
+      const currentAccount: AccountState = await AccountStorage.get().getCurrentAccount()
       if (currentAccount) {
         // Find the transaction by its unique identifiers
         const txIndex = currentAccount.transactions.findIndex(
@@ -59,7 +59,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
           // Type assertion to let TypeScript know this is an EmailPaymentTransaction
           const emailTx = currentAccount.transactions[txIndex] as EmailPaymentTransaction
           emailTx.paylink = paylink
-          AccountStorage.updateAccount(currentAccount.completeAddress, currentAccount)
+          await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
           console.log("[RegeneratePaylink] Updated transaction record with new payment link")
         }
       }
@@ -89,32 +89,8 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
     }
   }, [])
 
-  // Add keyboard event handler to close with Escape key
-  useEffect(() => {
-    const handleEscapeKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose()
-      }
-    }
-
-    window.addEventListener("keydown", handleEscapeKey)
-    return () => {
-      window.removeEventListener("keydown", handleEscapeKey)
-    }
-  }, [onClose])
-
-  const copyToClipboard = async (text: string, setIsCopied: (copied: boolean) => void) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setIsCopied(true)
-      setTimeout(() => setIsCopied(false), 2000)
-    } catch (err) {
-      console.error("Failed to copy text: ", err)
-    }
-  }
-
   const handleSharePaylink = async () => {
-    const link = generatedPaylink || generatePaylink()
+    const link = generatedPaylink || (await generatePaylink())
     if (!link) return
 
     // Use Web Share API if available

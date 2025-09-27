@@ -1,10 +1,14 @@
 import { X, QrCode, Copy, Globe, UserPlus, PlusCircleIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { QRCodeSVG } from "qrcode.react"
+import {
+  useAccountContext,
+  useAssetContext,
+  TokenStorage,
+  useAddressBook,
+  useAztecContext,
+} from "@obsidion/front-core"
 import { CopyIconButton, CreateEntry, AddTokenModal } from "src/components"
-import { useAccountContext, useAssetContext } from "src/contexts"
-import { NetworkStorage, TokenStorage } from "src/backend"
-import { useAddressBook, useTokenAction } from "src/hooks"
 
 interface ReceiveFundsModalProps {
   opened: boolean
@@ -19,8 +23,8 @@ export function ReceiveFunds(
 ) {
   const { obsidionAccount } = useAccountContext()
   const { tokenService, loadAssets } = useAssetContext()
+  const { currentNetwork } = useAztecContext()
   const { addContact } = useAddressBook()
-  const { addToken } = useTokenAction(tokenService)
   const [showQR, setShowQR] = useState(false)
   const [activeView, setActiveView] = useState<"qr" | "address">("address")
   const [createEntryOpened, setCreateEntryOpened] = useState(false)
@@ -31,13 +35,6 @@ export function ReceiveFunds(
     nameError?: string
   }>({})
   const address = obsidionAccount?.getAddress().toString() || ""
-
-  // Format address for better readability (first 6 and last 4 chars)
-  const formatAddressForDisplay = (addr: string) => {
-    if (!addr) return ""
-    if (addr.length <= 10) return addr
-    return `${addr.substring(0, 6)}...${addr.substring(addr.length - 4)}`
-  }
 
   const handleCreateEntryClose = () => {
     setCreateEntryOpened(false)
@@ -107,7 +104,7 @@ export function ReceiveFunds(
       }
 
       // Just add the token globally now
-      TokenStorage.addToken(token)
+      await TokenStorage.get().addToken(token)
 
       loadAssets({
         skipLocal: true,
@@ -119,19 +116,6 @@ export function ReceiveFunds(
       throw error
     }
   }
-
-  useEffect(() => {
-    if (!opened) return
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose()
-      }
-    }
-
-    window.addEventListener("keydown", handleEscape)
-    return () => window.removeEventListener("keydown", handleEscape)
-  }, [opened, onClose])
 
   // Show QR code with animation when modal opens
   useEffect(() => {
@@ -173,7 +157,7 @@ export function ReceiveFunds(
             </p>
             <div className="mt-2 flex items-center text-xs text-purple-600 dark:text-blue-400">
               <Globe className="h-3 w-3 mr-1" />
-              <span>Network: {NetworkStorage.getNetworkSync().displayName || "Unknown"}</span>
+              <span>Network: {(currentNetwork && currentNetwork.displayName) || "Unknown"}</span>
             </div>
             <p className="text-gray-600 dark:text-gray-300 mt-2">
               1. Before you can receive an asset, you will need to import the token into your

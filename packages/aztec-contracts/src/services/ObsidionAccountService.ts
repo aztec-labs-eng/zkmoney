@@ -6,8 +6,8 @@ import {
   CompleteAddress,
   AztecNode,
   DeployMethod,
-  deployInstance,
-  registerContractClass,
+  publishInstance,
+  publishContractClass,
 } from "@aztec/aztec.js"
 import { type Salt } from "@aztec/aztec.js/account"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
@@ -136,7 +136,7 @@ export class ObsidionAccountService {
       new ObsidionAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo(), {
         // if the contract is publicly deployed, we don't need to deploy it again
         deployPayloadPromise: (await this.pxe.getContractMetadata(accountManager.getAddress()))
-          .isContractPubliclyDeployed
+          .isContractPublished
           ? undefined
           : this.getDeployPayloadPromise(accountManager, obsidionAccountContractClass),
 
@@ -167,8 +167,8 @@ export class ObsidionAccountService {
 
     const instance = await deployMethod.getInstance({
       skipInitialization: true,
-      skipPublicDeployment: false,
-      skipClassRegistration: true,
+      skipInstancePublication: false,
+      skipClassPublication: true,
       universalDeploy: true,
       contractAddressSalt: new Fr(accountManager.salt),
     })
@@ -177,11 +177,11 @@ export class ObsidionAccountService {
 
     /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
     if ((await this.aztecNode.getChainId()) === 31337) {
-      const classRegister = await registerContractClass(wallet, artifact)
+      const classRegister = await publishContractClass(wallet, artifact)
       calls.push(await classRegister.request())
     }
 
-    const publicDeploy = await deployInstance(wallet, instance)
+    const publicDeploy = await publishInstance(wallet, instance)
     calls.push(await publicDeploy.request())
 
     return mergeExecutionPayloads(calls)

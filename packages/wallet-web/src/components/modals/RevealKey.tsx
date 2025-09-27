@@ -1,6 +1,6 @@
 import { Copy } from "lucide-react"
 import { useState } from "react"
-import { useAccountContext } from "src/contexts"
+import { useAccountContext } from "@obsidion/front-core"
 import { useCopyText } from "src/hooks"
 
 interface RevealKeyModalProps {
@@ -36,12 +36,15 @@ export function RevealKey(
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      {/* Overlay - updated with correct opacity */}
-      <div className="fixed inset-0 bg-black bg-opacity-50" onClick={closeModal} />
-
-      {/* Modal Content - kept as is, just ensuring it's above the overlay */}
-      <div className="z-10 bg-white dark:bg-gray-800 p-6 rounded-md w-11/12 max-w-md">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      onClick={closeModal}
+    >
+      {/* Modal Content */}
+      <div
+        className="bg-white dark:bg-gray-800 p-6 rounded-md w-11/12 max-w-md shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {!showSecretKey ? (
           <>
             <h2 className="text-xl font-semibold text-gray-800 dark:text-gray-200 mb-4">

@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from "react"
+import {
+  AccountStorage,
+  useAccountContext,
+  compAddrToAztecAddrStr,
+  useAddressBookSuggestions,
+} from "@obsidion/front-core"
 import { AutocompleteInput } from "src/components"
-import { AccountStorage } from "src/backend"
-import { useAccountContext } from "src/contexts/useAccountContext"
-import { compAddrToAztecAddrStr } from "src/utils"
-import { useAddressBookSuggestions } from "src/hooks"
 
 export const AddressInput: React.FC<{
   value: { label: string; value: string }
@@ -47,7 +49,7 @@ export const AddressInput: React.FC<{
     const loadAccounts = async () => {
       if (!obsidionAccount) return
 
-      const loadedAccounts = AccountStorage.getAccounts()
+      const loadedAccounts = await AccountStorage.get().getAccounts()
       const accounts = await Promise.all(
         loadedAccounts.map(async (acc) => ({
           address: await compAddrToAztecAddrStr(acc.completeAddress),

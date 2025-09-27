@@ -1,1 +1,1 @@
-mod STSNote;
+pub mod STSNote;

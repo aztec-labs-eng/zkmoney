@@ -4,8 +4,8 @@ use dep::aztec::macros::aztec;
 mod notes;
 // mod test;
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+// VERSION=2.0.3 aztec-nargo compile
+// rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
 
 #[aztec]
 contract EscrowForSTS {
@@ -20,7 +20,7 @@ contract EscrowForSTS {
         note::{lifecycle::{create_note, destroy_note_unsafe}, note_getter::get_note, note_getter_options::NoteGetterOptions, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
         context::PrivateContext,
-        state_vars::{Map, SharedMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable},
+        state_vars::{Map, DelayedPublicMutable, PrivateImmutable, PublicMutable, PrivateSet, PublicImmutable},
         protocol_types::{traits::{ToField, FromField, Serialize}, address::AztecAddress, constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL},
     };
 
@@ -35,7 +35,6 @@ contract EscrowForSTS {
     };
 
     global SCHEDULED_DELAY_CHANGE: u32 = 3; 
-
 
     #[derive(Serialize)]
     #[event]

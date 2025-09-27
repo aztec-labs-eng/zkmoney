@@ -5,7 +5,7 @@ import {
   NETWORK,
   NetworkConfig,
   NetworkStorage,
-} from "src/backend"
+} from "@obsidion/front-core"
 
 interface NetworkModalProps {
   isOpen: boolean
@@ -100,7 +100,7 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
     try {
       if (!formData.id) {
         try {
-          const id = await NetworkStorage.getNetworkId(formData.nodeUrl)
+          const id = await NetworkStorage.get().getNetworkId(formData.nodeUrl)
           formData.id = id
         } catch (err) {
           setError("Failed to connect to PXE URL. Please check the URL and try again.")
@@ -131,8 +131,12 @@ export function NetworkModal({ isOpen, onClose, onSubmit, network }: NetworkModa
         right: 0,
         bottom: 0,
       }}
+      onClick={isSubmitting ? undefined : onClose}
     >
-      <div className="bg-white dark:bg-gray-800 rounded-lg max-w-md w-full p-6 shadow-lg">
+      <div
+        className="bg-white dark:bg-gray-800 rounded-lg max-w-md w-full p-6 shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-4">
           <h2 className="text-xl font-semibold">
             {network ? "Edit Network" : "Add Custom Network"}

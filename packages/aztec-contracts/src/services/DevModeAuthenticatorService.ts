@@ -5,7 +5,7 @@ import {
   DevAuthenticator,
   ObsidionAuthenticatorInterface,
 } from "../obsidion/authenticators/index.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { DevModuleContract } from "../artifacts/DevModule.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
@@ -27,9 +27,11 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService.registerContractWithName("devModule").catch((error) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
+        this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.devModule)
+          .catch((error) => {
+            console.error("Failed to register contracts during initialization:", error)
+          })
       }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
@@ -44,7 +46,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
       return this.devModuleAddress
     }
 
-    const storedAddress = await this.contractService.getContractAddress("devModule")
+    const storedAddress = await this.contractService.getContractAddress(DEFAULT_CONTRACTS.devModule)
     if (storedAddress) {
       this.devModuleAddress = storedAddress
       return storedAddress
@@ -63,7 +65,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
       if (!moduleAddress) return undefined
 
       this.devModuleAddress = moduleAddress
-      this.contractService.setContractAddress("devModule", moduleAddress)
+      this.contractService.setContractAddress(DEFAULT_CONTRACTS.devModule, moduleAddress)
 
       return moduleAddress
     } finally {
@@ -80,8 +82,10 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     }
 
     try {
-      const artifact = await this.contractService.getArtifactForContract("devModule")
-      const options = await getPaymentOptions(true)
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.devModule,
+      )
+      const options = await getPaymentOptions(this.deployer.getAddress(), true)
       const devModuleAddress = (
         await DevModuleContract.deploy(this.deployer, artifact).send(options).wait()
       ).contract.address
@@ -108,7 +112,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
   }
 
   public async getSecretKey(): Promise<Fr | undefined> {
-    const devKey = this.storage.getDevKeyForCurrentAccount()
+    const devKey = await this.storage.getDevKeyForCurrentAccount()
     if (!devKey) return
     return Fr.fromString(devKey)
   }
@@ -132,7 +136,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     const devModuleAddress = await this.getModuleAddress()
     assert(devModuleAddress, "No dev module address found")
 
-    const devKey = this.storage.getDevKeyForCurrentAccount()
+    const devKey = await this.storage.getDevKeyForCurrentAccount()
     assert(devKey, "No dev key found")
 
     this.authenticator = new DevAuthenticator(devModuleAddress, Buffer.from([]))
@@ -155,7 +159,7 @@ export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthentic
     this.devModuleAddress = address
   }
 
-  getDevKeyForCurrentAccount(): string | undefined {
+  async getDevKeyForCurrentAccount(): Promise<string | undefined> {
     return this.devKey
   }
 

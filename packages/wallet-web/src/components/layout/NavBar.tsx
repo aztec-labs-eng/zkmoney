@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import { Asset } from "src/types"
+import { useEffect, useState, useRef } from "react"
+import { useNavigate, useLocation, Link } from "react-router-dom"
 import {
   Settings,
   LayoutGrid,
@@ -12,32 +12,37 @@ import {
   ExternalLink,
   IdCardIcon,
   FileText,
+  ArrowLeft,
 } from "lucide-react"
-import { ArrowLeft } from "lucide-react"
-import { obsidionLogoDark, obsidionLogoLight } from "src/assets"
-import { useUIConfigContext } from "src/contexts"
+import {
+  useUIConfigContext,
+  obsidionLogoDark,
+  obsidionLogoLight,
+  TxServiceStorage,
+  useAssetContext,
+} from "@obsidion/front-core"
 import cn from "classnames"
-import { useNavigate, useLocation, Link } from "react-router-dom"
-import { IS_ANYTHING_IN_QUEUE_KEY } from "src/backend"
 
 export function NavBar({
   isSidebarOpen,
   setIsSidebarOpen,
-  saveSelectedAsset,
 }: {
   isSidebarOpen: boolean
   setIsSidebarOpen: (isSidebarOpen: boolean) => void
-  saveSelectedAsset: (asset: Asset | undefined) => void
 }) {
-  // const { hasActiveMonitors } = useServiceMonitoring()
+  const { saveSelectedAsset } = useAssetContext()
   const { isMobile, isDarkMode, selectedPage, updateSelectedPage, showGetInfo, showNotes } =
     useUIConfigContext()
   const navigate = useNavigate()
   const location = useLocation()
   const [isDappOpen, setIsDappOpen] = useState(false)
+  const previousPathRef = useRef<string>("")
 
   useEffect(() => {
-    localStorage.setItem(IS_ANYTHING_IN_QUEUE_KEY, "false")
+    const setDefault = async () => {
+      await TxServiceStorage.get().setIsAnythingInQueue(false)
+    }
+    setDefault()
   }, [])
 
   // Set sidebar state based on mobile view
@@ -45,10 +50,24 @@ export function NavBar({
     setIsSidebarOpen(!isMobile)
   }, [isMobile, setIsSidebarOpen])
 
-  // Sync selectedPage with URL when the component mounts or URL changes
+  // Initialize selectedPage from URL on mount only
   useEffect(() => {
     const path = location.pathname.substring(1)
-    updateSelectedPage(path || "")
+    // Only sync if selectedPage is not set (initial load)
+    if (selectedPage === undefined) {
+      updateSelectedPage(path || "")
+    }
+  }, []) // Empty dependency array - only run on mount
+
+  // Handle URL changes (including browser back/forward navigation and programmatic navigation)
+  useEffect(() => {
+    const path = location.pathname.substring(1)
+
+    // Only update if the path is different from the previous path
+    if (path !== previousPathRef.current) {
+      previousPathRef.current = path
+      updateSelectedPage(path || "")
+    }
   }, [location.pathname, updateSelectedPage])
 
   useEffect(() => {
@@ -72,8 +91,7 @@ export function NavBar({
     }
   }, [])
 
-  const handleSidebarItemClick = (item: string) => {
-    console.log("handleSidebarItemClick", "selectedPage", selectedPage, "item", item)
+  const handleSidebarItemClick = async (item: string) => {
     if (selectedPage === item) {
       return
     }
@@ -85,22 +103,21 @@ export function NavBar({
       return
     }
 
-    const isAnythingInQueue = localStorage.getItem(IS_ANYTHING_IN_QUEUE_KEY)
-    if (selectedPage !== "apps" && item === "apps" && isAnythingInQueue === "true") {
+    const isAnythingInQueue = await TxServiceStorage.get().getIsAnythingInQueue()
+    if (selectedPage !== "apps" && item === "apps" && isAnythingInQueue) {
       alert("Please wait for the current transaction to complete before visiting apps.")
       return
     }
 
-    saveSelectedAsset(undefined)
-    updateSelectedPage(item)
+    await saveSelectedAsset(undefined)
 
-    // Navigate to the corresponding URL
+    // Navigate to the corresponding URL - let the useEffect handle selectedPage update
     const previousRoute = sessionStorage.getItem("previousRoute")
     sessionStorage.setItem("previousRoute", item)
     if (item === "apps" || previousRoute === "apps") {
       window.location.href = item ? `/${item}` : "/"
     } else {
-      navigate(item ? `/${item}` : "/")
+      navigate(item ? `/${item}` : "/", { replace: true })
     }
 
     if (isMobile) {

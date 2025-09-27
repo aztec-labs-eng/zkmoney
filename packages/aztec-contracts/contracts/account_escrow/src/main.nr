@@ -1,8 +1,8 @@
 //this is a prototype of the account escrow contract that porco suggested for send to social accounts
 //this is just email for now
 
-// VERSION=0.85.0-alpha-testnet.2 aztec-nargo compile
-// rm codegenCache.json && VERSION=0.85.0-alpha-testnet.2 aztec codegen ./ -o ../../src/artifacts
+// VERSION=2.0.3 aztec-nargo compile
+// rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
 mod notes;
 use dep::aztec::macros::aztec;
 
@@ -14,7 +14,7 @@ contract AccountEscrow {
             storage::storage,
             events::event,
         },
-        messages::logs::{note::{encode_and_encrypt_note, encode_and_encrypt_note_unconstrained}},
+        messages::logs::note::encode_and_encrypt_note,
         event::event_interface::EventInterface,
         note::{lifecycle::{destroy_note_unsafe}, note_getter::get_note, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
@@ -32,7 +32,7 @@ contract AccountEscrow {
       lib::{compute_aud_hash},
       helpers::{verify_public_key, emailHashFromBytes},
     },
-    EmailRegistry
+      EmailRegistry
     };
 
 
@@ -58,7 +58,7 @@ contract AccountEscrow {
       let sts_note = STSNote::new(emailhash, amount, token, sender, this);
 
       //4. emit the note
-      storage.sts_notes.at(emailhash).initialize(sts_note).emit(encode_and_encrypt_note(&mut context, this, this));
+      storage.sts_notes.at(emailhash).initialize(sts_note).emit(encode_and_encrypt_note(&mut context, this));
 
       //5. transfer the tokens to the account escrow, 
       // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);

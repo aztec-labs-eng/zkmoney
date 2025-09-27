@@ -84,12 +84,16 @@ beforeAll(async () => {
   // deploy Validators
   ecdsaAuthenticatorContract = (
     await EcdsaK256ModuleContract.deploy(deployer, artifact)
-      .send({ fee: { paymentMethod: feePaymentMethod }, skipPublicDeployment: false })
+      .send({
+        from: deployer.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+        skipInstancePublication: false,
+      })
       .wait()
   ).contract
 
   const contractMetadata = await pxe.getContractMetadata(ecdsaAuthenticatorContract.address)
-  console.log("isContractPubliclyDeployed: ", contractMetadata.isContractPubliclyDeployed)
+  console.log("isContractPublished: ", contractMetadata.isContractPublished)
 
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 }, TIMEOUT)
@@ -118,7 +122,7 @@ describe("E2E obsidion account setup", () => {
 
     const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
     console.log("contractMetadata after creation: ", contractMetadata)
-    expect(contractMetadata.isContractPubliclyDeployed).toBe(false)
+    expect(contractMetadata.isContractPublished).toBe(false)
     expect(contractMetadata.isContractInitialized).toBe(false)
   })
 
@@ -138,7 +142,7 @@ describe("E2E obsidion account setup", () => {
     const balanceBefore = await tokenContract
       .withWallet(obsidionAccount)
       .methods.balance_of_private(obsidionAccount.getAddress())
-      .simulate()
+      .simulate({ from: obsidionAccount.getAddress() })
     console.log("balanceBefore: ", balanceBefore)
 
     const method = tokenContract
@@ -150,16 +154,22 @@ describe("E2E obsidion account setup", () => {
         0,
       )
 
-    if (shouldProfile()) await profile(method, { fee: { paymentMethod: feePaymentMethod } })
+    if (shouldProfile())
+      await profile(method, {
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
 
-    const tx = await method.send({ fee: { paymentMethod: feePaymentMethod } }).wait()
+    const tx = await method
+      .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+      .wait()
 
     expect(tx.status).toBe(TxStatus.SUCCESS)
 
     const balanceAfter = await tokenContract
       .withWallet(obsidionAccount)
       .methods.balance_of_private(obsidionAccount.getAddress())
-      .simulate()
+      .simulate({ from: obsidionAccount.getAddress() })
     console.log("balanceAfter: ", balanceAfter)
 
     expect(balanceAfter).toBe(BigInt(10e18) - BigInt(1e18))
@@ -172,14 +182,17 @@ describe("E2E obsidion account setup", () => {
     const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
     const depositContract = (
       await DepositContract.deploy(deployer, artifact)
-        .send({ fee: { paymentMethod: feePaymentMethod } })
+        .send({
+          from: deployer.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+        })
         .wait()
     ).contract
     console.log("depositContract: ", depositContract.address)
 
     const obsidion_balance = await tokenContract.methods
       .balance_of_private(obsidionAccount.getAddress())
-      .simulate()
+      .simulate({ from: obsidionAccount.getAddress() })
     console.log("obsidion_balance: ", obsidion_balance)
 
     const nonce = Fr.random()
@@ -205,6 +218,7 @@ describe("E2E obsidion account setup", () => {
     console.log("requestHash: ", requestHash.toString())
 
     const options = {
+      from: obsidionAccount.getAddress(),
       fee: { paymentMethod: feePaymentMethod },
       authWitnesses: [new AuthWitness(requestHash, [])],
     }
@@ -221,7 +235,7 @@ describe("E2E obsidion account setup", () => {
     const balanceAfter = await tokenContract
       .withWallet(obsidionAccount)
       .methods.balance_of_private(obsidionAccount.getAddress())
-      .simulate()
+      .simulate({ from: obsidionAccount.getAddress() })
     console.log("balanceAfter: ", balanceAfter)
 
     expect(balanceAfter).toBe(obsidion_balance - BigInt(1e18))
@@ -232,7 +246,7 @@ describe("E2E obsidion account setup", () => {
   it("simulate public calls", async () => {
     await tokenContract.methods
       .mint_to_public(obsidionAccount.getAddress(), 10e18)
-      .send({ fee: { paymentMethod: feePaymentMethod } })
+      .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
     const args = [obsidionAccount.getAddress().toField()]
@@ -280,7 +294,10 @@ describe("E2E obsidion account setup", () => {
           1e18,
           0,
         )
-        .send({ fee: { paymentMethod: feePaymentMethod } })
+        .send({
+          from: obsidionAccount.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+        })
         .wait(),
     ).rejects.toThrow("Assertion failed: authenticator not installed 'is_enabled'")
 
@@ -311,6 +328,7 @@ describe("E2E obsidion account setup", () => {
     )
 
     await obsidionAccount.rotateKey(ecdsaAuthWitnessProvider, {
+      from: obsidionAccount.getAddress(),
       fee: { paymentMethod: feePaymentMethod },
     })
 
@@ -342,7 +360,7 @@ describe("E2E obsidion account setup", () => {
 
     const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
     console.log("contractMetadata after rotation: ", contractMetadata)
-    expect(contractMetadata.isContractPubliclyDeployed).toBe(true)
+    expect(contractMetadata.isContractPublished).toBe(true)
     expect(contractMetadata.isContractInitialized).toBe(false)
 
     if (
@@ -369,7 +387,11 @@ describe("E2E obsidion account setup", () => {
 
     secondEcdsaAuthenticatorContract = (
       await EcdsaK256ModuleContract.deploy(deployer, artifact)
-        .send({ fee: { paymentMethod: feePaymentMethod }, skipPublicDeployment: false })
+        .send({
+          from: deployer.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+          skipInstancePublication: false,
+        })
         .wait()
     ).contract
 
@@ -391,6 +413,7 @@ describe("E2E obsidion account setup", () => {
       secondEcdsaAuthWitnessProvider,
       true, // switchToAuthenticator
       {
+        from: obsidionAccount.getAddress(),
         fee: { paymentMethod: feePaymentMethod },
       },
     )
@@ -418,7 +441,10 @@ describe("E2E obsidion account setup", () => {
         1e18,
         0,
       )
-      .send({ fee: { paymentMethod: feePaymentMethod } })
+      .send({
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
       .wait()
 
     expect(transferTxRequest?.status).toBe(TxStatus.SUCCESS)
@@ -426,7 +452,10 @@ describe("E2E obsidion account setup", () => {
   })
 
   it("successfully uninstall the second authenticator", async () => {
-    await obsidionAccount.uninstallAuthenticator({ fee: { paymentMethod: feePaymentMethod } })
+    await obsidionAccount.uninstallAuthenticator({
+      from: obsidionAccount.getAddress(),
+      fee: { paymentMethod: feePaymentMethod },
+    })
 
     await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
 
@@ -462,6 +491,7 @@ describe("E2E obsidion account setup", () => {
       secondEcdsaAuthWitnessProvider,
       true,
       {
+        from: obsidionAccount.getAddress(),
         fee: { paymentMethod: feePaymentMethod },
       },
     )
@@ -493,7 +523,7 @@ async function arePubkeysEqual(
 ): Promise<boolean> {
   const pubkey2 = await authenticatorContract.methods
     .view_public_keys(obsidionAccount.getAddress())
-    .simulate()
+    .simulate({ from: obsidionAccount.getAddress() })
 
   if (pubkey1.x.length !== 32 || pubkey1.y.length !== 32) {
     throw new Error("pubkey1 has invalid length")
@@ -519,7 +549,7 @@ async function isAuthenticatorInstalled(
   const isEnabled: boolean = (await obsidionAccount.isAuthenticatorEnabled()) as boolean
   const isInstalled: boolean = (await authenticatorContract.methods
     .is_installed(obsidionAccount.getAddress())
-    .simulate()) as boolean
+    .simulate({ from: obsidionAccount.getAddress() })) as boolean
 
   return isEnabled && isInstalled
 }

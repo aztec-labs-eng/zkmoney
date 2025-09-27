@@ -2,23 +2,25 @@ use dep::aztec::macros::aztec;
 mod account_actions;
 mod bool_note;
 
-// TODO: use DelayedPrivateMutable instead of SharedMutable in the future. 
+// TODO: use DelayedPrivateMutable instead of DelayedPublicMutable in the future. 
 
 #[aztec]
 contract ObsidionAccount {   
     use dep::aztec::{
+        context::PrivateContext,
         macros::{functions::{internal, private, public, utility, view},storage::storage},
         messages::logs::note::encode_and_encrypt_note_unconstrained,
-        prelude::{Map, PrivateContext, SharedMutable, PrivateImmutable},
         protocol_types::{address::AztecAddress, traits::{ToField, FromField}},
         oracle::{
             debug_log::{debug_log, debug_log_format},
             auth_witness::get_auth_witness,
+            notes::{get_sender_for_tags, set_sender_for_tags},
         },
         authwit::{
             auth::IS_VALID_SELECTOR,
            entrypoint::{app::AppPayload, fee::FeePayload},
         },
+        state_vars::{Map, DelayedPublicMutable, PrivateImmutable},
     };
 
     use dep::constants::{SHARED_MUTABLE_DELAY, MAX_WITNESS_LEN, INSTALL_KEYS_LEN};
@@ -29,7 +31,7 @@ contract ObsidionAccount {
 
     #[storage]
     struct Storage<Context> {
-        authenticator_enabled: Map<AztecAddress, SharedMutable<bool, SHARED_MUTABLE_DELAY, Context>, Context>,
+        authenticator_enabled: Map<AztecAddress, DelayedPublicMutable<bool, SHARED_MUTABLE_DELAY, Context>, Context>,
         used_meta_payloads_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>
     }
 
@@ -54,6 +56,9 @@ contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint...");
+
+        unsafe { set_sender_for_tags(context.this_address()) };
+
         let actions = AccountActions::init(&mut context, is_valid_impl);
         actions._entrypoint(app_payload, fee_payload, cancellable);
         debug_log("[ObsidionAccount] actions entrypoint done");       
@@ -68,6 +73,9 @@ contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
+
+        unsafe { set_sender_for_tags(context.this_address()) };
+        
         let actions = AccountActions::init(&mut context, is_valid_impl);
 
         // 1. compute meta_payloads_hash
@@ -78,7 +86,7 @@ contract ObsidionAccount {
         // so that verify_private_authwit() can check if the authwit is valid in _entrypoint_with_intent().
         let note = BoolNote::new(true, context.this_address());
         storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, context.this_address(), context.this_address()),
+            encode_and_encrypt_note_unconstrained(&mut context, context.this_address()),
         );
 
         // 3. verify authwit and execute payloads()

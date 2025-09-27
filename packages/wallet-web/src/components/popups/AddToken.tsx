@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react"
 import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
-import { shortenAddress } from "src/utils"
-import { CopyIconButton } from ".."
+import { shortenAddress, TokenStorage, UIManager } from "@obsidion/front-core"
 import { Loader2, Check, AlertCircle, Coins } from "lucide-react"
-import { TokenStorage, UIManager } from "src/backend"
+import { CopyIconButton } from "src/components"
 
 type AddTokenProps = {
   requestParam: Parameters<RpcRequestMap["wallet_watchAssets"]>[0]
@@ -22,9 +21,12 @@ export function AddToken(params: AddTokenProps) {
 
   // Check for already existing tokens
   useEffect(() => {
-    const currentAccountTokens = TokenStorage.getCurrentAccountTokens()
-    const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
-    setExistingTokens(existingAddresses)
+    const loadTokens = async () => {
+      const currentAccountTokens = await TokenStorage.get().getTokens()
+      const existingAddresses = currentAccountTokens.map((token) => token.address.toLowerCase())
+      setExistingTokens(existingAddresses)
+    }
+    loadTokens()
   }, [])
 
   // Check if any of the tokens being added already exist

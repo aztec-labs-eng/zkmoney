@@ -11,11 +11,14 @@ import {
   GlassWater,
   Shield,
 } from "lucide-react"
-import { useAssetContext, useNetworkContext, useEmailContext } from "src/contexts"
 import cn from "classnames"
-import { AssetDropdown, FaucetModal } from "src/components"
-import { AddressEntry, Asset } from "src/types"
+import { Visibility } from "@obsidion/sdk"
 import {
+  AddressEntry,
+  Asset,
+  useAssetContext,
+  useAztecContext,
+  useEmailContext,
   usePayToEmail,
   useAutoEmailLookup,
   EMAIL_REGEX,
@@ -23,8 +26,9 @@ import {
   EscrowData,
   useAddressBookSuggestions,
   useFaucet,
-} from "src/hooks"
-import { Visibility } from "@obsidion/sdk"
+} from "@obsidion/front-core"
+import { AssetDropdown, FaucetModal } from "src/components"
+import { copyToClipboard, getEmailRegistryURL, GOOGLE_CLIENT_ID } from "src/utils"
 
 export function PayToEmail() {
   const { assets, loadAssets, tokenService } = useAssetContext()
@@ -34,7 +38,7 @@ export function PayToEmail() {
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(assets?.[0] || null)
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
-  const { pxe } = useNetworkContext()
+  const { pxe } = useAztecContext()
 
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({
@@ -78,6 +82,8 @@ export function PayToEmail() {
 
   // Use auto email lookup hook with 750ms debouncing, only if not selected from contacts
   const { isLooking: isCheckingEmail, lookupResult: autoLookupResult } = useAutoEmailLookup(
+    getEmailRegistryURL(),
+    GOOGLE_CLIENT_ID,
     selectedContact ? "" : paymentData.email,
     750,
   )
@@ -412,16 +418,6 @@ export function PayToEmail() {
       })
     } finally {
       setLoading(false)
-    }
-  }
-
-  const copyToClipboard = async (text: string, setIsCopied: (copied: boolean) => void) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setIsCopied(true)
-      setTimeout(() => setIsCopied(false), 2000)
-    } catch (err) {
-      console.error("Failed to copy text: ", err)
     }
   }
 

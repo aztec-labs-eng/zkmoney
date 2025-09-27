@@ -12,7 +12,7 @@ contract EcdsaK256Module {
             debug_log::{debug_log, debug_log_format},
             auth_witness::get_auth_witness,
         },
-        state_vars::{Map, SharedMutable, PrivateImmutable},
+        state_vars::{Map, DelayedPublicMutable, PrivateImmutable},
         protocol_types::{
             address::AztecAddress,
             traits::{ToField, FromField},
@@ -30,7 +30,7 @@ contract EcdsaK256Module {
     #[storage]
     struct Storage<Context> {
         public_keys: Map<AztecAddress, Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>, 
-        pubkey_index: Map<AztecAddress, SharedMutable<Field, SHARED_MUTABLE_DELAY, Context>, Context>,
+        pubkey_index: Map<AztecAddress, DelayedPublicMutable<Field, SHARED_MUTABLE_DELAY, Context>, Context>,
     }
 
     #[private]
@@ -48,7 +48,7 @@ contract EcdsaK256Module {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender),
         );
 
         // update the pubkey_index in the storage
@@ -80,7 +80,7 @@ contract EcdsaK256Module {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender),
         );
 
         // update the pubkey_index in the storage
@@ -124,7 +124,7 @@ contract EcdsaK256Module {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender, sender),
+            encode_and_encrypt_note_unconstrained(&mut context, sender),
         );
 
         // update the pubkey_index in the storage

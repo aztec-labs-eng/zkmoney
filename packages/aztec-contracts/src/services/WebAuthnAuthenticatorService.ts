@@ -8,7 +8,7 @@ import {
   ObsidionAuthenticatorInterface,
 } from "../obsidion/authenticators/index.js"
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
-import { ContractService } from "./ContractService.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { WebauthnData } from "../obsidion/authenticators/WebAuthnAuthenticator.js"
 import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
@@ -46,9 +46,11 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService.registerContractWithName("webauthnModule").catch((error: any) => {
-          console.error("Failed to register contracts during initialization:", error)
-        })
+        this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.webauthnModule)
+          .catch((error: any) => {
+            console.error("Failed to register contracts during initialization:", error)
+          })
       }
     } catch (error) {
       console.log("ContractService not yet initialized, will try to fetch later if needed")
@@ -60,7 +62,9 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       return this.webauthnModuleAddress
     }
 
-    const storedAddress = await this.contractService.getContractAddress("webauthnModule")
+    const storedAddress = await this.contractService.getContractAddress(
+      DEFAULT_CONTRACTS.webauthnModule,
+    )
     if (storedAddress) {
       this.webauthnModuleAddress = storedAddress
       return storedAddress
@@ -80,7 +84,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
 
       this.webauthnModuleAddress = moduleAddress
 
-      this.contractService.setContractAddress("webauthnModule", moduleAddress)
+      this.contractService.setContractAddress(DEFAULT_CONTRACTS.webauthnModule, moduleAddress)
 
       return moduleAddress
     } finally {
@@ -98,13 +102,13 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
 
     try {
       const artifact = await this.contractService.getArtifactForContract("webauthnModule")
-      const options = await getPaymentOptions(true)
+      const options = await getPaymentOptions(this.deployer.getAddress(), true)
 
       const webauthnModuleAddress = (
         await WebauthnModuleContract.deploy(this.deployer, artifact)
           .send({
             ...options,
-            skipPublicDeployment: false,
+            skipInstancePublication: false,
             skipInitialization: false,
           })
           .wait()
@@ -121,7 +125,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       return this.authenticator
     }
 
-    const webauthnCredential = this.storage.getWebAuthnCredentialForCurrentAccount()
+    const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
     assert(webauthnCredential, "No webauthn data found for current account")
 
     const webauthnModuleAddress = await this.getModuleAddress()
@@ -139,12 +143,12 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
   }
 
   public async getSecretKey(): Promise<Fr | undefined> {
-    const webauthnCredential = this.storage.getWebAuthnCredentialForCurrentAccount()
+    const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
     assert(webauthnCredential, "No webauthn data found for current account")
 
     let secretKeyString
     if (this.storage.getIsSecretKeyStoredToLocalStorage()) {
-      secretKeyString = this.storage.getSecretKeyForWebAuthn(webauthnCredential.credentialId)
+      secretKeyString = await this.storage.getSecretKeyForWebAuthn(webauthnCredential.credentialId)
     } else {
       // Check if WebAuthn is already in progress
       if (webAuthnLoginInProgress) {
@@ -226,7 +230,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     )
 
     if (this.storage.getIsSecretKeyStoredToLocalStorage()) {
-      this.storage.setSecretKeyForWebAuthn(credential.id, credential.userHandle)
+      await this.storage.setSecretKeyForWebAuthn(credential.id, credential.userHandle)
     }
 
     return {
@@ -259,7 +263,9 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       }
 
       const module = webauthnModule as WebauthnModuleContract
-      const result = module.methods.rotate(signingPubKeysX, signingPubKeysY).send(options)
+      const result = module.methods
+        .rotate(signingPubKeysX, signingPubKeysY)
+        .send({ ...options, from: wallet.getAddress() })
       const tx = await result.wait()
 
       console.log("Rotation tx: ", tx.txHash.toString())
@@ -328,20 +334,21 @@ export class WebAuthnAuthenticatorServiceStorageNode
     this.webauthnData = webauthnData
   }
 
-  getSecretKeyForWebAuthn(credentialId: string): string | undefined {
+  async getSecretKeyForWebAuthn(credentialId: string): Promise<string | undefined> {
     return this.secretKeyMap.get(credentialId)
   }
 
-  setSecretKeyForWebAuthn(credentialId: string, secretKey: string): void {
+  async setSecretKeyForWebAuthn(credentialId: string, secretKey: string): Promise<void> {
     this.secretKeyMap.set(credentialId, secretKey)
   }
 
-  getWebAuthnCredentialForCurrentAccount():
+  async getWebAuthnCredentialForCurrentAccount(): Promise<
     | {
         credentialId: string
         pubkey: string
       }
-    | undefined {
+    | undefined
+  > {
     return this.webauthnData
   }
 

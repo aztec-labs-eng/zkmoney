@@ -1,6 +1,6 @@
 import { X, Check, ChevronDown, Shield, Info } from "lucide-react"
 import { useEffect, useState } from "react"
-import { faucetAssets, getLogoForSymbol } from "src/utils"
+import { faucetAssets, getLogoForSymbol } from "@obsidion/front-core"
 
 interface FaucetModalProps {
   opened: boolean
@@ -60,8 +60,14 @@ export function FaucetModal(
   const total = selectedAmount + mockFees
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-800">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-800"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="mb-6 flex items-center justify-between">
           <div>

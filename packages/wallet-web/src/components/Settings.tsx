@@ -1,11 +1,11 @@
 import { Shield, Cog, Wrench, GlobeIcon } from "lucide-react"
+import { useUIConfigContext } from "@obsidion/front-core"
 // import { Services } from "./settings/Services"
 import { Security } from "./settings/Security"
 import { General } from "./settings/General"
 import { Networks } from "./settings/Networks"
 import { AdvancedSettings } from "./settings/AdvancedSettings"
 import cn from "classnames"
-import { useUIConfigContext } from "src/contexts"
 
 export function Settings() {
   const { selectedSettingPage, updateSelectedSettingPage } = useUIConfigContext()

@@ -87,6 +87,7 @@ describe("ZkPassport Proof Verification", () => {
         paymentMethod,
         gasSettings,
       },
+      from: deployer.getAddress(),
     }
 
     expect(identityRegistryAddress).toBeDefined()
@@ -98,10 +99,8 @@ describe("ZkPassport Proof Verification", () => {
 
     //format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
-    console.log("proofsArray: ", proofsArray)
     const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
 
-    console.log("formattedProof: ", formattedProof)
     assert(formattedProof !== undefined, "Formatted proofs are undefined")
     formattedProofs = formattedProof
   })
@@ -121,7 +120,10 @@ describe("ZkPassport Proof Verification", () => {
 
   it("remove_zkID fails when no zkID is found ", async () => {
     await expect(
-      userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait(),
+      userContract.methods
+        .remove_zkID_with_address()
+        .send({ fee: { paymentMethod }, from: user.getAddress() })
+        .wait(),
     ).rejects.toThrow(/app_logic_reverted/)
   })
 
@@ -129,8 +131,8 @@ describe("ZkPassport Proof Verification", () => {
     console.log("formattedProofs: ", formattedProofs.public_inputs)
     const chainConnections = [
       formattedProofs.public_inputs.input_a[1] === formattedProofs.public_inputs.input_b[0],
-      formattedProofs.public_inputs.input_b[1] === formattedProofs.public_inputs.input_c[8],
-      formattedProofs.public_inputs.input_c[9] === formattedProofs.public_inputs.input_d[0],
+      formattedProofs.public_inputs.input_b[1] === formattedProofs.public_inputs.input_c[1],
+      formattedProofs.public_inputs.input_c[2] === formattedProofs.public_inputs.input_d[0],
     ]
 
     console.log("chainConnections: ", chainConnections)
@@ -145,7 +147,7 @@ describe("ZkPassport Proof Verification", () => {
     // Call the add_zkID method
     const receipt = await userContract.methods
       .verify_zkID(formattedProofs, passportId, true, false)
-      .send({ fee: { paymentMethod } })
+      .send({ fee: { paymentMethod }, from: user.getAddress() })
       .wait()
 
     // await sendEmptyTxs(user, pxe, 0)
@@ -181,7 +183,7 @@ describe("ZkPassport Proof Verification", () => {
     await expect(
       user2Contract.methods
         .verify_zkID(formattedProofs, passportId, true, false)
-        .send({ fee: { paymentMethod } })
+        .send({ fee: { paymentMethod }, from: account2.getAddress() })
         .wait(),
     ).rejects.toThrowError(/app_logic_reverted/i)
   })
@@ -193,7 +195,7 @@ describe("ZkPassport Proof Verification", () => {
     // expect(tx.txPromise).toBeDefined()
     const receipt = await userContract.methods
       .remove_zkID_with_address()
-      .send({ fee: { paymentMethod } })
+      .send({ fee: { paymentMethod }, from: user.getAddress() })
       .wait()
     expect(receipt.status).toBe("success")
 
@@ -217,7 +219,9 @@ describe("ZkPassport Proof Verification", () => {
     const randomAddress = AztecAddress.fromString(
       "0x2e534437f0ed096274dbb46ce906d424e103bc5f78672f3dfbcf8cccd44d6668",
     )
-    const zkPassportID = await userContract.methods.is_valid_address(randomAddress).simulate()
+    const zkPassportID = await userContract.methods
+      .is_valid_address(randomAddress)
+      .simulate({ from: user.getAddress() })
     console.log("zkPassportID: ", zkPassportID)
     expect(zkPassportID).toEqual(false)
   })
@@ -226,7 +230,9 @@ describe("ZkPassport Proof Verification", () => {
     const randomZkPassportID = Fr.fromString(
       "11114995167492546879752369067573088086089180667191915329873468140916154542171",
     )
-    const zkPassportID = await userContract.methods.is_valid_zkID(randomZkPassportID).simulate()
+    const zkPassportID = await userContract.methods
+      .is_valid_zkID(randomZkPassportID)
+      .simulate({ from: user.getAddress() })
     console.log("zkPassportID: ", zkPassportID)
     expect(zkPassportID).toEqual(false)
   })
