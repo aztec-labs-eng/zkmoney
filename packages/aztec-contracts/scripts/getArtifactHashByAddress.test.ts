@@ -4,12 +4,11 @@ import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { describe, it } from "vitest"
 
 // pnpm test scripts/getArtifactHashByAddress.test.ts
-
-const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
+const node = createAztecNodeClient("https://aztec-testnet-fullnode.zkv.xyz")
 
 export async function getArtifactHashByAddress() {
   const instance = await node.getContract(
-    AztecAddress.fromString("0x25d7f3c7521eee31fabc40f2f8ac0266846ff4b6a050091802f4faaa9abb2000"),
+    AztecAddress.fromString("0x0c8912beccec01f90f1aba1fc04c8021acfc57bb311d12f06f155fcf2b6376c6"),
   )
   if (!instance) {
     throw new Error("Contract not found")

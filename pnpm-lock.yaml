@@ -44,8 +44,8 @@ importers:
         specifier: 2.0.3
         version: 2.0.3(typescript@5.7.3)
       '@defi-wonderland/aztec-standards':
-        specifier: 0.0.0-83476cda
-        version: 0.0.0-83476cda
+        specifier: 2.0.3
+        version: 2.0.3
       '@mach-34/noir-bignum-paramgen':
         specifier: ^1.1.2
         version: 1.1.2
@@ -202,8 +202,8 @@ importers:
         specifier: 2.0.3
         version: 2.0.3(typescript@5.7.3)(zod@3.25.30)
       '@defi-wonderland/aztec-standards':
-        specifier: 0.0.0-83476cda
-        version: 0.0.0-83476cda
+        specifier: 2.0.3
+        version: 2.0.3
       '@mantine/core':
         specifier: ^7.17.2
         version: 7.17.7(@mantine/hooks@7.17.7(react@18.3.1))(@types/react@18.3.23)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1018,8 +1018,8 @@ packages:
     resolution: {integrity: sha512-Vd/9EVDiu6PPJt9yAh6roZP6El1xHrdvIVGjyBsHR0RYwNHgL7FJPyIIW4fANJNG6FtyZfvlRPpFI4ZM/lubvw==}
     engines: {node: '>=18'}
 
-  '@defi-wonderland/aztec-standards@0.0.0-83476cda':
-    resolution: {integrity: sha512-qIaXRCPCQM9LhIZHIRPxBB7BQX9gIfz7PJdwq5EeKLDv+7dFTdfENnkFw8FmWRwWhK0wb5LEvKuNHzlHCvmWvg==}
+  '@defi-wonderland/aztec-standards@2.0.3':
+    resolution: {integrity: sha512-+tBnM6wNg/sTwsKa3uVCwTlf8d3BehCD8KQxah7YA5jBujbgMC4XbT/lcN24bWL3KrVoxDS5nM8Jw8YnENY+2g==}
 
   '@emnapi/core@1.4.3':
     resolution: {integrity: sha512-4m62DuCE07lw01soJwPiBGC0nAww0Q+RY70VZ+n49yDIO13yyinhbWCeNnaob0lakDtWQzSdtNWzJeOJt2ma+g==}
@@ -9654,7 +9654,7 @@ snapshots:
 
   '@csstools/css-tokenizer@3.0.4': {}
 
-  '@defi-wonderland/aztec-standards@0.0.0-83476cda': {}
+  '@defi-wonderland/aztec-standards@2.0.3': {}
 
   '@emnapi/core@1.4.3':
     dependencies:

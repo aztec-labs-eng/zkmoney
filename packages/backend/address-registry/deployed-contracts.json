@@ -280,31 +280,31 @@
     },
     "USDC": {
       "address": {
-        "testnet": "0x1c0129c0cf2fe0c98818d9750761cbc1123dc95fb0dceddf09a583288944820f",
+        "testnet": "0x2bedb585a75c905640ba2233865e0f3c9cb92375c2851920ba03834587debeb5",
         "mainnet": ""
       },
-      "artifactHash": "0x0e66769e60af5fe8bc0d9b9df5537c63b875011d2e27c6eef776fd5351e1f8da"
+      "artifactHash": "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2"
     },
     "DAI": {
       "address": {
-        "testnet": "0x040311bd1040f87588e6790c6c5e831f0e3322af047aaaed2a7f7f0fc9f9d9c0",
+        "testnet": "0x17747692669ed10664fbcc8fa2b42abdb316a68faa26847880e660e7fc8fa1bc",
         "mainnet": ""
       },
-      "artifactHash": "0x0e66769e60af5fe8bc0d9b9df5537c63b875011d2e27c6eef776fd5351e1f8da"
+      "artifactHash": "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2"
     },
     "WETH": {
       "address": {
-        "testnet": "0x21ad39c132f79b0593f77de4ebc01d239207b6aa87a44e7702e9fe2af3779d53",
+        "testnet": "0x26d6674f54a2514526b930b00b1b9ad56435d77508fd7374c190dc509fe7c8a9",
         "mainnet": ""
       },
-      "artifactHash": "0x0e66769e60af5fe8bc0d9b9df5537c63b875011d2e27c6eef776fd5351e1f8da"
+      "artifactHash": "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2"
     },
     "tokenDripper": {
       "address": {
-        "testnet": "0x1df9a90e65348cb3ed498e92fead8ecf29347d4dfd1bbadeeff06d557bb41715",
+        "testnet": "0x0c8912beccec01f90f1aba1fc04c8021acfc57bb311d12f06f155fcf2b6376c6",
         "mainnet": ""
       },
-      "artifactHash": "0x14c2d55cffedaec983663bf74590acabbb8411e0414b49548a77ba6bbf4347da"
+      "artifactHash": "0x29136a6bc2eb36a1eea5b41304f69e21a7136f2d15ef28ac1c2f1883e6becf23"
     },
     "obsidionAccount": {
       "artifactHash": "0x15ef4a3e56d492dd8b595e7101e3962c2ff7713eb8d2725c9658b440598a4412"

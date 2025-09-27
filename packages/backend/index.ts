@@ -108,7 +108,7 @@ export async function deployContracts(
 
   const contractService = ContractService.getInstance(aztecNode, pxe, networkName as any, {
     useHardcodedArtifact: true,
-    useLocalArtifactForToken: true,
+    useLocalArtifactForToken: false,
   })
 
   // get artifacts
@@ -180,7 +180,13 @@ export async function deployContracts(
       console.log("All artifacts uploaded successfully")
 
       if (options.tokenAddresses) {
-        // TODO: use wonderland's npm package to upload the token artifacts to the server
+        const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+        await uploadArtifactsToServer(tokenArtifact)
+
+        const dripperArtifact = await contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.tokenDripper,
+        )
+        await uploadArtifactsToServer(dripperArtifact)
       }
 
       if (options?.onlyUploadArtifacts) {
