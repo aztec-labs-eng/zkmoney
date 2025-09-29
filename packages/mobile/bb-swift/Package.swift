@@ -17,12 +17,21 @@ let package = Package(
             name: "BBSwift",
             targets: ["BBSwift"]
         ),
+        .executable(
+            name: "bb-cli-tester",
+            targets: ["CLITester"]
+        ),
     ],
     targets: [
         .target(
             name: "BBSwift",
             dependencies: useLocalBuild ? ["BBSwiftLib"] : ["BBSwiftFramework"],
             path: "Swift/Sources/BBSwift"
+        ),
+        .executableTarget(
+            name: "CLITester",
+            dependencies: ["BBSwift"],
+            path: "Swift/Tests/CLITester"
         ),
         .testTarget(
             name: "SwiftBridgeTest",

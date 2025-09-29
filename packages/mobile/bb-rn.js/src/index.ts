@@ -3,6 +3,7 @@ export {
   // type BackendOptions,
   // Barretenberg,
   BarretenbergSync,
+  BarretenbergSyncTest,
   // BarretenbergVerifier,
   // UltraHonkBackend,
   // AztecClientBackend,

@@ -1,5 +1,5 @@
 {
-  "name": "bb-rn",
+  "name": "bb-rn.js",
   "version": "0.1.0",
   "description": "A React Native library that exposes bb methods for react-native environment through bb-swift.",
   "type": "module",

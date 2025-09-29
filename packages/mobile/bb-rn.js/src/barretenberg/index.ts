@@ -1,4 +1,4 @@
-import { BarretenbergApiSync, BarretenbergApi } from "../barretenberg_api/index.js"
+import { BarretenbergApiSync, BarretenbergApiSyncTest } from "../barretenberg_api/index.js"
 // import { Crs, GrumpkinCrs } from "../crs/index.js"
 // import { RawBuffer } from "../types/raw_buffer.js"
 import { createDebugLogger } from "../log/index.js"
@@ -164,5 +164,41 @@ export class BarretenbergSync extends BarretenbergApiSync {
       throw new Error("First call BarretenbergSync.initSingleton() on bb-rn module.")
     }
     return barretenbergSyncSingleton
+  }
+}
+
+let barretenbergSyncSingletonPromiseTest: Promise<BarretenbergSyncTest>
+let barretenbergSyncSingletonTest: BarretenbergSyncTest
+
+export class BarretenbergSyncTest extends BarretenbergApiSyncTest {
+  private constructor() {
+    super()
+  }
+
+  private static async new(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
+    if (!nativeModule) {
+      throw new Error(
+        "Barretenberg native module not available. Make sure bb-swift is properly linked.",
+      )
+    }
+
+    logger("Initializing Barretenberg sync with native bridge")
+    return new BarretenbergSyncTest()
+  }
+
+  static async initSingleton(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
+    if (!barretenbergSyncSingletonPromiseTest) {
+      barretenbergSyncSingletonPromiseTest = BarretenbergSyncTest.new(logger)
+    }
+
+    barretenbergSyncSingletonTest = await barretenbergSyncSingletonPromiseTest
+    return barretenbergSyncSingletonTest
+  }
+
+  static getSingleton() {
+    if (!barretenbergSyncSingletonTest) {
+      throw new Error("First call BarretenbergSyncTest.initSingleton() on bb-rn module.")
+    }
+    return barretenbergSyncSingletonTest
   }
 }

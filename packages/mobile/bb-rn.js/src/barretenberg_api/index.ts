@@ -10,6 +10,7 @@ import {
   OutputType,
 } from "../serialize/index.js"
 import { Fr, Point, Buffer32, Ptr } from "../types/index.js"
+export { BarretenbergApiSyncTest } from "./test.js"
 
 /**
  * React Native native bridge interface for Barretenberg
