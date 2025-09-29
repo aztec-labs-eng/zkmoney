@@ -176,12 +176,6 @@ export class BarretenbergSyncTest extends BarretenbergApiSyncTest {
   }
 
   private static async new(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
-    if (!nativeModule) {
-      throw new Error(
-        "Barretenberg native module not available. Make sure bb-swift is properly linked.",
-      )
-    }
-
     logger("Initializing Barretenberg sync with native bridge")
     return new BarretenbergSyncTest()
   }

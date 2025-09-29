@@ -1,4 +1,4 @@
-import { BarretenbergSyncTest } from 'bb-rn.js';
+// import { BarretenbergSyncTest } from 'bb-rn.js';
 import { Fr } from '../../fields/fields.js';
 import { Buffer } from 'buffer';
 // import { getBBClient } from '../bb-client.js';

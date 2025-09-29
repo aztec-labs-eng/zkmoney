@@ -100,6 +100,8 @@ export default [
             '@libp2p/bootstrap',
             // Seems like ignoring l1-artifacts in the eslint call messes up no-unresolved
             '@aztec/l1-artifacts',
+            // Package name ending with .js confuses ESLint import resolver
+            'bb-rn.js',
           ],
         },
       ],

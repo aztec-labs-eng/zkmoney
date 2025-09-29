@@ -1,7 +1,7 @@
-// @ts-ignore - util types not available in this environment
+
 import { inspect } from 'util';
 import { Buffer } from 'buffer';
-import { BarretenbergSyncTest } from 'bb-rn.js';
+// import { BarretenbergSyncTest } from 'bb-rn.js';
 
 import { toBigIntBE, toBufferBE } from '../bigint-buffer/index.js';
 import { randomBytes } from '../crypto/random/index.js';
