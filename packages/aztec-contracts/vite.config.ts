@@ -5,6 +5,14 @@ export default defineConfig({
     include: ["test/**/*.test.{js,ts}", "scripts/**/*.test.{js,ts}"],
     hookTimeout: 9999999,
     testTimeout: 9999999,
+    // Run tests sequentially
+    pool: "forks",
+    poolOptions: {
+      forks: {
+        singleFork: true,
+      },
+    },
+    fileParallelism: false,
     deps: {
       inline: [/@zkpassport\/utils/],
     },

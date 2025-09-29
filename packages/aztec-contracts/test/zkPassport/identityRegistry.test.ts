@@ -10,8 +10,6 @@ import {
   ContractArtifact,
   createPXEClient,
   Fr,
-  loadContractArtifact,
-  NoirCompiledContract,
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
@@ -19,7 +17,6 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   IdentityRegistryContract,
-  ContractProofData,
   ContractService,
   IdentityRegistryService,
   ZKPassportHelper,
@@ -39,9 +36,7 @@ import { assert } from "ts-essentials"
 
 describe("ZkPassport Proof Verification", () => {
   let pxe: PXE
-  let identityRegistryContract: IdentityRegistryContract
   let identityRegistryAddress: AztecAddress
-  let identityRegistryDeployer: AccountWalletWithSecretKey
   let user: AccountWalletWithSecretKey
   let deployer: AccountWalletWithSecretKey
   let userContract: IdentityRegistryContract
@@ -72,7 +67,7 @@ describe("ZkPassport Proof Verification", () => {
 
   it("should deploy the contract", async () => {
     //check the network is sandbox
-    const network = await contractService.getActiveNetwork()
+    const network = contractService.getActiveNetwork()
     expect(network).toBe("sandbox")
 
     console.log("deployer address: ", deployerAddress)

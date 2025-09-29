@@ -63,7 +63,7 @@ export class IdentityRegistryContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => IdentityRegistryContract.at(address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -81,7 +81,7 @@ export class IdentityRegistryContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => IdentityRegistryContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 

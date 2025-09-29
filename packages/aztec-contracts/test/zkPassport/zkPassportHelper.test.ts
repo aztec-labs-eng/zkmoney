@@ -4,28 +4,21 @@ import {
   AztecAddress,
   AztecNode,
   createPXEClient,
-  deriveKeys,
   Fr,
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import {
-  ContractProofData,
   ContractService,
   IdentityRegistryService,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-  ZKPassportHelper,
   CompressedProofHelper,
   SubCircuitProof,
 } from "../../src"
 import { createAccountWithoutSecretKey, createAztecNode, getContractService } from "../utils"
-import {
-  bundleProofsFromFixture,
-  getCompressedProofFromFixture,
-} from "../fixtures/zkPassport/zkPassportFixtures"
-import { assert } from "ts-essentials"
+import { getCompressedProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let pxe: PXE
@@ -33,7 +26,6 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   let user: AccountWalletWithSecretKey
   let admin: AccountWalletWithSecretKey
   let identityRegistryService: IdentityRegistryService
-  let passportId: bigint
   let paymentMethod: SponsoredFeePaymentMethod
   let formattedProofs: SubCircuitProof
   let zkID: bigint
@@ -41,7 +33,6 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   let node: AztecNode
 
   const SANDBOX_URL = "http://localhost:8080"
-  const NETWORK_ID = "localhost"
 
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)

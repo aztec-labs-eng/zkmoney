@@ -1,11 +1,4 @@
-import {
-  AccountWallet,
-  AztecAddress,
-  Contract,
-  deriveKeys,
-  Fr,
-  SendMethodOptions,
-} from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
 import {
@@ -21,7 +14,6 @@ import {
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
-import { SubCircuitProof } from "../identity/ZkPassportHelper.js"
 
 export interface ContractProofData {
   vkeys: {
@@ -112,7 +104,9 @@ export class IdentityRegistryService extends EventEmitter {
     await this.ensureContractsRegistered()
     try {
       // Now try to get the artifact and create instance
-      const artifact = await this.contractService.getArtifactForContract("identityRegistry")
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.identityRegistry,
+      )
       const identityRegistryInstance = await this.contractService.getContractWithArtifactAndAddress(
         this.identityRegistryAddress,
         this.admin,
@@ -132,12 +126,7 @@ export class IdentityRegistryService extends EventEmitter {
         DEFAULT_CONTRACTS.identityRegistry,
       )
 
-      const deploy = await Contract.deploy(
-        this.admin,
-        artifact,
-        [this.admin.getAddress()],
-        "constructor",
-      )
+      const deploy = IdentityRegistryContract.deploy(this.admin, artifact, this.admin.getAddress())
 
       const deployed = await deploy
         .send({
@@ -147,7 +136,7 @@ export class IdentityRegistryService extends EventEmitter {
           timeout: TESTNET_TIMEOUT,
         })
       this.identityRegistryAddress = deployed.address
-      return deployed as IdentityRegistryContract
+      return deployed
     } catch (error) {
       console.error("Error deploying identity registry:", error)
       throw error

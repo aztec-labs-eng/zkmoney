@@ -760,10 +760,6 @@ export class EmailRegistryService extends EventEmitter {
   async deployEmailRegistry() {
     console.log("Deploying new registry contract...")
 
-    if (!this.contractService) {
-      throw new Error("Contract service not found")
-    }
-
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.emailRegistry,
     )
