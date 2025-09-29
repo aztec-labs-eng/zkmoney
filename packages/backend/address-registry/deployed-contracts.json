@@ -313,7 +313,6 @@
       "artifactHash": "0x0840b36a9cf933ed7c4f260ad3760ee072fdedc3c2d07033de227613e6b5fe6b"
     }
   },
-
   "0.3.1": {
     "obsidionDeployerFPC": {
       "address": {
@@ -349,10 +348,10 @@
     },
     "identityRegistry": {
       "address": {
-        "testnet": "0x0c81d8410ba1f7c207b37ea6463b89c98dd1194b3ccf44441df4333f117996ab",
+        "testnet": "0x09d969b69e3e168ef5cc18411c0b11dcc3cb0f64f4d753832418d0e20a5d1252",
         "mainnet": ""
       },
-      "artifactHash": "0x1d8dd9636e7b412cf84bb71ef91a3e486ddfea69c869a6a895b9b4129fb080e4"
+      "artifactHash": "0x16419bb5c08453df71123b1f9be9c5376f3f04e4d0d0fa0eddad574a36b75040"
     },
     "USDC": {
       "address": {

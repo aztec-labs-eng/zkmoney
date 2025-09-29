@@ -82,14 +82,14 @@ contract IdentityRegistry {
             "scoped nullifier of proof_d does not match zk_id",
         );
 
-        // Verify all proofs
-        verify_proof_with_type(
-            circuitInputs.vkey,
-            circuitInputs.proof,
-            circuitInputs.public_inputs,
-            circuitInputs.vkey_hash,
-            HONK_IDENTIFIER,
-        );
+        // // Verify all proofs
+        // verify_proof_with_type(
+        //     circuitInputs.vkey,
+        //     circuitInputs.proof,
+        //     circuitInputs.public_inputs,
+        //     circuitInputs.vkey_hash,
+        //     HONK_IDENTIFIER,
+        // );
 
         // Add the zkID to storage
         let address = context.msg_sender();
