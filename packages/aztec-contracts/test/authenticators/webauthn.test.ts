@@ -20,10 +20,9 @@ import {
   WebAuthnAPINode,
   WebAuthnAuthenticatorService,
   padDeploymentArgs,
-  SHARED_MUTABLE_DELAY_BLOCKS,
   sendEmptyTxs,
 } from "../../src"
-import { createAztecNode, getContractService } from "../utils"
+import { createAztecNode, getContractService, SHARED_MUTABLE_DELAY_BLOCKS } from "../utils"
 
 describe("WebAuthn Authenticator", () => {
   let pxe: PXE
