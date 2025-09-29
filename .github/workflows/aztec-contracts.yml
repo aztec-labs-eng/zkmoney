@@ -75,7 +75,7 @@ jobs:
 
       - name: Start PXE on Testnet
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io --rollup-version 1714840162 &
           # Wait for pxe to be ready (adjust sleep time if needed)
           sleep 10
 
