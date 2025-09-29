@@ -343,9 +343,7 @@ export class ContractService {
     const hasContract = this.contracts
       .filter((contract) => contract !== "obsidionAccount" && contract !== "accountEscrow")
       .every((contract) => this.storage.getContractAddress(contract))
-    console.log("hasAnyContractAddress", hasAnyContractAddress)
-    console.log("hasContract", hasContract)
-    console.log("this.contracts", this.contracts)
+
     if (!hasAnyContractAddress || !hasContract) {
       // console.log(`Contract address map is empty, loading addresses first...`)
       await this.fetchAddressesForRegistry()
