@@ -4,6 +4,7 @@ trash
 output.json
 note.md
 dist
+dest
 .env
 *storybook.log
 *storybook-static
