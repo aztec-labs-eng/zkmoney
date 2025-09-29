@@ -168,7 +168,8 @@ export class ObsidionAccountService {
     const instance = await deployMethod.getInstance({
       skipInitialization: true,
       skipInstancePublication: false,
-      skipClassPublication: true,
+      // class already published -> skip class publication and vice versa
+      // skipClassPublication: isContractClassPubliclyRegistered,
       universalDeploy: true,
       contractAddressSalt: new Fr(accountManager.salt),
     })
