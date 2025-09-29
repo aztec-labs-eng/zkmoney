@@ -25,7 +25,7 @@ import {
   CompressedProofHelper,
   SubCircuitProof,
 } from "../../src/index.js"
-import { createAztecNode, getContractService } from "../utils"
+import { createAztecNode, getContractService, profile, shouldProfile } from "../utils"
 import {
   bundleProofsFromFixture,
   getCompressedProofFromFixture,
@@ -153,10 +153,23 @@ describe("ZkPassport Proof Verification", () => {
     passportId = formattedProofs.public_inputs[6]
 
     // Call the add_zkID method
-    const receipt = await userContract.methods
-      .verify_zkID(formattedProofs, passportId, true, false)
-      .send({ fee: { paymentMethod }, from: user.getAddress() })
-      .wait()
+    // const receipt = await userContract.methods
+    //   .verify_zkID(formattedProofs, passportId, true, false)
+    //   .send({ fee: { paymentMethod }, from: user.getAddress() })
+    //   .wait()
+
+    const method = userContract.methods.verify_zkID(formattedProofs, passportId, true, false)
+
+    if (shouldProfile())
+      await profile(method, {
+        from: user.getAddress(),
+        fee: {
+          paymentMethod,
+          gasSettings,
+        },
+      })
+
+    const receipt = await method.send({ fee: { paymentMethod }, from: user.getAddress() }).wait()
 
     // await sendEmptyTxs(user, pxe, 0)
 
