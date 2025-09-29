@@ -73,8 +73,8 @@ describe("Contract Service Tests", () => {
       artifactHash: "0x12a4181bdb38601df3a67c44008e3f0e3ceba26ea8c6f3b0923d6ec7d483a067",
     },
     identityRegistry: {
-      address: "0x137193f99d5972c66e4bce51a36e1aac5a22b46cdc476a2d26b20fc550af7af5",
-      artifactHash: "0x06c9cb3d729f8c270b8df69d4168e78b099c90de4c8d18831d5a85f92a4acad0",
+      address: "0x09d969b69e3e168ef5cc18411c0b11dcc3cb0f64f4d753832418d0e20a5d1252",
+      artifactHash: "0x16419bb5c08453df71123b1f9be9c5376f3f04e4d0d0fa0eddad574a36b75040",
     },
     WETH: {
       address: "0x26d6674f54a2514526b930b00b1b9ad56435d77508fd7374c190dc509fe7c8a9",
