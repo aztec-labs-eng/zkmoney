@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -53,7 +51,7 @@ export class DripperContract extends ContractBase {
    * @returns A promise that resolves to a new Contract instance.
    */
   public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return (await Contract.at(address, artifact, wallet)) as DripperContract
+    return Contract.at(address, artifact, wallet) as Promise<DripperContract>
   }
 
   /**
@@ -115,14 +113,6 @@ export class DripperContract extends ContractBase {
    */
   public static get artifactForPublic(): ContractArtifact {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
-  }
-
-  public static get notes(): ContractNotes<"UintNote"> {
-    return {
-      UintNote: {
-        id: new NoteSelector(0),
-      },
-    } as ContractNotes<"UintNote">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */

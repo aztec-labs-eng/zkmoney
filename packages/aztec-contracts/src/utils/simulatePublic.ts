@@ -8,7 +8,6 @@ import {
 } from "@aztec/aztec.js"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
-import { RollupValidationRequests } from "@aztec/stdlib/kernel"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 import { assert } from "ts-essentials"
 
@@ -59,7 +58,6 @@ export async function createTxFromPublicCalls(
   const { protocolContractTreeRoot } = await import("@aztec/protocol-contracts")
   const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
   const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
-  const { ContractClassLogFields } = await import("@aztec/stdlib/logs")
   const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
   const { TxConstantData, TxContext } = await import("@aztec/stdlib/tx")
   const { makeTuple } = await import("@aztec/foundation/array")
@@ -115,21 +113,22 @@ export async function createTxFromPublicCalls(
         }),
       }),
     ),
-    getVKTreeRoot(),
+    getVKTreeRoot(), // can't be Fr.zero()?
     protocolContractTreeRoot,
   )
 
-  return new Tx(
-    new PrivateKernelTailCircuitPublicInputs(
-      constants,
-      RollupValidationRequests.empty(),
-      new Gas(0, 0),
-      AztecAddress.zero(),
-      forPublic,
-      undefined,
-    ),
-    ClientIvcProof.empty(),
-    [ContractClassLogFields.empty()],
-    allHashedValues,
+  const privateKernelTailCircuitPublicInputs = new PrivateKernelTailCircuitPublicInputs(
+    constants,
+    /*gasUsed=*/ new Gas(0, 0),
+    /*feePayer=*/ AztecAddress.zero(),
+    /*includeByTimestamp=*/ 0n,
+    forPublic,
   )
+
+  return Tx.create({
+    data: privateKernelTailCircuitPublicInputs,
+    clientIvcProof: ClientIvcProof.empty(),
+    contractClassLogFields: [],
+    publicFunctionCalldata: allHashedValues,
+  })
 }

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react"
-import { UniqueNote } from "@aztec/aztec.js"
+import { AztecAddress, UniqueNote } from "@aztec/aztec.js"
 import { NotesFilter } from "@aztec/stdlib/note"
 import {
   useAssetContext,
@@ -22,7 +22,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
     shouldRefetch: externalShouldRefetch = false,
     onRefetchComplete,
   } = options
-  const { assets, loadAssets, tokenService, globalTokens } = useAssetContext()
+  const { assets, loadAssets, tokenService } = useAssetContext()
   const { obsidionAccount, switchAccount } = useAccountContext()
   const { pxe } = useAztecContext()
   const { showNotes } = useUIConfigContext()
@@ -47,54 +47,56 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
     }
   }, [obsidionAccount, currentAccountAddress])
 
-  const linkNoteWithAsset = useCallback(
-    (note: NoteStore) => {
-      const contractAddress =
-        note.processedNote?.header.contract_address || note.note.contractAddress
-      console.log("Linking note with contract address:", contractAddress)
+  const linkNoteWithAsset = useCallback(async (note: NoteStore) => {
+    const contractAddress = note.processedNote?.header.contract_address || note.note.contractAddress
 
-      const matchingAsset = globalTokens?.find(
-        (token) => token.address.toLowerCase() === contractAddress.toLowerCase(),
-      )
+    if (!assets) {
+      throw new Error("Assets not loaded")
+    }
 
-      if (!matchingAsset) {
-        console.log("No matching asset found for address:", contractAddress)
-      }
+    const matchingAsset = assets.find(
+      (asset) => asset.address.toLowerCase() === contractAddress.toLowerCase(),
+    )
 
-      const items = note.note.items || []
-      let value = "N/A"
-      const decimals = matchingAsset?.decimals || 0
-      if (items[0]) {
-        const rawValue = BigInt(items[0])
-        const divisor = BigInt(10 ** decimals)
-        const trueValue = rawValue / divisor
-        value = trueValue.toString()
-      }
+    if (!matchingAsset) {
+      console.log("No matching asset found for address:", contractAddress)
+    }
 
-      return {
-        ...note,
-        tokenName: matchingAsset?.name || "Unknown Token",
-        tokenSymbol: matchingAsset?.symbol || "",
-        tokenDecimals: decimals,
-        tokenLogo: matchingAsset?.logo || "",
-        processedNote: {
-          header: {
-            contract_address: note.note.contractAddress,
-            storage_slot: note.note.storageSlot,
-            note_hash_counter: 0,
-            nonce: note.note.nonce,
-          },
-          value,
-          owner: items[1] || "N/A",
-          randomness: items[2] || "N/A",
+    const items = note.note.items || []
+    let value = "N/A"
+    const decimals = matchingAsset?.decimals || 0
+
+    if (items[2]) {
+      const rawValue = BigInt(items[2])
+
+      const divisor = BigInt(10 ** decimals)
+
+      const trueValue = rawValue / divisor
+      value = trueValue.toString()
+    }
+
+    return {
+      ...note,
+      tokenName: matchingAsset?.name || "Unknown Token",
+      tokenSymbol: matchingAsset?.symbol || "",
+      tokenDecimals: decimals,
+      tokenLogo: matchingAsset?.logo || "",
+      processedNote: {
+        header: {
+          contract_address: note.note.contractAddress,
+          storage_slot: note.note.storageSlot,
+          note_hash_counter: 0,
+          nonce: note.note.nonce,
         },
-      }
-    },
-    [globalTokens],
-  )
+        value,
+        owner: items[0] || "N/A",
+        randomness: items[1] || "N/A",
+      },
+    }
+  }, [])
 
   const fetchNotes = useCallback(async () => {
-    if (!obsidionAccount || !pxe || !showNotes || !tokenService) {
+    if (!obsidionAccount || !pxe || !showNotes || !tokenService || !assets) {
       return
     }
 
@@ -102,10 +104,18 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
     setError(null)
 
     try {
-      const filter: NotesFilter = {
-        recipient: obsidionAccount.getAddress(),
+      const tokens = await TokenStorage.get().getTokens()
+
+      let newNotes: UniqueNote[] = []
+      for (const token of tokens) {
+        const filter: NotesFilter = {
+          recipient: obsidionAccount.getAddress(),
+          contractAddress: AztecAddress.fromString(token.address),
+        }
+        const _newNotes = await pxe.getNotes(filter)
+
+        newNotes.push(..._newNotes)
       }
-      const newNotes = await pxe.getNotes(filter)
 
       if (!newNotes || newNotes.length === 0) {
         setNotes([])
@@ -175,7 +185,9 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
         return
       }
 
-      const processedNotes = validNoteRecords.map((note) => linkNoteWithAsset(note))
+      const processedNotes = await Promise.all(
+        validNoteRecords.map((note) => linkNoteWithAsset(note)),
+      )
       setNotes(processedNotes)
     } catch (error) {
       console.error("Error fetching notes:", error)
@@ -184,7 +196,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
     } finally {
       setIsLoading(false)
     }
-  }, [obsidionAccount, pxe, showNotes, tokenService, loadAssets, linkNoteWithAsset])
+  }, [showNotes, tokenService, assets, loadAssets, linkNoteWithAsset])
 
   useEffect(() => {
     const loadInitialAssets = async () => {
@@ -202,7 +214,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
   }, [tokenService])
 
   useEffect(() => {
-    if (shouldRefetch && obsidionAccount && tokenService) {
+    if (shouldRefetch && tokenService && assets) {
       fetchNotes().catch((error) => {
         console.error("Error in notes fetch:", error)
         setError("Failed to fetch notes. Please try refreshing.")
@@ -211,7 +223,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
       setInternalShouldRefetch(false)
       onRefetchComplete?.()
     }
-  }, [obsidionAccount, tokenService, assets, fetchNotes, shouldRefetch])
+  }, [tokenService, assets, fetchNotes, shouldRefetch])
 
   const handleSwitchAccount = async (newAccountIndex: number) => {
     if (!(await AccountStorage.get().getCurrentAccount())) return

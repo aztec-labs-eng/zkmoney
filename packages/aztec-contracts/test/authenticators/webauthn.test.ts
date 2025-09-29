@@ -16,15 +16,13 @@ import {
   createWebAuthnAuthenticatorService,
   EventHandlerNode,
   IEventHandler,
-  IWebAuthnAPI,
   ObsidionAccountService,
   WebAuthnAPINode,
   WebAuthnAuthenticatorService,
   padDeploymentArgs,
-  SHARED_MUTABLE_DELAY_BLOCKS,
   sendEmptyTxs,
 } from "../../src"
-import { createAztecNode, getContractService } from "../utils"
+import { createAztecNode, getContractService, SHARED_MUTABLE_DELAY_BLOCKS } from "../utils"
 
 describe("WebAuthn Authenticator", () => {
   let pxe: PXE
@@ -36,7 +34,6 @@ describe("WebAuthn Authenticator", () => {
   let webauthnAuthenticatorService: WebAuthnAuthenticatorService
   let authenticatorAddress: AztecAddress | undefined
   let deployerAddress: AztecAddress
-  let webauthnAPI: IWebAuthnAPI
   let eventHandler: IEventHandler
 
   const SANDBOX_URL = "http://localhost:8080"
@@ -91,7 +88,12 @@ describe("WebAuthn Authenticator", () => {
     const contract = await contractService.getContract("webauthnModule", user)
     const parsedPubkey = Buffer.from(pubkey, "hex")
     const paddedPubkey = padDeploymentArgs(parsedPubkey)
-    const result = await contract.methods.install(paddedPubkey).send().wait()
+    const result = await contract.methods
+      .install(paddedPubkey)
+      .send({
+        from: user.getAddress(),
+      })
+      .wait()
     console.log("Result: ", result)
 
     await sendEmptyTxs(user, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
@@ -103,6 +105,7 @@ describe("WebAuthn Authenticator", () => {
     const result = await contract.methods
       .validate(authWitness.requestHash)
       .send({
+        from: user.getAddress(),
         authWitnesses: [authWitness],
       })
       .wait()
@@ -116,10 +119,17 @@ describe("WebAuthn Authenticator", () => {
     const pabkeyBuffer = Buffer.from(pubkey, "hex")
     const pubkeyBufferX = new Uint8Array(pabkeyBuffer.slice(0, 32))
     const pubkeyBufferY = new Uint8Array(pabkeyBuffer.slice(32, 64))
-    const result = await contract.methods.rotate(pubkeyBufferX, pubkeyBufferY).send().wait()
+    const result = await contract.methods
+      .rotate(pubkeyBufferX, pubkeyBufferY)
+      .send({
+        from: user.getAddress(),
+      })
+      .wait()
     console.log("Result: ", result)
 
-    let newPubkey: PubKey = await contract.methods.view_public_keys(user.getAddress()).simulate()
+    let newPubkey: PubKey = await contract.methods.view_public_keys(user.getAddress()).simulate({
+      from: user.getAddress(),
+    })
     console.log("New pubkey: ", newPubkey)
 
     let newPubkeyHex = pubKeyToHex(newPubkey)
@@ -127,7 +137,9 @@ describe("WebAuthn Authenticator", () => {
 
     await sendEmptyTxs(user, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
 
-    newPubkey = await contract.methods.view_public_keys(user.getAddress()).simulate()
+    newPubkey = await contract.methods.view_public_keys(user.getAddress()).simulate({
+      from: user.getAddress(),
+    })
     newPubkeyHex = pubKeyToHex(newPubkey)
     console.log("New pubkeyHex: ", newPubkeyHex)
 

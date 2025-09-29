@@ -5,7 +5,6 @@ import {
   AztecAddress,
   createAztecNodeClient,
   createPXEClient,
-  FeeJuicePaymentMethod,
   Fr,
   makeFetch,
 } from "@aztec/aztec.js"
@@ -19,11 +18,11 @@ dotenv.config()
 
 // pnpm test index.test.ts
 
-// VERSION=1.1.2 aztec start --port 8081 --pxe --pxe.nodeUrl=https://full-node.alpha-testnet.aztec.network --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
-//for the pxe running for the deployment
+// VERSION=2.0.3 aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io --rollup-version 1714840162
+// for the pxe running for the deployment
 
 const PXE_URL = "http://localhost:8081"
-const NODE_URL = "https://full-node.alpha-testnet.aztec.network"
+const NODE_URL = "https://aztec-testnet-fullnode.zkv.xyz"
 const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 const NETWORK_NAME = "testnet"
 
@@ -46,24 +45,26 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.2.0", "0.2.0", {
+    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.3.0", "0.3.0", {
       l1Clients,
       uploadArtifacts: true,
+      onlyUploadArtifacts: true,
       includes: [
         // "obsidionDeployerFPC",
         // "webauthnModule",
         // "devModule",
         // "identityRegistry",
         // "emailRegistry",
-        "obsidionAccount",
+        // "obsidionAccount",
         // "accountEscrow",
       ],
-      // tokenAddresses: {
-      //   WETH: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
-      //   DAI: "0x0e681c896f114ed3c8e31eca23b5741b8f1c48895e636b916daee0ce4f18deb2",
-      //   USDC: "0x0d08d064f85c5aeee7e6792d863ad6fbf4c4eae99c3d2fa784c02fbebd02dc5d",
-      //   tokenDripper: "0x0515cc4e5f58ebff5566873d125cd7d054976b07af1cdbb93c3217e27f7c324b",
-      // },
+      // deployLocalTokens: true,
+      tokenAddresses: {
+        WETH: "0x26d6674f54a2514526b930b00b1b9ad56435d77508fd7374c190dc509fe7c8a9",
+        DAI: "0x17747692669ed10664fbcc8fa2b42abdb316a68faa26847880e660e7fc8fa1bc",
+        USDC: "0x2bedb585a75c905640ba2233865e0f3c9cb92375c2851920ba03834587debeb5",
+        tokenDripper: "0x0c8912beccec01f90f1aba1fc04c8021acfc57bb311d12f06f155fcf2b6376c6",
+      },
     })
   })
 

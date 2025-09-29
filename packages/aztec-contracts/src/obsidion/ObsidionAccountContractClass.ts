@@ -94,7 +94,7 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     return { address, ...instance }
   }
 
-  async getDeploymentFunctionAndArgs() {
+  async getInitializationFunctionAndArgs() {
     return undefined
   }
 

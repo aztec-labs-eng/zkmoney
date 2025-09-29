@@ -16,10 +16,15 @@ echo "Using version: $VERSION"
 # Example usage:
 #   ./scripts/build_contracts.sh                         # Build all contracts
 #   ./scripts/build_contracts.sh -contract_name identity # Build only contract containing "identity"
+#   ./scripts/build_contracts.sh -exclude identity       # Build all contracts except those containing "identity"
+#   ./scripts/build_contracts.sh -exclude identity token # Build all except contracts containing "identity" or "token"
 #   or from pnpm:
 #   pnpm build-contracts                                 # Build all contracts
 #   pnpm build-contracts -c identity                     # Short form with single parameter
 #   pnpm build-contracts -contract identity              # Short parameter name (without _name)
+#   pnpm build-contracts -e identity                     # Exclude contracts containing "identity"
+#   pnpm build-contracts -exclude identity               # Exclude contracts containing "identity"
+#   pnpm build-contracts -exclude identity token escrow  # Exclude multiple contracts
 #
 # It will:
 #   1) Find each directory containing Nargo.toml under aztec-contracts/contracts.
@@ -31,6 +36,7 @@ echo "Using version: $VERSION"
 
 # Parse command line arguments - more flexible parsing
 TARGET_CONTRACT=""
+EXCLUDE_CONTRACTS=()
 
 # Process all arguments
 i=1
@@ -44,6 +50,19 @@ while [ $i -le $# ]; do
     if [ $i -le $# ]; then
       TARGET_CONTRACT="${!i}"
     fi
+  elif [[ "$arg" == "-exclude" || "$arg" == "-e" ]]; then
+    # Get all following arguments until we hit another flag or end of args
+    i=$((i+1))
+    while [ $i -le $# ]; do
+      next_arg="${!i}"
+      # Stop if we hit another flag
+      if [[ "$next_arg" == -* ]]; then
+        i=$((i-1))  # Back up one to reprocess this flag
+        break
+      fi
+      EXCLUDE_CONTRACTS+=("$next_arg")
+      i=$((i+1))
+    done
   elif [[ "$arg" == -* && "$arg" != "--" ]]; then
     # Handle case where flag and value are combined (e.g. -identityRegistry)
     TARGET_CONTRACT="${arg#-}"
@@ -54,6 +73,10 @@ done
 
 if [[ -n "$TARGET_CONTRACT" ]]; then
   echo "Building only contract containing: $TARGET_CONTRACT"
+fi
+
+if [[ ${#EXCLUDE_CONTRACTS[@]} -gt 0 ]]; then
+  echo "Excluding contracts containing: ${EXCLUDE_CONTRACTS[*]}"
 fi
 
 # Clean up all codegenCache.json files first
@@ -92,6 +115,20 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
     continue
   fi
 
+  # Skip if we're excluding contracts and this matches any exclude pattern
+  should_exclude=false
+  for exclude_pattern in "${EXCLUDE_CONTRACTS[@]}"; do
+    if [[ "$CONTRACT_DIR" == *"$exclude_pattern"* ]]; then
+      echo "Skipping excluded contract: $CONTRACT_DIR (matches pattern: $exclude_pattern)"
+      should_exclude=true
+      break
+    fi
+  done
+  
+  if [[ "$should_exclude" == true ]]; then
+    continue
+  fi
+
   echo "============================================================"
   echo "Compiling contract in: $CONTRACT_DIR"
   echo "============================================================"
@@ -108,6 +145,9 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   # Compile the Noir contract with VERSION environment variable
   VERSION=$VERSION aztec-nargo compile --silence-warnings
 
+  # Postprocess the Noir contract, generates the VKEYS
+  VERSION=$VERSION aztec-postprocess-contract 
+
   # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
     rm codegenCache.json
@@ -119,7 +159,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   else
     # Run codegen with error handling - if it fails, log the error but continue
     echo "Running codegen for: $CONTRACT_DIR"
-    if ! npx noirnia-cli codegen ./ -o $ARTIFACTS_DIR; then
+    if !aztec-nargo codegen ./ -o $ARTIFACTS_DIR; then
       echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
     fi
   fi
@@ -142,6 +182,14 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
 
   cd - > /dev/null
 done  
+
+# 6) Run aztec-postprocess-contract after all contracts are compiled
+echo "============================================================"
+echo "Running aztec-postprocess-contract..."
+echo "============================================================"
+cd "$ARTIFACTS_DIR"
+VERSION=$VERSION aztec-postprocess-contract
+cd - > /dev/null
 
 if [[ -n "$TARGET_CONTRACT" ]]; then
   echo "Finished building contracts containing: $TARGET_CONTRACT"

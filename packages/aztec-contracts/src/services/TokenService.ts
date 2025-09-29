@@ -109,6 +109,40 @@ export class TokenService extends EventEmitter {
     )
   }
 
+  public async deployDripper(
+    deployerWallet?: ObsidionAccountWalletWithKey | AccountWallet,
+    options?: SendMethodOptions,
+  ): Promise<DripperContract> {
+    await this.ensureContractsRegistered()
+    deployerWallet = deployerWallet ?? this.userWallet
+
+    const dripperArtifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.tokenDripper,
+    )
+
+    try {
+      options = options ?? (await getPaymentOptions(deployerWallet.getAddress(), true))
+
+      const dripper = await DripperContract.deploy(deployerWallet, dripperArtifact)
+        .send({
+          ...options,
+          contractAddressSalt: Fr.random(),
+          universalDeploy: true,
+        })
+        .wait({ timeout: TESTNET_TIMEOUT })
+
+      this.contractService.setContractAddress(
+        DEFAULT_CONTRACTS.tokenDripper,
+        dripper.contract.address,
+      )
+
+      return dripper.contract as DripperContract
+    } catch (error) {
+      console.error("Error deploying dripper:", error)
+      throw error
+    }
+  }
+
   public async deployToken(
     name: string,
     symbol: string,
@@ -132,7 +166,7 @@ export class TokenService extends EventEmitter {
     const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
     try {
-      options = options ?? (await getPaymentOptions(true))
+      options = options ?? (await getPaymentOptions(deployerWallet.getAddress(), true))
 
       const deploy = await Contract.deploy(
         deployerWallet,
@@ -255,7 +289,7 @@ export class TokenService extends EventEmitter {
       ? BigInt(amount)
       : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
 
-    options = options ?? (await getPaymentOptions())
+    options = options ?? (await getPaymentOptions(userWallet.getAddress()))
 
     try {
       return createAsyncTransaction(
@@ -459,7 +493,7 @@ export class TokenService extends EventEmitter {
 
     try {
       const tokenAddress = AztecAddress.fromString(token.address)
-      const options = await getPaymentOptions()
+      const options = await getPaymentOptions(userWallet.getAddress())
 
       if (isPublic) {
         return this.mintTokensPublic(tokenAddress, amount, recipient, userWallet, options)
@@ -706,9 +740,14 @@ export class TokenService extends EventEmitter {
       this.getTokenDecimals(tokenAddress),
     ])
 
-    console.log("tokenName: ", decodedName)
-    console.log("tokenSymbol: ", decodedSymbol)
-    console.log("tokenDecimals: ", parsedDecimals)
+    console.log(
+      "tokenName: ",
+      decodedName,
+      "tokenSymbol: ",
+      decodedSymbol,
+      "tokenDecimals: ",
+      parsedDecimals,
+    )
 
     return {
       name: decodedName,
@@ -756,7 +795,9 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenNameFr = await tokenInstance.methods.name().simulate()
+        const tokenNameFr = await tokenInstance.methods.name().simulate({
+          from: this.userWallet.getAddress(),
+        })
         const tokenName = readFieldCompressedString(tokenNameFr)
         return tokenName
       } catch (error) {
@@ -783,7 +824,7 @@ export class TokenService extends EventEmitter {
         tokenAddress,
         [],
       )
-      console.log("tokenSymbolFr: ", tokenSymbolFr)
+
       if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
         throw new Error("Failed to get token symbol")
       }
@@ -805,7 +846,9 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenSymbolFr = await tokenInstance.methods.symbol().simulate()
+        const tokenSymbolFr = await tokenInstance.methods.symbol().simulate({
+          from: this.userWallet.getAddress(),
+        })
         const tokenSymbol = readFieldCompressedString(tokenSymbolFr)
         return tokenSymbol
       } catch (error) {
@@ -848,7 +891,9 @@ export class TokenService extends EventEmitter {
       }
       try {
         // Use contract methods directly
-        const tokenDecimals = await tokenInstance.methods.decimals().simulate()
+        const tokenDecimals = await tokenInstance.methods.decimals().simulate({
+          from: this.userWallet.getAddress(),
+        })
         return parseInt(tokenDecimals)
       } catch (error) {
         console.error("Error getting token decimals:", error)
@@ -997,7 +1042,9 @@ export class TokenService extends EventEmitter {
         // For regular AccountWallet, use contract instance directly
         const rawPublicBalance = await tokenInstance.methods
           .balance_of_public(userAddress)
-          .simulate()
+          .simulate({
+            from: this.userWallet.getAddress(),
+          })
         return BigInt(rawPublicBalance.toString())
       }
     } catch (error) {
@@ -1034,7 +1081,9 @@ export class TokenService extends EventEmitter {
           method = "private_balance_of"
         }
 
-        const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate()
+        const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate({
+          from: userWallet.getAddress(),
+        })
         console.log("rawPrivateBalance in getPrivateBalance: ", rawPrivateBalance)
         return BigInt(rawPrivateBalance.toString())
       } catch (error) {
@@ -1086,7 +1135,7 @@ export class TokenService extends EventEmitter {
     const tokenAddress = AztecAddress.fromString(token.address)
 
     const dripperContract = (await this.contractService.getContract(
-      "tokenDripper",
+      DEFAULT_CONTRACTS.tokenDripper,
       this.userWallet,
     )) as DripperContract
 
@@ -1104,7 +1153,7 @@ export class TokenService extends EventEmitter {
         async () => {
           this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
-          const options = await getPaymentOptions()
+          const options = await getPaymentOptions(userWallet.getAddress())
           this.emit(
             "status",
             QueueStatus.PROVING_AND_SENDING,

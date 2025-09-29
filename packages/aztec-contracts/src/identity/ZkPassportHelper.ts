@@ -15,7 +15,7 @@ import {
 } from "@zkpassport/utils"
 import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
-import assert from "assert"
+import { assert } from "ts-essentials"
 
 const ZKPASSPORT_CONFIG = {
   PROOF_SIZE: 508,
@@ -30,14 +30,15 @@ const ZKPASSPORT_CONFIG = {
   PUBLIC_INPUT_SIZES: {
     input_a: 2,
     input_b: 2,
-    input_c: 10,
+    input_c: 3,
     input_d: 5,
+    compressed: 7,
   },
 } as const
 
 type CircuitType = "A" | "B" | "C" | "D"
 
-type SubCircuitProof = {
+export type SubCircuitProof = {
   vkey: bigint[]
   proof: bigint[]
   public_inputs: bigint[]
@@ -75,7 +76,7 @@ export class ZKPassportHelper {
         `Invalid proof size for circuit ${circuitType}: expected ${this.PROOF_SIZE}, got ${formattedProofData.length}`,
       )
     }
-    if (![2, 5, 10].includes(publicInputs.length)) {
+    if (![2, 5, 3].includes(publicInputs.length)) {
       throw new Error(
         `Invalid public inputs size for circuit ${circuitType}: expected 2, 5, or 10, got ${publicInputs.length}`,
       )
@@ -152,7 +153,6 @@ export class ZKPassportHelper {
     proofs: ProofResult[],
   ): Promise<ContractProofData | undefined> {
     try {
-      console.log("Starting formatProofsForContract with proofs:", proofs)
       // Validate number of proofs
       if (proofs.length !== 4) {
         console.error(`Incorrect number of proofs: expected 4, got ${proofs.length}`)
@@ -260,7 +260,6 @@ export class ZKPassportHelper {
       formattedProofD.commitments[1] === BigInt(scopedNullifier),
     ]
 
-    console.log("Chain connections:", chainConnections)
     const isValid = chainConnections.every((check) => check)
 
     return { isValid, scopedNullifier }
@@ -361,6 +360,7 @@ export class ZKPassportHelper {
         proofResult.proof as string,
         getNumberOfPublicInputs(proofResult.name!),
       )
+
       const formattedProofData = this.proofToBigIntArray(proofData.proof)
 
       // Get verification key
@@ -373,6 +373,8 @@ export class ZKPassportHelper {
         circuitType,
         proofResult.name,
       )
+
+      console.log("Public inputs: for proof", proofResult.name, publicInputs)
 
       // Validate all data
       this.validateProofData(
@@ -449,5 +451,73 @@ export class ZKPassportHelper {
   public static base64ToUint8Array(base64: string): Uint8Array {
     const buffer = Buffer.from(base64, "base64")
     return new Uint8Array(buffer)
+  }
+}
+
+export class CompressedProofHelper {
+  /**
+   * @param proof - Single ProofResult from compressed fixture
+   * @returns Promise resolving to SubCircuitProof with the formatted proof data
+   */
+  public static async formatCompressedProofForContract(
+    proof: ProofResult,
+  ): Promise<SubCircuitProof | undefined> {
+    try {
+      console.log("Formatting compressed proof:", proof.name)
+
+      // Validate that we have a proof
+      if (
+        !proof.name ||
+        !proof.proof ||
+        !proof.version ||
+        !proof.vkeyHash ||
+        !proof.committedInputs
+      ) {
+        console.error("Invalid proof data: missing required fields")
+        return undefined
+      }
+
+      const registryClient = new RegistryClient({
+        chainId: ZKPASSPORT_CONFIG.CHAIN_ID,
+      })
+
+      //get manifest
+      const circuitManifest = await registryClient.getCircuitManifest(undefined, {
+        version: proof.version,
+      })
+
+      //get packaged circuit
+      const packagedCircuit = await registryClient.getPackagedCircuit(proof.name!, circuitManifest)
+      const vkeyString = ultraVkToFields(
+        new Uint8Array(Buffer.from(packagedCircuit.vkey, "base64")),
+      )
+      const vkey = vkeyString.map((f: string) => BigInt(f.startsWith("0x") ? f : "0x" + f))
+
+      //get the pub inputs
+      const proofData = getProofData(proof.proof as string, getNumberOfPublicInputs(proof.name!))
+      const publicInputs = proofData.publicInputs
+      const newProof = proofData.proof.map((hexStr: string) => {
+        return BigInt(hexStr.startsWith("0x") ? hexStr : `0x${hexStr}`)
+      })
+
+      const newPublicInputs = publicInputs.map((hexStr: string) => {
+        return BigInt(hexStr.startsWith("0x") ? hexStr : `0x${hexStr}`)
+      })
+
+      return {
+        vkey: vkey,
+        proof: newProof,
+        public_inputs: newPublicInputs, //convert to bigint
+        vkey_hash: BigInt(proof.vkeyHash),
+        commitments: [],
+      }
+    } catch (error) {
+      console.error("Error in formatCompressedProofForContract:", error)
+      if (error instanceof Error) {
+        console.error("Error message:", error.message)
+        console.error("Error stack:", error.stack)
+      }
+      return undefined
+    }
   }
 }

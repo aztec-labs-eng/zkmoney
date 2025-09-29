@@ -3,7 +3,6 @@ import {
   AztecAddress,
   Fr,
   SendMethodOptions,
-  Wallet,
   BatchCall,
   deriveKeys,
   PXE,
@@ -33,7 +32,7 @@ import {
 } from "../utils/types.js"
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
-import assert from "assert"
+import { assert } from "ts-essentials"
 import {
   ObsidionAccountWalletWithKey,
   ContractName,
@@ -41,6 +40,7 @@ import {
   QueueStatus,
   TransactionProgress,
   TokenService,
+  DEFAULT_CONTRACTS,
 } from "../index.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
@@ -261,21 +261,22 @@ export class PayToEmailService extends EventEmitter {
           // Derive public keys for escrow account
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const artifacta = await this.contractService.getArtifactForContract(
-            "accountEscrow" as ContractName,
+            DEFAULT_CONTRACTS.accountEscrow as ContractName,
           )
 
           // Initialize the deployment method
           const deployMethod = AccountEscrowContract.deployWithPublicKeys(
             escrowPublicKeys,
             this.sender,
+            artifacta,
             sendAmount,
             emailHash,
             AztecAddress.fromString(asset.address),
-            artifacta,
           )
           const deployOptions: DeployOptions = {
-            skipClassRegistration: false,
-            skipPublicDeployment: false,
+            from: this.sender.getAddress(),
+            skipClassPublication: false,
+            skipInstancePublication: false,
             skipInitialization: false,
           }
           // Register the not-yet-deployed contract
@@ -322,7 +323,7 @@ export class PayToEmailService extends EventEmitter {
               TransactionProgress.PROVING_AND_SENDING,
             )
 
-            const deployTxSend = deployTx.send({ ...options })
+            const deployTxSend = deployTx.send({ ...options, from: this.sender.getAddress() })
 
             // Get the transaction hash immediately
             const txHash = (await deployTxSend.getTxHash()).toString()
@@ -401,21 +402,19 @@ export class PayToEmailService extends EventEmitter {
           this.emit("status", QueueStatus.SIGNING, TransactionProgress.SIGNING)
 
           const artifact = await this.contractService.getArtifactForContract(
-            "accountEscrow" as ContractName,
+            DEFAULT_CONTRACTS.accountEscrow,
           )
 
           // Register account and sender with PXE
           const escrowAddress = await this.getEscrowContractData(secret, sender, paddy, artifact)
 
-          this.contractService.setContractAddress("accountEscrow", escrowAddress)
+          this.contractService.setContractAddress(DEFAULT_CONTRACTS.accountEscrow, escrowAddress)
 
-          console.log("importing token")
           await this.tokenService.fetchTokenInformation(tokenAddressStr)
 
           console.log("escrowAddress: ", escrowAddress.toString())
 
           // Initialize the escrow contract
-          // const escrowInstance = await AccountEscrowContract.at(escrowAddress, recipient, artifact)
           const escrowInstance = await AccountEscrowContract.at(escrowAddress, artifact, recipient)
           this.emit(
             "status",
@@ -427,7 +426,7 @@ export class PayToEmailService extends EventEmitter {
           const claimTx = escrowInstance.methods.claim(encodeJwtInput(jwt), emailRegistryAddress)
 
           // Execute the transaction
-          const claimTxSend = claimTx.send({ ...options })
+          const claimTxSend = claimTx.send({ ...options, from: recipient.getAddress() })
 
           // Get the transaction hash immediately
           const txHash = (await claimTxSend.getTxHash()).toString()
@@ -503,7 +502,7 @@ export class PayToEmailService extends EventEmitter {
           const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
           const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
           const artifact = await this.contractService.getArtifactForContract(
-            "accountEscrow" as ContractName,
+            DEFAULT_CONTRACTS.accountEscrow as ContractName,
           )
 
           const escrowContract = await AccountEscrowContract.at(
@@ -532,7 +531,7 @@ export class PayToEmailService extends EventEmitter {
               TransactionProgress.PROVING_AND_SENDING,
             )
 
-            const refundTxSend = refundTx.send({ ...options })
+            const refundTxSend = refundTx.send({ ...options, from: this.sender.getAddress() })
 
             // Get the transaction hash immediately
             const txHash = (await refundTxSend.getTxHash()).toString()
@@ -582,11 +581,7 @@ export class PayToEmailService extends EventEmitter {
     )
   }
 
-  public async initializeBurnerAccount(
-    admin: AccountWallet,
-    pxe: PXE,
-    options?: SendMethodOptions,
-  ) {
+  public async initializeBurnerAccount(admin: AccountWallet, options?: SendMethodOptions) {
     try {
       const secret = Fr.random()
       const pubKeys = (await deriveKeys(secret)).publicKeys
@@ -594,20 +589,18 @@ export class PayToEmailService extends EventEmitter {
       let amount = 0
 
       const artifact = await this.contractService.getArtifactForContract(
-        "accountEscrow" as ContractName,
+        DEFAULT_CONTRACTS.accountEscrow,
       )
 
       // Set the artifact on the AccountEscrowContract class
-      // AccountEscrowContract.artifact = artifact
-
       // Create the deployment method with clearly defined parameters
       const escrow = AccountEscrowContract.deployWithPublicKeys(
         pubKeys,
-        admin as Wallet,
+        admin,
+        artifact,
         amount,
         emailHash,
-        admin.getAddress(),
-        artifact,
+        await AztecAddress.random(),
       )
 
       console.log("Registering escrow contract...")
@@ -620,22 +613,21 @@ export class PayToEmailService extends EventEmitter {
       }
 
       console.log("Registering contract instance...")
-      await pxe.registerContract({
+      await this.pxe.registerContract({
         instance: instance,
         artifact: artifact, // Use the loaded artifact directly
       })
 
       console.log("Registering account with secret...")
-      await pxe.registerAccount(secret, partialAddress)
+      await this.pxe.registerAccount(secret, partialAddress)
 
+      console.log("Sending deployment transaction...")
       const deployOptions: SendMethodOptions = {
+        from: admin.getAddress(),
         txNonce: options?.txNonce,
-        fee: options?.fee
-          ? {
-              gasSettings: options.fee.gasSettings,
-            }
-          : undefined,
+        fee: options?.fee,
       }
+      console.log("Deploy options: ", deployOptions)
       await escrow.send(deployOptions).wait()
       console.log("Burner account initialized successfully")
     } catch (error) {

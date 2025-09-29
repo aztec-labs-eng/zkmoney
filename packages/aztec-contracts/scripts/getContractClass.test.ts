@@ -5,7 +5,7 @@ import { describe, it } from "vitest"
 // pnpm test scripts/getContractClass.test.ts
 
 // const pxe = createPXEClient("https://pxe.alpha-testnet.aztec.network")
-const node = createAztecNodeClient("https://aztec-alpha-testnet-fullnode.zkv.xyz")
+const node = createAztecNodeClient("https://aztec-testnet-fullnode.zkv.xyz")
 // const node = createAztecNodeClient("http://localhost:8080")
 
 export async function getArtifactHashByAddress() {

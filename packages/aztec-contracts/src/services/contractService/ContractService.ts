@@ -9,15 +9,15 @@ import {
   AccountWallet,
   Contract,
 } from "@aztec/aztec.js"
-import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
 import {
   CompleteAddress,
   computePartialAddress,
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
+import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
+import { ContractClassMetadata } from "@aztec/stdlib/interfaces/client"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
-import { assert } from "ts-essentials"
 import {
   ArtifactOptions,
   ContractName,
@@ -252,64 +252,79 @@ export class ContractService {
     this.fetch = fetchFunction
   }
 
+  private fetchAddressPromise: Promise<void> | null = null
+
   /**
    * Fetch registry data from the Obsidion registry
    */
   public async fetchAddressesForRegistry(): Promise<void> {
+    if (this.fetchAddressPromise) {
+      return await this.fetchAddressPromise
+    }
+
     console.log(`fetchAddressesForRegistry...`)
 
     // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
     if (this.artifactOptions.useHardcodedArtifact && this.network === "sandbox") return
 
-    try {
-      // TODO: make this promise
-      const response = await this.fetch(this.addressRegistryURL)
+    // Create and store the promise to prevent duplicate fetches
+    this.fetchAddressPromise = (async () => {
+      try {
+        const response = await this.fetch(this.addressRegistryURL)
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch registry: ${response.statusText}`)
-      }
+        if (!response.ok) {
+          throw new Error(`Failed to fetch registry: ${response.statusText}`)
+        }
 
-      const data = await response.json()
-      const contractsData = data[this.storage.getLocalVersion()]
-      if (!contractsData) {
-        throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
-      }
+        const data = await response.json()
+        const contractsData = data[this.storage.getLocalVersion()]
+        if (!contractsData) {
+          // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
+          console.log(`No data found for version ${this.storage.getLocalVersion()} in registry`)
+          return
+        }
 
-      // Set the contract addresses into map
-      for (const contract of this.contracts) {
-        const contractData = contractsData[contract]
+        // Set the contract addresses into map
+        for (const contract of this.contracts) {
+          const contractData = contractsData[contract]
 
-        // address is a nested object in the registry
-        const rawAddress = contractData.address?.[this.network]
-        if (rawAddress && typeof rawAddress === "string") {
-          try {
-            const address = AztecAddress.fromString(rawAddress)
-            this.storage.setContractAddress(contract, address)
-          } catch (error) {
-            console.error(`Error parsing address for ${contract}:`, error)
+          // address is a nested object in the registry
+          const rawAddress = contractData.address?.[this.network]
+          if (rawAddress && typeof rawAddress === "string") {
+            try {
+              const address = AztecAddress.fromString(rawAddress)
+              this.storage.setContractAddress(contract, address)
+            } catch (error) {
+              console.error(`Error parsing address for ${contract}:`, error)
+            }
+          }
+
+          const artifactHash = contractData.artifactHash
+          if (artifactHash) {
+            this.storage.setArtifactHashCache(contract, artifactHash)
+          }
+
+          // special cases
+          const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
+          if (obsidionDeployerFPCSigningKey) {
+            this.setMyscContractData(
+              MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+              obsidionDeployerFPCSigningKey,
+            )
           }
         }
-
-        const artifactHash = contractData.artifactHash
-        if (artifactHash) {
-          this.storage.setArtifactHashCache(contract, artifactHash)
-        }
-
-        // special cases
-        const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
-        if (obsidionDeployerFPCSigningKey) {
-          this.setMyscContractData(
-            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-            obsidionDeployerFPCSigningKey,
-          )
-        }
+      } catch (error) {
+        console.error("Error fetching contract registry:", error)
+        // Clear the promise on error so it can be retried
+        this.fetchAddressPromise = null
+        throw error
+      } finally {
+        // Clear the promise after completion (success or failure)
+        this.fetchAddressPromise = null
       }
+    })()
 
-      // return data
-    } catch (error) {
-      console.error("Error fetching contract registry:", error)
-      throw error
-    }
+    return await this.fetchAddressPromise
   }
 
   /**
@@ -325,9 +340,12 @@ export class ContractService {
 
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = this.storage.getContractAddressMap().size > 0
-    const hasContract = this.contracts.some((contract) => this.storage.getContractAddress(contract))
+    const hasContract = this.contracts
+      .filter((contract) => contract !== "obsidionAccount" && contract !== "accountEscrow")
+      .every((contract) => this.storage.getContractAddress(contract))
+
     if (!hasAnyContractAddress || !hasContract) {
-      console.log(`Contract address map is empty, loading addresses first...`)
+      // console.log(`Contract address map is empty, loading addresses first...`)
       await this.fetchAddressesForRegistry()
     }
   }
@@ -675,14 +693,10 @@ export class ContractService {
     await this.loadContractsIfNeeded()
 
     for (const contract of this.contracts) {
-      console.log(`contract: ${contract}`)
       const cachedAddress = this.storage.getContractAddress(contract)
-      console.log(`cachedAddress: ${cachedAddress}`)
       if (cachedAddress) {
         try {
-          console.log(`Using cached address for ${contract}`)
           await this.registerContractWithName(contract)
-          console.log(`Successfully registered ${contract}`)
         } catch (error) {
           console.error(`Error registering ${contract}:`, error)
         }
@@ -713,6 +727,29 @@ export class ContractService {
     contractName?: ContractName,
   ): Promise<void> {
     try {
+      let classMetadata: ContractClassMetadata | null = null
+
+      const contractMetadata = await this.pxe.getContractMetadata(contractAddress)
+
+      const isObsidionDeployerFPC = this.isObsidionDeployerFPC(contractAddress)
+
+      if (contractMetadata.contractInstance) {
+        classMetadata = await this.pxe.getContractClassMetadata(
+          contractMetadata.contractInstance.currentContractClassId,
+          true,
+        )
+
+        // if instance and artifact are present, we can skip registration unless it's obsidion deployer fpc
+        if (classMetadata.artifact && !isObsidionDeployerFPC) {
+          console.log(
+            `Contract ${
+              contractName ?? contractAddress.toString().slice(0, 6) + "..."
+            } is already registered`,
+          )
+          return
+        }
+      }
+
       const contractInstance: ContractInstanceWithAddress | null =
         await this.getContractInstanceWithAddress(contractAddress)
 
@@ -724,10 +761,14 @@ export class ContractService {
       if (contractName) {
         artifact = await this.getArtifactForContract(contractName)
       } else {
-        assert(
-          this.network == "testnet",
-          `Fetching artifact for class id only for contracts on ${this.network}`,
-        )
+        // assert(
+        //   this.network == "testnet",
+        //   `Fetching artifact for class id only for contracts on ${this.network}`,
+        // )
+        if (this.network !== "testnet") {
+          console.log(`Fetching artifact for class id only for contracts on ${this.network}`)
+          return
+        }
         const contractClass = await this.node.getContractClass(
           contractInstance.currentContractClassId,
         )
@@ -756,17 +797,14 @@ export class ContractService {
       }
 
       // Register Account if the contract is obsidionDeployerFPC
-      const obsidionDeployerFPCAddress = this.storage.getContractAddress(
-        DEFAULT_CONTRACTS.obsidionDeployerFPC,
-      )
-      if (obsidionDeployerFPCAddress && obsidionDeployerFPCAddress.equals(contractAddress)) {
+      if (isObsidionDeployerFPC) {
         await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
-      }
 
-      const contractMetadata = await this.pxe.getContractMetadata(contractAddress)
-      if (contractMetadata.contractInstance) {
-        // console.log(`Contract ${contractAddress.toString().slice(0, 6)}... is already registered`)
-        return
+        // if instance and artifact are present, we can skip registration obsidion deployer fpc
+        if (contractMetadata.contractInstance && classMetadata?.artifact) {
+          console.log(`Contract ObsidionDeployerFPC is already registered`)
+          return
+        }
       }
 
       // Register the contract with PXE
@@ -784,6 +822,13 @@ export class ContractService {
     }
   }
 
+  private isObsidionDeployerFPC(contractAddress: AztecAddress): boolean {
+    const obsidionDeployerFPCAddress = this.storage.getContractAddress(
+      DEFAULT_CONTRACTS.obsidionDeployerFPC,
+    )
+    return obsidionDeployerFPCAddress?.equals(contractAddress) ?? false
+  }
+
   /**
    * Helper to register the obsidion deployer account
    */
@@ -797,7 +842,7 @@ export class ContractService {
       // Check if the account is already registered
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
       if (registeredAccounts.some((acc) => acc.address.equals(address))) {
-        console.log(`ObsidionDeployerFPC Account is already registered`)
+        console.log(`Account ObsidionDeployerFPC is already registered`)
         return
       }
 

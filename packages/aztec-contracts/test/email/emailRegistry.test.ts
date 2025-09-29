@@ -191,6 +191,7 @@ describe("EmailRegistryContract", () => {
     paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
     options = {
+      from: wallets[2].getAddress(),
       fee: {
         gasSettings,
         paymentMethod,
@@ -461,7 +462,7 @@ describe("EmailRegistryContract", () => {
     const address = await emailRegistryContract!
       .withWallet(deployedAccount)
       .methods.get_associated_address(finalEmailHash)
-      .simulate()
+      .simulate({ from: deployedAccount.getAddress() })
     console.log("address", address.toString())
     expect(address.toString()).toBe(deployedAddress.toString())
   })
@@ -481,7 +482,7 @@ describe("EmailRegistryContract", () => {
     const address = await emailRegistryContract!
       .withWallet(new_account)
       .methods.get_associated_address(finalEmailHash)
-      .simulate()
+      .simulate({ from: new_account.getAddress() })
     console.log("address", address.toString())
     expect(address.toString()).toBe(deployedAddress.toString())
 
@@ -493,7 +494,7 @@ describe("EmailRegistryContract", () => {
       emailRegistryContract!
         .withWallet(new_account)
         .methods.get_associated_address(finalEmailHash)
-        .simulate(),
+        .simulate({ from: new_account.getAddress() }),
     ).rejects.toThrow()
     console.log("email removed successfully")
 

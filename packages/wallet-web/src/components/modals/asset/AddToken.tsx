@@ -26,6 +26,7 @@ export function AddTokenModal(
   const { tokenService } = useAssetContext()
   const [address, setAddress] = useState("")
   const [loading, setLoading] = useState(false)
+  const [manualTokenLoading, setManualTokenLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
   const [success, setSuccess] = useState<boolean>(false)
@@ -35,12 +36,22 @@ export function AddTokenModal(
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
   const [manualTokens, setManualTokens] = useState<Set<string>>(new Set())
   const [manualTokensInfo, setManualTokensInfo] = useState<Map<string, Token>>(new Map())
+  const [debounceTimeout, setDebounceTimeout] = useState<NodeJS.Timeout | null>(null)
 
   // Helper function to check if a token already exists in storage
   const isTokenAlreadyAdded = async (address: string): Promise<boolean> => {
     const existingTokens = await TokenStorage.get().getTokens()
     return existingTokens.some((token) => token.address.toLowerCase() === address.toLowerCase())
   }
+
+  // Cleanup timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (debounceTimeout) {
+        clearTimeout(debounceTimeout)
+      }
+    }
+  }, [debounceTimeout])
 
   // Load popular assets with their addresses
   useEffect(() => {
@@ -113,7 +124,7 @@ export function AddTokenModal(
 
       // Add selected popular assets (they already have token info)
       if (selectedTokens.size > 0) {
-        Array.from(selectedTokens).forEach(async (address) => {
+        for (const address of Array.from(selectedTokens)) {
           if (await isTokenAlreadyAdded(address)) {
             skippedTokens.push(address)
           } else {
@@ -130,12 +141,12 @@ export function AddTokenModal(
                 : undefined,
             })
           }
-        })
+        }
       }
 
       // Add manual tokens (they have fetched token info)
       if (manualTokens.size > 0) {
-        Array.from(manualTokens).forEach(async (address) => {
+        for (const address of Array.from(manualTokens)) {
           if (await isTokenAlreadyAdded(address)) {
             skippedTokens.push(address)
           } else {
@@ -145,7 +156,7 @@ export function AddTokenModal(
               tokenInfo,
             })
           }
-        })
+        }
       }
 
       // Add current manual address if provided and not already in manual tokens
@@ -160,7 +171,7 @@ export function AddTokenModal(
         }
       }
 
-      if (tokensToAdd.length === 0 && skippedTokens.length === 0) {
+      if (tokensToAdd.length === 0 && skippedTokens.length === 0 && manualTokens.size === 0) {
         setError("Please select popular assets or enter an address")
         return
       }
@@ -201,11 +212,11 @@ export function AddTokenModal(
     setSelectedTokens(newSelected)
   }
 
-  const handleAddManualToken = async () => {
-    const trimmedAddress = address.trim()
+  const handleAddManualToken = async (addressToAdd?: string) => {
+    const trimmedAddress = (addressToAdd || address).trim()
     if (trimmedAddress && !manualTokens.has(trimmedAddress)) {
       try {
-        setLoading(true)
+        setManualTokenLoading(true)
         setError(null)
         setWarning(null)
 
@@ -245,7 +256,7 @@ export function AddTokenModal(
         console.error("Error fetching token information:", error)
         setError(error.message || "Failed to fetch token information")
       } finally {
-        setLoading(false)
+        setManualTokenLoading(false)
       }
     }
   }
@@ -264,6 +275,28 @@ export function AddTokenModal(
     if (e.key === "Enter") {
       e.preventDefault()
       handleAddManualToken()
+    }
+  }
+
+  const handleAddressChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value
+    setAddress(value)
+    setError(null)
+    setWarning(null)
+
+    // Clear previous timeout
+    if (debounceTimeout) {
+      clearTimeout(debounceTimeout)
+    }
+
+    // Auto-trigger token fetch when address looks valid (basic validation)
+    const trimmedValue = value.trim()
+    if (trimmedValue.length > 10 && !manualTokens.has(trimmedValue)) {
+      // Debounce the call to avoid too many requests
+      const timeoutId = setTimeout(() => {
+        handleAddManualToken(trimmedValue)
+      }, 500)
+      setDebounceTimeout(timeoutId)
     }
   }
 
@@ -290,12 +323,13 @@ export function AddTokenModal(
     }
   }
 
-  const isSubmitDisabled = selectedTokens.size === 0 && manualTokens.size === 0 && !address.trim()
+  const isSubmitDisabled =
+    (selectedTokens.size === 0 && manualTokens.size === 0 && !address.trim()) || manualTokenLoading
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
-      onClick={loading ? undefined : onClose}
+      onClick={loading || manualTokenLoading ? undefined : onClose}
     >
       <div
         className="w-full max-w-[600px] rounded-lg bg-white p-6 shadow-xl dark:bg-gray-800 max-h-[80vh] overflow-y-auto transition-all duration-300 ease-in-out"
@@ -448,29 +482,22 @@ export function AddTokenModal(
             >
               Address
             </label>
-            <div className="flex gap-2">
-              <input
-                id="address"
-                type="text"
-                value={address}
-                onChange={(e) => {
-                  setAddress(e.target.value)
-                  setError(null)
-                  setWarning(null)
-                }}
-                onKeyDown={handleAddressKeyPress}
-                className="flex-1 rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
-                placeholder="Enter asset contract address..."
-              />
-              <button
-                type="button"
-                onClick={handleAddManualToken}
-                disabled={!address.trim() || loading || !tokenService}
-                className="px-3 py-2 text-sm font-medium text-purple-600 bg-purple-50 rounded-md hover:bg-purple-100 dark:text-white dark:bg-blue-900 dark:hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? "Adding..." : "Add"}
-              </button>
-            </div>
+            <input
+              id="address"
+              type="text"
+              value={address}
+              onChange={handleAddressChange}
+              onKeyDown={handleAddressKeyPress}
+              className="w-full rounded-md border-2 border-gray-300 p-2 shadow-sm focus:border-purple-300 focus:ring focus:ring-purple-200 focus:ring-opacity-50 dark:border-gray-600 dark:bg-gray-700 dark:text-white dark:focus:border-blue-300 dark:focus:ring-blue-200"
+              placeholder="Enter asset contract address..."
+              disabled={manualTokenLoading}
+            />
+            {manualTokenLoading && (
+              <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                <div className="w-4 h-4 border-t-2 border-b-2 border-purple-500 dark:border-blue-500 rounded-full animate-spin" />
+                <span>Fetching token information...</span>
+              </div>
+            )}
           </div>
 
           {/* Selected Assets List */}
@@ -561,7 +588,11 @@ export function AddTokenModal(
           )}
 
           {/* Submit Button */}
-          <div className={`mt-6 flex justify-end items-center space-x-4 ${loading ? "mr-6" : ""}`}>
+          <div
+            className={`mt-6 flex justify-end items-center space-x-4 ${
+              loading || manualTokenLoading ? "mr-6" : ""
+            }`}
+          >
             {success !== true && (
               <button
                 type="button"
@@ -571,7 +602,7 @@ export function AddTokenModal(
                 Cancel
               </button>
             )}
-            {loading ? (
+            {loading || manualTokenLoading ? (
               <div className="w-4 h-4 p-2 border-t-2 border-b-2 border-purple-500 dark:border-blue-500 rounded-full animate-spin" />
             ) : success === true ? (
               <p className="text-green-400">Asset Successfully Added!</p>

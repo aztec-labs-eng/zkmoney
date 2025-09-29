@@ -11,6 +11,7 @@ import {
   UserPreferencesProvider,
   EmailProvider,
   IdentityProvider,
+  ObsidionBridgeProvider,
 } from "./"
 import { UseAuthenticator, UseCommunicator } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
@@ -97,15 +98,17 @@ export const ObsidionAppProvider = ({
 }) => {
   return (
     <GoogleOAuthProvider clientId={googleClientId}>
-      <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
-        <AssetProvider useCommunicator={useCommunicator}>
-          <UserPreferencesProvider>
-            <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
-              <IdentityProvider>{children}</IdentityProvider>
-            </EmailProvider>
-          </UserPreferencesProvider>
-        </AssetProvider>
-      </AccountProvider>
+      <ObsidionBridgeProvider isPopup={false}>
+        <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
+          <AssetProvider useCommunicator={useCommunicator}>
+            <UserPreferencesProvider>
+              <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
+                <IdentityProvider>{children}</IdentityProvider>
+              </EmailProvider>
+            </UserPreferencesProvider>
+          </AssetProvider>
+        </AccountProvider>
+      </ObsidionBridgeProvider>
     </GoogleOAuthProvider>
   )
 }

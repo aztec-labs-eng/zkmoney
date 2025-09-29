@@ -12,7 +12,7 @@ pub contract Deposit {
         oracle::debug_log::{debug_log, debug_log_format},
         note::note_getter::get_note,
         note::retrieved_note::RetrievedNote,
-        state_vars::{PrivateImmutable, PrivateMutable, SharedMutable},
+        state_vars::{PrivateImmutable, PrivateMutable, DelayedPublicMutable},
         protocol_types::address::AztecAddress,
     };
 
@@ -21,7 +21,7 @@ pub contract Deposit {
 
     #[storage]
     struct Storage<Context> {
-        shared_mutable: SharedMutable<Field, 1, Context>,
+        shared_mutable: DelayedPublicMutable<Field, 1, Context>,
         private_immutable: PrivateImmutable<ValueNote, Context>,
         private_mutable: PrivateMutable<ValueNote, Context>,
     }
@@ -43,23 +43,23 @@ pub contract Deposit {
     
     #[private]
     fn get_private_immutable() -> Field {
-        storage.private_immutable.get_note().value
+        storage.private_immutable.get_note().value()
     }
 
     #[private]
     fn get_private_mutable() -> Field {
         let note_emission = storage.private_mutable.get_note();
         note_emission.emit(
-            encode_and_encrypt_note(&mut context, AztecAddress::zero(), AztecAddress::zero()),
+            encode_and_encrypt_note(&mut context, AztecAddress::zero()),
         );
         let note = note_emission.note;
 
-        note.value
+        note.value()
     }
 
     #[private]
     fn get_private_mutable_no_emit() -> Field {
-        let storage_slot = storage.private_mutable.storage_slot;    
+        let storage_slot = storage.private_mutable.get_note().storage_slot;    
         let mut (authenticator_note, note_hash_for_read_request):(RetrievedNote<ValueNote>, Field) = get_note(&mut context, storage_slot);
 
         note_hash_for_read_request
@@ -69,20 +69,20 @@ pub contract Deposit {
     fn get_everything() -> [Field; 4] {
        // let shared_mutable = storage.shared_mutable.get_current_value();
 
-        let private_immutable = storage.private_immutable.get_note().value;
+        let private_immutable = storage.private_immutable.get_note().value();
 
         let note_emission = storage.private_mutable.get_note();
         note_emission.emit(
-            encode_and_encrypt_note(&mut context, AztecAddress::zero(), AztecAddress::zero()),
+            encode_and_encrypt_note(&mut context, AztecAddress::zero()),
         );
-        let private_mutable = note_emission.note.value;
+        let private_mutable = note_emission.note.value();
 
         let mut result = [0; 4];
         // result[0] = shared_mutable;
         result[0] = 0;
         result[1] = private_immutable;
         result[2] = private_mutable;
-        result[3] = dep::std::hash::poseidon2::Poseidon2::hash([result[0], result[1], result[2]], 3); // 78 lol
+        result[3] = dep::poseidon::poseidon2::Poseidon2::hash([result[0], result[1], result[2]], 3); // 78 lol
 
         result
     }

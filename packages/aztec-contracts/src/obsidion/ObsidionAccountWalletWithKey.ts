@@ -81,7 +81,7 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
       )
       const tx = await obsidionAccountContract.methods
         .install_authenticator(authenticator.getAddress(), await authenticator.getInstallKeys())
-        .send(options)
+        .send({ ...options, from: this.getAddress() })
         .wait()
       console.log("Install tx: ", tx.txHash.toString())
       if (tx.status === TxStatus.SUCCESS) {
@@ -108,7 +108,7 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
       )
       const tx = await obsidionAccountContract.methods
         .uninstall_authenticator(authenticator.getAddress())
-        .send(options)
+        .send({ ...options, from: this.getAddress() })
         .wait()
       console.log("Uninstall tx: ", tx.txHash.toString())
       if (tx.status === TxStatus.SUCCESS) {
@@ -137,7 +137,7 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
 
       const tx = await obsidionAccountContract.methods
         .reinstall_authenticator(authenticator.getAddress(), await authenticator.getInstallKeys())
-        .send(options)
+        .send({ ...options, from: this.getAddress() })
         .wait()
       console.log("Reinstall tx: ", tx.txHash.toString())
       if (tx.status === TxStatus.SUCCESS) {
@@ -171,7 +171,7 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
 
       const tx = await obsidionAccountContract.methods
         .rotate(authenticatorWithNewKey.getAddress(), pubkeyBufferX, pubkeyBufferY)
-        .send(options)
+        .send({ ...options, from: this.getAddress() })
         .wait()
       console.log("Rotate tx: ", tx.txHash.toString())
 
@@ -199,7 +199,9 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
       // const contract = await ObsidionAccountContract.at(this.getAddress(), this)
       return await contract.methods
         .is_authenticator_enabled(this.getAuthenticator().getAddress())
-        .simulate()
+        .simulate({
+          from: this.getAddress(),
+        })
     } catch (error) {
       console.error("Error checking if authenticator is enabled in obsidion account: ", error)
       return false

@@ -1,4 +1,4 @@
-import { AccountWallet, AztecAddress, deriveKeys, Fr, SendMethodOptions } from "@aztec/aztec.js"
+import { AccountWallet, AztecAddress, Fr, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { EventEmitter } from "eventemitter3"
 import {
@@ -104,7 +104,9 @@ export class IdentityRegistryService extends EventEmitter {
     await this.ensureContractsRegistered()
     try {
       // Now try to get the artifact and create instance
-      const artifact = await this.contractService.getArtifactForContract("identityRegistry")
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.identityRegistry,
+      )
       const identityRegistryInstance = await this.contractService.getContractWithArtifactAndAddress(
         this.identityRegistryAddress,
         this.admin,
@@ -120,21 +122,19 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async deployIdentityRegistry(): Promise<IdentityRegistryContract> {
     try {
-      const identityRegistrySecretKey = Fr.random()
-      const identityRegistryPublicKeys = (await deriveKeys(identityRegistrySecretKey)).publicKeys
-
-      const artifact = await this.contractService.getArtifactForContract("identityRegistry")
-
-      const contract = IdentityRegistryContract.deployWithPublicKeys(
-        identityRegistryPublicKeys,
-        this.admin,
-        this.admin.getAddress(),
-        artifact,
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.identityRegistry,
       )
 
-      const deployed = await contract.send().deployed({
-        timeout: TESTNET_TIMEOUT,
-      })
+      const deploy = IdentityRegistryContract.deploy(this.admin, artifact, this.admin.getAddress())
+
+      const deployed = await deploy
+        .send({
+          from: this.admin.getAddress(),
+        })
+        .deployed({
+          timeout: TESTNET_TIMEOUT,
+        })
       this.identityRegistryAddress = deployed.address
       return deployed
     } catch (error) {
@@ -173,7 +173,12 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async add_zkID(
     account: ObsidionAccountWalletWithKey | AccountWallet,
-    contractProofData: ContractProofData,
+    contractProofData: {
+      vkey: bigint[]
+      vkey_hash: bigint
+      proof: bigint[]
+      public_inputs: bigint[]
+    },
     zk_id: bigint,
     options?: SendMethodOptions,
   ): Promise<IdentityTransactionResult> {
@@ -188,6 +193,16 @@ export class IdentityRegistryService extends EventEmitter {
       async () => {
         try {
           console.log("Adding user to identity registry...")
+          console.log("contractProofData: ", contractProofData)
+
+          // removes the unused committed inputs
+          const newContractProofData = {
+            vkey: contractProofData.vkey,
+            vkey_hash: contractProofData.vkey_hash,
+            proof: contractProofData.proof,
+            public_inputs: contractProofData.public_inputs,
+          }
+
           const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
           this.emit(
@@ -198,7 +213,7 @@ export class IdentityRegistryService extends EventEmitter {
 
           const tx = identityRegistry
             .withWallet(account)
-            .methods.verify_zkID(contractProofData, zk_id, true, false)
+            .methods.verify_zkID(newContractProofData, zk_id, true, false)
             .send(sendOptions)
 
           const txHash = (await tx.getTxHash()).toString()
@@ -239,7 +254,12 @@ export class IdentityRegistryService extends EventEmitter {
 
   public async remove_zkID_with_proof(
     account: ObsidionAccountWalletWithKey | AccountWallet,
-    contractProofData: ContractProofData,
+    contractProofData: {
+      vkey: bigint[]
+      vkey_hash: bigint
+      proof: bigint[]
+      public_inputs: bigint[]
+    },
     zk_id: bigint,
     options?: SendMethodOptions,
   ): Promise<IdentityTransactionResult> {
@@ -256,6 +276,14 @@ export class IdentityRegistryService extends EventEmitter {
           console.log("Removing user from identity registry...")
           const sendOptions: SendMethodOptions = options ?? (await this.sendOptionsAdmin())
 
+          // removes the unused committed inputs
+          const newContractProofData = {
+            vkey: contractProofData.vkey,
+            vkey_hash: contractProofData.vkey_hash,
+            proof: contractProofData.proof,
+            public_inputs: contractProofData.public_inputs,
+          }
+
           this.emit(
             "status",
             QueueStatus.PROVING_AND_SENDING,
@@ -264,7 +292,7 @@ export class IdentityRegistryService extends EventEmitter {
 
           const tx = identityRegistry
             .withWallet(account)
-            .methods.verify_zkID(contractProofData, zk_id, false, true)
+            .methods.verify_zkID(newContractProofData, zk_id, false, true)
             .send(sendOptions)
 
           const txHash = (await tx.getTxHash()).toString()
@@ -370,7 +398,9 @@ export class IdentityRegistryService extends EventEmitter {
         const args = [Fr.fromString(zk_id.toString())]
         isValid = await this.simulatePublicIsValidZkID(args, account, identityRegistry.address)
       } else {
-        isValid = await identityRegistry.methods.is_valid_zkID(zk_id).simulate()
+        isValid = await identityRegistry.methods.is_valid_zkID(zk_id).simulate({
+          from: this.admin.getAddress(),
+        })
       }
       console.log("isValid: ", isValid)
       return isValid
@@ -407,7 +437,7 @@ export class IdentityRegistryService extends EventEmitter {
         address = await identityRegistry
           .withWallet(account)
           .methods.get_address_from_zkID(zk_id)
-          .simulate()
+          .simulate({ from: this.admin.getAddress() })
       }
       console.log("address: ", address)
       return address
@@ -444,7 +474,7 @@ export class IdentityRegistryService extends EventEmitter {
         zkID = await identityRegistry
           .withWallet(account)
           .methods.get_zkID_from_address(address)
-          .simulate()
+          .simulate({ from: this.admin.getAddress() })
         console.log("zkID: ", zkID)
         return zkID
       }
@@ -551,6 +581,7 @@ export class IdentityRegistryService extends EventEmitter {
 
   private async sendOptionsAdmin(options?: SendMethodOptions) {
     const sendOptions: SendMethodOptions = options ?? {
+      from: this.admin.getAddress(),
       fee: {
         gasSettings: GasSettings.default({
           maxFeesPerGas: (await this.admin.getCurrentBaseFees()).mul(FEE_MULTIPLIER),

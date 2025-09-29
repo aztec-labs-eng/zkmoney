@@ -1,6 +1,5 @@
 export const MAX_WITNESS_LEN = 500
 export const MAX_INSTALL_KEYS_LEN = 500
-export const SHARED_MUTABLE_DELAY_BLOCKS = 20 // 10 blocks == 360 secs
 export const CAPSULE_SLOT = 1234
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 3
@@ -24,4 +23,4 @@ export const WALLET_URL = "https://app.obsidion.xyz"
 export const ADDRESS_REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 export const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
-export const TESTNET_NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
+export const TESTNET_NODE_URL = "https://aztec-testnet-fullnode.zkv.xyz"

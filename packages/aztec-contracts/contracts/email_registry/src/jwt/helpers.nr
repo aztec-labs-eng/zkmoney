@@ -2,7 +2,6 @@
 use dep::aztec::state_vars::{Map, PublicMutable};
 use dep::aztec::context::PrivateContext;
 use dep::aztec::protocol_types::traits::{Deserialize, FromField, Packable, Serialize, ToField};
-use std::hash::poseidon2;
 
 global GOOGLE_PUBLIC_KEY_LIMBS_LEN: u32 = 36;
 global EMAIL_LEN: u32 = 64;
@@ -31,7 +30,7 @@ pub fn verify_public_key(
         public_key_limbs_and_e_field[i] = public_key_limbs_and_e[i] as Field;
     }
 
-    let hash = poseidon2::Poseidon2::hash(
+    let hash = dep::poseidon::poseidon2::Poseidon2::hash(
         public_key_limbs_and_e_field,
         (GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN),
     );
@@ -41,7 +40,7 @@ pub fn verify_public_key(
 
 pub fn emailHashFromBytes(email_bytes: [u8; EMAIL_LEN]) -> Field {
     let email_bytes_to_field: [Field; EMAIL_LEN] = bytes_to_fields(email_bytes);
-    let email_hash = poseidon2::Poseidon2::hash(email_bytes_to_field, EMAIL_LEN);
+    let email_hash = dep::poseidon::poseidon2::Poseidon2::hash(email_bytes_to_field, EMAIL_LEN);
 
     email_hash
 }

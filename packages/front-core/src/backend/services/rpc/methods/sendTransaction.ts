@@ -114,7 +114,6 @@ export const sendTransaction = z
       let registerContractPromise
 
       if (contractsRegistered) {
-        console.log("registering contracts...")
         const nodeUrl = (await NetworkStorage.get().getNetwork()).nodeUrl
         const aztecNode = createAztecNodeClient(nodeUrl)
         registerContractPromise = registerContracts(
@@ -124,17 +123,14 @@ export const sendTransaction = z
         )
       }
 
-      const signed = await uiManager.changeUIToSignTx({ requestParam })
-      assert(signed, "User rejected signature")
+      const signResult = await uiManager.changeUIToSignTx({ requestParam })
+      assert(signResult, "User rejected signature")
       await uiManager.updateLoadingStatus("loading")
 
-      console.log("resolving pxeInitPromise...")
       const pxe = await pxeInitPromise
-      console.log("pxe resolved")
 
-      console.log("resolving account...")
       const account = await accountPromise
-      console.log("account resolved")
+
       assert(
         account.getAddress().toString() === requestParam.from,
         `Account address mismatch: ${account.getAddress().toString()} !== ${
@@ -142,10 +138,8 @@ export const sendTransaction = z
         }. Caller account doesn't match the current account in the wallet.`,
       )
 
-      console.log("resolving registerContractPromise...")
       await uiManager.updateLoadingStatus("registering")
       await registerContractPromise
-      console.log("registerContractPromise resolved")
 
       await uiManager.updateLoadingStatus("signing")
 
@@ -169,7 +163,7 @@ export const sendTransaction = z
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const options = await getPaymentOptions()
+      const options = await getPaymentOptions(account.getAddress(), false)
       console.log("options: ", options)
 
       const payload = new ExecutionPayload(
@@ -219,7 +213,7 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("sending")
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      const txHash = await new SentTx(pxe, () => account.sendTx(tx.toTx())).getTxHash()
+      const txHash = await new SentTx(pxe, async () => account.sendTx(await tx.toTx())).getTxHash()
       const txHashStr = txHash.toString()
 
       console.log("txHashStr: ", txHashStr)

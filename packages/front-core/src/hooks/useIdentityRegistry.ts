@@ -10,6 +10,8 @@ import {
   QueueStatus,
   ObsidionAccountWalletWithKey,
   DEFAULT_CONTRACTS,
+  SubCircuitProof,
+  CompressedProofHelper,
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { getEstTime, IdentityStorage, TransactionService } from "src/backend"
@@ -45,7 +47,7 @@ export const useIdentityRegistry = () => {
   const [verificationUrl, setVerificationUrl] = useState<string>("")
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [contractProofData, setContractProofData] = useState<ContractProofData | null>(null)
+  const [contractProofData, setContractProofData] = useState<SubCircuitProof | null>(null)
   const [zkIDAdded, setZkIDAdded] = useState(false)
   const [isAddingZkID, setIsAddingZkID] = useState(false)
   const [isRemovingZkID, setIsRemovingZkID] = useState(false)
@@ -55,7 +57,7 @@ export const useIdentityRegistry = () => {
   const transactionService = TransactionService.getInstance()
 
   // Use refs to store proofs to avoid state update issues
-  const proofsRef = useRef<ProofResult[]>([])
+  const proofsRef = useRef<ProofResult>()
 
   // Check if the user already has a zkID when component loads and validate against on-chain state
   useEffect(() => {
@@ -96,7 +98,7 @@ export const useIdentityRegistry = () => {
       setIsLoading(true)
       setError(null)
       // Reset previous state
-      proofsRef.current = []
+      proofsRef.current = undefined
       setContractProofData(null)
       setVerificationStatus({ verified: false, zkID: BigInt(0), completed: false })
 
@@ -108,6 +110,8 @@ export const useIdentityRegistry = () => {
         logo: getWalletLogoUrl(),
         purpose: "Prove your personhood",
         scope: serviceScope,
+        mode: "compressed",
+        devMode: true,
       })
 
       const {
@@ -135,10 +139,7 @@ export const useIdentityRegistry = () => {
         // Store the complete proof in the ref
         if (proofResult.name && proofResult.vkeyHash) {
           // Add to proofs array, replacing any existing proof with the same name
-          proofsRef.current = [
-            ...proofsRef.current.filter((p) => p.name !== proofResult.name),
-            proofResult,
-          ]
+          proofsRef.current = proofResult
           console.log("Updated proofs ref:", proofsRef.current)
         }
       })
@@ -151,7 +152,7 @@ export const useIdentityRegistry = () => {
           uniqueIdentifier?: string
           verified: boolean
           result: QueryResult
-          queryResultErrors?: QueryResultErrors
+          queryResultErrors?: Partial<QueryResultErrors>
         }) => {
           console.log("proofs are valid", verified)
           console.log("unique identifier", uniqueIdentifier)
@@ -163,15 +164,16 @@ export const useIdentityRegistry = () => {
             completed: true,
           })
 
-          // Use the proofs from our ref
-          const proofs = proofsRef.current
+          // Use the proof from our ref
+          const proof = proofsRef.current
 
-          if (verified && proofs && proofs.length > 0) {
+          if (verified && proof) {
             try {
               // Use the helper class to format proofs
               console.log("Formatting proofs for contract")
-              console.log("Proofs:", proofs)
-              const contractProofData = await ZKPassportHelper.formatProofsForContract(proofs)
+              console.log("Proofs:", proof)
+              const contractProofData =
+                await CompressedProofHelper.formatCompressedProofForContract(proof)
               if (contractProofData) {
                 setContractProofData(contractProofData)
                 console.log("Formatted proof data for contract:", contractProofData)
@@ -283,19 +285,7 @@ export const useIdentityRegistry = () => {
           identityRegistryService,
         )
 
-        // const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
-        // assert(identityRegistryAddress, "Identity registry not deployed yet")
-        setIsAddingZkID(false)
-        // if (transactionService && newQueueId && !identityRegistryAddress) {
-        if (transactionService && newQueueId) {
-          transactionService.completeTransaction(
-            newQueueId,
-            QueueStatus.FAILED,
-            undefined,
-            "Identity registry not deployed yet",
-          )
-        }
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
           obsidionAccount,
@@ -389,7 +379,7 @@ export const useIdentityRegistry = () => {
         setIsRemovingZkID(false)
 
         // console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         const removeZKID: IdentityTransactionResult =
           await identityRegistryService.remove_zkID_with_address(obsidionAccount, paymentOptions)
@@ -483,7 +473,7 @@ export const useIdentityRegistry = () => {
         }
 
         // console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         // Call the actual removal function with proof
         const removeZKID = await identityRegistryService.remove_zkID_with_proof(

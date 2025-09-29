@@ -109,7 +109,6 @@ export class LastJwkIdUpdateStorage {
       }
 
       LastJwkIdUpdateStorage.instance = new LastJwkIdUpdateStorage(storage)
-      console.log("LastJwkIdUpdateStorage instance created")
     }
     return LastJwkIdUpdateStorage.instance
   }

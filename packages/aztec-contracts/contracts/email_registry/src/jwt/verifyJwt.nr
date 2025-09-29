@@ -10,19 +10,19 @@ global JWT_AUD_MAX_LEN: u32 = 128;
 
 #[derive(Serialize, Deserialize)]
 pub struct JWTInput {
-    header_and_payload: BoundedVec<u8, JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN>,
-    payload_json: [u8; JWT_PAYLOAD_JSON_MAX_LEN], // TODO: get payload_json from header_and_payload
-    signature_limbs: [u128; 18],
-    jwt_iat: u64,
-    public_key_e: u128,
-    public_key_limbs: [u128; 18],
-    public_key_redc_limbs: [u128; 18],
-    jwk_id: Field,
-    jwt_nonce: [u8; JWT_NONCE_LEN],
-    email_bytes: [u8; EMAIL_LEN],
+    pub header_and_payload: BoundedVec<u8, JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN>,
+    pub payload_json: [u8; JWT_PAYLOAD_JSON_MAX_LEN], // TODO: get payload_json from header_and_payload
+    pub signature_limbs: [u128; 18],
+    pub jwt_iat: u64,
+    pub public_key_e: u128,
+    pub public_key_limbs: [u128; 18],
+    pub public_key_redc_limbs: [u128; 18],
+    pub jwk_id: Field,
+    pub jwt_nonce: [u8; JWT_NONCE_LEN],
+    pub email_bytes: [u8; EMAIL_LEN],
 }
 
-fn verify_jwt(jwt: JWTInput) {
+pub fn verify_jwt(jwt: JWTInput) {
     assert_verify_jwt::<JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN, JWT_PAYLOAD_JSON_MAX_LEN, JWT_PAYLOAD_MAX_LEN>(
         jwt.header_and_payload,
         jwt.payload_json,

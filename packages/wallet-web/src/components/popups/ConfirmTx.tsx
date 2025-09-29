@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText } from "lucide-react"
+import { ChevronUp, Loader2, ChevronDown, AlertCircle, FileText, Info } from "lucide-react"
 import { type RpcRequestMap } from "@nemi-fi/wallet-sdk/internal"
 import { LoadingStatus, UIManager, shortenAddress } from "@obsidion/front-core"
 import { CopyIconButton } from "src/components"
@@ -19,6 +19,8 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [fees, setFees] = useState<string | null>(null)
+  const [autoSend, setAutoSend] = useState(false)
+  const [showAutoSendTooltip, setShowAutoSendTooltip] = useState(false)
 
   const [loadingStatus, setLoadingStatus] = useState<LoadingStatus>(null)
 
@@ -53,11 +55,12 @@ export function ConfirmTx(params: ConfirmTxProps) {
   const handleSign = async () => {
     try {
       console.log("handleSign...")
+      console.log("autoSend:", autoSend)
       setError(null)
-      await uiManager.confirm()
+      await uiManager.confirm({ autoSend })
       setIsLoading(true)
 
-      uiManager.on("feesEstimated", ({ daFees, l2Fees }) => {
+      uiManager.on("feesEstimated", ({ daFees, l2Fees }: { daFees: number; l2Fees: number }) => {
         const fees = BigInt(daFees) + BigInt(l2Fees)
         setFees(fees.toString())
       })
@@ -304,7 +307,7 @@ export function ConfirmTx(params: ConfirmTxProps) {
         </div>
       </div>
 
-      <div className="border-t border-gray-200 dark:border-gray-700 p-6 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
+      <div className="border-t border-gray-200 dark:border-gray-700 p-4 fixed bottom-0 left-0 right-0 bg-white dark:bg-gray-900">
         {isLoading ? (
           <div className="flex flex-col gap-2 text-center items-center justify-center h-[52px]">
             <div className="flex items-center justify-center gap-3">
@@ -320,39 +323,74 @@ export function ConfirmTx(params: ConfirmTxProps) {
             )}
           </div>
         ) : (
-          <div className="flex justify-between gap-4">
-            <button
-              onClick={handleReject}
-              disabled={isLoading}
-              className="flex-1 py-3 text-base font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
-            >
-              Reject
-            </button>
-            {isSigningPhase ? (
-              <button
-                onClick={handleSign}
-                disabled={isLoading}
-                className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                  !isLoading
-                    ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
-                    : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
-                }`}
-              >
-                Sign & Prove
-              </button>
-            ) : (
-              <button
-                onClick={handleConfirm}
-                disabled={isLoading}
-                className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
-                  !isLoading
-                    ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
-                    : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
-                }`}
-              >
-                Send Transaction
-              </button>
+          <div className="space-y-4">
+            {/* Auto-send toggle - only show in SignTx phase */}
+            {isSigningPhase && (
+              <div className="flex items-center justify-center gap-3">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoSend}
+                    onChange={(e) => setAutoSend(e.target.checked)}
+                    className="w-4 h-4 text-purple-600 dark:text-blue-500 bg-gray-100 dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded focus:ring-purple-500 dark:focus:ring-blue-500 focus:ring-2"
+                  />
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Auto-send transaction
+                  </span>
+                </label>
+                <div className="relative -mb-1">
+                  <button
+                    onMouseEnter={() => setShowAutoSendTooltip(true)}
+                    onMouseLeave={() => setShowAutoSendTooltip(false)}
+                    className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                  >
+                    <Info size={16} />
+                  </button>
+                  {showAutoSendTooltip && (
+                    <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-64 p-3 bg-gray-900 dark:bg-gray-700 text-white text-xs rounded-lg shadow-lg z-10">
+                      <div className="absolute top-full left-1/2 transform -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-900 dark:border-t-gray-700"></div>
+                      When enabled, the transaction will be sent automatically after proving
+                      completes. You won't need to manually confirm again.
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
+
+            <div className="flex justify-between gap-4">
+              <button
+                onClick={handleReject}
+                disabled={isLoading}
+                className="flex-1 py-3 text-base font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors"
+              >
+                Reject
+              </button>
+              {isSigningPhase ? (
+                <button
+                  onClick={handleSign}
+                  disabled={isLoading}
+                  className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
+                    !isLoading
+                      ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
+                      : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
+                  }`}
+                >
+                  Sign & Prove
+                </button>
+              ) : (
+                <button
+                  onClick={handleConfirm}
+                  disabled={isLoading}
+                  className={`flex-1 py-3 text-base font-medium rounded-lg transition-all ${
+                    !isLoading
+                      ? "bg-purple-600 dark:bg-blue-600 text-white hover:bg-purple-700 dark:hover:bg-blue-700"
+                      : "bg-purple-300 dark:bg-blue-800/50 text-white/80 cursor-not-allowed"
+                  }`}
+                >
+                  Send Transaction
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

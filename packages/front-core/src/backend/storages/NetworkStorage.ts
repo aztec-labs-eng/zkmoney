@@ -9,7 +9,7 @@ const OLD_TESTNET_NODE_URL2 = "https://full-node.alpha-testnet.aztec.network"
 
 export const DEFAULT_TESTNET_NAME = "testnet"
 export const DEFAULT_SANDBOX_NAME = "sandbox"
-export const DEFAULT_TESTNET_NODE_URL = "https://aztec-alpha-testnet-fullnode.zkv.xyz"
+export const DEFAULT_TESTNET_NODE_URL = "https://aztec-testnet-fullnode.zkv.xyz"
 export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 
 export const NETWORK = {

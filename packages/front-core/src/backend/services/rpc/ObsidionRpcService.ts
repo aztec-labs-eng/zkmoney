@@ -1,5 +1,6 @@
-import { EventEmitter } from "events" // Import EventEmitter
+import { EventEmitter } from "eventemitter3" // Import EventEmitter
 import { RpcRequestMap, RpcEventsMap } from "@nemi-fi/wallet-sdk/internal"
+// import { RpcRequestMap, RpcEventsMap } from "./sdk-mock"
 import {
   UIManager,
   ExtraAddTokenParams,

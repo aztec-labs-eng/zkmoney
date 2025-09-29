@@ -13,6 +13,14 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
     return `${start}...${end}`
   }
 
+  const formatValue = (value: string | undefined) => {
+    console.log("value: ", value)
+    if (!value || value === "N/A" || isNaN(Number(value))) {
+      return "N/A"
+    }
+    return Number(value).toFixed(2)
+  }
+
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg p-4 shadow-sm border border-gray-200 dark:border-gray-700 w-full">
       <div className="flex flex-col gap-4">
@@ -29,7 +37,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note }) => {
           <div className="flex gap-2 justify-between">
             <div className="flex flex-col">
               <p className="text-sm text-primary/80 font-semibold dark:text-white">
-                {Number(truncateMiddle(note.processedNote?.value || "")).toFixed(2)}
+                {formatValue(note.processedNote?.value)}
               </p>
               <p className="text-xs text-gray-400">
                 {truncateMiddle(note.processedNote?.value || "")} {note.tokenSymbol}

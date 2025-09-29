@@ -1,7 +1,7 @@
 use dep::aztec::macros::aztec;
 
 #[aztec]
-contract Authenticator {
+pub contract Authenticator {
     use dep::aztec::macros::functions::private;
     use dep::aztec::protocol_types::address::AztecAddress;
     use dep::constants::INSTALL_KEYS_LEN;

@@ -9,11 +9,11 @@ use dep::constants::MAX_WITNESS_LEN;
 // NOTE: this is in lib as this'll be used for EcdsaP256Module ( for mobile )
 
 pub struct EcdsaAuthWitness {
-    is_stateless: bool,
-    authmod_address: AztecAddress,
-    signature: [u8; 64],
-    pubkeys: [Field; 64],
-    class_id: ContractClassId,
+    pub is_stateless: bool,
+    pub authmod_address: AztecAddress,
+    pub signature: [u8; 64],
+    pub pubkeys: [Field; 64],
+    pub class_id: ContractClassId,
 }
 
 impl EcdsaAuthWitness {

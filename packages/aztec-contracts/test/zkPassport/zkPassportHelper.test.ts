@@ -4,23 +4,21 @@ import {
   AztecAddress,
   AztecNode,
   createPXEClient,
-  deriveKeys,
   Fr,
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import {
-  ContractProofData,
   ContractService,
   IdentityRegistryService,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
-  ZKPassportHelper,
+  CompressedProofHelper,
+  SubCircuitProof,
 } from "../../src"
 import { createAccountWithoutSecretKey, createAztecNode, getContractService } from "../utils"
-import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import assert from "assert"
+import { getCompressedProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let pxe: PXE
@@ -28,15 +26,13 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   let user: AccountWalletWithSecretKey
   let admin: AccountWalletWithSecretKey
   let identityRegistryService: IdentityRegistryService
-  let passportId: bigint
   let paymentMethod: SponsoredFeePaymentMethod
-  let formattedProofs: ContractProofData
+  let formattedProofs: SubCircuitProof
   let zkID: bigint
   let contractService: ContractService
   let node: AztecNode
 
   const SANDBOX_URL = "http://localhost:8080"
-  const NETWORK_ID = "localhost"
 
   beforeAll(async () => {
     pxe = await createPXEClient(SANDBOX_URL)
@@ -61,12 +57,11 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   })
 
   it("should extract the vkeys from the fixture data", async () => {
-    const { proof } = await bundleProofsFromFixture()
+    const proof = await getCompressedProofFromFixture()
+    console.log("proof: ", proof.length)
     //format proofs for contract
-    const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
-    const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
-    assert(formattedProof)
-    formattedProofs = formattedProof
+    const formattedProof = await CompressedProofHelper.formatCompressedProofForContract(proof)
+    formattedProofs = formattedProof!
   })
 
   it("should add a zkID to the registry using IdentityRegistryService", async () => {
@@ -74,13 +69,14 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
 
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
+      from: user.getAddress(),
       fee: { paymentMethod },
       txNonce: Fr.random(),
       cancellable: true,
     }
 
     // Extract the zkID
-    zkID = formattedProofs.public_inputs.input_d[4]
+    zkID = formattedProofs.public_inputs[6]
 
     // Add zkID to registry
     const result = await identityRegistryService.add_zkID(user, formattedProofs, zkID, sendOptions)
@@ -114,12 +110,10 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     console.log("ZkID from address matches expected zkID:", retrievedZkID.toString())
   })
 
-  it.skip("should remove a zkID from the registry using IdentityRegistryService", async () => {
-    //again this will fail with the fixtures as the zkid is 0
-    //part of the check in the contract is that the zkid is not 0
-
+  it("should remove a zkID from the registry using IdentityRegistryService", async () => {
     // Simulate standard options for transaction
     const sendOptions: SendMethodOptions = {
+      from: user.getAddress(),
       fee: { paymentMethod },
       txNonce: Fr.random(),
       cancellable: true,
@@ -139,6 +133,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
       sendOptions,
     )
 
+    await result.txPromise
     expect(result).toBeDefined()
     expect(result.txHash).toBeDefined()
     console.log("Removed zkID with proof - transaction hash:", result.txHash.toString())

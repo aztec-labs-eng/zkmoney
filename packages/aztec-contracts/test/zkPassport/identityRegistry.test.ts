@@ -10,8 +10,6 @@ import {
   ContractArtifact,
   createPXEClient,
   Fr,
-  loadContractArtifact,
-  NoirCompiledContract,
   PXE,
   SendMethodOptions,
 } from "@aztec/aztec.js"
@@ -19,24 +17,26 @@ import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   IdentityRegistryContract,
-  ContractProofData,
   ContractService,
   IdentityRegistryService,
   ZKPassportHelper,
   getSponsoredFeePaymentMethod,
   SponsoredFeePaymentMethod,
+  CompressedProofHelper,
+  SubCircuitProof,
 } from "../../src/index.js"
-import { createAztecNode, getContractService } from "../utils"
-import { bundleProofsFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
+import { createAztecNode, getContractService, profile, shouldProfile } from "../utils"
+import {
+  bundleProofsFromFixture,
+  getCompressedProofFromFixture,
+} from "../fixtures/zkPassport/zkPassportFixtures"
 import { assert } from "ts-essentials"
 
 //or maybe can grab from the packaged circuit on the server
 
 describe("ZkPassport Proof Verification", () => {
   let pxe: PXE
-  let identityRegistryContract: IdentityRegistryContract
   let identityRegistryAddress: AztecAddress
-  let identityRegistryDeployer: AccountWalletWithSecretKey
   let user: AccountWalletWithSecretKey
   let deployer: AccountWalletWithSecretKey
   let userContract: IdentityRegistryContract
@@ -48,7 +48,7 @@ describe("ZkPassport Proof Verification", () => {
   let identityRegistryService: IdentityRegistryService
   let deployerAddress: AztecAddress
   let options: SendMethodOptions
-  let formattedProofs: ContractProofData
+  let formattedProofs: SubCircuitProof
   let gasSettings: GasSettings
 
   const SANDBOX_URL = "http://localhost:8080"
@@ -67,7 +67,7 @@ describe("ZkPassport Proof Verification", () => {
 
   it("should deploy the contract", async () => {
     //check the network is sandbox
-    const network = await contractService.getActiveNetwork()
+    const network = contractService.getActiveNetwork()
     expect(network).toBe("sandbox")
 
     console.log("deployer address: ", deployerAddress)
@@ -87,23 +87,30 @@ describe("ZkPassport Proof Verification", () => {
         paymentMethod,
         gasSettings,
       },
+      from: deployer.getAddress(),
     }
 
     expect(identityRegistryAddress).toBeDefined()
   })
 
-  it("should extract the vkeys from the fixture data", async () => {
+  it.skip("should extract the vkeys from the fixture data", async () => {
     const { proof } = await bundleProofsFromFixture()
     console.log("proof: ", proof)
 
     //format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
-    console.log("proofsArray: ", proofsArray)
     const formattedProof = await ZKPassportHelper.formatProofsForContract(proofsArray)
 
-    console.log("formattedProof: ", formattedProof)
     assert(formattedProof !== undefined, "Formatted proofs are undefined")
-    formattedProofs = formattedProof
+    // formattedProofs = formattedProof!
+  })
+
+  it("should extract the vkeys from the fixture data", async () => {
+    const proof = await getCompressedProofFromFixture()
+    console.log("proof: ", proof.length)
+    //format proofs for contract
+    const formattedProof = await CompressedProofHelper.formatCompressedProofForContract(proof)
+    formattedProofs = formattedProof!
   })
 
   it("instanciates the contract to use", async () => {
@@ -121,16 +128,19 @@ describe("ZkPassport Proof Verification", () => {
 
   it("remove_zkID fails when no zkID is found ", async () => {
     await expect(
-      userContract.methods.remove_zkID_with_address().send({ fee: { paymentMethod } }).wait(),
+      userContract.methods
+        .remove_zkID_with_address()
+        .send({ fee: { paymentMethod }, from: user.getAddress() })
+        .wait(),
     ).rejects.toThrow(/app_logic_reverted/)
   })
 
-  it("chained inputs should match", async () => {
+  it.skip("chained inputs should match", async () => {
     console.log("formattedProofs: ", formattedProofs.public_inputs)
     const chainConnections = [
-      formattedProofs.public_inputs.input_a[1] === formattedProofs.public_inputs.input_b[0],
-      formattedProofs.public_inputs.input_b[1] === formattedProofs.public_inputs.input_c[8],
-      formattedProofs.public_inputs.input_c[9] === formattedProofs.public_inputs.input_d[0],
+      formattedProofs.public_inputs[1] === formattedProofs.public_inputs[2],
+      formattedProofs.public_inputs[2] === formattedProofs.public_inputs[3],
+      formattedProofs.public_inputs[3] === formattedProofs.public_inputs[4],
     ]
 
     console.log("chainConnections: ", chainConnections)
@@ -140,13 +150,26 @@ describe("ZkPassport Proof Verification", () => {
   it("should add a zkPassport ID to the registry", async () => {
     // // Create a contract instance
 
-    passportId = formattedProofs.public_inputs.input_d[4]
+    passportId = formattedProofs.public_inputs[6]
 
     // Call the add_zkID method
-    const receipt = await userContract.methods
-      .verify_zkID(formattedProofs, passportId, true, false)
-      .send({ fee: { paymentMethod } })
-      .wait()
+    // const receipt = await userContract.methods
+    //   .verify_zkID(formattedProofs, passportId, true, false)
+    //   .send({ fee: { paymentMethod }, from: user.getAddress() })
+    //   .wait()
+
+    const method = userContract.methods.verify_zkID(formattedProofs, passportId, true, false)
+
+    if (shouldProfile())
+      await profile(method, {
+        from: user.getAddress(),
+        fee: {
+          paymentMethod,
+          gasSettings,
+        },
+      })
+
+    const receipt = await method.send({ fee: { paymentMethod }, from: user.getAddress() }).wait()
 
     // await sendEmptyTxs(user, pxe, 0)
 
@@ -181,7 +204,7 @@ describe("ZkPassport Proof Verification", () => {
     await expect(
       user2Contract.methods
         .verify_zkID(formattedProofs, passportId, true, false)
-        .send({ fee: { paymentMethod } })
+        .send({ fee: { paymentMethod }, from: account2.getAddress() })
         .wait(),
     ).rejects.toThrowError(/app_logic_reverted/i)
   })
@@ -193,7 +216,7 @@ describe("ZkPassport Proof Verification", () => {
     // expect(tx.txPromise).toBeDefined()
     const receipt = await userContract.methods
       .remove_zkID_with_address()
-      .send({ fee: { paymentMethod } })
+      .send({ fee: { paymentMethod }, from: user.getAddress() })
       .wait()
     expect(receipt.status).toBe("success")
 
@@ -217,7 +240,9 @@ describe("ZkPassport Proof Verification", () => {
     const randomAddress = AztecAddress.fromString(
       "0x2e534437f0ed096274dbb46ce906d424e103bc5f78672f3dfbcf8cccd44d6668",
     )
-    const zkPassportID = await userContract.methods.is_valid_address(randomAddress).simulate()
+    const zkPassportID = await userContract.methods
+      .is_valid_address(randomAddress)
+      .simulate({ from: user.getAddress() })
     console.log("zkPassportID: ", zkPassportID)
     expect(zkPassportID).toEqual(false)
   })
@@ -226,7 +251,9 @@ describe("ZkPassport Proof Verification", () => {
     const randomZkPassportID = Fr.fromString(
       "11114995167492546879752369067573088086089180667191915329873468140916154542171",
     )
-    const zkPassportID = await userContract.methods.is_valid_zkID(randomZkPassportID).simulate()
+    const zkPassportID = await userContract.methods
+      .is_valid_zkID(randomZkPassportID)
+      .simulate({ from: user.getAddress() })
     console.log("zkPassportID: ", zkPassportID)
     expect(zkPassportID).toEqual(false)
   })

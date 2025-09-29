@@ -1,5 +1,5 @@
 import { TxSimulationResult } from "@aztec/stdlib/tx"
-import { EventEmitter } from "events"
+import { EventEmitter } from "eventemitter3"
 import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
 
 export type UIState = {
@@ -27,6 +27,8 @@ export type LoadingStatus =
   | null
 
 export class UIManager extends EventEmitter {
+  private autoSendEnabled = false
+
   constructor() {
     super()
   }
@@ -52,9 +54,13 @@ export class UIManager extends EventEmitter {
     })
   }
 
-  async changeUIToSignTx(params: any): Promise<boolean> {
+  async changeUIToSignTx(params: any & { autoSend?: boolean }): Promise<boolean> {
     console.log("changeUIToSignTx...")
     console.log("params: ", params)
+
+    // Store auto-send preference
+    this.autoSendEnabled = params.autoSend || false
+
     return this.changeUI({
       component: "SignTx",
       params: {
@@ -65,8 +71,17 @@ export class UIManager extends EventEmitter {
   }
 
   async changeUIToConfirmTx(params: any): Promise<boolean> {
-    console.log("changeUIToConfirmTx...")
-    console.log("params: ", params)
+    console.log("changeUIToConfirmTx...", params)
+    console.log("autoSendEnabled: ", this.autoSendEnabled)
+
+    // If auto-send is enabled, automatically confirm without showing UI
+    if (this.autoSendEnabled) {
+      console.log("Auto-sending transaction...")
+      // Reset auto-send for next transaction
+      this.autoSendEnabled = false
+      return true
+    }
+
     return this.changeUI({
       component: "ConfirmTx",
       params: {
@@ -111,6 +126,10 @@ export class UIManager extends EventEmitter {
   }
 
   async confirm(value?: any) {
+    // If value contains autoSend, store it for later use
+    if (value && typeof value === "object" && "autoSend" in value) {
+      this.autoSendEnabled = value.autoSend
+    }
     this.emit("confirm", value)
   }
 

@@ -161,8 +161,11 @@ describe("deploy email in account constructor", () => {
 
     obsidionAccountService = new ObsidionAccountService(pxe, node)
 
-    devModuleContract = (await DevModuleContract.deploy(registryDeployer, artifact).send().wait())
-      .contract
+    devModuleContract = (
+      await DevModuleContract.deploy(registryDeployer, artifact)
+        .send({ from: registryDeployer.getAddress() })
+        .wait()
+    ).contract
 
     devSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
   })
@@ -191,7 +194,9 @@ describe("deploy email in account constructor", () => {
   it("should deploy the account and register the email in one transaction", async () => {
     // Deploy authenticator
     let ecdsaAuthenticatorContract2 = (
-      await EcdsaK256ModuleContract.deploy(registryDeployer, artifact).send().wait()
+      await EcdsaK256ModuleContract.deploy(registryDeployer, artifact)
+        .send({ from: registryDeployer.getAddress() })
+        .wait()
     ).contract
 
     // Create authenticator witness provider with email
@@ -214,7 +219,7 @@ describe("deploy email in account constructor", () => {
     const tx = await emailRegistryContract
       .withWallet(obsidionAccount2)
       .methods.add_email(encodeJwtInput(processedJwt))
-      .send({ fee: { paymentMethod: paymentMethod } })
+      .send({ from: obsidionAccount2.getAddress(), fee: { paymentMethod: paymentMethod } })
       .wait()
 
     console.log("tx", tx)
@@ -251,10 +256,10 @@ describe("deploy email in account constructor", () => {
 
     const associatedAddress = await registryContract.methods
       .get_associated_address(emailHash1)
-      .simulate()
+      .simulate({ from: obsidionAccount2.getAddress() })
 
     // Get the obsidion account's address that we just deployed
-    const expectedAddress = await obsidionAccount2.getAddress().toString()
+    const expectedAddress = obsidionAccount2.getAddress().toString()
 
     //make sure it is not the deployer address
     expect(associatedAddress.toString()).not.toBe(registryDeployer.getAddress().toString())
@@ -282,7 +287,7 @@ describe("deploy email in account constructor", () => {
     const tx = await emailRegistryContract
       .withWallet(obsidionAccount2) // Use the deployed account with email
       .methods.change_email(emailHash1, encodeJwtInput(processedJwt2))
-      .send({ fee: { paymentMethod: paymentMethod } })
+      .send({ from: obsidionAccount2.getAddress(), fee: { paymentMethod: paymentMethod } })
       .wait()
 
     console.log("Email change transaction successful:", tx.txHash.toString())
@@ -292,7 +297,7 @@ describe("deploy email in account constructor", () => {
     const newAddress = await emailRegistryContract
       .withWallet(obsidionAccount2)
       .methods.get_associated_address(newEmailHash)
-      .simulate()
+      .simulate({ from: obsidionAccount2.getAddress() })
 
     expect(newAddress.toString()).toBe(obsidionAccount2.getAddress().toString())
   })
@@ -313,7 +318,7 @@ describe("deploy email in account constructor", () => {
     const tx = await emailRegistryContract
       .withWallet(obsidionAccount2)
       .methods.remove_email(emailHash)
-      .send({ fee: { paymentMethod: paymentMethod } })
+      .send({ from: obsidionAccount2.getAddress(), fee: { paymentMethod: paymentMethod } })
       .wait()
 
     console.log("Email removal transaction successful:", tx.txHash.toString())
@@ -324,7 +329,7 @@ describe("deploy email in account constructor", () => {
       await emailRegistryContract
         .withWallet(obsidionAccount2)
         .methods.get_associated_address(emailHash)
-        .simulate()
+        .simulate({ from: obsidionAccount2.getAddress() })
     }).rejects.toThrow("address does not exist")
   })
 })

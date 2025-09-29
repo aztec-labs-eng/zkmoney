@@ -463,7 +463,7 @@ describe("FeePay", () => {
 
     const options: DeployAccountOptions = {
       fee: { gasSettings, paymentMethod },
-      skipPublicDeployment: false,
+      skipInstancePublication: false,
     }
     console.log("options", options)
 
@@ -554,7 +554,7 @@ describe("FeePay", () => {
 
     const options: DeployAccountOptions = {
       fee: { gasSettings, paymentMethod: newpaymentMethod },
-      skipPublicDeployment: false,
+      skipInstancePublication: false,
     }
 
     // Deploy the account using gas payer's fee juice
