@@ -1,6 +1,5 @@
 export const MAX_WITNESS_LEN = 500
 export const MAX_INSTALL_KEYS_LEN = 500
-export const SHARED_MUTABLE_DELAY_BLOCKS = 20 // 10 blocks == 360 secs
 export const CAPSULE_SLOT = 1234
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 3

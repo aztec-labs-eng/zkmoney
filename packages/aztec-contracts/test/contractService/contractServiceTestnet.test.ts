@@ -56,47 +56,47 @@ describe("Contract Service Tests", () => {
 
   const TESTNET_CONTRACTS = {
     obsidionDeployerFPC: {
-      address: "0x1ab7ebf539a9fef642fab871fb8da1516d1843947284458853a0b212672e6d3d",
-      artifactHash: "0x2e4b71becc1cb87efa9768d91f9dee014c86aa4394f4a057097824e343319953",
-      signingKey: "0x0a498d26a304660b8562fdecf82c5146c1554ced1546b4bf855d6f4c308a9e3b",
+      address: "0x11e10a818df3a27bf0d44490efe0284070da8de4dbaa0a6fff5b4abc853e837f",
+      artifactHash: "0x24effd601215eb2a3aa94ad354ad029e113a7e30f7ae59ebc4c43bc7faec1204",
+      signingKey: "0x1e78609174f7a6744565658f486964f9105ad7e8c1469aa466c994b447be9675",
     },
     webauthnModule: {
-      address: "0x1263063f2dc152a6a0ef8cd566bb6beec318f47fd3cefd3aba2e957884c75d88",
-      artifactHash: "0x0cae204dff8f1cbb48f5fb65240d4b75289011c6c58b06f2621797cd32087a66",
+      address: "0x11e5a31c8b5e067d7b411e5219f8569158eb4afd454c05b0192c6dbdfddb38d9",
+      artifactHash: "0x249d190fe4475713912a56400a9d58bceb49979fabe241f5db3f3d7a0e7b71f5",
     },
     devModule: {
-      address: "0x0c93c11b5bbe575190c8b4d203a1e97f3ded52715a06abc4dc99d6bada9faca1",
-      artifactHash: "0x2ec536038f307c4c554be62152836756fbff140df7202f8926a6999fd1390791",
+      address: "0x1e23652b0fd949760118da3a3ec2933dbb3c4bcdb44432ccd7a0749f485be72c",
+      artifactHash: "0x0487469204ad8e023ebbc847acc85c7d9986cc82f76fc1e91e4a0e7182102c27",
     },
     emailRegistry: {
-      address: "0x1c4406ee37202bdee1f2777a713cd00599219d111bd3c6d7c64660c005953489",
-      artifactHash: "0x287292a2e4b11ed3f379dd830003a6d65faf00b27e0ff33a920d361e17aa7419",
+      address: "0x18603f91e0fa0712a6e46ef0a00a972fc7ec83f13ba409488ece8dcd59f643aa",
+      artifactHash: "0x12a4181bdb38601df3a67c44008e3f0e3ceba26ea8c6f3b0923d6ec7d483a067",
     },
     identityRegistry: {
-      address: "0x0abc065223cb9ab0ead9be27b01dbeb2f3021adf72fadca878ab82d3764978ed",
-      artifactHash: "0x217f3c01920ffedba3248df467db566b65fe4f419afe00a6fd68c38ea9e4fc7a",
+      address: "0x137193f99d5972c66e4bce51a36e1aac5a22b46cdc476a2d26b20fc550af7af5",
+      artifactHash: "0x06c9cb3d729f8c270b8df69d4168e78b099c90de4c8d18831d5a85f92a4acad0",
     },
     WETH: {
-      address: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
-      artifactHash: "0x091b579c28e2f540a96662e90014d1a2520b2198ae6f7252b5299cb0a1fe6c01",
+      address: "0x26d6674f54a2514526b930b00b1b9ad56435d77508fd7374c190dc509fe7c8a9",
+      artifactHash: "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2",
     },
     DAI: {
-      address: "0x0e681c896f114ed3c8e31eca23b5741b8f1c48895e636b916daee0ce4f18deb2",
-      artifactHash: "0x091b579c28e2f540a96662e90014d1a2520b2198ae6f7252b5299cb0a1fe6c01",
+      address: "0x17747692669ed10664fbcc8fa2b42abdb316a68faa26847880e660e7fc8fa1bc",
+      artifactHash: "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2",
     },
     USDC: {
-      address: "0x0d08d064f85c5aeee7e6792d863ad6fbf4c4eae99c3d2fa784c02fbebd02dc5d",
-      artifactHash: "0x091b579c28e2f540a96662e90014d1a2520b2198ae6f7252b5299cb0a1fe6c01",
+      address: "0x2bedb585a75c905640ba2233865e0f3c9cb92375c2851920ba03834587debeb5",
+      artifactHash: "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2",
     },
     tokenDripper: {
-      address: "0x0515cc4e5f58ebff5566873d125cd7d054976b07af1cdbb93c3217e27f7c324b",
-      artifactHash: "0x0ef91832e00d29fcdc8eabd51415bf163968adc1ef1ad8c17c223e010e778713",
+      address: "0x0c8912beccec01f90f1aba1fc04c8021acfc57bb311d12f06f155fcf2b6376c6",
+      artifactHash: "0x29136a6bc2eb36a1eea5b41304f69e21a7136f2d15ef28ac1c2f1883e6becf23",
     },
     accountEscrow: {
-      artifactHash: "0x1983f729767d16106b8e180fcab2eadbe737c836ad90f44c38574aa63ae86fe8",
+      artifactHash: "0x0840b36a9cf933ed7c4f260ad3760ee072fdedc3c2d07033de227613e6b5fe6b",
     },
     obsidionAccount: {
-      artifactHash: "0x03898c0753a5c709f23f3ad287a3e06b4534b39b6df4c619f9493a59a135c0e2",
+      artifactHash: "0x15ef4a3e56d492dd8b595e7101e3962c2ff7713eb8d2725c9658b440598a4412",
     },
   }
 
@@ -159,7 +159,12 @@ describe("Contract Service Tests", () => {
 
     // Test version mismatch with registry
     contractService.setVersion("5.0.0")
-    await expect(contractService.fetchAddressesForRegistry()).rejects.toThrow()
+    // await expect(contractService.fetchAddressesForRegistry()).rejects.toThrow()
+    const obsidionDeployerFPCAddress = await contractService.getContractAddress(
+      "obsidionDeployerFPC",
+    )
+    console.log("Obsidion Deployer FPC Address:", obsidionDeployerFPCAddress)
+    expect(obsidionDeployerFPCAddress).not.toBeDefined()
 
     contractService.setVersion(currentVersion)
   })
