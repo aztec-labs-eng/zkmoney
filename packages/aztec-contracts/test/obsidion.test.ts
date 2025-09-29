@@ -27,7 +27,6 @@ import {
   ObsidionAuthenticatorInterface,
   EcdsaK256ModuleContract,
   sendEmptyTxs,
-  SHARED_MUTABLE_DELAY_BLOCKS,
   TokenContract,
   DepositContract,
 } from "../src/index.js"
@@ -39,6 +38,7 @@ import {
   getContractService,
   profile,
   shouldProfile,
+  SHARED_MUTABLE_DELAY_BLOCKS,
 } from "./utils/index.js"
 
 // pnpm test test/obsidion.test.ts

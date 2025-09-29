@@ -49,9 +49,7 @@ const getTokenArtifact = async () => {
     const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
     return artifact
   } else {
-    const artifact = await import(
-      "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js"
-    )
+    const artifact = await import("@defi-wonderland/aztec-standards/current/artifacts/Token.js")
     return artifact.TokenContractArtifact
   }
 }
@@ -59,9 +57,8 @@ const getTokenArtifact = async () => {
 const getDripperArtifact = async () => {
   // const artifactJson = await import("../../src/artifacts/target/dripper/dripper-Dripper.json")
   // const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-  const artifact = (
-    await import("@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js")
-  ).DripperContractArtifact
+  const artifact = (await import("@defi-wonderland/aztec-standards/current/artifacts/Dripper.js"))
+    .DripperContractArtifact
   return artifact
 }
 
