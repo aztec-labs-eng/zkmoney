@@ -340,7 +340,12 @@ export class ContractService {
 
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = this.storage.getContractAddressMap().size > 0
-    const hasContract = this.contracts.some((contract) => this.storage.getContractAddress(contract))
+    const hasContract = this.contracts
+      .filter((contract) => contract !== "obsidionAccount" && contract !== "accountEscrow")
+      .every((contract) => this.storage.getContractAddress(contract))
+    console.log("hasAnyContractAddress", hasAnyContractAddress)
+    console.log("hasContract", hasContract)
+    console.log("this.contracts", this.contracts)
     if (!hasAnyContractAddress || !hasContract) {
       // console.log(`Contract address map is empty, loading addresses first...`)
       await this.fetchAddressesForRegistry()
