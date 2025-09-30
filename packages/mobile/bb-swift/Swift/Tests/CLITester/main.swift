@@ -131,25 +131,37 @@ func executeFunction(name: String, args: [Data]) -> Data? {
         return Data([result ? 1 : 0])
     
     // Grumpkin functions
-    case "grumpkin_multiply":
+    case "ecc_grumpkin_mul":
         guard args.count >= 2 else { return nil }
         return BBSwift.grumpkinMultiply(point: args[0], scalar: args[1])
         
-    case "grumpkin_add":
+    case "ecc_grumpkin_add":
         guard args.count >= 2 else { return nil }
         return BBSwift.grumpkinAdd(pointA: args[0], pointB: args[1])
         
-    case "grumpkin_batch_multiply":
+    case "ecc_grumpkin_batch_mul":
         guard args.count >= 3 else { return nil }
         let numPoints = args[2].withUnsafeBytes { $0.load(as: UInt32.self) }
         return BBSwift.grumpkinBatchMultiply(points: args[0], scalar: args[1], numPoints: numPoints)
         
-    case "grumpkin_get_random_scalar":
+    case "ecc_grumpkin_get_random_scalar_mod_circuit_modulus":
         return BBSwift.grumpkinRandomScalar()
         
-    case "grumpkin_reduce_512_buffer":
+    case "ecc_grumpkin_reduce_512_buffer_mod_circuit_modulus":
         guard args.count >= 1 else { return nil }
         return BBSwift.grumpkinReduce512Buffer(input: args[0])
+        
+    // Secp256k1 functions
+    case "ecc_secp256k1_mul":
+        guard args.count >= 2 else { return nil }
+        return BBSwift.secp256k1Mul(point: args[0], scalar: args[1])
+        
+    case "ecc_secp256k1_get_random_scalar_mod_circuit_modulus":
+        return BBSwift.secp256k1GetRandomScalar()
+        
+    case "ecc_secp256k1_reduce_512_buffer_mod_circuit_modulus":
+        guard args.count >= 1 else { return nil }
+        return BBSwift.secp256k1Reduce512Buffer(input: args[0])
     
     // Schnorr functions
     case "schnorr_compute_public_key":

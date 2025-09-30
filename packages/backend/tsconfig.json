@@ -10,5 +10,6 @@
       "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
     }
   },
-  "include": ["**/*.ts", "./index.test.ts", "**/*.json"]
+  "include": ["**/*.ts", "./index.test.ts", "**/*.json"],
+  "exclude": ["node_modules"]
 }

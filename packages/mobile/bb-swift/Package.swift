@@ -44,9 +44,85 @@ let package = Package(
             name: "BBSwiftLib",
             path: "Swift/Sources/BBSwiftLib",
             linkerSettings: [
+                // Link the main Rust library (bbswift)
                 .linkedLibrary("bbswift"),
+                
+                // Link ALL C++ barretenberg libraries (in correct order to resolve dependencies)
+                // Note: bb-cli-lib is excluded as it contains a main() function that conflicts with the CLI tester
+                .linkedLibrary("api"),
+                .linkedLibrary("client_ivc"),
+                .linkedLibrary("honk"),
+                .linkedLibrary("ultra_honk"),
+                .linkedLibrary("goblin"),
+                .linkedLibrary("protogalaxy"),
+                .linkedLibrary("eccvm"),
+                .linkedLibrary("translator_vm"),
+                .linkedLibrary("vm2"),
+                .linkedLibrary("circuit_checker"),
+                .linkedLibrary("relations"),
+                .linkedLibrary("sumcheck"),
+                .linkedLibrary("commitment_schemes"),
+                .linkedLibrary("transcript"),
+                .linkedLibrary("trace_to_polynomials"),
+                .linkedLibrary("polynomials"),
+                .linkedLibrary("ecc"),
+                .linkedLibrary("numeric"),
+                .linkedLibrary("srs"),
+                .linkedLibrary("dsl"),
+                .linkedLibrary("env"),
+                
+                // Crypto libraries
+                .linkedLibrary("crypto_sha256"),
+                .linkedLibrary("crypto_pedersen_hash"),
+                .linkedLibrary("crypto_pedersen_commitment"),
+                .linkedLibrary("crypto_blake2s"),
+                .linkedLibrary("crypto_blake3s"),
+                .linkedLibrary("crypto_keccak"),
+                .linkedLibrary("crypto_poseidon2"),
+                
+                // Standard library components
+                .linkedLibrary("stdlib_circuit_builders"),
+                .linkedLibrary("stdlib_primitives"),
+                .linkedLibrary("stdlib_schnorr"),
+                .linkedLibrary("stdlib_aes128"),
+                .linkedLibrary("stdlib_sha256"),
+                .linkedLibrary("stdlib_blake2s"),
+                .linkedLibrary("stdlib_blake3s"),
+                .linkedLibrary("stdlib_keccak"),
+                .linkedLibrary("stdlib_pedersen_hash"),
+                .linkedLibrary("stdlib_pedersen_commitment"),
+                .linkedLibrary("stdlib_poseidon2"),
+                .linkedLibrary("stdlib_transcript"),
+                .linkedLibrary("stdlib_honk_verifier"),
+                .linkedLibrary("stdlib_eccvm_verifier"),
+                .linkedLibrary("stdlib_goblin_verifier"),
+                .linkedLibrary("stdlib_merge_verifier"),
+                .linkedLibrary("stdlib_translator_vm_verifier"),
+                .linkedLibrary("stdlib_protogalaxy_verifier"),
+                
+                // External libraries
+                .linkedLibrary("ext_starknet_crypto_poseidon"),
+                
+                // Base library
+                .linkedLibrary("common"),
+                .linkedLibrary("barretenberg"),
+                
+                // Link libdeflate (compression library)
+                .linkedLibrary("deflate"),
+                
+                // Link C++ standard library
                 .linkedLibrary("c++"),
-                .unsafeFlags(["-L", "/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/bb-swift/lib"])
+                
+                // Add library search paths
+                .unsafeFlags([
+                    // Rust library location
+                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/aarch64-apple-darwin/debug",
+                    
+                    // C++ libraries location
+                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/aarch64-apple-darwin/debug/build/bb_rs-cef9780d3e58b1f1/out/build/lib",
+                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/aarch64-apple-darwin/debug/build/bb_rs-cef9780d3e58b1f1/out/build/_deps/libdeflate-build"
+                ])
+                // Note: stubs.c provides implementations for ACIR functions that bb_rs references but bb-swift doesn't use
             ]
         ),
     ] : [

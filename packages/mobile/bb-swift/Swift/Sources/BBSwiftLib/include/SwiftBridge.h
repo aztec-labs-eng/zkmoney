@@ -54,5 +54,8 @@ void* __swift_bridge__$schnorr_compute_public_key_swift(struct __private__FfiSli
 void* __swift_bridge__$schnorr_construct_signature_swift(struct __private__FfiSlice message, struct __private__FfiSlice private_key);
 bool __swift_bridge__$schnorr_verify_signature_swift(struct __private__FfiSlice message, struct __private__FfiSlice public_key, struct __private__FfiSlice sig_s, struct __private__FfiSlice sig_e);
 void* __swift_bridge__$schnorr_multisig_create_multisig_public_key_swift(struct __private__FfiSlice public_key);
+void* __swift_bridge__$ecc_secp256k1_mul_swift(struct __private__FfiSlice point_buf, struct __private__FfiSlice scalar_buf);
+void* __swift_bridge__$ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift(void);
+void* __swift_bridge__$ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(struct __private__FfiSlice input);
 
 

@@ -4,7 +4,7 @@ use bb_rs::barretenberg_api::{
     blake2s::{blake2s, blake2s_to_field},
     ecdsa::{
         ecdsa__compute_public_key, ecdsa__construct_signature_, ecdsa__recover_public_key_from_signature_, ecdsa__verify_signature_,
-        ecdsa_r_compute_public_key, ecdsa_r_construct_signature_, ecdsa_r_recover_public_key_from_signature_, ecdsa_r_verify_signature_,
+        ecdsa_r_compute_public_key, ecdsa_r_construct_signature_, ecdsa_r_recover_public_key_from_signature_, ecdsa_r_verify_signature_
     },
     grumpkin::{
         ecc_grumpkin__mul, ecc_grumpkin__add, ecc_grumpkin__batch_mul,
@@ -16,6 +16,10 @@ use bb_rs::barretenberg_api::{
     schnorr::{
         schnorr_compute_public_key, schnorr_construct_signature, schnorr_verify_signature,
         schnorr_multisig_create_multisig_public_key,
+    },
+    secp256k1::{
+        ecc_secp256k1__mul, ecc_secp256k1__get_random_scalar_mod_circuit_modulus,
+        ecc_secp256k1__reduce512_buffer_mod_circuit_modulus,
     },
     traits::{DeserializeBuffer, SerializeBuffer},
 };
@@ -72,6 +76,11 @@ mod ffi {
         fn schnorr_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Vec<u8>;
         fn schnorr_verify_signature_swift(message: &[u8], public_key: &[u8], sig_s: &[u8], sig_e: &[u8]) -> bool;
         fn schnorr_multisig_create_multisig_public_key_swift(public_key: &[u8]) -> Vec<u8>;
+
+        // Secp256k1
+        fn ecc_secp256k1_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8>;
+        fn ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift() -> Vec<u8>;
+        fn ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) -> Vec<u8>;
     }
 }
 
@@ -420,4 +429,36 @@ pub fn schnorr_multisig_create_multisig_public_key_swift(public_key: &[u8]) -> V
     
     let result = unsafe { schnorr_multisig_create_multisig_public_key(&fq_key) };
     result.to_vec()
+}
+
+// Secp256k1
+pub fn ecc_secp256k1_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8> {
+    if point_buf.len() != 64 || scalar_buf.len() != 32 {
+        return vec![];
+    }
+    let mut point_data = [0u8; 64];
+    let mut scalar_data = [0u8; 32];
+    point_data.copy_from_slice(point_buf);
+    scalar_data.copy_from_slice(scalar_buf);
+    
+    let point = Point::from_buffer(point_data);
+    let scalar = Fr::from_buffer(scalar_data);
+    let result = unsafe { ecc_secp256k1__mul(&point, &scalar) };
+    result.to_buffer()
+}
+
+pub fn ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift() -> Vec<u8> {
+    let result = unsafe { ecc_secp256k1__get_random_scalar_mod_circuit_modulus() };
+    result.to_buffer()
+}
+
+pub fn ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) -> Vec<u8> {
+    if input.len() != 64 {
+        return vec![];
+    }
+    let mut input_data = [0u8; 64];
+    input_data.copy_from_slice(input);
+    
+    let result = unsafe { ecc_secp256k1__reduce512_buffer_mod_circuit_modulus(&input_data) };
+    result.to_buffer()
 }
