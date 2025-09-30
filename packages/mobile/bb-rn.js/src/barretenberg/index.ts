@@ -1,4 +1,5 @@
 import { BarretenbergApiSync, BarretenbergApiSyncTest } from "../barretenberg_api/index.js"
+import { nativeModule } from "../barretenberg_api/native.js"
 // import { Crs, GrumpkinCrs } from "../crs/index.js"
 // import { RawBuffer } from "../types/raw_buffer.js"
 import { createDebugLogger } from "../log/index.js"
@@ -24,19 +25,6 @@ import { createDebugLogger } from "../log/index.js"
 //   /** @description Whether to produce SNARK friendly proofs */
 //   recursive: boolean
 // }
-
-/**
- * React Native native bridge interface for Barretenberg
- * This will be implemented through Swift/Kotlin native modules
- */
-interface BarretenbergNativeModule {
-  callNativeFunction(functionName: string, args: any[]): Promise<any>
-  callNativeFunctionSync(functionName: string, args: any[]): any
-}
-
-// Placeholder for React Native native module
-// In a real implementation, this would import from react-native
-let nativeModule: BarretenbergNativeModule | null = null
 
 // try {
 //   // This would be replaced with actual React Native native module import
@@ -131,10 +119,10 @@ let nativeModule: BarretenbergNativeModule | null = null
 //   }
 // }
 
-let barretenbergSyncSingletonPromise: Promise<BarretenbergSync>
-let barretenbergSyncSingleton: BarretenbergSync
+let barretenbergNativeSingletonPromise: Promise<BarretenbergNative>
+let barretenbergNativeSingleton: BarretenbergNative
 
-export class BarretenbergSync extends BarretenbergApiSync {
+export class BarretenbergNative extends BarretenbergApiSync {
   private constructor() {
     super()
   }
@@ -147,23 +135,16 @@ export class BarretenbergSync extends BarretenbergApiSync {
     }
 
     logger("Initializing Barretenberg sync with native bridge")
-    return new BarretenbergSync()
+    return new BarretenbergNative()
   }
 
   static async initSingleton(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
-    if (!barretenbergSyncSingletonPromise) {
-      barretenbergSyncSingletonPromise = BarretenbergSync.new(logger)
+    if (!barretenbergNativeSingletonPromise) {
+      barretenbergNativeSingletonPromise = BarretenbergNative.new(logger)
     }
 
-    barretenbergSyncSingleton = await barretenbergSyncSingletonPromise
-    return barretenbergSyncSingleton
-  }
-
-  static getSingleton() {
-    if (!barretenbergSyncSingleton) {
-      throw new Error("First call BarretenbergSync.initSingleton() on bb-rn module.")
-    }
-    return barretenbergSyncSingleton
+    barretenbergNativeSingleton = await barretenbergNativeSingletonPromise
+    return barretenbergNativeSingleton
   }
 }
 

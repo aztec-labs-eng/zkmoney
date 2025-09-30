@@ -538,7 +538,7 @@ export class BarretenbergApiSyncTest {
     return result[0]
   }
 
-  acirSerializeProofIntoFields(
+  async acirSerializeProofIntoFields(
     acirComposerPtr: Ptr,
     proofBuf: Uint8Array,
     numInnerPublicInputs: number,

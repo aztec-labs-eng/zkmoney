@@ -11,6 +11,7 @@ import {
 } from "../serialize/index.js"
 import { Fr, Point, Buffer32, Ptr } from "../types/index.js"
 export { BarretenbergApiSyncTest } from "./test.js"
+export { BarretenbergApiNative } from "./native.js"
 
 /**
  * React Native native bridge interface for Barretenberg
@@ -22,14 +23,6 @@ interface BarretenbergNativeModule {
 
 // Placeholder for React Native native module
 let nativeModule: BarretenbergNativeModule | null = null
-
-try {
-  // This would be replaced with actual React Native native module import
-  // import { NativeModules } from 'react-native';
-  // nativeModule = NativeModules.BarretenbergModule;
-} catch (error) {
-  console.warn("React Native native module not available")
-}
 
 export class BarretenbergApi {
   constructor() {}
