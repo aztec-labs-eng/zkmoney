@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@aztec/aztec.js": "1.1.2",
-    "@aztec/foundation": "file:./foundation",
+    "@aztec/foundation": "workspace:*",
     "@babel/runtime": "^7.28.4",
     "@expo/metro-runtime": "~4.0.1",
     "@noble/curves": "^1.7.0",
@@ -25,6 +25,7 @@
     "@react-native-async-storage/async-storage": "^1.23.1",
     "@react-native-community/netinfo": "^11.4.1",
     "@zkpassport/poseidon2": "^0.6.2",
+    "bb-rn.js": "workspace:*",
     "expo": "~52.0.47",
     "expo-clipboard": "~7.0.1",
     "expo-constants": "^17.0.8",

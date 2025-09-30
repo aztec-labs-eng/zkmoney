@@ -1,6 +1,6 @@
 import { Fr, type GrumpkinScalar, Point } from '../../fields/index.js';
 import { Buffer } from 'buffer';
-import { BarretenbergSyncTest } from 'bb-rn.js';
+import { BarretenbergNative } from 'bb-rn.js';
 
 /**
  * Grumpkin elliptic curve operations.
@@ -29,7 +29,7 @@ export class Grumpkin {
    * @returns Result of the multiplication.
    */
   public async mul(point: Point, scalar: GrumpkinScalar): Promise<Point> {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const result = await api.eccGrumpkinMul(point.toBuffer(), scalar.toBuffer());
     return Point.fromBuffer(Buffer.from(result));
   }
@@ -41,7 +41,7 @@ export class Grumpkin {
    * @returns Result of the addition.
    */
   public async add(a: Point, b: Point): Promise<Point> {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const result = await api.eccGrumpkinAdd(a.toBuffer(), b.toBuffer());
     return Point.fromBuffer(Buffer.from(result));
   }
@@ -57,7 +57,7 @@ export class Grumpkin {
 
     const pointsByteLength = points.length * Point.SIZE_IN_BYTES;
 
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     // Note: eccGrumpkinBatchMul expects point COUNT, not byte length
     const result = await api.eccGrumpkinBatchMul(pointBuffers, scalar.toBuffer(), points.length);
 
@@ -74,7 +74,7 @@ export class Grumpkin {
    * @returns Random field element.
    */
   public async getRandomFr(): Promise<Fr> {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const result = await api.eccGrumpkinGetRandomScalarModCircuitModulus();
     return Fr.fromBuffer(Buffer.from(result));
   }
@@ -85,7 +85,7 @@ export class Grumpkin {
    * @returns Buffer representation of the field element.
    */
   public async reduce512BufferToFr(uint512Buf: Buffer): Promise<Fr> {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const result = await api.eccGrumpkinReduce512BufferModCircuitModulus(uint512Buf);
     return Fr.fromBuffer(Buffer.from(result));
   }

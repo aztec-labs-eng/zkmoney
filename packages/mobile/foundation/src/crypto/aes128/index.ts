@@ -1,5 +1,5 @@
 import { Buffer } from 'buffer';
-import { BarretenbergSyncTest } from "bb-rn.js";
+import { BarretenbergNative } from "bb-rn.js";
 
 /**
  * AES-128-CBC encryption/decryption.
@@ -21,7 +21,7 @@ export class Aes128 {
     paddingBuffer.fill(numPaddingBytes);
     const input = Buffer.concat([data, paddingBuffer]);
 
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     return Buffer.from(await api.aesEncryptBufferCbc(input, iv, key, input.length));
   }
 
@@ -34,7 +34,7 @@ export class Aes128 {
    * @returns Decrypted data.
    */
   public async decryptBufferCBCKeepPadding(data: Uint8Array, iv: Uint8Array, key: Uint8Array): Promise<Buffer> {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     return Buffer.from(await api.aesDecryptBufferCbc(data, iv, key, data.length));
   }
 

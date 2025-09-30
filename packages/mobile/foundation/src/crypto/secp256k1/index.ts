@@ -1,4 +1,4 @@
-import { BarretenbergSyncTest } from 'bb-rn.js';
+import { BarretenbergNative } from 'bb-rn.js';
 import { Buffer } from 'buffer';
 
 /**
@@ -28,7 +28,7 @@ export class Secp256k1 {
    * @returns Result of the multiplication.
    */
   public async mul(point: Uint8Array, scalar: Uint8Array) {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     return await api.eccSecp256k1Mul(point, scalar);
   }
 
@@ -37,7 +37,7 @@ export class Secp256k1 {
    * @returns Random field element.
    */
   public async getRandomFr() {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     return await api.eccSecp256k1GetRandomScalarModCircuitModulus();
   }
 
@@ -47,7 +47,7 @@ export class Secp256k1 {
    * @returns Buffer representation of the field element.
    */
   public async reduce512BufferToFr(uint512Buf: Buffer) {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     return await api.eccSecp256k1Reduce512BufferModCircuitModulus(uint512Buf);
   }
 }

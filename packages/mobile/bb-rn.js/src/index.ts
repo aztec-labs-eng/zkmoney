@@ -2,7 +2,8 @@
 export {
   // type BackendOptions,
   // Barretenberg,
-  BarretenbergSync,
+  // BarretenbergSync,
+  BarretenbergNative,
   BarretenbergSyncTest,
   // BarretenbergVerifier,
   // UltraHonkBackend,

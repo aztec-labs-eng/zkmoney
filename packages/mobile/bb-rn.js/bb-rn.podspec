@@ -18,8 +18,7 @@ Pod::Spec.new do |s|
   # React Native dependency
   s.dependency "React-Core"
   
-  # BBSwift dependency (local path during development)
-  # In production, this would reference the published Swift package
+  # BBSwift dependency - note: Don't specify path here, it's in the main Podfile
   s.dependency "BBSwift"
   
   # Swift version
@@ -28,6 +27,9 @@ Pod::Spec.new do |s|
   # iOS deployment target
   s.ios.deployment_target = "18.0"
   
+  # Framework dependencies
+  s.frameworks = "Foundation"
+  
   # Module map
-  s.module_name = "BBReactNative"
+  s.module_name = "BBNative"
 end 

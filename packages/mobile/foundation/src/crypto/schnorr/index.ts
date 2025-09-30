@@ -3,7 +3,7 @@ import { numToInt32BE } from '../../serialize/index.js';
 
 import { concatenateUint8Arrays } from '../serialize.js';
 import { SchnorrSignature } from './signature.js';
-import { BarretenbergSyncTest } from 'bb-rn.js';
+import { BarretenbergNative } from 'bb-rn.js';
 
 export * from './signature.js';
 
@@ -17,7 +17,7 @@ export class Schnorr {
    * @returns A grumpkin public key.
    */
   public async computePublicKey(privateKey: GrumpkinScalar): Promise<Point> {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const result = await api.schnorrComputePublicKey(privateKey.toBuffer());
     return Point.fromBuffer(Buffer.from(result));
   }
@@ -29,7 +29,7 @@ export class Schnorr {
    * @returns A Schnorr signature of the form (s, e).
    */
   public async constructSignature(msg: Uint8Array, privateKey: GrumpkinScalar) {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const messageArray = concatenateUint8Arrays([numToInt32BE(msg.length), msg]);
     const signature = await api.schnorrConstructSignature(messageArray, privateKey.toBuffer());
     return new SchnorrSignature(Buffer.from(signature));
@@ -43,7 +43,7 @@ export class Schnorr {
    * @returns True or false.
    */
   public async verifySignature(msg: Uint8Array, pubKey: Point, sig: SchnorrSignature) {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const messageArray = concatenateUint8Arrays([numToInt32BE(msg.length), msg]);
     return await api.schnorrVerifySignature(messageArray, pubKey.toBuffer(), sig.s, sig.e);
   }

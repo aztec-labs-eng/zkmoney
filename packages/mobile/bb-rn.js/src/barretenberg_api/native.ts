@@ -226,6 +226,147 @@ export class BarretenbergApiNative {
     return result[0]
   }
 
+  // MARK: BN254 Functions
+  async bn254FrSqrt(fr: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [fr]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("bn254_fr_sqrt", inArgs, outTypes)
+    return result[0]
+  }
+
+  // MARK: Grumpkin Functions
+  async eccGrumpkinMul(point: Buffer, scalar: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [point, scalar]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("grumpkin_mul", inArgs, outTypes)
+    return result[0]
+  }
+
+  async eccGrumpkinAdd(point1: Buffer, point2: Buffer): Promise<Uint8Array> {
+    const inArgs = [point1, point2]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("grumpkin_add", inArgs, outTypes)
+    return result[0]
+  }
+
+  async eccGrumpkinBatchMul(
+    points: Buffer,
+    scalars: Uint8Array,
+    length: number,
+  ): Promise<Uint8Array> {
+    const inArgs = [points, scalars, length]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("grumpkin_batch_mul", inArgs, outTypes)
+    return result[0]
+  }
+
+  async eccGrumpkinGetRandomScalarModCircuitModulus(): Promise<Uint8Array> {
+    const inArgs: any[] = []
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("grumpkin_get_random_scalar", inArgs, outTypes)
+    return result[0]
+  }
+
+  async eccGrumpkinReduce512BufferModCircuitModulus(uint512Buf: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [uint512Buf]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("grumpkin_reduce512_buffer", inArgs, outTypes)
+    return result[0]
+  }
+
+  // MARK: ECDSA Functions
+  async ecdsaComputePublicKey(privateKey: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [privateKey]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("ecdsa_compute_public_key", inArgs, outTypes)
+    return result[0]
+  }
+
+  async ecdsaConstructSignature(msg: Uint8Array, privateKey: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [msg, privateKey]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("ecdsa_construct_signature", inArgs, outTypes)
+    return result[0]
+  }
+
+  async ecdsaRecoverPublicKey(
+    msg: Uint8Array,
+    sigR: Uint8Array,
+    sigS: Uint8Array,
+    sigV: Uint8Array,
+  ): Promise<Uint8Array> {
+    const inArgs = [msg, sigR, sigS, sigV]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative(
+      "ecdsa_recover_public_key_from_signature",
+      inArgs,
+      outTypes,
+    )
+    return result[0]
+  }
+
+  async ecdsaVerifySignature(
+    msg: Uint8Array,
+    publicKey: Uint8Array,
+    sigR: Uint8Array,
+    sigS: Uint8Array,
+    sigV: Uint8Array,
+  ): Promise<boolean> {
+    const inArgs = [msg, publicKey, sigR, sigS, sigV]
+    const outTypes: OutputType[] = [BoolDeserializer()]
+    const result = await this.callNative("ecdsa_verify_signature", inArgs, outTypes)
+    return result[0]
+  }
+
+  // MARK: Schnorr Functions
+  async schnorrComputePublicKey(privateKey: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [privateKey]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("schnorr_compute_public_key", inArgs, outTypes)
+    return result[0]
+  }
+
+  async schnorrConstructSignature(msg: Uint8Array, privateKey: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [msg, privateKey]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("schnorr_construct_signature", inArgs, outTypes)
+    return result[0]
+  }
+
+  async schnorrVerifySignature(
+    msg: Uint8Array,
+    publicKey: Uint8Array,
+    sigS: Uint8Array,
+    sigE: Uint8Array,
+  ): Promise<boolean> {
+    const inArgs = [msg, publicKey, sigS, sigE]
+    const outTypes: OutputType[] = [BoolDeserializer()]
+    const result = await this.callNative("schnorr_verify_signature", inArgs, outTypes)
+    return result[0]
+  }
+
+  // MARK: Secp256k1 Functions
+  async eccSecp256k1Mul(point: Uint8Array, scalar: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [point, scalar]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("secp256k1_mul", inArgs, outTypes)
+    return result[0]
+  }
+
+  async eccSecp256k1GetRandomScalarModCircuitModulus(): Promise<Uint8Array> {
+    const inArgs: any[] = []
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("secp256k1_get_random_scalar", inArgs, outTypes)
+    return result[0]
+  }
+
+  async eccSecp256k1Reduce512BufferModCircuitModulus(uint512Buf: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [uint512Buf]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = await this.callNative("secp256k1_reduce512_buffer", inArgs, outTypes)
+    return result[0]
+  }
+
   async srsInitSrs(
     pointsBuf: Uint8Array,
     numPoints: number,

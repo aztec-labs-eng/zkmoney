@@ -3,7 +3,7 @@ import { Buffer } from 'buffer';
 
 import { concatenateUint8Arrays } from '../serialize.js';
 import { EcdsaSignature } from './signature.js';
-import { BarretenbergSyncTest } from 'bb-rn.js';
+import { BarretenbergNative } from 'bb-rn.js';
 
 export * from './signature.js';
 
@@ -19,7 +19,7 @@ export class Ecdsa {
    * @returns A secp256k1 public key.
    */
   public async computePublicKey(privateKey: Buffer): Promise<Buffer> {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     return Buffer.from(await api.ecdsaComputePublicKey(privateKey));
   }
 
@@ -30,7 +30,7 @@ export class Ecdsa {
    * @returns An ECDSA signature of the form (r, s, v).
    */
   public async constructSignature(msg: Uint8Array, privateKey: Buffer) {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const messageArray = concatenateUint8Arrays([numToInt32BE(msg.length), msg]);
     const signature = await api.ecdsaConstructSignature(messageArray, privateKey);
     return new EcdsaSignature(
@@ -47,7 +47,7 @@ export class Ecdsa {
    * @returns The secp256k1 public key of the signer.
    */
   public async recoverPublicKey(msg: Uint8Array, sig: EcdsaSignature): Promise<Buffer> {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const messageArray = concatenateUint8Arrays([numToInt32BE(msg.length), msg]);
     return Buffer.from(await api.ecdsaRecoverPublicKey(messageArray, sig.r, sig.s, sig.v));
   }
@@ -60,7 +60,7 @@ export class Ecdsa {
    * @returns True or false.
    */
   public async verifySignature(msg: Uint8Array, pubKey: Buffer, sig: EcdsaSignature) {
-    const api = await BarretenbergSyncTest.initSingleton();
+    const api = await BarretenbergNative.initSingleton();
     const messageArray = concatenateUint8Arrays([numToInt32BE(msg.length), msg]);
     return await api.ecdsaVerifySignature(messageArray, pubKey, sig.r, sig.s, sig.v);
   }

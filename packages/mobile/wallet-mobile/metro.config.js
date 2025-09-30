@@ -75,7 +75,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   // PRIORITY: Redirect ALL @aztec/foundation imports to our forked version
   // This handles imports from front-core, aztec-contracts, and anywhere else
   if (moduleName.startsWith("@aztec/foundation")) {
-    const foundationPath = path.resolve(__dirname, "foundation")
+    const foundationPath = path.resolve(__dirname, "../foundation")
 
     try {
       // Handle base package import (@aztec/foundation)

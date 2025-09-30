@@ -1,4 +1,8 @@
-import { BarretenbergApiSync, BarretenbergApiSyncTest } from "../barretenberg_api/index.js"
+import {
+  BarretenbergApiSync,
+  BarretenbergApiSyncTest,
+  BarretenbergApiNative,
+} from "../barretenberg_api/index.js"
 import { nativeModule } from "../barretenberg_api/native.js"
 // import { Crs, GrumpkinCrs } from "../crs/index.js"
 // import { RawBuffer } from "../types/raw_buffer.js"
@@ -122,7 +126,7 @@ import { createDebugLogger } from "../log/index.js"
 let barretenbergNativeSingletonPromise: Promise<BarretenbergNative>
 let barretenbergNativeSingleton: BarretenbergNative
 
-export class BarretenbergNative extends BarretenbergApiSync {
+export class BarretenbergNative extends BarretenbergApiNative {
   private constructor() {
     super()
   }

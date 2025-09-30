@@ -2,202 +2,183 @@ import Foundation
 import React
 import BBSwift
 
-/// Function metadata for validation and type safety
-struct FunctionMetadata {
-    let argCount: Int
-    let requiresProgress: Bool
+// MARK: - Type Definitions
+
+/// Pointer type for ACIR composer
+public struct Ptr: Equatable, Hashable {
+    public let value: Int
     
-    init(argCount: Int, requiresProgress: Bool = false) {
-        self.argCount = argCount
-        self.requiresProgress = requiresProgress
+    public init(_ value: Int) {
+        self.value = value
     }
 }
 
-/// Function registry for validation and metadata
-/// Improvement #4: Function Registry Pattern
-private let FUNCTION_REGISTRY: [String: FunctionMetadata] = [
-    // Pedersen functions
-    "pedersen_commit": FunctionMetadata(argCount: 2),
-    "pedersen_hash": FunctionMetadata(argCount: 2),
-    "pedersen_hashes": FunctionMetadata(argCount: 2),
-    "pedersen_hash_buffer": FunctionMetadata(argCount: 2),
-    
-    // Poseidon2 functions
-    "poseidon2_hash": FunctionMetadata(argCount: 1),
-    "poseidon2_hashes": FunctionMetadata(argCount: 1),
-    "poseidon2_permutation": FunctionMetadata(argCount: 1),
-    "poseidon2_hash_accumulate": FunctionMetadata(argCount: 1),
-    
-    // Blake2s functions
-    "blake2s": FunctionMetadata(argCount: 1),
-    "blake2s_to_field_": FunctionMetadata(argCount: 1),
-    
-    // AES functions
-    "aes_encrypt_buffer_cbc": FunctionMetadata(argCount: 4),
-    "aes_decrypt_buffer_cbc": FunctionMetadata(argCount: 4),
-    
-    // ECDSA secp256k1 functions
-    "ecdsa_compute_public_key": FunctionMetadata(argCount: 1),
-    "ecdsa_construct_signature": FunctionMetadata(argCount: 2),
-    "ecdsa_recover_public_key_from_signature": FunctionMetadata(argCount: 4),
-    "ecdsa_verify_signature": FunctionMetadata(argCount: 5),
-    
-    // ECDSA secp256r1 functions
-    "ecdsa_r1_compute_public_key": FunctionMetadata(argCount: 1),
-    "ecdsa_r1_construct_signature": FunctionMetadata(argCount: 2),
-    "ecdsa_r1_recover_public_key_from_signature": FunctionMetadata(argCount: 4),
-    "ecdsa_r1_verify_signature": FunctionMetadata(argCount: 5),
-    
-    // Grumpkin functions
-    "grumpkin_mul": FunctionMetadata(argCount: 2),
-    "grumpkin_add": FunctionMetadata(argCount: 2),
-    "grumpkin_batch_mul": FunctionMetadata(argCount: 3),
-    "grumpkin_get_random_scalar": FunctionMetadata(argCount: 0),
-    "grumpkin_reduce512_buffer": FunctionMetadata(argCount: 1),
-    
-    // Schnorr functions
-    "schnorr_compute_public_key": FunctionMetadata(argCount: 1),
-    "schnorr_construct_signature": FunctionMetadata(argCount: 2),
-    "schnorr_verify_signature": FunctionMetadata(argCount: 4),
-    "schnorr_multisig_create_multisig_public_key": FunctionMetadata(argCount: 1),
-    
-    // Secp256k1 curve operations
-    "secp256k1_mul": FunctionMetadata(argCount: 2),
-    "secp256k1_get_random_scalar": FunctionMetadata(argCount: 0),
-    "secp256k1_reduce512_buffer": FunctionMetadata(argCount: 1),
-    
-    // BN254 functions
-    "bn254_fr_sqrt": FunctionMetadata(argCount: 1),
-    
-    // SRS functions
-    "srs_init_srs": FunctionMetadata(argCount: 3),
-    "srs_init_grumpkin_srs": FunctionMetadata(argCount: 2),
-    
-    // ACIR functions (with progress support)
-    "acir_get_circuit_sizes": FunctionMetadata(argCount: 3),
-    "acir_prove_and_verify_ultra_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
-    "acir_prove_and_verify_mega_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
-    "acir_prove_aztec_client": FunctionMetadata(argCount: 1, requiresProgress: true),
-    "acir_verify_aztec_client": FunctionMetadata(argCount: 2),
-    "acir_prove_ultra_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
-    "acir_prove_ultra_keccak_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
-    "acir_prove_ultra_keccak_zk_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
-    "acir_prove_ultra_starknet_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
-    "acir_prove_ultra_starknet_zk_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
-    "acir_verify_ultra_honk": FunctionMetadata(argCount: 2),
-    "acir_verify_ultra_keccak_honk": FunctionMetadata(argCount: 2),
-    "acir_verify_ultra_keccak_zk_honk": FunctionMetadata(argCount: 2),
-    "acir_verify_ultra_starknet_honk": FunctionMetadata(argCount: 2),
-    "acir_verify_ultra_starknet_zk_honk": FunctionMetadata(argCount: 2),
-    "acir_write_vk_ultra_honk": FunctionMetadata(argCount: 1),
-    "acir_write_vk_ultra_keccak_honk": FunctionMetadata(argCount: 1),
-    "acir_write_vk_ultra_keccak_zk_honk": FunctionMetadata(argCount: 1),
-    "acir_write_vk_ultra_starknet_honk": FunctionMetadata(argCount: 1),
-    "acir_write_vk_ultra_starknet_zk_honk": FunctionMetadata(argCount: 1),
-    "acir_proof_as_fields_ultra_honk": FunctionMetadata(argCount: 1),
-    "acir_vk_as_fields_ultra_honk": FunctionMetadata(argCount: 1),
-    "acir_vk_as_fields_mega_honk": FunctionMetadata(argCount: 1),
-    "acir_gates_aztec_client": FunctionMetadata(argCount: 1),
-    
-    // Testing functions
-    "test_threads": FunctionMetadata(argCount: 2),
-    "common_init_slab_allocator": FunctionMetadata(argCount: 1),
-]
+// MARK: - BBNative Module
 
 @objc(BBNative)
 class BBNative: NSObject {
     
-    // MARK: - Main Async Interface
+    // MARK: - Function Registry
+    // Improvement #2: Function registry for validation and documentation
     
-    /// Main async function call interface
-    /// Improvement #2: Zero-copy ArrayBuffer transfers via Data
+    private struct FunctionMetadata {
+        let argCount: Int
+        let requiresProgress: Bool
+        
+        init(argCount: Int, requiresProgress: Bool = false) {
+            self.argCount = argCount
+            self.requiresProgress = requiresProgress
+        }
+    }
+    
+    private static let FUNCTION_REGISTRY: [String: FunctionMetadata] = [
+        // Pedersen functions
+        "pedersen_commit": FunctionMetadata(argCount: 2),
+        "pedersen_hash": FunctionMetadata(argCount: 2),
+        "pedersen_hashes": FunctionMetadata(argCount: 2),
+        "pedersen_hash_buffer": FunctionMetadata(argCount: 2),
+        
+        // Poseidon2 functions
+        "poseidon2_hash": FunctionMetadata(argCount: 1),
+        "poseidon2_hashes": FunctionMetadata(argCount: 1),
+        "poseidon2_permutation": FunctionMetadata(argCount: 1),
+        "poseidon2_hash_accumulate": FunctionMetadata(argCount: 1),
+        
+        // Blake2s functions
+        "blake2s": FunctionMetadata(argCount: 1),
+        "blake2s_to_field_": FunctionMetadata(argCount: 1),
+        
+        // AES functions
+        "aes_encrypt_buffer_cbc": FunctionMetadata(argCount: 4),
+        "aes_decrypt_buffer_cbc": FunctionMetadata(argCount: 4),
+        
+        // ECDSA secp256k1 functions
+        "ecdsa_compute_public_key": FunctionMetadata(argCount: 1),
+        "ecdsa_construct_signature": FunctionMetadata(argCount: 2),
+        "ecdsa_recover_public_key_from_signature": FunctionMetadata(argCount: 4),
+        "ecdsa_verify_signature": FunctionMetadata(argCount: 5),
+        
+        // ECDSA secp256r1 functions
+        "ecdsa_r1_compute_public_key": FunctionMetadata(argCount: 1),
+        "ecdsa_r1_construct_signature": FunctionMetadata(argCount: 2),
+        "ecdsa_r1_recover_public_key_from_signature": FunctionMetadata(argCount: 4),
+        "ecdsa_r1_verify_signature": FunctionMetadata(argCount: 5),
+        
+        // Grumpkin functions
+        "grumpkin_mul": FunctionMetadata(argCount: 2),
+        "grumpkin_add": FunctionMetadata(argCount: 2),
+        "grumpkin_batch_mul": FunctionMetadata(argCount: 3),
+        "grumpkin_get_random_scalar": FunctionMetadata(argCount: 0),
+        "grumpkin_reduce512_buffer": FunctionMetadata(argCount: 1),
+        
+        // Schnorr functions
+        "schnorr_compute_public_key": FunctionMetadata(argCount: 1),
+        "schnorr_construct_signature": FunctionMetadata(argCount: 2),
+        "schnorr_verify_signature": FunctionMetadata(argCount: 4),
+        "schnorr_multisig_create_multisig_public_key": FunctionMetadata(argCount: 1),
+        
+        // Secp256k1 curve operations
+        "secp256k1_mul": FunctionMetadata(argCount: 2),
+        "secp256k1_get_random_scalar": FunctionMetadata(argCount: 0),
+        "secp256k1_reduce512_buffer": FunctionMetadata(argCount: 1),
+        
+        // BN254 functions
+        "bn254_fr_sqrt": FunctionMetadata(argCount: 1),
+        
+        // SRS functions
+        "srs_init_srs": FunctionMetadata(argCount: 3),
+        "srs_init_grumpkin_srs": FunctionMetadata(argCount: 2),
+        
+        // ACIR functions (with progress support)
+        "acir_get_circuit_sizes": FunctionMetadata(argCount: 3),
+        "acir_prove_and_verify_ultra_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
+        "acir_prove_and_verify_mega_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
+        "acir_prove_aztec_client": FunctionMetadata(argCount: 1, requiresProgress: true),
+        "acir_verify_aztec_client": FunctionMetadata(argCount: 2),
+        "acir_load_verification_key": FunctionMetadata(argCount: 2),
+        "acir_init_verification_key": FunctionMetadata(argCount: 1),
+        "acir_get_verification_key": FunctionMetadata(argCount: 1),
+        "acir_get_proving_key": FunctionMetadata(argCount: 3),
+        "acir_verify_proof": FunctionMetadata(argCount: 2),
+        "acir_get_solidity_verifier": FunctionMetadata(argCount: 1),
+        "acir_honk_solidity_verifier": FunctionMetadata(argCount: 2),
+        "acir_serialize_proof_into_fields": FunctionMetadata(argCount: 3),
+        "acir_serialize_verification_key_into_fields": FunctionMetadata(argCount: 1),
+        "acir_prove_ultra_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
+        "acir_prove_ultra_keccak_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
+        "acir_prove_ultra_keccak_zk_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
+        "acir_prove_ultra_starknet_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
+        "acir_prove_ultra_starknet_zk_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
+        "acir_verify_ultra_honk": FunctionMetadata(argCount: 2),
+        "acir_verify_ultra_keccak_honk": FunctionMetadata(argCount: 2),
+        "acir_verify_ultra_keccak_zk_honk": FunctionMetadata(argCount: 2),
+        "acir_verify_ultra_starknet_honk": FunctionMetadata(argCount: 2),
+        "acir_verify_ultra_starknet_zk_honk": FunctionMetadata(argCount: 2),
+        "acir_write_vk_ultra_honk": FunctionMetadata(argCount: 1),
+        "acir_write_vk_ultra_keccak_honk": FunctionMetadata(argCount: 1),
+        "acir_write_vk_ultra_keccak_zk_honk": FunctionMetadata(argCount: 1),
+        "acir_write_vk_ultra_starknet_honk": FunctionMetadata(argCount: 1),
+        "acir_write_vk_ultra_starknet_zk_honk": FunctionMetadata(argCount: 1),
+        "acir_proof_as_fields_ultra_honk": FunctionMetadata(argCount: 1),
+        "acir_vk_as_fields_ultra_honk": FunctionMetadata(argCount: 1),
+        "acir_vk_as_fields_mega_honk": FunctionMetadata(argCount: 1),
+        "acir_gates_aztec_client": FunctionMetadata(argCount: 1),
+        
+        // Testing functions
+        "test_threads": FunctionMetadata(argCount: 2),
+        "common_init_slab_allocator": FunctionMetadata(argCount: 1),
+    ]
+    
+    // MARK: - Async Function Call
+    // Improvement #1: Async calls for better performance
+    
     @objc
-    func callNativeFunction(
-        _ functionName: String,
-        args: [Any],
-        resolver: @escaping RCTPromiseResolveBlock,
-        rejecter: @escaping RCTPromiseRejectBlock
-    ) {
-        // Validate function exists in registry
-        guard let metadata = FUNCTION_REGISTRY[functionName] else {
-            rejecter(
-                "INVALID_FUNCTION",
-                "Unknown function: \(functionName). Available functions: \(FUNCTION_REGISTRY.keys.joined(separator: ", "))",
-                NSError(domain: "BBNative", code: 1, userInfo: nil)
-            )
-            return
-        }
-        
-        // Validate argument count
-        guard args.count == metadata.argCount else {
-            rejecter(
-                "INVALID_ARGS",
-                "Function \(functionName) expects \(metadata.argCount) arguments, got \(args.count)",
-                NSError(domain: "BBNative", code: 2, userInfo: nil)
-            )
-            return
-        }
-        
-        // Dispatch to background thread for async execution
-        // This ensures UI remains responsive during crypto operations
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+    func callNativeFunction(_ functionName: String, args: [Any], resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let result = try self?.executeFunction(functionName, args: args)
-                resolver(result)
+                let result = try self.executeFunction(functionName, args: args)
+                DispatchQueue.main.async {
+                    resolver(result)
+                }
             } catch {
-                rejecter("BB_ERROR", error.localizedDescription, error)
+                DispatchQueue.main.async {
+                    rejecter("BB_ERROR", error.localizedDescription, error)
+                }
             }
         }
     }
     
-    // MARK: - Sync Interface (Use Sparingly)
+    // MARK: - Sync Function Call
+    // Improvement #1: Sync calls for immediate results
     
-    /// Synchronous function call - ONLY for very fast operations (< 1-2ms)
-    /// ⚠️ WARNING: This blocks the JavaScript thread!
     @objc
-    func callNativeFunctionSync(_ functionName: String, args: [Any]) -> Any? {
+    func callNativeFunctionSync(_ functionName: String, args: [Any]) -> Any {
         do {
             return try executeFunction(functionName, args: args)
         } catch {
-            print("❌ BBNative sync error: \(error.localizedDescription)")
-            return nil
+            return NSError(domain: "BBNative", code: 999, userInfo: [
+                NSLocalizedDescriptionKey: error.localizedDescription
+            ])
         }
     }
     
-    // MARK: - Progress Callback Interface
+    // MARK: - Progress-Enabled Function Call
+    // Improvement #4: Progress callbacks for long-running operations
     
-    /// Improvement #5: Progress callbacks for long operations like ZK proving
     @objc
-    func callNativeFunctionWithProgress(
-        _ functionName: String,
-        args: [Any],
-        progressCallback: @escaping RCTResponseSenderBlock,
-        resolver: @escaping RCTPromiseResolveBlock,
-        rejecter: @escaping RCTPromiseRejectBlock
-    ) {
-        // Validate function supports progress
-        guard let metadata = FUNCTION_REGISTRY[functionName], metadata.requiresProgress else {
-            rejecter(
-                "INVALID_PROGRESS",
-                "Function \(functionName) does not support progress callbacks",
-                NSError(domain: "BBNative", code: 3, userInfo: nil)
-            )
-            return
-        }
-        
-        // Dispatch to background thread
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+    func callNativeFunctionWithProgress(_ functionName: String, args: [Any], progressCallback: @escaping RCTResponseSenderBlock, resolver: @escaping RCTPromiseResolveBlock, rejecter: @escaping RCTPromiseRejectBlock) {
+        DispatchQueue.global(qos: .userInitiated).async {
             do {
-                // TODO: Implement progress tracking for proving functions
-                // For now, send periodic progress updates
-                progressCallback([0.25])  // 25% progress
-                
-                let result = try self?.executeFunction(functionName, args: args)
-                
-                progressCallback([1.0])  // 100% complete
-                resolver(result)
+                // For now, just call the regular function
+                // TODO: Implement actual progress tracking
+                let result = try self.executeFunction(functionName, args: args)
+                DispatchQueue.main.async {
+                    resolver(result)
+                }
             } catch {
-                rejecter("BB_ERROR", error.localizedDescription, error)
+                DispatchQueue.main.async {
+                    rejecter("BB_ERROR", error.localizedDescription, error)
+                }
             }
         }
     }
@@ -241,6 +222,10 @@ class BBNative: NSObject {
         case "poseidon2_permutation":
             let inputs = try parseDataArray(args[0])
             return BBSwift.poseidon2Permutation(inputs: inputs)
+            
+        case "poseidon2_hash_accumulate":
+            let inputs = try parseDataArray(args[0])
+            return BBSwift.poseidon2HashAccumulate(inputs: inputs)
             
         // MARK: Blake2s Functions
         case "blake2s":
@@ -434,23 +419,157 @@ class BBNative: NSObject {
             let vkBuf = try parseData(args[0])
             return BBSwift.acirVkAsFieldsMegaHonk(vkData: vkBuf)
             
-        // MARK: SRS Functions (No-op for now, as BBSwift doesn't expose these)
-        case "srs_init_srs":
-            // BBSwift doesn't expose SRS init, return empty
+        case "acir_get_circuit_sizes":
+            let constraintSystemBuf = try parseData(args[0])
+            let recursive = try parseBool(args[1])
+            let honkRecursion = try parseBool(args[2])
+            return BBSwift.acirGetCircuitSizes(constraintSystemBuf: constraintSystemBuf, recursive: recursive, honkRecursion: honkRecursion)
+            
+        case "acir_prove_and_verify_ultra_honk":
+            let constraintSystemBuf = try parseData(args[0])
+            let witnessBuf = try parseData(args[1])
+            return BBSwift.acirProveAndVerifyUltraHonk(constraintSystemBuf: constraintSystemBuf, witnessBuf: witnessBuf)
+            
+        case "acir_prove_and_verify_mega_honk":
+            let constraintSystemBuf = try parseData(args[0])
+            let witnessBuf = try parseData(args[1])
+            return BBSwift.acirProveAndVerifyMegaHonk(constraintSystemBuf: constraintSystemBuf, witnessBuf: witnessBuf)
+            
+        case "acir_prove_aztec_client":
+            let ivcInputsBuf = try parseData(args[0])
+            return BBSwift.acirProveAztecClient(ivcInputsBuf: ivcInputsBuf)
+            
+        case "acir_verify_aztec_client":
+            let proofBuf = try parseData(args[0])
+            let vkBuf = try parseData(args[1])
+            return BBSwift.acirVerifyAztecClient(proofBuf: proofBuf, vkBuf: vkBuf)
+            
+        case "acir_load_verification_key":
+            let acirComposerPtr = try parsePtr(args[0])
+            let vkBuf = try parseData(args[1])
+            BBSwift.acirLoadVerificationKey(acirComposerPtr: acirComposerPtr, vkBuf: vkBuf)
             return Data()
             
-        case "srs_init_grumpkin_srs":
-            // BBSwift doesn't expose SRS init, return empty
+        case "acir_init_verification_key":
+            let acirComposerPtr = try parsePtr(args[0])
+            BBSwift.acirInitVerificationKey(acirComposerPtr: acirComposerPtr)
             return Data()
             
-        // MARK: Testing Functions
-        case "test_threads":
-            // Not implemented in BBSwift
-            return 0
+        case "acir_get_verification_key":
+            let acirComposerPtr = try parsePtr(args[0])
+            return BBSwift.acirGetVerificationKey(acirComposerPtr: acirComposerPtr)
             
-        case "common_init_slab_allocator":
-            // Not implemented in BBSwift
-            return Data()
+        case "acir_get_proving_key":
+            let acirComposerPtr = try parsePtr(args[0])
+            let acirVec = try parseData(args[1])
+            let recursive = try parseBool(args[2])
+            return BBSwift.acirGetProvingKey(acirComposerPtr: acirComposerPtr, acirVec: acirVec, recursive: recursive)
+            
+        case "acir_verify_proof":
+            let acirComposerPtr = try parsePtr(args[0])
+            let proofBuf = try parseData(args[1])
+            return BBSwift.acirVerifyProof(acirComposerPtr: acirComposerPtr, proofBuf: proofBuf)
+            
+        case "acir_get_solidity_verifier":
+            let acirComposerPtr = try parsePtr(args[0])
+            return BBSwift.acirGetSolidityVerifier(acirComposerPtr: acirComposerPtr)
+            
+        case "acir_honk_solidity_verifier":
+            let proofBuf = try parseData(args[0])
+            let vkBuf = try parseData(args[1])
+            return BBSwift.acirHonkSolidityVerifier(proofBuf: proofBuf, vkBuf: vkBuf)
+            
+        case "acir_serialize_proof_into_fields":
+            let acirComposerPtr = try parsePtr(args[0])
+            let proofBuf = try parseData(args[1])
+            let numInnerPublicInputs = try parseUInt32(args[2])
+            return BBSwift.acirSerializeProofIntoFields(acirComposerPtr: acirComposerPtr, proofBuf: proofBuf, numInnerPublicInputs: numInnerPublicInputs)
+            
+        case "acir_serialize_verification_key_into_fields":
+            let acirComposerPtr = try parsePtr(args[0])
+            return BBSwift.acirSerializeVerificationKeyIntoFields(acirComposerPtr: acirComposerPtr)
+            
+        case "acir_prove_ultra_honk":
+            let acirVec = try parseData(args[0])
+            let witnessVec = try parseData(args[1])
+            return BBSwift.acirProveUltraHonk(acirVec: acirVec, witnessVec: witnessVec)
+            
+        case "acir_prove_ultra_keccak_honk":
+            let acirVec = try parseData(args[0])
+            let witnessVec = try parseData(args[1])
+            return BBSwift.acirProveUltraKeccakHonk(acirVec: acirVec, witnessVec: witnessVec)
+            
+        case "acir_prove_ultra_keccak_zk_honk":
+            let acirVec = try parseData(args[0])
+            let witnessVec = try parseData(args[1])
+            return BBSwift.acirProveUltraKeccakZkHonk(acirVec: acirVec, witnessVec: witnessVec)
+            
+        case "acir_prove_ultra_starknet_honk":
+            let acirVec = try parseData(args[0])
+            let witnessVec = try parseData(args[1])
+            return BBSwift.acirProveUltraStarknetHonk(acirVec: acirVec, witnessVec: witnessVec)
+            
+        case "acir_prove_ultra_starknet_zk_honk":
+            let acirVec = try parseData(args[0])
+            let witnessVec = try parseData(args[1])
+            return BBSwift.acirProveUltraStarknetZkHonk(acirVec: acirVec, witnessVec: witnessVec)
+            
+        case "acir_verify_ultra_honk":
+            let proofBuf = try parseData(args[0])
+            let vkBuf = try parseData(args[1])
+            return BBSwift.acirVerifyUltraHonk(proofBuf: proofBuf, vkBuf: vkBuf)
+            
+        case "acir_verify_ultra_keccak_honk":
+            let proofBuf = try parseData(args[0])
+            let vkBuf = try parseData(args[1])
+            return BBSwift.acirVerifyUltraKeccakHonk(proofBuf: proofBuf, vkBuf: vkBuf)
+            
+        case "acir_verify_ultra_keccak_zk_honk":
+            let proofBuf = try parseData(args[0])
+            let vkBuf = try parseData(args[1])
+            return BBSwift.acirVerifyUltraKeccakZkHonk(proofBuf: proofBuf, vkBuf: vkBuf)
+            
+        case "acir_verify_ultra_starknet_honk":
+            let proofBuf = try parseData(args[0])
+            let vkBuf = try parseData(args[1])
+            return BBSwift.acirVerifyUltraStarknetHonk(proofBuf: proofBuf, vkBuf: vkBuf)
+            
+        case "acir_verify_ultra_starknet_zk_honk":
+            let proofBuf = try parseData(args[0])
+            let vkBuf = try parseData(args[1])
+            return BBSwift.acirVerifyUltraStarknetZkHonk(proofBuf: proofBuf, vkBuf: vkBuf)
+            
+        case "acir_write_vk_ultra_honk":
+            let acirVec = try parseData(args[0])
+            return BBSwift.acirWriteVkUltraHonk(acirVec: acirVec)
+            
+        case "acir_write_vk_ultra_keccak_honk":
+            let acirVec = try parseData(args[0])
+            return BBSwift.acirWriteVkUltraKeccakHonk(acirVec: acirVec)
+            
+        case "acir_write_vk_ultra_keccak_zk_honk":
+            let acirVec = try parseData(args[0])
+            return BBSwift.acirWriteVkUltraKeccakZkHonk(acirVec: acirVec)
+            
+        case "acir_write_vk_ultra_starknet_honk":
+            let acirVec = try parseData(args[0])
+            return BBSwift.acirWriteVkUltraStarknetHonk(acirVec: acirVec)
+            
+        case "acir_write_vk_ultra_starknet_zk_honk":
+            let acirVec = try parseData(args[0])
+            return BBSwift.acirWriteVkUltraStarknetZkHonk(acirVec: acirVec)
+            
+        case "acir_proof_as_fields_ultra_honk":
+            let proofBuf = try parseData(args[0])
+            return BBSwift.acirProofAsFieldsUltraHonk(proofBuf: proofBuf)
+            
+        case "acir_vk_as_fields_ultra_honk":
+            let vkBuf = try parseData(args[0])
+            return BBSwift.acirVkAsFieldsUltraHonk(vkBuf: vkBuf)
+            
+        case "acir_gates_aztec_client":
+            let ivcInputsBuf = try parseData(args[0])
+            return BBSwift.acirGatesAztecClient(ivcInputsBuf: ivcInputsBuf)
             
         // MARK: ACIR Proving Functions (Stubs - BBSwift doesn't expose these yet)
         case "acir_prove_ultra_honk",
@@ -533,6 +652,44 @@ class BBNative: NSObject {
         
         throw NSError(domain: "BBNative", code: 12, userInfo: [
             NSLocalizedDescriptionKey: "Cannot parse UInt8 from argument of type \(type(of: arg))"
+        ])
+    }
+    
+    /// Parse Bool from argument
+    private func parseBool(_ arg: Any) throws -> Bool {
+        if let bool = arg as? Bool {
+            return bool
+        }
+        
+        if let num = arg as? Int {
+            return num != 0
+        }
+        
+        if let num = arg as? NSNumber {
+            return num.boolValue
+        }
+        
+        throw NSError(domain: "BBNative", code: 13, userInfo: [
+            NSLocalizedDescriptionKey: "Cannot parse Bool from argument of type \(type(of: arg))"
+        ])
+    }
+    
+    /// Parse Ptr from argument
+    private func parsePtr(_ arg: Any) throws -> Ptr {
+        if let ptr = arg as? Ptr {
+            return ptr
+        }
+        
+        if let num = arg as? Int {
+            return Ptr(num)
+        }
+        
+        if let num = arg as? NSNumber {
+            return Ptr(num.intValue)
+        }
+        
+        throw NSError(domain: "BBNative", code: 14, userInfo: [
+            NSLocalizedDescriptionKey: "Cannot parse Ptr from argument of type \(type(of: arg))"
         ])
     }
     

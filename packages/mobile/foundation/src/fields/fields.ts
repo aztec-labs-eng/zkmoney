@@ -1,7 +1,7 @@
 
 import { inspect } from 'util';
 import { Buffer } from 'buffer';
-// import { BarretenbergSyncTest } from 'bb-rn.js';
+// import { BarretenbergNative } from 'bb-rn.js';
 
 import { toBigIntBE, toBufferBE } from '../bigint-buffer/index.js';
 import { randomBytes } from '../crypto/random/index.js';
@@ -323,8 +323,8 @@ export class Fr extends BaseField {
    * @returns A square root of the field element (null if it does not exist).
    */
   async sqrt(): Promise<Fr | null> {
-    const { BarretenbergSyncTest } = await import('bb-rn.js');
-    const api = await BarretenbergSyncTest.initSingleton();
+    const { BarretenbergNative } = await import('bb-rn.js');
+    const api = await BarretenbergNative.initSingleton();
     const buf = await api.bn254FrSqrt(this.toBuffer());
     
     // Result format: [is_sqrt: 1 byte, sqrt_value: 32 bytes if is_sqrt=1]
