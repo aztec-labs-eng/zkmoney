@@ -90,6 +90,11 @@ func executeFunction(name: String, args: [Data]) -> Data? {
         guard args.count >= 1 else { return nil }
         return BBSwift.blake2sToField(data: args[0])
     
+    // BN254 field operations
+    case "bn254_fr_sqrt":
+        guard args.count >= 1 else { return nil }
+        return BBSwift.bn254FrSqrt(fr: args[0])
+    
     // ECDSA secp256k1 functions
     case "ecdsa_compute_public_key":
         guard args.count >= 1 else { return nil }

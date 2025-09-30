@@ -30,6 +30,7 @@ void* __swift_bridge__$aes_encrypt_buffer_cbc_swift(struct __private__FfiSlice i
 void* __swift_bridge__$aes_decrypt_buffer_cbc_swift(struct __private__FfiSlice input, struct __private__FfiSlice iv, struct __private__FfiSlice key);
 void* __swift_bridge__$blake2s_swift(struct __private__FfiSlice inputs);
 void* __swift_bridge__$blake2s_to_field_swift(struct __private__FfiSlice inputs);
+void* __swift_bridge__$bn254_fr_sqrt_swift(struct __private__FfiSlice fr_buf);
 void* __swift_bridge__$ecdsa_compute_public_key_swift(struct __private__FfiSlice private_key);
 void* __swift_bridge__$ecdsa_construct_signature_swift(struct __private__FfiSlice message, struct __private__FfiSlice private_key);
 void* __swift_bridge__$ecdsa_recover_public_key_from_signature_swift(struct __private__FfiSlice message, struct __private__FfiSlice sig_r, struct __private__FfiSlice sig_s, uint8_t sig_v);

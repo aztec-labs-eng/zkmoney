@@ -236,6 +236,13 @@ export class BarretenbergApiSyncTest {
     return result[0]
   }
 
+  async bn254FrSqrt(fr: Uint8Array): Promise<Uint8Array> {
+    const inArgs = [fr]
+    const outTypes: OutputType[] = [RawBufferDeserializer()]
+    const result = this.callCLISync("bn254_fr_sqrt", inArgs, outTypes)
+    return result[0]
+  }
+
   async aesEncryptBufferCbc(
     input: Uint8Array,
     iv: Uint8Array,

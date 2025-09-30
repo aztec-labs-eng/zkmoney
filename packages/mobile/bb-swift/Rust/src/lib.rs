@@ -2,6 +2,7 @@ use bb_rs::barretenberg_api::{
     acir::acir_vk_as_fields_mega_honk,
     aes::{aes_encrypt_buffer_cbc, aes_decrypt_buffer_cbc},
     blake2s::{blake2s, blake2s_to_field},
+    bn254::bn254_fr_sqrt,
     ecdsa::{
         ecdsa__compute_public_key, ecdsa__construct_signature_, ecdsa__recover_public_key_from_signature_, ecdsa__verify_signature_,
         ecdsa_r_compute_public_key, ecdsa_r_construct_signature_, ecdsa_r_recover_public_key_from_signature_, ecdsa_r_verify_signature_
@@ -40,6 +41,9 @@ mod ffi {
         // Blake2s
         fn blake2s_swift(inputs: &[u8]) -> Vec<u8>;
         fn blake2s_to_field_swift(inputs: &[u8]) -> Vec<u8>;
+
+        // BN254 Field Operations
+        fn bn254_fr_sqrt_swift(fr_buf: &[u8]) -> Vec<u8>;
 
         // ECDSA secp256k1
         fn ecdsa_compute_public_key_swift(private_key: &[u8]) -> Vec<u8>;
@@ -158,6 +162,31 @@ pub fn blake2s_swift(inputs: &[u8]) -> Vec<u8> {
 
 pub fn blake2s_to_field_swift(inputs: &[u8]) -> Vec<u8> {
     blake2s_to_field(inputs).to_buffer()
+}
+
+// BN254 Field Operations
+pub fn bn254_fr_sqrt_swift(fr_buf: &[u8]) -> Vec<u8> {
+    if fr_buf.len() != 32 {
+        return vec![];
+    }
+    let fr_array: [u8; 32] = fr_buf.try_into().unwrap_or([0; 32]);
+    let fr = Fr::from_buffer(fr_array);
+    
+    // Call bn254_fr_sqrt which returns Option<Fr>
+    let result = unsafe { bn254_fr_sqrt(&fr) };
+    
+    // Format: [is_sqrt: 1 byte, sqrt_value: 32 bytes if is_sqrt=1]
+    match result {
+        Some(sqrt_fr) => {
+            let mut output = Vec::with_capacity(33);
+            output.push(1); // is_sqrt = true
+            output.extend_from_slice(&sqrt_fr.to_buffer());
+            output
+        }
+        None => {
+            vec![0] // is_sqrt = false
+        }
+    }
 }
 
 // ECDSA secp256k1

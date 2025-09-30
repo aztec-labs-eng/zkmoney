@@ -323,16 +323,17 @@ export class Fr extends BaseField {
    * @returns A square root of the field element (null if it does not exist).
    */
   async sqrt(): Promise<Fr | null> {
-    // const bbClient = getBBClient();
-    // const result = await bbClient.bn254FrSqrt(this.toBuffer());
-    // const api = await BarretenbergSyncTest.initSingleton();
-    // const result = await api.bn254FrSqrt(this.toBuffer());
-    const result = await Promise.resolve(Fr.random());
-    if (!result) {
+    const { BarretenbergSyncTest } = await import('bb-rn.js');
+    const api = await BarretenbergSyncTest.initSingleton();
+    const buf = await api.bn254FrSqrt(this.toBuffer());
+    
+    // Result format: [is_sqrt: 1 byte, sqrt_value: 32 bytes if is_sqrt=1]
+    const isSqrt = buf[0] === 1;
+    if (!isSqrt) {
       // Field element is not a quadratic residue mod p so it has no square root.
       return null;
     }
-    return new Fr(result);
+    return new Fr(Buffer.from(buf.slice(1, 33)));
   }
 
   toJSON() {

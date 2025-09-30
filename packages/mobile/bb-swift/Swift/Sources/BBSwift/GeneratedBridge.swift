@@ -13,6 +13,9 @@ public func blake2s_swift(_ inputs: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8
 public func blake2s_to_field_swift(_ inputs: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
     RustVec(ptr: __swift_bridge__$blake2s_to_field_swift(inputs.toFfiSlice()))
 }
+public func bn254_fr_sqrt_swift(_ fr_buf: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
+    RustVec(ptr: __swift_bridge__$bn254_fr_sqrt_swift(fr_buf.toFfiSlice()))
+}
 public func ecdsa_compute_public_key_swift(_ private_key: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
     RustVec(ptr: __swift_bridge__$ecdsa_compute_public_key_swift(private_key.toFfiSlice()))
 }

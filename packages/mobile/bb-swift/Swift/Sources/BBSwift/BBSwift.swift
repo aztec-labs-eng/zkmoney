@@ -76,6 +76,18 @@ public final class BBSwift {
         return Data(result.toArray())
     }
     
+    // MARK: - BN254 Field Operations
+    
+    /// Compute square root of BN254 field element
+    /// Returns: Data with format [is_sqrt: 1 byte, sqrt_value: 32 bytes if is_sqrt=1]
+    public static func bn254FrSqrt(fr: Data) -> Data {
+        guard fr.count == 32 else { return Data() }
+        let result = fr.withUnsafeBytes { bytes in
+            bn254_fr_sqrt_swift(bytes.bindMemory(to: UInt8.self))
+        }
+        return Data(result.toArray())
+    }
+    
     // MARK: - ECDSA Functions (secp256k1)
     
     /// Compute ECDSA public key from private key
