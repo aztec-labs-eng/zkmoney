@@ -103,15 +103,15 @@ if command -v sccache &> /dev/null; then
 fi
 
 # Swift build with timing
-# echo "🧪 Testing Swift build..."
-# swift_start=$(date +%s)
+echo "🧪 Testing Swift build..."
+swift_start=$(date +%s)
 
-# BBSWIFT_USE_LOCAL_BUILD=1 swift build
+BBSWIFT_USE_LOCAL_BUILD=1 swift build
 
-# swift_end=$(date +%s)
-# swift_duration=$((swift_end - swift_start))
+swift_end=$(date +%s)
+swift_duration=$((swift_end - swift_start))
 
-# total_duration=$((build_duration + swift_duration))
+total_duration=$((build_duration + swift_duration))
 
 echo ""
 echo "🎉 BUILD COMPLETE!"
