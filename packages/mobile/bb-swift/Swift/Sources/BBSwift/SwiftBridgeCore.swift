@@ -1,8 +1,4 @@
 import Foundation
-import BBSwiftLib
-
-// The C FFI types (RustStr, __private__FfiSlice, __private__OptionXX, etc.) are imported from BBSwiftLib
-// RustVec and other runtime types are defined later in this file
 
 extension RustString {
     public func toString() -> String {
@@ -113,7 +109,6 @@ func optionalRustStrToRustStr<S: ToRustStr, T>(_ str: Optional<S>, _ withUnsafeR
         return withUnsafeRustStr(RustStr(start: nil, len: 0))
     }
 }
-
 public class RustVec<T: Vectorizable> {
     var ptr: UnsafeMutableRawPointer
     var isOwned: Bool = true
@@ -149,12 +144,16 @@ public class RustVec<T: Vectorizable> {
         Int(T.vecOfSelfLen(vecPtr: ptr))
     }
     
-    /// Convert the RustVec to a Swift Array
-    public func toArray() -> [T] {
-        let length = self.len()
-        let pointer = self.as_ptr()
-        let buffer = UnsafeBufferPointer(start: pointer, count: length)
-        return Array(buffer.map { $0 as! T })
+    /// Convert RustVec to Swift Array
+    public func toArray() -> [T.SelfRef] {
+        var array: [T.SelfRef] = []
+        array.reserveCapacity(self.len())
+        for i in 0..<self.len() {
+            if let element = self.get(index: UInt(i)) {
+                array.append(element)
+            }
+        }
+        return array
     }
 
     deinit {

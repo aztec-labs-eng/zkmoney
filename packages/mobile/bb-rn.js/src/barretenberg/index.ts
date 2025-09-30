@@ -176,7 +176,7 @@ export class BarretenbergSyncTest extends BarretenbergApiSyncTest {
   }
 
   private static async new(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
-    logger("Initializing Barretenberg sync with native bridge")
+    logger("Initializing Barretenberg sync with cli tester bridge")
     return new BarretenbergSyncTest()
   }
 

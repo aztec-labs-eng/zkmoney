@@ -33,22 +33,22 @@ func executeFunction(name: String, args: [Data]) -> Data? {
     // Pedersen functions
     case "pedersen_commit":
         guard args.count >= 1 else { return nil }
-        let hashIndex = args.count > 1 ? UInt32(args[1].withUnsafeBytes { $0.load(as: UInt32.self) }) : 0
+        let hashIndex = args.count > 1 ? args[1].withUnsafeBytes { UInt32(bigEndian: $0.load(as: UInt32.self)) } : 0
         return BBSwift.pedersenCommit(inputs: args[0], hashIndex: hashIndex)
         
     case "pedersen_hash":
         guard args.count >= 1 else { return nil }
-        let hashIndex = args.count > 1 ? UInt32(args[1].withUnsafeBytes { $0.load(as: UInt32.self) }) : 0
+        let hashIndex = args.count > 1 ? args[1].withUnsafeBytes { UInt32(bigEndian: $0.load(as: UInt32.self)) } : 0
         return BBSwift.pedersenHash(inputs: args[0], hashIndex: hashIndex)
         
     case "pedersen_hashes":
         guard args.count >= 1 else { return nil }
-        let hashIndex = args.count > 1 ? UInt32(args[1].withUnsafeBytes { $0.load(as: UInt32.self) }) : 0
+        let hashIndex = args.count > 1 ? args[1].withUnsafeBytes { UInt32(bigEndian: $0.load(as: UInt32.self)) } : 0
         return BBSwift.pedersenHashes(inputs: args[0], hashIndex: hashIndex)
         
     case "pedersen_hash_buffer":
         guard args.count >= 1 else { return nil }
-        let hashIndex = args.count > 1 ? UInt32(args[1].withUnsafeBytes { $0.load(as: UInt32.self) }) : 0
+        let hashIndex = args.count > 1 ? args[1].withUnsafeBytes { UInt32(bigEndian: $0.load(as: UInt32.self)) } : 0
         return BBSwift.pedersenHashBuffer(inputs: args[0], hashIndex: hashIndex)
     
     // Poseidon functions
@@ -141,7 +141,7 @@ func executeFunction(name: String, args: [Data]) -> Data? {
         
     case "ecc_grumpkin_batch_mul":
         guard args.count >= 3 else { return nil }
-        let numPoints = args[2].withUnsafeBytes { $0.load(as: UInt32.self) }
+        let numPoints = args[2].withUnsafeBytes { UInt32(bigEndian: $0.load(as: UInt32.self)) }
         return BBSwift.grumpkinBatchMultiply(points: args[0], scalar: args[1], numPoints: numPoints)
         
     case "ecc_grumpkin_get_random_scalar_mod_circuit_modulus":

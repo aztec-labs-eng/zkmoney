@@ -17,16 +17,12 @@ public final class BBSwift {
     // MARK: - AES Functions
     
     /// AES-128-CBC encryption
+    /// Note: Data should already be padded by the caller (PKCS#7 padding is applied in JS layer)
     public static func aesEncrypt(data: Data, iv: Data, key: Data) -> Data? {
         guard iv.count == 16, key.count == 16 else { return nil }
+        guard data.count % 16 == 0 else { return nil } // Data must be padded to 16-byte blocks
         
-        // Apply PKCS#7 padding (same logic as @aztec/foundation)
-        let blockSize = 16
-        let paddingLength = blockSize - (data.count % blockSize)
-        var paddedData = data
-        paddedData.append(Data(repeating: UInt8(paddingLength), count: paddingLength))
-        
-        let result = paddedData.withUnsafeBytes { dataBytes in
+        let result = data.withUnsafeBytes { dataBytes in
             iv.withUnsafeBytes { ivBytes in
                 key.withUnsafeBytes { keyBytes in
                     aes_encrypt_buffer_cbc_swift(
@@ -41,8 +37,10 @@ public final class BBSwift {
     }
     
     /// AES-128-CBC decryption
+    /// Note: Returns data with PKCS#7 padding intact (padding removal is handled in JS layer)
     public static func aesDecrypt(data: Data, iv: Data, key: Data) -> Data? {
         guard iv.count == 16, key.count == 16 else { return nil }
+        guard data.count % 16 == 0 else { return nil } // Data must be in 16-byte blocks
         
         let result = data.withUnsafeBytes { dataBytes in
             iv.withUnsafeBytes { ivBytes in
@@ -56,19 +54,8 @@ public final class BBSwift {
             }
         }
         
-        let decryptedWithPadding = Data(result.toArray())
-        
-        // Remove PKCS#7 padding (same logic as @aztec/foundation)
-        guard !decryptedWithPadding.isEmpty else { return nil }
-        let paddingLength = Int(decryptedWithPadding.last!)
-        guard paddingLength > 0 && paddingLength <= 16 && paddingLength <= decryptedWithPadding.count else { return nil }
-        
-        // Verify padding bytes are correct
-        let paddingStart = decryptedWithPadding.count - paddingLength
-        let paddingBytes = decryptedWithPadding.suffix(paddingLength)
-        guard paddingBytes.allSatisfy({ $0 == UInt8(paddingLength) }) else { return nil }
-        
-        return decryptedWithPadding.prefix(paddingStart)
+        // Return decrypted data with padding intact
+        return Data(result.toArray())
     }
     
     // MARK: - Blake2s Functions

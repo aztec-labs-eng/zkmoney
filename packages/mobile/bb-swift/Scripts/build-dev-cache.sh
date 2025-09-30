@@ -83,6 +83,17 @@ cp Rust/target/aarch64-apple-darwin/debug/libbbswift.a lib/
 
 echo "✅ Rust build completed in ${build_duration}s!"
 
+# Move generated Swift files to avoid duplicate symbols
+echo "🔄 Organizing Swift bridge files..."
+if [ -f "Swift/Sources/BBSwift/bbswift/bbswift.swift" ]; then
+    mv Swift/Sources/BBSwift/bbswift/bbswift.swift Swift/Sources/BBSwift/GeneratedBridge.swift
+    echo "   ✅ Moved bbswift.swift -> GeneratedBridge.swift"
+fi
+if [ -d "Swift/Sources/BBSwift/bbswift" ]; then
+    rm -rf Swift/Sources/BBSwift/bbswift
+    echo "   ✅ Removed bbswift/ subdirectory"
+fi
+
 # Show sccache stats after build
 if command -v sccache &> /dev/null; then
     echo "📊 sccache stats after build:"

@@ -1,6 +1,3 @@
-import Foundation
-import BBSwiftLib
-
 public func acir_vk_as_fields_mega_honk_swift(_ vk_buf: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
     RustVec(ptr: __swift_bridge__$acir_vk_as_fields_mega_honk_swift(vk_buf.toFfiSlice()))
 }

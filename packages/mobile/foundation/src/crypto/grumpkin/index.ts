@@ -58,7 +58,8 @@ export class Grumpkin {
     const pointsByteLength = points.length * Point.SIZE_IN_BYTES;
 
     const api = await BarretenbergSyncTest.initSingleton();
-    const result = await api.eccGrumpkinBatchMul(pointBuffers, scalar.toBuffer(), pointsByteLength);
+    // Note: eccGrumpkinBatchMul expects point COUNT, not byte length
+    const result = await api.eccGrumpkinBatchMul(pointBuffers, scalar.toBuffer(), points.length);
 
     const parsedResult: Point[] = [];
     for (let i = 0; i < pointsByteLength; i += 64) {

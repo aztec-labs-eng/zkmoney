@@ -368,7 +368,9 @@ pub fn poseidon2_permutation_swift(inputs: &[u8]) -> Vec<u8> {
     let fr_inputs = bytes_to_fr_array(inputs);
     let results = unsafe { poseidon2_permutation(&fr_inputs) };
     
-    let mut output = Vec::with_capacity(results.len() * 32);
+    // Serialize as vector with length prefix (to match WASM API)
+    let mut output = Vec::with_capacity(4 + results.len() * 32);
+    output.extend_from_slice(&(results.len() as u32).to_be_bytes());
     for fr in results {
         output.extend_from_slice(&fr.to_buffer());
     }
