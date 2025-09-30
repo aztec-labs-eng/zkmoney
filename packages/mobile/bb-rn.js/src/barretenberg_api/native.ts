@@ -13,17 +13,25 @@ import { NativeModules } from "react-native"
 interface BarretenbergNativeModule {
   callNativeFunction(functionName: string, args: any[]): Promise<any>
   callNativeFunctionSync(functionName: string, args: any[]): any
+  callNativeFunctionWithProgress?(
+    functionName: string,
+    args: any[],
+    progressCallback: (progress: number) => void,
+  ): Promise<any>
 }
 
-// Placeholder for React Native native module
-// In a real implementation, this would import from react-native
+// React Native native module - BBNative bridges to BBSwift
 export let nativeModule: BarretenbergNativeModule | null = null
 
 try {
-  // This would be replaced with actual React Native native module import
-  nativeModule = NativeModules.BarretenbergModule
+  // Import BBNative module (created in bb-rn.js/ios)
+  nativeModule = NativeModules.BBNative
+
+  if (nativeModule) {
+    console.log("✅ BBNative module loaded successfully")
+  }
 } catch (error) {
-  console.warn("React Native native module not available")
+  console.warn("⚠️ BBNative module not available:", error)
 }
 
 // Raw buffer deserializer for React Native bridge (no length prefix)
@@ -370,9 +378,24 @@ export class BarretenbergApiNative {
     return result as any
   }
 
-  async acirProveUltraHonk(acirVec: Uint8Array, witnessVec: Uint8Array): Promise<Uint8Array> {
+  async acirProveUltraHonk(
+    acirVec: Uint8Array,
+    witnessVec: Uint8Array,
+    onProgress?: (progress: number) => void,
+  ): Promise<Uint8Array> {
     const inArgs = [acirVec, witnessVec]
     const outTypes: OutputType[] = [RawBufferDeserializer()]
+
+    // Use progress callback if available and provided
+    if (onProgress && nativeModule?.callNativeFunctionWithProgress) {
+      const result = await nativeModule.callNativeFunctionWithProgress(
+        "acir_prove_ultra_honk",
+        inArgs.map(serializeForNative),
+        onProgress,
+      )
+      return outTypes[0].fromBuffer(result)
+    }
+
     const result = await this.callNative("acir_prove_ultra_honk", inArgs, outTypes)
     return result[0]
   }
