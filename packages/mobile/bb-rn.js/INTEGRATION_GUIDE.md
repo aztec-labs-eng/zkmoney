@@ -50,7 +50,7 @@ In `wallet-mobile/package.json`, add:
 ```json
 {
   "dependencies": {
-    "bb-rn": "file:../bb-rn.js"
+    "bb-rn.js": "file:../bb-rn.js"
   }
 }
 ```
@@ -139,10 +139,10 @@ npx expo run:ios
 ### Basic Usage
 
 ```typescript
-import { BarretenbergApiNative } from "bb-rn"
+import { BarretenbergNative } from "bb-rn.js"
 
 // Initialize API
-const api = new BarretenbergApiNative()
+const api = await BarretenbergNative.initSingleton()
 
 // Pedersen hash
 const inputs = [new Fr(0x123), new Fr(0x456)]

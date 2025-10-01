@@ -5,6 +5,78 @@ PODS:
   - BBSwift (0.1.0)
   - boost (1.84.0)
   - DoubleConversion (1.1.6)
+  - EASClient (0.13.3):
+    - ExpoModulesCore
+  - EXConstants (17.0.8):
+    - ExpoModulesCore
+  - EXJSONUtils (0.14.0)
+  - EXManifests (0.15.8):
+    - ExpoModulesCore
+  - Expo (52.0.47):
+    - ExpoModulesCore
+  - ExpoAsset (11.0.5):
+    - ExpoModulesCore
+  - ExpoClipboard (7.0.1):
+    - ExpoModulesCore
+  - ExpoFileSystem (18.0.12):
+    - ExpoModulesCore
+  - ExpoFont (13.0.4):
+    - ExpoModulesCore
+  - ExpoKeepAwake (14.0.3):
+    - ExpoModulesCore
+  - ExpoModulesCore (2.2.3):
+    - DoubleConversion
+    - glog
+    - hermes-engine
+    - RCT-Folly (= 2024.10.14.00)
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsinspector
+    - React-NativeModulesApple
+    - React-RCTAppDelegate
+    - React-RCTFabric
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - Yoga
+  - EXStructuredHeaders (4.0.0)
+  - EXUpdates (0.27.4):
+    - DoubleConversion
+    - EASClient
+    - EXManifests
+    - ExpoModulesCore
+    - EXStructuredHeaders
+    - EXUpdatesInterface
+    - glog
+    - hermes-engine
+    - RCT-Folly (= 2024.10.14.00)
+    - RCTRequired
+    - RCTTypeSafety
+    - ReachabilitySwift
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - Yoga
+  - EXUpdatesInterface (2.0.0):
+    - ExpoModulesCore
   - fast_float (6.1.4)
   - FBLazyVector (0.76.9)
   - fmt (11.0.2)
@@ -37,6 +109,7 @@ PODS:
     - FBLazyVector (= 0.76.9)
     - RCTRequired (= 0.76.9)
     - React-Core (= 0.76.9)
+  - ReachabilitySwift (5.2.4)
   - React (0.76.9):
     - React-Core (= 0.76.9)
     - React-Core/DevSupport (= 0.76.9)
@@ -1570,6 +1643,20 @@ DEPENDENCIES:
   - BBSwift (from `../../bb-swift`)
   - boost (from `../node_modules/react-native/third-party-podspecs/boost.podspec`)
   - DoubleConversion (from `../node_modules/react-native/third-party-podspecs/DoubleConversion.podspec`)
+  - "EASClient (from `../../../../node_modules/.pnpm/expo-eas-client@0.13.3/node_modules/expo-eas-client/ios`)"
+  - "EXConstants (from `../../../../node_modules/.pnpm/expo-constants@17.0.8_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7._gt64tgcccmy72rudfopac7uxbe/node_modules/expo-constants/ios`)"
+  - "EXJSONUtils (from `../../../../node_modules/.pnpm/expo-json-utils@0.14.0/node_modules/expo-json-utils/ios`)"
+  - "EXManifests (from `../../../../node_modules/.pnpm/expo-manifests@0.15.8_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7._wwfqnguzbh62cmrduykx624qja/node_modules/expo-manifests/ios`)"
+  - "Expo (from `../../../../node_modules/.pnpm/expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.27.3__@expo+metro-runt_azd236bloscmqodlobvoi43jie/node_modules/expo`)"
+  - "ExpoAsset (from `../../../../node_modules/.pnpm/expo-asset@11.0.5_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.27.3_nw3wml4etmshaykmaufsmqyyte/node_modules/expo-asset/ios`)"
+  - "ExpoClipboard (from `../../../../node_modules/.pnpm/expo-clipboard@7.0.1_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.2_3tifcv4q4lqx5jnhc6ipuzoi6u/node_modules/expo-clipboard/ios`)"
+  - "ExpoFileSystem (from `../../../../node_modules/.pnpm/expo-file-system@18.0.12_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core_l3vawyuq3oa5hkgztcwsvhlzd4/node_modules/expo-file-system/ios`)"
+  - "ExpoFont (from `../../../../node_modules/.pnpm/expo-font@13.0.4_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.27.3__cbsrkmuunc2spdjdgobpjwrpfi/node_modules/expo-font/ios`)"
+  - "ExpoKeepAwake (from `../../../../node_modules/.pnpm/expo-keep-awake@14.0.3_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7_gu5dq3ppen3ypm6jzucolro4r4/node_modules/expo-keep-awake/ios`)"
+  - "ExpoModulesCore (from `../../../../node_modules/.pnpm/expo-modules-core@2.2.3/node_modules/expo-modules-core`)"
+  - "EXStructuredHeaders (from `../../../../node_modules/.pnpm/expo-structured-headers@4.0.0/node_modules/expo-structured-headers/ios`)"
+  - "EXUpdates (from `../../../../node_modules/.pnpm/expo-updates@0.27.4_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.27_q5jk4n7a5jwl5433aj7z6kdcq4/node_modules/expo-updates/ios`)"
+  - "EXUpdatesInterface (from `../../../../node_modules/.pnpm/expo-updates-interface@2.0.0_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+_afepmkhzugy2sb2abgdiq6r26i/node_modules/expo-updates-interface/ios`)"
   - fast_float (from `../node_modules/react-native/third-party-podspecs/fast_float.podspec`)
   - FBLazyVector (from `../node_modules/react-native/Libraries/FBLazyVector`)
   - fmt (from `../node_modules/react-native/third-party-podspecs/fmt.podspec`)
@@ -1637,6 +1724,7 @@ DEPENDENCIES:
 
 SPEC REPOS:
   trunk:
+    - ReachabilitySwift
     - SocketRocket
 
 EXTERNAL SOURCES:
@@ -1648,6 +1736,34 @@ EXTERNAL SOURCES:
     :podspec: "../node_modules/react-native/third-party-podspecs/boost.podspec"
   DoubleConversion:
     :podspec: "../node_modules/react-native/third-party-podspecs/DoubleConversion.podspec"
+  EASClient:
+    :path: "../../../../node_modules/.pnpm/expo-eas-client@0.13.3/node_modules/expo-eas-client/ios"
+  EXConstants:
+    :path: "../../../../node_modules/.pnpm/expo-constants@17.0.8_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7._gt64tgcccmy72rudfopac7uxbe/node_modules/expo-constants/ios"
+  EXJSONUtils:
+    :path: "../../../../node_modules/.pnpm/expo-json-utils@0.14.0/node_modules/expo-json-utils/ios"
+  EXManifests:
+    :path: "../../../../node_modules/.pnpm/expo-manifests@0.15.8_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7._wwfqnguzbh62cmrduykx624qja/node_modules/expo-manifests/ios"
+  Expo:
+    :path: "../../../../node_modules/.pnpm/expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.27.3__@expo+metro-runt_azd236bloscmqodlobvoi43jie/node_modules/expo"
+  ExpoAsset:
+    :path: "../../../../node_modules/.pnpm/expo-asset@11.0.5_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.27.3_nw3wml4etmshaykmaufsmqyyte/node_modules/expo-asset/ios"
+  ExpoClipboard:
+    :path: "../../../../node_modules/.pnpm/expo-clipboard@7.0.1_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.2_3tifcv4q4lqx5jnhc6ipuzoi6u/node_modules/expo-clipboard/ios"
+  ExpoFileSystem:
+    :path: "../../../../node_modules/.pnpm/expo-file-system@18.0.12_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core_l3vawyuq3oa5hkgztcwsvhlzd4/node_modules/expo-file-system/ios"
+  ExpoFont:
+    :path: "../../../../node_modules/.pnpm/expo-font@13.0.4_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.27.3__cbsrkmuunc2spdjdgobpjwrpfi/node_modules/expo-font/ios"
+  ExpoKeepAwake:
+    :path: "../../../../node_modules/.pnpm/expo-keep-awake@14.0.3_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7_gu5dq3ppen3ypm6jzucolro4r4/node_modules/expo-keep-awake/ios"
+  ExpoModulesCore:
+    :path: "../../../../node_modules/.pnpm/expo-modules-core@2.2.3/node_modules/expo-modules-core"
+  EXStructuredHeaders:
+    :path: "../../../../node_modules/.pnpm/expo-structured-headers@4.0.0/node_modules/expo-structured-headers/ios"
+  EXUpdates:
+    :path: "../../../../node_modules/.pnpm/expo-updates@0.27.4_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+core@7.27_q5jk4n7a5jwl5433aj7z6kdcq4/node_modules/expo-updates/ios"
+  EXUpdatesInterface:
+    :path: "../../../../node_modules/.pnpm/expo-updates-interface@2.0.0_expo@52.0.47_@babel+core@7.27.3_@babel+preset-env@7.28.3_@babel+_afepmkhzugy2sb2abgdiq6r26i/node_modules/expo-updates-interface/ios"
   fast_float:
     :podspec: "../node_modules/react-native/third-party-podspecs/fast_float.podspec"
   FBLazyVector:
@@ -1779,6 +1895,20 @@ SPEC CHECKSUMS:
   BBSwift: ebd4d8a9d07483a68c967714a910597834253616
   boost: 1dca942403ed9342f98334bf4c3621f011aa7946
   DoubleConversion: f16ae600a246532c4020132d54af21d0ddb2a385
+  EASClient: 88b5fd19d0787186a0c7e6ba76deb2d4f96395ce
+  EXConstants: fcfc75800824ac2d5c592b5bc74130bad17b146b
+  EXJSONUtils: 01fc7492b66c234e395dcffdd5f53439c5c29c93
+  EXManifests: a19d50504b8826546a4782770317bc83fffec87d
+  Expo: 1687edb10c76b0c0f135306d6ae245379f50ed54
+  ExpoAsset: 48386d40d53a8c1738929b3ed509bcad595b5516
+  ExpoClipboard: 44fd1c8959ee8f6175d059dc011b154c9709a969
+  ExpoFileSystem: 42d363d3b96f9afab980dcef60d5657a4443c655
+  ExpoFont: f354e926f8feae5e831ec8087f36652b44a0b188
+  ExpoKeepAwake: b0171a73665bfcefcfcc311742a72a956e6aa680
+  ExpoModulesCore: c25d77625038b1968ea1afefc719862c0d8dd993
+  EXStructuredHeaders: 09c70347b282e3d2507e25fb4c747b1b885f87f6
+  EXUpdates: 8a019d994ace5cb1581fd4b93ceb2ef1238f15e3
+  EXUpdatesInterface: 5adf50cb41e079c861da6d9b4b954c3db9a50734
   fast_float: 06eeec4fe712a76acc9376682e4808b05ce978b6
   FBLazyVector: 7605ea4810e0e10ae4815292433c09bf4324ba45
   fmt: 01b82d4ca6470831d1cc0852a1af644be019e8f6
@@ -1788,6 +1918,7 @@ SPEC CHECKSUMS:
   RCTDeprecation: ebe712bb05077934b16c6bf25228bdec34b64f83
   RCTRequired: ca91e5dd26b64f577b528044c962baf171c6b716
   RCTTypeSafety: e7678bd60850ca5a41df9b8dc7154638cb66871f
+  ReachabilitySwift: 32793e867593cfc1177f5d16491e3a197d2fccda
   React: 4641770499c39f45d4e7cde1eba30e081f9d8a3d
   React-callinvoker: 4bef67b5c7f3f68db5929ab6a4d44b8a002998ea
   React-Core: a68cea3e762814e60ecc3fa521c7f14c36c99245
@@ -1843,6 +1974,6 @@ SPEC CHECKSUMS:
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: feb4910aba9742cfedc059e2b2902e22ffe9954a
 
-PODFILE CHECKSUM: c78244fd0bd0ad088dd77fa3ff2edc6ba75bb246
+PODFILE CHECKSUM: 50fbd38f01cf93171349b68822a5a9a1eb962779
 
 COCOAPODS: 1.16.2

@@ -447,32 +447,32 @@ class BBNative: NSObject {
         case "acir_load_verification_key":
             let acirComposerPtr = try parsePtr(args[0])
             let vkBuf = try parseData(args[1])
-            BBSwift.acirLoadVerificationKey(acirComposerPtr: acirComposerPtr, vkBuf: vkBuf)
+            BBSwift.acirLoadVerificationKey(acirComposerPtr: acirComposerPtr.value, vkBuf: vkBuf)
             return Data()
             
         case "acir_init_verification_key":
             let acirComposerPtr = try parsePtr(args[0])
-            BBSwift.acirInitVerificationKey(acirComposerPtr: acirComposerPtr)
+            BBSwift.acirInitVerificationKey(acirComposerPtr: acirComposerPtr.value)
             return Data()
             
         case "acir_get_verification_key":
             let acirComposerPtr = try parsePtr(args[0])
-            return BBSwift.acirGetVerificationKey(acirComposerPtr: acirComposerPtr)
+            return BBSwift.acirGetVerificationKey(acirComposerPtr: acirComposerPtr.value)
             
         case "acir_get_proving_key":
             let acirComposerPtr = try parsePtr(args[0])
             let acirVec = try parseData(args[1])
             let recursive = try parseBool(args[2])
-            return BBSwift.acirGetProvingKey(acirComposerPtr: acirComposerPtr, acirVec: acirVec, recursive: recursive)
+            return BBSwift.acirGetProvingKey(acirComposerPtr: acirComposerPtr.value, acirVec: acirVec, recursive: recursive)
             
         case "acir_verify_proof":
             let acirComposerPtr = try parsePtr(args[0])
             let proofBuf = try parseData(args[1])
-            return BBSwift.acirVerifyProof(acirComposerPtr: acirComposerPtr, proofBuf: proofBuf)
+            return BBSwift.acirVerifyProof(acirComposerPtr: acirComposerPtr.value, proofBuf: proofBuf)
             
         case "acir_get_solidity_verifier":
             let acirComposerPtr = try parsePtr(args[0])
-            return BBSwift.acirGetSolidityVerifier(acirComposerPtr: acirComposerPtr)
+            return BBSwift.acirGetSolidityVerifier(acirComposerPtr: acirComposerPtr.value)
             
         case "acir_honk_solidity_verifier":
             let proofBuf = try parseData(args[0])
@@ -483,11 +483,11 @@ class BBNative: NSObject {
             let acirComposerPtr = try parsePtr(args[0])
             let proofBuf = try parseData(args[1])
             let numInnerPublicInputs = try parseUInt32(args[2])
-            return BBSwift.acirSerializeProofIntoFields(acirComposerPtr: acirComposerPtr, proofBuf: proofBuf, numInnerPublicInputs: numInnerPublicInputs)
+            return BBSwift.acirSerializeProofIntoFields(acirComposerPtr: acirComposerPtr.value, proofBuf: proofBuf, numInnerPublicInputs: numInnerPublicInputs)
             
         case "acir_serialize_verification_key_into_fields":
             let acirComposerPtr = try parsePtr(args[0])
-            return BBSwift.acirSerializeVerificationKeyIntoFields(acirComposerPtr: acirComposerPtr)
+            return BBSwift.acirSerializeVerificationKeyIntoFields(acirComposerPtr: acirComposerPtr.value)
             
         case "acir_prove_ultra_honk":
             let acirVec = try parseData(args[0])
@@ -677,7 +677,7 @@ class BBNative: NSObject {
     /// Parse Ptr from argument
     private func parsePtr(_ arg: Any) throws -> Ptr {
         if let ptr = arg as? Ptr {
-            return ptr
+            return Ptr(ptr.value)
         }
         
         if let num = arg as? Int {

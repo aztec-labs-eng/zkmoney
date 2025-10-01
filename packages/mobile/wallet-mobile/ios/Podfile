@@ -4,6 +4,9 @@ require_relative '../node_modules/react-native/scripts/cocoapods/new_architectur
 platform :ios, '18.0'
 prepare_react_native_project!
 
+# Expo modules
+require File.join(File.dirname(`node --print "require.resolve('expo/package.json')"`), "scripts/autolinking")
+
 linkage = ENV['USE_FRAMEWORKS']
 if linkage != nil
   Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
@@ -11,6 +14,8 @@ if linkage != nil
 end
 
 target 'walletmobile' do
+  use_expo_modules!
+  
   use_react_native!(
     :path => '../node_modules/react-native',
     :hermes_enabled => true,
@@ -30,11 +35,29 @@ target 'walletmobile' do
       :ccache_enabled => false,
     )
 
+    # Patch ReachabilitySwift for Swift 6 concurrency
+    reachability_file = File.join(installer.sandbox.root, 'ReachabilitySwift/Sources/Reachability.swift')
+    if File.exist?(reachability_file)
+      text = File.read(reachability_file)
+      new_text = text.gsub(
+        /(\s+@available\(\*, deprecated, renamed: "unavailable"\)\s+)(public static let none:)/,
+        '\1nonisolated(unsafe) \2'
+      )
+      File.write(reachability_file, new_text) if text != new_text
+    end
+    
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
         config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '18.0'
-        config.build_settings['SWIFT_VERSION'] = '6.0'
+        
+        # Only use Swift 6.0 for our custom modules (BBSwift, bb-rn)
+        # Use Swift 5.x for everything else to avoid concurrency errors
+        if target.name == 'BBSwift' || target.name == 'bb-rn'
+          config.build_settings['SWIFT_VERSION'] = '6.0'
+        else
+          config.build_settings['SWIFT_VERSION'] = '5.0'
+        end
         
         # Enable local BBSwift build
         config.build_settings['BBSWIFT_USE_LOCAL_BUILD'] = '1'
@@ -45,6 +68,10 @@ target 'walletmobile' do
         # Clear any compiler launcher settings
         config.build_settings.delete('C_COMPILER_LAUNCHER')
         config.build_settings.delete('CXX_COMPILER_LAUNCHER')
+        
+        # Disable Swift concurrency warnings being treated as errors for all targets
+        config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
+        config.build_settings['GCC_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
         
         # This is necessary for Xcode 14, because it signs resource bundles by default
         # when building for devices.

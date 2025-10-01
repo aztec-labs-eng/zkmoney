@@ -144,18 +144,6 @@ public class RustVec<T: Vectorizable> {
         Int(T.vecOfSelfLen(vecPtr: ptr))
     }
 
-    
-    /// Convert RustVec to Swift Array
-    public func toArray() -> [T.SelfRef] {
-        var array: [T.SelfRef] = []
-        array.reserveCapacity(self.len())
-        for i in 0..<self.len() {
-            if let element = self.get(index: UInt(i)) {
-                array.append(element)
-            }
-        }
-        return array
-    }
     deinit {
         if isOwned {
             T.vecOfSelfFree(vecPtr: ptr)

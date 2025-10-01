@@ -6,11 +6,11 @@ Pod::Spec.new do |s|
   s.name         = "bb-rn"
   s.version      = package["version"]
   s.summary      = package["description"]
-  s.homepage     = "https://github.com/zkpassport/obsidion-wallet"
+  s.homepage     = "https://github.com/obsidionlabs/obsidion-wallet"
   s.license      = package["license"]
   s.authors      = { "Obsidion" => "dev@obsidion.xyz" }
   s.platforms    = { :ios => "18.0" }
-  s.source       = { :git => "https://github.com/zkpassport/obsidion-wallet.git", :tag => "#{s.version}" }
+  s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
   s.source_files = "ios/**/*.{h,m,mm,swift}"
   s.requires_arc = true

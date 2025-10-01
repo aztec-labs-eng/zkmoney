@@ -14,45 +14,190 @@ public final class BBSwift {
     // MARK: - AES Functions
     
     /// AES encrypt
-    public static func aesEncrypt(data: Data, key: Data, iv: Data) -> Data {
+    public static func aesEncrypt(data: Data, iv: Data, key: Data) -> Data? {
         let result = aes_encrypt_buffer_cbc_swift(data.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, iv.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, key.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return Data(result)
+        return Data(Array(result))
     }
     
     /// AES decrypt
-    public static func aesDecrypt(data: Data, key: Data, iv: Data) -> Data {
+    public static func aesDecrypt(data: Data, iv: Data, key: Data) -> Data? {
         let result = aes_decrypt_buffer_cbc_swift(data.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, iv.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, key.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return Data(result)
+        return Data(Array(result))
     }
     
     // MARK: - Blake2s Functions
     
     /// Blake2s hash
-    public static func blake2sHash(input: Data) -> Data {
-        let result = blake2s_swift(input.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return Data(result)
+    public static func blake2s(data: Data) -> Data {
+        let result = blake2s_swift(data.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
     }
     
     /// Blake2s to field
-    public static func blake2sToField(input: Data) -> Data {
-        let result = blake2s_to_field_swift(input.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return Data(result)
+    public static func blake2sToField(data: Data) -> Data {
+        let result = blake2s_to_field_swift(data.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
     }
     
     // MARK: - BN254 Field Operations
     
     /// BN254 field sqrt
-    public static func bn254FieldSqrt(frData: Data) -> Data {
-        let result = bn254_fr_sqrt_swift(frData.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return Data(result)
+    public static func bn254FrSqrt(fr: Data) -> Data {
+        let result = bn254_fr_sqrt_swift(fr.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
     }
     
     // MARK: - ECDSA Functions (secp256k1)
     
     /// ECDSA compute public key
-    public static func ecdsaComputePublicKey(privateKey: Data) -> Data {
+    public static func ecdsaComputePublicKey(privateKey: Data) -> Data? {
         let result = ecdsa_compute_public_key_swift(privateKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return Data(result)
+        return Data(Array(result))
+    }
+    
+    /// ECDSA construct signature
+    public static func ecdsaConstructSignature(message: Data, privateKey: Data) -> Data? {
+        let result = ecdsa_construct_signature_swift(message.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, privateKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    /// ECDSA recover public key from signature
+    public static func ecdsaRecoverPublicKey(message: Data, sigR: Data, sigS: Data, sigV: UInt8) -> Data? {
+        let result = ecdsa_recover_public_key_from_signature_swift(message.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigR.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigS.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigV)
+        return Data(Array(result))
+    }
+    
+    /// ECDSA verify signature
+    public static func ecdsaVerifySignature(message: Data, publicKey: Data, sigR: Data, sigS: Data, sigV: UInt8) -> Bool {
+        return ecdsa_verify_signature_swift(message.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, publicKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigR.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigS.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigV)
+    }
+    
+    // MARK: - ECDSA R1 Functions
+    
+    /// ECDSA R1 compute public key
+    public static func ecdsaR1ComputePublicKey(privateKey: Data) -> Data? {
+        let result = ecdsa_r_compute_public_key_swift(privateKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    /// ECDSA R1 construct signature
+    public static func ecdsaR1ConstructSignature(message: Data, privateKey: Data) -> Data? {
+        let result = ecdsa_r_construct_signature_swift(message.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, privateKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    /// ECDSA R1 recover public key from signature
+    public static func ecdsaR1RecoverPublicKey(message: Data, sigR: Data, sigS: Data, sigV: UInt8) -> Data? {
+        let result = ecdsa_r_recover_public_key_from_signature_swift(message.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigR.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigS.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigV)
+        return Data(Array(result))
+    }
+    
+    /// ECDSA R1 verify signature
+    public static func ecdsaR1VerifySignature(message: Data, publicKey: Data, sigR: Data, sigS: Data, sigV: UInt8) -> Bool {
+        return ecdsa_r_verify_signature_swift(message.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, publicKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigR.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigS.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigV)
+    }
+    
+    // MARK: - Grumpkin Functions
+    
+    /// Grumpkin multiply
+    public static func grumpkinMultiply(point: Data, scalar: Data) -> Data? {
+        let result = ecc_grumpkin_mul_swift(point.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, scalar.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    /// Grumpkin add
+    public static func grumpkinAdd(pointA: Data, pointB: Data) -> Data? {
+        let result = ecc_grumpkin_add_swift(pointA.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, pointB.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    /// Grumpkin batch multiply
+    public static func grumpkinBatchMultiply(points: Data, scalar: Data, numPoints: UInt32) -> Data? {
+        let result = ecc_grumpkin_batch_mul_swift(points.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, scalar.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, numPoints)
+        return Data(Array(result))
+    }
+    
+    /// Grumpkin random scalar
+    public static func grumpkinRandomScalar() -> Data {
+        let result = ecc_grumpkin_get_random_scalar_mod_circuit_modulus_swift()
+        return Data(Array(result))
+    }
+    
+    /// Grumpkin reduce 512 buffer
+    public static func grumpkinReduce512Buffer(input: Data) -> Data? {
+        let result = ecc_grumpkin_reduce512_buffer_mod_circuit_modulus_swift(input.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    // MARK: - Pedersen Functions
+    
+    /// Pedersen commit
+    public static func pedersenCommit(inputs: Data, hashIndex: UInt32) -> Data {
+        let result = pedersen_commit_swift(inputs.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, hashIndex)
+        return Data(Array(result))
+    }
+    
+    /// Pedersen hash
+    public static func pedersenHash(inputs: Data, hashIndex: UInt32) -> Data {
+        let result = pedersen_hash_swift(inputs.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, hashIndex)
+        return Data(Array(result))
+    }
+    
+    /// Pedersen hashes
+    public static func pedersenHashes(inputs: Data, hashIndex: UInt32) -> Data {
+        let result = pedersen_hashes_swift(inputs.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, hashIndex)
+        return Data(Array(result))
+    }
+    
+    /// Pedersen hash buffer
+    public static func pedersenHashBuffer(inputs: Data, hashIndex: UInt32) -> Data {
+        let result = pedersen_hash_buffer_swift(inputs.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, hashIndex)
+        return Data(Array(result))
+    }
+    
+    // MARK: - Schnorr Functions
+    
+    /// Schnorr compute public key
+    public static func schnorrComputePublicKey(privateKey: Data) -> Data? {
+        let result = schnorr_compute_public_key_swift(privateKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    /// Schnorr construct signature
+    public static func schnorrConstructSignature(message: Data, privateKey: Data) -> Data? {
+        let result = schnorr_construct_signature_swift(message.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, privateKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    /// Schnorr verify signature
+    public static func schnorrVerifySignature(message: Data, publicKey: Data, sigS: Data, sigE: Data) -> Bool {
+        return schnorr_verify_signature_swift(message.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, publicKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigS.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, sigE.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+    }
+    
+    /// Schnorr create multisig public key
+    public static func schnorrCreateMultisigPublicKey(publicKey: Data) -> Data? {
+        let result = schnorr_multisig_create_multisig_public_key_swift(publicKey.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    // MARK: - Secp256k1 Functions
+    
+    /// Secp256k1 multiply
+    public static func secp256k1Mul(point: Data, scalar: Data) -> Data? {
+        let result = ecc_secp256k1_mul_swift(point.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, scalar.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
+    }
+    
+    /// Secp256k1 get random scalar
+    public static func secp256k1GetRandomScalar() -> Data {
+        let result = ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift()
+        return Data(Array(result))
+    }
+    
+    /// Secp256k1 reduce 512 buffer
+    public static func secp256k1Reduce512Buffer(input: Data) -> Data? {
+        let result = ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
     }
     
     // MARK: - Poseidon2 Functions
@@ -114,35 +259,35 @@ public final class BBSwift {
     }
     
     /// ACIR load verification key (stub)
-    public static func acirLoadVerificationKey(acirComposerPtr: Ptr, vkBuf: Data) {
+    public static func acirLoadVerificationKey(acirComposerPtr: Int, vkBuf: Data) {
         // No-op for now
     }
     
     /// ACIR init verification key (stub)
-    public static func acirInitVerificationKey(acirComposerPtr: Ptr) {
+    public static func acirInitVerificationKey(acirComposerPtr: Int) {
         // No-op for now
     }
     
     /// ACIR get verification key (stub)
-    public static func acirGetVerificationKey(acirComposerPtr: Ptr) -> Data {
+    public static func acirGetVerificationKey(acirComposerPtr: Int) -> Data {
         // Return dummy vk
         return Data(count: 32)
     }
     
     /// ACIR get proving key (stub)
-    public static func acirGetProvingKey(acirComposerPtr: Ptr, acirVec: Data, recursive: Bool) -> Data {
+    public static func acirGetProvingKey(acirComposerPtr: Int, acirVec: Data, recursive: Bool) -> Data {
         // Return dummy pk
         return Data(count: 32)
     }
     
     /// ACIR verify proof (stub)
-    public static func acirVerifyProof(acirComposerPtr: Ptr, proofBuf: Data) -> Bool {
+    public static func acirVerifyProof(acirComposerPtr: Int, proofBuf: Data) -> Bool {
         // Return true for now (stub)
         return true
     }
     
     /// ACIR get solidity verifier (stub)
-    public static func acirGetSolidityVerifier(acirComposerPtr: Ptr) -> String {
+    public static func acirGetSolidityVerifier(acirComposerPtr: Int) -> String {
         // Return dummy solidity code
         return "// Dummy solidity verifier"
     }
@@ -154,13 +299,13 @@ public final class BBSwift {
     }
     
     /// ACIR serialize proof into fields (stub)
-    public static func acirSerializeProofIntoFields(acirComposerPtr: Ptr, proofBuf: Data, numInnerPublicInputs: UInt32) -> [Data] {
+    public static func acirSerializeProofIntoFields(acirComposerPtr: Int, proofBuf: Data, numInnerPublicInputs: UInt32) -> [Data] {
         // Return dummy fields
         return [Data(count: 32), Data(count: 32)]
     }
     
     /// ACIR serialize verification key into fields (stub)
-    public static func acirSerializeVerificationKeyIntoFields(acirComposerPtr: Ptr) -> ([Data], Data) {
+    public static func acirSerializeVerificationKeyIntoFields(acirComposerPtr: Int) -> ([Data], Data) {
         // Return dummy fields
         return ([Data(count: 32), Data(count: 32)], Data(count: 32))
     }

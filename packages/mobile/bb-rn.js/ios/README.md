@@ -38,9 +38,9 @@ Barretenberg (C++)
 ### In JavaScript
 
 ```typescript
-import { BarretenbergApiNative } from "bb-rn"
+import { BarretenbergNative } from "bb-rn.js"
 
-const api = new BarretenbergApiNative()
+const api = await BarretenbergNative.initSingleton()
 
 // Async operations (recommended)
 const hash = await api.pedersenHash(inputs, hashIndex)

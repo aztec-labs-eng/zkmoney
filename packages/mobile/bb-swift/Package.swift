@@ -6,11 +6,17 @@ import Foundation
 // Check if we should use local build (for development) or binary target (for production)
 let useLocalBuild = ProcessInfo.processInfo.environment["BBSWIFT_USE_LOCAL_BUILD"] != nil
 
+// Detect target architecture and build mode from environment variables
+// Defaults to macOS debug build if not specified
+let rustTarget = ProcessInfo.processInfo.environment["BBSWIFT_RUST_TARGET"] ?? "aarch64-apple-darwin"
+let buildMode = ProcessInfo.processInfo.environment["BBSWIFT_BUILD_MODE"] ?? "debug"
+let bbRsHash = ProcessInfo.processInfo.environment["BBSWIFT_BB_RS_HASH"] ?? "cef9780d3e58b1f1"
+
 let package = Package(
     name: "BBSwift",
     platforms: [
         .macOS(.v15), 
-        .iOS(.v18)
+        .iOS(.v15)
     ],
     products: [
         .library(
@@ -113,14 +119,14 @@ let package = Package(
                 // Link C++ standard library
                 .linkedLibrary("c++"),
                 
-                // Add library search paths
+                // Add library search paths (dynamically based on target and build mode)
                 .unsafeFlags([
                     // Rust library location
-                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/aarch64-apple-darwin/debug",
+                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/\(rustTarget)/\(buildMode)",
                     
-                    // C++ libraries location
-                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/aarch64-apple-darwin/debug/build/bb_rs-cef9780d3e58b1f1/out/build/lib",
-                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/aarch64-apple-darwin/debug/build/bb_rs-cef9780d3e58b1f1/out/build/_deps/libdeflate-build"
+                    // C++ libraries location (bb_rs hash is dynamically detected)
+                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/\(rustTarget)/\(buildMode)/build/bb_rs-\(bbRsHash)/out/build/lib",
+                    "-L", "\(#filePath.replacingOccurrences(of: "/Package.swift", with: ""))/Rust/target/\(rustTarget)/\(buildMode)/build/bb_rs-\(bbRsHash)/out/build/_deps/libdeflate-build"
                 ])
                 // Note: stubs.c provides implementations for ACIR functions that bb_rs references but bb-swift doesn't use
             ]

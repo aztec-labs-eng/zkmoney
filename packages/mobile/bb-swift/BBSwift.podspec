@@ -24,7 +24,7 @@ Pod::Spec.new do |s|
   
   # Library search paths for the compiled Rust library
   s.xcconfig = {
-    'LIBRARY_SEARCH_PATHS' => '"$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-darwin/debug"',
+    'LIBRARY_SEARCH_PATHS' => '"$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/release"',
     'OTHER_LDFLAGS' => '-lbbswift -lc++',
     'SWIFT_VERSION' => '6.0',
     'BBSWIFT_USE_LOCAL_BUILD' => '1'
