@@ -1,11 +1,5 @@
 module BBSwiftLib {
-    header "include/BBSwiftLib.h"
+    umbrella header "include/BBSwiftLib.h"
     link "bbswift"
     export *
-}
-
-module BBSwift {
-    umbrella header "include/BBSwiftLib.h"
-    export *
-    module * { export * }
 }

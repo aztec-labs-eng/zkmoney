@@ -52,9 +52,10 @@ export BB_DISABLE_TESTING=1
 # Disable multithreading - simpler and faster for mobile
 export BB_DISABLE_MULTITHREADING=1
 
-# Build the bb target (which properly respects DISABLE_AZTEC_VM)
-# Shouldn't be "barretenberg" for now because that bypasses the DISABLE_AZTEC_VM flag and builds vm2 in c++ barretenberg which takes forever
-export BB_BUILD_TARGET="bb"
+# Build the barretenberg library target (needed for Swift bridge)
+# The bb executable doesn't expose FFI symbols that Swift needs
+# VM2 is properly disabled via DISABLE_AZTEC_VM flag above
+export BB_BUILD_TARGET="barretenberg"
 
 echo "🚀 Building BBSwift for $TARGET_NAME with CACHING PRIORITY..."
 
@@ -175,6 +176,29 @@ if [ -d "Swift/Sources/BBSwift/bbswift" ]; then
     echo "   ✅ Removed bbswift/ subdirectory"
 fi
 
+# Add conditional import for both Swift PM and CocoaPods compatibility
+echo "🔄 Adding conditional imports to bridge files..."
+for file in Swift/Sources/BBSwift/GeneratedBridge.swift Swift/Sources/BBSwift/SwiftBridgeCore.swift; do
+    if [ -f "$file" ] && ! grep -q "#if canImport(BBSwiftLib)" "$file"; then
+        # Check if file starts with "import Foundation"
+        if head -1 "$file" | grep -q "^import Foundation"; then
+            # Add conditional import after "import Foundation"
+            ed -s "$file" <<'EOF'
+1a
+
+// Conditional import for Swift Package Manager vs CocoaPods compatibility
+#if canImport(BBSwiftLib)
+import BBSwiftLib
+#endif
+.
+w
+q
+EOF
+            echo "   ✅ Added conditional import to $(basename $file)"
+        fi
+    fi
+done
+
 # Add toArray() method to RustVec in SwiftBridgeCore.swift if not already present
 echo "🔄 Patching SwiftBridgeCore.swift..."
 if ! grep -q "func toArray()" Swift/Sources/BBSwift/SwiftBridgeCore.swift; then
@@ -236,7 +260,27 @@ export BBSWIFT_RUST_TARGET=$RUST_TARGET
 export BBSWIFT_BUILD_MODE=$BUILD_MODE
 export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH
 
-swift build
+# Build for the correct platform
+case "$BUILD_TARGET" in
+    "mac")
+        # macOS build for CLI testing - don't set BBSWIFT_BUILD_FOR_EXPO
+        swift build -c debug
+        ;;
+    "ios_sim")
+        # For iOS Simulator (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
+        export BBSWIFT_BUILD_FOR_EXPO=1
+        swift build -c debug \
+            --sdk $(xcrun --sdk iphonesimulator --show-sdk-path) \
+            -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.0-simulator"
+        ;;
+    "ios")
+        # For iOS Device (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
+        export BBSWIFT_BUILD_FOR_EXPO=1
+        swift build -c release \
+            --sdk $(xcrun --sdk iphoneos --show-sdk-path) \
+            -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.0"
+        ;;
+esac
 
 swift_end=$(date +%s)
 swift_duration=$((swift_end - swift_start))

@@ -23,8 +23,9 @@ Pod::Spec.new do |s|
   s.ios.deployment_target = "18.0"
   
   # Library search paths for the compiled Rust library
+  # For development, use debug build for iOS simulator
   s.xcconfig = {
-    'LIBRARY_SEARCH_PATHS' => '"$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/release"',
+    'LIBRARY_SEARCH_PATHS' => '"$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/debug"',
     'OTHER_LDFLAGS' => '-lbbswift -lc++',
     'SWIFT_VERSION' => '6.0',
     'BBSWIFT_USE_LOCAL_BUILD' => '1'

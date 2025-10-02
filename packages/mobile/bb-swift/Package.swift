@@ -3,8 +3,27 @@
 import PackageDescription
 import Foundation
 
+// ===== Build Configuration Matrix =====
+//
+// Environment Variables:
+//   BBSWIFT_USE_LOCAL_BUILD=1       → Use locally built Rust library (vs production XCFramework)
+//   BBSWIFT_BUILD_FOR_EXPO=1        → Building for Expo/React Native (iOS) - skips CLI tester
+//   BBSWIFT_RUST_TARGET             → Rust target triple (e.g., aarch64-apple-ios-sim)
+//   BBSWIFT_BUILD_MODE              → debug or release
+//   BBSWIFT_BB_RS_HASH              → bb_rs build directory hash
+//
+// Configuration Matrix:
+//   1. Production (Expo):             (no flags)                    → Use binary XCFramework
+//   2. Local Expo Dev:                USE_LOCAL_BUILD=1 + FOR_EXPO=1 → Local build, iOS only, no CLI tester
+//   3. Local CLI Testing:             USE_LOCAL_BUILD=1              → Local build, macOS, with CLI tester
+//
+// =====================================
+
 // Check if we should use local build (for development) or binary target (for production)
 let useLocalBuild = ProcessInfo.processInfo.environment["BBSWIFT_USE_LOCAL_BUILD"] != nil
+
+// Check if building for Expo/React Native (iOS/simulator) vs CLI testing (macOS)
+let buildForExpo = ProcessInfo.processInfo.environment["BBSWIFT_BUILD_FOR_EXPO"] != nil
 
 // Detect target architecture and build mode from environment variables
 // Defaults to macOS debug build if not specified
@@ -23,17 +42,21 @@ let package = Package(
             name: "BBSwift",
             targets: ["BBSwift"]
         ),
+    ] + (buildForExpo ? [] : [
+        // CLI tester is only for macOS development, not for Expo/iOS builds
         .executable(
             name: "bb-cli-tester",
             targets: ["CLITester"]
         ),
-    ],
+    ]),
     targets: [
         .target(
             name: "BBSwift",
             dependencies: useLocalBuild ? ["BBSwiftLib"] : ["BBSwiftFramework"],
             path: "Swift/Sources/BBSwift"
         ),
+    ] + (buildForExpo ? [] : [
+        // CLI tester and tests are only for macOS development, not for Expo/iOS builds
         .executableTarget(
             name: "CLITester",
             dependencies: ["BBSwift"],
@@ -44,6 +67,7 @@ let package = Package(
             dependencies: ["BBSwift"],
             path: "Swift/Tests/SwiftBridgeTest"
         ),
+    ]) + [
     ] + (useLocalBuild ? [
         // Local development targets (requires Rust compilation)
         .target(
@@ -63,7 +87,7 @@ let package = Package(
                 .linkedLibrary("protogalaxy"),
                 .linkedLibrary("eccvm"),
                 .linkedLibrary("translator_vm"),
-                .linkedLibrary("vm2"),
+                // .linkedLibrary("vm2"), // Disabled when DISABLE_AZTEC_VM=1
                 .linkedLibrary("circuit_checker"),
                 .linkedLibrary("relations"),
                 .linkedLibrary("sumcheck"),

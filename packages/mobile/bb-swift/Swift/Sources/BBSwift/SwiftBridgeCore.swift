@@ -1,5 +1,12 @@
 import Foundation
 
+// Conditional import for Swift Package Manager vs CocoaPods compatibility
+// - Swift PM: Needs explicit import to see C types
+// - CocoaPods: Gets types via module.modulemap, import causes errors
+#if canImport(BBSwiftLib)
+import BBSwiftLib
+#endif
+
 extension RustString {
     public func toString() -> String {
         let str = self.as_str()
