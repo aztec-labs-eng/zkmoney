@@ -89,7 +89,7 @@ function AppInner() {
       if (currentNetwork !== null) {
         if (currentNetwork.pxeUrl === "") {
           let currentNetworkCopy = currentNetwork
-          currentNetworkCopy.pxeUrl = "http://localhost:8081"
+          currentNetworkCopy.pxeUrl = "http://localhost:8080"
           await NetworkStorage.get().updateNetwork(currentNetworkCopy.name, currentNetworkCopy)
         }
 
@@ -140,7 +140,7 @@ export default function App() {
     // Add error boundary to catch initialization errors
     return (
       <ObsidionCoreProvider
-        env={envValue}
+        env={envValue || "development"}
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
         useHardcodedArtifact={useHardcodedArtifact}

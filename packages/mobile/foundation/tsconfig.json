@@ -22,9 +22,9 @@
     "verbatimModuleSyntax": true,
     "baseUrl": ".",
          "paths": {
-       "@aztec/foundation/*": ["./src/*"],
-       "@aztec/foundation": ["./src/index"]
-     }
+      "@aztec/foundation/*": ["./src/*"],
+      "@aztec/foundation": ["./src/index"]
+    }
   },
   "include": ["src"],
   "exclude": [

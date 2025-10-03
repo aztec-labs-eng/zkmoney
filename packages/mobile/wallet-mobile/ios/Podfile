@@ -26,6 +26,13 @@ target 'walletmobile' do
   # Add our custom pods manually
   pod 'BBSwift', :path => '../../bb-swift'
   pod 'bb-rn', :path => '../../bb-rn.js'
+  
+  # Explicitly add native modules for pnpm monorepo compatibility
+  pod 'RNCAsyncStorage', :path => '../node_modules/@react-native-async-storage/async-storage'
+  pod 'react-native-netinfo', :path => '../node_modules/@react-native-community/netinfo'
+  pod 'RNReanimated', :path => '../node_modules/react-native-reanimated'
+  pod 'react-native-get-random-values', :path => '../node_modules/react-native-get-random-values'
+  pod 'react-native-worklets-core', :path => '../node_modules/react-native-worklets-core'
 
   post_install do |installer|
     react_native_post_install(

@@ -47,6 +47,7 @@ module.exports = function (api) {
           allowUndefined: true,
         },
       ],
+      "react-native-reanimated/plugin", // Must be last in the plugins array
     ],
   }
 }

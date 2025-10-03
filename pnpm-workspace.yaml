@@ -5,6 +5,6 @@ packages:
   - packages/backend
   - packages/wallet-web
   - packages/mobile/wallet-mobile
+  - packages/mobile/bb-rn.js
   - packages/mobile/foundation
   - packages/mobile/bb-swift
-  - packages/mobile/bb-rn.js

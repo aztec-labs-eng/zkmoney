@@ -10,7 +10,7 @@ import {
   OutputType,
 } from "../serialize/index.js"
 import { Fr, Point, Buffer32, Ptr } from "../types/index.js"
-export { BarretenbergApiSyncTest } from "./test.js"
+// export { BarretenbergApiSyncTest } from "./test.js"
 export { BarretenbergApiNative } from "./native.js"
 
 /**

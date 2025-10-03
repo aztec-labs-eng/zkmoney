@@ -3,24 +3,26 @@
   "version": "0.1.0",
   "description": "A React Native library that exposes bb methods for react-native environment through bb-swift.",
   "type": "module",
+  "main": "./dest/index.js",
   "types": "./dest/index.d.ts",
   "exports": {
-     ".": "./dest/index.js"
+     ".": {
+      "types": "./dest/index.d.ts",
+      "default": "./dest/index.js"
+    }
   },
   "scripts": {
-    "build": "tsc",
+    "build": "rm -rf dest tsconfig.tsbuildinfo && tsc",
     "start": "react-native start",
     "test": "jest"
   },
   "jest": {
     "preset": "react-native",
       "transformIgnorePatterns": [
-        "node_modules/(?!(react-native|@react-native|react-native-bb.js)/)"
+        "node_modules/(?!(react-native|@react-native|bb-rn.js)/)"
     ]
   },
   "dependencies": {
-    "react": "18.2.0",
-    "react-native": "0.74.5",
     "tslib": "^2.4.0"
   },
   "devDependencies": {

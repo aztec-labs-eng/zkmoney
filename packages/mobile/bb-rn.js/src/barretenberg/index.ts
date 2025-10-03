@@ -1,6 +1,6 @@
 import {
   BarretenbergApiSync,
-  BarretenbergApiSyncTest,
+  // BarretenbergApiSyncTest,
   BarretenbergApiNative,
 } from "../barretenberg_api/index.js"
 import { nativeModule } from "../barretenberg_api/native.js"
@@ -152,32 +152,32 @@ export class BarretenbergNative extends BarretenbergApiNative {
   }
 }
 
-let barretenbergSyncSingletonPromiseTest: Promise<BarretenbergSyncTest>
-let barretenbergSyncSingletonTest: BarretenbergSyncTest
+// let barretenbergSyncSingletonPromiseTest: Promise<BarretenbergSyncTest>
+// let barretenbergSyncSingletonTest: BarretenbergSyncTest
 
-export class BarretenbergSyncTest extends BarretenbergApiSyncTest {
-  private constructor() {
-    super()
-  }
+// export class BarretenbergSyncTest extends BarretenbergApiSyncTest {
+//   private constructor() {
+//     super()
+//   }
 
-  private static async new(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
-    logger("Initializing Barretenberg sync with cli tester bridge")
-    return new BarretenbergSyncTest()
-  }
+//   private static async new(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
+//     logger("Initializing Barretenberg sync with cli tester bridge")
+//     return new BarretenbergSyncTest()
+//   }
 
-  static async initSingleton(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
-    if (!barretenbergSyncSingletonPromiseTest) {
-      barretenbergSyncSingletonPromiseTest = BarretenbergSyncTest.new(logger)
-    }
+//   static async initSingleton(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
+//     if (!barretenbergSyncSingletonPromiseTest) {
+//       barretenbergSyncSingletonPromiseTest = BarretenbergSyncTest.new(logger)
+//     }
 
-    barretenbergSyncSingletonTest = await barretenbergSyncSingletonPromiseTest
-    return barretenbergSyncSingletonTest
-  }
+//     barretenbergSyncSingletonTest = await barretenbergSyncSingletonPromiseTest
+//     return barretenbergSyncSingletonTest
+//   }
 
-  static getSingleton() {
-    if (!barretenbergSyncSingletonTest) {
-      throw new Error("First call BarretenbergSyncTest.initSingleton() on bb-rn module.")
-    }
-    return barretenbergSyncSingletonTest
-  }
-}
+//   static getSingleton() {
+//     if (!barretenbergSyncSingletonTest) {
+//       throw new Error("First call BarretenbergSyncTest.initSingleton() on bb-rn module.")
+//     }
+//     return barretenbergSyncSingletonTest
+//   }
+// }

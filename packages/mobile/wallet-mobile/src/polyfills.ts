@@ -57,6 +57,33 @@ if (typeof global.Buffer === "undefined") {
   global.Buffer = require("buffer").Buffer
 }
 
+// Add TextEncoder and TextDecoder polyfills for React Native
+if (typeof global.TextEncoder === "undefined") {
+  global.TextEncoder = class TextEncoder {
+    encode(str: string): Uint8Array {
+      const utf8 = unescape(encodeURIComponent(str))
+      const result = new Uint8Array(utf8.length)
+      for (let i = 0; i < utf8.length; i++) {
+        result[i] = utf8.charCodeAt(i)
+      }
+      return result
+    }
+  }
+}
+
+if (typeof global.TextDecoder === "undefined") {
+  global.TextDecoder = class TextDecoder {
+    decode(bytes: Uint8Array | ArrayBuffer): string {
+      const uint8Array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+      let result = ""
+      for (let i = 0; i < uint8Array.length; i++) {
+        result += String.fromCharCode(uint8Array[i])
+      }
+      return decodeURIComponent(escape(result))
+    }
+  }
+}
+
 // Add BigInt global if needed (React Native compatibility)
 if (typeof global.BigInt === "undefined") {
   if (typeof BigInt !== "undefined") {

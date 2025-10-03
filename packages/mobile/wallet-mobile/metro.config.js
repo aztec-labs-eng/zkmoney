@@ -56,6 +56,8 @@ config.resolver.alias = {
   ...(config.resolver.alias || {}),
   // Fix ethers v6 compatibility - ethers/utils was moved to ethers in v6
   "ethers/utils": "ethers",
+  // Map bb-rn.js to the local workspace package entry point
+  "bb-rn.js": path.resolve(__dirname, "../bb-rn.js/dest/index.js"),
 }
 
 // Add support for ES modules
@@ -537,6 +539,20 @@ config.resolver.nodeModulesPaths = [
   path.resolve(__dirname, "../../aztec-contracts/node_modules"),
   path.resolve(__dirname, "../../front-core/node_modules"),
   path.resolve(__dirname, "../../../node_modules"),
+  // Add pnpm's .pnpm directory for proper symlink resolution
+  path.resolve(__dirname, "../../../node_modules/.pnpm"),
+]
+
+// Enable symlink resolution for pnpm
+config.resolver.unstable_enableSymlinks = true
+
+// Watch folders for pnpm workspace
+config.watchFolders = [
+  path.resolve(__dirname, "../../../node_modules"),
+  path.resolve(__dirname, "../../aztec-contracts"),
+  path.resolve(__dirname, "../../front-core"),
+  path.resolve(__dirname, "../foundation"),
+  path.resolve(__dirname, "../bb-rn.js"), // Add bb-rn.js to watched folders
 ]
 
 module.exports = withNativeWind(config, { input: "./global.css" })

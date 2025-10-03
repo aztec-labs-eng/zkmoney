@@ -4,7 +4,7 @@ export {
   // Barretenberg,
   // BarretenbergSync,
   BarretenbergNative,
-  BarretenbergSyncTest,
+  // BarretenbergSyncTest,
   // BarretenbergVerifier,
   // UltraHonkBackend,
   // AztecClientBackend,
