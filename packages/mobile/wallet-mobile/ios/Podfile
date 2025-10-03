@@ -1,7 +1,7 @@
 require_relative '../node_modules/react-native/scripts/react_native_pods'
 require_relative '../node_modules/react-native/scripts/cocoapods/new_architecture.rb'
 
-platform :ios, '18.0'
+platform :ios, '15.1'
 prepare_react_native_project!
 
 # Expo modules
@@ -46,10 +46,28 @@ target 'walletmobile' do
       File.write(reachability_file, new_text) if text != new_text
     end
     
+    # Force-load libbbswift.a in the main app target to fix link order
+    # Must prepend -force_load so Rust FFI symbols are loaded before Swift code
+    installer.aggregate_targets.each do |aggregate_target|
+      aggregate_target.xcconfigs.each do |config_name, config_file|
+        xcconfig_path = aggregate_target.xcconfig_path(config_name)
+        if File.exist?(xcconfig_path)
+          xcconfig = File.read(xcconfig_path)
+          # Prepend -force_load right after $(inherited)
+          xcconfig.gsub!(
+            /^(OTHER_LDFLAGS = \$\(inherited\))/,
+            "\\1 -force_load \"$(PODS_ROOT)/../../../bb-swift/lib/libbbswift.a\""
+          )
+          File.write(xcconfig_path, xcconfig)
+          puts "✅ Added -force_load to #{aggregate_target.name} (#{config_name})"
+        end
+      end
+    end
+    
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
-        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '18.0'
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
         
         # Only use Swift 6.0 for our custom modules (BBSwift, bb-rn)
         # Use Swift 5.x for everything else to avoid concurrency errors
@@ -72,6 +90,9 @@ target 'walletmobile' do
         # Clear any compiler launcher settings
         config.build_settings.delete('C_COMPILER_LAUNCHER')
         config.build_settings.delete('CXX_COMPILER_LAUNCHER')
+        
+        # Set C++ standard to c++20 for all targets (required by barretenberg)
+        config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++20'
         
         # Disable Swift concurrency warnings being treated as errors for all targets
         config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'

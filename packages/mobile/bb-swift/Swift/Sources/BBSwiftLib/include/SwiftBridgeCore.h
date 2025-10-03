@@ -1,3 +1,6 @@
+#ifndef SWIFT_BRIDGE_CORE_H
+#define SWIFT_BRIDGE_CORE_H
+
 #include <stdint.h>
 #include <stdbool.h> 
 typedef struct RustStr { uint8_t* const start; uintptr_t len; } RustStr;
@@ -162,3 +165,5 @@ void __swift_bridge__$free_boxed_fn_once_no_args_no_return(void* boxed_fnonce);
 
 
 struct __private__ResultPtrAndPtr { bool is_ok; void* ok_or_err; };
+
+#endif // SWIFT_BRIDGE_CORE_H

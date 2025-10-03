@@ -17,14 +17,14 @@ case "$BUILD_TARGET" in
     "ios_sim")
         RUST_TARGET="aarch64-apple-ios-sim"
         DEPLOYMENT_TARGET_VAR="IPHONEOS_DEPLOYMENT_TARGET"
-        DEPLOYMENT_TARGET_VALUE="15"
+        DEPLOYMENT_TARGET_VALUE="15.1"
         BUILD_MODE="debug"
         TARGET_NAME="iOS Simulator"
         ;;
     "ios")
         RUST_TARGET="aarch64-apple-ios"
         DEPLOYMENT_TARGET_VAR="IPHONEOS_DEPLOYMENT_TARGET"
-        DEPLOYMENT_TARGET_VALUE="15"
+        DEPLOYMENT_TARGET_VALUE="15.1"
         BUILD_MODE="release"
         TARGET_NAME="iOS Device"
         ;;
@@ -264,21 +264,60 @@ export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH
 case "$BUILD_TARGET" in
     "mac")
         # macOS build for CLI testing - don't set BBSWIFT_BUILD_FOR_EXPO
+        echo ""
+        echo "📋 Swift Build Command (copy/paste to re-run):"
+        echo "────────────────────────────────────────────────────────────────"
+        echo "cd $(pwd) && \\"
+        echo "export BBSWIFT_USE_LOCAL_BUILD=1 && \\"
+        echo "export BBSWIFT_RUST_TARGET=$RUST_TARGET && \\"
+        echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
+        echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
+        echo "swift build -c debug"
+        echo "────────────────────────────────────────────────────────────────"
+        echo ""
         swift build -c debug
         ;;
     "ios_sim")
         # For iOS Simulator (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
         export BBSWIFT_BUILD_FOR_EXPO=1
+        echo ""
+        echo "📋 Swift Build Command (copy/paste to re-run):"
+        echo "────────────────────────────────────────────────────────────────"
+        echo "cd $(pwd) && \\"
+        echo "export BBSWIFT_USE_LOCAL_BUILD=1 && \\"
+        echo "export BBSWIFT_RUST_TARGET=$RUST_TARGET && \\"
+        echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
+        echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
+        echo "export BBSWIFT_BUILD_FOR_EXPO=1 && \\"
+        echo "swift build -c debug \\"
+        echo "    --sdk \$(xcrun --sdk iphonesimulator --show-sdk-path) \\"
+        echo "    -Xswiftc \"-target\" -Xswiftc \"arm64-apple-ios15.1-simulator\""
+        echo "────────────────────────────────────────────────────────────────"
+        echo ""
         swift build -c debug \
             --sdk $(xcrun --sdk iphonesimulator --show-sdk-path) \
-            -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.0-simulator"
+            -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1-simulator"
         ;;
     "ios")
         # For iOS Device (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
         export BBSWIFT_BUILD_FOR_EXPO=1
+        echo ""
+        echo "📋 Swift Build Command (copy/paste to re-run):"
+        echo "────────────────────────────────────────────────────────────────"
+        echo "cd $(pwd) && \\"
+        echo "export BBSWIFT_USE_LOCAL_BUILD=1 && \\"
+        echo "export BBSWIFT_RUST_TARGET=$RUST_TARGET && \\"
+        echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
+        echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
+        echo "export BBSWIFT_BUILD_FOR_EXPO=1 && \\"
+        echo "swift build -c release \\"
+        echo "    --sdk \$(xcrun --sdk iphoneos --show-sdk-path) \\"
+        echo "    -Xswiftc \"-target\" -Xswiftc \"arm64-apple-ios15.1\""
+        echo "────────────────────────────────────────────────────────────────"
+        echo ""
         swift build -c release \
             --sdk $(xcrun --sdk iphoneos --show-sdk-path) \
-            -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.0"
+            -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1"
         ;;
 esac
 

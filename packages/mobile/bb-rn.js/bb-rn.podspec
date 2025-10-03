@@ -9,7 +9,7 @@ Pod::Spec.new do |s|
   s.homepage     = "https://github.com/obsidionlabs/obsidion-wallet"
   s.license      = package["license"]
   s.authors      = { "Obsidion" => "dev@obsidion.xyz" }
-  s.platforms    = { :ios => "18.0" }
+  s.platforms    = { :ios => "15.1" }
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
   s.source_files = "ios/**/*.{h,m,mm,swift}"
@@ -25,7 +25,7 @@ Pod::Spec.new do |s|
   s.swift_version = "6.0"
   
   # iOS deployment target
-  s.ios.deployment_target = "18.0"
+  s.ios.deployment_target = "15.1"
   
   # Framework dependencies
   s.frameworks = "Foundation"
