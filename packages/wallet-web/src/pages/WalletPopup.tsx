@@ -9,7 +9,6 @@ import {
   RpcQueueRequest,
   ConnectionStorage,
   useObsidionBridge,
-  useAztecContext,
 } from "@obsidion/front-core"
 import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
 import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit, WarningModal } from "src/components"

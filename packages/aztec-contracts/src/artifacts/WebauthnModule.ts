@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -128,22 +126,10 @@ export class WebauthnModuleContract extends ContractBase {
     } as ContractStorageLayout<"public_keys" | "pubkey_index">
   }
 
-  public static get notes(): ContractNotes<"EcdsaPublicKeyNote"> {
-    return {
-      EcdsaPublicKeyNote: {
-        id: new NoteSelector(0),
-      },
-    } as ContractNotes<"EcdsaPublicKeyNote">
-  }
-
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     /** get_current_pubkey_index(account: struct) */
     get_current_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** get_current_pubkey_index_delay(account: struct) */
-    get_current_pubkey_index_delay: ((account: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** install(keys: array) */

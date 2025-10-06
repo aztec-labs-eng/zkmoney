@@ -452,8 +452,6 @@ export function AssetDetails() {
           decimals: selectedAsset.decimals,
         }
 
-        console.log("recipientAddress: ", recipientAddress)
-
         // Now use the single sendToken method with source and destination types
         const txResult: TokenTransactionResult | undefined = await sendToken(
           selectedToken,

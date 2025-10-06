@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -61,17 +59,17 @@ export class AccountEscrowContract extends ContractBase {
    */
   public static deploy(
     wallet: Wallet,
+    artifact: ContractArtifact,
     amount: bigint | number,
     emailhash: FieldLike,
     token: AztecAddressLike,
-    artifact: ContractArtifact,
   ) {
     return new DeployMethod<AccountEscrowContract>(
       PublicKeys.default(),
       wallet,
       artifact,
       (address, w) => AccountEscrowContract.at(address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -81,17 +79,17 @@ export class AccountEscrowContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
+    artifact: ContractArtifact,
     amount: bigint | number,
     emailhash: FieldLike,
     token: AztecAddressLike,
-    artifact: ContractArtifact,
   ) {
     return new DeployMethod<AccountEscrowContract>(
       publicKeys,
       wallet,
       artifact,
       (address, w) => AccountEscrowContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 
@@ -135,20 +133,6 @@ export class AccountEscrowContract extends ContractBase {
         slot: new Fr(2n),
       },
     } as ContractStorageLayout<"sts_notes" | "timestamp">
-  }
-
-  public static get notes(): ContractNotes<"AddressNote" | "UintNote" | "STSNote"> {
-    return {
-      AddressNote: {
-        id: new NoteSelector(0),
-      },
-      UintNote: {
-        id: new NoteSelector(1),
-      },
-      STSNote: {
-        id: new NoteSelector(2),
-      },
-    } as ContractNotes<"AddressNote" | "UintNote" | "STSNote">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */

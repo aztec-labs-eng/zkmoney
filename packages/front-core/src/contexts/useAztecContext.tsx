@@ -56,7 +56,6 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
   // Create a separate function to initialize PXE that can be called directly
   const initializePXE = async () => {
-    console.log("initializePXE in useAztecContext...")
     if (pxe) return // Already initialized
 
     const network = currentNetwork

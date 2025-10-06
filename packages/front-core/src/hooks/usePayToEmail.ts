@@ -207,7 +207,7 @@ export const usePayToEmail = () => {
       setCurrentQueueId(newQueueId)
 
       // Get payment options
-      const paymentOptions = await getPaymentOptions(false)
+      const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
       const usedToken = {
         symbol: selectedAsset.symbol,
@@ -347,7 +347,7 @@ export const usePayToEmail = () => {
       setCurrentQueueId(claimQueueId)
 
       // Get fee payment options
-      const paymentOptions = await getPaymentOptions(false)
+      const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
       // Call the claim method via service
       const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
@@ -423,7 +423,7 @@ export const usePayToEmail = () => {
       setCurrentQueueId(refundQueueId)
 
       // Get payment options
-      const paymentOptions = await getPaymentOptions(false)
+      const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
       // Call refund method via the PayToEmailService
       const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(

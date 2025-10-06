@@ -45,7 +45,7 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
     if (options?.useLocalArtifactForToken) {
       artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
     } else {
-      return (await import(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token.js`))
+      return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Token.js`))
         .TokenContractArtifact as ContractArtifact
     }
   }
@@ -53,9 +53,8 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
     if (options?.useLocalArtifactForToken) {
       artifactJson = await dynamicImport(`${dirPath}/dripper/dripper-Dripper.json`)
     } else {
-      return (
-        await import(`@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper.js`)
-      ).DripperContractArtifact as ContractArtifact
+      return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Dripper.js`))
+        .DripperContractArtifact as ContractArtifact
     }
   }
   if (contract === DEFAULT_CONTRACTS.accountEscrow) {

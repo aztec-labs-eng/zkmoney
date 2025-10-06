@@ -152,50 +152,44 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
         transactionService.recordTransaction(newQueueId, txHash, EmailAction.Register, {
           email,
         })
-        try {
-          const result = await resultPromise.txPromise
 
-          // Complete the transaction
-          transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, result.txHash)
+        const result = await resultPromise.txPromise
 
-          console.log(
-            "Saving email to cache for address:",
-            obsidionAccount.getAddress().toString(),
-            "email:",
-            result.email,
-          )
-          await EmailStorage.get().saveEmailToCache(
-            obsidionAccount.getAddress().toString(),
-            result.email,
-          )
+        // Complete the transaction
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, result.txHash)
 
-          // Add the sub to the backend
-          console.log("adding subhash to backend")
-          await emailRegistryService.sendSubHashToBackend(preEmailHash, subHash)
-        } catch (err) {
-          transactionService.completeTransaction(
-            newQueueId,
-            QueueStatus.FAILED,
-            undefined,
-            err instanceof Error ? err.message : "Unknown error",
-          )
+        console.log(
+          "Saving email to cache for address:",
+          obsidionAccount.getAddress().toString(),
+          "email:",
+          result.email,
+        )
+        await EmailStorage.get().saveEmailToCache(
+          obsidionAccount.getAddress().toString(),
+          result.email,
+        )
 
-          console.error("Failed to register email: ", err)
-          setEmailRegistrationError(
-            `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
-          )
-        } finally {
-          setIsRegisteringEmail(false)
-        }
+        // Add the sub to the backend
+        console.log("adding subhash to backend")
+        await emailRegistryService.sendSubHashToBackend(preEmailHash, subHash)
 
         // Return immediately with txHash and queueId
         return { txHash, queueId: newQueueId }
       } catch (err) {
+        transactionService.completeTransaction(
+          newQueueId,
+          QueueStatus.FAILED,
+          undefined,
+          err instanceof Error ? err.message : "Unknown error",
+        )
+
         setIsRegisteringEmail(false)
         setEmailRegistrationError(
           `Failed to register email: ${err instanceof Error ? err.message : "Unknown error"}`,
         )
         throw err
+      } finally {
+        setIsRegisteringEmail(false)
       }
     },
     [],

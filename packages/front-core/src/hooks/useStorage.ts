@@ -24,7 +24,6 @@ export const useStorage = (env: string, _storageAdapter: IStorageAdapter) => {
     const initStorage = async () => {
       if (storageAdapter || !env) return
 
-      // make this conditional on env, e.g. mobile -> MobileStorageAdapter, web -> WebStorageAdapter
       UIConfigStorage.get(_storageAdapter)
       NetworkStorage.get(_storageAdapter, env)
       AccountStorage.get(_storageAdapter)

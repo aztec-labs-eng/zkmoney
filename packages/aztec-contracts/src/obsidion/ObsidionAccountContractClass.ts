@@ -120,7 +120,7 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     }
   }
 
-  async getDeploymentFunctionAndArgs() {
+  async getInitializationFunctionAndArgs() {
     return undefined
   }
 

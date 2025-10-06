@@ -66,6 +66,7 @@ export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxRe
   return await feeJuiceContract.methods
     .check_balance(0n)
     .send({
+      from: wallet.getAddress(),
       fee: {
         paymentMethod,
       },

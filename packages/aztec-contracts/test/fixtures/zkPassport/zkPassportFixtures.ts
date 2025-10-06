@@ -20,3 +20,10 @@ export async function bundleProofsFromFixture() {
 
   return { proof: proofData }
 }
+
+export async function getCompressedProofFromFixture() {
+  const fixtureDir = path.resolve(__dirname)
+  const proofPath = path.join(fixtureDir, "compressed_fixture.json")
+  const proof = JSON.parse(fs.readFileSync(proofPath, "utf8"))
+  return proof
+}

@@ -1,7 +1,7 @@
 import { X } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { TokenService } from "@obsidion/sdk"
-import { Token, TokenStorage, shortenAddress, useAssetContext } from "@obsidion/front-core"
+import { Token, shortenAddress, useAssetContext } from "@obsidion/front-core"
 
 interface RemoveTokenModalProps {
   opened: boolean
@@ -57,54 +57,55 @@ export function RemoveTokenModal({ opened, onClose, onSave }: RemoveTokenModalPr
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {!assets ? (
-            <p className="text-gray-500 dark:text-gray-400">No tokens found.</p>
+          {!assets || assets.length === 0 ? (
+            <p className="text-center text-gray-500 dark:text-gray-400">No tokens found.</p>
           ) : (
-            <div className="space-y-2">
-              {assets &&
-                assets.map((asset, index) => (
-                  <label
-                    key={asset.address}
-                    className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
-                      index === selectedIndex
-                        ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
-                        : "hover:bg-gray-50 dark:hover:bg-gray-700/50"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      checked={index === selectedIndex}
-                      onChange={() => setSelectedIndex(index)}
-                      className="h-5 w-5 text-purple-600 dark:text-blue-400"
-                    />
-                    <div className="flex flex-col flex-grow">
-                      <p className="text-gray-900 dark:text-gray-100">
-                        <span className="font-semibold">{asset.name}</span>
-                      </p>
-                      <p className="text-gray-500 dark:text-gray-100/50">
-                        {shortenAddress(asset.address)}
-                      </p>
-                    </div>
-                  </label>
-                ))}
-            </div>
+            <>
+              <div className="space-y-2">
+                {assets &&
+                  assets.map((asset, index) => (
+                    <label
+                      key={asset.address}
+                      className={`flex cursor-pointer items-center space-x-3 rounded-md border-2 border-transparent p-3 ${
+                        index === selectedIndex
+                          ? "border-purple-300 bg-purple-50 dark:border-blue-500 dark:bg-blue-900/50"
+                          : "hover:bg-gray-50 dark:hover:bg-gray-700/50"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        checked={index === selectedIndex}
+                        onChange={() => setSelectedIndex(index)}
+                        className="h-5 w-5 text-purple-600 dark:text-blue-400"
+                      />
+                      <div className="flex flex-col flex-grow">
+                        <p className="text-gray-900 dark:text-gray-100">
+                          <span className="font-semibold">{asset.name}</span>
+                        </p>
+                        <p className="text-gray-500 dark:text-gray-100/50">
+                          {shortenAddress(asset.address)}
+                        </p>
+                      </div>
+                    </label>
+                  ))}
+              </div>
+              <div className="mt-6 flex justify-end space-x-4">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
+                >
+                  Remove Token
+                </button>
+              </div>
+            </>
           )}
-
-          <div className="mt-6 flex justify-end space-x-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-50 dark:text-blue-400 dark:hover:bg-blue-900"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-purple-50 px-4 py-2 text-sm font-medium text-purple-600 hover:bg-purple-100 dark:bg-blue-900 dark:text-white dark:hover:bg-blue-800"
-            >
-              Remove Token
-            </button>
-          </div>
         </form>
       </div>
     </div>

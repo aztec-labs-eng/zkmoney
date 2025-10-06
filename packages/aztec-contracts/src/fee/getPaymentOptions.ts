@@ -1,11 +1,11 @@
-import { FeeJuicePaymentMethod, PXE, SendMethodOptions } from "@aztec/aztec.js"
+import { AztecAddress, FeeJuicePaymentMethod, PXE, SendMethodOptions } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
 import { assert } from "ts-essentials"
 
-export async function getPaymentOptions(isObsidionDeployerSender = false, network?: string) {
+export async function getPaymentOptions(from: AztecAddress, isObsidionDeployerSender = false) {
   const contractServiceInstance = ContractService.getInstance()
   const fpcAddress = await contractServiceInstance.getContractAddress(
     DEFAULT_CONTRACTS.obsidionDeployerFPC,
@@ -23,6 +23,7 @@ export async function getPaymentOptions(isObsidionDeployerSender = false, networ
     maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
   })
   const options: SendMethodOptions = {
+    from,
     fee: { paymentMethod, gasSettings },
   }
   return options

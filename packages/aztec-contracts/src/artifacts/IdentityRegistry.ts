@@ -13,7 +13,6 @@ import {
   type ContractInstanceWithAddress,
   type ContractMethod,
   type ContractStorageLayout,
-  type ContractNotes,
   decodeFromAbi,
   DeployMethod,
   EthAddress,
@@ -25,7 +24,6 @@ import {
   loadContractArtifact,
   loadContractArtifactForPublic,
   type NoirCompiledContract,
-  NoteSelector,
   Point,
   type PublicKey,
   PublicKeys,
@@ -59,13 +57,13 @@ export class IdentityRegistryContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, admin: AztecAddressLike, artifact: ContractArtifact) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, admin: AztecAddressLike) {
     return new DeployMethod<IdentityRegistryContract>(
       PublicKeys.default(),
       wallet,
       artifact,
       (address, w) => IdentityRegistryContract.at(address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -75,15 +73,15 @@ export class IdentityRegistryContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    admin: AztecAddressLike,
     artifact: ContractArtifact,
+    admin: AztecAddressLike,
   ) {
     return new DeployMethod<IdentityRegistryContract>(
       publicKeys,
       wallet,
       artifact,
       (address, w) => IdentityRegistryContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 
@@ -181,30 +179,10 @@ export class IdentityRegistryContract extends ContractBase {
     /** verify_zkID(circuitInputs: struct, zk_id: field, add_zkID: boolean, remove_zkID: boolean) */
     verify_zkID: ((
       circuitInputs: {
-        vkeys: {
-          vkey_a: FieldLike[]
-          vkey_b: FieldLike[]
-          vkey_c: FieldLike[]
-          vkey_d: FieldLike[]
-        }
-        vkey_hashes: {
-          vkey_hash_a: FieldLike
-          vkey_hash_b: FieldLike
-          vkey_hash_c: FieldLike
-          vkey_hash_d: FieldLike
-        }
-        proofs: {
-          proof_a: FieldLike[]
-          proof_b: FieldLike[]
-          proof_c: FieldLike[]
-          proof_d: FieldLike[]
-        }
-        public_inputs: {
-          input_a: FieldLike[]
-          input_b: FieldLike[]
-          input_c: FieldLike[]
-          input_d: FieldLike[]
-        }
+        vkey: FieldLike[]
+        vkey_hash: FieldLike
+        proof: FieldLike[]
+        public_inputs: FieldLike[]
       },
       zk_id: FieldLike,
       add_zkID: boolean,

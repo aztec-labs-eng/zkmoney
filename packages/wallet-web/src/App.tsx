@@ -17,10 +17,12 @@ import {
   TermsOfService,
   NotFound,
   TestnetResetConfirmation,
+  MaintenanceModal,
 } from "./components"
 import { Main, WalletPopup } from "./pages"
 import {
   ENV,
+  UNDER_MAINTENANCE,
   getEmailRegistryURL,
   GOOGLE_CLIENT_ID,
   useHardcodedArtifact,
@@ -50,17 +52,20 @@ const App = () => {
 
   return (
     <>
-      <ObsidionCoreProvider
-        env={ENV}
-        storageAdapter={storageAdapter}
-        contractServiceStorage={contractServiceStorage}
-        useHardcodedArtifact={useHardcodedArtifact}
-        useLocalArtifactForToken={useLocalArtifactForToken}
-        useWindowDimensions={useWindowDimensions}
-        useThemeSystem={useThemeSystem}
-      >
-        <AppInner />
-      </ObsidionCoreProvider>
+      <MaintenanceModal isOpen={UNDER_MAINTENANCE} />
+      {!UNDER_MAINTENANCE && (
+        <ObsidionCoreProvider
+          env={ENV}
+          storageAdapter={storageAdapter}
+          contractServiceStorage={contractServiceStorage}
+          useHardcodedArtifact={useHardcodedArtifact}
+          useLocalArtifactForToken={useLocalArtifactForToken}
+          useWindowDimensions={useWindowDimensions}
+          useThemeSystem={useThemeSystem}
+        >
+          <AppInner />
+        </ObsidionCoreProvider>
+      )}
     </>
   )
 }

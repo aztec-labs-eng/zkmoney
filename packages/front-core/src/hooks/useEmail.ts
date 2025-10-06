@@ -208,7 +208,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
           emailRegistryService,
         )
 
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         try {
           const txResult =
@@ -320,7 +320,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
           emailRegistryService,
         )
 
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         try {
           const txResult = await emailRegistryService.removeEmailWithProof(
@@ -395,7 +395,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
           emailRegistryService,
         )
 
-        const paymentOptions = await getPaymentOptions(false)
+        const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
 
         try {
           const txResult = await emailRegistryService.removeEmail(

@@ -162,18 +162,19 @@ describe("Account Escrow Contract Happy Path", () => {
       maxFeesPerGas: await pxe.getCurrentBaseFees(),
     })
 
-    options = {
-      fee: {
-        paymentMethod,
-        gasSettings,
-      },
-    }
-
     const { wallet: SenderWallet } = await createAccount(pxe)
     sender = SenderWallet
 
     const { wallet: recipientWallet } = await createAccount(pxe)
     recipient = recipientWallet
+
+    options = {
+      from: sender.getAddress(),
+      fee: {
+        paymentMethod,
+        gasSettings,
+      },
+    }
 
     const tokenContract = await tokenService.deployToken(
       "USDC",
@@ -246,7 +247,7 @@ describe("Account Escrow Contract Happy Path", () => {
   })
 
   it("just deploys escrow contract", async () => {
-    const escrowContract = await paytoEmailService.initializeBurnerAccount(deployer, pxe, options)
+    const escrowContract = await paytoEmailService.initializeBurnerAccount(deployer, options)
 
     console.log("escrowContract", escrowContract)
   })

@@ -19,6 +19,9 @@ import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 /// TODO: From next deployment, we will have constant signing keys as
 /// validation in this contract isn't actually needed anymore.
 
+// Cache for the single admin wallet creation promise
+let obsidionDeployerFPCWalletCreationPromise: Promise<AccountWallet> | null = null
+
 /**
  * Account contract that authenticates transactions using Schnorr signatures
  * verified against a Grumpkin public key stored in an immutable encrypted note.
@@ -59,14 +62,6 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
     }
   }
 
-  async getDeploymentFunctionAndArgs() {
-    const signingPublicKey = await new Schnorr().computePublicKey(this.signingPrivateKey)
-    return {
-      constructorName: "constructor",
-      constructorArgs: [signingPublicKey.x, signingPublicKey.y],
-    }
-  }
-
   async getContractArtifact(): Promise<ContractArtifact> {
     if (this.artifact) {
       return this.artifact
@@ -79,6 +74,14 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
 
   getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
     return new SchnorrAuthWitnessProvider()
+  }
+
+  async getInitializationFunctionAndArgs() {
+    const signingPublicKey = await new Schnorr().computePublicKey(this.signingPrivateKey)
+    return {
+      constructorName: "constructor",
+      constructorArgs: [signingPublicKey.x, signingPublicKey.y],
+    }
   }
 
   async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
@@ -111,9 +114,6 @@ class SchnorrAuthWitnessProvider implements AuthWitnessProvider {
 
 // TODO: below can be ObsiidonDeployerFPCService or smth
 // this maybe makes more sense once we wanna put more logic around this contract, .eg. fee-sponsor logic.
-
-// Cache for the single admin wallet creation promise
-let obsidionDeployerFPCWalletCreationPromise: Promise<AccountWallet> | null = null
 
 export async function getObsidionDeployerFPCWallet(
   pxe: PXE,
@@ -154,14 +154,13 @@ async function _getObsidionDeployerFPCWallet(
     address =
       address ?? (await contractService.getContractAddress(DEFAULT_CONTRACTS.obsidionDeployerFPC))
 
-    if (!signingPrivateKey) {
-      const signingKeyData = await contractService.getMyscContractData(
-        MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+    signingPrivateKey =
+      signingPrivateKey ??
+      GrumpkinScalar.fromString(
+        (await contractService.getMyscContractData(
+          MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+        )) as string,
       )
-      if (signingKeyData && typeof signingKeyData === "string") {
-        signingPrivateKey = GrumpkinScalar.fromString(signingKeyData)
-      }
-    }
   }
 
   if (!address || !signingPrivateKey) {
@@ -176,18 +175,18 @@ async function _getObsidionDeployerFPCWallet(
   let completeAddress = (await pxe.getRegisteredAccounts()).find((completeAddress) =>
     completeAddress.address.equals(address),
   )
-
   if (!completeAddress) {
     const contractInstance = await contractService.getContractInstance(
       DEFAULT_CONTRACTS.obsidionDeployerFPC,
     )
-
     completeAddress = await CompleteAddress.fromSecretKeyAndInstance(
       Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
       contractInstance,
     )
   }
+
   const nodeInfo = await pxe.getNodeInfo()
   const entrypoint = obsidionDeployerService.getInterface(completeAddress, nodeInfo)
+
   return new AccountWallet(pxe, entrypoint)
 }

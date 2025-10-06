@@ -13,10 +13,10 @@ import {
   IdentityProvider,
   useContractServiceContext,
 } from "./"
-import { UseAuthenticator, UseCommunicator } from "src/hooks"
-import { StorageProvider, useStorageContext } from "./useStorageContext"
 import { IStorageAdapter } from "src/backend"
 import { IContractServiceStorage } from "@obsidion/sdk"
+import { UseAuthenticator, UseCommunicator } from "src/hooks"
+import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
  * ObsidionCoreProvider wraps the core infrastructure providers needed for the Obsidion application:
@@ -110,6 +110,7 @@ export const ObsidionAppProvider = ({
   if (!contractService) return null
   return (
     // <GoogleOAuthProvider clientId={googleClientId}>
+    <ObsidionBridgeProvider isPopup={false}>
     <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
       <AssetProvider useCommunicator={useCommunicator}>
         <UserPreferencesProvider>
@@ -119,6 +120,6 @@ export const ObsidionAppProvider = ({
         </UserPreferencesProvider>
       </AssetProvider>
     </AccountProvider>
+    </ObsidionBridgeProvider>
     // </GoogleOAuthProvider>
-  )
 }
