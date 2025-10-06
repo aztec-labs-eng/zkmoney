@@ -1,5 +1,6 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { useEffect } from "react"
+import { GoogleOAuthProvider } from "@react-oauth/google"
 import Plausible from "plausible-tracker"
 import {
   ObsidionAppProvider,
@@ -109,29 +110,33 @@ const AppInner = () => {
           <Route
             path="*"
             element={
-              <ObsidionAppProvider
-                registryUrl={getEmailRegistryURL()}
-                googleClientId={GOOGLE_CLIENT_ID}
-                useAuthenticator={useAuthenticator}
-                useCommunicator={useCommunicator}
-              >
-                <ObsidionModalProvider>
-                  <Routes>
-                    <Route path="/" element={<Main />}>
-                      <Route index element={null} />
-                      <Route path="transactions" element={null} />
-                      <Route path="apps" element={null} />
-                      <Route path="addressbook" element={null} />
-                      <Route path="email_payments" element={null} />
-                      <Route path="identity" element={null} />
-                      <Route path="note_discovery" element={null} />
-                      <Route path="getinfo" element={null} />
-                      <Route path="settings" element={null} />
-                    </Route>
-                    <Route path="*" element={<NotFound />} />
-                  </Routes>
-                </ObsidionModalProvider>
-              </ObsidionAppProvider>
+              // temp place GoogleOAuthProvider here instead of front-core
+              // cuz GoogleOAuthProvider is not supported in mobile
+              <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
+                <ObsidionAppProvider
+                  registryUrl={getEmailRegistryURL()}
+                  googleClientId={GOOGLE_CLIENT_ID}
+                  useAuthenticator={useAuthenticator}
+                  useCommunicator={useCommunicator}
+                >
+                  <ObsidionModalProvider>
+                    <Routes>
+                      <Route path="/" element={<Main />}>
+                        <Route index element={null} />
+                        <Route path="transactions" element={null} />
+                        <Route path="apps" element={null} />
+                        <Route path="addressbook" element={null} />
+                        <Route path="email_payments" element={null} />
+                        <Route path="identity" element={null} />
+                        <Route path="note_discovery" element={null} />
+                        <Route path="getinfo" element={null} />
+                        <Route path="settings" element={null} />
+                      </Route>
+                      <Route path="*" element={<NotFound />} />
+                    </Routes>
+                  </ObsidionModalProvider>
+                </ObsidionAppProvider>
+              </GoogleOAuthProvider>
             }
           />
         )}

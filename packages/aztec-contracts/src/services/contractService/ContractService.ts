@@ -26,13 +26,11 @@ import {
   FetchFunction,
 } from "./types.js"
 import {
-  CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
   MYSC_CONTRACTS_DATA,
   networks,
 } from "./constants.js"
-import { BrowserContractServiceStorage, NodeContractServiceStorage } from "./storage.js"
 import { getHardcodedArtifact } from "./utils.js"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
@@ -649,28 +647,13 @@ export class ContractService {
           },
         })
         const data = await response.json()
-        console.log("Raw artifact data keys:", Object.keys(data))
-        console.log("Artifact data sample:", JSON.stringify(data).substring(0, 500))
-
-        // Check for potentially problematic fields
-        if (data.functions && Array.isArray(data.functions)) {
-          console.log("Functions count:", data.functions.length)
-          data.functions.forEach((fn: any, idx: number) => {
-            if (idx < 3) {
-              // Log first 3 functions
-              console.log(`Function ${idx} keys:`, Object.keys(fn))
-            }
-          })
-        }
 
         try {
-          console.log("About to parse artifact with ContractArtifactSchema...")
           const artifact = ContractArtifactSchema.parse(JSON.parse(JSON.stringify(data)))
-          console.log("Artifact parsing successful!")
+
           // Keep successful artifacts in cache - don't remove them
           return artifact
         } catch (parseError) {
-          console.error("ContractArtifactSchema parsing failed:")
           console.error("Error details:", parseError)
           if (parseError instanceof Error) {
             console.error("Error message:", parseError.message)

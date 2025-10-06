@@ -1,5 +1,4 @@
 import { ReactNode } from "react"
-import { GoogleOAuthProvider } from "@react-oauth/google"
 import {
   UIConfigProvider,
   UseWindowDimensions,
@@ -12,6 +11,7 @@ import {
   EmailProvider,
   IdentityProvider,
   useContractServiceContext,
+  ObsidionBridgeProvider,
 } from "./"
 import { IStorageAdapter } from "src/backend"
 import { IContractServiceStorage } from "@obsidion/sdk"
@@ -108,18 +108,18 @@ export const ObsidionAppProvider = ({
 }) => {
   const { contractService } = useContractServiceContext()
   if (!contractService) return null
+
   return (
-    // <GoogleOAuthProvider clientId={googleClientId}>
     <ObsidionBridgeProvider isPopup={false}>
-    <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
-      <AssetProvider useCommunicator={useCommunicator}>
-        <UserPreferencesProvider>
-          <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
-            <IdentityProvider>{children}</IdentityProvider>
-          </EmailProvider>
-        </UserPreferencesProvider>
-      </AssetProvider>
-    </AccountProvider>
+      <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
+        <AssetProvider useCommunicator={useCommunicator}>
+          <UserPreferencesProvider>
+            <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
+              <IdentityProvider>{children}</IdentityProvider>
+            </EmailProvider>
+          </UserPreferencesProvider>
+        </AssetProvider>
+      </AccountProvider>
     </ObsidionBridgeProvider>
-    // </GoogleOAuthProvider>
+  )
 }

@@ -15,7 +15,7 @@
     "build:foundation": "pnpm --prefix foundation build"
   },
   "dependencies": {
-    "@aztec/aztec.js": "1.1.2",
+    "@aztec/aztec.js": "2.0.3",
     "@aztec/foundation": "workspace:*",
     "@babel/runtime": "^7.28.4",
     "@expo/metro-runtime": "~3.2.0",
