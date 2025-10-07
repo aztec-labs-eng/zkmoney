@@ -40,7 +40,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
       await AsyncStorage.removeItem("@obsidion:contracts:test")
       this.initialized = true
     } catch (error) {
-      console.warn("AsyncStorage not available for contracts, using in-memory fallback:", error)
+      // console.warn("AsyncStorage not available for contracts, using in-memory fallback:", error)
       this.useMemoryFallback = true
       this.initialized = true
     }

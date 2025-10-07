@@ -9,13 +9,13 @@ import { BarretenbergNative, Fr as FrBarretenberg } from 'bb-rn.js';
  * @returns The poseidon hash.
  */
 export async function poseidon2Hash(input: Fieldable[]): Promise<Fr> {
-  console.log("poseidon2Hash", input)
+  // console.log("poseidon2Hash", input)
   const inputFields = serializeToFields(input);
   
   const api = await BarretenbergNative.initSingleton();
   const result = await api.poseidon2Hash(inputFields.map(field => new FrBarretenberg(field.toBuffer())));
 
-  console.log("poseidon2Hash result", result.toString())
+  // console.log("poseidon2Hash result", result.toString())
   return Fr.fromBuffer(Buffer.from(result.toBuffer()));
 }
 
@@ -26,7 +26,7 @@ export async function poseidon2Hash(input: Fieldable[]): Promise<Fr> {
  * @returns The poseidon hash.
  */
 export async function poseidon2HashWithSeparator(input: Fieldable[], separator: number): Promise<Fr> {
-  console.log("poseidon2HashWithSeparator", input, separator)
+  // console.log("poseidon2HashWithSeparator", input, separator)
   const inputFields = serializeToFields(input);
   inputFields.unshift(new Fr(separator));
   // Don't add separator here - the API will add it
@@ -34,7 +34,7 @@ export async function poseidon2HashWithSeparator(input: Fieldable[], separator: 
   const api = await BarretenbergNative.initSingleton();
   const result = await api.poseidon2Hash(inputFields.map(field => new FrBarretenberg(field.toBuffer())));
 
-  console.log("poseidon2HashWithSeparator result", result.toString())
+  // console.log("poseidon2HashWithSeparator result", result.toString())
   return Fr.fromBuffer(Buffer.from(result.toBuffer()));
 }
 
@@ -53,13 +53,13 @@ export async function poseidon2HashAccumulate(input: Fieldable[]): Promise<Fr> {
  * @returns the output state, size 4.
  */
 export async function poseidon2Permutation(input: Fieldable[]): Promise<Fr[]> {
-  console.log("poseidon2Permutation", input)
+  // console.log("poseidon2Permutation", input)
   const inputFields = serializeToFields(input);
   
   const api = await BarretenbergNative.initSingleton();
   const result = await api.poseidon2Permutation(inputFields.map(field => new FrBarretenberg(field.toBuffer())));
 
-  console.log("poseidon2Permutation result", result)
+  // console.log("poseidon2Permutation result", result)
   return result.map((field: FrBarretenberg) => Fr.fromBuffer(Buffer.from(field.toBuffer())));
 }
 

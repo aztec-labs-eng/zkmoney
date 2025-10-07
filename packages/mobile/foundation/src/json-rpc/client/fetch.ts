@@ -30,7 +30,6 @@ export async function defaultFetch(
   noRetry = false,
 ): Promise<{ response: any; headers: { get: (header: string) => string | null | undefined } }> {
   log.debug(format(`JsonRpcClient.fetch`, host, '->', body));
-  console.log(`[defaultFetch] Starting fetch to ${host}`)
   let resp: Response;
   try {
     resp = await fetch(host, {
@@ -38,17 +37,15 @@ export async function defaultFetch(
       body: jsonStringify(body),
       headers: { 'content-type': 'application/json', ...extraHeaders },
     });
-    console.log(`[defaultFetch] Got response, status: ${resp.status}, ok: ${resp.ok}`)
+
   } catch (err) {
     const errorMessage = `Error fetching from host ${host}: ${inspect(err)}`;
-    console.error(`[defaultFetch] Fetch error:`, errorMessage)
     throw new Error(errorMessage);
   }
 
   let responseJson;
   try {
     responseJson = await resp.json();
-    console.log(`[defaultFetch] Parsed JSON response`)
   } catch {
     if (!resp.ok) {
       throw new Error(resp.statusText);
@@ -58,7 +55,6 @@ export async function defaultFetch(
 
   if (!resp.ok) {
     const errorMessage = `Error ${resp.status} from server ${host}: ${responseJson.error?.message || JSON.stringify(responseJson)}`;
-    console.log(`[defaultFetch] Non-OK response, throwing error:`, errorMessage)
     if (noRetry || (resp.status >= 400 && resp.status < 500)) {
       throw new NoRetryError(errorMessage);
     } else {
@@ -66,7 +62,6 @@ export async function defaultFetch(
     }
   }
 
-  console.log(`[defaultFetch] Success, returning response`)
   return { response: responseJson, headers: resp.headers };
 }
 

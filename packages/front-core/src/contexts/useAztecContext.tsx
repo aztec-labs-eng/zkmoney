@@ -73,9 +73,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     try {
       // console.time("createPXEService")
 
-      console.log("creating aztec node client")
       const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
-      console.log("aztec node client created")
       setAztecNode(node)
 
       let newPxe: PXE | null = null
@@ -83,24 +81,24 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         console.log("creating pxe client with URL:", network.pxeUrl)
 
         // Test if basic fetch works
-        try {
-          console.log("Testing basic fetch to PXE...")
-          const testResponse = await globalThis.fetch(network.pxeUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              method: "getNodeInfo",
-              params: [],
-              id: 1,
-            }),
-          })
-          console.log("Test fetch response status:", testResponse.status)
-          const testJson = await testResponse.json()
-          console.log("Test fetch response:", JSON.stringify(testJson).substring(0, 200))
-        } catch (testError) {
-          console.error("Test fetch failed:", testError)
-        }
+        // try {
+        //   console.log("Testing basic fetch to PXE...")
+        //   const testResponse = await globalThis.fetch(network.pxeUrl, {
+        //     method: "POST",
+        //     headers: { "Content-Type": "application/json" },
+        //     body: JSON.stringify({
+        //       jsonrpc: "2.0",
+        //       method: "getNodeInfo",
+        //       params: [],
+        //       id: 1,
+        //     }),
+        //   })
+        //   console.log("Test fetch response status:", testResponse.status)
+        //   const testJson = await testResponse.json()
+        //   console.log("Test fetch response:", JSON.stringify(testJson).substring(0, 200))
+        // } catch (testError) {
+        //   console.error("Test fetch failed:", testError)
+        // }
 
         // Note: We don't use the custom retry fetch for PXE because
         // it can cause issues with React Native's fetch polyfill.
@@ -114,26 +112,21 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
         config.proverEnabled = isProd
         newPxe = await createPXEService(node, config)
-      }
 
-      // Create a promise that rejects after 30 seconds (increased for mobile/network conditions)
-      const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(
-          () =>
-            reject(
-              new Error(
-                `PXE connection timeout after 30 seconds. PXE URL: ${network.pxeUrl}. Please check if the PXE server is running and accessible.`,
+        // Create a promise that rejects after 30 seconds (increased for mobile/network conditions)
+        const timeoutPromise = new Promise((_, reject) => {
+          setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `PXE connection timeout after 30 seconds. PXE URL: ${network.pxeUrl}. Please check if the PXE server is running and accessible.`,
+                ),
               ),
-            ),
-          30000,
-        )
-      })
-
-      // Race between the waitForPXE and the timeout
-      console.log("waiting for PXE to be ready...")
-      // await Promise.race([waitForPXE(newPxe), timeoutPromise])
-      console.log("PXE is ready!")
-      // console.timeEnd("createPXEService")
+            30000,
+          )
+        })
+        await Promise.race([waitForPXE(newPxe), timeoutPromise])
+      }
 
       setNetworkStatus("stable")
       return newPxe

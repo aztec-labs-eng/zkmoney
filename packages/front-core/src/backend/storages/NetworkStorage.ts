@@ -165,9 +165,7 @@ export class NetworkStorage {
   }
 
   public async getAllNetworkConfigs(): Promise<Record<string, NetworkConfig>> {
-    console.log("1")
     let configsJson = await this.storage.getItem(NETWORK_STORAGE_KEY)
-    console.log("2")
     if (!configsJson) {
       // Initialize with default networks
       // Check if any default networks don't have network.id
@@ -181,11 +179,9 @@ export class NetworkStorage {
           return network
         }),
       )
-      console.log("3")
       const configs = this.createNetworkConfigsMap(networksWithIds)
-      console.log("4")
       await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
-      console.log("5")
+
       return configs
     }
 
@@ -235,25 +231,19 @@ export class NetworkStorage {
   }
 
   public async getNetworkId(nodeUrl: string): Promise<string> {
-    console.log("6: getNetworkId called with", nodeUrl)
-
     try {
       const node = createAztecNodeClient(nodeUrl)
-      console.log("7: createAztecNodeClient returned successfully")
 
-      console.log("7.1: About to call node.getBlock(1)")
       const firstBlock = await node.getBlock(1)
 
       if (!firstBlock) {
         throw new Error("Failed to get first block")
       }
 
-      console.log("getting first block hash")
       const firstBlockHash = await firstBlock.hash()
-      console.log("9: Block hash computed", firstBlockHash.toString())
       return firstBlockHash.toString()
     } catch (error) {
-      console.log("Failed to get network id", error)
+      console.error("Failed to get network id", error)
       return ""
     }
   }

@@ -15,7 +15,7 @@ export class AsyncStorageAdapter implements IStorageAdapter {
       await AsyncStorage.removeItem("@obsidion:test")
       this.initialized = true
     } catch (error) {
-      console.warn("AsyncStorage not available, using in-memory fallback:", error)
+      // console.warn("AsyncStorage not available, using in-memory fallback:", error)
       this.useMemoryFallback = true
       this.initialized = true
     }

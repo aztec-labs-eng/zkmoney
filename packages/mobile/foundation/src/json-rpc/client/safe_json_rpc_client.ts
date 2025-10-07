@@ -195,7 +195,6 @@ export function createSafeJsonRpcClient<T extends object>(
   };
 
   const request = async (methodName: string, params: any[]): Promise<any> => {
-    console.log("request: ", methodName, params)
     if (!schemaHasMethod(schema, methodName)) {
       throw new Error(`Unspecified method ${methodName} in client schema`);
     }

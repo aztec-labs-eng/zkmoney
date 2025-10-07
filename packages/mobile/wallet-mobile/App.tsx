@@ -79,15 +79,15 @@ const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
 function AppInner() {
   console.log("AppInner...")
   const { storageAdapter } = useStorageContext()
-  console.log("storageAdapter", storageAdapter)
+  // console.log("storageAdapter", storageAdapter)
 
   const { currentNetwork, initializePXE, setPXE } = useAztecContext()
-  console.log("currentNetwork", currentNetwork)
+  // console.log("currentNetwork", currentNetwork)
 
   useEffect(() => {
     const initPXE = async () => {
       const network = await NetworkStorage.get().getNetwork()
-      console.log("network", network)
+      // console.log("network", network)
 
       if (currentNetwork !== null) {
         if (currentNetwork.pxeUrl === "") {
