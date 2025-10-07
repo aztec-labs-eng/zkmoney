@@ -19,6 +19,11 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     VERSION: "obsidion_contracts_version",
   }
 
+  // Memory fallback for when AsyncStorage is not available
+  private memoryFallback = new Map<string, string>()
+  private useMemoryFallback = false
+  private initialized = false
+
   constructor(private network: NetworkType = "testnet") {
     // Initialize asynchronously - fire and forget
     this.initialize().catch((error) => {
@@ -26,7 +31,23 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     })
   }
 
+  private async ensureInitialized() {
+    if (this.initialized) return
+
+    try {
+      // Test if AsyncStorage is working by trying to set a test key
+      await AsyncStorage.setItem("@obsidion:contracts:test", "test")
+      await AsyncStorage.removeItem("@obsidion:contracts:test")
+      this.initialized = true
+    } catch (error) {
+      console.warn("AsyncStorage not available for contracts, using in-memory fallback:", error)
+      this.useMemoryFallback = true
+      this.initialized = true
+    }
+  }
+
   private async initialize() {
+    await this.ensureInitialized()
     const localVersion = await this.getLocalVersion()
     if (!localVersion) {
       await this.setLocalVersion(CONTRACT_SERVICE_VERSION)
@@ -38,32 +59,69 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   }
 
   async getLocalVersion(): Promise<string> {
+    await this.ensureInitialized()
+
+    if (this.useMemoryFallback) {
+      return this.memoryFallback.get(this.STORAGE_KEYS.VERSION) ?? ""
+    }
+
     try {
       return (await AsyncStorage.getItem(this.STORAGE_KEYS.VERSION)) ?? ""
     } catch (error) {
-      console.warn("Error getting local version:", error)
-      return ""
+      console.warn("Error getting local version, falling back to memory:", error)
+      this.useMemoryFallback = true
+      return this.memoryFallback.get(this.STORAGE_KEYS.VERSION) ?? ""
     }
   }
 
   async setLocalVersion(version: string): Promise<void> {
+    await this.ensureInitialized()
+
+    if (this.useMemoryFallback) {
+      this.memoryFallback.set(this.STORAGE_KEYS.VERSION, version)
+      return
+    }
+
     try {
       await AsyncStorage.setItem(this.STORAGE_KEYS.VERSION, version)
     } catch (error) {
-      console.warn("Error setting local version:", error)
+      console.warn("Error setting local version, falling back to memory:", error)
+      this.useMemoryFallback = true
+      this.memoryFallback.set(this.STORAGE_KEYS.VERSION, version)
     }
   }
 
   //––– Generic helpers to load/save a network-map from AsyncStorage –––
   private async loadMap<T>(key: keyof typeof this.STORAGE_KEYS): Promise<Record<string, T>> {
+    await this.ensureInitialized()
+
+    if (this.useMemoryFallback) {
+      const raw = this.memoryFallback.get(this.STORAGE_KEYS[key])
+      if (!raw) return {}
+      try {
+        const all = JSON.parse(raw) as NetworkMap<T>
+        return (all[this.network] as Record<string, T>) ?? {}
+      } catch (e) {
+        return {}
+      }
+    }
+
     try {
       const raw = await AsyncStorage.getItem(this.STORAGE_KEYS[key])
       if (!raw) return {}
       const all = JSON.parse(raw) as NetworkMap<T>
       return (all[this.network] as Record<string, T>) ?? {}
     } catch (e) {
-      console.warn(`Error loading ${key} for ${this.network}:`, e)
-      return {}
+      console.warn(`Error loading ${key} for ${this.network}, falling back to memory:`, e)
+      this.useMemoryFallback = true
+      const raw = this.memoryFallback.get(this.STORAGE_KEYS[key])
+      if (!raw) return {}
+      try {
+        const all = JSON.parse(raw) as NetworkMap<T>
+        return (all[this.network] as Record<string, T>) ?? {}
+      } catch (parseError) {
+        return {}
+      }
     }
   }
 
@@ -71,13 +129,31 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     key: keyof typeof this.STORAGE_KEYS,
     mapForThisNetwork: Record<string, T>,
   ): Promise<void> {
+    await this.ensureInitialized()
+
+    const prepareData = (existingRaw: string | null | undefined): string => {
+      const all = existingRaw ? (JSON.parse(existingRaw) as NetworkMap<T>) : ({} as NetworkMap<T>)
+      all[this.network] = mapForThisNetwork
+      return JSON.stringify(all)
+    }
+
+    if (this.useMemoryFallback) {
+      const raw = this.memoryFallback.get(this.STORAGE_KEYS[key])
+      const newData = prepareData(raw)
+      this.memoryFallback.set(this.STORAGE_KEYS[key], newData)
+      return
+    }
+
     try {
       const raw = await AsyncStorage.getItem(this.STORAGE_KEYS[key])
-      const all = raw ? (JSON.parse(raw) as NetworkMap<T>) : ({} as NetworkMap<T>)
-      all[this.network] = mapForThisNetwork
-      await AsyncStorage.setItem(this.STORAGE_KEYS[key], JSON.stringify(all))
+      const newData = prepareData(raw)
+      await AsyncStorage.setItem(this.STORAGE_KEYS[key], newData)
     } catch (e) {
-      console.warn(`Error saving ${key} for ${this.network}:`, e)
+      console.warn(`Error saving ${key} for ${this.network}, falling back to memory:`, e)
+      this.useMemoryFallback = true
+      const raw = this.memoryFallback.get(this.STORAGE_KEYS[key])
+      const newData = prepareData(raw)
+      this.memoryFallback.set(this.STORAGE_KEYS[key], newData)
     }
   }
 
@@ -186,25 +262,49 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
 
   //––– Clear everything for *this* network –––
   async clear(): Promise<void> {
+    await this.ensureInitialized()
+
     try {
       await this.saveMap<string>("ARTIFACT_HASH", {})
       await this.saveMap<ContractInstanceWithAddress>("INSTANCES", {})
       await this.saveMap<MyscContractData>("MYSC", {})
       await this.clearContractAddressMap()
       this.artifactCache.clear()
-      await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)
+
+      if (this.useMemoryFallback) {
+        this.memoryFallback.delete(this.STORAGE_KEYS.VERSION)
+      } else {
+        await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)
+      }
     } catch (error) {
-      console.warn("Error clearing AsyncStorage:", error)
+      console.warn("Error clearing storage, falling back to memory:", error)
+      this.useMemoryFallback = true
+      this.memoryFallback.clear()
+      this.artifactCache.clear()
     }
   }
 
   async clearAll(): Promise<void> {
+    await this.ensureInitialized()
+
     this.network = "testnet"
     this.artifactCache = new Map()
-    await AsyncStorage.removeItem(this.STORAGE_KEYS.ARTIFACT_HASH)
-    await AsyncStorage.removeItem(this.STORAGE_KEYS.INSTANCES)
-    await AsyncStorage.removeItem(this.STORAGE_KEYS.ADDRESSES)
-    await AsyncStorage.removeItem(this.STORAGE_KEYS.MYSC)
-    await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)
+
+    if (this.useMemoryFallback) {
+      this.memoryFallback.clear()
+      return
+    }
+
+    try {
+      await AsyncStorage.removeItem(this.STORAGE_KEYS.ARTIFACT_HASH)
+      await AsyncStorage.removeItem(this.STORAGE_KEYS.INSTANCES)
+      await AsyncStorage.removeItem(this.STORAGE_KEYS.ADDRESSES)
+      await AsyncStorage.removeItem(this.STORAGE_KEYS.MYSC)
+      await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)
+    } catch (error) {
+      console.warn("Error clearing all storage, falling back to memory:", error)
+      this.useMemoryFallback = true
+      this.memoryFallback.clear()
+    }
   }
 }

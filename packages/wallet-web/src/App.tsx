@@ -8,6 +8,7 @@ import {
   useContractServiceContext,
   useAztecContext,
   useStorageContext,
+  ObsidionBridgeProvider,
 } from "@obsidion/front-core"
 import "./index.css"
 import { ObsidionModalProvider } from "./contexts"
@@ -112,30 +113,33 @@ const AppInner = () => {
             element={
               // temp place GoogleOAuthProvider here instead of front-core
               // cuz GoogleOAuthProvider is not supported in mobile
+
               <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-                <ObsidionAppProvider
-                  registryUrl={getEmailRegistryURL()}
-                  googleClientId={GOOGLE_CLIENT_ID}
-                  useAuthenticator={useAuthenticator}
-                  useCommunicator={useCommunicator}
-                >
-                  <ObsidionModalProvider>
-                    <Routes>
-                      <Route path="/" element={<Main />}>
-                        <Route index element={null} />
-                        <Route path="transactions" element={null} />
-                        <Route path="apps" element={null} />
-                        <Route path="addressbook" element={null} />
-                        <Route path="email_payments" element={null} />
-                        <Route path="identity" element={null} />
-                        <Route path="note_discovery" element={null} />
-                        <Route path="getinfo" element={null} />
-                        <Route path="settings" element={null} />
-                      </Route>
-                      <Route path="*" element={<NotFound />} />
-                    </Routes>
-                  </ObsidionModalProvider>
-                </ObsidionAppProvider>
+                <ObsidionBridgeProvider isPopup={false}>
+                  <ObsidionAppProvider
+                    registryUrl={getEmailRegistryURL()}
+                    googleClientId={GOOGLE_CLIENT_ID}
+                    useAuthenticator={useAuthenticator}
+                    useCommunicator={useCommunicator}
+                  >
+                    <ObsidionModalProvider>
+                      <Routes>
+                        <Route path="/" element={<Main />}>
+                          <Route index element={null} />
+                          <Route path="transactions" element={null} />
+                          <Route path="apps" element={null} />
+                          <Route path="addressbook" element={null} />
+                          <Route path="email_payments" element={null} />
+                          <Route path="identity" element={null} />
+                          <Route path="note_discovery" element={null} />
+                          <Route path="getinfo" element={null} />
+                          <Route path="settings" element={null} />
+                        </Route>
+                        <Route path="*" element={<NotFound />} />
+                      </Routes>
+                    </ObsidionModalProvider>
+                  </ObsidionAppProvider>
+                </ObsidionBridgeProvider>
               </GoogleOAuthProvider>
             }
           />

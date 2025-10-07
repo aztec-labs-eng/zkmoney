@@ -94,7 +94,7 @@ function AppInner() {
           let currentNetworkCopy = currentNetwork
           // For React Native, localhost doesn't work - need to use host machine's IP
           // Use environment variable or default to empty (will create in-app PXE)
-          const pxeUrl = process.env.PXE_URL || "http://localhost:8080"
+          const pxeUrl = process.env.PXE_URL || "http://10.76.22.5:8080"
           currentNetworkCopy.pxeUrl = pxeUrl
           console.log("Setting PXE URL to:", pxeUrl)
           await NetworkStorage.get().updateNetwork(currentNetworkCopy.name, currentNetworkCopy)

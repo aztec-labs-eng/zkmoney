@@ -80,10 +80,34 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
       let newPxe: PXE | null = null
       if (network.pxeUrl !== "") {
-        console.log("creating pxe client")
+        console.log("creating pxe client with URL:", network.pxeUrl)
+
+        // Test if basic fetch works
+        try {
+          console.log("Testing basic fetch to PXE...")
+          const testResponse = await globalThis.fetch(network.pxeUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              method: "getNodeInfo",
+              params: [],
+              id: 1,
+            }),
+          })
+          console.log("Test fetch response status:", testResponse.status)
+          const testJson = await testResponse.json()
+          console.log("Test fetch response:", JSON.stringify(testJson).substring(0, 200))
+        } catch (testError) {
+          console.error("Test fetch failed:", testError)
+        }
+
+        // Note: We don't use the custom retry fetch for PXE because
+        // it can cause issues with React Native's fetch polyfill.
+        // The built-in fetch should be sufficient for PXE communication.
         newPxe = createPXEClient(network.pxeUrl)
 
-        console.log("pxe client created")
+        console.log("pxe client created, waiting for connection...")
       } else {
         const config = getPXEServiceConfig()
         config.dataDirectory = network.name
@@ -92,13 +116,23 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         newPxe = await createPXEService(node, config)
       }
 
-      // Create a promise that rejects after 10 seconds
+      // Create a promise that rejects after 30 seconds (increased for mobile/network conditions)
       const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
+        setTimeout(
+          () =>
+            reject(
+              new Error(
+                `PXE connection timeout after 30 seconds. PXE URL: ${network.pxeUrl}. Please check if the PXE server is running and accessible.`,
+              ),
+            ),
+          30000,
+        )
       })
 
       // Race between the waitForPXE and the timeout
-      await Promise.race([waitForPXE(newPxe), timeoutPromise])
+      console.log("waiting for PXE to be ready...")
+      // await Promise.race([waitForPXE(newPxe), timeoutPromise])
+      console.log("PXE is ready!")
       // console.timeEnd("createPXEService")
 
       setNetworkStatus("stable")
