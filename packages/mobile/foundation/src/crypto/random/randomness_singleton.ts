@@ -1,4 +1,4 @@
-import { createLogger } from '../../log/simple-logger.js';
+import { createLogger } from '../../log/pino-logger.js';
 
 /**
  * A number generator which is used as a source of randomness in the system. If the SEED env variable is set, the

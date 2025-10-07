@@ -28,11 +28,13 @@ export async function pedersenCommit(input: Buffer[], offset = 0) {
  * @returns The pedersen hash.
  */
 export async function pedersenHash(input: Fieldable[], index = 0): Promise<Fr> {
+  console.log("pedersenHash", input, index)
   const inputFields = serializeToFields(input);
   
   const api = await BarretenbergNative.initSingleton();
   const hash = await api.pedersenHash(inputFields.map(i => FrBarretenberg.fromBuffer(i.toBuffer())), index);
-  
+  console.log("pedersenHash result", hash.toString())
+
   return Fr.fromBuffer(Buffer.from(hash.toBuffer()));
 }
 
@@ -40,8 +42,9 @@ export async function pedersenHash(input: Fieldable[], index = 0): Promise<Fr> {
  * Create a pedersen hash from an arbitrary length buffer.
  */
 export async function pedersenHashBuffer(input: Buffer, index = 0) {
+  console.log("pedersenHashBuffer", input, index)
   const api = await BarretenbergNative.initSingleton();
   const result = await api.pedersenHashBuffer(new Uint8Array(input), index);
-  
+  console.log("pedersenHashBuffer result", result.toString())
   return Buffer.from(result.toBuffer());
 }

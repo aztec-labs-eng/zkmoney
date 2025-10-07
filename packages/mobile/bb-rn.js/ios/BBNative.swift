@@ -193,48 +193,58 @@ class BBNative: NSObject {
         case "pedersen_commit":
             let inputs = try parseDataArray(args[0])
             let hashIndex = try parseUInt32(args[1])
-            return BBSwift.pedersenCommit(inputs: inputs, hashIndex: hashIndex)
+            let result = BBSwift.pedersenCommit(inputs: inputs, hashIndex: hashIndex)
+            return Array(result)
             
         case "pedersen_hash":
             let inputs = try parseDataArray(args[0])
             let hashIndex = try parseUInt32(args[1])
-            return BBSwift.pedersenHash(inputs: inputs, hashIndex: hashIndex)
+            let result = BBSwift.pedersenHash(inputs: inputs, hashIndex: hashIndex)
+            return Array(result)
             
         case "pedersen_hashes":
             let inputs = try parseDataArray(args[0])
             let hashIndex = try parseUInt32(args[1])
-            return BBSwift.pedersenHashes(inputs: inputs, hashIndex: hashIndex)
+            let result = BBSwift.pedersenHashes(inputs: inputs, hashIndex: hashIndex)
+            return Array(result)
             
         case "pedersen_hash_buffer":
             let inputs = try parseData(args[0])
             let hashIndex = try parseUInt32(args[1])
-            return BBSwift.pedersenHashBuffer(inputs: inputs, hashIndex: hashIndex)
+            let result = BBSwift.pedersenHashBuffer(inputs: inputs, hashIndex: hashIndex)
+            return Array(result)
             
         // MARK: Poseidon2 Functions
         case "poseidon2_hash":
             let inputs = try parseDataArray(args[0])
-            return BBSwift.poseidon2Hash(inputs: inputs)
+            let result = BBSwift.poseidon2Hash(inputs: inputs)
+            return Array(result)
             
         case "poseidon2_hashes":
             let inputs = try parseDataArray(args[0])
-            return BBSwift.poseidon2Hashes(inputs: inputs)
+            let result = BBSwift.poseidon2Hashes(inputs: inputs)
+            return Array(result)
             
         case "poseidon2_permutation":
             let inputs = try parseDataArray(args[0])
-            return BBSwift.poseidon2Permutation(inputs: inputs)
+            let result = BBSwift.poseidon2Permutation(inputs: inputs)
+            return Array(result)
             
         case "poseidon2_hash_accumulate":
             let inputs = try parseDataArray(args[0])
-            return BBSwift.poseidon2HashAccumulate(inputs: inputs)
+            let result = BBSwift.poseidon2HashAccumulate(inputs: inputs)
+            return Array(result)
             
         // MARK: Blake2s Functions
         case "blake2s":
             let data = try parseData(args[0])
-            return BBSwift.blake2s(data: data)
+            let result = BBSwift.blake2s(data: data)
+            return Array(result)
             
         case "blake2s_to_field_":
             let data = try parseData(args[0])
-            return BBSwift.blake2sToField(data: data)
+            let result = BBSwift.blake2sToField(data: data)
+            return Array(result)
             
         // MARK: AES Functions
         case "aes_encrypt_buffer_cbc":
@@ -245,7 +255,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.aesEncrypt(data: input, iv: iv, key: key) else {
                 throw NSError(domain: "BBNative", code: 100, userInfo: [NSLocalizedDescriptionKey: "AES encryption failed"])
             }
-            return result
+            return Array(result)
             
         case "aes_decrypt_buffer_cbc":
             let input = try parseData(args[0])
@@ -254,7 +264,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.aesDecrypt(data: input, iv: iv, key: key) else {
                 throw NSError(domain: "BBNative", code: 101, userInfo: [NSLocalizedDescriptionKey: "AES decryption failed"])
             }
-            return result
+            return Array(result)
             
         // MARK: ECDSA secp256k1 Functions
         case "ecdsa_compute_public_key":
@@ -262,7 +272,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.ecdsaComputePublicKey(privateKey: privateKey) else {
                 throw NSError(domain: "BBNative", code: 102, userInfo: [NSLocalizedDescriptionKey: "ECDSA compute public key failed"])
             }
-            return result
+            return Array(result)
             
         case "ecdsa_construct_signature":
             let message = try parseData(args[0])
@@ -270,7 +280,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.ecdsaConstructSignature(message: message, privateKey: privateKey) else {
                 throw NSError(domain: "BBNative", code: 103, userInfo: [NSLocalizedDescriptionKey: "ECDSA signature construction failed"])
             }
-            return result
+            return Array(result)
             
         case "ecdsa_recover_public_key_from_signature":
             let message = try parseData(args[0])
@@ -280,7 +290,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.ecdsaRecoverPublicKey(message: message, sigR: sigR, sigS: sigS, sigV: sigV) else {
                 throw NSError(domain: "BBNative", code: 104, userInfo: [NSLocalizedDescriptionKey: "ECDSA public key recovery failed"])
             }
-            return result
+            return Array(result)
             
         case "ecdsa_verify_signature":
             let message = try parseData(args[0])
@@ -296,7 +306,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.ecdsaR1ComputePublicKey(privateKey: privateKey) else {
                 throw NSError(domain: "BBNative", code: 105, userInfo: [NSLocalizedDescriptionKey: "ECDSA-R1 compute public key failed"])
             }
-            return result
+            return Array(result)
             
         case "ecdsa_r1_construct_signature":
             let message = try parseData(args[0])
@@ -304,7 +314,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.ecdsaR1ConstructSignature(message: message, privateKey: privateKey) else {
                 throw NSError(domain: "BBNative", code: 106, userInfo: [NSLocalizedDescriptionKey: "ECDSA-R1 signature construction failed"])
             }
-            return result
+            return Array(result)
             
         case "ecdsa_r1_recover_public_key_from_signature":
             let message = try parseData(args[0])
@@ -314,7 +324,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.ecdsaR1RecoverPublicKey(message: message, sigR: sigR, sigS: sigS, sigV: sigV) else {
                 throw NSError(domain: "BBNative", code: 107, userInfo: [NSLocalizedDescriptionKey: "ECDSA-R1 public key recovery failed"])
             }
-            return result
+            return Array(result)
             
         case "ecdsa_r1_verify_signature":
             let message = try parseData(args[0])
@@ -331,7 +341,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.grumpkinMultiply(point: point, scalar: scalar) else {
                 throw NSError(domain: "BBNative", code: 108, userInfo: [NSLocalizedDescriptionKey: "Grumpkin multiplication failed"])
             }
-            return result
+            return Array(result)
             
         case "grumpkin_add":
             let pointA = try parseData(args[0])
@@ -339,7 +349,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.grumpkinAdd(pointA: pointA, pointB: pointB) else {
                 throw NSError(domain: "BBNative", code: 109, userInfo: [NSLocalizedDescriptionKey: "Grumpkin addition failed"])
             }
-            return result
+            return Array(result)
             
         case "grumpkin_batch_mul":
             let points = try parseData(args[0])
@@ -348,17 +358,18 @@ class BBNative: NSObject {
             guard let result = BBSwift.grumpkinBatchMultiply(points: points, scalar: scalar, numPoints: numPoints) else {
                 throw NSError(domain: "BBNative", code: 110, userInfo: [NSLocalizedDescriptionKey: "Grumpkin batch multiplication failed"])
             }
-            return result
+            return Array(result)
             
         case "grumpkin_get_random_scalar":
-            return BBSwift.grumpkinRandomScalar()
+            let result = BBSwift.grumpkinRandomScalar()
+            return Array(result)
             
         case "grumpkin_reduce512_buffer":
             let input = try parseData(args[0])
             guard let result = BBSwift.grumpkinReduce512Buffer(input: input) else {
                 throw NSError(domain: "BBNative", code: 111, userInfo: [NSLocalizedDescriptionKey: "Grumpkin reduce512 failed"])
             }
-            return result
+            return Array(result)
             
         // MARK: Schnorr Functions
         case "schnorr_compute_public_key":
@@ -366,7 +377,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.schnorrComputePublicKey(privateKey: privateKey) else {
                 throw NSError(domain: "BBNative", code: 112, userInfo: [NSLocalizedDescriptionKey: "Schnorr compute public key failed"])
             }
-            return result
+            return Array(result)
             
         case "schnorr_construct_signature":
             let message = try parseData(args[0])
@@ -374,7 +385,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.schnorrConstructSignature(message: message, privateKey: privateKey) else {
                 throw NSError(domain: "BBNative", code: 113, userInfo: [NSLocalizedDescriptionKey: "Schnorr signature construction failed"])
             }
-            return result
+            return Array(result)
             
         case "schnorr_verify_signature":
             let message = try parseData(args[0])
@@ -388,7 +399,7 @@ class BBNative: NSObject {
             guard let result = BBSwift.schnorrCreateMultisigPublicKey(publicKey: publicKey) else {
                 throw NSError(domain: "BBNative", code: 114, userInfo: [NSLocalizedDescriptionKey: "Schnorr multisig public key creation failed"])
             }
-            return result
+            return Array(result)
             
         // MARK: Secp256k1 Functions
         case "secp256k1_mul":
@@ -397,22 +408,24 @@ class BBNative: NSObject {
             guard let result = BBSwift.secp256k1Mul(point: point, scalar: scalar) else {
                 throw NSError(domain: "BBNative", code: 115, userInfo: [NSLocalizedDescriptionKey: "Secp256k1 multiplication failed"])
             }
-            return result
+            return Array(result)
             
         case "secp256k1_get_random_scalar":
-            return BBSwift.secp256k1GetRandomScalar()
+            let result = BBSwift.secp256k1GetRandomScalar()
+            return Array(result)
             
         case "secp256k1_reduce512_buffer":
             let input = try parseData(args[0])
             guard let result = BBSwift.secp256k1Reduce512Buffer(input: input) else {
                 throw NSError(domain: "BBNative", code: 116, userInfo: [NSLocalizedDescriptionKey: "Secp256k1 reduce512 failed"])
             }
-            return result
+            return Array(result)
             
         // MARK: BN254 Functions
         case "bn254_fr_sqrt":
             let fr = try parseData(args[0])
-            return BBSwift.bn254FrSqrt(fr: fr)
+            let result = BBSwift.bn254FrSqrt(fr: fr)
+            return Array(result)
             
         // MARK: ACIR Functions
         case "acir_vk_as_fields_mega_honk":

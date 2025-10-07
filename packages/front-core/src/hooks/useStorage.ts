@@ -22,6 +22,8 @@ export const useStorage = (env: string, _storageAdapter: IStorageAdapter) => {
   const [storageAdapter, setStorageAdapter] = useState<IStorageAdapter | null>(null)
   useEffect(() => {
     const initStorage = async () => {
+      console.log("initStorage...")
+      console.log("env", env)
       if (storageAdapter || !env) return
 
       UIConfigStorage.get(_storageAdapter)

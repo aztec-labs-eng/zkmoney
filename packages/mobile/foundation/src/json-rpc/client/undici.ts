@@ -1,6 +1,6 @@
 import { Agent, type Dispatcher } from 'undici';
 
-import { createLogger } from '../../log/simple-logger.js';
+import { createLogger } from '../../log/pino-logger.js';
 import { NoRetryError } from '../../retry/index.js';
 import { jsonStringify } from '../convert.js';
 import type { JsonRpcFetch } from './fetch.js';

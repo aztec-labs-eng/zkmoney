@@ -1,6 +1,7 @@
 // import { Fr } from '@aztec/foundation/fields';
 
 import { Fr } from '../fields/index.js';
+
 import { MerkleTreeCalculator } from './merkle_tree_calculator.js';
 
 describe('merkle tree root calculator', () => {

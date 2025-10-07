@@ -5,6 +5,8 @@
   "private": true,
   "license": "(MIT-0 OR Apache-2.0)",
   "scripts": {
+    "dev": "npx react-native start --reset-cache",
+    "clear": "rm -rf \"$(xcrun simctl get_app_container A5850C1C-9AF3-41EA-801E-98F1A2DB7A3C com.anonymous.walletmobile data)/Library/AsyncStorage\"",
     "android": "npx expo start --android",
     "ios": "EXPO_IOS_SIMULATOR_DEVICE_NAME='iPhone 16' npx expo start --ios --go --clear --port 5273",
     "ios:build": "pnpm build:all && EXPO_IOS_SIMULATOR_DEVICE_NAME='iPhone 16' npx expo start --ios --go --clear --port 5273",
@@ -12,7 +14,7 @@
     "build:all": "pnpm build:sdk && pnpm build:core && pnpm build:foundation",
     "build:core": "pnpm --prefix ../../front-core build",
     "build:sdk": "pnpm --prefix ../../aztec-contracts build",
-    "build:foundation": "pnpm --prefix foundation build"
+    "build:foundation": "pnpm --prefix ../foundation build"
   },
   "dependencies": {
     "@aztec/aztec.js": "2.0.3",

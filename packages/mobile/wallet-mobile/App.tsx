@@ -86,10 +86,17 @@ function AppInner() {
 
   useEffect(() => {
     const initPXE = async () => {
+      const network = await NetworkStorage.get().getNetwork()
+      console.log("network", network)
+
       if (currentNetwork !== null) {
         if (currentNetwork.pxeUrl === "") {
           let currentNetworkCopy = currentNetwork
-          currentNetworkCopy.pxeUrl = "http://localhost:8080"
+          // For React Native, localhost doesn't work - need to use host machine's IP
+          // Use environment variable or default to empty (will create in-app PXE)
+          const pxeUrl = process.env.PXE_URL || "http://localhost:8080"
+          currentNetworkCopy.pxeUrl = pxeUrl
+          console.log("Setting PXE URL to:", pxeUrl)
           await NetworkStorage.get().updateNetwork(currentNetworkCopy.name, currentNetworkCopy)
         }
 
@@ -126,7 +133,8 @@ export default function App() {
     )
 
     console.log("Creating storage adapters...")
-    const envValue = process.env.ENV
+    // const envValue = process.env.ENV
+    const envValue = "production"
     console.log("env value:", envValue, typeof envValue)
 
     const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"

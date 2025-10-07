@@ -97,7 +97,7 @@ importers:
         version: 2.23.7(typescript@5.7.3)(zod@3.25.76)
       vite-plugin-wasm:
         specifier: ^3.3.0
-        version: 3.5.0(vite@6.3.6(@types/node@18.19.129)(jiti@1.21.7)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0)(yaml@2.8.1))
+        version: 3.5.0(vite@5.4.20(@types/node@18.19.129)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0))
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.129)(jsdom@25.0.1)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0)
@@ -326,6 +326,9 @@ importers:
       '@aztec/ethereum':
         specifier: 2.0.3
         version: 2.0.3(typescript@5.7.3)
+      '@aztec/foundation':
+        specifier: 2.0.3
+        version: 2.0.3
       '@aztec/pxe':
         specifier: 2.0.3
         version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
@@ -530,20 +533,14 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0
       '@noble/curves':
-        specifier: ^1.2.0
-        version: 1.9.7
+        specifier: '=1.7.0'
+        version: 1.7.0
       bb-rn.js:
         specifier: workspace:*
         version: link:../bb-rn.js
       bn.js:
         specifier: ^5.2.1
         version: 5.2.2
-      buffer:
-        specifier: ^6.0.3
-        version: 6.0.3
-      colorette:
-        specifier: ^2.0.20
-        version: 2.0.20
       detect-node:
         specifier: ^2.1.0
         version: 2.1.0
@@ -574,21 +571,9 @@ importers:
       pako:
         specifier: ^2.1.0
         version: 2.1.0
-      pino:
-        specifier: ^9.5.0
-        version: 9.13.0
-      pino-pretty:
-        specifier: ^13.0.0
-        version: 13.1.1
-      pretty-format:
-        specifier: ^29.0.0
-        version: 29.7.0
       sha3:
         specifier: ^2.1.4
         version: 2.1.4
-      tslib:
-        specifier: ^2.6.0
-        version: 2.8.1
       undici:
         specifier: ^5.28.5
         version: 5.29.0
@@ -638,9 +623,6 @@ importers:
       '@types/pako':
         specifier: ^2.0.0
         version: 2.0.4
-      '@types/pretty-format':
-        specifier: ^24.3.0
-        version: 24.3.0
       '@types/supertest':
         specifier: ^2.0.12
         version: 2.0.16
@@ -677,9 +659,6 @@ importers:
       supertest:
         specifier: ^6.3.3
         version: 6.3.4
-      ts-jest:
-        specifier: ^29.4.0
-        version: 29.4.4(@babel/core@7.28.4)(@jest/transform@30.2.0)(@jest/types@30.2.0)(babel-jest@30.2.0(@babel/core@7.28.4))(esbuild@0.25.10)(jest-util@30.2.0)(jest@30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.8.3)))(typescript@5.8.3)
       ts-node:
         specifier: ^10.9.1
         version: 10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.8.3)
@@ -4218,10 +4197,6 @@ packages:
 
   '@types/pako@2.0.4':
     resolution: {integrity: sha512-VWDCbrLeVXJM9fihYodcLiIv0ku+AlOa/TQ1SvYOaBuyrSKgEcro95LJyIsJ4vSo6BXIxOKxiJAat04CmST9Fw==}
-
-  '@types/pretty-format@24.3.0':
-    resolution: {integrity: sha512-y7NafihMfNH0UxgStB00yf76GUGsYROpD7Pg9qa3LD4SkH7Y2UGnGepESRTbpfU0L3zuUBMkSmDJToW6p7f6lA==}
-    deprecated: This is a stub types definition. pretty-format provides its own type definitions, so you do not need this installed.
 
   '@types/prop-types@15.7.15':
     resolution: {integrity: sha512-F6bEyamV9jKGAFBEmlQnesRPGOQqS2+Uwi0Em15xenOxHaf2hv6L8YCVn3rPdPJOiJfPiCnLIRyvwVaqMY3MIw==}
@@ -17761,10 +17736,6 @@ snapshots:
 
   '@types/pako@2.0.4': {}
 
-  '@types/pretty-format@24.3.0':
-    dependencies:
-      pretty-format: 29.7.0
-
   '@types/prop-types@15.7.15': {}
 
   '@types/qs@6.14.0': {}
@@ -25369,7 +25340,7 @@ snapshots:
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/curves': 1.9.7
-      '@noble/hashes': 1.6.1
+      '@noble/hashes': 1.8.0
       '@scure/bip32': 1.6.0
       '@scure/bip39': 1.5.0
       abitype: 1.0.7(typescript@5.7.3)(zod@3.25.76)
@@ -25397,7 +25368,7 @@ snapshots:
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/curves': 1.9.7
-      '@noble/hashes': 1.7.1
+      '@noble/hashes': 1.8.0
       '@scure/bip32': 1.6.2
       '@scure/bip39': 1.5.4
       abitype: 1.0.8(typescript@5.7.3)(zod@3.25.76)
@@ -25411,7 +25382,7 @@ snapshots:
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/curves': 1.9.7
-      '@noble/hashes': 1.7.1
+      '@noble/hashes': 1.8.0
       '@scure/bip32': 1.6.2
       '@scure/bip39': 1.5.4
       abitype: 1.0.8(typescript@5.8.3)(zod@3.25.76)
@@ -28631,9 +28602,9 @@ snapshots:
     dependencies:
       lib-esm: 0.4.2
 
-  vite-plugin-wasm@3.5.0(vite@6.3.6(@types/node@18.19.129)(jiti@1.21.7)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0)(yaml@2.8.1)):
+  vite-plugin-wasm@3.5.0(vite@5.4.20(@types/node@18.19.129)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0)):
     dependencies:
-      vite: 6.3.6(@types/node@18.19.129)(jiti@1.21.7)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0)(yaml@2.8.1)
+      vite: 5.4.20(@types/node@18.19.129)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0)
 
   vite@5.4.20(@types/node@18.19.129)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0):
     dependencies:

@@ -1,8 +1,9 @@
 
+import { BarretenbergNative } from 'bb-rn.js';
+
 import { inspect } from 'util';
 import { Buffer } from 'buffer';
-// import { BarretenbergNative } from 'bb-rn.js';
-import { BarretenbergNative } from 'bb-rn.js';
+
 
 import { toBigIntBE, toBufferBE } from '../bigint-buffer/index.js';
 import { randomBytes } from '../crypto/random/index.js';

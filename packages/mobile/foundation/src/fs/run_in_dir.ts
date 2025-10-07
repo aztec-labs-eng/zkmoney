@@ -1,7 +1,7 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
 
-import { createLogger } from '../log/simple-logger.js';
+import { createLogger } from '../log/pino-logger.js';
 
 // Create a random directory underneath a 'base' directory
 // Calls a provided method, ensures the random directory is cleaned up afterwards unless the operation fails

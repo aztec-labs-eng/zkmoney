@@ -1,4 +1,4 @@
-import { createLogger } from '../log/simple-logger.js';
+import { createLogger } from '../log/pino-logger.js';
 
 /** Returns current datetime. */
 export class DateProvider {

@@ -1,11 +1,11 @@
 import { toBufferBE } from '../../bigint-buffer/index.js';
-import { setupCustomSnapshotSerializers } from '../../testing/index.js';
+// import { setupCustomSnapshotSerializers } from '../../testing/index.js';
 import { pedersenCommit, pedersenHash, pedersenHashBuffer } from './index.js';
 
 describe('pedersen', () => {
-  beforeAll(() => {
-    setupCustomSnapshotSerializers(expect);
-  });
+  // beforeAll(() => {
+  //   setupCustomSnapshotSerializers(expect);
+  // });
 
   it('pedersen commit', async () => {
     const r = await pedersenCommit([toBufferBE(1n, 32), toBufferBE(1n, 32)]);

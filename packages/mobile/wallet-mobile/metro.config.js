@@ -74,6 +74,21 @@ config.resolver.extraNodeModules = {
 
 // Custom resolver to handle SVG files and problematic imports
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // Block fs and fs/promises - these are Node.js modules that can't work in React Native
+  if (moduleName === "fs/promises" || moduleName === "fs") {
+    return {
+      type: "empty",
+    }
+  }
+
+  // Mock @aztec/ethereum - contains Node.js-specific L1 deployment code not needed for mobile
+  if (moduleName === "@aztec/ethereum" || moduleName.startsWith("@aztec/ethereum/")) {
+    return {
+      filePath: path.resolve(__dirname, "mocks/@aztec/ethereum.ts"),
+      type: "sourceFile",
+    }
+  }
+
   // PRIORITY: Redirect ALL @aztec/foundation imports to our forked version
   // This handles imports from front-core, aztec-contracts, and anywhere else
   if (moduleName.startsWith("@aztec/foundation")) {

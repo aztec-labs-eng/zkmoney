@@ -7,7 +7,7 @@ import {
   type PXE,
   waitForPXE,
 } from "@aztec/aztec.js"
-import type { ExtendedViemWalletClient } from "@aztec/ethereum"
+// import type { ExtendedViemWalletClient } from "@aztec/ethereum"
 import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
 import { L1_CHAIN_ID } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
@@ -16,7 +16,7 @@ import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 interface AztecContextProps {
   pxe: PXE | null
   aztecNode: AztecNode | null
-  l1Client: ExtendedViemWalletClient | null
+  // l1Client: ExtendedViemWalletClient | null
   networkStatus: NetworkStatus | null
   currentNetwork: NetworkConfig | null
   setCurrentNetwork: (network: NetworkConfig) => void
@@ -33,7 +33,7 @@ const AztecContext = createContext<AztecContextProps | undefined>(undefined)
 export const AztecProvider = ({ children }: { children: ReactNode }) => {
   const [pxe, setPXE] = useState<PXE | null>(null)
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
-  const [l1Client, setL1Client] = useState<ExtendedViemWalletClient | null>(null)
+  // const [l1Client, setL1Client] = useState<ExtendedViemWalletClient | null>(null)
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
 
   const [networks, setNetworks] = useState<NetworkConfig[]>([])
@@ -42,11 +42,15 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
   // Load networks from storage on initial load
   useEffect(() => {
     const loadNetworks = async () => {
+      console.log("loading networks")
       const storedNetworks = await NetworkStorage.get().getAllNetworkConfigs()
+      console.log("storedNetworks", storedNetworks)
       setNetworks(Object.values(storedNetworks))
 
       const current = Object.values(storedNetworks).find((n) => n.current)
+      console.log("current", current)
       if (current) {
+        console.log("setting current network")
         setCurrentNetwork(current)
       }
     }
@@ -56,23 +60,30 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
   // Create a separate function to initialize PXE that can be called directly
   const initializePXE = async () => {
+    console.log("initializePXE...")
     if (pxe) return // Already initialized
 
     const network = currentNetwork
+    console.log("network", network)
     if (!network) return
 
     const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
     const isProd = network.type === NETWORK.TESTNET
     try {
-      console.time("createPXEService")
+      // console.time("createPXEService")
 
+      console.log("creating aztec node client")
       const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
+      console.log("aztec node client created")
       setAztecNode(node)
 
       let newPxe: PXE | null = null
       if (network.pxeUrl !== "") {
+        console.log("creating pxe client")
         newPxe = createPXEClient(network.pxeUrl)
+
+        console.log("pxe client created")
       } else {
         const config = getPXEServiceConfig()
         config.dataDirectory = network.name
@@ -88,7 +99,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
       // Race between the waitForPXE and the timeout
       await Promise.race([waitForPXE(newPxe), timeoutPromise])
-      console.timeEnd("createPXEService")
+      // console.timeEnd("createPXEService")
 
       setNetworkStatus("stable")
       return newPxe
@@ -104,7 +115,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       value={{
         pxe,
         aztecNode,
-        l1Client,
+        // l1Client,
         networkStatus,
         currentNetwork,
         setCurrentNetwork,

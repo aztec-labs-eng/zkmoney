@@ -38,11 +38,20 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   }
 
   async getLocalVersion(): Promise<string> {
-    return (await AsyncStorage.getItem(this.STORAGE_KEYS.VERSION)) ?? ""
+    try {
+      return (await AsyncStorage.getItem(this.STORAGE_KEYS.VERSION)) ?? ""
+    } catch (error) {
+      console.warn("Error getting local version:", error)
+      return ""
+    }
   }
 
   async setLocalVersion(version: string): Promise<void> {
-    await AsyncStorage.setItem(this.STORAGE_KEYS.VERSION, version)
+    try {
+      await AsyncStorage.setItem(this.STORAGE_KEYS.VERSION, version)
+    } catch (error) {
+      console.warn("Error setting local version:", error)
+    }
   }
 
   //––– Generic helpers to load/save a network-map from AsyncStorage –––

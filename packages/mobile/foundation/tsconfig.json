@@ -1,11 +1,10 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "es2022",
     "lib": ["dom", "esnext", "es2017.object"],
-    "module": "NodeNext",
+    "module": "NodeNext", 
     "moduleResolution": "NodeNext",
     "strict": true,
-    "outDir": "dest",
     "rootDir": "src",
     "declaration": true,
     "allowSyntheticDefaultImports": true,
@@ -13,25 +12,25 @@
     "downlevelIteration": true,
     "inlineSourceMap": true,
     "declarationMap": true,
-    "importHelpers": true,
+    "importHelpers": false,
     "resolveJsonModule": true,
-    "composite": false,
     "skipLibCheck": true,
     "noImplicitOverride": true,
     "allowArbitraryExtensions": true,
     "verbatimModuleSyntax": true,
-    "baseUrl": ".",
-         "paths": {
-      "@aztec/foundation/*": ["./src/*"],
-      "@aztec/foundation": ["./src/index"]
-    }
+    "outDir": "dest",
+    // "paths": {
+    //   "@aztec/foundation/*": ["./src/*"],
+    //   "@aztec/foundation": ["./index"]
+    // }
   },
   "include": ["src"],
   "exclude": [
      "node_modules",
-     "src/log/pino-logger.ts",
-     "src/log/gcloud-logger-config.ts",
-     "src/log/libp2p_logger.ts"
+    //  "src/log/pino-logger.ts",
+    //  "src/log/gcloud-logger-config.ts",
+    //  "src/log/libp2p_logger.ts"
+
    ],
   "references": []
 }

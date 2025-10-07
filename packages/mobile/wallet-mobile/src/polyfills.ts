@@ -97,6 +97,41 @@ if (typeof global.BigInt === "undefined") {
   }
 }
 
+// Add WeakRef polyfill for React Native (required by Aztec SDK)
+if (typeof global.WeakRef === "undefined") {
+  console.log("Adding WeakRef polyfill for React Native")
+  global.WeakRef = class WeakRef<T extends object> {
+    private _ref: T
+
+    constructor(target: T) {
+      this._ref = target
+    }
+
+    deref(): T | undefined {
+      return this._ref
+    }
+  } as any
+}
+
+// Add FinalizationRegistry polyfill for React Native (required by Aztec SDK)
+if (typeof global.FinalizationRegistry === "undefined") {
+  console.log("Adding FinalizationRegistry polyfill for React Native")
+  global.FinalizationRegistry = class FinalizationRegistry<T> {
+    constructor(callback: (heldValue: T) => void) {
+      // No-op implementation for React Native
+      // This is safe because it's only used for cleanup optimizations
+    }
+
+    register(target: object, heldValue: T, unregisterToken?: object): void {
+      // No-op
+    }
+
+    unregister(unregisterToken: object): boolean {
+      return false
+    }
+  } as any
+}
+
 // Add process global if needed
 if (typeof global.process === "undefined") {
   global.process = require("process")
@@ -122,6 +157,7 @@ global.process.env.STORE_SECRET_KEY_TO_LOCAL_STORAGE =
   Constants.expoConfig?.extra?.STORE_SECRET_KEY_TO_LOCAL_STORAGE ||
   process.env.STORE_SECRET_KEY_TO_LOCAL_STORAGE ||
   "false"
+global.process.env.PXE_URL = Constants.expoConfig?.extra?.PXE_URL || process.env.PXE_URL || ""
 
 // Performance polyfill for React Native
 if (typeof global.performance === "undefined") {

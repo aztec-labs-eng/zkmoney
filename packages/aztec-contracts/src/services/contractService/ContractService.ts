@@ -287,7 +287,9 @@ export class ContractService {
         const contractsData = data[await this.storage.getLocalVersion()]
         if (!contractsData) {
           // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
-          console.log(`No data found for version ${this.storage.getLocalVersion()} in registry`)
+          console.log(
+            `No data found for version ${await this.storage.getLocalVersion()} in registry`,
+          )
           return
         }
 
@@ -300,7 +302,7 @@ export class ContractService {
           if (rawAddress && typeof rawAddress === "string") {
             try {
               const address = AztecAddress.fromString(rawAddress)
-              this.storage.setContractAddress(contract, address)
+              await this.storage.setContractAddress(contract, address)
             } catch (error) {
               console.error(`Error parsing address for ${contract}:`, error)
             }
@@ -308,13 +310,13 @@ export class ContractService {
 
           const artifactHash = contractData.artifactHash
           if (artifactHash) {
-            this.storage.setArtifactHashCache(contract, artifactHash)
+            await this.storage.setArtifactHashCache(contract, artifactHash)
           }
 
           // special cases
           const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
           if (obsidionDeployerFPCSigningKey) {
-            this.setMyscContractData(
+            await this.setMyscContractData(
               MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
               obsidionDeployerFPCSigningKey,
             )
@@ -349,7 +351,7 @@ export class ContractService {
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
     const hasContract = this.contracts
       .filter((contract) => contract !== "obsidionAccount" && contract !== "accountEscrow")
-      .every((contract) => this.storage.getContractAddress(contract))
+      .every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {
       // console.log(`Contract address map is empty, loading addresses first...`)
@@ -515,7 +517,7 @@ export class ContractService {
 
   public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
     // Check if already cached
-    const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
+    const cachedArtifactPromise = await this.storage.getArtifactCache().get(contract)
     if (cachedArtifactPromise) {
       // console.log(`Using cached artifact for ${contract}`)
       return await cachedArtifactPromise
@@ -528,7 +530,7 @@ export class ContractService {
         throw new Error(`No hardcoded artifact found for contract ${contract}`)
       }
 
-      this.storage.setArtifactCache(contract, Promise.resolve(artifact))
+      await this.storage.setArtifactCache(contract, Promise.resolve(artifact))
       return artifact
     }
 
@@ -557,7 +559,7 @@ export class ContractService {
         }
       })()
 
-      this.storage.setArtifactCache(contract, artifactPromise)
+      await this.storage.setArtifactCache(contract, artifactPromise)
 
       return artifactPromise
     } catch (error) {
@@ -984,7 +986,7 @@ export class ContractService {
   }
 
   public async clearArtifactCache(): Promise<void> {
-    this.storage.getArtifactCache().clear()
+    await this.storage.getArtifactCache().clear()
   }
 
   public async clearContractAddressMap(): Promise<void> {

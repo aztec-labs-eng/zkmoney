@@ -1,6 +1,6 @@
 import { format } from 'util';
 
-import { type Logger, createLogger } from '../../log/simple-logger.js';
+import { type Logger, createLogger } from '../../log/pino-logger.js';
 import { type PromiseWithResolvers, promiseWithResolvers } from '../../promise/utils.js';
 import { type ApiSchema, type ApiSchemaFor, schemaHasMethod } from '../../schemas/api.js';
 import { jsonStringify } from '../convert.js';
@@ -195,6 +195,7 @@ export function createSafeJsonRpcClient<T extends object>(
   };
 
   const request = async (methodName: string, params: any[]): Promise<any> => {
+    console.log("request: ", methodName, params)
     if (!schemaHasMethod(schema, methodName)) {
       throw new Error(`Unspecified method ${methodName} in client schema`);
     }

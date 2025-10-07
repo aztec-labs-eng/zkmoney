@@ -73,6 +73,7 @@ export async function defaultFetch(
  */
 export function makeFetch(retries: number[], defaultNoRetry: boolean, log?: Logger): typeof defaultFetch {
   return async (host: string, body: unknown, extraHeaders: Record<string, string> = {}, noRetry?: boolean) => {
+   
     return await retry(
       () => defaultFetch(host, body, extraHeaders, noRetry ?? defaultNoRetry),
       `JsonRpcClient request to ${host}`,

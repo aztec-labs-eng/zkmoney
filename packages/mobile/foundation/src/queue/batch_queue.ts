@@ -1,4 +1,4 @@
-import { createLogger } from '../log/simple-logger.js';
+import { createLogger } from '../log/pino-logger.js';
 import { type PromiseWithResolvers, promiseWithResolvers } from '../promise/utils.js';
 import { FifoMemoryQueue } from './fifo_memory_queue.js';
 

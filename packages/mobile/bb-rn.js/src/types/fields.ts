@@ -1,11 +1,11 @@
-import { randomBytes } from '../random/index.js';
+import { randomBytes } from "../random/index.js"
 import {
   buffer32BytesToBigIntBE,
   uint8ArrayToBigIntBE,
   bigIntToBufferBE,
   bigIntToUint8ArrayBE,
-} from '../bigint-array/index.js';
-import { BufferReader, uint8ArrayToHexString } from '../serialize/index.js';
+} from "../bigint-array/index.js"
+import { BufferReader, uint8ArrayToHexString } from "../serialize/index.js"
 
 // TODO(#4189): Replace with implementation in yarn-project/foundation/src/fields/fields.ts
 /**
@@ -14,62 +14,66 @@ import { BufferReader, uint8ArrayToHexString } from '../serialize/index.js';
  * (Grumpkin's scalar field corresponds to BN254's base field and vice versa.)
  */
 export class Fr {
-  static ZERO = new Fr(0n);
-  static MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n;
-  static MAX_VALUE = this.MODULUS - 1n;
-  static SIZE_IN_BYTES = 32;
-  value: Uint8Array;
+  static ZERO = new Fr(0n)
+  static MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
+  static MAX_VALUE = this.MODULUS - 1n
+  static SIZE_IN_BYTES = 32
+  value: Uint8Array
 
   constructor(value: Uint8Array | Buffer | bigint) {
     // We convert buffer value to bigint to be able to check it fits within modulus
     const valueBigInt =
-      typeof value === 'bigint'
+      typeof value === "bigint"
         ? value
         : value instanceof Buffer
           ? buffer32BytesToBigIntBE(value)
-          : uint8ArrayToBigIntBE(value);
+          : uint8ArrayToBigIntBE(value)
 
     if (valueBigInt > Fr.MAX_VALUE) {
-      throw new Error(`Value 0x${valueBigInt.toString(16)} is greater or equal to field modulus.`);
+      throw new Error(`Value 0x${valueBigInt.toString(16)} is greater or equal to field modulus.`)
     }
 
     this.value =
-      typeof value === 'bigint' ? bigIntToUint8ArrayBE(value) : value instanceof Buffer ? new Uint8Array(value) : value;
+      typeof value === "bigint"
+        ? bigIntToUint8ArrayBE(value)
+        : value instanceof Buffer
+          ? new Uint8Array(value)
+          : value
   }
 
   static random() {
-    const r = uint8ArrayToBigIntBE(randomBytes(64)) % Fr.MODULUS;
-    return new this(r);
+    const r = uint8ArrayToBigIntBE(randomBytes(64)) % Fr.MODULUS
+    return new this(r)
   }
 
   static fromBuffer(buffer: Uint8Array | Buffer | BufferReader) {
-    const reader = BufferReader.asReader(buffer);
-    return new this(reader.readBytes(this.SIZE_IN_BYTES));
+    const reader = BufferReader.asReader(buffer)
+    return new this(reader.readBytes(this.SIZE_IN_BYTES))
   }
 
   static fromBufferReduce(buffer: Uint8Array | BufferReader) {
-    const reader = BufferReader.asReader(buffer);
-    return new this(uint8ArrayToBigIntBE(reader.readBytes(this.SIZE_IN_BYTES)) % Fr.MODULUS);
+    const reader = BufferReader.asReader(buffer)
+    return new this(uint8ArrayToBigIntBE(reader.readBytes(this.SIZE_IN_BYTES)) % Fr.MODULUS)
   }
 
   static fromString(str: string) {
-    return this.fromBuffer(Buffer.from(str.replace(/^0x/i, ''), 'hex'));
+    return this.fromBuffer(Buffer.from(str.replace(/^0x/i, ""), "hex"))
   }
 
   toBuffer() {
-    return this.value;
+    return this.value
   }
 
   toString() {
-    return '0x' + uint8ArrayToHexString(this.toBuffer());
+    return "0x" + uint8ArrayToHexString(this.toBuffer())
   }
 
   equals(rhs: Fr) {
-    return this.value.every((v, i) => v === rhs.value[i]);
+    return this.value.every((v, i) => v === rhs.value[i])
   }
 
   isZero() {
-    return this.value.every(v => v === 0);
+    return this.value.every((v) => v === 0)
   }
 }
 
@@ -79,48 +83,48 @@ export class Fr {
  * (Grumpkin's scalar field corresponds to BN254's base field and vice versa.)
  */
 export class Fq {
-  static MODULUS = 0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47n;
-  static MAX_VALUE = this.MODULUS - 1n;
-  static SIZE_IN_BYTES = 32;
+  static MODULUS = 0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47n
+  static MAX_VALUE = this.MODULUS - 1n
+  static SIZE_IN_BYTES = 32
 
   constructor(public readonly value: bigint) {
     if (value > Fq.MAX_VALUE) {
-      throw new Error(`Fq out of range ${value}.`);
+      throw new Error(`Fq out of range ${value}.`)
     }
   }
 
   static random() {
-    const r = uint8ArrayToBigIntBE(randomBytes(64)) % Fq.MODULUS;
-    return new this(r);
+    const r = uint8ArrayToBigIntBE(randomBytes(64)) % Fq.MODULUS
+    return new this(r)
   }
 
   static fromBuffer(buffer: Uint8Array | Buffer | BufferReader) {
-    const reader = BufferReader.asReader(buffer);
-    return new this(uint8ArrayToBigIntBE(reader.readBytes(this.SIZE_IN_BYTES)));
+    const reader = BufferReader.asReader(buffer)
+    return new this(uint8ArrayToBigIntBE(reader.readBytes(this.SIZE_IN_BYTES)))
   }
 
   static fromBufferReduce(buffer: Uint8Array | Buffer | BufferReader) {
-    const reader = BufferReader.asReader(buffer);
-    return new this(uint8ArrayToBigIntBE(reader.readBytes(this.SIZE_IN_BYTES)) % Fr.MODULUS);
+    const reader = BufferReader.asReader(buffer)
+    return new this(uint8ArrayToBigIntBE(reader.readBytes(this.SIZE_IN_BYTES)) % Fr.MODULUS)
   }
 
   static fromString(str: string) {
-    return this.fromBuffer(Buffer.from(str.replace(/^0x/i, ''), 'hex'));
+    return this.fromBuffer(Buffer.from(str.replace(/^0x/i, ""), "hex"))
   }
 
   toBuffer() {
-    return bigIntToBufferBE(this.value, Fq.SIZE_IN_BYTES);
+    return bigIntToBufferBE(this.value, Fq.SIZE_IN_BYTES)
   }
 
   toString() {
-    return '0x' + this.value.toString(16);
+    return "0x" + this.value.toString(16)
   }
 
   equals(rhs: Fq) {
-    return this.value === rhs.value;
+    return this.value === rhs.value
   }
 
   isZero() {
-    return this.value === 0n;
+    return this.value === 0n
   }
 }

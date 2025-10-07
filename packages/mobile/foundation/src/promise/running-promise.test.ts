@@ -1,6 +1,6 @@
 import { jest } from '@jest/globals';
 
-import { type Logger, createLogger } from '../log/simple-logger.js';
+import { type Logger, createLogger } from '../log/pino-logger.js';
 import { type ErrorHandler, RunningPromise } from './running-promise.js';
 
 jest.useFakeTimers();

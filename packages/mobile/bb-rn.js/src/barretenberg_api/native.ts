@@ -108,20 +108,31 @@ export class BarretenbergApiNative {
 
     // Serialize args using raw format (no length prefixes) for BBSwift
     const serializedArgs = inArgs.map(serializeForNative)
-    const result = await nativeModule.callNativeFunction(functionName, serializedArgs)
+    // Convert Uint8Array to regular array for React Native bridge
+    // React Native bridge can't properly serialize Uint8Array, so convert to plain arrays
+    const bridgeArgs = serializedArgs.map((arg) => Array.from(arg))
+    const result = await nativeModule.callNativeFunction(functionName, bridgeArgs)
 
     // Handle no output case first
     if (outTypes.length === 0) {
       return []
     }
 
+    // Convert result arrays back to Uint8Array for deserialization
+    const convertToUint8Array = (data: any): Uint8Array => {
+      if (data instanceof Uint8Array) return data
+      if (Array.isArray(data)) return new Uint8Array(data)
+      if (data?.buffer) return new Uint8Array(data.buffer)
+      return data
+    }
+
     // Handle single output
     if (outTypes.length === 1) {
       // Native module might return single value directly or as array
-      if (Array.isArray(result)) {
-        return [outTypes[0].fromBuffer(result[0])]
+      if (Array.isArray(result) && result.length > 0 && Array.isArray(result[0])) {
+        return [outTypes[0].fromBuffer(convertToUint8Array(result[0]))]
       }
-      return [outTypes[0].fromBuffer(result)]
+      return [outTypes[0].fromBuffer(convertToUint8Array(result))]
     }
 
     // Handle multiple outputs
@@ -129,7 +140,7 @@ export class BarretenbergApiNative {
       throw new Error(`Expected array result for ${outTypes.length} outputs, got non-array`)
     }
 
-    return result.map((r, i) => outTypes[i].fromBuffer(r))
+    return result.map((r, i) => outTypes[i].fromBuffer(convertToUint8Array(r)))
   }
 
   async pedersenCommit(inputsBuffer: Fr[], ctxIndex: number): Promise<Point> {
@@ -529,12 +540,16 @@ export class BarretenbergApiNative {
 
     // Use progress callback if available and provided
     if (onProgress && nativeModule?.callNativeFunctionWithProgress) {
+      const serializedArgs = inArgs.map(serializeForNative)
+      const bridgeArgs = serializedArgs.map((arg) => Array.from(arg))
       const result = await nativeModule.callNativeFunctionWithProgress(
         "acir_prove_ultra_honk",
-        inArgs.map(serializeForNative),
+        bridgeArgs,
         onProgress,
       )
-      return outTypes[0].fromBuffer(result)
+      // Convert result array back to Uint8Array
+      const resultBuffer = Array.isArray(result) ? new Uint8Array(result) : result
+      return outTypes[0].fromBuffer(resultBuffer)
     }
 
     const result = await this.callNative("acir_prove_ultra_honk", inArgs, outTypes)

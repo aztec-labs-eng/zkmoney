@@ -57,9 +57,11 @@ export class BarretenbergApi {
   }
 
   async pedersenHash(inputsBuffer: Fr[], hashIndex: number): Promise<Fr> {
+    console.log("pedersenHash", inputsBuffer, hashIndex)
     const inArgs = [inputsBuffer, hashIndex]
     const outTypes: OutputType[] = [Fr]
     const result = await this.callNative("pedersen_hash", inArgs, outTypes)
+    console.log("pedersenHash result", result)
     return result[0]
   }
 
@@ -78,9 +80,11 @@ export class BarretenbergApi {
   }
 
   async poseidon2Hash(inputsBuffer: Fr[]): Promise<Fr> {
+    console.log("poseidon2Hash", inputsBuffer)
     const inArgs = [inputsBuffer]
     const outTypes: OutputType[] = [Fr]
     const result = await this.callNative("poseidon2_hash", inArgs, outTypes)
+    console.log("poseidon2Hash result", result)
     return result[0]
   }
 
@@ -92,9 +96,11 @@ export class BarretenbergApi {
   }
 
   async poseidon2Permutation(inputsBuffer: Fr[]): Promise<Fr[]> {
+    console.log("poseidon2Permutation", inputsBuffer)
     const inArgs = [inputsBuffer]
     const outTypes: OutputType[] = [VectorDeserializer(Fr)]
     const result = await this.callNative("poseidon2_permutation", inArgs, outTypes)
+    console.log("poseidon2Permutation result", result)
     return result[0]
   }
 

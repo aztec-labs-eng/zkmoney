@@ -3,23 +3,8 @@
  * @param buf - The little-endian buffer to convert.
  * @returns A BigInt with the little-endian representation of buf.
  */
-export function toBigIntLE(buf: Buffer | Uint8Array): bigint {
-  if (!buf) {
-    throw new Error(`toBigIntLE: Expected Buffer or Uint8Array, got ${typeof buf} with value: ${buf}`);
-  }
-  
-  // Convert Uint8Array to Buffer if needed
-  let buffer: Buffer;
-  if (Buffer.isBuffer(buf)) {
-    buffer = buf;
-  } else if (buf instanceof Uint8Array || (buf && typeof buf === 'object' && 'length' in buf)) {
-    // Handle Uint8Array or array-like objects
-    buffer = Buffer.from(buf);
-  } else {
-    throw new Error(`toBigIntLE: Expected Buffer or Uint8Array, got ${typeof buf} with value: ${buf}`);
-  }
-  
-  const reversed = Buffer.from(buffer);
+export function toBigIntLE(buf: Buffer): bigint {
+  const reversed = Buffer.from(buf);
   reversed.reverse();
   const hex = reversed.toString('hex');
   if (hex.length === 0) {
@@ -33,23 +18,8 @@ export function toBigIntLE(buf: Buffer | Uint8Array): bigint {
  * @param buf - The big-endian buffer to convert.
  * @returns A BigInt with the big-endian representation of buf.
  */
-export function toBigIntBE(buf: Buffer | Uint8Array): bigint {
-  if (!buf) {
-    throw new Error(`toBigIntBE: Expected Buffer or Uint8Array, got ${typeof buf} with value: ${buf}`);
-  }
-  
-  // Convert Uint8Array to Buffer if needed
-  let buffer: Buffer;
-  if (Buffer.isBuffer(buf)) {
-    buffer = buf;
-  } else if (buf instanceof Uint8Array || (buf && typeof buf === 'object' && 'length' in buf)) {
-    // Handle Uint8Array or array-like objects
-    buffer = Buffer.from(buf);
-  } else {
-    throw new Error(`toBigIntBE: Expected Buffer or Uint8Array, got ${typeof buf} with value: ${buf}`);
-  }
-  
-  const hex = buffer.toString('hex');
+export function toBigIntBE(buf: Buffer): bigint {
+  const hex = buf.toString('hex');
   if (hex.length === 0) {
     return BigInt(0);
   }
