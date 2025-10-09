@@ -1,5 +1,6 @@
 import React from "react"
-import { View, Text } from "react-native"
+import { View, Text, StyleSheet } from "react-native"
+import { colors, spacing, fontSize, fontWeight } from "../../theme"
 
 interface FooterProps {
   isDarkMode: boolean
@@ -7,23 +8,47 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ isDarkMode }) => {
   return (
-    <View className="pb-4 pt-2">
-      <View className="flex-row justify-center items-center">
-        <Text
-          className={`text-base ${
-            isDarkMode ? "text-gray-300" : "text-gray-500"
-          } mr-1.5 opacity-50`}
-        >
+    <View style={styles.container}>
+      <View style={styles.content}>
+        <Text style={[styles.text, isDarkMode ? styles.textDark : styles.textLight]}>
           Powered by
         </Text>
-        <Text
-          className={`text-base font-bold ${
-            isDarkMode ? "text-gray-100" : "text-gray-800"
-          } opacity-70`}
-        >
-          AZTEC
-        </Text>
+        <Text style={[styles.brand, isDarkMode ? styles.brandDark : styles.brandLight]}>AZTEC</Text>
       </View>
     </View>
   )
 }
+
+const styles = StyleSheet.create({
+  container: {
+    paddingBottom: spacing.lg,
+    paddingTop: spacing.sm,
+  },
+  content: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  text: {
+    fontSize: fontSize.base,
+    marginRight: 6,
+    opacity: 0.5,
+  },
+  textLight: {
+    color: colors.light.textSecondary,
+  },
+  textDark: {
+    color: colors.dark.textSecondary,
+  },
+  brand: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.bold,
+    opacity: 0.7,
+  },
+  brandLight: {
+    color: colors.light.text,
+  },
+  brandDark: {
+    color: colors.dark.text,
+  },
+})

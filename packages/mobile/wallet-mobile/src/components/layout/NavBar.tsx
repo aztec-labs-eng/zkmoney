@@ -1,16 +1,18 @@
 import React from "react"
-import { View, Text, TouchableOpacity, ScrollView, Image } from "react-native"
+import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet } from "react-native"
+import { Icon, icons } from "../ui"
+import { colors, spacing, fontSize, fontWeight, layout, shadows } from "../../theme"
 
-// Mock icons using text/emojis for now (in a real app, you'd use react-native-vector-icons)
+// Menu items with their corresponding icons
 const MenuItems = [
-  { id: "home", label: "Home", icon: "🏠", active: true },
-  { id: "transactions", label: "Transactions", icon: "📝", active: false },
-  { id: "apps", label: "Apps", icon: "📱", active: false },
-  { id: "addressbook", label: "Address Book", icon: "📖", active: false },
-  { id: "email_payments", label: "Email Payments", icon: "📧", active: false },
-  { id: "identity", label: "Identity", icon: "🆔", active: false },
-  { id: "note_discovery", label: "Note Discovery", icon: "🔍", active: false },
-  { id: "settings", label: "Settings", icon: "⚙️", active: false },
+  { id: "home", label: "Home", icon: icons.home },
+  { id: "transactions", label: "Transactions", icon: icons.document },
+  { id: "apps", label: "Apps", icon: icons.apps },
+  { id: "addressbook", label: "Address Book", icon: icons.book },
+  { id: "email_payments", label: "Email Payments", icon: icons.mail },
+  { id: "identity", label: "Identity", icon: icons.person },
+  { id: "note_discovery", label: "Note Discovery", icon: icons.search },
+  { id: "settings", label: "Settings", icon: icons.settings },
 ]
 
 interface NavBarProps {
@@ -29,44 +31,45 @@ export const NavBar: React.FC<NavBarProps> = ({ isOpen, onClose, selectedPage, o
   return (
     <>
       {/* Overlay */}
-      <TouchableOpacity
-        className="absolute top-0 left-0 right-0 bottom-0 bg-black/50 z-[1000]"
-        onPress={onClose}
-        activeOpacity={1}
-      />
+      <TouchableOpacity style={styles.overlay} onPress={onClose} activeOpacity={1} />
 
       {/* Sidebar */}
-      <View className="absolute top-0 left-0 bottom-0 w-70 bg-white z-[1001] shadow-2xl">
-        <View className="flex-1 flex-col">
+      <View style={styles.sidebar}>
+        <View style={styles.container}>
           {/* Header */}
-          <View className="h-16 flex-row items-center justify-between px-4 border-b border-gray-200">
-            <View className="flex-row items-center ml-4">
-              <Image source={obsidionLogoDark} className="w-24 h-6" resizeMode="contain" />
-              <Text className="text-xs text-gray-500 ml-2 mt-1.5">alpha</Text>
+          <View style={styles.header}>
+            <View style={styles.logoSection}>
+              <Image source={obsidionLogoDark} style={styles.logo} resizeMode="contain" />
+              <Text style={styles.alphaTag}>alpha</Text>
             </View>
-            <TouchableOpacity onPress={onClose} className="p-2 rounded-lg">
-              <Text className="text-xl text-gray-500">←</Text>
+            <TouchableOpacity onPress={onClose} style={styles.closeButton}>
+              <Icon {...icons.back} size={20} color={colors.light.textSecondary} />
             </TouchableOpacity>
           </View>
 
           {/* Navigation Items */}
-          <ScrollView className="flex-1 p-4" showsVerticalScrollIndicator={false}>
+          <ScrollView style={styles.menuScroll} showsVerticalScrollIndicator={false}>
             {MenuItems.map((item) => (
               <TouchableOpacity
                 key={item.id}
-                className={`flex-row items-center py-3 px-4 rounded-lg mb-2 ${
-                  selectedPage === item.id ? "bg-gray-100" : ""
-                }`}
+                style={[styles.menuItem, selectedPage === item.id && styles.menuItemActive]}
                 onPress={() => {
                   onPageSelect(item.id)
                   onClose()
                 }}
               >
-                <Text className="text-xl mr-3 w-6 text-center">{item.icon}</Text>
+                <View style={styles.iconContainer}>
+                  <Icon
+                    {...item.icon}
+                    size={20}
+                    color={selectedPage === item.id ? colors.primary : colors.light.text}
+                  />
+                </View>
                 <Text
-                  className={`text-base flex-1 ${
-                    selectedPage === item.id ? "text-gray-800 font-semibold" : "text-gray-700"
-                  }`}
+                  style={[
+                    styles.menuItemText,
+                    selectedPage === item.id && styles.menuItemTextActive,
+                  ]}
                 >
                   {item.label}
                 </Text>
@@ -75,14 +78,18 @@ export const NavBar: React.FC<NavBarProps> = ({ isOpen, onClose, selectedPage, o
           </ScrollView>
 
           {/* Bottom Links */}
-          <View className="border-t border-gray-200 p-4">
-            <TouchableOpacity className="flex-row items-center py-3 px-4">
-              <Text className="text-xl mr-3 w-6 text-center">📚</Text>
-              <Text className="text-base text-gray-700 flex-1">Docs</Text>
+          <View style={styles.bottomLinks}>
+            <TouchableOpacity style={styles.bottomLinkItem}>
+              <View style={styles.iconContainer}>
+                <Icon {...icons.document} size={20} color={colors.light.text} />
+              </View>
+              <Text style={styles.bottomLinkText}>Docs</Text>
             </TouchableOpacity>
-            <TouchableOpacity className="flex-row items-center py-3 px-4">
-              <Text className="text-xl mr-3 w-6 text-center">📄</Text>
-              <Text className="text-base text-gray-700 flex-1">Legal</Text>
+            <TouchableOpacity style={styles.bottomLinkItem}>
+              <View style={styles.iconContainer}>
+                <Icon {...icons.document} size={20} color={colors.light.text} />
+              </View>
+              <Text style={styles.bottomLinkText}>Legal</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -90,3 +97,102 @@ export const NavBar: React.FC<NavBarProps> = ({ isOpen, onClose, selectedPage, o
     </>
   )
 }
+
+const styles = StyleSheet.create({
+  overlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    zIndex: 1000,
+  },
+  sidebar: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    bottom: 0,
+    width: layout.sidebarWidth,
+    backgroundColor: colors.white,
+    zIndex: 1001,
+    ...shadows["2xl"],
+  },
+  container: {
+    flex: 1,
+    flexDirection: "column",
+  },
+  header: {
+    height: layout.headerHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.light.border,
+  },
+  logoSection: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginLeft: spacing.lg,
+  },
+  logo: {
+    width: 96,
+    height: 24,
+  },
+  alphaTag: {
+    fontSize: fontSize.xs,
+    color: colors.light.textSecondary,
+    marginLeft: spacing.sm,
+    marginTop: 6,
+  },
+  closeButton: {
+    padding: spacing.sm,
+    borderRadius: 8,
+  },
+  menuScroll: {
+    flex: 1,
+    padding: spacing.lg,
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+    borderRadius: 8,
+    marginBottom: spacing.sm,
+  },
+  menuItemActive: {
+    backgroundColor: colors.light.cardSecondary,
+  },
+  iconContainer: {
+    width: 24,
+    marginRight: spacing.md,
+    alignItems: "center",
+  },
+  menuItemText: {
+    fontSize: fontSize.base,
+    flex: 1,
+    color: colors.light.text,
+  },
+  menuItemTextActive: {
+    color: colors.primary,
+    fontWeight: fontWeight.semibold,
+  },
+  bottomLinks: {
+    borderTopWidth: 1,
+    borderTopColor: colors.light.border,
+    padding: spacing.lg,
+  },
+  bottomLinkItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
+  },
+  bottomLinkText: {
+    fontSize: fontSize.base,
+    color: colors.light.text,
+    flex: 1,
+  },
+})

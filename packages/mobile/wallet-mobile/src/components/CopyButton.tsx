@@ -1,6 +1,8 @@
 import React from "react"
-import { TouchableOpacity, Text } from "react-native"
+import { TouchableOpacity, StyleSheet } from "react-native"
 import { useCopyText } from "../hooks"
+import { Icon, icons } from "./ui"
+import { colors, spacing } from "../theme"
 
 interface CopyButtonProps {
   text: string
@@ -16,18 +18,37 @@ export const CopyButton: React.FC<CopyButtonProps> = ({ text, isDarkMode = false
 
   return (
     <TouchableOpacity
-      className={`ml-2 px-2 py-1 rounded-md justify-center items-center ${
-        isDarkMode ? "bg-gray-700" : "bg-gray-100"
-      }`}
+      style={[styles.button, isDarkMode ? styles.buttonDark : styles.buttonLight]}
       onPress={handleCopy}
     >
-      <Text
-        className={`text-xs ${isDarkMode ? "text-gray-400" : "text-gray-500"} ${
-          copied ? "text-green-500" : ""
-        }`}
-      >
-        {copied ? "✓" : "📋"}
-      </Text>
+      <Icon
+        {...(copied ? icons.check : icons.copy)}
+        size={14}
+        color={
+          copied
+            ? colors.success
+            : isDarkMode
+            ? colors.dark.textTertiary
+            : colors.light.textSecondary
+        }
+      />
     </TouchableOpacity>
   )
 }
+
+const styles = StyleSheet.create({
+  button: {
+    marginLeft: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: 6,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  buttonLight: {
+    backgroundColor: colors.light.cardSecondary,
+  },
+  buttonDark: {
+    backgroundColor: colors.dark.cardSecondary,
+  },
+})

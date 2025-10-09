@@ -1,6 +1,8 @@
 import React from "react"
-import { View, Text, TouchableOpacity, Image } from "react-native"
+import { View, Text, TouchableOpacity, StyleSheet } from "react-native"
 import { useAztecContext } from "@obsidion/front-core"
+import { Icon, icons } from "../ui"
+import { colors, spacing, fontSize, layout } from "../../theme"
 
 interface HeaderProps {
   onMenuPress: () => void
@@ -10,62 +12,178 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onMenuPress, isDarkMode, onThemeToggle }) => {
   const { currentNetwork } = useAztecContext()
-  // Use local assets to avoid Metro resolution issues
-  const obsidionLogoDark = require("../../../assets/wallet-logo-text-dark.png")
-  const obsidionLogoLight = require("../../../assets/wallet-logo-text-light.png")
-  const obsidionLogo = isDarkMode ? obsidionLogoLight : obsidionLogoDark
 
   return (
-    <View
-      className={`h-16 flex-row items-center justify-between px-4 ${
-        isDarkMode ? "bg-gray-800 border-gray-700" : "bg-white border-gray-200"
-      } border-b`}
-    >
-      <View className="flex-row items-center">
-        <TouchableOpacity onPress={onMenuPress} className="p-2 rounded-lg mr-2">
-          <Text className={`text-2xl ${isDarkMode ? "text-gray-300" : "text-gray-500"}`}>☰</Text>
+    <View style={[styles.header, isDarkMode ? styles.headerDark : styles.headerLight]}>
+      <View style={styles.leftSection}>
+        <TouchableOpacity onPress={onMenuPress} style={styles.iconButton}>
+          <Icon
+            {...icons.menu}
+            size={24}
+            color={isDarkMode ? colors.dark.textSecondary : colors.light.textSecondary}
+          />
         </TouchableOpacity>
 
         {/* Obsidion Logo */}
-        <View className="ml-2 w-18 h-4 overflow-hidden flex items-center justify-center">
-          <Text className="text-sm font-bold text-purple-600">OBSIDION</Text>
+        <View style={styles.logoContainer}>
+          <Text style={styles.logoText}>OBSIDION</Text>
         </View>
       </View>
 
-      <View className="flex-row items-center gap-4">
+      <View style={styles.rightSection}>
         {/* Network Selector */}
         <TouchableOpacity
-          className={`flex-row items-center px-3 py-2 rounded-lg border ${
-            isDarkMode ? "bg-gray-700 border-gray-600" : "bg-gray-50 border-gray-200"
-          }`}
+          style={[
+            styles.networkButton,
+            isDarkMode ? styles.networkButtonDark : styles.networkButtonLight,
+          ]}
         >
-          <Text className="w-2 h-2 rounded-full bg-green-500 mr-2">●</Text>
-          <Text className={`text-sm ${isDarkMode ? "text-gray-300" : "text-gray-700"} mr-2`}>
+          <View style={styles.networkIndicator} />
+          <Text
+            style={[
+              styles.networkText,
+              isDarkMode ? styles.networkTextDark : styles.networkTextLight,
+            ]}
+          >
             {currentNetwork ? currentNetwork.displayName : "Unknown Network"}
           </Text>
-          <Text className={`text-xs ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}>▼</Text>
+          <Text style={[styles.chevron, isDarkMode ? styles.chevronDark : styles.chevronLight]}>
+            ▼
+          </Text>
         </TouchableOpacity>
 
         {/* Theme Toggle */}
-        <TouchableOpacity onPress={onThemeToggle} className="p-2 rounded-lg">
-          <Text className={`text-xl ${isDarkMode ? "text-gray-300" : "text-gray-500"}`}>
-            {isDarkMode ? "☀️" : "🌙"}
-          </Text>
+        <TouchableOpacity onPress={onThemeToggle} style={styles.iconButton}>
+          <Icon
+            {...(isDarkMode ? icons.sun : icons.moon)}
+            size={20}
+            color={isDarkMode ? colors.dark.textSecondary : colors.light.textSecondary}
+          />
         </TouchableOpacity>
 
         {/* Notifications */}
-        <TouchableOpacity className="p-2 rounded-lg relative">
-          <Text className={`text-xl ${isDarkMode ? "text-gray-300" : "text-gray-500"}`}>🔔</Text>
-          <View className="absolute top-1 right-1 bg-red-500 rounded-full min-w-[16px] h-4 items-center justify-center">
-            <Text className="text-xs text-white font-bold">0</Text>
+        <TouchableOpacity style={styles.iconButton}>
+          <Icon
+            {...icons.notifications}
+            size={20}
+            color={isDarkMode ? colors.dark.textSecondary : colors.light.textSecondary}
+          />
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>0</Text>
           </View>
         </TouchableOpacity>
 
         {/* Settings */}
-        <TouchableOpacity className="p-2 rounded-lg">
-          <Text className={`text-xl ${isDarkMode ? "text-gray-300" : "text-gray-500"}`}>⚙️</Text>
+        <TouchableOpacity style={styles.iconButton}>
+          <Icon
+            {...icons.settings}
+            size={20}
+            color={isDarkMode ? colors.dark.textSecondary : colors.light.textSecondary}
+          />
         </TouchableOpacity>
       </View>
     </View>
   )
 }
+
+const styles = StyleSheet.create({
+  header: {
+    height: layout.headerHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.lg,
+    borderBottomWidth: 1,
+  },
+  headerLight: {
+    backgroundColor: colors.white,
+    borderBottomColor: colors.light.border,
+  },
+  headerDark: {
+    backgroundColor: colors.dark.card,
+    borderBottomColor: colors.dark.border,
+  },
+  leftSection: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  rightSection: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.lg,
+  },
+  iconButton: {
+    padding: spacing.sm,
+    borderRadius: 8,
+    position: "relative",
+  },
+  logoContainer: {
+    marginLeft: spacing.sm,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  logoText: {
+    fontSize: fontSize.sm,
+    fontWeight: "bold",
+    color: colors.primary,
+  },
+  networkButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  networkButtonLight: {
+    backgroundColor: colors.light.cardSecondary,
+    borderColor: colors.light.border,
+  },
+  networkButtonDark: {
+    backgroundColor: colors.dark.cardSecondary,
+    borderColor: colors.dark.border,
+  },
+  networkIndicator: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.success,
+    marginRight: spacing.sm,
+  },
+  networkText: {
+    fontSize: fontSize.sm,
+    marginRight: spacing.sm,
+  },
+  networkTextLight: {
+    color: colors.light.text,
+  },
+  networkTextDark: {
+    color: colors.dark.textSecondary,
+  },
+  chevron: {
+    fontSize: fontSize.xs,
+  },
+  chevronLight: {
+    color: colors.light.textSecondary,
+  },
+  chevronDark: {
+    color: colors.dark.textTertiary,
+  },
+  badge: {
+    position: "absolute",
+    top: 4,
+    right: 4,
+    backgroundColor: colors.error,
+    borderRadius: 8,
+    minWidth: 16,
+    height: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: {
+    fontSize: fontSize.xs,
+    color: colors.white,
+    fontWeight: "bold",
+  },
+})

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react"
-import { View, Text, ScrollView, TouchableOpacity, Alert } from "react-native"
+import { View, Text, ScrollView, TouchableOpacity, Alert, StyleSheet } from "react-native"
 import * as Updates from "expo-updates"
 import {
   ASSET_CONSTANTS,
@@ -9,6 +9,18 @@ import {
 } from "@obsidion/front-core"
 import { AUTH_TYPE, ContractService, Visibility } from "@obsidion/sdk"
 import { CopyButton } from "./CopyButton"
+import { Button, Card, Icon, icons } from "./ui"
+import { colors, spacing, fontSize, fontWeight, shadows } from "../theme"
+import {
+  Grumpkin,
+  pedersenHash,
+  poseidon2Hash,
+  poseidon2HashBytes,
+  poseidon2HashWithSeparator,
+  poseidon2Permutation,
+} from "@aztec/foundation/crypto"
+import { toBufferBE } from "@aztec/foundation/bigint-buffer"
+import { Fq } from "@aztec/foundation/fields"
 
 interface HomeProps {
   isDarkMode: boolean
@@ -197,73 +209,95 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
     wethAsset &&
     (wethAsset.balance > 0 || wethAsset.privateBalance > 0 || wethAsset.publicBalance > 0)
 
+  const hashTest = async () => {
+    console.log("hashTest...")
+    // const r = await pedersenHash([toBufferBE(1n, 32), toBufferBE(1n, 32)])
+    // console.log("pedersenTest result: ", r.toString())
+    // 0x07ebfbf4df29888c6cd6dca13d4bb9d1a923013ddbbcbdc3378ab8845463297b
+
+    // const pedersenInput = [1n, 2n, 3n, 0x0a0000000000000000n]
+    // const init = [0, 1, 2, 3]
+    // const poseidonResult = await poseidon2Hash(init)
+    // console.log("poseidonTest result: ", poseidonResult.toString())
+    // new Fr(0x0369007aa630f5dfa386641b15416ecb16fb1a6f45b1acb903cb986b221a891cn),
+    // new Fr(0x1919fd474b4e2e0f8e0cf8ca98ef285675781cbd31aa4807435385d28e4c02a5n),
+    // new Fr(0x0810e7e9a1c236aae4ebff7d3751d9f7346dc443d1de863977d2b81fe8c557f4n),
+    // new Fr(0x1f4a188575e29985b6f8ad03afc1f0759488f8835aafb6e19e06160fb64d3d4an),
+
+    // 0x109dc2e0b6bad6e1f2954e9ea0b58462c30257ad3876eae682ed33a22992f427
+
+    // const init = [0, 1, 2, 3]
+    // const ret = await poseidon2HashWithSeparator(init, 4)
+    // console.log("poseidon2HashWithSeparatorTest result: ", ret.toString())
+    // // 0x2de5416a17da2156aaecaad5531b1ae100269a921fdf7ce036e2dea9797feeeb
+
+    // const init = Buffer.from([0, 1, 2, 3])
+    // const ret = await poseidon2HashBytes(init)
+    // console.log("poseidon2HashBytesTest result: ", ret.toString())
+    // // 0x2ca37041562431e9cacdf323385b4264011ace11287f2c2ec694d41ab45da546
+
+    const grumpkin = new Grumpkin()
+    // add
+    const addRet = await grumpkin.add(Grumpkin.generator, Grumpkin.generator)
+    console.log("grumpkinTest result: ", addRet.toString())
+    // 0x06ce1b0827aafa85ddeb49cdaa36306d19a74caa311e13d46d8bc688cdbffffe1c122f81a3a14964909ede0ba2a6855fc93faf6fa1a788bf467be7e7a43f80ac
+
+    // mul
+    const mulRet = await grumpkin.mul(Grumpkin.generator, new Fq(1n))
+    console.log("grumpkinTest result: ", mulRet.toString())
+    // 0x00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c
+  }
+
   return (
     <ScrollView
-      className={`flex-1 ${isDarkMode ? "bg-gray-900" : "bg-gray-50"}`}
+      style={[styles.container, isDarkMode ? styles.containerDark : styles.containerLight]}
       showsVerticalScrollIndicator={false}
     >
       {/* Account Display Section */}
-      <View className={`${isDarkMode ? "bg-gray-800" : "bg-white"} m-4 p-5 rounded-xl shadow-lg`}>
-        <View className="flex-row justify-between items-center mb-4">
-          <Text
-            className={`text-xl font-bold ${isDarkMode ? "text-gray-50" : "text-gray-800"} mb-4`}
-          >
+      <Card isDarkMode={isDarkMode}>
+        <View style={styles.cardHeader}>
+          <Text style={[styles.cardTitle, isDarkMode ? styles.textDark : styles.textLight]}>
             Account
           </Text>
-          <View className="flex-row gap-2">
-            <TouchableOpacity
-              className={`px-3 py-2 rounded-lg ${isDarkMode ? "bg-gray-600" : "bg-gray-400"} ${
-                isReloading ? "opacity-60" : ""
-              }`}
+          <View style={styles.buttonGroup}>
+            <Button
+              variant="secondary"
+              size="sm"
               onPress={handleReload}
               disabled={isReloading}
+              isDarkMode={isDarkMode}
+              style={styles.reloadButton}
             >
-              <Text className="text-white text-sm font-semibold">
-                {isReloading ? "🔄" : "🔄 Reload"}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              className={`px-4 py-2 rounded-lg ${isDarkMode ? "bg-purple-700" : "bg-purple-500"} ${
-                isCreatingAccount || accountExists ? "bg-gray-400 opacity-60" : ""
-              }`}
+              {isReloading ? "🔄" : "🔄 Reload"}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               onPress={handleCreateAccount}
               disabled={isCreatingAccount || accountExists}
+              isDarkMode={isDarkMode}
+              loading={isCreatingAccount}
             >
-              <Text className="text-white text-sm font-semibold">
-                {isCreatingAccount
-                  ? "Creating..."
-                  : accountExists
-                  ? "Account Created"
-                  : "+ Create Account"}
-              </Text>
-            </TouchableOpacity>
+              {accountExists ? "Account Created" : "+ Create Account"}
+            </Button>
           </View>
         </View>
 
-        <View className="gap-3">
-          <View className="flex-row justify-between items-center">
-            <Text
-              className={`text-base font-medium ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}
-            >
+        <View style={styles.infoSection}>
+          <View style={styles.infoRow}>
+            <Text style={[styles.infoLabel, isDarkMode ? styles.labelDark : styles.labelLight]}>
               Status:
             </Text>
-            <Text className="text-base font-medium text-red-500">
+            <Text style={styles.statusText}>
               {accountStatus || (accountExists ? "Account Ready" : "No Account")}
             </Text>
           </View>
-          <View className="flex-row justify-between items-center">
-            <Text
-              className={`text-base font-medium ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}
-            >
+          <View style={styles.infoRow}>
+            <Text style={[styles.infoLabel, isDarkMode ? styles.labelDark : styles.labelLight]}>
               Address:
             </Text>
-
-            <View className="flex-row items-center">
-              <Text
-                className={`text-base font-medium ${
-                  isDarkMode ? "text-gray-300" : "text-gray-800"
-                } font-mono text-xs`}
-              >
+            <View style={styles.addressRow}>
+              <Text style={[styles.addressText, isDarkMode ? styles.textDark : styles.textLight]}>
                 {obsidionAccount
                   ? `${obsidionAccount.getAddress().toString().slice(0, 8)}...${obsidionAccount
                       .getAddress()
@@ -280,57 +314,67 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
             </View>
           </View>
         </View>
-      </View>
+      </Card>
 
       {/* Balance Section */}
-      <View className={`${isDarkMode ? "bg-gray-800" : "bg-white"} m-4 p-5 rounded-xl shadow-lg`}>
-        <View className="flex-row justify-between items-center mb-4">
-          <Text
-            className={`text-xl font-bold ${isDarkMode ? "text-gray-50" : "text-gray-800"} mb-4`}
-          >
+      <Card isDarkMode={isDarkMode}>
+        <View style={styles.cardHeader}>
+          <Text style={[styles.cardTitle, isDarkMode ? styles.textDark : styles.textLight]}>
             Balances
           </Text>
-          <TouchableOpacity
-            className={`border px-3 py-1.5 rounded-lg ${
-              isDarkMode ? "border-gray-600 bg-blue-600" : "border-gray-300 bg-blue-500"
-            } ${!accountExists || isFaucetLoading ? "opacity-50" : ""}`}
+          <Button
+            variant="primary"
+            size="sm"
             onPress={handleFaucet}
             disabled={!accountExists || isFaucetLoading}
+            isDarkMode={isDarkMode}
+            loading={isFaucetLoading}
           >
-            <Text className="text-white text-sm font-medium">
-              {isFaucetLoading ? "Getting..." : "🚰 Get WETH"}
-            </Text>
-          </TouchableOpacity>
+            {isFaucetLoading ? "Getting..." : "🚰 Get WETH"}
+          </Button>
         </View>
 
-        <View className="min-h-[120px]">
+        <View style={styles.balanceContent}>
           {hasWethBalance ? (
-            <View className="py-4">
+            <View style={styles.balanceDisplay}>
               {/* WETH Balance Display */}
-              <View className={`p-4 rounded-lg ${isDarkMode ? "bg-gray-700" : "bg-gray-50"} mb-3`}>
-                <View className="flex-row justify-between items-center mb-2">
-                  <View className="flex-row items-center">
-                    <Text className="text-2xl mr-3">Ξ</Text>
+              <View
+                style={[
+                  styles.assetCard,
+                  isDarkMode ? styles.assetCardDark : styles.assetCardLight,
+                ]}
+              >
+                <View style={styles.assetHeader}>
+                  <View style={styles.assetInfo}>
+                    <Text style={styles.assetIcon}>Ξ</Text>
                     <View>
                       <Text
-                        className={`text-lg font-semibold ${
-                          isDarkMode ? "text-white" : "text-gray-800"
-                        }`}
+                        style={[styles.assetName, isDarkMode ? styles.textDark : styles.textLight]}
                       >
                         WETH
                       </Text>
-                      <Text className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}>
+                      <Text
+                        style={[
+                          styles.assetDescription,
+                          isDarkMode ? styles.labelDark : styles.labelLight,
+                        ]}
+                      >
                         Wrapped Ethereum
                       </Text>
                     </View>
                   </View>
-                  <View className="items-end">
+                  <View style={styles.assetBalance}>
                     <Text
-                      className={`text-lg font-bold ${isDarkMode ? "text-white" : "text-gray-800"}`}
+                      style={[
+                        styles.balanceAmount,
+                        isDarkMode ? styles.textDark : styles.textLight,
+                      ]}
                     >
                       {wethAsset?.balance.toFixed(4)} WETH
                     </Text>
-                    <Text className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-500"}`}>
+                    <Text
+                      style={[styles.balanceUsd, isDarkMode ? styles.labelDark : styles.labelLight]}
+                    >
                       ${((wethAsset?.balance || 0) * (wethAsset?.price || 0)).toFixed(2)}
                     </Text>
                   </View>
@@ -338,17 +382,18 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
               </View>
             </View>
           ) : (
-            <View className="items-center justify-center py-8">
-              <Text className="text-5xl mb-3">💰</Text>
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyIcon}>💰</Text>
               <Text
-                className={`text-lg font-semibold ${
-                  isDarkMode ? "text-gray-300" : "text-gray-700"
-                } mb-2`}
+                style={[
+                  styles.emptyTitle,
+                  isDarkMode ? styles.emptyTitleDark : styles.emptyTitleLight,
+                ]}
               >
                 No WETH yet
               </Text>
               <Text
-                className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}
+                style={[styles.emptyDescription, isDarkMode ? styles.labelDark : styles.labelLight]}
               >
                 {accountExists
                   ? "Tap 'Get WETH' to receive tokens from faucet"
@@ -357,89 +402,293 @@ export const Home: React.FC<HomeProps> = ({ isDarkMode }) => {
             </View>
           )}
         </View>
-      </View>
+      </Card>
 
       {/* Quick Actions */}
-      <View className={`${isDarkMode ? "bg-gray-800" : "bg-white"} m-4 p-5 rounded-xl shadow-lg`}>
-        <Text className={`text-xl font-bold ${isDarkMode ? "text-gray-50" : "text-gray-800"}`}>
+      <Card isDarkMode={isDarkMode}>
+        <Text style={[styles.cardTitle, isDarkMode ? styles.textDark : styles.textLight]}>
           Quick Actions
         </Text>
 
-        <View className="flex-row flex-wrap gap-3 mt-2">
+        <View style={styles.actionsGrid}>
           <TouchableOpacity
-            className={`flex-1 min-w-[45%] ${
-              isDarkMode ? "bg-gray-700 border-gray-600" : "bg-gray-50 border-gray-200"
-            } p-4 rounded-lg items-center border`}
+            style={[
+              styles.actionButton,
+              isDarkMode ? styles.actionButtonDark : styles.actionButtonLight,
+            ]}
+            onPress={hashTest}
           >
-            <Text className="text-2xl mb-2">📤</Text>
+            <Text style={styles.actionIcon}>📤</Text>
             <Text
-              className={`text-sm font-medium ${isDarkMode ? "text-gray-300" : "text-gray-700"}`}
+              style={[
+                styles.actionText,
+                isDarkMode ? styles.actionTextDark : styles.actionTextLight,
+              ]}
             >
               Send
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            className={`flex-1 min-w-[45%] ${
-              isDarkMode ? "bg-gray-700 border-gray-600" : "bg-gray-50 border-gray-200"
-            } p-4 rounded-lg items-center border`}
+            style={[
+              styles.actionButton,
+              isDarkMode ? styles.actionButtonDark : styles.actionButtonLight,
+            ]}
           >
-            <Text className="text-2xl mb-2">📥</Text>
+            <Text style={styles.actionIcon}>📥</Text>
             <Text
-              className={`text-sm font-medium ${isDarkMode ? "text-gray-300" : "text-gray-700"}`}
+              style={[
+                styles.actionText,
+                isDarkMode ? styles.actionTextDark : styles.actionTextLight,
+              ]}
             >
               Receive
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            className={`flex-1 min-w-[45%] ${
-              isDarkMode ? "bg-gray-700 border-gray-600" : "bg-gray-50 border-gray-200"
-            } p-4 rounded-lg items-center border`}
+            style={[
+              styles.actionButton,
+              isDarkMode ? styles.actionButtonDark : styles.actionButtonLight,
+            ]}
           >
-            <Text className="text-2xl mb-2">📧</Text>
+            <Text style={styles.actionIcon}>📧</Text>
             <Text
-              className={`text-sm font-medium ${isDarkMode ? "text-gray-300" : "text-gray-700"}`}
+              style={[
+                styles.actionText,
+                isDarkMode ? styles.actionTextDark : styles.actionTextLight,
+              ]}
             >
               Email Pay
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            className={`flex-1 min-w-[45%] ${
-              isDarkMode ? "bg-gray-700 border-gray-600" : "bg-gray-50 border-gray-200"
-            } p-4 rounded-lg items-center border`}
+            style={[
+              styles.actionButton,
+              isDarkMode ? styles.actionButtonDark : styles.actionButtonLight,
+            ]}
           >
-            <Text className="text-2xl mb-2">🔄</Text>
+            <Text style={styles.actionIcon}>🔄</Text>
             <Text
-              className={`text-sm font-medium ${isDarkMode ? "text-gray-300" : "text-gray-700"}`}
+              style={[
+                styles.actionText,
+                isDarkMode ? styles.actionTextDark : styles.actionTextLight,
+              ]}
             >
               Bridge
             </Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </Card>
 
       {/* Recent Activity */}
-      <View className={`${isDarkMode ? "bg-gray-800" : "bg-white"} m-4 p-5 rounded-xl shadow-lg`}>
-        <Text className={`text-xl font-bold ${isDarkMode ? "text-gray-50" : "text-gray-800"}`}>
+      <Card isDarkMode={isDarkMode}>
+        <Text style={[styles.cardTitle, isDarkMode ? styles.textDark : styles.textLight]}>
           Recent Activity
         </Text>
 
-        <View className="items-center justify-center py-8">
-          <Text className="text-5xl mb-3">📝</Text>
+        <View style={styles.emptyState}>
+          <Text style={styles.emptyIcon}>📝</Text>
           <Text
-            className={`text-lg font-semibold ${
-              isDarkMode ? "text-gray-300" : "text-gray-700"
-            } mb-2`}
+            style={[styles.emptyTitle, isDarkMode ? styles.emptyTitleDark : styles.emptyTitleLight]}
           >
             No transactions yet
           </Text>
-          <Text className={`text-sm ${isDarkMode ? "text-gray-400" : "text-gray-500"} text-center`}>
+          <Text
+            style={[styles.emptyDescription, isDarkMode ? styles.labelDark : styles.labelLight]}
+          >
             Your transaction history will appear here
           </Text>
         </View>
-      </View>
+      </Card>
     </ScrollView>
   )
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  containerLight: {
+    backgroundColor: colors.light.background,
+  },
+  containerDark: {
+    backgroundColor: colors.dark.background,
+  },
+
+  // Card styles
+  cardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: spacing.lg,
+  },
+  cardTitle: {
+    fontSize: fontSize.xl,
+    fontWeight: fontWeight.bold,
+  },
+  textLight: {
+    color: colors.light.text,
+  },
+  textDark: {
+    color: colors.dark.text,
+  },
+
+  // Button group
+  buttonGroup: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  reloadButton: {
+    marginRight: spacing.xs,
+  },
+
+  // Info section
+  infoSection: {
+    gap: spacing.md,
+  },
+  infoRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  infoLabel: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.medium,
+  },
+  labelLight: {
+    color: colors.light.textSecondary,
+  },
+  labelDark: {
+    color: colors.dark.textTertiary,
+  },
+  statusText: {
+    fontSize: fontSize.base,
+    fontWeight: fontWeight.medium,
+    color: colors.error,
+  },
+  addressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  addressText: {
+    fontSize: fontSize.xs,
+    fontWeight: fontWeight.medium,
+    fontFamily: "monospace",
+  },
+
+  // Balance section
+  balanceContent: {
+    minHeight: 120,
+  },
+  balanceDisplay: {
+    paddingVertical: spacing.lg,
+  },
+  assetCard: {
+    padding: spacing.lg,
+    borderRadius: 8,
+    marginBottom: spacing.md,
+  },
+  assetCardLight: {
+    backgroundColor: colors.light.cardSecondary,
+  },
+  assetCardDark: {
+    backgroundColor: colors.dark.cardSecondary,
+  },
+  assetHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: spacing.sm,
+  },
+  assetInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  assetIcon: {
+    fontSize: fontSize["2xl"],
+    marginRight: spacing.md,
+  },
+  assetName: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.semibold,
+  },
+  assetDescription: {
+    fontSize: fontSize.sm,
+  },
+  assetBalance: {
+    alignItems: "flex-end",
+  },
+  balanceAmount: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.bold,
+  },
+  balanceUsd: {
+    fontSize: fontSize.sm,
+  },
+
+  // Empty state
+  emptyState: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: spacing["3xl"],
+  },
+  emptyIcon: {
+    fontSize: 48,
+    marginBottom: spacing.md,
+  },
+  emptyTitle: {
+    fontSize: fontSize.lg,
+    fontWeight: fontWeight.semibold,
+    marginBottom: spacing.sm,
+  },
+  emptyTitleLight: {
+    color: colors.light.text,
+  },
+  emptyTitleDark: {
+    color: colors.dark.textSecondary,
+  },
+  emptyDescription: {
+    fontSize: fontSize.sm,
+    textAlign: "center",
+  },
+
+  // Quick actions
+  actionsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.md,
+    marginTop: spacing.sm,
+  },
+  actionButton: {
+    flex: 1,
+    minWidth: "45%",
+    padding: spacing.lg,
+    borderRadius: 8,
+    alignItems: "center",
+    borderWidth: 1,
+  },
+  actionButtonLight: {
+    backgroundColor: colors.light.cardSecondary,
+    borderColor: colors.light.border,
+  },
+  actionButtonDark: {
+    backgroundColor: colors.dark.cardSecondary,
+    borderColor: colors.dark.border,
+  },
+  actionIcon: {
+    fontSize: fontSize["2xl"],
+    marginBottom: spacing.sm,
+  },
+  actionText: {
+    fontSize: fontSize.sm,
+    fontWeight: fontWeight.medium,
+  },
+  actionTextLight: {
+    color: colors.light.text,
+  },
+  actionTextDark: {
+    color: colors.dark.textSecondary,
+  },
+})
