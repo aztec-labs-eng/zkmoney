@@ -430,7 +430,8 @@ class BBNative: NSObject {
         // MARK: ACIR Functions
         case "acir_vk_as_fields_mega_honk":
             let vkBuf = try parseData(args[0])
-            return BBSwift.acirVkAsFieldsMegaHonk(vkData: vkBuf)
+            // return BBSwift.acirVkAsFieldsMegaHonk(vkData: vkBuf)
+            return Array(BBSwift.acirVkAsFieldsMegaHonk(vkData: vkBuf))
             
         case "acir_get_circuit_sizes":
             let constraintSystemBuf = try parseData(args[0])

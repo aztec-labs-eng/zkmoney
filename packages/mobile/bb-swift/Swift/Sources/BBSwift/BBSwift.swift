@@ -8,7 +8,7 @@ public final class BBSwift {
     /// Convert verification key to fields for mega honk
     public static func acirVkAsFieldsMegaHonk(vkData: Data) -> Data {
         let result = acir_vk_as_fields_mega_honk_swift(vkData.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return Data(result)
+        return Data(Array(result))
     }
     
     // MARK: - AES Functions

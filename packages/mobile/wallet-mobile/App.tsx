@@ -1,5 +1,18 @@
+// ============================================================================
+// CRITICAL: INITIALIZATION ORDER MATTERS!
+// ============================================================================
+// 1. Load polyfills first (Buffer, crypto, etc.)
 import "./src/polyfills"
-import "./global.css"
+
+// 2. Apply schema validation fix BEFORE any @aztec imports
+//    This MUST run before any code that uses ContractArtifactSchema
+import { verifySchemaFixApplied } from "./src/patches/schemaFix"
+
+// 3. Verify the patch was applied successfully
+console.log("🔍 [App.tsx] Verifying schema fix is applied...")
+verifySchemaFixApplied()
+console.log("✅ [App.tsx] Schema fix verified - safe to proceed with app initialization")
+// ============================================================================
 
 // Silence circular dependency warnings at runtime
 const silenceRuntimeWarnings = () => {
@@ -94,7 +107,7 @@ function AppInner() {
           let currentNetworkCopy = currentNetwork
           // For React Native, localhost doesn't work - need to use host machine's IP
           // Use environment variable or default to empty (will create in-app PXE)
-          const pxeUrl = process.env.PXE_URL || "http://10.76.22.5:8080"
+          const pxeUrl = process.env.PXE_URL || "http://localhost:8080"
           currentNetworkCopy.pxeUrl = pxeUrl
           console.log("Setting PXE URL to:", pxeUrl)
           await NetworkStorage.get().updateNetwork(currentNetworkCopy.name, currentNetworkCopy)

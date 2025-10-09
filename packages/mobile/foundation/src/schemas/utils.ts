@@ -32,13 +32,31 @@ export const bufferSchema = z
 export class ZodNullableOptional<T extends ZodTypeAny> extends ZodOptional<T> {
   _isNullableOptional = true;
 
+  // patched for mobile.
   override _parse(input: ParseInput): ParseReturnType<this['_output']> {
     const parsedType = this._getType(input);
     if (parsedType === ZodParsedType.undefined || parsedType === ZodParsedType.null) {
       return OK(undefined);
     }
+    
+    // COMPATIBILITY FIX: Handle case where innerType might be undefined
+    // This happens when schema was created with different foundation version
+    if (!this._def.innerType) {
+      console.warn('ZodNullableOptional: innerType is undefined, falling back to parent class');
+      // Fall back to standard ZodOptional behavior from parent class
+      return super._parse(input);
+    }
+    
     return this._def.innerType._parse(input);
   }
+
+  // override _parse(input: ParseInput): ParseReturnType<this['_output']> {
+  //   const parsedType = this._getType(input);
+  //   if (parsedType === ZodParsedType.undefined || parsedType === ZodParsedType.null) {
+  //     return OK(undefined);
+  //   }
+  //   return this._def.innerType._parse(input);
+  // }
 
   static override create<T extends ZodTypeAny>(type: T): ZodNullableOptional<T> {
     return new ZodNullableOptional({

@@ -650,19 +650,12 @@ export class ContractService {
         })
         const data = await response.json()
 
-        try {
-          const artifact = ContractArtifactSchema.parse(JSON.parse(JSON.stringify(data)))
+        // Note: ContractArtifactSchema.parse() is patched at runtime in mobile app
+        // See: packages/mobile/wallet-mobile/src/patches/schemaFix.ts
+        const artifact = ContractArtifactSchema.parse(data)
 
-          // Keep successful artifacts in cache - don't remove them
-          return artifact
-        } catch (parseError) {
-          console.error("Error details:", parseError)
-          if (parseError instanceof Error) {
-            console.error("Error message:", parseError.message)
-            console.error("Error stack:", parseError.stack)
-          }
-          throw new Error(`Failed to parse contract artifact: ${parseError}`)
-        }
+        // Keep successful artifacts in cache - don't remove them
+        return artifact
       } catch (error) {
         // Only remove failed fetches from the cache
         isArtifactFetchInProgress?.delete(artifactHash)

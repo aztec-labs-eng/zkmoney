@@ -1,5 +1,4 @@
 const { getDefaultConfig } = require("expo/metro-config")
-const { withNativeWind } = require("nativewind/metro")
 const path = require("path")
 
 const config = getDefaultConfig(__dirname)
@@ -104,43 +103,57 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
             filePath: mainFile,
             type: "sourceFile",
           }
+        } else {
+          // CRITICAL: Throw error to prevent fallback to official version
+          throw new Error(`Forked foundation main file not found: ${mainFile}`)
         }
       }
 
       // Handle sub-path imports (@aztec/foundation/crypto, @aztec/foundation/fields, etc.)
       if (moduleName.includes("/") && moduleName !== "@aztec/foundation") {
         const packageJsonPath = path.join(foundationPath, "package.json")
-        if (require("fs").existsSync(packageJsonPath)) {
-          const packageJson = require(packageJsonPath)
+        if (!require("fs").existsSync(packageJsonPath)) {
+          throw new Error(`Forked foundation package.json not found: ${packageJsonPath}`)
+        }
 
-          // Extract the sub-path correctly
-          const subPath = moduleName.replace("@aztec/foundation", "")
-          const exportKey = `.${subPath}` // Add the dot prefix
+        const packageJson = require(packageJsonPath)
 
-          // console.log(`🔍 Looking for export key: ${exportKey} in forked foundation`)
+        // Extract the sub-path correctly
+        const subPath = moduleName.replace("@aztec/foundation", "")
+        const exportKey = `.${subPath}` // Add the dot prefix
 
-          // Check if the export exists in our forked foundation
-          if (packageJson.exports && packageJson.exports[exportKey]) {
-            const targetPath = packageJson.exports[exportKey]
-            const resolvedPath = path.join(foundationPath, targetPath)
+        // console.log(`🔍 Looking for export key: ${exportKey} in forked foundation`)
 
-            if (require("fs").existsSync(resolvedPath)) {
-              // console.log(`🔄 Redirecting ${moduleName} to forked foundation: ${resolvedPath}`)
-              return {
-                filePath: resolvedPath,
-                type: "sourceFile",
-              }
-            } else {
-              console.log(`❌ Forked foundation file not found: ${resolvedPath}`)
+        // Check if the export exists in our forked foundation
+        if (packageJson.exports && packageJson.exports[exportKey]) {
+          const targetPath = packageJson.exports[exportKey]
+          const resolvedPath = path.join(foundationPath, targetPath)
+
+          if (require("fs").existsSync(resolvedPath)) {
+            // console.log(`🔄 Redirecting ${moduleName} to forked foundation: ${resolvedPath}`)
+            return {
+              filePath: resolvedPath,
+              type: "sourceFile",
             }
           } else {
-            console.log(`❌ Export key ${exportKey} not found in forked foundation`)
-            console.log(`Available exports:`, Object.keys(packageJson.exports || {}))
+            throw new Error(`Forked foundation file not found: ${resolvedPath}`)
           }
+        } else {
+          throw new Error(
+            `Export key ${exportKey} not found in forked foundation. Available: ${Object.keys(
+              packageJson.exports || {},
+            ).join(", ")}`,
+          )
         }
       }
     } catch (error) {
-      console.log(`❌ Failed to resolve ${moduleName} to forked foundation:`, error.message)
+      console.error(
+        `❌ CRITICAL: Failed to resolve ${moduleName} from forked foundation:`,
+        error.message,
+      )
+      // FORCE FAILURE - do not allow fallback to official @aztec/foundation version
+      // This ensures we catch schema class duplication issues immediately
+      throw new Error(`Must use forked @aztec/foundation for ${moduleName}: ${error.message}`)
     }
   }
 
@@ -193,9 +206,165 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     }
   }
 
-  // Handle ALL @aztec packages - resolve them all from aztec-contracts
-  if (moduleName.startsWith("@aztec/")) {
+  // Handle ALL OTHER @aztec packages (NOT foundation) - resolve them from aztec-contracts
+  // Note: @aztec/foundation is handled above and should NEVER reach here
+  if (moduleName.startsWith("@aztec/") && !moduleName.startsWith("@aztec/foundation")) {
     const aztecContractsPath = path.resolve(__dirname, "../../aztec-contracts/node_modules")
+
+    // For sub-path imports like @aztec/foundation/fields, we need to resolve the base package first
+    const basePackageName = moduleName.split("/").slice(0, 2).join("/") // @aztec/foundation
+    const packagePath = path.join(aztecContractsPath, basePackageName)
+
+    try {
+      const packageJsonPath = path.join(packagePath, "package.json")
+      if (require("fs").existsSync(packageJsonPath)) {
+        const packageJson = require(packageJsonPath)
+
+        // Handle packages with exports field (like @aztec/foundation/fields)
+        if (moduleName.includes("/") && moduleName !== basePackageName && packageJson.exports) {
+          // Extract the sub-path correctly
+          const subPath = moduleName.replace(basePackageName, "")
+          const exportKey = `.${subPath}` // Add the dot prefix
+
+          //   console.log(`🔍 Looking for export key: ${exportKey} in ${basePackageName}`)
+
+          // First try exact match
+          if (packageJson.exports[exportKey]) {
+            const mainFile = path.join(packagePath, packageJson.exports[exportKey])
+            if (require("fs").existsSync(mainFile)) {
+              //   console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+              return {
+                filePath: mainFile,
+                type: "sourceFile",
+              }
+            } else {
+              console.log(`❌ File not found: ${mainFile}`)
+            }
+          } else {
+            // Try glob patterns like "./*" or "./artifacts/*" or "./*/lazy"
+            const exports = packageJson.exports
+            let resolved = false
+
+            for (const [pattern, targetPath] of Object.entries(exports)) {
+              if (pattern.includes("*")) {
+                // console.log(`🔍 Trying pattern ${pattern} for ${exportKey}`)
+
+                // Handle different glob patterns
+                if (pattern === "./*") {
+                  // Simple ./* pattern
+                  const patternPrefix = pattern.slice(0, -1) // Remove the *
+                  if (exportKey.startsWith(patternPrefix)) {
+                    const relativePath = exportKey.replace(patternPrefix, "")
+                    let fullTargetPath
+
+                    if (targetPath.endsWith("*.js")) {
+                      fullTargetPath = targetPath.replace("*", relativePath)
+                    } else if (targetPath.includes("*")) {
+                      fullTargetPath = targetPath.replace("*", relativePath)
+                    } else {
+                      fullTargetPath = targetPath + relativePath
+                    }
+
+                    // console.log(`✅ Pattern match: ${pattern} -> ${fullTargetPath}`)
+                    const resolvedPath = path.resolve(packagePath, fullTargetPath)
+                    if (require("fs").existsSync(resolvedPath)) {
+                      //   console.log(
+                      //     `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
+                      //   )
+                      return { filePath: resolvedPath, type: "sourceFile" }
+                    }
+                  }
+                } else if (pattern.includes("/*/")) {
+                  // Handle patterns like "./*/lazy"
+                  const parts = pattern.split("*")
+                  const prefix = parts[0] // "./"
+                  const suffix = parts[1] // "/lazy"
+
+                  if (exportKey.startsWith(prefix) && exportKey.endsWith(suffix)) {
+                    const middlePart = exportKey.slice(prefix.length, -suffix.length) // "auth-registry"
+                    const fullTargetPath = targetPath.replace("*", middlePart)
+
+                    // console.log(
+                    //   `✅ Pattern match: ${pattern} -> ${fullTargetPath} (middle: ${middlePart})`,
+                    // )
+                    const resolvedPath = path.resolve(packagePath, fullTargetPath)
+                    if (require("fs").existsSync(resolvedPath)) {
+                      //   console.log(
+                      //     `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
+                      //   )
+                      return { filePath: resolvedPath, type: "sourceFile" }
+                    }
+                  }
+                } else if (pattern.endsWith("/*")) {
+                  // Handle patterns like "./artifacts/*"
+                  const patternPrefix = pattern.slice(0, -1) // Remove the *
+                  if (exportKey.startsWith(patternPrefix)) {
+                    const relativePath = exportKey.replace(patternPrefix, "")
+                    let fullTargetPath
+
+                    if (targetPath.endsWith("*.js")) {
+                      fullTargetPath = targetPath.replace("*", relativePath)
+                    } else if (targetPath.includes("*")) {
+                      fullTargetPath = targetPath.replace("*", relativePath)
+                    } else {
+                      fullTargetPath = targetPath + relativePath
+                    }
+
+                    // console.log(`✅ Pattern match: ${pattern} -> ${fullTargetPath}`)
+                    const resolvedPath = path.resolve(packagePath, fullTargetPath)
+                    if (require("fs").existsSync(resolvedPath)) {
+                      //   console.log(
+                      //     `✅ Resolved ${moduleName} from ${resolvedPath} (via pattern ${pattern} -> ${targetPath})`,
+                      //   )
+                      return { filePath: resolvedPath, type: "sourceFile" }
+                    }
+                  }
+                }
+              }
+            }
+
+            if (!resolved) {
+              console.log(`❌ Export key ${exportKey} not found in ${basePackageName}`)
+              console.log(`Available exports:`, Object.keys(packageJson.exports))
+            }
+          }
+        }
+
+        // Handle main package exports (like @aztec/aztec.js)
+        if (moduleName === basePackageName && packageJson.exports && packageJson.exports["."]) {
+          const mainFile = path.join(packagePath, packageJson.exports["."])
+          if (require("fs").existsSync(mainFile)) {
+            // console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+            return {
+              filePath: mainFile,
+              type: "sourceFile",
+            }
+          }
+        }
+
+        // Fallback to main field
+        if (moduleName === basePackageName && packageJson.main) {
+          const mainFile = path.join(packagePath, packageJson.main)
+          if (require("fs").existsSync(mainFile)) {
+            // console.log(`✅ Resolved ${moduleName} from ${mainFile}`)
+            return {
+              filePath: mainFile,
+              type: "sourceFile",
+            }
+          }
+        }
+      } else {
+        console.log(`❌ Package.json not found at: ${packageJsonPath}`)
+      }
+    } catch (error) {
+      console.log(`❌ Failed to resolve ${moduleName}:`, error.message)
+    }
+  }
+
+  // Handle ALL OTHER @aztec packages (NOT foundation) - resolve them from aztec-contracts
+  // Note: @aztec/foundation is handled above and should NEVER reach here
+  if (moduleName.startsWith("@aztec/") && !moduleName.startsWith("@aztec/foundation")) {
+    const aztecContractsPath = path.resolve(__dirname, "../../front-core/node_modules")
 
     // For sub-path imports like @aztec/foundation/fields, we need to resolve the base package first
     const basePackageName = moduleName.split("/").slice(0, 2).join("/") // @aztec/foundation
@@ -553,6 +722,9 @@ config.resolver.nodeModulesPaths = [
   // path.resolve(__dirname, "../../node_modules"),
   path.resolve(__dirname, "../../aztec-contracts/node_modules"),
   path.resolve(__dirname, "../../front-core/node_modules"),
+  path.resolve(__dirname, "../foundation/node_modules"),
+  path.resolve(__dirname, "../bb-rn.js/node_modules"),
+  path.resolve(__dirname, "../../front-core/node_modules"),
   path.resolve(__dirname, "../../../node_modules"),
   // Add pnpm's .pnpm directory for proper symlink resolution
   path.resolve(__dirname, "../../../node_modules/.pnpm"),
@@ -570,4 +742,4 @@ config.watchFolders = [
   path.resolve(__dirname, "../bb-rn.js"), // Add bb-rn.js to watched folders
 ]
 
-module.exports = withNativeWind(config, { input: "./global.css" })
+module.exports = config

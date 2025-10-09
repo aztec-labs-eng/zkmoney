@@ -6,9 +6,12 @@ import {
   numToUInt32BE,
   boolToBuffer,
   OutputType,
+  serializeBufferable,
 } from "../serialize/index.js"
 import { Fr, Point, Buffer32, Ptr } from "../types/index.js"
 import { NativeModules } from "react-native"
+
+import { BBServerClient } from "./client.js"
 
 interface BarretenbergNativeModule {
   callNativeFunction(functionName: string, args: any[]): Promise<any>
@@ -36,6 +39,7 @@ try {
 
 // Raw buffer deserializer for React Native bridge (no length prefix)
 function RawBufferDeserializer(): OutputType {
+  console.log("RawBufferDeserializer called")
   return {
     fromBuffer: (buf: any) => {
       // Return the buffer as-is, no length prefix
@@ -52,19 +56,69 @@ function RawBufferDeserializer(): OutputType {
  * Serialize arguments for BBSwift native bridge.
  * BBSwift expects raw buffers without length prefixes.
  */
-function serializeForNative(arg: any): Uint8Array {
+function serializeForNative(arg: any): any {
+  // // For objects with toBuffer(), call it directly
+  // if (arg && typeof arg.toBuffer === "function") {
+  //   const result = arg.toBuffer()
+  //   console.log(`  serialized object with toBuffer(): length=${result.length}`)
+  //   return result
+  // }
+
+  // // For arrays of Fr/Point, concatenate buffers directly (NO vector serialization)
+  // // BBSwift expects raw concatenated Fr elements (each 32 bytes)
+  // if (Array.isArray(arg)) {
+  //   const buffers = arg.map((item: any) =>
+  //     item && typeof item.toBuffer === "function" ? item.toBuffer() : item,
+  //   )
+  //   // Concatenate all buffers without length prefix
+  //   const totalLength = buffers.reduce((sum: number, buf: any) => sum + buf.length, 0)
+  //   const result = new Uint8Array(totalLength)
+  //   let offset = 0
+  //   for (const buf of buffers) {
+  //     result.set(buf, offset)
+  //     offset += buf.length
+  //   }
+  //   console.log(`  serialized array: ${buffers.length} items, total length=${totalLength}`)
+  //   return result
+  // }
+
+  // // For primitives
+  // if (typeof arg === "number") {
+  //   const result = numToUInt32BE(arg)
+  //   console.log(`  serialized number: ${arg}`)
+  //   return result
+  // }
+
+  // if (typeof arg === "boolean") {
+  //   const result = boolToBuffer(arg)
+  //   console.log(`  serialized boolean: ${arg}`)
+  //   return result
+  // }
+
+  // // For Uint8Array/Buffer, use as-is (NO length prefix)
+  // if (arg instanceof Uint8Array) {
+  //   console.log(
+  //     `  serialized Uint8Array: length=${arg.length}, first 32 bytes: ${Array.from(arg.slice(0, 32))
+  //       .map((b) => b.toString(16).padStart(2, "0"))
+  //       .join("")}`,
+  //   )
+  //   return arg
+  // }
+
+  // throw new Error(`Cannot serialize argument of type ${typeof arg}`)
   // For objects with toBuffer(), call it directly
   if (arg && typeof arg.toBuffer === "function") {
-    return arg.toBuffer()
+    const result = arg.toBuffer()
+    console.log(`  serialized object with toBuffer(): length=${result.length}`)
+    // Convert to array for bridge
+    return Array.from(result)
   }
 
-  // For arrays of Fr/Point, concatenate buffers directly (NO vector serialization)
-  // BBSwift expects raw concatenated Fr elements (each 32 bytes)
+  // For arrays of Fr/Point, concatenate buffers
   if (Array.isArray(arg)) {
     const buffers = arg.map((item: any) =>
       item && typeof item.toBuffer === "function" ? item.toBuffer() : item,
     )
-    // Concatenate all buffers without length prefix
     const totalLength = buffers.reduce((sum: number, buf: any) => sum + buf.length, 0)
     const result = new Uint8Array(totalLength)
     let offset = 0
@@ -72,28 +126,45 @@ function serializeForNative(arg: any): Uint8Array {
       result.set(buf, offset)
       offset += buf.length
     }
-    return result
+    console.log(`  serialized array: ${buffers.length} items, total length=${totalLength}`)
+    return Array.from(result)
   }
 
-  // For primitives
+  // For primitives - pass directly to React Native bridge (DON'T serialize!)
   if (typeof arg === "number") {
-    return numToUInt32BE(arg)
+    console.log(`  passing number directly: ${arg}`)
+    return arg // Just return the number
   }
 
   if (typeof arg === "boolean") {
-    return boolToBuffer(arg)
+    console.log(`  passing boolean directly: ${arg}`)
+    return arg // Just return the boolean
   }
 
-  // For Uint8Array/Buffer, use as-is (NO length prefix)
+  // For Uint8Array/Buffer, convert to array for bridge
   if (arg instanceof Uint8Array) {
-    return arg
+    console.log(`  serialized Uint8Array: length=${arg.length}`)
+    return Array.from(arg)
   }
 
   throw new Error(`Cannot serialize argument of type ${typeof arg}`)
 }
 
 export class BarretenbergApiNative {
+  private callCounter = 0
+  private vkCallCounter = 0
+  private _bbServerClient?: BBServerClient
+
   constructor() {}
+
+  private get bbServerClient(): BBServerClient {
+    if (!this._bbServerClient) {
+      // Get URL from environment variable or use default
+      const baseUrl = process.env.BB_SERVER_URL || "http://localhost:3001"
+      this._bbServerClient = new BBServerClient({ baseUrl, timeout: 60000 })
+    }
+    return this._bbServerClient
+  }
 
   private async callNative(
     functionName: string,
@@ -106,39 +177,84 @@ export class BarretenbergApiNative {
       )
     }
 
+    this.callCounter++
+    console.log(`\n[Call #${this.callCounter}] callNative: ${functionName}`)
+
+    console.log("1")
+
     // Serialize args using raw format (no length prefixes) for BBSwift
     const serializedArgs = inArgs.map(serializeForNative)
+
+    console.log("2")
     // Convert Uint8Array to regular array for React Native bridge
     // React Native bridge can't properly serialize Uint8Array, so convert to plain arrays
-    const bridgeArgs = serializedArgs.map((arg) => Array.from(arg))
+    // const bridgeArgs = serializedArgs.map((arg) => Array.from(arg))
+    const bridgeArgs = serializedArgs
+
+    console.log("3")
     const result = await nativeModule.callNativeFunction(functionName, bridgeArgs)
+
+    // console.log(
+    //   "4 - result type:",
+    //   typeof result,
+    //   "is null:",
+    //   result === null,
+    //   "is undefined:",
+    //   result === undefined,
+    // )
+    // console.log("4 - result value:", result)
+    // if (result !== null && result !== undefined) {
+    //   console.log("4 - result constructor:", result.constructor?.name)
+    //   console.log("4 - is array:", Array.isArray(result))
+    //   if (Array.isArray(result)) {
+    //     console.log("4 - result length:", result.length)
+    //     if (result.length > 0) {
+    //       console.log("4 - result[0] type:", typeof result[0])
+    //       console.log("4 - result[0] is array:", Array.isArray(result[0]))
+    //     }
+    //   }
+    // }
 
     // Handle no output case first
     if (outTypes.length === 0) {
       return []
     }
 
+    console.log("5")
+
     // Convert result arrays back to Uint8Array for deserialization
     const convertToUint8Array = (data: any): Uint8Array => {
+      console.log("convertToUint8Array called with data")
       if (data instanceof Uint8Array) return data
+      console.log("data is not a Uint8Array")
       if (Array.isArray(data)) return new Uint8Array(data)
+      console.log("data is not an array")
       if (data?.buffer) return new Uint8Array(data.buffer)
+      console.log("data is not a buffer")
       return data
     }
+    console.log("6")
 
     // Handle single output
     if (outTypes.length === 1) {
+      console.log("7")
       // Native module might return single value directly or as array
       if (Array.isArray(result) && result.length > 0 && Array.isArray(result[0])) {
+        console.log("8")
         return [outTypes[0].fromBuffer(convertToUint8Array(result[0]))]
       }
+      console.log("9")
       return [outTypes[0].fromBuffer(convertToUint8Array(result))]
     }
+
+    console.log("10")
 
     // Handle multiple outputs
     if (!Array.isArray(result)) {
       throw new Error(`Expected array result for ${outTypes.length} outputs, got non-array`)
     }
+
+    console.log("11")
 
     return result.map((r, i) => outTypes[i].fromBuffer(convertToUint8Array(r)))
   }
@@ -677,13 +793,200 @@ export class BarretenbergApiNative {
     return result[0]
   }
 
-  async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
-    const inArgs = [vkBuf]
-    const outTypes: OutputType[] = [VectorDeserializer(Fr)]
-    const result = await this.callNative("acir_vk_as_fields_mega_honk", inArgs, outTypes)
-    return result[0]
+  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
+  //   const inArgs = [vkBuf]
+  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
+
+  //   this.vkCallCounter++
+
+  //   // Create a simple hash of the input for tracking
+  //   const inputHash = vkBuf
+  //     .slice(0, 8)
+  //     .reduce((acc, byte) => acc + byte.toString(16).padStart(2, "0"), "")
+  //   console.log(`\n========================================`)
+  //   console.log(`acirVkAsFieldsMegaHonk CALLED [VK Call #${this.vkCallCounter}]`)
+  //   console.log(`  timestamp: ${Date.now()}`)
+  //   console.log(`  vkBuf length: ${vkBuf.length}`)
+  //   console.log(`  vkBuf hash (first 8 bytes): ${inputHash}`)
+  //   console.log(
+  //     `  vkBuf first 32 bytes: ${Array.from(vkBuf.slice(0, 32))
+  //       .map((b) => b.toString(16).padStart(2, "0"))
+  //       .join("")}`,
+  //   )
+
+  //   const result = await this.callNative("acir_vk_as_fields_mega_honk", inArgs, outTypes)
+
+  //   console.log(`acirVkAsFieldsMegaHonk RETURNED`)
+  //   console.log(`  result[0] is null: ${result[0] === null}`)
+  //   console.log(`  result[0] is undefined: ${result[0] === undefined}`)
+  //   if (result[0]) {
+  //     console.log(`  result[0] length: ${result[0].length}`)
+  //     console.log(`  result[0] type: ${result[0].constructor.name}`)
+  //   }
+  //   console.log(`========================================\n`)
+
+  //   if (!result[0]) {
+  //     throw new Error("acirVkAsFieldsMegaHonk returned null or undefined result")
+  //   }
+  //   return result[0]
+  // }
+
+  convertToUint8Array = (data: any): Uint8Array => {
+    if (data instanceof Uint8Array) return data
+    if (Array.isArray(data)) return new Uint8Array(data) // This is the key line!
+    if (data?.buffer) return new Uint8Array(data.buffer)
+    return data
   }
 
+  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
+  //   console.log("acirVkAsFieldsMegaHonk 1")
+  //   // const inArgs = [vkBuf].map(serializeBufferable)
+  //   const inArgs = [vkBuf]
+  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
+  //   // const result = await this.callNative("acir_vk_as_fields_mega_honk", inArgs, outTypes)
+
+  //   console.log("2")
+  //   // Convert Uint8Array to regular array for React Native bridge
+  //   // React Native bridge can't properly serialize Uint8Array, so convert to plain arrays
+  //   const bridgeArgs = inArgs.map((arg) => Array.from(arg))
+
+  //   // const bridgeArgs = [vkBuf] // 1
+  //   //     const bridgeArgs: number[] = Array.from(vkBuf)
+
+  //   console.log("3")
+  //   console.log("bridgeArgs len: ", bridgeArgs.length)
+
+  // if (!nativeModule) {
+  //   throw new Error(
+  //     "Barretenberg native module not available. Make sure bb-swift is properly linked.",
+  //   )
+  // }
+  // const result: any = await nativeModule.callNativeFunction(
+  //   "acir_vk_as_fields_mega_honk",
+  //   bridgeArgs,
+  // )
+  //   console.log("4")
+  //   console.log("result type:", typeof result)
+  //   console.log("result is array:", Array.isArray(result))
+  //   console.log("result len:", result.length)
+
+  //   // Detect which scenario we're in
+  //   let out: any[]
+  //   if (Array.isArray(result) && result.length > 0) {
+  //     if (typeof result[0] === "number") {
+  //       // Scenario 1: Flat array of numbers [1, 2, 3, 4, ...]
+  //       // This means Swift returned a single Data object
+  //       console.log("✅ SCENARIO 1: Flat array (single Data from Swift)")
+  //       console.log("First few bytes:", result.slice(0, 10))
+  //       // out = [outTypes[0].fromBuffer(new Uint8Array(result))]
+  //       // out = result.map((r: any, i: number) => outTypes[i].fromBuffer(new Uint8Array(r)))
+  // const wrappedResult = [new Uint8Array(result)]
+  // out = wrappedResult.map((r, i) => outTypes[i].fromBuffer(r))
+  //     } else if (Array.isArray(result[0])) {
+  //       // Scenario 2: Array of arrays [[1,2,3], [4,5,6], ...]
+  //       // This means Swift returned an array of Data objects
+  //       console.log("✅ SCENARIO 2: Array of arrays (multiple Data from Swift)")
+  //       console.log("Number of sub-arrays:", result.length)
+  //       console.log("First sub-array length:", result[0].length)
+  //       console.log("First sub-array first few bytes:", result[0].slice(0, 10))
+
+  //       // Convert each sub-array to Uint8Array and deserialize
+  //       const convertToUint8Array = (data: any): Uint8Array => {
+  //         if (data instanceof Uint8Array) return data
+  //         if (Array.isArray(data)) return new Uint8Array(data)
+  //         if (data?.buffer) return new Uint8Array(data.buffer)
+  //         return data
+  //       }
+  //       out = result.map((r: any, i: number) => outTypes[i].fromBuffer(convertToUint8Array(r)))
+  //     } else {
+  //       console.error("❌ UNKNOWN SCENARIO: result[0] type:", typeof result[0])
+  //       throw new Error(`Unexpected result structure: result[0] is ${typeof result[0]}`)
+  //     }
+  //   } else {
+  //     console.error("❌ Result is empty or not an array")
+  //     throw new Error("Result is empty or not an array")
+  //   }
+
+  //   console.log("5")
+  //   console.log("out len:", out.length)
+  //   return out[0]
+  // }
+  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
+  //   // Pass raw bytes directly (no length prefix needed - bb_rs passes pointer directly to C++)
+  //   const input = Array.from(vkBuf) // Convert Uint8Array to number[] for Swift
+
+  //   console.log("input length: ", input.length)
+
+  //   if (!nativeModule) {
+  //     throw new Error(
+  //       "Barretenberg native module not available. Make sure bb-swift is properly linked.",
+  //     )
+  //   }
+
+  //   // Call Swift -> bb_rs -> C++
+  //   // Output from bb_rs already has length prefix stripped
+  //   const result = await nativeModule.callNativeFunction("acir_vk_as_fields_mega_honk", [input])
+
+  //   console.log("result length: ", result.length)
+  //   console.log("result type: ", typeof result)
+  //   console.log("result is array: ", Array.isArray(result))
+  //   console.log("result[0] type: ", typeof result[0])
+  //   // console.log("result[0] is array: ", Array.isArray(result[0]))
+  //   // console.log("result[0] length: ", result[0].length)
+  //   // console.log("result[0] first few bytes: ", result[0].slice(0, 10))
+
+  //   const resultBuf = new Uint8Array(result)
+  //   console.log("resultBuf len: ", resultBuf.length)
+
+  //   // Read 4-byte count (big-endian)
+  //   const count = new DataView(resultBuf.buffer, resultBuf.byteOffset, 4).getUint32(0, false)
+  //   console.log("count: ", count)
+
+  //   //Result is clean Vec<u8> from bb_rs, parse as vector of Fr (32 bytes each)
+
+  //   // const frs: Fr[] = []
+  //   // for (let i = 0; i < resultBuf.length; i += 32) {
+  //   //   frs.push(Fr.fromBuffer(resultBuf.slice(i, i + 32)))
+  //   // }
+
+  //   const frs: Fr[] = []
+  //   for (let i = 0; i < count; i++) {
+  //     const offset = 4 + i * 32
+  //     frs.push(Fr.fromBuffer(resultBuf.slice(offset, offset + 32)))
+  //   }
+  //   console.log("frs length: ", frs.length)
+  //   console.log("frs first few bytes: ", frs.slice(0, 10))
+  //   return frs
+  //   // const outTypes: OutputType[] = [VectorDeserializer(Fr)]
+  //   // const wrappedResult = [new Uint8Array(result)]
+  //   // const out = wrappedResult.map((r, i) => outTypes[i].fromBuffer(r))
+  //   // return out[0]
+  // }
+
+  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
+  //   const inArgs = [vkBuf].map(serializeBufferable)
+  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
+
+  //   // call bb-server
+  //   const result = new Uint8Array()
+
+  //   const out = result.map((r, i) => outTypes[i].fromBuffer(r))
+  //   return out[0]
+  // }
+
+  // Replace the current acirVkAsFieldsMegaHonk implementation
+  async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
+    console.log("acirVkAsFieldsMegaHonk called using bb-server: ", vkBuf.length)
+    try {
+      const vkBuffer = Buffer.from(vkBuf)
+      const resultBuffers = await this.bbServerClient.acirVkAsFieldsMegaHonk(vkBuffer)
+      const frs = resultBuffers.map((buf: any) => Fr.fromBuffer(buf))
+      return frs
+    } catch (error) {
+      console.error("acirVkAsFieldsMegaHonk error:", error)
+      throw error
+    }
+  }
   async acirGatesAztecClient(ivcInputsBuf: Uint8Array): Promise<Uint8Array> {
     const inArgs = [ivcInputsBuf]
     const outTypes: OutputType[] = [RawBufferDeserializer()]
