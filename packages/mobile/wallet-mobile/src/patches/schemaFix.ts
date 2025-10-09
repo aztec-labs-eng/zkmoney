@@ -94,17 +94,17 @@ export function applySchemaFix() {
         fullError: error,
       })
 
-      // Check for _parse undefined error (multiple possible formats)
+      // Check for _parse compatibility errors ONLY (not general validation errors)
       const is_ParseError =
         error?.message?.includes("_parse") ||
         error?.message?.includes("Cannot read property") ||
-        error?.message?.includes("undefined") ||
         error instanceof TypeError
 
       if (is_ParseError) {
         console.warn(
-          "[SchemaFix] ⚠️  Detected _parse-related error, returning data without validation (with null→undefined transform)",
+          "[SchemaFix] ⚠️  Detected _parse compatibility error, returning data without validation (with null→undefined transform)",
         )
+        console.warn(`[SchemaFix] Error details: ${error?.message}`)
         return cleanNullsToUndefined(data)
       }
 
@@ -124,17 +124,17 @@ export function applySchemaFix() {
         name: error?.name,
       })
 
-      // Check for _parse undefined error (multiple possible formats)
+      // Check for _parse compatibility errors ONLY (not general validation errors)
       const is_ParseError =
         error?.message?.includes("_parse") ||
         error?.message?.includes("Cannot read property") ||
-        error?.message?.includes("undefined") ||
         error instanceof TypeError
 
       if (is_ParseError) {
         console.warn(
-          "[SchemaFix] ⚠️  Detected _parse-related error in async, returning data without validation (with null→undefined transform)",
+          "[SchemaFix] ⚠️  Detected _parse compatibility error in async, returning data without validation (with null→undefined transform)",
         )
+        console.warn(`[SchemaFix] Error details: ${error?.message}`)
         return cleanNullsToUndefined(data)
       }
 
@@ -156,20 +156,21 @@ export function applySchemaFix() {
         console.log(`[SchemaFix] ✅ ${name}.parse succeeded`)
         return result
       } catch (error: any) {
-        // If it fails with _parse error, fall back to cleaned data
-        if (
-          error?.message?.includes("_parse") ||
-          error?.message?.includes("Cannot read property")
-        ) {
+        // If it fails with _parse compatibility error, fall back to cleaned data
+        const is_ParseError =
+          error?.message?.includes("_parse") || error?.message?.includes("Cannot read property")
+
+        if (is_ParseError) {
           console.warn(
-            `[SchemaFix] ⚠️  ${name}.parse failed with _parse error, using cleaned data fallback`,
+            `[SchemaFix] ⚠️  ${name}.parse failed with _parse compatibility error, using cleaned data fallback`,
           )
+          console.warn(`[SchemaFix] Error: ${error?.message}`)
           console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
           const cleaned = cleanNullsToUndefined(data)
           console.log(`[SchemaFix] 📊 Cleaned data keys:`, Object.keys(cleaned || {}))
           return cleaned
         }
-        // Re-throw other errors
+        // Re-throw other errors (including real validation errors)
         throw error
       }
     }
@@ -181,18 +182,19 @@ export function applySchemaFix() {
         console.log(`[SchemaFix] ✅ ${name}.parseAsync succeeded`)
         return result
       } catch (error: any) {
-        // If it fails with _parse error, fall back to cleaned data
-        if (
-          error?.message?.includes("_parse") ||
-          error?.message?.includes("Cannot read property")
-        ) {
+        // If it fails with _parse compatibility error, fall back to cleaned data
+        const is_ParseError =
+          error?.message?.includes("_parse") || error?.message?.includes("Cannot read property")
+
+        if (is_ParseError) {
           console.warn(
-            `[SchemaFix] ⚠️  ${name}.parseAsync failed with _parse error, using cleaned data fallback`,
+            `[SchemaFix] ⚠️  ${name}.parseAsync failed with _parse compatibility error, using cleaned data fallback`,
           )
+          console.warn(`[SchemaFix] Error: ${error?.message}`)
           console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
           return cleanNullsToUndefined(data)
         }
-        // Re-throw other errors
+        // Re-throw other errors (including real validation errors)
         throw error
       }
     }

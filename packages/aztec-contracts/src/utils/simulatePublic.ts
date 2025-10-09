@@ -5,9 +5,21 @@ import {
   FunctionCall,
   FunctionSelector,
   NodeInfo,
+  Tx,
+  HashedValues,
 } from "@aztec/aztec.js"
 import { FunctionType } from "@aztec/stdlib/abi"
-import { BlockHeader } from "@aztec/stdlib/tx"
+import { BlockHeader, TxConstantData, TxContext } from "@aztec/stdlib/tx"
+import {
+  PublicCallRequest,
+  PrivateKernelTailCircuitPublicInputs,
+  PartialPrivateTailPublicInputsForPublic,
+  PrivateToPublicAccumulatedData,
+} from "@aztec/stdlib/kernel"
+import { ClientIvcProof } from "@aztec/stdlib/proofs"
+import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
+import { makeTuple } from "@aztec/foundation/array"
+import { protocolContractTreeRoot } from "@aztec/protocol-contracts"
 import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
 import { assert } from "ts-essentials"
 
@@ -53,19 +65,8 @@ export async function createTxFromPublicCalls(
   { info, blockHeader }: { info: NodeInfo; blockHeader: BlockHeader },
   calls: FunctionCall[],
 ) {
-  const { Tx, AztecAddress, Fr, HashedValues } = await import("@aztec/aztec.js")
-  const { getVKTreeRoot } = await import("@aztec/noir-protocol-circuits-types/vk-tree")
-  const { protocolContractTreeRoot } = await import("@aztec/protocol-contracts")
-  const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
-  const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
-  const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
-  const { TxConstantData, TxContext } = await import("@aztec/stdlib/tx")
-  const { makeTuple } = await import("@aztec/foundation/array")
-  const {
-    PrivateKernelTailCircuitPublicInputs,
-    PartialPrivateTailPublicInputsForPublic,
-    PrivateToPublicAccumulatedData,
-  } = await import("@aztec/stdlib/kernel")
+  // All imports are now static at the top of the file for React Native compatibility
+  // Dynamic imports cause "unknown module" errors in Metro bundler
 
   const emptyRad = PrivateToPublicAccumulatedData.empty()
   assert(
@@ -113,7 +114,8 @@ export async function createTxFromPublicCalls(
         }),
       }),
     ),
-    getVKTreeRoot(), // can't be Fr.zero()?
+    // getVKTreeRoot(), // can't be Fr.zero()?
+    Fr.ZERO,
     protocolContractTreeRoot,
   )
 

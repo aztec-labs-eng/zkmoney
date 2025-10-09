@@ -8,7 +8,7 @@
     "dev": "npx expo start --dev-client --clear",
     "clear": "rm -rf \"$(xcrun simctl get_app_container A5850C1C-9AF3-41EA-801E-98F1A2DB7A3C com.anonymous.walletmobile data)/Library/AsyncStorage\"",
     "android": "npx expo run:android",
-    "ios": "export LANG=en_US.UTF-8 && npx expo run:ios --device 'iPhone 16' --no-install",
+    "ios": "export LANG=en_US.UTF-8 && npx expo run:ios --device 'iPhone 16'",
     "ios:build": "pnpm build:all && npx expo run:ios --device 'iPhone 16'",
     "web": "pnpm build:all && expo start --web --port 5273",
     "start": "npx expo start --dev-client",

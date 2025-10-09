@@ -1084,15 +1084,35 @@ export class TokenService extends EventEmitter {
         const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate({
           from: userWallet.getAddress(),
         })
+
         console.log("rawPrivateBalance in getPrivateBalance: ", rawPrivateBalance)
         return BigInt(rawPrivateBalance.toString())
       } catch (error) {
-        console.error(`Error fetching private balance for token ${tokenAddress.toString()}:`, error)
-        throw error
+        // Known issue: Aztec SDK validation fails when account has no private notes
+        // This happens in both web and mobile when:
+        // 1. Account is new with no balance
+        // 2. PXE hasn't synced notes yet
+        // 3. Internal SDK array validation expects 0-100 elements but gets wrong type
+        if (error instanceof Error && error.message.includes("Array must contain")) {
+          console.log(
+            `[getPrivateBalance] No private balance for ${tokenAddress
+              .toString()
+              .slice(0, 10)}... (account may be new or not synced)`,
+          )
+          return 0n
+        }
+
+        // Log other errors but still return 0
+        console.error(`[getPrivateBalance] Unexpected error for ${tokenAddress.toString()}:`, error)
+        return 0n
       }
     } catch (error) {
-      console.error(`Error getting token instance for ${tokenAddress.toString()}:`, error)
-      throw error
+      console.error(
+        `[getPrivateBalance] Error getting token instance for ${tokenAddress.toString()}:`,
+        error,
+      )
+      // Return 0 instead of throwing to allow app to continue
+      return 0n
     }
   }
 

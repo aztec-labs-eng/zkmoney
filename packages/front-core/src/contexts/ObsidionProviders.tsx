@@ -115,7 +115,8 @@ export const ObsidionAppProvider = ({
       <AssetProvider useCommunicator={useCommunicator}>
         <UserPreferencesProvider>
           <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
-            <IdentityProvider>{children}</IdentityProvider>
+            {/* <IdentityProvider>{children}</IdentityProvider> */}
+            {children}
           </EmailProvider>
         </UserPreferencesProvider>
       </AssetProvider>
