@@ -9,7 +9,7 @@ import {
   publishInstance,
   publishContractClass,
 } from "@aztec/aztec.js"
-import { type Salt } from "@aztec/aztec.js/account"
+import { getAccountContractAddress, type Salt } from "@aztec/aztec.js/account"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { computeContractAddressFromInstance } from "@aztec/stdlib/contract"
 import {
@@ -190,10 +190,8 @@ export class ObsidionAccountService {
 
   /**
    * Precomputes the account address for a given secret key and salt.
-   * @param pxe - An PXE server instance.
    * @param secretKey - Secret key used to derive all the keystore keys.
    * @param authWitnessProvider - Auth witness provider instance.
-   * @param salt - Deployment salt.
    */
   public async precomputeAccountAddress(
     secretKey: Fr,
@@ -203,8 +201,7 @@ export class ObsidionAccountService {
       authWitnessProvider,
     )
 
-    const contractInstance = await obsidionAccountContractClass.getContractInstance(secretKey)
-
-    return computeContractAddressFromInstance(contractInstance)
+    const salt = await authWitnessProvider.getSalt()
+    return await getAccountContractAddress(obsidionAccountContractClass, secretKey, salt)
   }
 }

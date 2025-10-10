@@ -7,7 +7,7 @@ const PXE_URL = "http://localhost:8080"
 // const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 
-const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
+const node = createAztecNodeClient("https://https://aztec-testnet-fullnode.zkv.xyz")
 
 // pnpm test scripts/fetchTokenBalance.test.ts
 

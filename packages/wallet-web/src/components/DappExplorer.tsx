@@ -285,7 +285,7 @@ export function DappExplorer() {
                 <div className="w-full mt-4 border-t border-gray-300 dark:border-gray-700">
                   <div className="py-3 mt-2 flex flex-col items-center justify-center">
                     <a
-                      href="https://aztec.network/ecosystem"
+                      href="https://aztec.network/projects"
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm bg-purple-50 text-purple-600 dark:bg-blue-900/40 dark:text-blue-300 rounded-md hover:bg-purple-100 dark:hover:bg-blue-800/60 transition-colors mb-2"

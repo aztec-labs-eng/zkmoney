@@ -9,7 +9,7 @@ import { describe, it } from "vitest"
 // import TokenDripperContractArtifact from "./dripper-Dripper.json"
 // import TokenContractArtifact from "./token_contract-Token.json"
 import ObsidionDeployerFPCContractArtifact from "../src/artifacts/target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json"
-const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
+const node = createAztecNodeClient("https://https://aztec-testnet-fullnode.zkv.xyz")
 
 // pnpm test scripts/uploadArtifacts.test.ts
 

@@ -8,14 +8,10 @@ import {
   deriveKeys,
   AuthWitnessProvider,
 } from "@aztec/aztec.js"
-import {
-  computeContractAddressFromInstance,
-  ContractInstance,
-  getContractClassFromArtifact,
-} from "@aztec/stdlib/contract"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { ContractService } from "../services/index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
 
 export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -50,9 +46,7 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     }
   }
 
-  private constructor(
-    private authWitnessProvider: ObsidionAuthenticatorInterface, // private emailParams?: EmailParams,
-  ) {
+  private constructor(private authWitnessProvider: ObsidionAuthenticatorInterface) {
     super()
   }
 
@@ -71,27 +65,27 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     }
 
     await this.ensureContractsRegistered()
-    this.artifact = await this.contractService.getArtifactForContract("obsidionAccount")
+    this.artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionAccount,
+    )
     return this.artifact
   }
 
-  async getContractInstance(secretKey: Fr): Promise<ContractInstanceWithAddress> {
+  private async getContractInstance(secretKey: Fr): Promise<ContractInstanceWithAddress> {
     if (this.instance) {
       return this.instance
     }
-    const contractClass = await getContractClassFromArtifact(await this.getContractArtifact())
-    const instance = {
-      version: 1,
-      salt: await this.authWitnessProvider.getSalt(),
-      deployer: AztecAddress.ZERO,
-      currentContractClassId: contractClass.id,
-      originalContractClassId: contractClass.id, // has to be proper original id?
-      initializationHash: Fr.ZERO,
-      publicKeys: (await deriveKeys(secretKey)).publicKeys,
-    } as ContractInstance
-    const address = await computeContractAddressFromInstance(instance)
 
-    return { address, ...instance }
+    const instance = await getContractInstanceFromInstantiationParams(
+      await this.getContractArtifact(),
+      {
+        salt: await this.authWitnessProvider.getSalt(),
+        publicKeys: (await deriveKeys(secretKey)).publicKeys,
+        deployer: AztecAddress.ZERO,
+      },
+    )
+
+    return instance
   }
 
   async getInitializationFunctionAndArgs() {
