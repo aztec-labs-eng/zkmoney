@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js"
 import { describe, it } from "vitest"
 
-const node = createAztecNodeClient("https://full-node.alpha-testnet.aztec.network")
+const node = createAztecNodeClient("https://https://aztec-testnet-fullnode.zkv.xyz")
 
 // pnpm test scripts/getFirstBlock.test.ts
 

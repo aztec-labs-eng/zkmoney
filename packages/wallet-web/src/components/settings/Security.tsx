@@ -71,7 +71,7 @@ export function Security() {
               Secret Key is a master key for deriving key pairs that back your account, such as
               nullifier key, incoming-viewing key, outgoing-viewing key, and note-tagging key.{" "}
               <a
-                href="https://docs.aztec.network/aztec/concepts/accounts/keys"
+                href="https://docs.aztec.network/developers/docs/concepts/accounts/keys"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-purple-600 hover:text-purple-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
@@ -110,7 +110,7 @@ export function Security() {
               Signing Key is a key configured in account contract and used to sign messages and
               authorize transactions.{" "}
               <a
-                href="https://docs.aztec.network/aztec/concepts/accounts/keys#signing-keys"
+                href="https://docs.aztec.network/developers/docs/concepts/accounts/keys#signing-keys"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-purple-600 hover:text-purple-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
