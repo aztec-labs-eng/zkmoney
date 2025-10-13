@@ -1,6 +1,5 @@
 import {
   Fr,
-  PXE,
   AccountManager,
   AztecAddress,
   CompleteAddress,
@@ -11,22 +10,23 @@ import {
 } from "@aztec/aztec.js"
 import { getAccountContractAddress, type Salt } from "@aztec/aztec.js/account"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
-import { computeContractAddressFromInstance } from "@aztec/stdlib/contract"
 import {
   ObsidionAccountContractClass,
-  ObsidionAccountWalletWithKey,
+  ObsidionAccountWithSecretKey,
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
 } from "../obsidion/index.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
+import { PXE } from "@aztec/pxe/server"
+import { AztecWallet } from "../wallet.js"
 
-type CreateObsidionAccountWalletOptions = {
+export type CreateObsidionAccountWalletOptions = {
   salt?: Fr
   timeout?: number
   updateStatus?: (status: string) => void
 }
 
-type GetObsidionAccountWalletOptions = {
+export type GetObsidionAccountWalletOptions = {
   completeAddress?: CompleteAddress
   register?: boolean
 }
@@ -40,10 +40,12 @@ type GetObsidionAccountWalletOptions = {
  */
 
 export class ObsidionAccountService {
+  private wallet: AztecWallet
   private pxe: PXE
   private aztecNode: AztecNode
 
-  constructor(pxe: PXE, aztecNode: AztecNode) {
+  constructor(wallet: AztecWallet, pxe: PXE, aztecNode: AztecNode) {
+    this.wallet = wallet
     this.pxe = pxe
     this.aztecNode = aztecNode
   }
@@ -52,7 +54,7 @@ export class ObsidionAccountService {
     secretKey: Fr,
     authWitnessProvider: ObsidionAuthenticatorInterface,
     options?: CreateObsidionAccountWalletOptions,
-  ): Promise<ObsidionAccountWalletWithKey> {
+  ): Promise<ObsidionAccountWithSecretKey> {
     const { updateStatus } = options ?? {}
 
     updateStatus?.(`Crafting account...`)
@@ -71,25 +73,25 @@ export class ObsidionAccountService {
     )
 
     const accountManager = await AccountManager.create(
-      this.pxe,
+      this.wallet,
       secretKey,
       obsidionAccountContractClass,
       SALT,
     )
 
-    console.log("accountManager address: ", accountManager.getAddress().toString())
+    console.log("accountManager address: ", accountManager.address.toString())
 
     // Note: wonder if this registration is needed here when registerAccount is done in getDeployPayloadPromise
     // If registerContract is also done under the hood, we can remove this
-    await accountManager.register()
+    // await accountManager.register()
 
     // Instanciate ObsidionAccountWalletWithKey
-    const obsidionAccount = new ObsidionAccountWalletWithKey(
-      this.pxe,
+    const obsidionAccount = new ObsidionAccountWithSecretKey(
+      this.wallet,
       new ObsidionAccount(
         authWitnessProvider,
         await accountManager.getCompleteAddress(),
-        await this.pxe.getNodeInfo(),
+        await this.aztecNode.getNodeInfo(),
         {
           deployPayloadPromise: this.getDeployPayloadPromise(
             accountManager,
@@ -112,14 +114,14 @@ export class ObsidionAccountService {
     authWitnessProvider: ObsidionAuthenticatorInterface,
     salt: Salt, // now this is init arg hash but still called salt
     options: GetObsidionAccountWalletOptions,
-  ): Promise<ObsidionAccountWalletWithKey> {
+  ): Promise<ObsidionAccountWithSecretKey> {
     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
       options.register ? secretKey : undefined,
     )
 
     const accountManager = await AccountManager.create(
-      this.pxe,
+      this.wallet,
       secretKey,
       obsidionAccountContractClass,
       salt,
@@ -128,14 +130,14 @@ export class ObsidionAccountService {
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
 
     const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.aztecNode, [
-      accountManager.getAddress().toField(),
+      accountManager.address.toField(),
     ])
 
-    return new ObsidionAccountWalletWithKey(
-      this.pxe,
-      new ObsidionAccount(authWitnessProvider, compAddress, await this.pxe.getNodeInfo(), {
+    return new ObsidionAccountWithSecretKey(
+      this.wallet,
+      new ObsidionAccount(authWitnessProvider, compAddress, await this.aztecNode.getNodeInfo(), {
         // if the contract is publicly deployed, we don't need to deploy it again
-        deployPayloadPromise: (await this.pxe.getContractMetadata(accountManager.getAddress()))
+        deployPayloadPromise: (await this.pxe.getContractMetadata(accountManager.address))
           .isContractPublished
           ? undefined
           : this.getDeployPayloadPromise(accountManager, obsidionAccountContractClass),
@@ -157,12 +159,11 @@ export class ObsidionAccountService {
     accContractClass: ObsidionAccountContractClass,
   ): Promise<ExecutionPayload> {
     const artifact = await accContractClass.getContractArtifact()
-    const wallet = await accountManager.getWallet()
     const deployMethod = new DeployMethod(
       accountManager.getInstance().publicKeys,
-      wallet,
+      this.wallet,
       artifact,
-      (address) => ObsidionAccountContract.at(address, artifact, wallet),
+      (address) => ObsidionAccountContract.at(address, artifact, this.wallet),
     )
 
     const instance = await deployMethod.getInstance({
@@ -170,7 +171,6 @@ export class ObsidionAccountService {
       skipInstancePublication: false,
       // class already published -> skip class publication and vice versa
       // skipClassPublication: isContractClassPubliclyRegistered,
-      universalDeploy: true,
       contractAddressSalt: new Fr(accountManager.salt),
     })
 
@@ -178,11 +178,11 @@ export class ObsidionAccountService {
 
     /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
     if ((await this.aztecNode.getChainId()) === 31337) {
-      const classRegister = await publishContractClass(wallet, artifact)
+      const classRegister = await publishContractClass(this.wallet, artifact)
       calls.push(await classRegister.request())
     }
 
-    const publicDeploy = await publishInstance(wallet, instance)
+    const publicDeploy = await publishInstance(this.wallet, instance)
     calls.push(await publicDeploy.request())
 
     return mergeExecutionPayloads(calls)

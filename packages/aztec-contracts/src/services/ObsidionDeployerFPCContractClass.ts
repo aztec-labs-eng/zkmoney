@@ -3,13 +3,12 @@ import {
   AztecAddress,
   AztecNode,
   CompleteAddress,
-  PXE,
   Schnorr,
+  Wallet,
 } from "@aztec/aztec.js"
-import { type AuthWitnessProvider } from "@aztec/aztec.js/account"
+import { BaseAccount, type AuthWitnessProvider } from "@aztec/aztec.js/account"
 import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
 import { Fr, GrumpkinScalar } from "@aztec/foundation/fields"
-import { AccountWallet } from "@aztec/aztec.js/wallet"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
@@ -20,7 +19,7 @@ import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/feeJuiceDeployer.js"
 /// validation in this contract isn't actually needed anymore.
 
 // Cache for the single admin wallet creation promise
-let obsidionDeployerFPCWalletCreationPromise: Promise<AccountWallet> | null = null
+let obsidionDeployerFPCWalletCreationPromise: Promise<BaseAccount> | null = null
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
@@ -116,11 +115,11 @@ class SchnorrAuthWitnessProvider implements AuthWitnessProvider {
 // this maybe makes more sense once we wanna put more logic around this contract, .eg. fee-sponsor logic.
 
 export async function getObsidionDeployerFPCWallet(
-  pxe: PXE,
+  wallet: Wallet,
   aztecNode: AztecNode,
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
-): Promise<AccountWallet> {
+): Promise<BaseAccount> {
   // If there's already a pending request, return it
   if (obsidionDeployerFPCWalletCreationPromise) {
     return obsidionDeployerFPCWalletCreationPromise
@@ -128,7 +127,7 @@ export async function getObsidionDeployerFPCWallet(
 
   // Create the wallet creation promise
   obsidionDeployerFPCWalletCreationPromise = _getObsidionDeployerFPCWallet(
-    pxe,
+    wallet,
     aztecNode,
     address,
     signingPrivateKey,
@@ -143,11 +142,11 @@ export async function getObsidionDeployerFPCWallet(
 }
 
 async function _getObsidionDeployerFPCWallet(
-  pxe: PXE,
+  wallet: Wallet,
   aztecNode: AztecNode,
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
-): Promise<AccountWallet> {
+): Promise<BaseAccount> {
   const contractService = ContractService.getInstance()
 
   if (!address || !signingPrivateKey) {
@@ -184,8 +183,8 @@ async function _getObsidionDeployerFPCWallet(
     )
   }
 
-  const nodeInfo = await pxe.getNodeInfo()
-  const entrypoint = obsidionDeployerService.getInterface(completeAddress, nodeInfo)
+  const nodeInfo = await wallet.getChainInfo()
+  const accInterface = obsidionDeployerService.getInterface(completeAddress, nodeInfo)
 
-  return new AccountWallet(pxe, entrypoint)
+  return new BaseAccount(accInterface)
 }

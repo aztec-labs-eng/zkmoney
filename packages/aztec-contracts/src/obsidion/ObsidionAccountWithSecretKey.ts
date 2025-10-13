@@ -1,17 +1,16 @@
 import {
-  AccountWallet,
   Fr,
   TxReceipt,
-  type PXE,
   TxStatus,
   Salt,
-  SendMethodOptions,
+  SendInteractionOptions,
   deriveMasterIncomingViewingSecretKey,
   AztecNode,
   FunctionCall,
   ContractArtifact,
   FunctionSelector,
   FunctionType,
+  BaseAccount,
 } from "@aztec/aztec.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ObsidionAccountInterface } from "./ObsidionAccount.js"
@@ -19,15 +18,16 @@ import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { computeAddressSecret } from "@aztec/stdlib/keys"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
+import { AztecWallet } from "../wallet.js"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
  * implementing the wallet interface but useful for testing purposes or exporting
  * an account to another pxe.
  */
-export class ObsidionAccountWalletWithKey extends AccountWallet {
+export class ObsidionAccountWithSecretKey extends BaseAccount {
   constructor(
-    pxe: PXE,
+    private wallet: AztecWallet,
     account: ObsidionAccountInterface,
     private secretKey: Fr,
     private aztecNode: AztecNode,
@@ -35,7 +35,7 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
     /** Deployment salt for this account contract. */
     public readonly salt?: Salt,
   ) {
-    super(pxe, account)
+    super(account)
   }
 
   //put the new simulate tx in here
@@ -71,13 +71,13 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
   public async installAuthenticator(
     authenticator: ObsidionAuthenticatorInterface,
     switchToAuthenticator: boolean = false,
-    options?: SendMethodOptions,
+    options?: SendInteractionOptions,
   ): Promise<TxReceipt | undefined> {
     try {
       const obsidionAccountContract = await ObsidionAccountContract.at(
         this.getAddress(),
         this.obsidionContractArtifact,
-        this,
+        this.wallet,
       )
       const tx = await obsidionAccountContract.methods
         .install_authenticator(authenticator.getAddress(), await authenticator.getInstallKeys())
@@ -98,13 +98,15 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
     }
   }
 
-  public async uninstallAuthenticator(options?: SendMethodOptions): Promise<TxReceipt | undefined> {
+  public async uninstallAuthenticator(
+    options?: SendInteractionOptions,
+  ): Promise<TxReceipt | undefined> {
     try {
       const authenticator = this.getAuthWitnessProvider().getAuthenticator()
       const obsidionAccountContract = await ObsidionAccountContract.at(
         this.getAddress(),
         this.obsidionContractArtifact,
-        this,
+        this.wallet,
       )
       const tx = await obsidionAccountContract.methods
         .uninstall_authenticator(authenticator.getAddress())
@@ -126,13 +128,13 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
   public async reinstallAuthenticator(
     authenticator: ObsidionAuthenticatorInterface,
     switchToAuthenticator: boolean = false,
-    options?: SendMethodOptions,
+    options?: SendInteractionOptions,
   ): Promise<TxReceipt | undefined> {
     try {
       const obsidionAccountContract = await ObsidionAccountContract.at(
         this.getAddress(),
         this.obsidionContractArtifact,
-        this,
+        this.wallet,
       )
 
       const tx = await obsidionAccountContract.methods
@@ -156,13 +158,13 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
 
   public async rotateKey(
     authenticatorWithNewKey: ObsidionAuthenticatorInterface,
-    options?: SendMethodOptions,
+    options?: SendInteractionOptions,
   ): Promise<TxReceipt | undefined> {
     try {
       const obsidionAccountContract = await ObsidionAccountContract.at(
         this.getAddress(),
         this.obsidionContractArtifact,
-        this,
+        this.wallet,
       )
 
       const pubkeys = await authenticatorWithNewKey.getPubkeys()
@@ -193,7 +195,7 @@ export class ObsidionAccountWalletWithKey extends AccountWallet {
       const contract = await ObsidionAccountContract.at(
         this.getAddress(),
         this.obsidionContractArtifact,
-        this,
+        this.wallet,
       )
 
       // const contract = await ObsidionAccountContract.at(this.getAddress(), this)

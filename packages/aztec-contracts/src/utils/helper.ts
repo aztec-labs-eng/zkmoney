@@ -1,6 +1,7 @@
-import { AccountWallet, Fr, PXE, TxReceipt } from "@aztec/aztec.js"
+import { AztecNode, BaseAccount, BaseWallet, Fr, TxReceipt } from "@aztec/aztec.js"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { PXE } from "@aztec/pxe/server"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion
@@ -53,20 +54,25 @@ export const isValidBool = (response: Fr[][]): boolean => {
 
 let feeJuiceContract: FeeJuiceContract | undefined
 
-export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
+export const sendEmptyTx = async (
+  wallet: BaseWallet,
+  account: BaseAccount,
+  pxe: PXE,
+  node: AztecNode,
+): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 
   const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
   if (!feeJuiceContract) {
-    const feeJuiceAddr = (await pxe.getNodeInfo()).protocolContractAddresses.feeJuice
+    const feeJuiceAddr = (await node.getNodeInfo()).protocolContractAddresses.feeJuice
     feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddr, wallet)
   }
 
   return await feeJuiceContract.methods
     .check_balance(0n)
     .send({
-      from: wallet.getAddress(),
+      from: account.getAddress(),
       fee: {
         paymentMethod,
       },
@@ -74,15 +80,21 @@ export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxRe
     .wait()
 }
 
-export const sendEmptyTxs = async (wallet: AccountWallet, pxe: PXE, count: number) => {
+export const sendEmptyTxs = async (
+  wallet: BaseWallet,
+  account: BaseAccount,
+  pxe: PXE,
+  node: AztecNode,
+  count: number,
+) => {
   for (let i = 0; i < count; i++) {
-    const currentBlock = await pxe.getBlockNumber()
-    await sendEmptyTx(wallet, pxe)
+    const currentBlock = await node.getBlockNumber()
+    await sendEmptyTx(wallet, account, pxe, node)
 
     // Wait for block to increment
     while (true) {
       await new Promise((resolve) => setTimeout(resolve, 500)) // Wait 0.5 seconds
-      const newBlock = await pxe.getBlockNumber()
+      const newBlock = await node.getBlockNumber()
       if (newBlock > currentBlock) {
         break
       }

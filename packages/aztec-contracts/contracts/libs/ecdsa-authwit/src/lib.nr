@@ -1,9 +1,7 @@
-
 use dep::aztec::{
-    protocol_types::{address::AztecAddress, contract_class_id::ContractClassId, traits::{FromField, ToField}},
     oracle::auth_witness::get_auth_witness,
+    protocol_types::{address::AztecAddress, contract_class_id::ContractClassId, traits::FromField},
 };
-use aztec::protocol_types::traits::Deserialize;
 use dep::constants::MAX_WITNESS_LEN;
 
 // NOTE: this is in lib as this'll be used for EcdsaP256Module ( for mobile )

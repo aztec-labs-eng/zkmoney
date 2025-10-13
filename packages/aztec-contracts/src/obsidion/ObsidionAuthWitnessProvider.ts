@@ -1,6 +1,5 @@
 import { Fr } from "@aztec/foundation/fields"
 import { AuthWitness } from "@aztec/aztec.js"
-import { Ecdsa } from "@aztec/foundation/crypto"
 import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractClass.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { getSigOffset } from "./authenticators/utils.js"

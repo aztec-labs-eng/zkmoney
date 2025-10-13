@@ -130,7 +130,7 @@ export class ObsidionAccountContract extends ContractBase {
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
-    /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
+    /** entrypoint(app_payload: struct, fee_payment_method: integer, cancellable: boolean) */
     entrypoint: ((
       app_payload: {
         function_calls: {
@@ -142,22 +142,12 @@ export class ObsidionAccountContract extends ContractBase {
         }[]
         tx_nonce: FieldLike
       },
-      fee_payload: {
-        function_calls: {
-          args_hash: FieldLike
-          function_selector: FunctionSelectorLike
-          target_address: AztecAddressLike
-          is_public: boolean
-          is_static: boolean
-        }[]
-        tx_nonce: FieldLike
-        is_fee_payer: boolean
-      },
+      fee_payment_method: bigint | number,
       cancellable: boolean,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** entrypoint_with_intent(app_payload: struct, fee_payload: struct, intent_hashes: array, cancellable: boolean) */
+    /** entrypoint_with_intent(app_payload: struct, fee_payment_method: integer, intent_hashes: array, cancellable: boolean) */
     entrypoint_with_intent: ((
       app_payload: {
         function_calls: {
@@ -169,17 +159,7 @@ export class ObsidionAccountContract extends ContractBase {
         }[]
         tx_nonce: FieldLike
       },
-      fee_payload: {
-        function_calls: {
-          args_hash: FieldLike
-          function_selector: FunctionSelectorLike
-          target_address: AztecAddressLike
-          is_public: boolean
-          is_static: boolean
-        }[]
-        tx_nonce: FieldLike
-        is_fee_payer: boolean
-      },
+      fee_payment_method: bigint | number,
       intent_hashes: FieldLike[],
       cancellable: boolean,
     ) => ContractFunctionInteraction) &
@@ -190,10 +170,6 @@ export class ObsidionAccountContract extends ContractBase {
       authenticator_address: AztecAddressLike,
       signing_pubkeys: FieldLike[],
     ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** is_authenticator_enabled(authenticator: struct) */
-    is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
@@ -238,6 +214,10 @@ export class ObsidionAccountContract extends ContractBase {
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** is_authenticator_enabled(authenticator: struct) */
+    is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
   }
 }

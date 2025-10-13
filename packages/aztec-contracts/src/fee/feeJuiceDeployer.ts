@@ -3,18 +3,16 @@
 //all deployed on one pxe instance for now.
 
 import {
-  AccountWalletWithSecretKey,
   AztecAddress,
   Fr,
-  PXE,
   L1FeeJuicePortalManager,
   createLogger,
   Logger,
   Fq,
   FeeJuicePaymentMethodWithClaim,
-  AccountWallet,
-  FeeJuicePaymentMethod,
   AztecNode,
+  AccountWithSecretKey,
+  BaseWallet,
 } from "@aztec/aztec.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js"
@@ -29,6 +27,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
+import { PXE } from "@aztec/pxe/server"
 
 const MONEYMONEY = 1000000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000000n
@@ -47,13 +46,13 @@ export class FeeJuiceDeployer {
   private aztecNode: AztecNode
   private logger: Logger
   private accountManager: AccountManager | undefined
-  private obsidionDeployerFPC: AccountWalletWithSecretKey | null = null
+  private obsidionDeployerFPC: AccountWithSecretKey | null = null
   private feeJuiceContract: FeeJuiceContract | null = null
   private l1RpcUrl: string
   private chainId: number
   private isTestnet: boolean
   private l1Clients: ExtendedViemWalletClient | undefined
-  private deployer: AccountWallet | undefined
+  private deployer: BaseWallet | undefined
   private feeJuiceAmount: bigint
 
   constructor(
@@ -63,7 +62,7 @@ export class FeeJuiceDeployer {
     isTestnet: boolean,
     options: {
       l1Clients?: ExtendedViemWalletClient
-      deployer?: AccountWallet
+      deployer?: BaseWallet
     },
   ) {
     this.pxe = pxe
@@ -81,7 +80,7 @@ export class FeeJuiceDeployer {
       this.l1RpcUrl,
       this.chainId,
       this.isTestnet,
-      this.deployer?.getAddress().toString(),
+      this.deployer?.get().toString(),
     )
   }
 

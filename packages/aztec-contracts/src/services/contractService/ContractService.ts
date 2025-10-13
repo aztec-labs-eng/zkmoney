@@ -1,21 +1,13 @@
 //purpose of this class is to get all of the artifacts when they are needed within the app.
 
-import {
-  AztecNode,
-  Fr,
-  PXE,
-  AztecAddress,
-  ContractBase,
-  AccountWallet,
-  Contract,
-} from "@aztec/aztec.js"
+import { AztecNode, Fr, AztecAddress, ContractBase, Contract, BaseWallet } from "@aztec/aztec.js"
 import {
   CompleteAddress,
   computePartialAddress,
+  ContractClassMetadata,
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
-import { ContractClassMetadata } from "@aztec/stdlib/interfaces/client"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/feeJuiceDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
 import {
@@ -34,6 +26,7 @@ import {
 } from "./constants.js"
 import { BrowserContractServiceStorage, NodeContractServiceStorage } from "./storage.js"
 import { getHardcodedArtifact } from "./utils.js"
+import { type PXE } from "@aztec/pxe/server"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
 
@@ -369,7 +362,7 @@ export class ContractService {
   /**
    * Get a contract instance for a specific contract by name
    */
-  public async getContract(contract: ContractName, account: AccountWallet): Promise<ContractBase> {
+  public async getContract(contract: ContractName, account: BaseWallet): Promise<ContractBase> {
     try {
       // Get the contract address
       const contractAddress = await this.getContractAddress(contract)
@@ -391,7 +384,7 @@ export class ContractService {
 
   public async getContractWithArtifactAndAddress(
     contractAddress: AztecAddress,
-    account: AccountWallet,
+    account: BaseWallet,
     artifact: ContractArtifact,
   ): Promise<any> {
     return (await Contract.at(contractAddress, artifact, account)) as unknown as ContractBase
@@ -516,6 +509,7 @@ export class ContractService {
 
     // if useHardcodedArtifact is true, load the artifact from the local path
     if (this.artifactOptions.useHardcodedArtifact) {
+      console.log("using hardcoded artifact for contract", contract)
       const artifact = await getHardcodedArtifact(contract, this.artifactOptions)
       if (!artifact) {
         throw new Error(`No hardcoded artifact found for contract ${contract}`)

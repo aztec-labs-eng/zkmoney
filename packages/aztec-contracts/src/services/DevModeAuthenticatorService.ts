@@ -1,4 +1,4 @@
-import { AztecAddress, Fr, AccountWallet } from "@aztec/aztec.js"
+import { AztecAddress, Fr, BaseWallet, BaseAccount } from "@aztec/aztec.js"
 import { assert } from "ts-essentials"
 import { IDevModeAuthenticatorServiceStorage, ObsidionAuthenticatorService } from "./interfaces.js"
 import {
@@ -14,12 +14,12 @@ let contractRegistrationInProgress = false
 
 export class DevModeAuthenticatorService implements ObsidionAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
-  private deployer: AccountWallet | undefined
+  private deployer: BaseAccount | undefined
   private devModuleAddress: AztecAddress | undefined
   private authenticator: DevAuthenticator | undefined
   private storage: IDevModeAuthenticatorServiceStorage
 
-  constructor(storage: IDevModeAuthenticatorServiceStorage, deployer?: AccountWallet) {
+  constructor(storage: IDevModeAuthenticatorServiceStorage, deployer?: BaseAccount) {
     this.storage = storage
     this.deployer = deployer
 
@@ -87,7 +87,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
       )
       const options = await getPaymentOptions(this.deployer.getAddress(), true)
       const devModuleAddress = (
-        await DevModuleContract.deploy(this.deployer, artifact).send(options).wait()
+        await DevModuleContract.deploy(this.deployer.getAddress(), artifact).send(options).wait()
       ).contract.address
 
       return devModuleAddress
@@ -170,7 +170,7 @@ export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthentic
 
 export const createDevModeAuthenticatorService = (options: {
   browserStorage?: IDevModeAuthenticatorServiceStorage
-  deployer?: AccountWallet
+  deployer?: BaseWallet
 }) => {
   const hasWindow = typeof window !== "undefined"
   if (hasWindow && options.browserStorage) {
