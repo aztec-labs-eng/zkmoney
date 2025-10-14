@@ -29,9 +29,4 @@ export default defineConfig({
     // Setup global Buffer for tests
     setupFiles: ["./test/setup.ts"],
   },
-  resolve: {
-    alias: {
-      buffer: "buffer",
-    },
-  },
 })

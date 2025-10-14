@@ -81,58 +81,26 @@ beforeAll(async () => {
   // const sandboxData = await setupSandbox(SANDBOX_URL)
   // node = sandboxData.node
   node = createAztecNodeClient(SANDBOX_URL)
-  // Create a shared ephemeral in-memory store for both wallets so they share the same PXE data
-  const sharedStore = openTmpStore(false) // true = ephemeral (in-memory only)
-  // const storeee = await createStore(
-  //   "test",
-  //   { dataDirectory: "1", dataStoreMapSizeKB: 1024 },
-  //   createLogger("kv-store"),
-  // )
-  // const storeee2 = await createStore(
-  //   "test",
-  //   { dataDirectory: "1", dataStoreMapSizeKB: 1024 },
-  //   createLogger("kv-store"),
-  // )
+  // // Create a shared ephemeral in-memory store for both wallets so they share the same PXE data
+  // const sharedStore = openTmpStore(false) // true = ephemeral (in-memory only)
 
-  // Pass the shared store to both wallets
-  deployerWallet = await AztecWallet.create(node, undefined, { store: sharedStore })
+  // obsidionWallet = await AztecWallet.create(node, undefined, { store: sharedStore })
+  obsidionWallet = await AztecWallet.create(node)
   // deployerWallet = await TestWallet.create(node)
   const accountData = (await getInitialTestAccountsData())[0]
-  const prefundedAccount = await deployerWallet.createSchnorrAccount(
+  const prefundedAccount = await obsidionWallet.createSchnorrAccount(
     accountData.secret,
     accountData.salt,
   )
-
-  // const deployerContract = await node.getContract(prefundedAccount.address)
-  // if (!deployerContract) {
-  //   throw new Error("Deployer contract not found")
-  // }
-  // console.log("deployerContract: ", deployerContract)
-  // console.log("deployerContract address: ", deployerContract.address.toString())
 
   deployer = await prefundedAccount.getAccount()
 
   console.log("deployer address: ", deployer.getAddress().toString())
 
-  obsidionWallet = await AztecWallet.create(node, undefined, { store: sharedStore })
-  // obsidionWallet = await AztecWallet.createWithPXE(pxe, node)
-  // obsidionWallet = await AztecWallet.create(node)
   pxe = obsidionWallet.pxe
 
   const deployerContractMetadata = await pxe.getContractMetadata(prefundedAccount.address)
   console.log("deployerContractMetadata: ", deployerContractMetadata)
-
-  // await pxe.registerAccount(
-  //   Fr.fromString(accountData.secret.toString()),
-  //   await computePartialAddress(prefundedAccount.getInstance()),
-  // )
-
-  // await pxe.registerContract({
-  //   instance: prefundedAccount.getInstance(),
-  //   artifact: SchnorrAccountContractArtifact,
-  // })
-
-  return
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
@@ -146,23 +114,13 @@ beforeAll(async () => {
   console.log("deploying ecdsa authenticator contract...")
   // deploy Validators
   ecdsaAuthenticatorContract = (
-    await EcdsaK256ModuleContract.deploy(deployerWallet, artifact)
+    await EcdsaK256ModuleContract.deploy(obsidionWallet, artifact)
       .send({
         from: deployer.getAddress(),
         skipInstancePublication: false,
       })
       .wait()
   ).contract
-  // deploy Validators
-  // ecdsaAuthenticatorContract = (
-  //   await EcdsaK256ModuleContract.deploy(obsidionWallet, artifact)
-  //     .send({
-  //       from: obsidionAccount.getAddress(),
-  //       skipInstancePublication: false,
-  //       fee: { paymentMethod: feePaymentMethod },
-  //     })
-  //     .wait()
-  // ).contract
 
   const contractMetadata = await pxe.getContractMetadata(ecdsaAuthenticatorContract.address)
   console.log(
@@ -225,8 +183,9 @@ describe("E2E obsidion account setup", () => {
       .simulate({ from: obsidionAccount.getAddress() })
     console.log("balanceBefore: ", balanceBefore)
 
-    const method = tokenContract.methods // .withWallet(obsidionWallet)
-      .transfer_private_to_private(
+    const method = tokenContract
+      .withWallet(obsidionWallet)
+      .methods.transfer_private_to_private(
         obsidionAccount.getAddress(),
         await AztecAddress.random(),
         1e18,
@@ -328,7 +287,7 @@ describe("E2E obsidion account setup", () => {
 
   it.skip("fail to replay the above authwit tx", async () => {})
 
-  it.skip("simulate public calls", async () => {
+  it("simulate public calls", async () => {
     await tokenContract.methods
       .mint_to_public(obsidionAccount.getAddress(), 10e18)
       .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
@@ -386,15 +345,6 @@ describe("E2E obsidion account setup", () => {
         .wait(),
     ).rejects.toThrow("Assertion failed: authenticator not installed 'is_enabled'")
 
-    // obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
-    //   secretKey,
-    //   ecdsaAuthWitnessProvider,
-    //   salt,
-    //   {
-    //     completeAddress: obsidionAccount.getCompleteAddress(),
-    //   },
-    // )
-
     obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
       secretKey,
       ecdsaAuthWitnessProvider,
@@ -426,7 +376,7 @@ describe("E2E obsidion account setup", () => {
       fee: { paymentMethod: feePaymentMethod },
     })
 
-    await sendEmptyTxs(deployerWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
 
     expect(await isAuthenticatorInstalled(ecdsaAuthenticatorContract, obsidionAccount)).toBe(true)
 
@@ -473,134 +423,134 @@ describe("E2E obsidion account setup", () => {
     }
   })
 
-  // it("successfully install a second authenticator", async () => {
-  //   const pre_artifact = await import(
-  //     "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
-  //   )
-  //   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+  it("successfully install a second authenticator", async () => {
+    const pre_artifact = await import(
+      "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    )
+    const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
-  //   secondEcdsaAuthenticatorContract = (
-  //     await EcdsaK256ModuleContract.deploy(deployerWallet, artifact)
-  //       .send({
-  //         from: deployer.getAddress(),
-  //         fee: { paymentMethod: feePaymentMethod },
-  //         skipInstancePublication: false,
-  //       })
-  //       .wait()
-  //   ).contract
+    secondEcdsaAuthenticatorContract = (
+      await EcdsaK256ModuleContract.deploy(obsidionWallet, artifact)
+        .send({
+          from: deployer.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+          skipInstancePublication: false,
+        })
+        .wait()
+    ).contract
 
-  //   secondEcdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    secondEcdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
-  //   const pubkey = await new Ecdsa().computePublicKey(secondEcdsaSigningKey)
+    const pubkey = await new Ecdsa().computePublicKey(secondEcdsaSigningKey)
 
-  //   secondNewPubKeys = {
-  //     x: Array.from(new Uint8Array(pubkey.subarray(0, 32))).map((x) => BigInt(x)),
-  //     y: Array.from(new Uint8Array(pubkey.subarray(32, 64))).map((x) => BigInt(x)),
-  //   }
+    secondNewPubKeys = {
+      x: Array.from(new Uint8Array(pubkey.subarray(0, 32))).map((x) => BigInt(x)),
+      y: Array.from(new Uint8Array(pubkey.subarray(32, 64))).map((x) => BigInt(x)),
+    }
 
-  //   secondEcdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-  //     secondEcdsaAuthenticatorContract.address,
-  //     secondEcdsaSigningKey,
-  //   )
+    secondEcdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+      secondEcdsaAuthenticatorContract.address,
+      secondEcdsaSigningKey,
+    )
 
-  //   const installTxRequest = await obsidionAccount.installAuthenticator(
-  //     secondEcdsaAuthWitnessProvider,
-  //     true, // switchToAuthenticator
-  //     {
-  //       from: obsidionAccount.getAddress(),
-  //       fee: { paymentMethod: feePaymentMethod },
-  //     },
-  //   )
+    const installTxRequest = await obsidionAccount.installAuthenticator(
+      secondEcdsaAuthWitnessProvider,
+      true, // switchToAuthenticator
+      {
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      },
+    )
 
-  //   expect(installTxRequest?.status).toBe(TxStatus.SUCCESS)
+    expect(installTxRequest?.status).toBe(TxStatus.SUCCESS)
 
-  //   console.log("installTxRequest: ", installTxRequest)
+    console.log("installTxRequest: ", installTxRequest)
 
-  //   await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
 
-  //   expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
-  //     true,
-  //   )
+    expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
+      true,
+    )
 
-  //   expect(
-  //     await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, secondNewPubKeys),
-  //   ).toBe(true)
+    expect(
+      await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, secondNewPubKeys),
+    ).toBe(true)
 
-  //   // transact with the second authenticator
-  //   const transferTxRequest = await tokenContract.methods // .withWallet(obsidionAccount)
-  //     .transfer_private_to_private(
-  //       obsidionAccount.getAddress(),
-  //       await AztecAddress.random(),
-  //       1e18,
-  //       0,
-  //     )
-  //     .send({
-  //       from: obsidionAccount.getAddress(),
-  //       fee: { paymentMethod: feePaymentMethod },
-  //     })
-  //     .wait()
+    // transact with the second authenticator
+    const transferTxRequest = await tokenContract.methods // .withWallet(obsidionAccount)
+      .transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
+      .send({
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
+      .wait()
 
-  //   expect(transferTxRequest?.status).toBe(TxStatus.SUCCESS)
-  //   console.log("transferTxRequest: ", transferTxRequest)
-  // })
+    expect(transferTxRequest?.status).toBe(TxStatus.SUCCESS)
+    console.log("transferTxRequest: ", transferTxRequest)
+  })
 
-  // it("successfully uninstall the second authenticator", async () => {
-  //   await obsidionAccount.uninstallAuthenticator({
-  //     from: obsidionAccount.getAddress(),
-  //     fee: { paymentMethod: feePaymentMethod },
-  //   })
+  it("successfully uninstall the second authenticator", async () => {
+    await obsidionAccount.uninstallAuthenticator({
+      from: obsidionAccount.getAddress(),
+      fee: { paymentMethod: feePaymentMethod },
+    })
 
-  //   await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
 
-  //   const expectedZeroPubKeys = {
-  //     x: Array(32).fill(BigInt(0)),
-  //     y: Array(32).fill(BigInt(0)),
-  //   }
+    const expectedZeroPubKeys = {
+      x: Array(32).fill(BigInt(0)),
+      y: Array(32).fill(BigInt(0)),
+    }
 
-  //   expect(
-  //     await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, expectedZeroPubKeys),
-  //   ).toBe(true)
+    expect(
+      await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, expectedZeroPubKeys),
+    ).toBe(true)
 
-  //   expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
-  //     false,
-  //   )
-  // })
+    expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
+      false,
+    )
+  })
 
-  // it("successfully re-install the second authenticator", async () => {
-  //   // have to use the first authenticator to reinstall the second authenticator
-  //   obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
-  //     secretKey,
-  //     ecdsaAuthWitnessProvider, // original authenticator
-  //     salt,
-  //     {
-  //       completeAddress: obsidionAccount.getCompleteAddress(),
-  //     },
-  //   )
+  it("successfully re-install the second authenticator", async () => {
+    // have to use the first authenticator to reinstall the second authenticator
+    obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
+      secretKey,
+      ecdsaAuthWitnessProvider, // original authenticator
+      salt,
+      {
+        completeAddress: obsidionAccount.getCompleteAddress(),
+      },
+    )
 
-  //   secondEcdsaAuthWitnessProvider.rotate(secondEcdsaSigningKey)
+    secondEcdsaAuthWitnessProvider.rotate(secondEcdsaSigningKey)
 
-  //   // re-install the second ecdsa authenticator
-  //   const reinstallTxRequest = await obsidionAccount.reinstallAuthenticator(
-  //     secondEcdsaAuthWitnessProvider,
-  //     true,
-  //     {
-  //       from: obsidionAccount.getAddress(),
-  //       fee: { paymentMethod: feePaymentMethod },
-  //     },
-  //   )
+    // re-install the second ecdsa authenticator
+    const reinstallTxRequest = await obsidionAccount.reinstallAuthenticator(
+      secondEcdsaAuthWitnessProvider,
+      true,
+      {
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      },
+    )
 
-  //   expect(reinstallTxRequest?.status).toBe(TxStatus.SUCCESS)
+    expect(reinstallTxRequest?.status).toBe(TxStatus.SUCCESS)
 
-  //   await sendEmptyTxs(deployer, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
 
-  //   expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
-  //     true,
-  //   )
+    expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
+      true,
+    )
 
-  //   expect(
-  //     await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, secondNewPubKeys),
-  //   ).toBe(true)
-  // })
+    expect(
+      await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, secondNewPubKeys),
+    ).toBe(true)
+  })
 })
 
 /**

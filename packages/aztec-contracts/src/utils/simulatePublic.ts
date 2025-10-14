@@ -8,7 +8,7 @@ import {
 } from "@aztec/aztec.js"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
-import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
 import { assert } from "ts-essentials"
 
 /**
@@ -24,7 +24,7 @@ export function extractMethodName(functionSignature: string): string {
 }
 
 export async function simulatePublicCall(
-  account: ObsidionAccountWalletWithKey,
+  account: ObsidionAccountWithSecretKey,
   artifact: ContractArtifact,
   functionSignature: string,
   contractAddress: AztecAddress,
@@ -55,7 +55,7 @@ export async function createTxFromPublicCalls(
 ) {
   const { Tx, AztecAddress, Fr, HashedValues } = await import("@aztec/aztec.js")
   const { getVKTreeRoot } = await import("@aztec/noir-protocol-circuits-types/vk-tree")
-  const { protocolContractTreeRoot } = await import("@aztec/protocol-contracts")
+  // const { protocolContractTreeRoot } = await import("@aztec/protocol-contracts")
   const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
   const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
   const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
@@ -114,7 +114,8 @@ export async function createTxFromPublicCalls(
       }),
     ),
     getVKTreeRoot(), // can't be Fr.zero()?
-    protocolContractTreeRoot,
+    // protocolContractTreeRoot,
+    Fr.zero(),
   )
 
   const privateKernelTailCircuitPublicInputs = new PrivateKernelTailCircuitPublicInputs(

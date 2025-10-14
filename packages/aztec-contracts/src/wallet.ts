@@ -206,11 +206,15 @@ export class AztecWallet extends TestWallet {
       (address) => ObsidionAccountContract.at(address, artifact, this),
     )
 
+    const contractClassMetadata = await this.pxe.getContractClassMetadata(
+      accountManager.getInstance().currentContractClassId,
+    )
+
     const instance = await deployMethod.getInstance({
       skipInitialization: true,
       skipInstancePublication: false,
       // class already published -> skip class publication and vice versa
-      // skipClassPublication: isContractClassPubliclyRegistered,
+      skipClassPublication: contractClassMetadata.isContractClassPubliclyRegistered,
       contractAddressSalt: new Fr(accountManager.salt),
     })
 
