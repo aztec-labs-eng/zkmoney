@@ -9,9 +9,8 @@ import {
   AuthWitnessProvider,
 } from "@aztec/aztec.js"
 import {
-  computeContractAddressFromInstance,
   ContractInstance,
-  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
@@ -75,38 +74,21 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     return this.artifact
   }
 
-  async getContractInstance(secretKey: Fr): Promise<ContractInstanceWithAddress> {
+  private async getContractInstance(secretKey: Fr): Promise<ContractInstanceWithAddress> {
     if (this.instance) {
       return this.instance
     }
 
-    try {
-      const artifact = await this.getContractArtifact()
-
-      const contractClass = await getContractClassFromArtifact(artifact)
-
-      const salt = await this.authWitnessProvider.getSalt()
-
-      const derivedKeys = await deriveKeys(secretKey)
-
-      const instance = {
-        version: 1,
-        salt: salt,
+    const instance = await getContractInstanceFromInstantiationParams(
+      await this.getContractArtifact(),
+      {
+        salt: await this.authWitnessProvider.getSalt(),
+        publicKeys: (await deriveKeys(secretKey)).publicKeys,
         deployer: AztecAddress.ZERO,
-        currentContractClassId: contractClass.id,
-        originalContractClassId: contractClass.id, // has to be proper original id?
-        initializationHash: Fr.ZERO,
-        publicKeys: derivedKeys.publicKeys,
-      } as ContractInstance
+      },
+    )
 
-      const address = await computeContractAddressFromInstance(instance)
-
-      this.instance = { address, ...instance }
-      return this.instance
-    } catch (error) {
-      console.error("Error in getContractInstance:", error)
-      throw error
-    }
+    return instance
   }
 
   async getInitializationFunctionAndArgs() {

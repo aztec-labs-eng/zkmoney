@@ -208,8 +208,7 @@ export class ObsidionAccountService {
       authWitnessProvider,
     )
 
-    const contractInstance = await obsidionAccountContractClass.getContractInstance(secretKey)
-
-    return computeContractAddressFromInstance(contractInstance)
+    const salt = await authWitnessProvider.getSalt()
+    return await getAccountContractAddress(obsidionAccountContractClass, secretKey, salt)
   }
 }
