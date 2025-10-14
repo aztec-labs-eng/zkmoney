@@ -9,7 +9,7 @@ import {
   publishInstance,
   publishContractClass,
 } from "@aztec/aztec.js"
-import { type Salt } from "@aztec/aztec.js/account"
+import { getAccountContractAddress, type Salt } from "@aztec/aztec.js/account"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { computeContractAddressFromInstance } from "@aztec/stdlib/contract"
 import {

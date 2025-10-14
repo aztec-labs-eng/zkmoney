@@ -911,82 +911,72 @@ export class BarretenbergApiNative {
   //   console.log("out len:", out.length)
   //   return out[0]
   // }
-  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
-  //   // Pass raw bytes directly (no length prefix needed - bb_rs passes pointer directly to C++)
-  //   const input = Array.from(vkBuf) // Convert Uint8Array to number[] for Swift
 
-  //   console.log("input length: ", input.length)
-
-  //   if (!nativeModule) {
-  //     throw new Error(
-  //       "Barretenberg native module not available. Make sure bb-swift is properly linked.",
-  //     )
-  //   }
-
-  //   // Call Swift -> bb_rs -> C++
-  //   // Output from bb_rs already has length prefix stripped
-  //   const result = await nativeModule.callNativeFunction("acir_vk_as_fields_mega_honk", [input])
-
-  //   console.log("result length: ", result.length)
-  //   console.log("result type: ", typeof result)
-  //   console.log("result is array: ", Array.isArray(result))
-  //   console.log("result[0] type: ", typeof result[0])
-  //   // console.log("result[0] is array: ", Array.isArray(result[0]))
-  //   // console.log("result[0] length: ", result[0].length)
-  //   // console.log("result[0] first few bytes: ", result[0].slice(0, 10))
-
-  //   const resultBuf = new Uint8Array(result)
-  //   console.log("resultBuf len: ", resultBuf.length)
-
-  //   // Read 4-byte count (big-endian)
-  //   const count = new DataView(resultBuf.buffer, resultBuf.byteOffset, 4).getUint32(0, false)
-  //   console.log("count: ", count)
-
-  //   //Result is clean Vec<u8> from bb_rs, parse as vector of Fr (32 bytes each)
-
-  //   // const frs: Fr[] = []
-  //   // for (let i = 0; i < resultBuf.length; i += 32) {
-  //   //   frs.push(Fr.fromBuffer(resultBuf.slice(i, i + 32)))
-  //   // }
-
-  //   const frs: Fr[] = []
-  //   for (let i = 0; i < count; i++) {
-  //     const offset = 4 + i * 32
-  //     frs.push(Fr.fromBuffer(resultBuf.slice(offset, offset + 32)))
-  //   }
-  //   console.log("frs length: ", frs.length)
-  //   console.log("frs first few bytes: ", frs.slice(0, 10))
-  //   return frs
-  //   // const outTypes: OutputType[] = [VectorDeserializer(Fr)]
-  //   // const wrappedResult = [new Uint8Array(result)]
-  //   // const out = wrappedResult.map((r, i) => outTypes[i].fromBuffer(r))
-  //   // return out[0]
-  // }
-
-  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
-  //   const inArgs = [vkBuf].map(serializeBufferable)
-  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
-
-  //   // call bb-server
-  //   const result = new Uint8Array()
-
-  //   const out = result.map((r, i) => outTypes[i].fromBuffer(r))
-  //   return out[0]
-  // }
-
-  // Replace the current acirVkAsFieldsMegaHonk implementation
   async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
-    // console.log("acirVkAsFieldsMegaHonk called using bb-server: ", vkBuf.length)
-    try {
-      const vkBuffer = Buffer.from(vkBuf)
-      const resultBuffers = await this.bbServerClient.acirVkAsFieldsMegaHonk(vkBuffer)
-      const frs = resultBuffers.map((buf: any) => Fr.fromBuffer(buf))
-      return frs
-    } catch (error) {
-      console.error("acirVkAsFieldsMegaHonk error:", error)
-      throw error
+    // Pass raw bytes directly (no length prefix needed - bb_rs passes pointer directly to C++)
+    const input = Array.from(vkBuf) // Convert Uint8Array to number[] for Swift
+
+    console.log("input length: ", input.length)
+
+    if (!nativeModule) {
+      throw new Error(
+        "Barretenberg native module not available. Make sure bb-swift is properly linked.",
+      )
     }
+
+    // Call Swift -> bb_rs -> C++
+    // Output from bb_rs already has length prefix stripped
+    const result = await nativeModule.callNativeFunction("acir_vk_as_fields_mega_honk", [input])
+
+    // console.log("result length: ", result.length)
+    // console.log("result type: ", typeof result)
+    // console.log("result is array: ", Array.isArray(result))
+    // console.log("result[0] type: ", typeof result[0])
+    // console.log("result[0] is array: ", Array.isArray(result[0]))
+    // console.log("result[0] length: ", result[0].length)
+    // console.log("result[0] first few bytes: ", result[0].slice(0, 10))
+
+    const resultBuf = new Uint8Array(result)
+    // console.log("resultBuf len: ", resultBuf.length)
+
+    // Read 4-byte count (big-endian)
+    const count = new DataView(resultBuf.buffer, resultBuf.byteOffset, 4).getUint32(0, false)
+    // console.log("count: ", count)
+
+    //Result is clean Vec<u8> from bb_rs, parse as vector of Fr (32 bytes each)
+
+    // const frs: Fr[] = []
+    // for (let i = 0; i < resultBuf.length; i += 32) {
+    //   frs.push(Fr.fromBuffer(resultBuf.slice(i, i + 32)))
+    // }
+
+    const frs: Fr[] = []
+    for (let i = 0; i < count; i++) {
+      const offset = 4 + i * 32
+      frs.push(Fr.fromBuffer(resultBuf.slice(offset, offset + 32)))
+    }
+    // console.log("frs length: ", frs.length)
+    // console.log("frs first few bytes: ", frs.slice(0, 10))
+    return frs
+    // const outTypes: OutputType[] = [VectorDeserializer(Fr)]
+    // const wrappedResult = [new Uint8Array(result)]
+    // const out = wrappedResult.map((r, i) => outTypes[i].fromBuffer(r))
+    // return out[0]
   }
+
+  // // Replace the current acirVkAsFieldsMegaHonk implementation
+  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
+  //   // console.log("acirVkAsFieldsMegaHonk called using bb-server: ", vkBuf.length)
+  //   try {
+  //     const vkBuffer = Buffer.from(vkBuf)
+  //     const resultBuffers = await this.bbServerClient.acirVkAsFieldsMegaHonk(vkBuffer)
+  //     const frs = resultBuffers.map((buf: any) => Fr.fromBuffer(buf))
+  //     return frs
+  //   } catch (error) {
+  //     console.error("acirVkAsFieldsMegaHonk error:", error)
+  //     throw error
+  //   }
+  // }
   async acirGatesAztecClient(ivcInputsBuf: Uint8Array): Promise<Uint8Array> {
     const inArgs = [ivcInputsBuf]
     const outTypes: OutputType[] = [RawBufferDeserializer()]

@@ -179,11 +179,25 @@ fi
 # Add conditional import for both Swift PM and CocoaPods compatibility
 echo "🔄 Adding conditional imports to bridge files..."
 for file in Swift/Sources/BBSwift/GeneratedBridge.swift Swift/Sources/BBSwift/SwiftBridgeCore.swift; do
-    if [ -f "$file" ] && ! grep -q "#if canImport(BBSwiftLib)" "$file"; then
-        # Check if file starts with "import Foundation"
-        if head -1 "$file" | grep -q "^import Foundation"; then
-            # Add conditional import after "import Foundation"
-            ed -s "$file" <<'EOF'
+    if [ ! -f "$file" ]; then
+        echo "   ⚠️  $(basename $file) not found, skipping"
+        continue
+    fi
+    
+    if grep -q "#if canImport(BBSwiftLib)" "$file"; then
+        echo "   ✅ $(basename $file) already has conditional import"
+        continue
+    fi
+    
+    # Check if file starts with "import Foundation"
+    FIRST_LINE=$(head -1 "$file")
+    if [ "$FIRST_LINE" != "import Foundation" ]; then
+        echo "   ⚠️  $(basename $file) doesn't start with 'import Foundation' (starts with: '$FIRST_LINE'), skipping"
+        continue
+    fi
+    
+    # Add conditional import after "import Foundation"
+    if ed -s "$file" <<'EOF'
 1a
 
 // Conditional import for Swift Package Manager vs CocoaPods compatibility
@@ -194,8 +208,10 @@ import BBSwiftLib
 w
 q
 EOF
-            echo "   ✅ Added conditional import to $(basename $file)"
-        fi
+    then
+        echo "   ✅ Added conditional import to $(basename $file)"
+    else
+        echo "   ❌ Failed to add conditional import to $(basename $file)"
     fi
 done
 

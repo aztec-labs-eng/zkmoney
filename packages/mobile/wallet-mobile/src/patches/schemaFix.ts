@@ -164,10 +164,10 @@ export function applySchemaFix() {
           console.warn(
             `[SchemaFix] ⚠️  ${name}.parse failed with _parse compatibility error, using cleaned data fallback`,
           )
-          console.warn(`[SchemaFix] Error: ${error?.message}`)
-          console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
+          // console.warn(`[SchemaFix] Error: ${error?.message}`)
+          // console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
           const cleaned = cleanNullsToUndefined(data)
-          console.log(`[SchemaFix] 📊 Cleaned data keys:`, Object.keys(cleaned || {}))
+          // console.log(`[SchemaFix] 📊 Cleaned data keys:`, Object.keys(cleaned || {}))
           return cleaned
         }
         // Re-throw other errors (including real validation errors)
@@ -187,11 +187,11 @@ export function applySchemaFix() {
           error?.message?.includes("_parse") || error?.message?.includes("Cannot read property")
 
         if (is_ParseError) {
-          console.warn(
-            `[SchemaFix] ⚠️  ${name}.parseAsync failed with _parse compatibility error, using cleaned data fallback`,
-          )
-          console.warn(`[SchemaFix] Error: ${error?.message}`)
-          console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
+          // console.warn(
+          //   `[SchemaFix] ⚠️  ${name}.parseAsync failed with _parse compatibility error, using cleaned data fallback`,
+          // )
+          // console.warn(`[SchemaFix] Error: ${error?.message}`)
+          // console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
           return cleanNullsToUndefined(data)
         }
         // Re-throw other errors (including real validation errors)
