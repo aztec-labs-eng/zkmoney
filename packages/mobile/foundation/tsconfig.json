@@ -18,19 +18,9 @@
     "noImplicitOverride": true,
     "allowArbitraryExtensions": true,
     "verbatimModuleSyntax": true,
-    "outDir": "dest",
-    // "paths": {
-    //   "@aztec/foundation/*": ["./src/*"],
-    //   "@aztec/foundation": ["./index"]
-    // }
+    "outDir": "dest"
   },
   "include": ["src"],
-  "exclude": [
-     "node_modules",
-    //  "src/log/pino-logger.ts",
-    //  "src/log/gcloud-logger-config.ts",
-    //  "src/log/libp2p_logger.ts"
-
-   ],
+  "exclude": ["node_modules"],
   "references": []
 }

@@ -1,7 +1,11 @@
-import type { Fr } from '@aztec/foundation/fields';
-import { jsonStringify } from '@aztec/foundation/json-rpc';
-import type { RawAssertionPayload } from '@aztec/noir-acvm_js';
-import { abiDecodeError } from '@aztec/noir-noirc_abi';
+import type { Fr } from "@aztec/foundation/fields"
+import { jsonStringify } from "@aztec/foundation/json-rpc"
+import { abiDecodeError } from "@aztec/noir-noirc_abi"
+// Match the RawAssertionPayload type from @noir-lang/acvm_js
+export type RawAssertionPayload = {
+  selector: string
+  data: string[]
+}
 import type {
   BrilligFunctionId,
   DebugFileMap,
@@ -9,13 +13,13 @@ import type {
   FunctionAbi,
   LocationNodeDebugInfo,
   OpcodeLocation,
-} from '@aztec/stdlib/abi';
+} from "@aztec/stdlib/abi"
 import {
   type FailingFunction,
   type NoirCallStack,
   SimulationError,
   type SourceCodeLocation,
-} from '@aztec/stdlib/errors';
+} from "@aztec/stdlib/errors"
 
 /**
  * An error that occurred during the execution of a function.
@@ -38,7 +42,7 @@ export class ExecutionError extends Error {
     public noirCallStack?: NoirCallStack,
     options?: ErrorOptions,
   ) {
-    super(message, options);
+    super(message, options)
   }
 }
 
@@ -48,13 +52,13 @@ export class ExecutionError extends Error {
  * @param callback - A callback on every error, including the first one.
  */
 export function traverseCauseChain(error: Error, callback: (error: Error) => void) {
-  let currentError: Error | undefined = error;
+  let currentError: Error | undefined = error
   while (currentError) {
-    callback(currentError);
+    callback(currentError)
     if (currentError.cause && currentError.cause instanceof Error) {
-      currentError = currentError.cause;
+      currentError = currentError.cause
     } else {
-      currentError = undefined;
+      currentError = undefined
     }
   }
 }
@@ -65,21 +69,23 @@ export function traverseCauseChain(error: Error, callback: (error: Error) => voi
  * @returns - A simulation error.
  */
 export function createSimulationError(error: Error, revertData?: Fr[]): SimulationError {
-  let rootCause = error;
-  let noirCallStack: NoirCallStack | undefined = undefined;
-  const aztecCallStack: FailingFunction[] = [];
+  let rootCause = error
+  let noirCallStack: NoirCallStack | undefined = undefined
+  const aztecCallStack: FailingFunction[] = []
 
-  traverseCauseChain(error, cause => {
-    rootCause = cause;
+  traverseCauseChain(error, (cause) => {
+    rootCause = cause
     if (cause instanceof ExecutionError) {
-      aztecCallStack.push(cause.failingFunction);
+      aztecCallStack.push(cause.failingFunction)
       if (cause.noirCallStack) {
-        noirCallStack = cause.noirCallStack;
+        noirCallStack = cause.noirCallStack
       }
     }
-  });
+  })
 
-  return new SimulationError(rootCause.message, aztecCallStack, revertData, noirCallStack, { cause: rootCause });
+  return new SimulationError(rootCause.message, aztecCallStack, revertData, noirCallStack, {
+    cause: rootCause,
+  })
 }
 
 /**
@@ -91,23 +97,27 @@ export function resolveOpcodeLocations(
   files: DebugFileMap,
   brilligFunctionId?: BrilligFunctionId,
 ): SourceCodeLocation[] {
-  let locations = opcodeLocations.flatMap(opcodeLocation =>
+  let locations = opcodeLocations.flatMap((opcodeLocation) =>
     getSourceCodeLocationsFromOpcodeLocation(opcodeLocation, debug, files, brilligFunctionId),
-  );
+  )
 
   // Adds the acir call stack if the last location is a brillig opcode
   if (locations.length > 0) {
-    const decomposedOpcodeLocation = opcodeLocations[opcodeLocations.length - 1].split('.');
+    const decomposedOpcodeLocation = opcodeLocations[opcodeLocations.length - 1].split(".")
     if (decomposedOpcodeLocation.length === 2) {
-      const acirCallstackId = debug.acir_locations[decomposedOpcodeLocation[0]];
+      const acirCallstackId = debug.acir_locations[decomposedOpcodeLocation[0]]
       if (acirCallstackId !== undefined) {
-        const callStack = debug.location_tree.locations[acirCallstackId];
-        const acirCallstack = getCallStackFromLocationNode(callStack, debug.location_tree.locations, files);
-        locations = acirCallstack.concat(locations);
+        const callStack = debug.location_tree.locations[acirCallstackId]
+        const acirCallstack = getCallStackFromLocationNode(
+          callStack,
+          debug.location_tree.locations,
+          files,
+        )
+        locations = acirCallstack.concat(locations)
       }
     }
   }
-  return locations;
+  return locations
 }
 
 function getCallStackFromLocationNode(
@@ -115,19 +125,19 @@ function getCallStackFromLocationNode(
   locationTree: LocationNodeDebugInfo[],
   files: DebugFileMap,
 ): SourceCodeLocation[] {
-  const result: SourceCodeLocation[] = [];
+  const result: SourceCodeLocation[] = []
 
   while (callStack.parent !== null) {
-    const { file: fileId, span } = callStack.value;
+    const { file: fileId, span } = callStack.value
 
-    const { path, source } = files[fileId];
+    const { path, source } = files[fileId]
 
-    const locationText = source.substring(span.start, span.end);
-    const precedingText = source.substring(0, span.start);
-    const previousLines = precedingText.split('\n');
+    const locationText = source.substring(span.start, span.end)
+    const precedingText = source.substring(0, span.start)
+    const previousLines = precedingText.split("\n")
     // Lines and columns in stacks are one indexed.
-    const line = previousLines.length;
-    const column = previousLines[previousLines.length - 1].length + 1;
+    const line = previousLines.length
+    const column = previousLines[previousLines.length - 1].length + 1
 
     // Unshift since we are exploring child nodes first
     result.unshift({
@@ -136,12 +146,12 @@ function getCallStackFromLocationNode(
       column,
       fileSource: source,
       locationText,
-    });
+    })
 
-    callStack = locationTree[callStack.parent];
+    callStack = locationTree[callStack.parent]
   }
 
-  return result;
+  return result
 }
 /**
  * Extracts the call stack from the location of a failing opcode and the debug metadata.
@@ -153,66 +163,80 @@ function getSourceCodeLocationsFromOpcodeLocation(
   files: DebugFileMap,
   brilligFunctionId?: BrilligFunctionId,
 ): SourceCodeLocation[] {
-  let callStackID = debug.acir_locations[opcodeLocation];
-  const brilligLocation = extractBrilligLocation(opcodeLocation);
+  let callStackID = debug.acir_locations[opcodeLocation]
+  const brilligLocation = extractBrilligLocation(opcodeLocation)
   if (brilligFunctionId !== undefined && brilligLocation !== undefined) {
-    callStackID = debug.brillig_locations[brilligFunctionId][brilligLocation];
+    callStackID = debug.brillig_locations[brilligFunctionId][brilligLocation]
     if (callStackID === undefined) {
-      return [];
+      return []
     }
   }
 
   if (callStackID === undefined) {
-    return [];
+    return []
   }
-  const callStack = debug.location_tree.locations[callStackID];
-  return getCallStackFromLocationNode(callStack, debug.location_tree.locations, files);
+  const callStack = debug.location_tree.locations[callStackID]
+  return getCallStackFromLocationNode(callStack, debug.location_tree.locations, files)
 }
 
 /**
  * Extracts a brillig location from an opcode location.
  */
 function extractBrilligLocation(opcodeLocation: string): string | undefined {
-  const splitted = opcodeLocation.split('.');
+  const splitted = opcodeLocation.split(".")
   if (splitted.length === 2) {
-    return splitted[1];
+    return splitted[1]
   }
-  return undefined;
+  return undefined
 }
 
-export function resolveAssertionMessage(errorPayload: RawAssertionPayload, abi: FunctionAbi): string | undefined {
+export function resolveAssertionMessage(
+  errorPayload: RawAssertionPayload,
+  abi: FunctionAbi,
+): string | undefined {
   const decoded = abiDecodeError(
     { parameters: [], error_types: abi.errorTypes, return_type: null }, // eslint-disable-line camelcase
     errorPayload,
-  );
+  )
 
-  if (typeof decoded === 'string') {
-    return decoded;
+  if (typeof decoded === "string") {
+    return decoded
   } else {
-    return jsonStringify(decoded);
+    return jsonStringify(decoded)
   }
 }
 
-export function resolveAssertionMessageFromRevertData(revertData: Fr[], abi: FunctionAbi): string | undefined {
+export function resolveAssertionMessageFromRevertData(
+  revertData: Fr[],
+  abi: FunctionAbi,
+): string | undefined {
   if (revertData.length == 0) {
-    return undefined;
+    return undefined
   }
 
-  const [errorSelector, ...errorData] = revertData;
+  const [errorSelector, ...errorData] = revertData
 
   return resolveAssertionMessage(
     {
       selector: errorSelector.toBigInt().toString(),
-      data: errorData.map(f => f.toString()),
+      data: errorData.map((f) => f.toString()),
     },
     abi,
-  );
+  )
 }
 
 export function resolveAssertionMessageFromError(err: Error, abi: FunctionAbi): string {
-  if (typeof err === 'object' && err !== null && 'rawAssertionPayload' in err && err.rawAssertionPayload) {
-    return `Assertion failed: ${resolveAssertionMessage(err.rawAssertionPayload as RawAssertionPayload, abi)}`;
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "rawAssertionPayload" in err &&
+    err.rawAssertionPayload
+  ) {
+    return `Assertion failed: ${resolveAssertionMessage(
+      err.rawAssertionPayload as RawAssertionPayload,
+      abi,
+    )}`
   } else {
-    return err.message;
+    return err.message
   }
 }

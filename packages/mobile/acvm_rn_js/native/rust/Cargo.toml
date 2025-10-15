@@ -1,0 +1,26 @@
+[package]
+name = "acvmrn"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "acvmrn"
+crate-type = ["staticlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bincode = "1"
+uuid = { version = "1", features = ["v4"] }
+thiserror = "1"
+
+# Local path deps to your reference ACVM repo
+acvm = { path = "../../acvm-repo/acvm" }
+acir = { path = "../../acvm-repo/acir" }
+blackbox_solver = { path = "../../acvm-repo/blackbox_solver" }
+bn254_blackbox_solver = { path = "../../acvm-repo/bn254_blackbox_solver" }
+brillig = { path = "../../acvm-repo/brillig" }
+brillig_vm = { path = "../../acvm-repo/brillig_vm" }
+acir_field = { path = "../../acvm-repo/acir_field" }
+
+

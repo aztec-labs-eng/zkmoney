@@ -466,6 +466,25 @@ importers:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.129)(jsdom@25.0.1)(lightningcss@1.30.2)(sugarss@5.0.1(postcss@8.5.6))(terser@5.44.0)
 
+  packages/mobile/acvm_rn_js:
+    dependencies:
+      react:
+        specifier: 18.2.0
+        version: 18.2.0
+      react-native:
+        specifier: '*'
+        version: 0.74.5(@babel/core@7.28.4)(@babel/preset-env@7.28.3(@babel/core@7.28.4))(@types/react@18.3.25)(react@18.2.0)
+      tslib:
+        specifier: ^2.4.0
+        version: 2.8.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.18.8
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
   packages/mobile/bb-rn.js:
     dependencies:
       react:
@@ -668,6 +687,191 @@ importers:
       typescript-eslint:
         specifier: ^8.32.1
         version: 8.45.0(eslint@9.36.0(jiti@1.21.7))(typescript@5.7.3)
+      viem:
+        specifier: 2.23.7
+        version: 2.23.7(typescript@5.7.3)(zod@3.25.76)
+
+  packages/mobile/pxe:
+    dependencies:
+      '@aztec/bb-prover':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/builder':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/constants':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/ethereum':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/foundation':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/key-store':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/kv-store':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/noir-protocol-circuits-types':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/noir-types':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/protocol-contracts':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/simulator':
+        specifier: workspace:*
+        version: link:../simulator
+      '@aztec/stdlib':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      bb-rn.js:
+        specifier: workspace:*
+        version: link:../bb-rn.js
+      json-stringify-deterministic:
+        specifier: 1.0.12
+        version: 1.0.12
+      koa:
+        specifier: ^2.16.1
+        version: 2.16.2
+      koa-router:
+        specifier: ^12.0.0
+        version: 12.0.1
+      lodash.omit:
+        specifier: ^4.5.0
+        version: 4.5.0
+      sha3:
+        specifier: ^2.1.4
+        version: 2.1.4
+      tslib:
+        specifier: ^2.4.0
+        version: 2.8.1
+      viem:
+        specifier: 2.23.7
+        version: 2.23.7(typescript@5.7.3)(zod@3.25.76)
+    devDependencies:
+      '@aztec/merkle-tree':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/noir-test-contracts.js':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      '@jest/globals':
+        specifier: ^30.0.0
+        version: 30.2.0
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/lodash.omit':
+        specifier: ^4.5.7
+        version: 4.5.9
+      '@types/lodash.times':
+        specifier: ^4.3.9
+        version: 4.3.9
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.18.8
+      jest:
+        specifier: ^30.0.0
+        version: 30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3))
+      jest-mock-extended:
+        specifier: ^4.0.0
+        version: 4.0.0(@jest/globals@30.2.0)(jest@30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3)))(typescript@5.7.3)
+      lodash.times:
+        specifier: ^4.3.2
+        version: 4.3.2
+      ts-node:
+        specifier: ^10.9.1
+        version: 10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3)
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
+  packages/mobile/simulator:
+    dependencies:
+      '@aztec/constants':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/foundation':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/noir-acvm_js':
+        specifier: portal:../acvm_rn_js
+        version: link:portal:../acvm_rn_js
+      '@aztec/noir-noirc_abi':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/noir-protocol-circuits-types':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/noir-types':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/protocol-contracts':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/stdlib':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/telemetry-client':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/world-state':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      lodash.clonedeep:
+        specifier: ^4.5.0
+        version: 4.5.0
+      lodash.merge:
+        specifier: ^4.6.2
+        version: 4.6.2
+      tslib:
+        specifier: ^2.4.0
+        version: 2.8.1
+    devDependencies:
+      '@aztec/kv-store':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/merkle-tree':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/noir-contracts.js':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/noir-test-contracts.js':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      '@jest/globals':
+        specifier: ^30.0.0
+        version: 30.2.0
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/lodash.clonedeep':
+        specifier: ^4.5.7
+        version: 4.5.9
+      '@types/lodash.merge':
+        specifier: ^4.6.9
+        version: 4.6.9
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.18.8
+      jest:
+        specifier: ^30.0.0
+        version: 30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3))
+      jest-mock-extended:
+        specifier: ^4.0.0
+        version: 4.0.0(@jest/globals@30.2.0)(jest@30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3)))(typescript@5.7.3)
+      ts-node:
+        specifier: ^10.9.1
+        version: 10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3)
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
       viem:
         specifier: 2.23.7
         version: 2.23.7(typescript@5.7.3)(zod@3.25.76)
@@ -1177,6 +1381,10 @@ packages:
 
   '@aztec/noir-protocol-circuits-types@2.0.3':
     resolution: {integrity: sha512-E3X0NsIrTqrjqE8w10iOpMmrMruWn8OnjPJ/Y8fY45zOwvrn/vC+MeEkWuO5jLFVb225xI2k+a0EP7APiirpqg==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/noir-test-contracts.js@2.0.3':
+    resolution: {integrity: sha512-1Qt25Su/aOqTCGVuq7JA/uc5kXPgEZo5KfVm9BXRgpM0CxvMqQS8STfho2BQ56PRp5JljsYM9Yari3iK64EeXA==}
     engines: {node: '>=20.10'}
 
   '@aztec/noir-types@0.87.2':
@@ -2449,7 +2657,7 @@ packages:
 
   '@expo/bunyan@4.0.1':
     resolution: {integrity: sha512-+Lla7nYSiHZirgK+U/uYzsLv/X+HaJienbD5AKX1UQZHYfWaP+9uuQluRB4GrEVWF0GZ7vEVp/jzaOT9k/SQlg==}
-    engines: {node: '>=0.10.0'}
+    engines: {'0': node >=0.10.0}
 
   '@expo/cli@0.18.31':
     resolution: {integrity: sha512-v9llw9fT3Uv+TCM6Xllo54t672CuYtinEQZ2LPJ2EJsCwuTc4Cd2gXQaouuIVD21VoeGQnr5JtJuWbF97sBKzQ==}
@@ -4159,8 +4367,20 @@ packages:
   '@types/lodash.chunk@4.2.9':
     resolution: {integrity: sha512-Z9VtFUSnmT0No/QymqfG9AGbfOA4O5qB/uyP89xeZBqDAsKsB4gQFTqt7d0pHjbsTwtQ4yZObQVHuKlSOhIJ5Q==}
 
+  '@types/lodash.clonedeep@4.5.9':
+    resolution: {integrity: sha512-19429mWC+FyaAhOLzsS8kZUsI+/GmBAQ0HFiCPsKGU+7pBXOQWhyrY6xNNDwUSX8SMZMJvuFVMF9O5dQOlQK9Q==}
+
   '@types/lodash.clonedeepwith@4.5.9':
     resolution: {integrity: sha512-bruhfxIJlj36oWYmYQ7KFbylCGgzyIi+TLypub+wcAd29mV4llKdvru8Pp9qwILX//I5vK3FIcJ0VzszElhLuA==}
+
+  '@types/lodash.merge@4.6.9':
+    resolution: {integrity: sha512-23sHDPmzd59kUgWyKGiOMO2Qb9YtqRO/x4IhkgNUiPQ1+5MUVqi6bCZeq9nBJ17msjIMbEIO5u+XW4Kz6aGUhQ==}
+
+  '@types/lodash.omit@4.5.9':
+    resolution: {integrity: sha512-zuAVFLUPJMOzsw6yawshsYGgq2hWUHtsZgeXHZmSFhaQQFC6EQ021uDKHkSjOpNhSvtNSU9165/o3o/Q51GpTw==}
+
+  '@types/lodash.times@4.3.9':
+    resolution: {integrity: sha512-m/wPdTCMHrR/LqnchttOO4fViXqR2DufNOHSfx/dS8jcKod//bWDQYhuzM+5hOFdxbwt8cDxeLxe05CzqJzjFw==}
 
   '@types/lodash@4.17.20':
     resolution: {integrity: sha512-H3MHACvFUEiujabxhaI/ImO6gUrd8oOurg7LQtS7mbwIXA/cUqWrvBsaeJ23aZEPk1TAYkurjfMbSELfoCXlGA==}
@@ -8306,6 +8526,13 @@ packages:
   jest-message-util@30.2.0:
     resolution: {integrity: sha512-y4DKFLZ2y6DxTWD4cDe07RglV88ZiNEdlRfGtqahfbIjfsw1nMCPx49Uev4IA/hWn3sDKyAnSPwoYSsAEdcimw==}
     engines: {node: ^18.14.0 || ^20.0.0 || ^22.0.0 || >=24.0.0}
+
+  jest-mock-extended@4.0.0:
+    resolution: {integrity: sha512-7BZpfuvLam+/HC+NxifIi9b+5VXj/utUDMPUqrDJehGWVuXPtLS9Jqlob2mJLrI/pg2k1S8DMfKDvEB88QNjaQ==}
+    peerDependencies:
+      '@jest/globals': ^28.0.0 || ^29.0.0 || ^30.0.0
+      jest: ^24.0.0 || ^25.0.0 || ^26.0.0 || ^27.0.0 || ^28.0.0 || ^29.0.0 || ^30.0.0
+      typescript: ^3.0.0 || ^4.0.0 || ^5.0.0
 
   jest-mock@29.7.0:
     resolution: {integrity: sha512-ITOMZn+UkYS4ZFh83xYAOzWStloNzJFO2s8DWrE4lhtGD+AorgnbkiKERe4wQVBydIGPx059g6riW5Btp6Llnw==}
@@ -13337,6 +13564,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec/noir-test-contracts.js@2.0.3(typescript@5.7.3)(zod@3.25.76)':
+    dependencies:
+      '@aztec/aztec.js': 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
   '@aztec/noir-types@0.87.2': {}
 
   '@aztec/noir-types@2.0.3': {}
@@ -17505,7 +17745,23 @@ snapshots:
     dependencies:
       '@types/lodash': 4.17.20
 
+  '@types/lodash.clonedeep@4.5.9':
+    dependencies:
+      '@types/lodash': 4.17.20
+
   '@types/lodash.clonedeepwith@4.5.9':
+    dependencies:
+      '@types/lodash': 4.17.20
+
+  '@types/lodash.merge@4.6.9':
+    dependencies:
+      '@types/lodash': 4.17.20
+
+  '@types/lodash.omit@4.5.9':
+    dependencies:
+      '@types/lodash': 4.17.20
+
+  '@types/lodash.times@4.3.9':
     dependencies:
       '@types/lodash': 4.17.20
 
@@ -22975,6 +23231,13 @@ snapshots:
       slash: 3.0.0
       stack-utils: 2.0.6
 
+  jest-mock-extended@4.0.0(@jest/globals@30.2.0)(jest@30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3)))(typescript@5.7.3):
+    dependencies:
+      '@jest/globals': 30.2.0
+      jest: 30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3))
+      ts-essentials: 10.1.1(typescript@5.7.3)
+      typescript: 5.7.3
+
   jest-mock@29.7.0:
     dependencies:
       '@jest/types': 29.6.3
@@ -25049,9 +25312,9 @@ snapshots:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/curves': 1.9.7
       '@noble/hashes': 1.8.0
-      '@scure/bip32': 1.6.0
-      '@scure/bip39': 1.5.0
-      abitype: 1.0.7(typescript@5.7.3)(zod@3.25.76)
+      '@scure/bip32': 1.7.0
+      '@scure/bip39': 1.6.0
+      abitype: 1.1.1(typescript@5.7.3)(zod@3.25.76)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
@@ -25077,9 +25340,9 @@ snapshots:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/curves': 1.9.7
       '@noble/hashes': 1.8.0
-      '@scure/bip32': 1.6.2
-      '@scure/bip39': 1.5.4
-      abitype: 1.0.8(typescript@5.7.3)(zod@3.25.76)
+      '@scure/bip32': 1.7.0
+      '@scure/bip39': 1.6.0
+      abitype: 1.1.1(typescript@5.7.3)(zod@3.25.76)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3

@@ -1,45 +1,31 @@
 {
-  "extends": "..",
   "compilerOptions": {
-    "outDir": "dest",
+    "target": "es2022",
+    "lib": ["dom", "esnext", "es2017.object"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
     "rootDir": "src",
-    "tsBuildInfoFile": ".tsbuildinfo",
-    "resolveJsonModule": true
-  },
-  "references": [
-    {
-      "path": "../constants"
-    },
-    {
-      "path": "../foundation"
-    },
-    {
-      "path": "../noir-protocol-circuits-types"
-    },
-    {
-      "path": "../protocol-contracts"
-    },
-    {
-      "path": "../stdlib"
-    },
-    {
-      "path": "../telemetry-client"
-    },
-    {
-      "path": "../world-state"
-    },
-    {
-      "path": "../kv-store"
-    },
-    {
-      "path": "../merkle-tree"
-    },
-    {
-      "path": "../noir-contracts.js"
-    },
-    {
-      "path": "../noir-test-contracts.js"
+    "declaration": true,
+    "composite": true,
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "downlevelIteration": true,
+    "inlineSourceMap": true,
+    "declarationMap": true,
+    "importHelpers": false,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noImplicitOverride": true,
+    "allowArbitraryExtensions": true,
+    "verbatimModuleSyntax": true,
+    "outDir": "dest",
+    "baseUrl": ".",
+    "paths": {
+      "@aztec/noir-acvm_js": ["../acvm_rn_js/src/index.ts"]
     }
-  ],
-  "include": ["src"]
+  },
+  "include": ["src"],
+  "exclude": ["node_modules"],
+  "references": [{ "path": "../acvm_rn_js" }]
 }

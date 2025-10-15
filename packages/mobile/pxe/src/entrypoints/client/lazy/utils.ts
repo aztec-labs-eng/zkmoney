@@ -1,14 +1,14 @@
-import { BBWASMLazyPrivateKernelProver } from '@aztec/bb-prover/client/wasm/lazy';
-import { randomBytes } from '@aztec/foundation/crypto';
-import { createLogger } from '@aztec/foundation/log';
-import { createStore } from '@aztec/kv-store/indexeddb';
-import { LazyProtocolContractsProvider } from '@aztec/protocol-contracts/providers/lazy';
-import { WASMSimulator } from '@aztec/simulator/client';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
+import { BBWASMLazyPrivateKernelProver } from "@aztec/bb-prover/client/wasm/lazy"
+import { randomBytes } from "@aztec/foundation/crypto"
+import { createLogger } from "@aztec/foundation/log"
+import { createStore } from "@aztec/kv-store/indexeddb"
+import { LazyProtocolContractsProvider } from "@aztec/protocol-contracts/providers/lazy"
+import { NativeACVMSimulator } from "@aztec/simulator/client"
+import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 
-import type { PXEServiceConfig } from '../../../config/index.js';
-import { PXEService } from '../../../pxe_service/pxe_service.js';
-import type { PXECreationOptions } from '../../pxe_creation_options.js';
+import type { PXEServiceConfig } from "../../../config/index.js"
+import { PXEService } from "../../../pxe_service/pxe_service.js"
+import type { PXECreationOptions } from "../../pxe_creation_options.js"
 
 /**
  * Create and start an PXEService instance with the given AztecNode.
@@ -25,34 +25,38 @@ export async function createPXEService(
   options: PXECreationOptions = { loggers: {} },
 ) {
   const logSuffix =
-    typeof options.useLogSuffix === 'boolean'
+    typeof options.useLogSuffix === "boolean"
       ? options.useLogSuffix
-        ? randomBytes(3).toString('hex')
+        ? randomBytes(3).toString("hex")
         : undefined
-      : options.useLogSuffix;
+      : options.useLogSuffix
 
-  const l1Contracts = await aztecNode.getL1ContractAddresses();
+  const l1Contracts = await aztecNode.getL1ContractAddresses()
   const configWithContracts = {
     ...config,
     l1Contracts,
-  } as PXEServiceConfig;
+  } as PXEServiceConfig
 
-  const loggers = options.loggers ?? {};
+  const loggers = options.loggers ?? {}
 
-  const storeLogger = loggers.store ? loggers.store : createLogger('pxe:data:idb' + (logSuffix ? `:${logSuffix}` : ''));
+  const storeLogger = loggers.store
+    ? loggers.store
+    : createLogger("pxe:data:idb" + (logSuffix ? `:${logSuffix}` : ""))
 
-  const store = options.store ?? (await createStore('pxe_data', configWithContracts, storeLogger));
+  const store = options.store ?? (await createStore("pxe_data", configWithContracts, storeLogger))
 
-  const simulator = new WASMSimulator();
+  const simulator = new NativeACVMSimulator()
   const proverLogger = loggers.prover
     ? loggers.prover
-    : createLogger('pxe:bb:wasm:bundle' + (logSuffix ? `:${logSuffix}` : ''));
+    : createLogger("pxe:bb:wasm:bundle" + (logSuffix ? `:${logSuffix}` : ""))
 
-  const prover = options.prover ?? new BBWASMLazyPrivateKernelProver(simulator, 16, proverLogger);
+  const prover = options.prover ?? new BBWASMLazyPrivateKernelProver(simulator, 16, proverLogger)
 
-  const protocolContractsProvider = new LazyProtocolContractsProvider();
+  const protocolContractsProvider = new LazyProtocolContractsProvider()
 
-  const pxeLogger = loggers.pxe ? loggers.pxe : createLogger('pxe:service' + (logSuffix ? `:${logSuffix}` : ''));
+  const pxeLogger = loggers.pxe
+    ? loggers.pxe
+    : createLogger("pxe:service" + (logSuffix ? `:${logSuffix}` : ""))
   const pxe = await PXEService.create(
     aztecNode,
     store,
@@ -61,6 +65,6 @@ export async function createPXEService(
     protocolContractsProvider,
     config,
     pxeLogger,
-  );
-  return pxe;
+  )
+  return pxe
 }

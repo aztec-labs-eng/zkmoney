@@ -17,7 +17,7 @@
     "tsconfig": "./tsconfig.json"
   },
   "scripts": {
-    "build": "yarn clean && tsc -b",
+    "build": "pnpm run clean && tsc -b",
     "build:dev": "tsc -b --watch",
     "clean": "rm -rf ./dest .tsbuildinfo",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}"
@@ -63,25 +63,25 @@
     ]
   },
   "dependencies": {
-    "@aztec/constants": "0.2.3",
-    "@aztec/foundation": "0.2.3",
-    "@aztec/noir-acvm_js": "portal:../../noir/packages/acvm_js",
-    "@aztec/noir-noirc_abi": "0.2.3",
-    "@aztec/noir-protocol-circuits-types": "0.2.3",
-    "@aztec/noir-types": "0.2.3",
-    "@aztec/protocol-contracts": "0.2.3",
-    "@aztec/stdlib": "0.2.3",
-    "@aztec/telemetry-client": "0.2.3",
-    "@aztec/world-state": "0.2.3",
+    "@aztec/constants": "2.0.3",
+    "@aztec/foundation": "2.0.3",
+    "@aztec/noir-acvm_js": "portal:../acvm_rn_js",
+    "@aztec/noir-noirc_abi": "2.0.3",
+    "@aztec/noir-protocol-circuits-types": "2.0.3",
+    "@aztec/noir-types": "2.0.3",
+    "@aztec/protocol-contracts": "2.0.3",
+    "@aztec/stdlib": "2.0.3",
+    "@aztec/telemetry-client": "2.0.3",
+    "@aztec/world-state": "2.0.3",
     "lodash.clonedeep": "^4.5.0",
     "lodash.merge": "^4.6.2",
     "tslib": "^2.4.0"
   },
   "devDependencies": {
-    "@aztec/kv-store": "0.2.3",
-    "@aztec/merkle-tree": "0.2.3",
-    "@aztec/noir-contracts.js": "0.2.3",
-    "@aztec/noir-test-contracts.js": "0.2.3",
+    "@aztec/kv-store": "2.0.3",
+    "@aztec/merkle-tree": "2.0.3",
+    "@aztec/noir-contracts.js": "2.0.3",
+    "@aztec/noir-test-contracts.js": "2.0.3",
     "@jest/globals": "^30.0.0",
     "@types/jest": "^30.0.0",
     "@types/lodash.clonedeep": "^4.5.7",

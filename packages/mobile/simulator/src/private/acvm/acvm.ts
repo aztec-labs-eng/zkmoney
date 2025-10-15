@@ -1,22 +1,30 @@
-import { createLogger } from '@aztec/foundation/log';
-import {
-  type ExecutionError,
-  type ForeignCallInput,
-  type ForeignCallOutput,
-  executeCircuitWithReturnWitness,
-} from '@aztec/noir-acvm_js';
-import type { FunctionDebugMetadata } from '@aztec/stdlib/abi';
-import type { NoirCallStack } from '@aztec/stdlib/errors';
+import { createLogger } from "@aztec/foundation/log"
+// Removed wasm import; inline minimal types to keep mobile-only build clean
+type ForeignCallInput = { name: string; args: any[] }
+type ForeignCallOutput = any[]
+type ExecutionError = Error & { callStack?: any; brilligFunctionId?: number }
+async function executeCircuitWithReturnWitness(
+  _acir: Buffer,
+  _initialWitness: Map<number, string>,
+  _cb: (name: string, args: ForeignCallInput[]) => Promise<ForeignCallOutput[]>,
+): Promise<{ solvedWitness: Map<number, string>; returnWitness: Map<number, string> }> {
+  throw new Error("WASM ACVM not available on mobile build")
+}
+import type { FunctionDebugMetadata } from "@aztec/stdlib/abi"
+import type { NoirCallStack } from "@aztec/stdlib/errors"
 
-import { resolveOpcodeLocations, traverseCauseChain } from '../../common/errors.js';
-import type { ACVMWitness } from './acvm_types.js';
+import { resolveOpcodeLocations, traverseCauseChain } from "../../common/errors.js"
+import type { ACVMWitness } from "./acvm_types.js"
 
 /**
  * The callback interface for the ACIR.
  */
-export type ACIRCallback = Record<string, (...args: ForeignCallInput[]) => Promise<ForeignCallOutput[]>>;
+export type ACIRCallback = Record<
+  string,
+  (...args: ForeignCallInput[]) => Promise<ForeignCallOutput[]>
+>
 
-export type ACIRCallbackStats = { times: number[] };
+export type ACIRCallbackStats = { times: number[] }
 
 /**
  * The result of executing an ACIR.
@@ -27,9 +35,9 @@ export interface ACIRExecutionResult {
    * 1. The partial witness of the execution.
    * 2. The return witness which contains the given public return values within the full witness.
    */
-  partialWitness: ACVMWitness;
-  returnWitness: ACVMWitness;
-  oracles?: Record<string, ACIRCallbackStats>;
+  partialWitness: ACVMWitness
+  returnWitness: ACVMWitness
+  oracles?: Record<string, ACIRCallbackStats>
 }
 
 /**
@@ -45,45 +53,48 @@ export async function acvm(
   initialWitness: ACVMWitness,
   callback: ACIRCallback,
 ): Promise<ACIRExecutionResult> {
-  const logger = createLogger('simulator:acvm');
+  const logger = createLogger("simulator:acvm")
 
   const solvedAndReturnWitness = await executeCircuitWithReturnWitness(
     acir,
     initialWitness,
     (name: string, args: ForeignCallInput[]) => {
       try {
-        logger.debug(`Oracle callback ${name}`);
-        const oracleFunction = callback[name];
+        logger.debug(`Oracle callback ${name}`)
+        const oracleFunction = callback[name]
         if (!oracleFunction) {
-          throw new Error(`Oracle callback ${name} not found`);
+          throw new Error(`Oracle callback ${name} not found`)
         }
 
-        return oracleFunction.call(callback, ...args);
+        return oracleFunction.call(callback, ...args)
       } catch (err) {
-        let typedError: Error;
+        let typedError: Error
         if (err instanceof Error) {
-          typedError = err;
+          typedError = err
         } else {
-          typedError = new Error(`Error in oracle callback ${err}`);
+          typedError = new Error(`Error in oracle callback ${err}`)
         }
-        logger.error(`Error in oracle callback ${name}: ${typedError.message}`);
-        throw typedError;
+        logger.error(`Error in oracle callback ${name}: ${typedError.message}`)
+        throw typedError
       }
     },
   ).catch((err: Error) => {
     // Wasm callbacks act as a boundary for stack traces, so we capture it here and complete the error if it happens.
-    const stack = new Error().stack;
+    const stack = new Error().stack
 
-    traverseCauseChain(err, cause => {
+    traverseCauseChain(err, (cause) => {
       if (cause.stack) {
-        cause.stack += stack;
+        cause.stack += stack
       }
-    });
+    })
 
-    throw err;
-  });
+    throw err
+  })
 
-  return { partialWitness: solvedAndReturnWitness.solvedWitness, returnWitness: solvedAndReturnWitness.returnWitness };
+  return {
+    partialWitness: solvedAndReturnWitness.solvedWitness,
+    returnWitness: solvedAndReturnWitness.returnWitness,
+  }
 }
 
 /**
@@ -96,17 +107,17 @@ export function extractCallStack(
   error: Error | ExecutionError,
   debug?: FunctionDebugMetadata,
 ): NoirCallStack | undefined {
-  if (!('callStack' in error) || !error.callStack) {
-    return undefined;
+  if (!("callStack" in error) || !error.callStack) {
+    return undefined
   }
-  const { callStack, brilligFunctionId } = error;
+  const { callStack, brilligFunctionId } = error
   if (!debug) {
-    return callStack;
+    return callStack
   }
 
   try {
-    return resolveOpcodeLocations(callStack, debug.debugSymbols, debug.files, brilligFunctionId);
+    return resolveOpcodeLocations(callStack, debug.debugSymbols, debug.files, brilligFunctionId)
   } catch {
-    return callStack;
+    return callStack
   }
 }

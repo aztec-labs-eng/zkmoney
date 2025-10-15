@@ -8,3 +8,6 @@ packages:
   - packages/mobile/bb-rn.js
   - packages/mobile/foundation
   - packages/mobile/bb-swift
+  - packages/mobile/acvm_rn_js
+  - packages/mobile/simulator
+  - packages/mobile/pxe
