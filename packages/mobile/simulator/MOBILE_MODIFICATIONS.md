@@ -3,7 +3,7 @@
 This document outlines all modifications made to the simulator package and its dependencies to
 enable React Native mobile support.
 
-**Last Updated:** October 15, 2025
+**Last Updated:** October 16, 2025
 
 ---
 
@@ -12,9 +12,10 @@ enable React Native mobile support.
 The simulator package has been adapted to work in React Native environments by:
 
 1. Adding missing type exports to the `acvm_rn_js` package
-2. Fixing type mismatches between the original WASM-based ACVM and the native React Native
-   implementation
-3. Resolving Node.js-specific API usage that doesn't work in React Native
+2. Aligning public ACVM types with upstream (`ForeignCallInput = string[]`)
+3. Separating internal circuit recorder types from public API types
+4. Fixing TypeScript `.d.ts` generation for re-export-only entry point files
+5. Resolving Node.js-specific API usage that doesn't work in React Native
 
 ---
 
@@ -182,42 +183,105 @@ return {
 
 ---
 
-### 2.3 Circuit Recorder
+### 2.3 ACVM Type System Alignment
 
-**File:** `packages/mobile/simulator/src/private/circuit_recording/circuit_recorder.ts`
+**File:** `packages/mobile/simulator/src/private/acvm/acvm.ts`
 
-#### Import Changes
-
-**Before:**
+#### Public Type Exports
 
 ```typescript
-import type { ForeignCallHandler, ForeignCallInput, ForeignCallOutput } from "@aztec/noir-acvm_js"
-```
+// Public ACVM types - matches upstream @noir-lang/acvm_js signature
+export type ForeignCallInput = string[]
+export type ForeignCallOutput = string[]
 
-**After:**
-
-```typescript
-// Internal types for circuit recording - different from the low-level ACVM types
-type ForeignCallInput = { name: string; args: any[] }
-type ForeignCallOutput = any[]
-type ForeignCallHandler = (name: string, inputs: ForeignCallInput[]) => Promise<ForeignCallOutput[]>
+/**
+ * The callback interface for the ACIR - uses public ACVM types.
+ */
+export type ACIRCallback = Record<
+  string,
+  (...args: ForeignCallInput[]) => Promise<ForeignCallOutput[]>
+>
 ```
 
 **Rationale:**
 
-- There are TWO different `ForeignCallInput` types in the codebase:
-  1. **ACVM low-level type:** `string[]` (hex-encoded field elements)
-  2. **Simulator internal type:** `{ name: string; args: any[] }` (structured oracle calls)
-- The circuit recorder uses the internal simulator types, not the ACVM types
-- Importing from `acvm_js` was causing type conflicts
-- We define the types locally to avoid confusion
+- Aligns with upstream `@noir-lang/acvm_js` type signatures
+- Ensures type compatibility with PXE and other consumers
+- `ForeignCallInput = string[]` represents hex-encoded field element arrays
+- `ForeignCallOutput = string[]` represents return values in the same format
+
+---
+
+### 2.4 Circuit Recorder Internal Types
+
+**File:** `packages/mobile/simulator/src/private/circuit_recording/circuit_recorder.ts`
+
+#### Separated Internal Types
+
+```typescript
+import type { ACIRCallback } from "../acvm/acvm.js"
+
+// Internal types for circuit recording - different from the low-level ACVM types
+type InternalForeignCallInput = { name: string; args: any[] }
+type InternalForeignCallOutput = any[]
+type InternalForeignCallHandler = (
+  name: string,
+  inputs: InternalForeignCallInput[],
+) => Promise<InternalForeignCallOutput[]>
+// Internal callback type matching our structured inputs (not the public ACVM type)
+type InternalCallback = Record<
+  string,
+  (...args: InternalForeignCallInput[]) => Promise<InternalForeignCallOutput[]>
+>
+```
+
+**Rationale:**
+
+- Separates internal recording types from public ACVM API
+- Prefixed with `Internal` to avoid confusion with public types
+- Circuit recorder uses structured types internally for flexibility
+- Public `ACIRCallback` remains compatible with upstream
 
 **Type Differences Explained:**
 
-| Context                | ForeignCallInput                | Usage                                          |
-| ---------------------- | ------------------------------- | ---------------------------------------------- |
-| ACVM (low-level)       | `string[]`                      | Raw hex-encoded inputs to ACVM foreign calls   |
-| Simulator (high-level) | `{ name: string; args: any[] }` | Structured oracle call with name and arguments |
+| Context                     | ForeignCallInput                | Usage                                          |
+| --------------------------- | ------------------------------- | ---------------------------------------------- |
+| Public ACVM API             | `string[]`                      | Raw hex-encoded inputs to ACVM foreign calls   |
+| Circuit Recorder (internal) | `{ name: string; args: any[] }` | Structured oracle call with name and arguments |
+
+---
+
+### 2.5 Entry Point Type Declaration Generation
+
+**Files:**
+
+- `packages/mobile/simulator/src/client.ts`
+- `packages/mobile/simulator/src/server.ts`
+- `packages/mobile/simulator/src/testing.ts`
+
+#### TypeScript `.d.ts` Generation Fix
+
+```typescript
+export * from "./private/acvm/index.js"
+export { NativeACVMSimulator } from "./native/NativeACVMSimulator.js"
+// ... other exports ...
+
+// Force TypeScript to emit .d.ts with verbatimModuleSyntax
+export type {}
+```
+
+**Rationale:**
+
+- TypeScript with `verbatimModuleSyntax: true` doesn't emit `.d.ts` files for re-export-only modules
+- Adding `export type {}` forces TypeScript to generate type declaration files
+- Without this, consumers cannot import from `@aztec/simulator/client` or `@aztec/simulator/server`
+- This is a known TypeScript limitation/bug with `verbatimModuleSyntax`
+
+**Impact:**
+
+- Enables proper type resolution in dependent packages (bb-prover, pxe)
+- Generated `.d.ts` files provide IntelliSense and type checking
+- Does not affect runtime behavior (type-only export)
 
 ---
 
@@ -387,7 +451,11 @@ the old union type
 - `packages/mobile/acvm_rn_js/src/index.ts`
 - `packages/mobile/simulator/src/common/errors.ts`
 - `packages/mobile/simulator/src/native/NativeACVMSimulator.ts`
-- `packages/mobile/simulator/src/private/circuit_recording/circuit_recorder.ts`
+- `packages/mobile/simulator/src/private/acvm/acvm.ts` (type exports)
+- `packages/mobile/simulator/src/private/circuit_recording/circuit_recorder.ts` (internal types)
+- `packages/mobile/simulator/src/client.ts` (added `export type {}`)
+- `packages/mobile/simulator/src/server.ts` (added `export type {}`)
+- `packages/mobile/simulator/src/testing.ts` (added `export type {}`)
 
 ### Key Dependencies
 

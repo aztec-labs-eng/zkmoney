@@ -63,8 +63,8 @@
     ]
   },
   "dependencies": {
-    "@aztec/bb-prover": "2.0.3",
-    "bb-rn.js": "workspace:*",
+    "@aztec/bb-prover": "workspace:*",
+    "@aztec/bb.js": "portal:../bb-rn.js",
     "@aztec/builder": "2.0.3",
     "@aztec/constants": "2.0.3",
     "@aztec/ethereum": "2.0.3",

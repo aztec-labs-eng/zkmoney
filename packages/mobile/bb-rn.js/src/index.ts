@@ -9,6 +9,7 @@ export {
   // UltraHonkBackend,
   // AztecClientBackend,
 } from "./barretenberg/index.js"
+export { BarretenbergApiNative } from "./barretenberg_api/native.js"
 
 export { randomBytes } from "./random/index.js"
 export { RawBuffer, Fr } from "./types/index.js"

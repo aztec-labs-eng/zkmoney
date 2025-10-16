@@ -49,12 +49,13 @@ export class Oracle {
       }
     });
 
-    // Build callback object and return it
-    return oracleNames.reduce((acc, name) => {
-      const method = this[name as keyof Omit<Oracle, (typeof excludedProps)[number]>];
-      acc[name] = method.bind(this);
-      return acc;
-    }, {} as ACIRCallback);
+    // Build callback object with uniform signature wrapper
+    const acc: Record<string, (...args: any[]) => Promise<any[]>> = {};
+    for (const name of oracleNames) {
+      const method = this[name as keyof Omit<Oracle, (typeof excludedProps)[number]>] as any;
+      acc[name] = (...args: any[]) => method.apply(this, args);
+    }
+    return acc as unknown as ACIRCallback;
   }
 
   utilityAssertCompatibleOracleVersion([version]: ACVMField[]) {

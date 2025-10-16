@@ -246,16 +246,18 @@ public final class BBSwift {
         return true
     }
     
-    /// ACIR prove Aztec client (stub)
+    /// ACIR prove Aztec client
     public static func acirProveAztecClient(ivcInputsBuf: Data) -> [Data] {
-        // Return dummy proof and vk
-        return [Data(count: 32), Data(count: 32)]
+        let (proof, vk) = acir_prove_aztec_client_swift(ivcInputsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return [Data(Array(proof)), Data(Array(vk))]
     }
     
-    /// ACIR verify Aztec client (stub)
+    /// ACIR verify Aztec client
     public static func acirVerifyAztecClient(proofBuf: Data, vkBuf: Data) -> Bool {
-        // Return true for now (stub)
-        return true
+        return acir_verify_aztec_client_swift(
+            proofBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) },
+            vkBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }
+        )
     }
     
     /// ACIR load verification key (stub)
@@ -412,9 +414,9 @@ public final class BBSwift {
         return [Data(count: 32), Data(count: 32)]
     }
     
-    /// ACIR gates Aztec client (stub)
+    /// ACIR gates Aztec client
     public static func acirGatesAztecClient(ivcInputsBuf: Data) -> Data {
-        // Return dummy gates
-        return Data(count: 32)
+        let result = acir_gates_aztec_client_swift(ivcInputsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return Data(Array(result))
     }
 }

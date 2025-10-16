@@ -485,6 +485,97 @@ importers:
         specifier: ^5.3.3
         version: 5.7.3
 
+  packages/mobile/bb-prover:
+    dependencies:
+      '@aztec/constants':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/foundation':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/noir-noirc_abi':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/noir-protocol-circuits-types':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/noir-types':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/simulator':
+        specifier: workspace:*
+        version: link:../simulator
+      '@aztec/stdlib':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/telemetry-client':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/world-state':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      bb-rn.js:
+        specifier: workspace:^
+        version: link:../bb-rn.js
+      commander:
+        specifier: ^12.1.0
+        version: 12.1.0
+      msgpackr:
+        specifier: ^1.10.2
+        version: 1.11.5
+      pako:
+        specifier: ^2.1.0
+        version: 2.1.0
+      source-map-support:
+        specifier: ^0.5.21
+        version: 0.5.21
+      tslib:
+        specifier: ^2.4.0
+        version: 2.8.1
+    devDependencies:
+      '@aztec/ethereum':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/kv-store':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@aztec/noir-contracts.js':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/noir-test-contracts.js':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/protocol-contracts':
+        specifier: 2.0.3
+        version: 2.0.3(typescript@5.7.3)
+      '@jest/globals':
+        specifier: ^30.0.0
+        version: 30.2.0
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.18.8
+      '@types/source-map-support':
+        specifier: ^0.5.10
+        version: 0.5.10
+      jest:
+        specifier: ^30.0.0
+        version: 30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3))
+      jest-mock-extended:
+        specifier: ^4.0.0
+        version: 4.0.0(@jest/globals@30.2.0)(jest@30.2.0(@types/node@22.18.8)(esbuild-register@3.6.0(esbuild@0.25.10))(ts-node@10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3)))(typescript@5.7.3)
+      ts-node:
+        specifier: ^10.9.1
+        version: 10.9.2(@swc/core@1.13.5)(@types/node@22.18.8)(typescript@5.7.3)
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+      viem:
+        specifier: 2.23.7
+        version: 2.23.7(typescript@5.7.3)(zod@3.25.76)
+
   packages/mobile/bb-rn.js:
     dependencies:
       react:
@@ -800,8 +891,11 @@ importers:
   packages/mobile/pxe:
     dependencies:
       '@aztec/bb-prover':
-        specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+        specifier: workspace:*
+        version: link:../bb-prover
+      '@aztec/bb.js':
+        specifier: portal:../bb-rn.js
+        version: link:portal:../bb-rn.js
       '@aztec/builder':
         specifier: 2.0.3
         version: 2.0.3(typescript@5.7.3)
@@ -835,9 +929,6 @@ importers:
       '@aztec/stdlib':
         specifier: 2.0.3
         version: 2.0.3(typescript@5.7.3)
-      bb-rn.js:
-        specifier: workspace:*
-        version: link:../bb-rn.js
       json-stringify-deterministic:
         specifier: 1.0.12
         version: 1.0.12
@@ -2769,7 +2860,7 @@ packages:
 
   '@expo/bunyan@4.0.1':
     resolution: {integrity: sha512-+Lla7nYSiHZirgK+U/uYzsLv/X+HaJienbD5AKX1UQZHYfWaP+9uuQluRB4GrEVWF0GZ7vEVp/jzaOT9k/SQlg==}
-    engines: {node: '>=0.10.0'}
+    engines: {'0': node >=0.10.0}
 
   '@expo/cli@0.18.31':
     resolution: {integrity: sha512-v9llw9fT3Uv+TCM6Xllo54t672CuYtinEQZ2LPJ2EJsCwuTc4Cd2gXQaouuIVD21VoeGQnr5JtJuWbF97sBKzQ==}

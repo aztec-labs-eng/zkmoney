@@ -1,4 +1,4 @@
-import { BBWASMBundlePrivateKernelProver } from "@aztec/bb-prover/client/wasm/bundle"
+import { BBRNPrivateKernelProver } from "@aztec/bb-prover/client/rn"
 import { randomBytes } from "@aztec/foundation/crypto"
 import { createLogger } from "@aztec/foundation/log"
 import { createStore } from "@aztec/kv-store/sqlite"
@@ -51,7 +51,7 @@ export async function createPXEService(
     ? loggers.prover
     : createLogger("pxe:bb:wasm:bundle" + (logSuffix ? `:${logSuffix}` : ""))
 
-  const prover = options.prover ?? new BBWASMBundlePrivateKernelProver(simulator, 16, proverLogger)
+  const prover = options.prover ?? new BBRNPrivateKernelProver(simulator, proverLogger)
   const protocolContractsProvider = new BundledProtocolContractsProvider()
 
   const pxeLogger = loggers.pxe

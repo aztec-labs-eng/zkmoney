@@ -1,5 +1,10 @@
 use bb_rs::barretenberg_api::{
-    acir::acir_vk_as_fields_mega_honk,
+    acir::{
+        acir_vk_as_fields_mega_honk,
+        acir_prove_aztec_client as rs_acir_prove_aztec_client,
+        acir_verify_aztec_client as rs_acir_verify_aztec_client,
+        acir_gates_aztec_client as rs_acir_gates_aztec_client,
+    },
     aes::{aes_encrypt_buffer_cbc, aes_decrypt_buffer_cbc},
     blake2s::{blake2s, blake2s_to_field},
     bn254::bn254_fr_sqrt,
@@ -33,6 +38,9 @@ mod ffi {
 
         // ACIR - only acir_vk_as_fields_mega_honk
         fn acir_vk_as_fields_mega_honk_swift(vk_buf: &[u8]) -> Vec<u8>;
+        fn acir_prove_aztec_client_swift(ivc_inputs_buf: &[u8]) -> (Vec<u8>, Vec<u8>);
+        fn acir_verify_aztec_client_swift(proof_buf: &[u8], vk_buf: &[u8]) -> bool;
+        fn acir_gates_aztec_client_swift(ivc_inputs_buf: &[u8]) -> Vec<u8>;
 
         // AES
         fn aes_encrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8>;
@@ -130,6 +138,18 @@ fn point_array_to_bytes(points: &[Point]) -> Vec<u8> {
 // ACIR
 pub fn acir_vk_as_fields_mega_honk_swift(vk_buf: &[u8]) -> Vec<u8> {
     unsafe { acir_vk_as_fields_mega_honk(vk_buf) }
+}
+
+pub fn acir_prove_aztec_client_swift(ivc_inputs_buf: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    unsafe { rs_acir_prove_aztec_client(ivc_inputs_buf) }
+}
+
+pub fn acir_verify_aztec_client_swift(proof_buf: &[u8], vk_buf: &[u8]) -> bool {
+    unsafe { rs_acir_verify_aztec_client(proof_buf, vk_buf) }
+}
+
+pub fn acir_gates_aztec_client_swift(ivc_inputs_buf: &[u8]) -> Vec<u8> {
+    unsafe { rs_acir_gates_aztec_client(ivc_inputs_buf) }
 }
 
 // AES

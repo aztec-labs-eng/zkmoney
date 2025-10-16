@@ -1,28 +1,33 @@
 import { createLogger } from "@aztec/foundation/log"
-// Removed wasm import; inline minimal types to keep mobile-only build clean
-type ForeignCallInput = { name: string; args: any[] }
-type ForeignCallOutput = any[]
-type ExecutionError = Error & { callStack?: any; brilligFunctionId?: number }
-async function executeCircuitWithReturnWitness(
-  _acir: Buffer,
-  _initialWitness: Map<number, string>,
-  _cb: (name: string, args: ForeignCallInput[]) => Promise<ForeignCallOutput[]>,
-): Promise<{ solvedWitness: Map<number, string>; returnWitness: Map<number, string> }> {
-  throw new Error("WASM ACVM not available on mobile build")
-}
 import type { FunctionDebugMetadata } from "@aztec/stdlib/abi"
 import type { NoirCallStack } from "@aztec/stdlib/errors"
 
 import { resolveOpcodeLocations, traverseCauseChain } from "../../common/errors.js"
 import type { ACVMWitness } from "./acvm_types.js"
 
+// Public ACVM types - matches upstream @noir-lang/acvm_js signature
+export type ForeignCallInput = string[]
+export type ForeignCallOutput = string[]
+
 /**
- * The callback interface for the ACIR.
+ * The callback interface for the ACIR - uses public ACVM types.
  */
 export type ACIRCallback = Record<
   string,
   (...args: ForeignCallInput[]) => Promise<ForeignCallOutput[]>
 >
+
+// Internal stub types for WASM (not used in mobile)
+type InternalForeignCallInput = { name: string; args: any[] }
+type InternalForeignCallOutput = any[]
+type ExecutionError = Error & { callStack?: any; brilligFunctionId?: number }
+async function executeCircuitWithReturnWitness(
+  _acir: Buffer,
+  _initialWitness: Map<number, string>,
+  _cb: (name: string, args: InternalForeignCallInput[]) => Promise<InternalForeignCallOutput[]>,
+): Promise<{ solvedWitness: Map<number, string>; returnWitness: Map<number, string> }> {
+  throw new Error("WASM ACVM not available on mobile build")
+}
 
 export type ACIRCallbackStats = { times: number[] }
 
@@ -58,7 +63,7 @@ export async function acvm(
   const solvedAndReturnWitness = await executeCircuitWithReturnWitness(
     acir,
     initialWitness,
-    (name: string, args: ForeignCallInput[]) => {
+    (name: string, args: InternalForeignCallInput[]) => {
       try {
         logger.debug(`Oracle callback ${name}`)
         const oracleFunction = callback[name]
@@ -66,7 +71,7 @@ export async function acvm(
           throw new Error(`Oracle callback ${name} not found`)
         }
 
-        return oracleFunction.call(callback, ...args)
+        return oracleFunction.call(callback, ...(args as any))
       } catch (err) {
         let typedError: Error
         if (err instanceof Error) {

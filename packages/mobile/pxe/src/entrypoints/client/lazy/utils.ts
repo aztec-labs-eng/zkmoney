@@ -1,4 +1,4 @@
-import { BBWASMLazyPrivateKernelProver } from "@aztec/bb-prover/client/wasm/lazy"
+import { BBRNPrivateKernelProver } from "@aztec/bb-prover/client/rn"
 import { randomBytes } from "@aztec/foundation/crypto"
 import { createLogger } from "@aztec/foundation/log"
 import { createStore } from "@aztec/kv-store/sqlite"
@@ -50,7 +50,7 @@ export async function createPXEService(
     ? loggers.prover
     : createLogger("pxe:bb:wasm:bundle" + (logSuffix ? `:${logSuffix}` : ""))
 
-  const prover = options.prover ?? new BBWASMLazyPrivateKernelProver(simulator, 16, proverLogger)
+  const prover = options.prover ?? new BBRNPrivateKernelProver(simulator, proverLogger)
 
   const protocolContractsProvider = new LazyProtocolContractsProvider()
 

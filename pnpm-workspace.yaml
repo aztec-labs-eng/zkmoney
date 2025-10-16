@@ -12,3 +12,4 @@ packages:
   - packages/mobile/simulator
   - packages/mobile/pxe
   - packages/mobile/kv-store
+  - packages/mobile/bb-prover

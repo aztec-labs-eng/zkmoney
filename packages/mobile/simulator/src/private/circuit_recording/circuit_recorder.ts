@@ -6,9 +6,17 @@ import type { ACIRCallback } from "../acvm/acvm.js"
 import type { ACVMWitness } from "../acvm/acvm_types.js"
 
 // Internal types for circuit recording - different from the low-level ACVM types
-type ForeignCallInput = { name: string; args: any[] }
-type ForeignCallOutput = any[]
-type ForeignCallHandler = (name: string, inputs: ForeignCallInput[]) => Promise<ForeignCallOutput[]>
+type InternalForeignCallInput = { name: string; args: any[] }
+type InternalForeignCallOutput = any[]
+type InternalForeignCallHandler = (
+  name: string,
+  inputs: InternalForeignCallInput[],
+) => Promise<InternalForeignCallOutput[]>
+// Internal callback type matching our structured inputs (not the public ACVM type)
+type InternalCallback = Record<
+  string,
+  (...args: InternalForeignCallInput[]) => Promise<InternalForeignCallOutput[]>
+>
 
 export type OracleCall = {
   name: string
@@ -142,8 +150,8 @@ export class CircuitRecorder {
    * @returns A wrapped callback that records all oracle interactions.
    */
   wrapCallback(
-    callback: ACIRCallback | ForeignCallHandler | undefined,
-  ): ACIRCallback | ForeignCallHandler | undefined {
+    callback: ACIRCallback | InternalForeignCallHandler | undefined,
+  ): ACIRCallback | InternalForeignCallHandler | undefined {
     if (!callback) {
       return undefined
     }
@@ -156,7 +164,7 @@ export class CircuitRecorder {
   /**
    * Type guard to check if a callback is an ACIRCallback.
    */
-  #isACIRCallback(callback: ACIRCallback | ForeignCallHandler): callback is ACIRCallback {
+  #isACIRCallback(callback: ACIRCallback | InternalForeignCallHandler): callback is ACIRCallback {
     return typeof callback === "object" && callback !== null && !("call" in callback)
   }
 
@@ -166,20 +174,18 @@ export class CircuitRecorder {
    * @returns A wrapped callback that records all oracle interactions which is to be provided to the ACVM.
    */
   #wrapUserCircuitCallback(callback: ACIRCallback): ACIRCallback {
-    const recordingCallback: ACIRCallback = {} as ACIRCallback
+    const recordingCallback: Record<string, any> = {}
     const oracleMethods = Object.keys(callback)
 
     for (const name of oracleMethods) {
-      const fn = callback[name as keyof ACIRCallback]
+      const fn = callback[name]
       if (!fn || typeof fn !== "function") {
         throw new Error(`Oracle method ${name} not found when setting up recording callback`)
       }
 
-      const isExternalCall = (name as keyof ACIRCallback) === "privateCallPrivateFunction"
+      const isExternalCall = name === "privateCallPrivateFunction"
 
-      recordingCallback[name as keyof ACIRCallback] = (
-        ...args: ForeignCallInput[]
-      ): ReturnType<typeof fn> => {
+      recordingCallback[name] = (...args: any[]): any => {
         const timer = new Timer()
         // If we're entering another circuit via `privateCallPrivateFunction`, we increase the stack depth and set the
         // newCircuit variable to ensure we are creating a new recording object.
@@ -199,7 +205,7 @@ export class CircuitRecorder {
             }
             await this.recordCall(name, args, r, timer.ms(), this.stackDepth)
             return r
-          }) as ReturnType<typeof fn>
+          })
         }
         // Once we leave the nested circuit, we decrease the stack depth and set newCircuit to false
         // since we are going back to the "parent" circuit which can never be new
@@ -213,7 +219,7 @@ export class CircuitRecorder {
       }
     }
 
-    return recordingCallback
+    return recordingCallback as ACIRCallback
   }
 
   /**
@@ -221,8 +227,11 @@ export class CircuitRecorder {
    * @param callback - The original oracle circuit callback.
    * @returns A wrapped handler that records all oracle interactions which is to be provided to the ACVM.
    */
-  #wrapProtocolCircuitCallback(callback: ForeignCallHandler): ForeignCallHandler {
-    return async (name: string, inputs: ForeignCallInput[]): Promise<ForeignCallOutput[]> => {
+  #wrapProtocolCircuitCallback(callback: InternalForeignCallHandler): InternalForeignCallHandler {
+    return async (
+      name: string,
+      inputs: InternalForeignCallInput[],
+    ): Promise<InternalForeignCallOutput[]> => {
       const timer = new Timer()
       const result = await callback(name, inputs)
       await this.recordCall(name, inputs, result, timer.ms(), 0)
