@@ -1,7 +1,7 @@
 import { BBWASMBundlePrivateKernelProver } from "@aztec/bb-prover/client/wasm/bundle"
 import { randomBytes } from "@aztec/foundation/crypto"
 import { createLogger } from "@aztec/foundation/log"
-import { createStore } from "@aztec/kv-store/indexeddb"
+import { createStore } from "@aztec/kv-store/sqlite"
 import { BundledProtocolContractsProvider } from "@aztec/protocol-contracts/providers/bundle"
 import { NativeACVMSimulator } from "@aztec/simulator/client"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"

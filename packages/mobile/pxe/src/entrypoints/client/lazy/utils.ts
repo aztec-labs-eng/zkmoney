@@ -1,7 +1,7 @@
 import { BBWASMLazyPrivateKernelProver } from "@aztec/bb-prover/client/wasm/lazy"
 import { randomBytes } from "@aztec/foundation/crypto"
 import { createLogger } from "@aztec/foundation/log"
-import { createStore } from "@aztec/kv-store/indexeddb"
+import { createStore } from "@aztec/kv-store/sqlite"
 import { LazyProtocolContractsProvider } from "@aztec/protocol-contracts/providers/lazy"
 import { NativeACVMSimulator } from "@aztec/simulator/client"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"

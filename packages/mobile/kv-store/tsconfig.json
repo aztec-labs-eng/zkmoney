@@ -1,23 +1,26 @@
 {
-  "extends": "..",
   "compilerOptions": {
-    "outDir": "dest",
+    "target": "es2022",
+    "lib": ["dom", "esnext", "es2017.object"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
     "rootDir": "src",
-    "tsBuildInfoFile": ".tsbuildinfo"
+    "declaration": true,
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "downlevelIteration": true,
+    "inlineSourceMap": true,
+    "declarationMap": true,
+    "importHelpers": false,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noImplicitOverride": true,
+    "allowArbitraryExtensions": true,
+    "verbatimModuleSyntax": true,
+    "outDir": "dest"
   },
-  "references": [
-    {
-      "path": "../ethereum"
-    },
-    {
-      "path": "../foundation"
-    },
-    {
-      "path": "../native"
-    },
-    {
-      "path": "../stdlib"
-    }
-  ],
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["node_modules"],
+  "references": []
 }

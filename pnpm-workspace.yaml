@@ -11,3 +11,4 @@ packages:
   - packages/mobile/acvm_rn_js
   - packages/mobile/simulator
   - packages/mobile/pxe
+  - packages/mobile/kv-store

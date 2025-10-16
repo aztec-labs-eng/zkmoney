@@ -70,7 +70,7 @@
     "@aztec/ethereum": "2.0.3",
     "@aztec/foundation": "2.0.3",
     "@aztec/key-store": "2.0.3",
-    "@aztec/kv-store": "2.0.3",
+    "@aztec/kv-store": "workspace:*",
     "@aztec/noir-protocol-circuits-types": "2.0.3",
     "@aztec/noir-types": "2.0.3",
     "@aztec/protocol-contracts": "2.0.3",
