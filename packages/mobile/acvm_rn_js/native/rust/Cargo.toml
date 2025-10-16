@@ -14,13 +14,14 @@ bincode = "1"
 uuid = { version = "1", features = ["v4"] }
 thiserror = "1"
 
-# Local path deps to your reference ACVM repo
-acvm = { path = "../../../../../../../noir/noir/acvm-repo/acvm" }
-acir = { path = "../../../../../../../noir/noir/acvm-repo/acir" }
-blackbox_solver = { package = "acvm_blackbox_solver", path = "../../../../../../../noir/noir/acvm-repo/blackbox_solver" }
-bn254_blackbox_solver = { path = "../../../../../../../noir/noir/acvm-repo/bn254_blackbox_solver" }
-brillig = { path = "../../../../../../../noir/noir/acvm-repo/brillig" }
-brillig_vm = { path = "../../../../../../../noir/noir/acvm-repo/brillig_vm" }
-acir_field = { path = "../../../../../../../noir/noir/acvm-repo/acir_field" }
+# Pin to Noir monorepo commit
+# https://github.com/noir-lang/noir
+acvm = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "acvm" }
+acir = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "acir" }
+blackbox_solver = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "acvm_blackbox_solver" }
+bn254_blackbox_solver = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "bn254_blackbox_solver" }
+brillig = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "brillig" }
+brillig_vm = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "brillig_vm" }
+acir_field = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "acir_field" }
 
 

@@ -111,6 +111,12 @@ SIM_LIB="$ROOT_DIR/build/aarch64-apple-ios-sim/debug/libacvmrn.a"
 MAC_LIB="$ROOT_DIR/build/aarch64-apple-darwin/debug/libacvmrn.a"
 
 if [ -f "$IOS_LIB" ] && [ -f "$SIM_LIB" ]; then
+  # Ensure we replace any existing XCFramework to avoid copy failures
+  if [ -d "$XCFRAMEWORK_DIR/$FRAME_NAME.xcframework" ]; then
+    echo "🧹 Removing existing $XCFRAMEWORK_DIR/$FRAME_NAME.xcframework"
+    rm -rf "$XCFRAMEWORK_DIR/$FRAME_NAME.xcframework"
+  fi
+
   CMD=(xcodebuild -create-xcframework \
        -library "$IOS_LIB" -headers "$INCLUDE_DIR" \
        -library "$SIM_LIB" -headers "$INCLUDE_DIR")
