@@ -1,0 +1,9 @@
+build
+target
+XCFrameworks
+dest
+tsconfig.tsbuildinfo
+node_modules
+.env
+.DS_Store
+

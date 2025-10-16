@@ -55,7 +55,7 @@ pub extern "C" fn acvm_begin_user(
     let result = serde_json::json!({
         "done": false,
         "token": token,
-        "requests": [] as [serde_json::Value; 0]
+        "requests": []
     });
     json_ok(result).into_raw()
 }
@@ -71,8 +71,8 @@ pub extern "C" fn acvm_resume_user(
     // TODO: resume and potentially finish
     let result = serde_json::json!({
         "done": true,
-        "partialWitness": [] as [(u32, String); 0],
-        "returnWitness": [] as [u32; 0]
+        "partialWitness": [],
+        "returnWitness": []
     });
     json_ok(result).into_raw()
 }

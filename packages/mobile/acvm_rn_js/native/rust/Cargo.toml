@@ -15,12 +15,12 @@ uuid = { version = "1", features = ["v4"] }
 thiserror = "1"
 
 # Local path deps to your reference ACVM repo
-acvm = { path = "../../acvm-repo/acvm" }
-acir = { path = "../../acvm-repo/acir" }
-blackbox_solver = { path = "../../acvm-repo/blackbox_solver" }
-bn254_blackbox_solver = { path = "../../acvm-repo/bn254_blackbox_solver" }
-brillig = { path = "../../acvm-repo/brillig" }
-brillig_vm = { path = "../../acvm-repo/brillig_vm" }
-acir_field = { path = "../../acvm-repo/acir_field" }
+acvm = { path = "../../../../../../../noir/noir/acvm-repo/acvm" }
+acir = { path = "../../../../../../../noir/noir/acvm-repo/acir" }
+blackbox_solver = { package = "acvm_blackbox_solver", path = "../../../../../../../noir/noir/acvm-repo/blackbox_solver" }
+bn254_blackbox_solver = { path = "../../../../../../../noir/noir/acvm-repo/bn254_blackbox_solver" }
+brillig = { path = "../../../../../../../noir/noir/acvm-repo/brillig" }
+brillig_vm = { path = "../../../../../../../noir/noir/acvm-repo/brillig_vm" }
+acir_field = { path = "../../../../../../../noir/noir/acvm-repo/acir_field" }
 
 

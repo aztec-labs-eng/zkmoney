@@ -1,0 +1,36 @@
+require "json"
+
+package = JSON.parse(File.read(File.join(__dir__, "package.json")))Pod::Spec.new do |s|
+
+  s.name         = 'acvm-rn'
+  s.version      = '0.1.0'
+  s.summary      = 'ACVM for React Native (iOS)'
+  s.description  = 'iOS bridge exposing Noir ACVM via C ABI and Swift.'
+  s.homepage     = "https://github.com/obsidionlabs/obsidion-wallet"
+  s.license      = package["license"]
+  s.authors      = { "Obsidion" => "dev@obsidion.xyz" }
+  s.platforms    = { :ios => "15.1" }
+  s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
+
+  s.source_files = 'ios/ACVMNative.{h,m,mm,swift}'
+  s.requires_arc = true
+
+  # React Native dependency
+  s.dependency "React-Core"
+
+  # Swift version
+  s.swift_version = "6.0"
+
+  # iOS deployment target
+  s.ios.deployment_target = "15.1"
+
+  s.vendored_frameworks = 'XCFrameworks/ACVMRN.xcframework'
+
+    # Framework dependencies
+  s.frameworks = "Foundation"
+
+  # Module map
+  s.module_name = "ACVMRN"
+end
+
+

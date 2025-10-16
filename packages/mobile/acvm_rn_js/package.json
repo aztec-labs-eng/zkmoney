@@ -1,5 +1,5 @@
 {
-  "name": "@aztec/noir-acvm-rn-js",
+  "name": "@obsidion/noir-acvm-rn-js",
   "version": "0.1.0",
   "description": "React Native native module exposing ACVM (Noir VM) for mobile.",
   "type": "module",
@@ -12,10 +12,11 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dest tsconfig.tsbuildinfo && tsc",
+    "build": "rm -rf dest tsconfig.tsbuildinfo && tsc && sh ./Scripts/build-acvm-dev-cache.sh ios_sim",
     "build:ios": "sh ./Scripts/build-acvm-dev-cache.sh ios",
     "build:ios:sim": "sh ./Scripts/build-acvm-dev-cache.sh ios_sim",
-    "build:xcframework": "sh ./Scripts/build-acvm-dev-cache.sh ios && sh ./Scripts/build-acvm-dev-cache.sh ios_sim",
+    "build:mac": "sh ./Scripts/build-acvm-dev-cache.sh mac",
+    "build:xcframework": "sh ./Scripts/build-acvm-dev-cache.sh ios_sim && sh ./Scripts/build-acvm-dev-cache.sh ios",
     "clean": "rm -rf dest tsconfig.tsbuildinfo XCFrameworks",
     "test": "echo 'No tests yet'"
   },
