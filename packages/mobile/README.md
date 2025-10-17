@@ -294,7 +294,7 @@ ACVM (Rust) executes circuit
 
 ---
 
-### 🚧 Phase 3: On-Device PXE (99% Complete - Current Phase)
+### 🚧 Phase 3: On-Device PXE (70% Complete - Current Phase)
 
 #### Completed ✅
 

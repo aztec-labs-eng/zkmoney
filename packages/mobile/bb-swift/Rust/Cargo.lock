@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "bbswift"
-version = "1.0.0-nightly.20250723"
+version = "2.0.3"
 dependencies = [
  "bb_rs",
  "swift-bridge",

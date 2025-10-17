@@ -30,18 +30,41 @@ use bb_rs::barretenberg_api::{
     traits::{DeserializeBuffer, SerializeBuffer},
 };
 
+/// Struct to hold proof and verification key returned from acir_prove_aztec_client
+pub struct ProofAndVk {
+    pub proof: Vec<u8>,
+    pub vk: Vec<u8>,
+}
+
+impl ProofAndVk {
+    pub fn proof(&self) -> Vec<u8> {
+        self.proof.clone()
+    }
+    
+    pub fn vk(&self) -> Vec<u8> {
+        self.vk.clone()
+    }
+}
+
 #[swift_bridge::bridge]
 mod ffi {
     extern "Rust" {
         type Fr;
         type Point;
+        type ProofAndVk;
 
         // ACIR - only acir_vk_as_fields_mega_honk
         fn acir_vk_as_fields_mega_honk_swift(vk_buf: &[u8]) -> Vec<u8>;
-        fn acir_prove_aztec_client_swift(ivc_inputs_buf: &[u8]) -> (Vec<u8>, Vec<u8>);
+        fn acir_prove_aztec_client_swift(ivc_inputs_buf: &[u8]) -> ProofAndVk;
         fn acir_verify_aztec_client_swift(proof_buf: &[u8], vk_buf: &[u8]) -> bool;
         fn acir_gates_aztec_client_swift(ivc_inputs_buf: &[u8]) -> Vec<u8>;
 
+        #[swift_bridge(associated_to = ProofAndVk)]
+        fn proof(self: &ProofAndVk) -> Vec<u8>;
+        
+        #[swift_bridge(associated_to = ProofAndVk)]
+        fn vk(self: &ProofAndVk) -> Vec<u8>;
+        
         // AES
         fn aes_encrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8>;
         fn aes_decrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8>;
@@ -140,8 +163,9 @@ pub fn acir_vk_as_fields_mega_honk_swift(vk_buf: &[u8]) -> Vec<u8> {
     unsafe { acir_vk_as_fields_mega_honk(vk_buf) }
 }
 
-pub fn acir_prove_aztec_client_swift(ivc_inputs_buf: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    unsafe { rs_acir_prove_aztec_client(ivc_inputs_buf) }
+pub fn acir_prove_aztec_client_swift(ivc_inputs_buf: &[u8]) -> ProofAndVk {
+    let (proof, vk) = unsafe { rs_acir_prove_aztec_client(ivc_inputs_buf) };
+    ProofAndVk { proof, vk }
 }
 
 pub fn acir_verify_aztec_client_swift(proof_buf: &[u8], vk_buf: &[u8]) -> bool {

@@ -25,7 +25,24 @@ void* __swift_bridge__$Vec_Fr$get_mut(void* vec_ptr, uintptr_t index);
 uintptr_t __swift_bridge__$Vec_Fr$len(void* vec_ptr);
 void* __swift_bridge__$Vec_Fr$as_ptr(void* vec_ptr);
 
+typedef struct ProofAndVk ProofAndVk;
+void __swift_bridge__$ProofAndVk$_free(void* self);
+void* __swift_bridge__$ProofAndVk$proof(void* self);
+void* __swift_bridge__$ProofAndVk$vk(void* self);
+
+void* __swift_bridge__$Vec_ProofAndVk$new(void);
+void __swift_bridge__$Vec_ProofAndVk$drop(void* vec_ptr);
+void __swift_bridge__$Vec_ProofAndVk$push(void* vec_ptr, void* item_ptr);
+void* __swift_bridge__$Vec_ProofAndVk$pop(void* vec_ptr);
+void* __swift_bridge__$Vec_ProofAndVk$get(void* vec_ptr, uintptr_t index);
+void* __swift_bridge__$Vec_ProofAndVk$get_mut(void* vec_ptr, uintptr_t index);
+uintptr_t __swift_bridge__$Vec_ProofAndVk$len(void* vec_ptr);
+void* __swift_bridge__$Vec_ProofAndVk$as_ptr(void* vec_ptr);
+
 void* __swift_bridge__$acir_vk_as_fields_mega_honk_swift(struct __private__FfiSlice vk_buf);
+void* __swift_bridge__$acir_prove_aztec_client_swift(struct __private__FfiSlice ivc_inputs_buf);
+bool __swift_bridge__$acir_verify_aztec_client_swift(struct __private__FfiSlice proof_buf, struct __private__FfiSlice vk_buf);
+void* __swift_bridge__$acir_gates_aztec_client_swift(struct __private__FfiSlice ivc_inputs_buf);
 void* __swift_bridge__$aes_encrypt_buffer_cbc_swift(struct __private__FfiSlice input, struct __private__FfiSlice iv, struct __private__FfiSlice key);
 void* __swift_bridge__$aes_decrypt_buffer_cbc_swift(struct __private__FfiSlice input, struct __private__FfiSlice iv, struct __private__FfiSlice key);
 void* __swift_bridge__$blake2s_swift(struct __private__FfiSlice inputs);

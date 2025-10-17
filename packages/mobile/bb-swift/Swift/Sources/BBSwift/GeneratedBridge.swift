@@ -5,9 +5,17 @@ import Foundation
 import BBSwiftLib
 #endif
 
-
 public func acir_vk_as_fields_mega_honk_swift(_ vk_buf: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
     RustVec(ptr: __swift_bridge__$acir_vk_as_fields_mega_honk_swift(vk_buf.toFfiSlice()))
+}
+public func acir_prove_aztec_client_swift(_ ivc_inputs_buf: UnsafeBufferPointer<UInt8>) -> ProofAndVk {
+    ProofAndVk(ptr: __swift_bridge__$acir_prove_aztec_client_swift(ivc_inputs_buf.toFfiSlice()))
+}
+public func acir_verify_aztec_client_swift(_ proof_buf: UnsafeBufferPointer<UInt8>, _ vk_buf: UnsafeBufferPointer<UInt8>) -> Bool {
+    __swift_bridge__$acir_verify_aztec_client_swift(proof_buf.toFfiSlice(), vk_buf.toFfiSlice())
+}
+public func acir_gates_aztec_client_swift(_ ivc_inputs_buf: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
+    RustVec(ptr: __swift_bridge__$acir_gates_aztec_client_swift(ivc_inputs_buf.toFfiSlice()))
 }
 public func aes_encrypt_buffer_cbc_swift(_ input: UnsafeBufferPointer<UInt8>, _ iv: UnsafeBufferPointer<UInt8>, _ key: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
     RustVec(ptr: __swift_bridge__$aes_encrypt_buffer_cbc_swift(input.toFfiSlice(), iv.toFfiSlice(), key.toFfiSlice()))
@@ -105,6 +113,90 @@ public func ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift() -> RustV
 public func ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(_ input: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
     RustVec(ptr: __swift_bridge__$ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input.toFfiSlice()))
 }
+
+public class ProofAndVk: ProofAndVkRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$ProofAndVk$_free(ptr)
+        }
+    }
+}
+public class ProofAndVkRefMut: ProofAndVkRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class ProofAndVkRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension ProofAndVkRef {
+    public func proof() -> RustVec<UInt8> {
+        RustVec(ptr: __swift_bridge__$ProofAndVk$proof(ptr))
+    }
+
+    public func vk() -> RustVec<UInt8> {
+        RustVec(ptr: __swift_bridge__$ProofAndVk$vk(ptr))
+    }
+}
+extension ProofAndVk: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_ProofAndVk$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_ProofAndVk$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: ProofAndVk) {
+        __swift_bridge__$Vec_ProofAndVk$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_ProofAndVk$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (ProofAndVk(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<ProofAndVkRef> {
+        let pointer = __swift_bridge__$Vec_ProofAndVk$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return ProofAndVkRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<ProofAndVkRefMut> {
+        let pointer = __swift_bridge__$Vec_ProofAndVk$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return ProofAndVkRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<ProofAndVkRef> {
+        UnsafePointer<ProofAndVkRef>(OpaquePointer(__swift_bridge__$Vec_ProofAndVk$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_ProofAndVk$len(vecPtr)
+    }
+}
+
 
 public class Point: PointRefMut {
     var isOwned: Bool = true

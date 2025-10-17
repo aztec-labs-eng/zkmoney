@@ -248,8 +248,8 @@ public final class BBSwift {
     
     /// ACIR prove Aztec client
     public static func acirProveAztecClient(ivcInputsBuf: Data) -> [Data] {
-        let (proof, vk) = acir_prove_aztec_client_swift(ivcInputsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return [Data(Array(proof)), Data(Array(vk))]
+        let result = acir_prove_aztec_client_swift(ivcInputsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        return [Data(Array(result.proof())), Data(Array(result.vk()))]
     }
     
     /// ACIR verify Aztec client
