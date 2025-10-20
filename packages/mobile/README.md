@@ -4,6 +4,12 @@ This directory contains mobile-adapted versions of Aztec protocol packages, enab
 wallet to run natively on iOS and Android devices. The goal is to bring full Aztec privacy features
 to mobile by replacing WASM-based components with native implementations.
 
+## Vision: Why we build this?
+
+Create a full-featured, privacy-first crypto wallet that makes the entire money flow private: get
+paid in USDC, allocate some to lending protocol, and off-ramp the rest to a bank, P2P splits at
+restaurant —with smooth UX and not revealing balances.
+
 **Last Updated:** October 16, 2025
 
 ---
@@ -35,25 +41,29 @@ Replace browser/Node.js dependencies with React Native equivalents:
 
 ### Core Native Modules
 
-#### 1. `bb-swift/`
+#### 1. [`bb-swift/`](./bb-swift)
 
 **Swift bindings for Barretenberg (C++ cryptographic library)**
 
 - **Purpose:** Expose Barretenberg functions to iOS/macOS
-- **Technology:** Rust FFI → Swift via `swift-bridge`
+- **Technology:** Rust FFI (`bb_rs`) → Swift via `swift-bridge`
+- **Upstream:** Custom `bb_rs` developed at
+  [zkpassport/aztec-packages](https://github.com/zkpassport/aztec-packages/tree/pr/additional-bb-methods/barretenberg/bb_rs)
 - **Key Functions:**
-  - `acir_prove_aztec_client` - Generate Client IVC proofs
+  - `acir_prove_aztec_client` - Generate Client IVC proofs (uses C++ Barretenberg backend)
   - `acir_verify_aztec_client` - Verify proofs
   - `acir_gates_aztec_client` - Calculate circuit gate counts
   - Pedersen hashing, Schnorr signatures, AES encryption
 - **Build:** `make` (compiles Rust → static lib → Swift package)
 - **Platform:** iOS + macOS (ARM64 + x86_64)
 
-**Documentation:** See `bb-swift/README.md` for build instructions
+**Note:** Barretenberg is C++-based, accessed via Rust FFI bindings.
+
+**Documentation:** See [`bb-swift/README.md`](./bb-swift/README.md) for build instructions
 
 ---
 
-#### 2. `bb-rn.js/`
+#### 2. [`bb-rn.js/`](./bb-rn.js)
 
 **React Native module exposing Barretenberg to JavaScript**
 
@@ -77,37 +87,40 @@ Replace browser/Node.js dependencies with React Native equivalents:
   - Memory-safe (automatic cleanup via Swift ARC)
 - **Platform:** iOS + Android (Android TODO)
 
-**Documentation:** See `bb-rn.js/INTEGRATION_GUIDE.md`
+**Documentation:** See [`bb-rn.js/INTEGRATION_GUIDE.md`](./bb-rn.js/INTEGRATION_GUIDE.md)
 
 ---
 
-#### 3. `acvm_rn_js/`
+#### 3. [`acvm_rn_js/`](./acvm_rn_js)
 
 **Native ACVM (Abstract Circuit Virtual Machine) for React Native**
 
 - **Purpose:** Execute Noir circuits natively (replaces @aztec/noir-acvm_js WASM)
 - **Technology:** Rust static library → XCFramework → React Native
+- **Upstream:** Based on [noir-lang/noir](https://github.com/noir-lang/noir) ACVM (pure Rust, no
+  C++)
 - **Key Functions:**
   - `beginExecuteUserCircuit` - Start circuit execution
   - `resumeExecuteUserCircuit` - Continue after oracle call
   - Foreign call (oracle) handling
 - **Data Format:** Witness as `Map<number, string>`, msgpack for complex data
 - **Platform:** iOS (vendored XCFramework)
+- **Performance:** Native execution provides 2-3x speedup vs WASM on mobile
 
-**Note:** This is a critical component - without it, private transactions cannot be simulated on
-mobile.
+**Note:** Critical distinction - ACVM is Rust-based (Noir), while Barretenberg is C++-based (Aztec).
+Both are needed for full mobile proving.
 
 ---
 
 ### Aztec Protocol Forks
 
-#### 4. `simulator/`
+#### 4. [`simulator/`](./simulator)
 
 **Forked @aztec/simulator adapted for React Native**
 
 - **Purpose:** Simulate private function execution on mobile
 - **Changes from upstream:**
-  - Uses `acvm_rn_js` instead of WASM ACVM
+  - Uses `acvm_rn_js` instead of WASM ACVM (native Rust execution for better performance)
   - Exports aligned `ACIRCallback` types (`ForeignCallInput = string[]`)
   - Separated internal circuit recorder types
   - Fixed TypeScript `.d.ts` generation for entry points
@@ -118,11 +131,12 @@ mobile.
   - `src/client.ts`, `src/server.ts` - Entry points
 - **Platform:** All (JS/TS)
 
-**Documentation:** See `simulator/MOBILE_MODIFICATIONS.md` for complete details
+**Documentation:** See [`simulator/MOBILE_MODIFICATIONS.md`](./simulator/MOBILE_MODIFICATIONS.md)
+for complete details
 
 ---
 
-#### 5. `bb-prover/`
+#### 5. [`bb-prover/`](./bb-prover)
 
 **Forked @aztec/bb-prover with native React Native prover**
 
@@ -138,11 +152,11 @@ mobile.
 - **Dependencies:** `bb-rn.js`, `msgpackr`, `pako`
 - **Platform:** iOS + Android (iOS implemented, Android TODO)
 
-**Documentation:** See `bb-prover/MOBILE_MODIFICATIONS.md`
+**Documentation:** See [`bb-prover/MOBILE_MODIFICATIONS.md`](./bb-prover/MOBILE_MODIFICATIONS.md)
 
 ---
 
-#### 6. `pxe/`
+#### 6. [`pxe/`](./pxe)
 
 **Forked @aztec/pxe (Private Execution Environment) for mobile**
 
@@ -158,11 +172,11 @@ mobile.
   - `/server` - For Node.js (not mobile-optimized)
 - **API:** Same as upstream PXE (drop-in replacement)
 
-**Documentation:** See `pxe/MOBILE_MODIFICATIONS.md`
+**Documentation:** See [`pxe/MOBILE_MODIFICATIONS.md`](./pxe/MOBILE_MODIFICATIONS.md)
 
 ---
 
-#### 7. `kv-store/`
+#### 7. [`kv-store/`](./kv-store)
 
 **Forked @aztec/kv-store with SQLite implementation**
 
@@ -174,11 +188,11 @@ mobile.
   - Android: App's internal storage
 - **Schema:** Compatible with upstream (IndexedDB/LMDB)
 
-**Documentation:** See `kv-store/MOBILE_MODIFICATIONS.md`
+**Documentation:** See [`kv-store/MOBILE_MODIFICATIONS.md`](./kv-store/MOBILE_MODIFICATIONS.md)
 
 ---
 
-#### 8. `foundation/`
+#### 8. [`foundation/`](./foundation)
 
 **Forked @aztec/foundation adapted for React Native**
 
@@ -196,7 +210,7 @@ mobile.
 
 ### Application
 
-#### 9. `wallet-mobile/`
+#### 9. [`wallet-mobile/`](./wallet-mobile)
 
 **Obsidion mobile wallet frontend**
 
@@ -323,13 +337,33 @@ ACVM (Rust) executes circuit
 
 **Goals:**
 
+**Core Infrastructure:**
+
 - Full end-to-end testing on real devices
-- Android support (currently iOS only)
 - Background proving (move to native threads)
 - Proof caching and optimization
-- Production authentication (Secure Enclave + CryptoKit)
 - Network resilience (retry logic, caching)
-- App Store compliance
+- Memory profiling and optimization for large proofs
+
+**Frontend & Features:**
+
+- Full frontend implementation (currently UI on wallet-mobile is minimal)
+- Token send/receive flows
+- Transaction history
+- Email/zkPassport association
+- Pay-to-email features (matching [app.obsidion.xyz](https://app.obsidion.xyz))
+- More shared business logic in `front-core` package
+
+**Developer Experience:**
+
+- Package publications (currently all local workspace imports for development)
+- Merge `bb-swift` into [Swoir](https://github.com/mach-34/swoir) framework
+- Minimize forking strategy (see below)
+
+**Platforms:**
+
+- Android support (currently iOS only) — not at the initial release
+- App Store compliance and release
 
 **Target:** Q1 2026
 
@@ -412,6 +446,61 @@ await api.acirProveAztecClient(ivcInputs)
 - Schema-less (flexible)
 - Well-supported (msgpackr is mature)
 
+### Fork Minimization Strategy
+
+**Current State:**
+
+Currently, we've forked multiple Aztec packages (`simulator`, `bb-prover`, `pxe`, `kv-store`,
+`foundation`) for faster iteration and mobile-specific modifications. All use `workspace:*`
+dependencies to ensure type compatibility.
+
+**Long-term Goal:**
+
+**Minimize forking to stay synchronized with upstream Aztec Protocol updates.**
+
+**Strategies:**
+
+1. **Conditional Exports:** Use package.json exports to provide mobile-specific entry points
+
+   ```json
+   {
+     "exports": {
+       ".": "./dist/index.js", // Default (unchanged)
+       "./mobile": "./dist/mobile.js" // Mobile-specific
+     }
+   }
+   ```
+
+2. **Runtime Platform Detection:** Check environment and swap implementations
+
+   ```typescript
+   const acvm = isReactNative() ? await import("acvm_rn_js") : await import("@aztec/acvm_js")
+   ```
+
+3. **Minimal Patch Files:** Use `pnpm patch` for small changes instead of full forks
+
+4. **Upstream Contributions:** Submit PRs for mobile-friendly changes:
+
+   - Make storage layer pluggable (already in progress)
+   - Make ACVM backend swappable
+   - Export public types consistently
+
+5. **Monorepo Integration:** Eventually integrate mobile packages into upstream monorepo as:
+   ```
+   @aztec/simulator-mobile
+   @aztec/bb-prover-mobile
+   @aztec/pxe-mobile
+   ```
+
+**Benefits:**
+
+- Easier version bumps (track upstream releases)
+- Reduced maintenance burden
+- Compatibility with ecosystem tooling
+- Potential to help other mobile developers
+
+**Timeline:** Phase 4+ (after proving stability)
+
 ---
 
 ## Building and Testing
@@ -467,11 +556,13 @@ See `MOBILE_MODIFICATIONS.md` in each package for troubleshooting.
 
 Each package has detailed modification documentation:
 
-- `simulator/MOBILE_MODIFICATIONS.md` - Type system, ACVM integration
-- `bb-prover/MOBILE_MODIFICATIONS.md` - Native prover implementation
-- `pxe/MOBILE_MODIFICATIONS.md` - Oracle adapter, PXE integration
-- `kv-store/MOBILE_MODIFICATIONS.md` - SQLite storage
-- `bb-rn.js/INTEGRATION_GUIDE.md` - Native module integration
+- [`simulator/MOBILE_MODIFICATIONS.md`](./simulator/MOBILE_MODIFICATIONS.md) - Type system, ACVM
+  integration
+- [`bb-prover/MOBILE_MODIFICATIONS.md`](./bb-prover/MOBILE_MODIFICATIONS.md) - Native prover
+  implementation
+- [`pxe/MOBILE_MODIFICATIONS.md`](./pxe/MOBILE_MODIFICATIONS.md) - Oracle adapter, PXE integration
+- [`kv-store/MOBILE_MODIFICATIONS.md`](./kv-store/MOBILE_MODIFICATIONS.md) - SQLite storage
+- [`bb-rn.js/INTEGRATION_GUIDE.md`](./bb-rn.js/INTEGRATION_GUIDE.md) - Native module integration
 
 ---
 
@@ -493,8 +584,11 @@ When modifying mobile packages:
 For questions about mobile development:
 
 - **Architecture:** Check package-specific `MOBILE_MODIFICATIONS.md` files
-- **Build Issues:** Check `INTEGRATION_GUIDE.md` in bb-rn.js
-- **Type Errors:** See simulator/MOBILE_MODIFICATIONS.md section 2.3-2.5
+- **Build Issues:** Check [`bb-rn.js/INTEGRATION_GUIDE.md`](./bb-rn.js/INTEGRATION_GUIDE.md)
+- **Type Errors:** See [`simulator/MOBILE_MODIFICATIONS.md`](./simulator/MOBILE_MODIFICATIONS.md)
+  section 2.3-2.5
+- **Upstream Source:** [zkpassport/aztec-packages](https://github.com/zkpassport/aztec-packages)
+  (custom `bb_rs` implementation)
 
 **Note:** This is an active development project. Expect breaking changes as we approach production
 readiness.
