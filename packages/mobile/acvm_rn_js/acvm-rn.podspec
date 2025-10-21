@@ -1,6 +1,8 @@
 require "json"
 
-package = JSON.parse(File.read(File.join(__dir__, "package.json")))Pod::Spec.new do |s|
+package = JSON.parse(File.read(File.join(__dir__, "package.json")))
+
+Pod::Spec.new do |s|
 
   s.name         = 'acvm-rn'
   s.version      = '0.1.0'
@@ -26,11 +28,19 @@ package = JSON.parse(File.read(File.join(__dir__, "package.json")))Pod::Spec.new
 
   s.vendored_frameworks = 'XCFrameworks/ACVMRN.xcframework'
 
-    # Framework dependencies
+  # Framework dependencies
   s.frameworks = "Foundation"
 
-  # Module map
-  s.module_name = "ACVMRN"
+  # Preserve C symbols from XCFramework
+  s.preserve_paths = 'XCFrameworks/ACVMRN.xcframework/**/*'
+  
+  # Public header for umbrella import
+  s.public_header_files = 'ios/ACVMNative.h'
+  
+  # Expose XCFramework headers to Swift via search paths
+  s.xcconfig = {
+    'HEADER_SEARCH_PATHS' => '"$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/Headers" "$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64/Headers"'
+  }
 end
 
 

@@ -1,6 +1,5 @@
 import Foundation
 import React
-import ACVMRN
 
 @objc(ACVMNative)
 class ACVMNative: NSObject {

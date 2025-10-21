@@ -2,6 +2,7 @@
   "name": "@aztec/pxe",
   "version": "0.1.0",
   "type": "module",
+  "main": "./dest/index.js",
   "exports": {
     "./server": "./dest/entrypoints/server/index.js",
     "./client/lazy": "./dest/entrypoints/client/lazy/index.js",
@@ -13,8 +14,8 @@
   "bin": "./dest/bin/index.js",
   "scripts": {
     "build": "pnpm run clean && tsc -b",
-    "build:dev": "tsc -b --watch",
-    "clean": "rm -rf ./dest .tsbuildinfo ./src/config/package_info.ts",
+    "build:dev": "tsc -b --watch", 
+    "clean": "rm -rf ./dest tsconfig.tsbuildinfo ./src/config/package_info.ts",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}",
     "start": "LOG_LEVEL=${LOG_LEVEL:-debug} && node ./dest/bin/index.js",
     "generate": "node ./scripts/generate_package_info.js",
@@ -64,7 +65,6 @@
   },
   "dependencies": {
     "@aztec/bb-prover": "workspace:*",
-    "@aztec/bb.js": "portal:../bb-rn.js",
     "@aztec/builder": "2.0.3",
     "@aztec/constants": "2.0.3",
     "@aztec/ethereum": "2.0.3",

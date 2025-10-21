@@ -2,6 +2,7 @@
   "name": "@aztec/simulator",
   "version": "0.1.0",
   "type": "module",
+  "main": "./dest/index.js",
   "exports": {
     "./server": "./dest/server.js",
     "./client": "./dest/client.js",
@@ -19,7 +20,7 @@
   "scripts": {
     "build": "pnpm run clean && tsc -b",
     "build:dev": "tsc -b --watch",
-    "clean": "rm -rf ./dest .tsbuildinfo",
+    "clean": "rm -rf ./dest tsconfig.tsbuildinfo",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}"
   },
   "inherits": [
@@ -65,7 +66,7 @@
   "dependencies": {
     "@aztec/constants": "2.0.3",
     "@aztec/foundation": "2.0.3",
-    "@aztec/noir-acvm_js": "portal:../acvm_rn_js",
+    "@aztec/noir-acvm_js": "file:../acvm_rn_js",
     "@aztec/noir-noirc_abi": "2.0.3",
     "@aztec/noir-protocol-circuits-types": "2.0.3",
     "@aztec/noir-types": "2.0.3",
@@ -78,7 +79,7 @@
     "tslib": "^2.4.0"
   },
   "devDependencies": {
-    "@aztec/kv-store": "2.0.3",
+    "@aztec/kv-store": "workspace:*",
     "@aztec/merkle-tree": "2.0.3",
     "@aztec/noir-contracts.js": "2.0.3",
     "@aztec/noir-test-contracts.js": "2.0.3",

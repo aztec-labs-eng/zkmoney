@@ -2,6 +2,7 @@
   "name": "@aztec/bb-prover",
   "version": "0.1.0",
   "type": "module",
+  "main": "./dest/index.js",
   "exports": {
     ".": "./dest/index.js",
     "./client/wasm/bundle": "./dest/prover/client/wasm/bundle.js",
@@ -28,7 +29,7 @@
   "scripts": {
     "build": "pnpm clean && tsc -b",
     "build:dev": "tsc -b --watch",
-    "clean": "rm -rf ./dest .tsbuildinfo",
+    "clean": "rm -rf ./dest tsconfig.tsbuildinfo",
     "generate": "scripts/copy_ivc_hiding_circuit_vks.sh",
     "bb": "node --no-warnings ./dest/bb/index.js",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}"
@@ -89,7 +90,7 @@
   },
   "devDependencies": {
     "@aztec/ethereum": "2.0.3",
-    "@aztec/kv-store": "2.0.3",
+    "@aztec/kv-store": "workspace:*",
     "@aztec/noir-contracts.js": "2.0.3",
     "@aztec/noir-test-contracts.js": "2.0.3",
     "@aztec/protocol-contracts": "2.0.3",

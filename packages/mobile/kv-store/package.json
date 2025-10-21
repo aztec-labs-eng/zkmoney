@@ -2,6 +2,7 @@
   "name": "@aztec/kv-store",
   "version": "0.1.0",
   "type": "module",
+  "main": "./dest/index.js",
   "exports": {
     ".": "./dest/interfaces/index.js",
     "./lmdb": "./dest/lmdb/index.js",
@@ -14,7 +15,7 @@
   "scripts": {
     "build": "pnpm run clean && tsc -b",
     "build:dev": "tsc -b --watch",
-    "clean": "rm -rf ./dest .tsbuildinfo",
+    "clean": "rm -rf ./dest tsconfig.tsbuildinfo",
     "test:node": "NODE_NO_WARNINGS=1 mocha --config ./.mocharc.json",
     "test:browser": "wtr --config ./web-test-runner.config.mjs",
     "test": "pnpm run test:node",
