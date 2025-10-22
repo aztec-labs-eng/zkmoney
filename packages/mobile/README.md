@@ -10,7 +10,117 @@ Create a full-featured, privacy-first crypto wallet that makes the entire money 
 paid in USDC, allocate some to lending protocol, and off-ramp the rest to a bank, P2P splits at
 restaurant —with smooth UX and not revealing balances.
 
-**Last Updated:** October 16, 2025
+**Last Updated:** October 21, 2025
+
+---
+
+## 🏗️ Nested Monorepo Architecture
+
+This is a **separate pnpm workspace** nested within the main Obsidion wallet monorepo. This
+structure was implemented to solve critical dependency resolution and type compatibility issues.
+
+### Why Nested Monorepo?
+
+**The Problem:**
+
+- Mobile packages need forked `@aztec/foundation` for React Native compatibility
+- BUT their dependencies (like `@aztec/stdlib`) import `@aztec/foundation@2.0.3` from npm
+- This created **dual-type errors**: two different `Fr` class instances causing TypeScript
+  compilation failures
+- Metro had `hash.js` path resolution issues due to pnpm symlinks + macOS case sensitivity
+- Build-time: `pnpm build` would fail with type conflicts
+- Runtime: Metro would fail with SHA-1 hash computation errors
+
+**Solutions Attempted:**
+
+1. ❌ Metro runtime resolution only - couldn't fix build-time type conflicts
+2. ❌ TypeScript `paths` mapping - doesn't affect transitive dependencies
+3. ❌ Root `pnpm.overrides` - would affect all packages (not environment-agnostic for
+   aztec-contracts/front-core)
+
+**The Solution: Isolated Workspace with Overrides** ✅
+
+By creating a nested workspace with its own `package.json` and `pnpm.overrides`, we:
+
+- Force ALL dependencies in the mobile workspace to use local packages
+- Keep the main workspace unaffected (aztec-contracts, front-core remain env-agnostic)
+- Eliminate dual-type errors at the source
+- Fix all symlink/path resolution issues
+- Enable clean builds of all mobile packages
+
+### Structure
+
+```
+obsidion-wallet/
+├── pnpm-workspace.yaml        # Main workspace (excludes mobile/*)
+├── packages/
+│   ├── mobile/
+│   │   ├── package.json       # 🔑 Has pnpm.overrides!
+│   │   ├── pnpm-workspace.yaml # Nested workspace
+│   │   ├── foundation/        # Local fork
+│   │   ├── pxe/               # Uses workspace:* foundation
+│   │   ├── simulator/         # Uses workspace:* foundation
+│   │   ├── kv-store/          # Uses workspace:* foundation
+│   │   ├── bb-prover/         # Uses workspace:* foundation
+│   │   ├── wallet-mobile/     # Consumes all above
+│   │   ├── front-core/        # Symlink to ../../front-core
+│   │   └── aztec-contracts/   # Symlink to ../../aztec-contracts
+│   ├── aztec-contracts/       # Main workspace
+│   ├── front-core/            # Main workspace
+│   └── wallet-web/            # Main workspace
+```
+
+### The Magic: `pnpm.overrides`
+
+In `packages/mobile/package.json`:
+
+```json
+{
+  "pnpm": {
+    "overrides": {
+      "@aztec/foundation": "workspace:*",
+      "@aztec/pxe": "workspace:*",
+      "@aztec/simulator": "workspace:*",
+      "@aztec/kv-store": "workspace:*",
+      "@aztec/bb-prover": "workspace:*"
+    }
+  }
+}
+```
+
+This forces **every package** in the mobile workspace (including deep sub-dependencies like
+`@aztec/stdlib`) to use the local workspace versions instead of npm versions.
+
+### Installation
+
+```bash
+# Root workspace (aztec-contracts, front-core, wallet-web, backend)
+cd obsidion-wallet
+pnpm install
+
+# Mobile workspace (all mobile packages)
+cd packages/mobile
+pnpm install
+```
+
+### Build Process
+
+```bash
+# Build aztec-contracts and front-core first (needed by wallet-mobile)
+pnpm --filter @obsidion/sdk build
+pnpm --filter @obsidion/front-core build
+
+# Then build mobile workspace
+cd packages/mobile
+pnpm -r build
+```
+
+### Why This Works
+
+1. **Type Consistency:** All packages in mobile workspace see the same `@aztec/foundation` types
+2. **Symlink Resolution:** Metro can properly resolve dependencies without pnpm store symlinks
+3. **Build Isolation:** Mobile builds don't affect main workspace and vice versa
+4. **Clean Separation:** Mobile-specific overrides don't leak into web/desktop builds
 
 ---
 

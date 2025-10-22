@@ -1,16 +1,17 @@
 const path = require("path")
+const EMPTY = require("./empty")
 
 /**
  * Node.js polyfills and mocks for React Native
  * Handles fs, crypto, process, path, and other Node-only modules
  */
 
+const fs = require("fs")
+
 const tryResolveNodePolyfill = (moduleName) => {
   // Block Node.js core modules that don't work in React Native
   if (moduleName === "fs/promises" || moduleName === "fs" || moduleName === "net") {
-    return {
-      type: "empty",
-    }
+    return { type: "sourceFile", filePath: EMPTY }
   }
 
   // Mock @aztec/ethereum - Node.js-specific L1 deployment code
@@ -29,13 +30,13 @@ const tryResolveNodePolyfill = (moduleName) => {
     }
   }
 
-  // Mock @aztec/noir-acvm_js (we use acvm_rn_js instead)
-  if (moduleName === "@aztec/noir-acvm_js") {
-    return {
-      filePath: path.resolve(__dirname, "../mocks/@aztec/noir-acvm_js.ts"),
-      type: "sourceFile",
-    }
-  }
+  // // Mock @aztec/noir-acvm_js (we use acvm_rn_js instead)
+  // if (moduleName === "@aztec/noir-acvm_js") {
+  //   return {
+  //     filePath: path.resolve(__dirname, "../mocks/@aztec/noir-acvm_js.ts"),
+  //     type: "sourceFile",
+  //   }
+  // }
 
   // Mock @aztec/noir-noirc_abi to avoid WASM
   if (moduleName === "@aztec/noir-noirc_abi") {
@@ -78,19 +79,19 @@ const tryResolveNodePolyfill = (moduleName) => {
   //     type: "sourceFile",
   //   }
   // }
-  if (moduleName === "hash.js" || moduleName === "Hash.js") {
-    // Resolve directly to .pnpm store, bypassing symlinks
-    try {
-      const hashPath = require.resolve("hash.js/lib/hash.js", {
-        paths: [path.resolve(__dirname, "../../../node_modules")],
-      })
-      return {
-        filePath: hashPath,
-        type: "sourceFile",
-      }
-    } catch {}
-    return null // fallback to default
-  }
+  // if (moduleName === "hash.js" || moduleName === "Hash.js") {
+  //   // Resolve directly to .pnpm store, bypassing symlinks
+  //   try {
+  //     const hashPath = require.resolve("hash.js/lib/hash.js", {
+  //       paths: [path.resolve(__dirname, "../../../node_modules")],
+  //     })
+  //     return {
+  //       filePath: hashPath,
+  //       type: "sourceFile",
+  //     }
+  //   } catch {}
+  //   return null // fallback to default
+  // }
 
   return null
 }

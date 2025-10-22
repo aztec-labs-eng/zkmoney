@@ -1,0 +1,17 @@
+{
+  "name": "@obsidion/mobile-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobile monorepo for Obsidion Wallet - isolated workspace for React Native packages",
+  "pnpm": {
+    "overrides": {
+      "@aztec/foundation": "workspace:*",
+      "@aztec/pxe": "workspace:*",
+      "@aztec/simulator": "workspace:*",
+      "@aztec/kv-store": "workspace:*",
+      "@aztec/bb-prover": "workspace:*",
+      "@aztec/noir-acvm_js": "workspace:../acvm_rn_js"
+    }
+  }
+}
+

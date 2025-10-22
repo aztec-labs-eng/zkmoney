@@ -29,7 +29,7 @@ export class AztecSQLiteStore implements AztecAsyncKVStore {
   static async openWith(openFn: OpenFn, _log: Logger, name?: string, ephemeral: boolean = false) {
     const dbName = ephemeral
       ? ":memory:"
-      : name ?? globalThis.crypto.getRandomValues(new Uint8Array(16)).join("")
+      : (name ?? globalThis.crypto.getRandomValues(new Uint8Array(16)).join(""))
     const db = openFn(dbName)
     const store = new AztecSQLiteStore(db, dbName)
     await store.#init()
@@ -45,10 +45,10 @@ export class AztecSQLiteStore implements AztecAsyncKVStore {
     // runtime import to avoid bundling for non-RN targets
     let db: NitroSQLite
     try {
-      const mod = (await import("react-native-nitro-sqlite")) as unknown as {
-        open: (n: string) => NitroSQLite
-      }
-      db = mod.open(dbName)
+      // const mod = (await import("react-native-nitro-sqlite")) as unknown as {
+      //   open: (n: string) => NitroSQLite
+      // }
+      // db = mod.open(dbName)
     } catch {
       const shim = await import("./node-shim.js")
       db = (shim as any).open(dbName)

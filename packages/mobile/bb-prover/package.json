@@ -74,7 +74,7 @@
   "dependencies": {
     "bb-rn.js": "workspace:^",
     "@aztec/constants": "2.0.3",
-    "@aztec/foundation": "2.0.3",
+    "@aztec/foundation": "workspace:*",
     "@aztec/noir-noirc_abi": "2.0.3",
     "@aztec/noir-protocol-circuits-types": "2.0.3",
     "@aztec/noir-types": "2.0.3",

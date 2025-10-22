@@ -212,3 +212,18 @@ const silenceCircularWarnings = () => {
 
 // Apply the silencing immediately
 silenceCircularWarnings()
+
+// // ============================================================================
+// // REACT NATIVE NATIVE MODULE INITIALIZATION
+// // ============================================================================
+// // Initialize native modules for kv-store AFTER React Native bridge is ready
+// // This must happen in app code, not in library code, to avoid accessing
+// // native modules before the bridge is initialized
+// try {
+//   const { open } = require("react-native-nitro-sqlite")
+//   const { initializeSQLiteNative } = require("@aztec/kv-store/sqlite")
+//   initializeSQLiteNative(open)
+//   console.log("✅ Initialized SQLite native module for kv-store")
+// } catch (error) {
+//   console.error("❌ Failed to initialize SQLite native module:", error)
+// }

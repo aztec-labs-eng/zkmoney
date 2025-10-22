@@ -4,12 +4,4 @@ packages:
   - packages/front-core
   - packages/backend
   - packages/wallet-web
-  - packages/mobile/wallet-mobile
-  - packages/mobile/bb-rn.js
-  - packages/mobile/foundation
-  - packages/mobile/bb-swift
-  - packages/mobile/acvm_rn_js
-  - packages/mobile/simulator
-  - packages/mobile/pxe
-  - packages/mobile/kv-store
-  - packages/mobile/bb-prover
+  # Mobile packages are managed by nested monorepo at packages/mobile/

@@ -65,8 +65,8 @@
   },
   "dependencies": {
     "@aztec/constants": "2.0.3",
-    "@aztec/foundation": "2.0.3",
-    "@aztec/noir-acvm_js": "file:../acvm_rn_js",
+    "@aztec/foundation": "workspace:*",
+    "@aztec/noir-acvm_js": "workspace:../acvm_rn_js",
     "@aztec/noir-noirc_abi": "2.0.3",
     "@aztec/noir-protocol-circuits-types": "2.0.3",
     "@aztec/noir-types": "2.0.3",

@@ -45,8 +45,8 @@ target 'walletmobile' do
   pod 'RNReanimated', :path => '../node_modules/react-native-reanimated'
   pod 'react-native-get-random-values', :path => '../node_modules/react-native-get-random-values'
   pod 'react-native-worklets-core', :path => '../node_modules/react-native-worklets-core'
-  pod 'NitroModules', :path => '../node_modules/react-native-nitro-modules'
-  pod 'RNNitroSQLite', :path => '../node_modules/react-native-nitro-sqlite'
+  # pod 'NitroModules', :path => '../node_modules/react-native-nitro-modules'
+  # pod 'RNNitroSQLite', :path => '../node_modules/react-native-nitro-sqlite'
 
   post_install do |installer|
     react_native_post_install(
@@ -96,9 +96,9 @@ target 'walletmobile' do
           config.build_settings['SWIFT_VERSION'] = '6.0'
           # Disable C++ interop to avoid CxxStdlib iOS 16.0 requirement with Xcode 16
           config.build_settings['SWIFT_OBJC_INTEROP_MODE'] = 'objc'
-        elsif target.name == 'NitroModules' || target.name == 'RNNitroSQLite'
+        # elsif target.name == 'NitroModules' || target.name == 'RNNitroSQLite'
           # NitroModules requires iOS 16+ for C++ interop, set deployment target
-          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '16.0'
+          # config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '16.0'
         else
           config.build_settings['SWIFT_VERSION'] = '5.0'
         end

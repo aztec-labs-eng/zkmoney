@@ -1,0 +1,10 @@
+packages:
+  - foundation
+  - bb-swift
+  - bb-rn.js
+  - acvm_rn_js
+  - simulator
+  - kv-store
+  - bb-prover
+  - pxe
+  - wallet-mobile

@@ -2,6 +2,7 @@ const path = require("path")
 const fs = require("fs")
 
 const MOBILE_NODE_MODULES = [
+  path.resolve(__dirname, "../node_modules"), // wallet-mobile node_modules
   path.resolve(__dirname, "../../pxe/node_modules"),
   path.resolve(__dirname, "../../simulator/node_modules"),
   path.resolve(__dirname, "../../bb-prover/node_modules"),
@@ -9,9 +10,6 @@ const MOBILE_NODE_MODULES = [
   path.resolve(__dirname, "../../foundation/node_modules"),
   path.resolve(__dirname, "../../bb-rn.js/node_modules"),
   path.resolve(__dirname, "../../acvm_rn_js/node_modules"),
-  path.resolve(__dirname, "../../../aztec-contracts/node_modules"),
-  path.resolve(__dirname, "../../../front-core/node_modules"),
-  path.resolve(__dirname, "../../../node_modules"),
 ]
 
 function findPkgRootInKnownNodeModules(moduleName) {
@@ -144,7 +142,8 @@ function resolveViaNode(moduleName) {
     const candidates = []
     if (typeof pkgJson.exports === "string") candidates.push(pkgJson.exports)
     else if (pkgJson.exports && typeof pkgJson.exports === "object") {
-      const conditions = ["require", "react-native", "browser", "import", "default", "."]
+      // const conditions = ["require", "react-native", "browser", "import", "default", "."]
+      const conditions = ["require", "browser", "import", "default", "."]
       for (const key of conditions) {
         const v = pkgJson.exports[key]
         if (!v) continue
@@ -172,67 +171,111 @@ function resolveViaNode(moduleName) {
  * Handles exports-only packages that Metro's default resolver can't handle
  */
 const resolveFromMobileNodeModules = (moduleName) => {
-  // Only handle @aztec packages (except foundation which has its own resolver)
-  //   if (!moduleName.startsWith("@aztec/") || moduleName.startsWith("@aztec/foundation")) {
-  //     return null
-  //   }
   if (moduleName.startsWith("@aztec/foundation")) {
     return null
   }
 
-  // Mobile packages that have @aztec dependencies
-  const mobilePackages = ["pxe", "bb-prover", "simulator", "kv-store"]
+  // Parse package name and subpath from moduleName
+  // e.g., "@aztec/stdlib/abi" -> packageName: "@aztec/stdlib", subpath: "/abi"
+  let packageName = moduleName
+  let subpath = ""
 
-  for (const pkg of mobilePackages) {
-    const packagePath = path.resolve(__dirname, `../../${pkg}/node_modules/${moduleName}`)
-    const packageJsonPath = path.join(packagePath, "package.json")
+  if (moduleName.startsWith("@")) {
+    // Scoped package: @scope/name or @scope/name/subpath
+    const parts = moduleName.split("/")
+    if (parts.length > 2) {
+      packageName = `${parts[0]}/${parts[1]}`
+      subpath = "/" + parts.slice(2).join("/")
+    }
+  } else {
+    // Unscoped package: name or name/subpath
+    const firstSlash = moduleName.indexOf("/")
+    if (firstSlash !== -1) {
+      packageName = moduleName.substring(0, firstSlash)
+      subpath = moduleName.substring(firstSlash)
+    }
+  }
 
-    if (fs.existsSync(packageJsonPath)) {
-      try {
-        const packageJson = require(packageJsonPath)
+  // Try to find the package in known node_modules
+  const found = findPkgRootInKnownNodeModules(packageName)
+  if (!found) return null
 
-        // Prefer exports map if present
-        if (packageJson.exports) {
-          const candidates = []
-          if (typeof packageJson.exports === "string") {
-            candidates.push(packageJson.exports)
-          } else if (typeof packageJson.exports === "object") {
-            // Try common condition keys for RN
-            const conditions = ["react-native", "browser", "import", "require", "default", "."]
-            for (const key of conditions) {
-              if (packageJson.exports[key]) {
-                const value = packageJson.exports[key]
-                if (typeof value === "string") candidates.push(value)
-                else if (typeof value === "object") {
-                  const v = value.import || value.default || value.require
-                  if (v) candidates.push(v)
-                }
-              }
+  const { pkgRoot, pkgJsonPath } = found
+
+  try {
+    const packageJson = require(pkgJsonPath)
+
+    // Handle subpath exports
+    if (subpath && packageJson.exports) {
+      const exportKey = `.${subpath}` // exports use "./subpath" format
+      if (typeof packageJson.exports === "object" && packageJson.exports[exportKey]) {
+        const exportTarget = packageJson.exports[exportKey]
+
+        // Helper to resolve nested conditional exports
+        const resolveNestedExport = (target) => {
+          if (typeof target === "string") return target
+          if (!target || typeof target !== "object") return null
+
+          // Try common export conditions in order of priority
+          // const conditions = ["react-native", "browser", "import", "require", "default"]
+          const conditions = ["browser", "import", "require", "default"]
+          for (const condition of conditions) {
+            if (target[condition]) {
+              // Recursively resolve in case it's nested
+              const resolved = resolveNestedExport(target[condition])
+              if (resolved) return resolved
             }
           }
-          for (const rel of candidates) {
-            const resolved = tryResolveWithExtensions(packagePath, rel)
-            if (resolved) {
-              // If resolved file is a re-export (export * from './foo'), resolve the actual file
-              const actualFile = resolveReExport(resolved, packagePath)
-              return { filePath: actualFile, type: "sourceFile" }
-            }
-          }
+          return null
         }
 
-        // Fallback to main field
-        if (packageJson.main) {
-          const resolved = tryResolveWithExtensions(packagePath, packageJson.main)
+        const targetPath = resolveNestedExport(exportTarget)
+        if (targetPath) {
+          const resolved = tryResolveWithExtensions(pkgRoot, targetPath)
           if (resolved) {
-            const actualFile = resolveReExport(resolved, packagePath)
-            return { filePath: actualFile, type: "sourceFile" }
+            return { filePath: resolveReExport(resolved, pkgRoot), type: "sourceFile" }
           }
         }
-      } catch (error) {
-        // Silent fail, let default resolver handle it
-        continue
+      }
+      // If subpath not found in exports, return null
+      return null
+    }
+
+    // No subpath - resolve main entry
+    if (packageJson.exports) {
+      const candidates = []
+      if (typeof packageJson.exports === "string") {
+        candidates.push(packageJson.exports)
+      } else if (typeof packageJson.exports === "object") {
+        // const conditions = ["react-native", "browser", "import", "require", "default", "."]
+        const conditions = ["browser", "import", "require", "default", "."]
+        for (const key of conditions) {
+          const value = packageJson.exports[key]
+          if (!value) continue
+          if (typeof value === "string") candidates.push(value)
+          else if (typeof value === "object") {
+            const v = value.import || value.default || value.require
+            if (v) candidates.push(v)
+          }
+        }
+      }
+      for (const rel of candidates) {
+        const resolved = tryResolveWithExtensions(pkgRoot, rel)
+        if (resolved) {
+          return { filePath: resolveReExport(resolved, pkgRoot), type: "sourceFile" }
+        }
       }
     }
+
+    // Fallback to main field
+    if (packageJson.main) {
+      const resolved = tryResolveWithExtensions(pkgRoot, packageJson.main)
+      if (resolved) {
+        return { filePath: resolveReExport(resolved, pkgRoot), type: "sourceFile" }
+      }
+    }
+  } catch (error) {
+    // Silent fail
   }
 
   return null

@@ -21,13 +21,15 @@
     "test": "echo 'No tests yet'"
   },
   "peerDependencies": {
-    "react": "*",
-    "react-native": "*"
+    "react": "^18",
+    "react-native": "^0.74"
   },
   "dependencies": {
     "tslib": "^2.4.0"
   },
   "devDependencies": {
+    "react-native": "0.74.5", 
+    "react": "18.2.0",
     "@types/node": "^22.15.17",
     "typescript": "^5.3.3"
   }

@@ -17,11 +17,13 @@ export interface Logger {
   level: string;
 }
 
-export type LogFn = {
-  (msg: string, ...args: any[]): void;
-  (obj: object, msg?: string, ...args: any[]): void;
-  (obj: unknown, msg?: string, ...args: any[]): void;
-};
+// LogFn type that's compatible with both pino-style and simple console.log-style functions
+// Uses `any` for maximum flexibility to support all calling patterns:
+// - log("message")
+// - log({ data })
+// - log({ data }, "message")
+// - (message: string) => void functions from bb-prover
+export type LogFn = (msgOrObj: any, ...args: any[]) => void;
 
 const logLevels: Record<LogLevel, number> = {
   silent: 0,
@@ -118,6 +120,38 @@ let globalLogger: Logger | null = null;
 
 export function createLogger(name?: string): Logger {
   return new SimpleLogger(name);
+}
+
+/**
+ * Create a simple console logger that can be called as a function
+ * Used by bb-prover which expects a simple (message: string) => void function
+ */
+export function createConsoleLogger(name?: string): ((msg: any, ...args: any[]) => void) & Logger {
+  const logger = new SimpleLogger(name);
+  
+  // Create a callable function that also has logger methods
+  const logFunction = function(msg: any, ...args: any[]) {
+    if (typeof msg === 'string') {
+      logger.info(msg, ...args);
+    } else if (msg instanceof Error) {
+      logger.error(msg, ...args);
+    } else {
+      logger.info(msg, ...args);
+    }
+  } as any;
+  
+  // Attach all logger methods to the function
+  logFunction.silent = logger.silent;
+  logFunction.fatal = logger.fatal;
+  logFunction.error = logger.error;
+  logFunction.warn = logger.warn;
+  logFunction.info = logger.info;
+  logFunction.verbose = logger.verbose;
+  logFunction.debug = logger.debug;
+  logFunction.trace = logger.trace;
+  logFunction.level = logger.level;
+  
+  return logFunction;
 }
 
 export const logger = createLogger('foundation');

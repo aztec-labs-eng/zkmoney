@@ -68,7 +68,7 @@
     "@aztec/builder": "2.0.3",
     "@aztec/constants": "2.0.3",
     "@aztec/ethereum": "2.0.3",
-    "@aztec/foundation": "2.0.3",
+    "@aztec/foundation": "workspace:*",
     "@aztec/key-store": "2.0.3",
     "@aztec/kv-store": "workspace:*",
     "@aztec/noir-protocol-circuits-types": "2.0.3",

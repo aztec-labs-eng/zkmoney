@@ -1,6 +1,6 @@
 const path = require("path")
 const fs = require("fs")
-const { resolveFromMobileNodeModules } = require("./utils")
+// const { resolveFromMobileNodeModules } = require("./utils")
 
 /**
  * Resolve @aztec, @nemi-fi, and @zkpassport packages from workspace packages
@@ -128,39 +128,51 @@ const resolveFromWorkspace = (moduleName, workspaceNodeModules) => {
 }
 
 const tryResolveObsidionPkg = (moduleName) => {
-  // First try mobile node_modules resolution for exports-only packages
-  const mobileResolved = resolveFromMobileNodeModules(moduleName)
-  if (mobileResolved) {
-    return mobileResolved
+  // Try mobile node_modules resolution for exports-only packages
+  // const mobileResolved = resolveFromMobileNodeModules(moduleName)
+  // if (mobileResolved) {
+  //   return mobileResolved
+  // }
+
+  // Handle @obsidion packages (symlinked via link: protocol in package.json)
+  // Metro doesn't follow link: symlinks by default, so we need explicit resolution
+  if (moduleName.startsWith("@obsidion/")) {
+    const obsidionMap = {
+      "@obsidion/front-core": path.resolve(__dirname, "../../../front-core"),
+      "@obsidion/sdk": path.resolve(__dirname, "../../../aztec-contracts"),
+    }
+
+    for (const [pkgName, pkgPath] of Object.entries(obsidionMap)) {
+      if (moduleName === pkgName || moduleName.startsWith(pkgName + "/")) {
+        try {
+          const packageJsonPath = path.join(pkgPath, "package.json")
+          if (!fs.existsSync(packageJsonPath)) continue
+
+          const packageJson = require(packageJsonPath)
+
+          // Check for react-native field first (React Native specific entry point)
+          if (packageJson["react-native"]) {
+            const rnFile = path.join(pkgPath, packageJson["react-native"])
+            if (fs.existsSync(rnFile)) {
+              return { filePath: rnFile, type: "sourceFile" }
+            }
+          }
+
+          // Fallback to main field
+          if (packageJson.main) {
+            const mainFile = path.join(pkgPath, packageJson.main)
+            if (fs.existsSync(mainFile)) {
+              return { filePath: mainFile, type: "sourceFile" }
+            }
+          }
+        } catch (e) {
+          // Continue to next
+        }
+      }
+    }
   }
 
-  // Handle @aztec packages (except foundation and mobile forks)
-  if (moduleName.startsWith("@aztec/") && !moduleName.startsWith("@aztec/foundation")) {
-    // Try aztec-contracts first
-    const aztecContractsPath = path.resolve(__dirname, "../../../aztec-contracts/node_modules")
-    let resolved = resolveFromWorkspace(moduleName, aztecContractsPath)
-    if (resolved) return resolved
-
-    // Fallback to front-core
-    const frontCorePath = path.resolve(__dirname, "../../../front-core/node_modules")
-    resolved = resolveFromWorkspace(moduleName, frontCorePath)
-    if (resolved) return resolved
-  }
-
-  // Handle @nemi-fi packages
-  if (moduleName.startsWith("@nemi-fi/")) {
-    const frontCorePath = path.resolve(__dirname, "../../../front-core/node_modules")
-    const resolved = resolveFromWorkspace(moduleName, frontCorePath)
-    if (resolved) return resolved
-  }
-
-  // Handle @zkpassport packages
-  if (moduleName.startsWith("@zkpassport/")) {
-    const aztecContractsPath = path.resolve(__dirname, "../../../aztec-contracts/node_modules")
-    const resolved = resolveFromWorkspace(moduleName, aztecContractsPath)
-    if (resolved) return resolved
-  }
-
+  // All other packages (@aztec, @zkpassport, @nemi-fi) should be resolved via default Metro
   return null
 }
 
