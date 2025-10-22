@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dest tsconfig.tsbuildinfo && tsc && sh ./Scripts/build-acvm-dev-cache.sh ios_sim",
+    "build": "rm -rf dest tsconfig.tsbuildinfo && tsc",
     "build:ios": "sh ./Scripts/build-acvm-dev-cache.sh ios",
     "build:ios:sim": "sh ./Scripts/build-acvm-dev-cache.sh ios_sim",
     "build:mac": "sh ./Scripts/build-acvm-dev-cache.sh mac",

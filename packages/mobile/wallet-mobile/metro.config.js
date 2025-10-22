@@ -84,6 +84,9 @@ config.resolver.alias = {
   // Force a single react-native instance from wallet-mobile
   // "react-native": path.resolve(__dirname, "node_modules/react-native"),
   // "react-native": rnRoot,
+  "react": path.resolve(__dirname, "node_modules/react"),
+  // "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
+  "react-native": path.resolve(__dirname, "node_modules/react-native"),
 }
 
 // Add ES module support
@@ -95,6 +98,7 @@ config.resolver.sourceExts = [...(config.resolver.sourceExts || []), "mjs"]
 
 // Node.js polyfills
 config.resolver.extraNodeModules = {
+  assert: require.resolve("assert/"),
   util: require.resolve("util/"),
   buffer: require.resolve("buffer/"),
   process: require.resolve("process/browser"),
@@ -102,7 +106,11 @@ config.resolver.extraNodeModules = {
   path: require.resolve("path-browserify"),
   fs: require.resolve("./mocks/fs-mock.js"),
   crypto: require.resolve("./mocks/crypto-mock.js"),
+  tty: require.resolve("tty-browserify"),
   // "react-native": rnRoot,
+  // "react": path.resolve(__dirname, "node_modules/react"),
+  // "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
+  // "react-native": path.resolve(__dirname, "node_modules/react-native"),
 }
 
 // Exclude irrelevant workspace packages from Metro graph
@@ -119,16 +127,24 @@ config.resolver.blockList = exclusionList([
   new RegExp(
     `${path.resolve(__dirname, "../../wallet-web").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
+
+  // Block React in front-core and aztec-contracts node_modules to force using wallet-mobile's React
+  new RegExp(
+    `${path.resolve(__dirname, "../../front-core/node_modules/react").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../../aztec-contracts/node_modules/react").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+  ),
 ])
 
 // Custom resolver DISABLED - causes roundToNearestPixel errors
 // Relying on pnpm.overrides + Metro's default resolver instead
-// config.resolver.resolveRequest = createCustomResolver(
-//   config.resolver.resolveRequest ||
-//     ((context, moduleName, platform) => {
-//       return context.resolveRequest(context, moduleName, platform)
-//     }),
-// )
+config.resolver.resolveRequest = createCustomResolver(
+  config.resolver.resolveRequest ||
+    ((context, moduleName, platform) => {
+      return context.resolveRequest(context, moduleName, platform)
+    }),
+)
 
 // Enable package.json exports support in Metro (experimental)
 config.resolver.unstable_enablePackageExports = true
@@ -163,6 +179,8 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
 // because they have pnpm symlinks that cause SHA-1 errors. Custom resolvers handle them.
 config.resolver.nodeModulesPaths = [
   path.resolve(__dirname, "node_modules"), // wallet-mobile's node_modules
+  // path.resolve(__dirname, "../../front-core/node_modules"), // front-core's dependencies
+  // path.resolve(__dirname, "../../aztec-contracts/node_modules"), // aztec-contracts dependencies
   // Note: ../node_modules doesn't have direct @aztec packages, they're in .pnpm store
   // Metro follows symlinks from wallet-mobile/node_modules to .pnpm store automatically
   // Avoid resolving from the root-level node_modules to prevent duplicate RN
@@ -199,7 +217,8 @@ config.watchFolders = [
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../aztec-contracts"),
   // pnpm store - Metro needs to watch this for SHA-1 computation of symlinked packages
-  path.resolve(__dirname, "../node_modules/.pnpm"),
+  path.resolve(__dirname, "../node_modules/.pnpm"), // mobile workspace .pnpm (has @aztec/constants)
+  path.resolve(__dirname, "../../../node_modules/.pnpm"), // ROOT workspace .pnpm (has @aztec/entrypoints)
 ]
 
 module.exports = config

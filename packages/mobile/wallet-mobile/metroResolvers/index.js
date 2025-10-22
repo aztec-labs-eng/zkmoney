@@ -65,8 +65,20 @@ const createCustomResolver = (defaultResolver) => {
   return (context, moduleName, platform) => {
     // CRITICAL: NEVER intercept React Native core modules
     // Let Metro's default resolver handle them to ensure native bridge works correctly
+    // if (
+    //   moduleName === "react-native" ||
+    //   moduleName.startsWith("react-native/") ||
+    //   moduleName.startsWith("@react-native/") ||
+    //   moduleName.startsWith("@react-native-community/")
+    // ) {
+    //   return defaultResolver(context, moduleName, platform)
+    // }
     if (
+      moduleName === "react" ||
+      // moduleName === "react-dom" ||
       moduleName === "react-native" ||
+      moduleName.startsWith("react/") ||
+      // moduleName.startsWith("react-dom/") ||
       moduleName.startsWith("react-native/") ||
       moduleName.startsWith("@react-native/") ||
       moduleName.startsWith("@react-native-community/")
@@ -285,28 +297,28 @@ const createCustomResolver = (defaultResolver) => {
       return nodePolyfill
     }
 
-    // Try forked foundation (MUST come before mobile node_modules to override @aztec/foundation imports)
-    const foundation = tryResolveFoundation(moduleName)
-    if (foundation) {
-      if (DEBUG) console.log(`[resolver:foundation] ${moduleName} -> ${foundation.filePath}`)
-      return foundation
-    }
+    // // Try forked foundation (MUST come before mobile node_modules to override @aztec/foundation imports)
+    // const foundation = tryResolveFoundation(moduleName)
+    // if (foundation) {
+    //   if (DEBUG) console.log(`[resolver:foundation] ${moduleName} -> ${foundation.filePath}`)
+    //   return foundation
+    // }
 
-    // Try mobile node_modules (for @aztec deps with exports maps)
-    // This handles packages like @aztec/stdlib that use exports maps which Metro's default resolver doesn't handle well with pnpm symlinks
-    const mobileNodeModules = resolveFromMobileNodeModules(moduleName)
-    if (mobileNodeModules) {
-      if (DEBUG)
-        console.log(`[resolver:mobile-node_modules] ${moduleName} -> ${mobileNodeModules.filePath}`)
-      return mobileNodeModules
-    }
+    // // Try mobile node_modules (for @aztec deps with exports maps)
+    // // This handles packages like @aztec/stdlib that use exports maps which Metro's default resolver doesn't handle well with pnpm symlinks
+    // const mobileNodeModules = resolveFromMobileNodeModules(moduleName)
+    // if (mobileNodeModules) {
+    //   if (DEBUG)
+    //     console.log(`[resolver:mobile-node_modules] ${moduleName} -> ${mobileNodeModules.filePath}`)
+    //   return mobileNodeModules
+    // }
 
-    // Try other workspace packages (@obsidion/front-core, @obsidion/sdk)
-    const obsidion = tryResolveObsidionPkg(moduleName)
-    if (obsidion) {
-      if (DEBUG) console.log(`[resolver:obsidion] ${moduleName} -> ${obsidion.filePath}`)
-      return obsidion
-    }
+    // // Try other workspace packages (@obsidion/front-core, @obsidion/sdk)
+    // const obsidion = tryResolveObsidionPkg(moduleName)
+    // if (obsidion) {
+    //   if (DEBUG) console.log(`[resolver:obsidion] ${moduleName} -> ${obsidion.filePath}`)
+    //   return obsidion
+    // }
 
     // Fallback to default resolver (always return its result to avoid null errors)
     const defaultResolution = defaultResolver(context, moduleName, platform)

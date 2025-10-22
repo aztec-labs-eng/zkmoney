@@ -10,17 +10,23 @@ const fs = require("fs")
 
 const tryResolveNodePolyfill = (moduleName) => {
   // Block Node.js core modules that don't work in React Native
+  // if (moduleName === "fs/promises" || moduleName === "fs" || moduleName === "net") {
+  //   return { type: "sourceFile", filePath: EMPTY }
+  // }
+  // nodePolyfills.js line 13-15
   if (moduleName === "fs/promises" || moduleName === "fs" || moduleName === "net") {
-    return { type: "sourceFile", filePath: EMPTY }
-  }
-
-  // Mock @aztec/ethereum - Node.js-specific L1 deployment code
-  if (moduleName === "@aztec/ethereum" || moduleName.startsWith("@aztec/ethereum/")) {
     return {
-      filePath: path.resolve(__dirname, "../mocks/@aztec/ethereum.ts"),
-      type: "sourceFile",
+      type: "empty", // Use Metro's built-in empty type, no filePath needed
     }
   }
+
+  // // Mock @aztec/ethereum - Node.js-specific L1 deployment code
+  // if (moduleName === "@aztec/ethereum" || moduleName.startsWith("@aztec/ethereum/")) {
+  //   return {
+  //     filePath: path.resolve(__dirname, "../mocks/@aztec/ethereum.ts"),
+  //     type: "sourceFile",
+  //   }
+  // }
 
   // Mock @aztec/bb.js (we use bb-rn.js instead)
   if (moduleName === "@aztec/bb.js") {
@@ -38,6 +44,13 @@ const tryResolveNodePolyfill = (moduleName) => {
   //   }
   // }
 
+  // pnpm.overrides and workspace:../acvm_rn_js were not enough.
+  if (moduleName === "@aztec/noir-acvm_js") {
+    return {
+      filePath: path.resolve(__dirname, "../../acvm_rn_js/dest/index.js"),
+      type: "sourceFile",
+    }
+  }
   // Mock @aztec/noir-noirc_abi to avoid WASM
   if (moduleName === "@aztec/noir-noirc_abi") {
     return {

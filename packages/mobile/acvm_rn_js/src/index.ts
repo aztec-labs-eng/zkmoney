@@ -2,6 +2,8 @@
 // Type Exports (matching @noir-lang/acvm_js API)
 // ============================================================================
 
+import { NativeModules } from "react-native"
+
 export type ForeignCallInput = string[]
 export type ForeignCallOutput = string | string[]
 
@@ -45,10 +47,8 @@ type NativeModuleShape = {
   executeProtocolCircuit(base64Acir: string, witnessJson: string): Promise<string>
 }
 
-// Lazy access to native module to avoid requiring React Native types at build time here
+// Static access to native module
 function getNative(): NativeModuleShape {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { NativeModules } = require("react-native")
   const mod = NativeModules.ACVMNative as NativeModuleShape | undefined
   if (!mod) throw new Error("ACVMNative module not linked")
   return mod
