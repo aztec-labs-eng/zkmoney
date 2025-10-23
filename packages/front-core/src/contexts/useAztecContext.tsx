@@ -70,84 +70,84 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
     const isProd = network.type === NETWORK.TESTNET
-    try {
-      // console.time("createPXEService")
+    // try {
+    // console.time("createPXEService")
 
-      const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
-      console.log("node", node)
-      setAztecNode(node)
+    const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
+    console.log("node", node)
+    setAztecNode(node)
 
-      let newPxe: PXE | null = null
-      if (network.pxeUrl !== "") {
-        console.log("creating pxe client with URL:", network.pxeUrl)
+    let newPxe: PXE | null = null
+    if (network.pxeUrl !== "") {
+      console.log("creating pxe client with URL:", network.pxeUrl)
 
-        // Test if basic fetch works
-        // try {
-        //   console.log("Testing basic fetch to PXE...")
-        //   const testResponse = await globalThis.fetch(network.pxeUrl, {
-        //     method: "POST",
-        //     headers: { "Content-Type": "application/json" },
-        //     body: JSON.stringify({
-        //       jsonrpc: "2.0",
-        //       method: "getNodeInfo",
-        //       params: [],
-        //       id: 1,
-        //     }),
-        //   })
-        //   console.log("Test fetch response status:", testResponse.status)
-        //   const testJson = await testResponse.json()
-        //   console.log("Test fetch response:", JSON.stringify(testJson).substring(0, 200))
-        // } catch (testError) {
-        //   console.error("Test fetch failed:", testError)
-        // }
+      // Test if basic fetch works
+      // try {
+      //   console.log("Testing basic fetch to PXE...")
+      //   const testResponse = await globalThis.fetch(network.pxeUrl, {
+      //     method: "POST",
+      //     headers: { "Content-Type": "application/json" },
+      //     body: JSON.stringify({
+      //       jsonrpc: "2.0",
+      //       method: "getNodeInfo",
+      //       params: [],
+      //       id: 1,
+      //     }),
+      //   })
+      //   console.log("Test fetch response status:", testResponse.status)
+      //   const testJson = await testResponse.json()
+      //   console.log("Test fetch response:", JSON.stringify(testJson).substring(0, 200))
+      // } catch (testError) {
+      //   console.error("Test fetch failed:", testError)
+      // }
 
-        // Note: We don't use the custom retry fetch for PXE because
-        // it can cause issues with React Native's fetch polyfill.
-        // The built-in fetch should be sufficient for PXE communication.
-        newPxe = createPXEClient(network.pxeUrl)
+      // Note: We don't use the custom retry fetch for PXE because
+      // it can cause issues with React Native's fetch polyfill.
+      // The built-in fetch should be sufficient for PXE communication.
+      newPxe = createPXEClient(network.pxeUrl)
 
-        console.log("pxe client created, waiting for connection...")
-      } else {
-        console.log("creating pxe service with config")
-        const config = getPXEServiceConfig()
-        console.log("config", config)
-        config.dataDirectory = network.name
-        console.log("setting data directory")
-        config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
-        console.log("setting l1 chain id")
-        config.proverEnabled = isProd
-        console.log("getting l1 contracts")
-        config.l1Contracts = await node.getL1ContractAddresses()
-        console.log("l1 contracts", config.l1Contracts)
+      console.log("pxe client created, waiting for connection...")
+    } else {
+      console.log("creating pxe service with config")
+      const config = getPXEServiceConfig()
+      console.log("config", config)
+      config.dataDirectory = network.name
+      console.log("setting data directory")
+      config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
+      console.log("setting l1 chain id")
+      config.proverEnabled = isProd
+      console.log("getting l1 contracts")
+      config.l1Contracts = await node.getL1ContractAddresses()
+      console.log("l1 contracts", config.l1Contracts)
 
-        // Pass store to createPXEService if provided (for React Native SQLite)
-        const options = store ? { store } : {}
-        newPxe = await createPXEService(node, config, options)
-        console.log("pxe service created")
+      // Pass store to createPXEService if provided (for React Native SQLite)
+      const options = store ? { store } : {}
+      newPxe = await createPXEService(node, config, options)
+      console.log("pxe service created")
 
-        // Create a promise that rejects after 30 seconds (increased for mobile/network conditions)
-        const timeoutPromise = new Promise((_, reject) => {
-          setTimeout(
-            () =>
-              reject(
-                new Error(
-                  `PXE connection timeout after 30 seconds. PXE URL: ${network.pxeUrl}. Please check if the PXE server is running and accessible.`,
-                ),
+      // Create a promise that rejects after 30 seconds (increased for mobile/network conditions)
+      const timeoutPromise = new Promise((_, reject) => {
+        setTimeout(
+          () =>
+            reject(
+              new Error(
+                `PXE connection timeout after 30 seconds. PXE URL: ${network.pxeUrl}. Please check if the PXE server is running and accessible.`,
               ),
-            30000,
-          )
-        })
-        await Promise.race([waitForPXE(newPxe), timeoutPromise])
-      }
-
-      setNetworkStatus("stable")
-      setPXE(newPxe)
-      return newPxe
-    } catch (error) {
-      console.error("Error initializing PXE", error)
-      setNetworkStatus("unstable")
-      throw error // Propagate the error so callers know initialization failed
+            ),
+          30000,
+        )
+      })
+      await Promise.race([waitForPXE(newPxe), timeoutPromise])
     }
+
+    setNetworkStatus("stable")
+    setPXE(newPxe)
+    return newPxe
+    // } catch (error) {
+    //   console.error("Error initializing PXE", error)
+    //   setNetworkStatus("unstable")
+    //   throw error // Propagate the error so callers know initialization failed
+    // }
   }
 
   return (

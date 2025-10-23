@@ -2,7 +2,6 @@ import { BBRNPrivateKernelProver } from "@aztec/bb-prover/client/rn"
 import { randomBytes } from "@aztec/foundation/crypto"
 import { createLogger } from "@aztec/foundation/log"
 import { createStore } from "@aztec/kv-store/sqlite"
-import { LazyProtocolContractsProvider } from "@aztec/protocol-contracts/providers/lazy"
 import { NativeACVMSimulator } from "@aztec/simulator/client"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 
@@ -10,6 +9,25 @@ import type { PXEServiceConfig } from "../../../config/index.js"
 import { PXEService } from "../../../pxe_service/pxe_service.js"
 import { PXE_DATA_SCHEMA_VERSION } from "../../../storage/index.js"
 import type { PXECreationOptions } from "../../pxe_creation_options.js"
+
+import { type ContractArtifact } from "@aztec/stdlib/abi"
+import {
+  type ProtocolContractName,
+  type ProtocolContract,
+  type ProtocolContractsProvider,
+  ProtocolContractAddress,
+  ProtocolContractSalt,
+} from "@aztec/protocol-contracts"
+import { AuthRegistryArtifact } from "@aztec/protocol-contracts/auth-registry"
+import { ContractInstanceRegistryArtifact } from "@aztec/protocol-contracts/instance-registry"
+import { ContractClassRegistryArtifact } from "@aztec/protocol-contracts/class-registry"
+import { MultiCallEntrypointArtifact } from "@aztec/protocol-contracts/multi-call-entrypoint"
+import { FeeJuiceArtifact } from "@aztec/protocol-contracts/fee-juice"
+import { RouterArtifact } from "@aztec/protocol-contracts/router"
+import {
+  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
 
 /**
  * Create and start an PXEService instance with the given AztecNode.
@@ -55,7 +73,9 @@ export async function createPXEService(
 
   const prover = options.prover ?? new BBRNPrivateKernelProver(simulator, proverLogger)
 
-  const protocolContractsProvider = new LazyProtocolContractsProvider()
+  // TODO: we shouldve used/modified pxe/server's createPXEServiceWithSimulator
+  console.log("createStaticProtocolContractsProvider")
+  const protocolContractsProvider = new StaticProtocolContractsProvider()
 
   const pxeLogger = loggers.pxe
     ? loggers.pxe
@@ -70,4 +90,42 @@ export async function createPXEService(
     pxeLogger,
   )
   return pxe
+}
+
+class StaticProtocolContractsProvider implements ProtocolContractsProvider {
+  getProtocolContractArtifact(name: ProtocolContractName): Promise<ProtocolContract> {
+    switch (name) {
+      case "AuthRegistry":
+        return makeProtocolContract("AuthRegistry", AuthRegistryArtifact)
+      case "ContractInstanceRegistry":
+        return makeProtocolContract("ContractInstanceRegistry", ContractInstanceRegistryArtifact)
+      case "ContractClassRegistry":
+        return makeProtocolContract("ContractClassRegistry", ContractClassRegistryArtifact)
+      case "MultiCallEntrypoint":
+        return makeProtocolContract("MultiCallEntrypoint", MultiCallEntrypointArtifact)
+      case "FeeJuice":
+        return makeProtocolContract("FeeJuice", FeeJuiceArtifact)
+      case "Router":
+        return makeProtocolContract("Router", RouterArtifact)
+      default:
+        throw new Error(`Unknown protocol contract name: ${name}`)
+    }
+  }
+}
+
+async function makeProtocolContract(
+  name: ProtocolContractName,
+  artifact: ContractArtifact,
+): Promise<ProtocolContract> {
+  const address = ProtocolContractAddress[name]
+  const salt = ProtocolContractSalt[name]
+  // TODO(@spalladino): This computes the contract class from the artifact twice.
+  const contractClass = await getContractClassFromArtifact(artifact)
+  const instance = await getContractInstanceFromInstantiationParams(artifact, { salt })
+  return {
+    instance: { ...instance, address },
+    contractClass,
+    artifact,
+    address,
+  }
 }

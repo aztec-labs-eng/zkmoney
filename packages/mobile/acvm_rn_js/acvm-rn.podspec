@@ -1,6 +1,7 @@
 require "json"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
+fabric_enabled = ENV['RCT_NEW_ARCH_ENABLED'] == '1'
 
 Pod::Spec.new do |s|
 
@@ -17,8 +18,15 @@ Pod::Spec.new do |s|
   s.source_files = 'ios/ACVMNative.{h,m,mm,swift}'
   s.requires_arc = true
 
-  # React Native dependency
-  s.dependency "React-Core"
+  # React Native dependencies (New Architecture compatible)
+  s.dependency "React"
+  s.dependency "React-callinvoker"
+  
+  if fabric_enabled
+    install_modules_dependencies(s)
+  else
+    s.dependency "React-Core"
+  end
 
   # Swift version
   s.swift_version = "6.0"
@@ -42,5 +50,3 @@ Pod::Spec.new do |s|
     'HEADER_SEARCH_PATHS' => '"$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/Headers" "$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64/Headers"'
   }
 end
-
-

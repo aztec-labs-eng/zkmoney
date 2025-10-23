@@ -79,6 +79,7 @@ config.resolver.alias = {
   // Fix ethers v6 compatibility
   "ethers/utils": "ethers",
   // Map bb-rn.js to local workspace entry
+  "@aztec/bb.js": path.resolve(__dirname, "../bb-rn.js/dest/index.js"),
   "bb-rn.js": path.resolve(__dirname, "../bb-rn.js/dest/index.js"),
   "@aztec/noir-acvm_js": path.resolve(__dirname, "../acvm_rn_js/dest/index.js"),
   // Force a single react-native instance from wallet-mobile

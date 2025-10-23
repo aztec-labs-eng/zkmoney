@@ -3,6 +3,7 @@ import { Buffer } from 'buffer';
 import { Fr } from '../../fields/fields.js';
 import { type Fieldable, serializeToFields } from '../../serialize/serialize.js';
 import { BarretenbergNative, Fr as FrBarretenberg } from 'bb-rn.js';
+import * as bbRnModule from 'bb-rn.js';
 /**
  * Create a poseidon hash (field) from an array of input fields.
  * @param input - The input fields to hash.
@@ -74,6 +75,15 @@ export async function poseidon2HashBytes(input: Buffer): Promise<Fr> {
     inputFields.push(Fr.fromBuffer(fieldBytes));
   }
 
+
+  console.log('[fields.ts] BarretenbergNative imported:', typeof BarretenbergNative);
+  console.log('[fields.ts] BarretenbergNative keys:', BarretenbergNative ? Object.keys(BarretenbergNative) : 'undefined');
+
+
+console.log('[fields.ts] Full bb-rn module:', bbRnModule);
+console.log('[fields.ts] BarretenbergNative:', bbRnModule.BarretenbergNative);
+console.log('[fields.ts] BarretenbergNative type:', typeof bbRnModule.BarretenbergNative);
+console.log('[fields.ts] BarretenbergNative.initSingleton:', bbRnModule.BarretenbergNative?.initSingleton);
 
   const api = await BarretenbergNative.initSingleton();
   const res = await api.poseidon2Hash(

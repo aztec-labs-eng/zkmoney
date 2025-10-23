@@ -14,6 +14,23 @@ import type { AztecAsyncKVStore } from "../interfaces/store.js"
 type NitroSQLite = any
 type OpenFn = (name: string) => NitroSQLite
 
+// OP-SQLite adapter: wrap OP-SQLite's API to match expected interface
+function createOPSQLiteAdapter(opDb: any): NitroSQLite {
+  return {
+    exec(sql: string, params?: any[]) {
+      opDb.execute(sql, params || [])
+    },
+    get(sql: string, params?: any[]) {
+      const result = opDb.execute(sql, params || [])
+      return result.rows?._array?.[0] || null
+    },
+    all(sql: string, params?: any[]) {
+      const result = opDb.execute(sql, params || [])
+      return result.rows?._array || []
+    },
+  }
+}
+
 export class AztecSQLiteStore implements AztecAsyncKVStore {
   #db: NitroSQLite
   #name: string
@@ -30,7 +47,12 @@ export class AztecSQLiteStore implements AztecAsyncKVStore {
     const dbName = ephemeral
       ? ":memory:"
       : (name ?? globalThis.crypto.getRandomValues(new Uint8Array(16)).join(""))
-    const db = openFn(dbName)
+
+    const rawDb = openFn(dbName)
+
+    // Wrap OP-SQLite DB to match expected interface
+    const db = createOPSQLiteAdapter(rawDb)
+
     const store = new AztecSQLiteStore(db, dbName)
     await store.#init()
     return store

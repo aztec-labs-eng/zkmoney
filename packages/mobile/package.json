@@ -10,8 +10,14 @@
       "@aztec/simulator": "workspace:*",
       "@aztec/kv-store": "workspace:*",
       "@aztec/bb-prover": "workspace:*",
-      "@aztec/noir-acvm_js": "workspace:../acvm_rn_js"
+      "@aztec/noir-acvm_js": "workspace:../acvm_rn_js",
+      "@aztec/bb.js": "workspace:../bb-rn.js",
+      "@aztec/protocol-contracts": "2.0.3",
+      "@aztec/stdlib": "2.0.3",
+      "@aztec/aztec.js": "2.0.3",
+      "@aztec/entrypoints": "2.0.3",
+      "@aztec/blob-lib": "2.0.3",
+      "@aztec/ethereum": "2.0.3"
     }
   }
-}
-
+}  

@@ -1,6 +1,7 @@
 require "json"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
+fabric_enabled = ENV['RCT_NEW_ARCH_ENABLED'] == '1'
 
 Pod::Spec.new do |s|
   s.name         = "bb-rn"
@@ -15,10 +16,17 @@ Pod::Spec.new do |s|
   s.source_files = "ios/**/*.{h,m,mm,swift}"
   s.requires_arc = true
 
-  # React Native dependency
-  s.dependency "React-Core"
+  # React Native dependencies (New Architecture compatible)
+  s.dependency "React"
+  s.dependency "React-callinvoker"
   
-  # BBSwift dependency - note: Don't specify path here, it's in the main Podfile
+  if fabric_enabled
+    install_modules_dependencies(s)
+  else
+    s.dependency "React-Core"
+  end
+  
+  # BBSwift dependency
   s.dependency "BBSwift"
   
   # Swift version
@@ -32,4 +40,4 @@ Pod::Spec.new do |s|
   
   # Module map
   s.module_name = "BBNative"
-end 
+end

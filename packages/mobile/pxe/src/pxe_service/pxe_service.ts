@@ -147,18 +147,22 @@ export class PXEService implements PXE {
     config: PXEServiceConfig,
     loggerOrSuffix?: string | Logger,
   ) {
+    console.log("create")
     const log =
       !loggerOrSuffix || typeof loggerOrSuffix === "string"
         ? createLogger(loggerOrSuffix ? `pxe:service:${loggerOrSuffix}` : `pxe:service`)
         : loggerOrSuffix
 
+    console.log("1")
     // const packageVersion = getPackageInfo().version
     const packageVersion = "2.0.3"
     const proverEnabled = !!config.proverEnabled
     const addressDataProvider = new AddressDataProvider(store)
     const privateEventDataProvider = new PrivateEventDataProvider(store)
     const contractDataProvider = new ContractDataProvider(store)
+    console.log("2")
     const noteDataProvider = await NoteDataProvider.create(store)
+    console.log("3")
     const syncDataProvider = new SyncDataProvider(store)
     const taggingDataProvider = new TaggingDataProvider(store)
     const capsuleDataProvider = new CapsuleDataProvider(store)
@@ -198,9 +202,12 @@ export class PXEService implements PXE {
 
     pxeService.jobQueue.start()
 
+    console.log("4")
     await pxeService.#registerProtocolContracts()
+    console.log("5")
     const info = await pxeService.getNodeInfo()
     log.info(`Started PXE connected to chain ${info.l1ChainId} version ${info.rollupVersion}`)
+    console.log("6")
     return pxeService
   }
 
@@ -316,12 +323,17 @@ export class PXEService implements PXE {
   }
 
   async #registerProtocolContracts() {
+    console.log("registerProtocolContracts")
     const registered: Record<string, string> = {}
     for (const name of protocolContractNames) {
+      console.log("name", name)
       const { address, contractClass, instance, artifact } =
         await this.protocolContractsProvider.getProtocolContractArtifact(name)
+      console.log("getProtocolContractArtifact", artifact.name)
       await this.contractDataProvider.addContractArtifact(contractClass.id, artifact)
+      console.log("addContractArtifact")
       await this.contractDataProvider.addContractInstance(instance)
+      console.log("addContractInstance")
       registered[name] = address.toString()
     }
     this.log.verbose(`Registered protocol contracts in pxe`, registered)

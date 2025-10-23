@@ -11,6 +11,17 @@ import { hexSchemaFor } from '../schemas/utils.js';
 import { BufferReader } from '../serialize/buffer_reader.js';
 import { TypeRegistry } from '../serialize/type_registry.js';
 
+// To this (to debug):
+import * as bbRnModule from 'bb-rn.js';
+
+// Add right after the import:
+console.log('[fields.ts] BarretenbergNative imported:', typeof BarretenbergNative);
+console.log('[fields.ts] BarretenbergNative keys:', BarretenbergNative ? Object.keys(BarretenbergNative) : 'undefined');
+
+console.log('[fields.ts] Full bb-rn module:', bbRnModule);
+console.log('[fields.ts] BarretenbergNative:', bbRnModule.BarretenbergNative);
+console.log('[fields.ts] BarretenbergNative type:', typeof bbRnModule.BarretenbergNative);
+console.log('[fields.ts] BarretenbergNative.initSingleton:', bbRnModule.BarretenbergNative?.initSingleton);
 
 const ZERO_BUFFER = Buffer.alloc(32);
 
@@ -326,6 +337,10 @@ export class Fr extends BaseField {
    * @returns A square root of the field element (null if it does not exist).
    */
   async sqrt(): Promise<Fr | null> {
+    console.log('[Fr.sqrt] About to call BarretenbergNative.initSingleton');
+    console.log('[Fr.sqrt] BarretenbergNative:', typeof BarretenbergNative);
+    console.log('[Fr.sqrt] BarretenbergNative.initSingleton:', typeof BarretenbergNative?.initSingleton);
+
     const api = await BarretenbergNative.initSingleton();
     const buf = await api.bn254FrSqrt(this.toBuffer());
     

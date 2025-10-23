@@ -79,7 +79,7 @@ import {
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
 
 // Import SQLite for PXE storage
-import { open } from "react-native-nitro-sqlite"
+import { open } from "@op-engineering/op-sqlite"
 import { initializeSQLiteNative, createStore } from "@aztec/kv-store/sqlite"
 import { createLogger } from "@aztec/foundation/log"
 import { PXE_DATA_SCHEMA_VERSION } from "@aztec/pxe/storage"
@@ -112,34 +112,33 @@ function AppInner() {
       // console.log("network", network)
 
       if (currentNetwork !== null) {
-        if (currentNetwork.pxeUrl === "") {
-          let currentNetworkCopy = currentNetwork
-          // For React Native, localhost doesn't work - need to use host machine's IP
-          // Use environment variable or default to empty (will create in-app PXE)
-          // const pxeUrl = process.env.PXE_URL || "http://localhost:8080"
-          // currentNetworkCopy.pxeUrl = pxeUrl
-          // console.log("Setting PXE URL to:", pxeUrl)
-          // await NetworkStorage.get().updateNetwork(currentNetworkCopy.name, currentNetworkCopy)
-        }
-
         // Create SQLite store for PXE if we're creating a local PXE (no pxeUrl)
-        let store
-        if (currentNetwork.pxeUrl === "") {
-          console.log("Creating SQLite store for PXE...")
-          const storeLogger = createLogger("pxe:data:sqlite")
-          store = await createStore(
-            currentNetwork.name,
-            PXE_DATA_SCHEMA_VERSION,
-            { dataDirectory: currentNetwork.name, dataStoreMapSizeKB: 128 * 1024 * 1024 },
-            storeLogger,
-          )
-          console.log("SQLite store created")
-        }
+
+        console.log("Creating SQLite store for PXE...")
+        const storeLogger = createLogger("pxe:data:sqlite")
+        const store = await createStore(
+          currentNetwork.name,
+          PXE_DATA_SCHEMA_VERSION,
+          { dataDirectory: currentNetwork.name, dataStoreMapSizeKB: 128 * 1024 * 1024 },
+          storeLogger,
+        )
+        console.log("SQLite store created")
 
         const pxe = await initializePXE(store)
         if (pxe) {
           setPXE(pxe)
         }
+        // try {
+        // await initializePXE(store)
+        // } catch (error) {
+        //   console.error("Error initializing PXE", error)
+        //   console.error("Stack trace:", error.error)
+        //   console.error("Stack trace:", error.stack) // ADD THIS
+        //   console.error("Error namestack)")
+        //   console.error("Error name:", error.name)
+        //   console.error("Error message:", error.name)
+        //   console.error("Error message:", error.message)
+        // }
       }
     }
     initPXE()

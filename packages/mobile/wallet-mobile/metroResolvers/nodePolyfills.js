@@ -29,9 +29,16 @@ const tryResolveNodePolyfill = (moduleName) => {
   // }
 
   // Mock @aztec/bb.js (we use bb-rn.js instead)
+  // if (moduleName === "@aztec/bb.js") {
+  //   return {
+  //     filePath: path.resolve(__dirname, "../mocks/@aztec/bb.js/index.ts"),
+  //     type: "sourceFile",
+  //   }
+  // }
+
   if (moduleName === "@aztec/bb.js") {
     return {
-      filePath: path.resolve(__dirname, "../mocks/@aztec/bb.js/index.ts"),
+      filePath: path.resolve(__dirname, "../../bb-rn.js/dest/index.js"),
       type: "sourceFile",
     }
   }
