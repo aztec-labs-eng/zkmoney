@@ -23,7 +23,7 @@ interface AztecContextProps {
   networks: NetworkConfig[]
   setNetworks: (networks: NetworkConfig[]) => void
   setPXE: (pxe: PXE | null) => void
-  initializePXE: () => Promise<PXE | undefined>
+  initializePXE: (store?: any) => Promise<PXE | undefined>
 }
 
 type NetworkStatus = "stable" | "unstable"
@@ -59,7 +59,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   // Create a separate function to initialize PXE that can be called directly
-  const initializePXE = async () => {
+  const initializePXE = async (store?: any) => {
     console.log("initializePXE...")
     if (pxe) return // Already initialized
 
@@ -74,7 +74,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       // console.time("createPXEService")
 
       const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
-      // console.log("node", node)
+      console.log("node", node)
       setAztecNode(node)
 
       let newPxe: PXE | null = null
@@ -119,7 +119,10 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         console.log("getting l1 contracts")
         config.l1Contracts = await node.getL1ContractAddresses()
         console.log("l1 contracts", config.l1Contracts)
-        newPxe = await createPXEService(node, config)
+
+        // Pass store to createPXEService if provided (for React Native SQLite)
+        const options = store ? { store } : {}
+        newPxe = await createPXEService(node, config, options)
         console.log("pxe service created")
 
         // Create a promise that rejects after 30 seconds (increased for mobile/network conditions)
@@ -138,6 +141,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       }
 
       setNetworkStatus("stable")
+      setPXE(newPxe)
       return newPxe
     } catch (error) {
       console.error("Error initializing PXE", error)

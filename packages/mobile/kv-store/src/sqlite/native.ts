@@ -1,4 +1,5 @@
 import type { Logger } from "@aztec/foundation/log"
+import type { DataStoreConfig } from "../config.js"
 
 import { AztecSQLiteStore } from "./store.js"
 
@@ -35,9 +36,27 @@ function getOpenFn(): NitroSQLiteOpen {
   return injectedOpenFn
 }
 
-export async function createStore(name: string, _config: any, log: Logger) {
+/**
+ * Create a new SQLite store for React Native.
+ * This is compatible with PXE's store interface.
+ *
+ * @param name - The name of the database
+ * @param schemaVersion - The schema version (unused in SQLite but kept for API compatibility)
+ * @param config - DataStore configuration (unused in RN but kept for API compatibility)
+ * @param log - Logger instance
+ * @returns Promise<AztecSQLiteStore>
+ */
+export async function createStore(
+  name: string,
+  schemaVersion: number,
+  config: DataStoreConfig,
+  log: Logger,
+): Promise<AztecSQLiteStore> {
   const open = getOpenFn()
-  return AztecSQLiteStore.openWith(open as any, log, name, false)
+  // In React Native, we use the network name as the database name
+  // schemaVersion and config are kept for API compatibility but not used
+  const dbName = config.dataDirectory ? `${config.dataDirectory}_${name}` : name
+  return AztecSQLiteStore.openWith(open as any, log, dbName, false)
 }
 
 export async function openTmpStore(): Promise<AztecSQLiteStore> {

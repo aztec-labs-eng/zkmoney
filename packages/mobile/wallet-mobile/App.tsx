@@ -78,6 +78,15 @@ import {
 // Import our React Native storage provider and components
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
 
+// Import SQLite for PXE storage
+import { open } from "react-native-nitro-sqlite"
+import { initializeSQLiteNative, createStore } from "@aztec/kv-store/sqlite"
+import { createLogger } from "@aztec/foundation/log"
+import { PXE_DATA_SCHEMA_VERSION } from "@aztec/pxe/storage"
+
+// Initialize SQLite native module for kv-store
+initializeSQLiteNative(open)
+
 // Create the storage adapter instances
 const asyncStorageAdapter = new AsyncStorageAdapter()
 const contractServiceStorage = new MobileContractServiceStorage("testnet")
@@ -113,7 +122,21 @@ function AppInner() {
           // await NetworkStorage.get().updateNetwork(currentNetworkCopy.name, currentNetworkCopy)
         }
 
-        const pxe = await initializePXE()
+        // Create SQLite store for PXE if we're creating a local PXE (no pxeUrl)
+        let store
+        if (currentNetwork.pxeUrl === "") {
+          console.log("Creating SQLite store for PXE...")
+          const storeLogger = createLogger("pxe:data:sqlite")
+          store = await createStore(
+            currentNetwork.name,
+            PXE_DATA_SCHEMA_VERSION,
+            { dataDirectory: currentNetwork.name, dataStoreMapSizeKB: 128 * 1024 * 1024 },
+            storeLogger,
+          )
+          console.log("SQLite store created")
+        }
+
+        const pxe = await initializePXE(store)
         if (pxe) {
           setPXE(pxe)
         }

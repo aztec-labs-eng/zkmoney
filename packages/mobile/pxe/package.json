@@ -9,6 +9,7 @@
     "./client/bundle": "./dest/entrypoints/client/bundle/index.js",
     "./simulator": "./dest/contract_function_simulator/index.js",
     "./config": "./dest/config/index.js",
+    "./storage": "./dest/storage/index.js",
     "./testing": "./dest/test/pxe_test_suite.js"
   },
   "bin": "./dest/bin/index.js",
