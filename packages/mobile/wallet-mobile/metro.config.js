@@ -4,12 +4,14 @@
  * This configuration works with the nested monorepo structure:
  * - packages/mobile/ is a separate pnpm workspace with pnpm.overrides
  * - pnpm.overrides forces all deps to use local @aztec/foundation, pxe, simulator, etc.
+ * - Wrapper packages (front-core-mobile, aztec-contracts-mobile) ensure front-core
+ *   and aztec-contracts use mobile Aztec forks while remaining environment-agnostic
  * - Metro resolvers handle:
  *   1. Node.js polyfills/mocks (fs, net, crypto, etc.)
  *   2. Workspace package resolution
  *   3. Blocking irrelevant packages (backend, wallet-web, example-app)
  *
- * Key: pnpm.overrides does the heavy lifting at install time,
+ * Key: pnpm.overrides + wrapper packages do the heavy lifting at install time,
  * Metro just needs to resolve the actual files correctly.
  */
 const { getDefaultConfig } = require("expo/metro-config")
@@ -88,6 +90,10 @@ config.resolver.alias = {
   "react": path.resolve(__dirname, "node_modules/react"),
   // "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
   "react-native": path.resolve(__dirname, "node_modules/react-native"),
+
+  // NEW: Force wrapper packages (backup safeguard)
+  "@obsidion/front-core": path.resolve(__dirname, "../front-core-mobile/src/index.ts"),
+  "@obsidion/sdk": path.resolve(__dirname, "../aztec-contracts-mobile/src/index.ts"),
 }
 
 // Add ES module support
@@ -135,6 +141,29 @@ config.resolver.blockList = exclusionList([
   ),
   new RegExp(
     `${path.resolve(__dirname, "../../aztec-contracts/node_modules/react").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+  ),
+
+  // ============================================================================
+  // CRITICAL: Block original Aztec packages in front-core and aztec-contracts
+  // This forces Metro to use mobile workspace versions instead of npm versions
+  // ============================================================================
+
+  // Block @aztec/* packages in front-core/node_modules
+  new RegExp(
+    `${path.resolve(__dirname, "../../front-core/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+
+  // Block @aztec/* packages in aztec-contracts/node_modules
+  new RegExp(
+    `${path.resolve(__dirname, "../../aztec-contracts/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+
+  // Also block in wrapper packages' node_modules (if they exist)
+  new RegExp(
+    `${path.resolve(__dirname, "../front-core-mobile/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../aztec-contracts-mobile/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 ])
 
@@ -214,7 +243,10 @@ config.watchFolders = [
   path.resolve(__dirname, "../bb-prover"),
   path.resolve(__dirname, "../kv-store"),
   path.resolve(__dirname, "../acvm_rn_js"),
-  // Main workspace packages (linked via link: protocol)
+  // Mobile wrapper packages
+  path.resolve(__dirname, "../front-core-mobile"),
+  path.resolve(__dirname, "../aztec-contracts-mobile"),
+  // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../aztec-contracts"),
   // pnpm store - Metro needs to watch this for SHA-1 computation of symlinked packages

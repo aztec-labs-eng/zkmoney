@@ -1,0 +1,35 @@
+{
+  "name": "@obsidion/front-core-mobile",
+  "version": "0.1.0",
+  "main": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "license": "(MIT-0 OR Apache-2.0)",
+  "description": "Mobile wrapper for @obsidion/front-core that uses mobile-specific Aztec dependencies",
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@aztec/pxe": "workspace:../pxe",
+    "@aztec/foundation": "workspace:../foundation",
+    "@aztec/simulator": "workspace:../simulator",
+    "@aztec/kv-store": "workspace:../kv-store",
+    "@aztec/bb-prover": "workspace:../bb-prover",
+    "@aztec/bb.js": "workspace:../bb-rn.js",
+    "@obsidion/front-core-impl": "link:../../front-core",
+    "ts-node": "^10.9.1",
+    "typescript": "^5.3.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "@aztec/foundation": "workspace:../foundation",
+      "@aztec/pxe": "workspace:../pxe",
+      "@aztec/simulator": "workspace:../simulator",
+      "@aztec/kv-store": "workspace:../kv-store",
+      "@aztec/bb-prover": "workspace:../bb-prover",
+      "@aztec/bb.js": "workspace:../bb-rn.js",
+      "@aztec/noir-acvm_js": "workspace:../acvm_rn_js"
+    }
+  }
+}
+

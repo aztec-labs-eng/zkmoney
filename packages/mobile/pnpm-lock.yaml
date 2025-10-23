@@ -12,12 +12,8 @@ overrides:
   '@aztec/bb-prover': workspace:*
   '@aztec/noir-acvm_js': workspace:../acvm_rn_js
   '@aztec/bb.js': workspace:../bb-rn.js
-  '@aztec/protocol-contracts': 2.0.3
-  '@aztec/stdlib': 2.0.3
-  '@aztec/aztec.js': 2.0.3
-  '@aztec/entrypoints': 2.0.3
-  '@aztec/blob-lib': 2.0.3
-  '@aztec/ethereum': 2.0.3
+  '@obsidion/front-core': workspace:../front-core-mobile
+  '@obsidion/sdk': workspace:../aztec-contracts-mobile
 
 importers:
 
@@ -42,6 +38,36 @@ importers:
         specifier: ^5.3.3
         version: 5.7.3
 
+  aztec-contracts-mobile:
+    dependencies:
+      '@aztec/bb-prover':
+        specifier: workspace:*
+        version: link:../bb-prover
+      '@aztec/bb.js':
+        specifier: workspace:../bb-rn.js
+        version: link:../bb-rn.js
+      '@aztec/foundation':
+        specifier: workspace:*
+        version: link:../foundation
+      '@aztec/kv-store':
+        specifier: workspace:*
+        version: link:../kv-store
+      '@aztec/pxe':
+        specifier: workspace:*
+        version: link:../pxe
+      '@aztec/simulator':
+        specifier: workspace:*
+        version: link:../simulator
+      '@obsidion/sdk-impl':
+        specifier: link:../../aztec-contracts
+        version: link:../../aztec-contracts
+      ts-node:
+        specifier: ^10.9.1
+        version: 10.9.2(@swc/core@1.13.5)(@types/node@22.18.12)(typescript@5.7.3)
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
   bb-prover:
     dependencies:
       '@aztec/constants':
@@ -55,7 +81,7 @@ importers:
         version: 2.0.3
       '@aztec/noir-protocol-circuits-types':
         specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
       '@aztec/noir-types':
         specifier: 2.0.3
         version: 2.0.3
@@ -98,7 +124,7 @@ importers:
         version: link:../kv-store
       '@aztec/noir-contracts.js':
         specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)
       '@aztec/noir-test-contracts.js':
         specifier: 2.0.3
         version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
@@ -342,6 +368,36 @@ importers:
         specifier: 2.23.7
         version: 2.23.7(typescript@5.7.3)(zod@3.25.76)
 
+  front-core-mobile:
+    dependencies:
+      '@aztec/bb-prover':
+        specifier: workspace:*
+        version: link:../bb-prover
+      '@aztec/bb.js':
+        specifier: workspace:../bb-rn.js
+        version: link:../bb-rn.js
+      '@aztec/foundation':
+        specifier: workspace:*
+        version: link:../foundation
+      '@aztec/kv-store':
+        specifier: workspace:*
+        version: link:../kv-store
+      '@aztec/pxe':
+        specifier: workspace:*
+        version: link:../pxe
+      '@aztec/simulator':
+        specifier: workspace:*
+        version: link:../simulator
+      '@obsidion/front-core-impl':
+        specifier: link:../../front-core
+        version: link:../../front-core
+      ts-node:
+        specifier: ^10.9.1
+        version: 10.9.2(@swc/core@1.13.5)(@types/node@22.18.12)(typescript@5.7.3)
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
   kv-store:
     dependencies:
       '@aztec/ethereum':
@@ -470,7 +526,7 @@ importers:
         version: link:../kv-store
       '@aztec/noir-protocol-circuits-types':
         specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
       '@aztec/noir-types':
         specifier: 2.0.3
         version: 2.0.3
@@ -558,7 +614,7 @@ importers:
         version: 2.0.3
       '@aztec/noir-protocol-circuits-types':
         specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
       '@aztec/noir-types':
         specifier: 2.0.3
         version: 2.0.3
@@ -592,7 +648,7 @@ importers:
         version: 2.0.3(typescript@5.7.3)
       '@aztec/noir-contracts.js':
         specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)
       '@aztec/noir-test-contracts.js':
         specifier: 2.0.3
         version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
@@ -629,6 +685,9 @@ importers:
 
   wallet-mobile:
     dependencies:
+      '@aztec/accounts':
+        specifier: 2.0.3
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)
       '@aztec/aztec.js':
         specifier: 2.0.3
         version: 2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)
@@ -638,15 +697,33 @@ importers:
       '@aztec/bb.js':
         specifier: workspace:../bb-rn.js
         version: link:../bb-rn.js
+      '@aztec/constants':
+        specifier: 2.0.3
+        version: 2.0.3
+      '@aztec/entrypoints':
+        specifier: 2.0.3
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
+      '@aztec/ethereum':
+        specifier: 2.0.3
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
       '@aztec/foundation':
         specifier: workspace:*
         version: link:../foundation
       '@aztec/kv-store':
         specifier: workspace:*
         version: link:../kv-store
+      '@aztec/l1-artifacts':
+        specifier: 2.0.3
+        version: 2.0.3
       '@aztec/noir-acvm_js':
         specifier: workspace:../acvm_rn_js
         version: link:../acvm_rn_js
+      '@aztec/noir-contracts.js':
+        specifier: 2.0.3
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/noir-protocol-circuits-types':
+        specifier: 2.0.3
+        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
       '@aztec/protocol-contracts':
         specifier: 2.0.3
         version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
@@ -681,11 +758,11 @@ importers:
         specifier: ^3.0.0
         version: 3.0.0
       '@obsidion/front-core':
-        specifier: link:../../front-core
-        version: link:../../front-core
+        specifier: workspace:../front-core-mobile
+        version: link:../front-core-mobile
       '@obsidion/sdk':
-        specifier: link:../../aztec-contracts
-        version: link:../../aztec-contracts
+        specifier: workspace:../aztec-contracts-mobile
+        version: link:../aztec-contracts-mobile
       '@op-engineering/op-sqlite':
         specifier: ^11.0.0
         version: 11.4.9(react-native@0.74.5(@babel/core@7.28.4)(@babel/preset-env@7.28.3(@babel/core@7.28.4))(@types/react@18.3.26)(react@18.2.0))(react@18.2.0)
@@ -878,6 +955,10 @@ packages:
   '@alloc/quick-lru@5.2.0':
     resolution: {integrity: sha512-UrcABB+4bUrFABwbluTIBErXwvbsU/V7TZWfmbgJfbkwiBuziS9gxdODUyuiecfdGQ85jglMW6juS3+z5TsKLw==}
     engines: {node: '>=10'}
+
+  '@aztec/accounts@2.0.3':
+    resolution: {integrity: sha512-RNOQOgkRVQT6exmZ9IvqerTq5R/D/ptVXjIEuWmtu0pw/nAYypUAuF05vsTv7KP7ZhMvrUh40pSgAbgQSXFH9A==}
+    engines: {node: '>=20.10'}
 
   '@aztec/aztec.js@2.0.3':
     resolution: {integrity: sha512-3JxvC1R0IvvIr0VUEIhM6Eu9MgBH7+VQosTfcX8J+Gx5b0ZWRDxhJT1YrWyst0JJnoPFEfFXThINJ5vJsq8W9A==}
@@ -1950,7 +2031,7 @@ packages:
 
   '@expo/bunyan@4.0.1':
     resolution: {integrity: sha512-+Lla7nYSiHZirgK+U/uYzsLv/X+HaJienbD5AKX1UQZHYfWaP+9uuQluRB4GrEVWF0GZ7vEVp/jzaOT9k/SQlg==}
-    engines: {node: '>=0.10.0'}
+    engines: {'0': node >=0.10.0}
 
   '@expo/cli@0.18.31':
     resolution: {integrity: sha512-v9llw9fT3Uv+TCM6Xllo54t672CuYtinEQZ2LPJ2EJsCwuTc4Cd2gXQaouuIVD21VoeGQnr5JtJuWbF97sBKzQ==}
@@ -9273,6 +9354,23 @@ snapshots:
 
   '@alloc/quick-lru@5.2.0': {}
 
+  '@aztec/accounts@2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)':
+    dependencies:
+      '@aztec/aztec.js': 2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/entrypoints': 2.0.3(debug@4.4.3)(typescript@5.7.3)
+      '@aztec/ethereum': 2.0.3(debug@4.4.3)(typescript@5.7.3)
+      '@aztec/foundation': link:foundation
+      '@aztec/stdlib': 2.0.3(debug@4.4.3)(typescript@5.7.3)
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
   '@aztec/aztec.js@2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)':
     dependencies:
       '@aztec/constants': 2.0.3
@@ -9392,7 +9490,7 @@ snapshots:
       bindings: 1.5.0
       msgpackr: 1.11.5
 
-  '@aztec/noir-contracts.js@2.0.3(typescript@5.7.3)(zod@3.25.76)':
+  '@aztec/noir-contracts.js@2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)':
     dependencies:
       '@aztec/aztec.js': 2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)
       tslib: 2.8.1
@@ -9415,7 +9513,7 @@ snapshots:
     dependencies:
       '@aztec/noir-types': 2.0.3
 
-  '@aztec/noir-protocol-circuits-types@2.0.3(typescript@5.7.3)':
+  '@aztec/noir-protocol-circuits-types@2.0.3(debug@4.4.3)(typescript@5.7.3)':
     dependencies:
       '@aztec/blob-lib': 2.0.3
       '@aztec/constants': 2.0.3
@@ -11064,7 +11162,7 @@ snapshots:
       fs-extra: 10.1.0
       http-call: 5.3.0
       semver: 7.5.4
-      tslib: 2.6.2
+      tslib: 2.8.1
     transitivePeerDependencies:
       - '@swc/core'
       - '@swc/wasm'
@@ -11676,7 +11774,7 @@ snapshots:
       strip-ansi: 6.0.1
       supports-color: 8.1.1
       supports-hyperlinks: 2.3.0
-      tslib: 2.6.2
+      tslib: 2.8.1
       widest-line: 3.1.0
       wrap-ansi: 7.0.0
 
@@ -11706,7 +11804,7 @@ snapshots:
       supports-color: 8.1.1
       supports-hyperlinks: 2.3.0
       ts-node: 10.9.2(@swc/core@1.13.5)(@types/node@22.18.12)(typescript@5.7.3)
-      tslib: 2.6.2
+      tslib: 2.8.1
       widest-line: 3.1.0
       wordwrap: 1.0.0
       wrap-ansi: 7.0.0
@@ -15689,12 +15787,12 @@ snapshots:
   graphql-tag@2.12.6(graphql@15.8.0):
     dependencies:
       graphql: 15.8.0
-      tslib: 2.6.2
+      tslib: 2.8.1
 
   graphql-tag@2.12.6(graphql@16.8.1):
     dependencies:
       graphql: 16.8.1
-      tslib: 2.6.2
+      tslib: 2.8.1
 
   graphql@15.8.0: {}
 
@@ -17719,7 +17817,7 @@ snapshots:
   ox@0.6.7(typescript@5.7.3)(zod@3.25.76):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
-      '@noble/curves': 1.8.1
+      '@noble/curves': 1.7.0
       '@noble/hashes': 1.7.1
       '@scure/bip32': 1.6.2
       '@scure/bip39': 1.5.4

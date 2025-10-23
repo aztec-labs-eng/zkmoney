@@ -8,3 +8,5 @@ packages:
   - bb-prover
   - pxe
   - wallet-mobile
+  - front-core-mobile
+  - aztec-contracts-mobile
