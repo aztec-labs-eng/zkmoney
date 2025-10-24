@@ -142,12 +142,21 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
     const clauses: string[] = []
     const params: any[] = []
 
+    // if (range.start !== undefined) {
+    //   clauses.push(range.reverse ? "AND key <= ?" : "AND key >= ?")
+    //   params.push(this.normalizeKey(range.start as K))
+    // }
+    // if (range.end !== undefined) {
+    //   clauses.push(range.reverse ? "AND key >= ?" : "AND key <= ?")
+    //   params.push(this.normalizeKey(range.end as K))
+    // }
+
     if (range.start !== undefined) {
-      clauses.push(range.reverse ? "AND key <= ?" : "AND key >= ?")
+      clauses.push(range.reverse ? "AND key <= ?" : "AND key >= ?") // ← Keep INCLUSIVE (>=)
       params.push(this.normalizeKey(range.start as K))
     }
     if (range.end !== undefined) {
-      clauses.push(range.reverse ? "AND key >= ?" : "AND key <= ?")
+      clauses.push(range.reverse ? "AND key > ?" : "AND key < ?") // ← Change to EXCLUSIVE (<)
       params.push(this.normalizeKey(range.end as K))
     }
 
