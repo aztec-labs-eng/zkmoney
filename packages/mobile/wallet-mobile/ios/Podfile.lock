@@ -128,7 +128,7 @@ PODS:
   - hermes-engine (0.74.5):
     - hermes-engine/Pre-built (= 0.74.5)
   - hermes-engine/Pre-built (0.74.5)
-  - op-sqlite (11.4.9):
+  - op-sqlite (10.1.0):
     - DoubleConversion
     - glog
     - hermes-engine
@@ -1716,7 +1716,7 @@ SPEC CHECKSUMS:
   fmt: 4c2741a687cc09f0634a2e2c72a838b99f1ff120
   glog: fdfdfe5479092de0c4bdbebedd9056951f092c4f
   hermes-engine: 8c1577f3fdb849cbe7729c2e7b5abc4b845e88f8
-  op-sqlite: e1e063ad767970985ee8803ac52145ea74f4a9e8
+  op-sqlite: 67b890b179d471e9684d7c21cccb4197ac5abe8f
   RCT-Folly: 5dc73daec3476616d19e8a53f0156176f7b55461
   RCTDeprecation: 3afceddffa65aee666dafd6f0116f1d975db1584
   RCTRequired: ec1239bc9d8bf63e10fb92bd8b26171a9258e0c1

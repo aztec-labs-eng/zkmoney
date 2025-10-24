@@ -8,7 +8,7 @@
     "./lmdb": "./dest/lmdb/index.js",
     "./lmdb-v2": "./dest/lmdb-v2/index.js",
     "./indexeddb": "./dest/indexeddb/index.js",
-    "./sqlite": "./dest/sqlite/native.js",
+    "./sqlite": "./dest/sqlite/index.js",
     "./stores": "./dest/stores/index.js",
     "./config": "./dest/config.js"
   },
@@ -28,12 +28,13 @@
     "@aztec/stdlib": "2.0.3",
     "idb": "^8.0.0",
     "lmdb": "^3.2.0",
-    "msgpackr": "^1.11.2",
+    "msgpackr": "^1.11.5",
     "ohash": "^2.0.11",
     "ordered-binary": "^1.5.3"
   },
   "devDependencies": {
     "@jest/globals": "^30.0.0",
+    "@op-engineering/op-sqlite": "^10.1.0",
     "@swc-node/register": "^1.11.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/chai": "^5.0.1",

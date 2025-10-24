@@ -148,6 +148,8 @@ config.resolver.blockList = exclusionList([
   // This forces Metro to use mobile workspace versions instead of npm versions
   // ============================================================================
 
+  // this is what enforced aztec-contracts and front-core to use the mobile workspace versions of the Aztec packages
+  // so wrapper pkgs and other measurements are not smth we may need.
   // Block @aztec/* packages in front-core/node_modules
   new RegExp(
     `${path.resolve(__dirname, "../../front-core/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,

@@ -14,14 +14,6 @@ import { TypeRegistry } from '../serialize/type_registry.js';
 // To this (to debug):
 import * as bbRnModule from 'bb-rn.js';
 
-// Add right after the import:
-console.log('[fields.ts] BarretenbergNative imported:', typeof BarretenbergNative);
-console.log('[fields.ts] BarretenbergNative keys:', BarretenbergNative ? Object.keys(BarretenbergNative) : 'undefined');
-
-console.log('[fields.ts] Full bb-rn module:', bbRnModule);
-console.log('[fields.ts] BarretenbergNative:', bbRnModule.BarretenbergNative);
-console.log('[fields.ts] BarretenbergNative type:', typeof bbRnModule.BarretenbergNative);
-console.log('[fields.ts] BarretenbergNative.initSingleton:', bbRnModule.BarretenbergNative?.initSingleton);
 
 const ZERO_BUFFER = Buffer.alloc(32);
 

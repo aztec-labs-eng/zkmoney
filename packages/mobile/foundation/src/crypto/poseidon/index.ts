@@ -75,16 +75,6 @@ export async function poseidon2HashBytes(input: Buffer): Promise<Fr> {
     inputFields.push(Fr.fromBuffer(fieldBytes));
   }
 
-
-  console.log('[fields.ts] BarretenbergNative imported:', typeof BarretenbergNative);
-  console.log('[fields.ts] BarretenbergNative keys:', BarretenbergNative ? Object.keys(BarretenbergNative) : 'undefined');
-
-
-console.log('[fields.ts] Full bb-rn module:', bbRnModule);
-console.log('[fields.ts] BarretenbergNative:', bbRnModule.BarretenbergNative);
-console.log('[fields.ts] BarretenbergNative type:', typeof bbRnModule.BarretenbergNative);
-console.log('[fields.ts] BarretenbergNative.initSingleton:', bbRnModule.BarretenbergNative?.initSingleton);
-
   const api = await BarretenbergNative.initSingleton();
   const res = await api.poseidon2Hash(
     inputFields.map(i => new FrBarretenberg(i.toBuffer())), // TODO(#4189): remove this stupid conversion

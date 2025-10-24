@@ -916,8 +916,6 @@ export class BarretenbergApiNative {
     // Pass raw bytes directly (no length prefix needed - bb_rs passes pointer directly to C++)
     const input = Array.from(vkBuf) // Convert Uint8Array to number[] for Swift
 
-    console.log("input length: ", input.length)
-
     if (!nativeModule) {
       throw new Error(
         "Barretenberg native module not available. Make sure bb-swift is properly linked.",

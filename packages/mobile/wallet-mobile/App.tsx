@@ -77,15 +77,16 @@ import {
 
 // Import our React Native storage provider and components
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
+import { testKVStore } from "./test-kv-store"
 
 // Import SQLite for PXE storage
-import { open } from "@op-engineering/op-sqlite"
-import { initializeSQLiteNative, createStore } from "@aztec/kv-store/sqlite"
-import { createLogger } from "@aztec/foundation/log"
-import { PXE_DATA_SCHEMA_VERSION } from "@aztec/pxe/storage"
+// import { open } from "@op-engineering/op-sqlite"
+// import { initializeSQLiteNative, createStore } from "@aztec/kv-store/sqlite"
+// import { createLogger } from "@aztec/foundation/log"
+// import { PXE_DATA_SCHEMA_VERSION } from "@aztec/pxe/storage"
 
 // Initialize SQLite native module for kv-store
-initializeSQLiteNative(open)
+// initializeSQLiteNative(open)
 
 // Create the storage adapter instances
 const asyncStorageAdapter = new AsyncStorageAdapter()
@@ -108,37 +109,48 @@ function AppInner() {
 
   useEffect(() => {
     const initPXE = async () => {
-      const network = await NetworkStorage.get().getNetwork()
+      // ============================================================================
+      // TEMPORARY: Test kv-store directly before initializing PXE
+      // ============================================================================
+      // console.log("🧪 Running kv-store tests before PXE initialization...")
+
+      // await testKVStore()
+      // console.log("🧪 kv-store tests complete, skipping PXE initialization for now")
+      // return // Exit early to skip PXE initialization
+      // ============================================================================
+
+      // const network = await NetworkStorage.get().getNetwork()
       // console.log("network", network)
 
       if (currentNetwork !== null) {
         // Create SQLite store for PXE if we're creating a local PXE (no pxeUrl)
 
-        console.log("Creating SQLite store for PXE...")
-        const storeLogger = createLogger("pxe:data:sqlite")
-        const store = await createStore(
-          currentNetwork.name,
-          PXE_DATA_SCHEMA_VERSION,
-          { dataDirectory: currentNetwork.name, dataStoreMapSizeKB: 128 * 1024 * 1024 },
-          storeLogger,
-        )
-        console.log("SQLite store created")
+        // console.log("Creating SQLite store for PXE...")
+        // const storeLogger = createLogger("pxe:data:sqlite")
+        // const store = await createStore(
+        //   currentNetwork.name,
+        //   PXE_DATA_SCHEMA_VERSION,
+        //   { dataDirectory: currentNetwork.name, dataStoreMapSizeKB: 128 * 1024 * 1024 },
+        //   storeLogger,
+        // )
+        // console.log("SQLite store created")
 
-        const pxe = await initializePXE(store)
+        // const pxe = await initializePXE(store)
+        const pxe = await initializePXE()
         if (pxe) {
           setPXE(pxe)
         }
-        // try {
-        // await initializePXE(store)
-        // } catch (error) {
-        //   console.error("Error initializing PXE", error)
-        //   console.error("Stack trace:", error.error)
-        //   console.error("Stack trace:", error.stack) // ADD THIS
-        //   console.error("Error namestack)")
-        //   console.error("Error name:", error.name)
-        //   console.error("Error message:", error.name)
-        //   console.error("Error message:", error.message)
-        // }
+        //   // try {
+        //   // await initializePXE(store)
+        //   // } catch (error) {
+        //   //   console.error("Error initializing PXE", error)
+        //   //   console.error("Stack trace:", error.error)
+        //   //   console.error("Stack trace:", error.stack) // ADD THIS
+        //   //   console.error("Error namestack)")
+        //   //   console.error("Error name:", error.name)
+        //   //   console.error("Error message:", error.name)
+        //   //   console.error("Error message:", error.message)
+        //   // }
       }
     }
     initPXE()
