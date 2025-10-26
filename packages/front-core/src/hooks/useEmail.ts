@@ -70,70 +70,63 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
   useEffect(() => {
     const initEmailService = async () => {
-      if (!pxe || !aztecNode || !obsidionDeployer) return
-
-      try {
-        const admin = obsidionDeployer
-        if (!admin) return
-
-        const networkId = (await NetworkStorage.get().getNetwork()).id
-
-        const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
-          DEFAULT_CONTRACTS.emailRegistry,
-        )
-        let emailRegistryService
-        if (!emailRegistryAddress) {
-          emailRegistryService = new EmailRegistryService(
-            admin,
-            registryUrl,
-            googleClientId,
-            networkId,
-          )
-        } else {
-          emailRegistryService = new EmailRegistryService(
-            admin,
-            registryUrl,
-            googleClientId,
-            networkId,
-            emailRegistryAddress,
-          )
-        }
-
-        setEmailRegistryService(emailRegistryService)
-      } catch (error) {
-        console.log("Error initializing email registry service", error)
-      }
+      // if (!pxe || !aztecNode || !obsidionDeployer) return
+      // try {
+      //   const admin = obsidionDeployer
+      //   if (!admin) return
+      //   const networkId = (await NetworkStorage.get().getNetwork()).id
+      //   const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
+      //     DEFAULT_CONTRACTS.emailRegistry,
+      //   )
+      //   let emailRegistryService
+      //   if (!emailRegistryAddress) {
+      //     emailRegistryService = new EmailRegistryService(
+      //       admin,
+      //       registryUrl,
+      //       googleClientId,
+      //       networkId,
+      //     )
+      //   } else {
+      //     emailRegistryService = new EmailRegistryService(
+      //       admin,
+      //       registryUrl,
+      //       googleClientId,
+      //       networkId,
+      //       emailRegistryAddress,
+      //     )
+      //   }
+      //   setEmailRegistryService(emailRegistryService)
+      // } catch (error) {
+      //   console.log("Error initializing email registry service", error)
+      // }
     }
     initEmailService()
   }, [pxe, aztecNode, obsidionDeployer])
 
   // periodical check if jwik isn't expired and update jwk if expired
   useEffect(() => {
-    const checkJwikExpiration = async () => {
-      if (!emailRegistryService) return
-
-      await (async () => {
-        const lastUpdate = await LastJwkIdUpdateStorage.get().getLastJwkIdUpdateCheck()
-        if (!lastUpdate) return
-
-        const now = Date.now()
-
-        if (lastUpdate && now - lastUpdate > JWK_UPDATE_INTERVAL) {
-          await emailRegistryService.checkAndUpdateJWK_ID(obsidionAccount)
-          await LastJwkIdUpdateStorage.get().setLastJwkIdUpdateCheck(now)
-        }
-      })()
-    }
-    checkJwikExpiration()
+    // const checkJwikExpiration = async () => {
+    //   if (!emailRegistryService) return
+    //   await (async () => {
+    //     const lastUpdate = await LastJwkIdUpdateStorage.get().getLastJwkIdUpdateCheck()
+    //     if (!lastUpdate) return
+    //     const now = Date.now()
+    //     if (lastUpdate && now - lastUpdate > JWK_UPDATE_INTERVAL) {
+    //       await emailRegistryService.checkAndUpdateJWK_ID(obsidionAccount)
+    //       await LastJwkIdUpdateStorage.get().setLastJwkIdUpdateCheck(now)
+    //     }
+    //   })()
+    // }
+    // checkJwikExpiration()
   }, [emailRegistryService])
 
   useEffect(() => {
-    const getNonce = async () => {
-      if (!pxe) return
-      const blockNumber = await pxe.getBlockNumber()
-      setNonce(blockNumber.toString())
-    }
-    getNonce()
+    // const getNonce = async () => {
+    //   if (!pxe) return
+    //   const blockNumber = await pxe.getBlockNumber()
+    //   setNonce(blockNumber.toString())
+    // }
+    // getNonce()
   }, [pxe])
 
   // Reusable function to process Google credential
@@ -802,50 +795,45 @@ export const useAutoEmailLookup = (
 
   // Initialize debounced lookup function
   useEffect(() => {
-    debouncedLookupRef.current = debounce(async (emailToLookup: string) => {
-      // Skip if invalid email or no lookup function
-      if (!EMAIL_REGEX.test(emailToLookup) || !autoLookupEmailAddress) {
-        return
-      }
-
-      // Skip if we already have a result for this email
-      if (lookupResult?.email === emailToLookup) {
-        return
-      }
-
-      setIsLooking(true)
-      setLookupError(null)
-
-      try {
-        const result = await autoLookupEmailAddress(emailToLookup)
-        setLookupResult({
-          ...result,
-          email: emailToLookup, // Store the email we looked up
-        })
-      } catch (error) {
-        console.error("Auto lookup failed:", error)
-        setLookupError(error instanceof Error ? error.message : "Failed to lookup email")
-        setLookupResult(null)
-      } finally {
-        setIsLooking(false)
-      }
-    }, debounceMs)
-
-    // Cleanup debounced function
-    return () => {
-      debouncedLookupRef.current?.cancel()
-    }
+    // debouncedLookupRef.current = debounce(async (emailToLookup: string) => {
+    //   // Skip if invalid email or no lookup function
+    //   if (!EMAIL_REGEX.test(emailToLookup) || !autoLookupEmailAddress) {
+    //     return
+    //   }
+    //   // Skip if we already have a result for this email
+    //   if (lookupResult?.email === emailToLookup) {
+    //     return
+    //   }
+    //   setIsLooking(true)
+    //   setLookupError(null)
+    //   try {
+    //     const result = await autoLookupEmailAddress(emailToLookup)
+    //     setLookupResult({
+    //       ...result,
+    //       email: emailToLookup, // Store the email we looked up
+    //     })
+    //   } catch (error) {
+    //     console.error("Auto lookup failed:", error)
+    //     setLookupError(error instanceof Error ? error.message : "Failed to lookup email")
+    //     setLookupResult(null)
+    //   } finally {
+    //     setIsLooking(false)
+    //   }
+    // }, debounceMs)
+    // // Cleanup debounced function
+    // return () => {
+    //   debouncedLookupRef.current?.cancel()
+    // }
   }, [autoLookupEmailAddress, debounceMs, lookupResult])
 
   // Trigger lookup when email changes
   useEffect(() => {
-    if (!EMAIL_REGEX.test(email)) return
-    debouncedLookupRef.current?.(email)
-
-    // Cleanup on unmount or email change
-    return () => {
-      debouncedLookupRef.current?.cancel()
-    }
+    // if (!EMAIL_REGEX.test(email)) return
+    // debouncedLookupRef.current?.(email)
+    // // Cleanup on unmount or email change
+    // return () => {
+    //   debouncedLookupRef.current?.cancel()
+    // }
   }, [email])
 
   return {

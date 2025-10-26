@@ -74,7 +74,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     // console.time("createPXEService")
 
     const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
-    console.log("node", node)
+    // console.log("node", node)
     setAztecNode(node)
 
     let newPxe: PXE | null = null
@@ -108,17 +108,17 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
       console.log("pxe client created, waiting for connection...")
     } else {
-      console.log("creating pxe service with config")
+      // console.log("creating pxe service with config")
       const config = getPXEServiceConfig()
-      console.log("config", config)
+      // console.log("config", config)
       config.dataDirectory = network.name
-      console.log("setting data directory")
+      // console.log("setting data directory")
       config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
-      console.log("setting l1 chain id")
+      // console.log("setting l1 chain id")
       config.proverEnabled = isProd
-      console.log("getting l1 contracts")
+      // console.log("getting l1 contracts")
       config.l1Contracts = await node.getL1ContractAddresses()
-      console.log("l1 contracts", config.l1Contracts)
+      // console.log("l1 contracts", config.l1Contracts)
 
       // Pass store to createPXEService if provided (for React Native SQLite)
       const options = store ? { store } : {}

@@ -69,8 +69,8 @@ export class TokenService extends EventEmitter {
 
     // Store the registration promise without awaiting it
     instance.contractRegistrationPromise = Promise.allSettled([
-      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.DAI),
-      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.USDC),
+      // instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.DAI),
+      // instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.USDC),
       instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.WETH),
       instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.tokenDripper),
     ])

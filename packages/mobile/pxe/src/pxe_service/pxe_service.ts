@@ -152,7 +152,7 @@ export class PXEService implements PXE {
         ? createLogger(loggerOrSuffix ? `pxe:service:${loggerOrSuffix}` : `pxe:service`)
         : loggerOrSuffix
 
-    console.log("1")
+    // console.log("1")
     // const packageVersion = getPackageInfo().version
     const packageVersion = "2.0.3"
     const proverEnabled = !!config.proverEnabled

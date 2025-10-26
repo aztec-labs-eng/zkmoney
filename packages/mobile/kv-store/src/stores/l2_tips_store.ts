@@ -37,11 +37,11 @@ export class L2TipsKVStore implements L2BlockStreamEventHandler, L2BlockStreamLo
     if (blockNumber === undefined || blockNumber === 0) {
       return { number: 0, hash: undefined }
     }
-    console.log(`KVStore: Block number found for tag ${tag}: ${blockNumber}`)
+    // console.log(`KVStore: Block number found for tag ${tag}: ${blockNumber}`)
     const blockHash = await this.l2BlockHashesStore.getAsync(blockNumber)
-    console.log(`[L2Tips] Block hash for block number ${blockNumber}: ${blockHash}`)
+    // console.log(`[L2Tips] Block hash for block number ${blockNumber}: ${blockHash}`)
     if (!blockHash) {
-      console.error(`KVStore: Block hash not found for block number ${blockNumber}`)
+      // console.error(`KVStore: Block hash not found for block number ${blockNumber}`)
       throw new Error(`Block hash not found for block number ${blockNumber}`)
     }
 
@@ -49,7 +49,7 @@ export class L2TipsKVStore implements L2BlockStreamEventHandler, L2BlockStreamLo
   }
 
   public async handleBlockStreamEvent(event: L2BlockStreamEvent): Promise<void> {
-    console.log(`[L2Tips] 📨 Handling block stream event: ${event.type}`)
+    // console.log(`[L2Tips] 📨 Handling block stream event: ${event.type}`)
     switch (event.type) {
       // case "blocks-added": {
       //   const blocks = event.blocks.map((b) => b.block)
@@ -60,13 +60,13 @@ export class L2TipsKVStore implements L2BlockStreamEventHandler, L2BlockStreamLo
       //   break
       // }
       case "blocks-added": {
-        console.log(`[L2Tips] 📨 Received ${event.blocks.length} blocks to process`)
+        // console.log(`[L2Tips] 📨 Received ${event.blocks.length} blocks to process`)
         const blocks = event.blocks.map((b) => b.block)
         for (const block of blocks) {
           try {
-            console.log(`[L2Tips] Hashing block ${block.number}...`)
+            // console.log(`[L2Tips] Hashing block ${block.number}...`)
             const hash = await block.header.hash()
-            console.log(`[L2Tips] ✅ Hash for block ${block.number}: ${hash.toString()}`)
+            // console.log(`[L2Tips] ✅ Hash for block ${block.number}: ${hash.toString()}`)
             await this.l2BlockHashesStore.set(block.number, hash.toString())
             const verify = await this.l2BlockHashesStore.getAsync(block.number)
             if (verify !== hash.toString()) {
@@ -74,7 +74,7 @@ export class L2TipsKVStore implements L2BlockStreamEventHandler, L2BlockStreamLo
               console.error(`  Expected: ${hash.toString()}`)
               console.error(`  Got: ${verify}`)
             } else {
-              console.log(`[L2Tips] ✅ Stored hash for block ${block.number}`)
+              // console.log(`[L2Tips] ✅ Stored hash for block ${block.number}`)
             }
           } catch (e) {
             console.error(`[L2Tips] ❌ Failed to hash/store block ${block.number}:`, e)

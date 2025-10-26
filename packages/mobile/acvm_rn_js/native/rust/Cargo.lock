@@ -84,6 +84,7 @@ dependencies = [
  "bn254_blackbox_solver",
  "brillig",
  "brillig_vm",
+ "lazy_static",
  "serde",
  "serde_json",
  "thiserror",

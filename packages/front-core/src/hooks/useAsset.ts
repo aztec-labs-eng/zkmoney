@@ -108,7 +108,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
   }, [tokenService])
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    const { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
+    let { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
       options
 
     const _tokenService = options.tokenService ?? tokenService
@@ -124,7 +124,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       return
     }
 
-    console.log("loadAssets w/ options: ", options)
+    // console.log("loadAssets w/ options: ", options)
     bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
     const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
     setAssetsLoading(true)
@@ -148,7 +148,12 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       return
 
     // Get all tokens, not just current account tokens
-    let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
+    // let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
+    let tokensToLoad = (await TokenStorage.get().getTokens()).filter(
+      (token) => token.symbol !== "WETH",
+    )
+
+    onlyPrivateOrPublic = Visibility.PRIVATE
 
     // if testnet, push faucet assets to tokens (avoiding duplicates)
     if (await NetworkStorage.get().isProd()) {

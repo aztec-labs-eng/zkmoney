@@ -84,14 +84,14 @@ export class Synchronizer implements L2BlockStreamEventHandler {
   // }
 
   public async handleBlockStreamEvent(event: L2BlockStreamEvent): Promise<void> {
-    console.log(`[Synchronizer] 📨 Received event: ${event.type}`)
+    // console.log(`[Synchronizer] 📨 Received event: ${event.type}`)
 
     await this.l2TipsStore.handleBlockStreamEvent(event)
 
     switch (event.type) {
       case "blocks-added": {
         const lastBlock = event.blocks.at(-1)!.block
-        console.log(`[Synchronizer] ✅ Updated pxe last block to ${lastBlock.number}`)
+        // console.log(`[Synchronizer] ✅ Updated pxe last block to ${lastBlock.number}`)
         this.log.verbose(`Updated pxe last block to ${lastBlock.number}`, {
           blockHash: lastBlock.hash(),
           archive: lastBlock.archive.root.toString(),
@@ -101,7 +101,7 @@ export class Synchronizer implements L2BlockStreamEventHandler {
         break
       }
       case "chain-pruned": {
-        console.log(`[Synchronizer] 🔄 Chain pruned at block ${event.block.number}`)
+        // console.log(`[Synchronizer] 🔄 Chain pruned at block ${event.block.number}`)
         this.log.warn(`Pruning data after block ${event.block.number} due to reorg`)
         // We first unnullify and then remove so that unnullified notes that were created after the block number end up deleted.
         const lastSynchedBlockNumber = await this.syncDataProvider.getBlockNumber()
@@ -147,19 +147,19 @@ export class Synchronizer implements L2BlockStreamEventHandler {
 
   public async sync() {
     if (this.isSyncing !== undefined) {
-      console.log(`[Synchronizer] ⏳ Waiting for ongoing sync to finish`)
+      // console.log(`[Synchronizer] ⏳ Waiting for ongoing sync to finish`)
       this.log.debug(`Waiting for the ongoing sync to finish`)
       await this.isSyncing
       return
     }
 
-    console.log(`[Synchronizer] 🔄 Starting sync with node...`)
+    // console.log(`[Synchronizer] 🔄 Starting sync with node...`)
     this.log.debug(`Syncing PXE with the node`)
     const isSyncing = this.doSync()
     this.isSyncing = isSyncing
     try {
       await isSyncing
-      console.log(`[Synchronizer] ✅ Sync complete`)
+      // console.log(`[Synchronizer] ✅ Sync complete`)
     } catch (err) {
       console.error(`[Synchronizer] ❌ Sync failed:`, err)
       throw err
@@ -169,7 +169,7 @@ export class Synchronizer implements L2BlockStreamEventHandler {
   }
 
   private async doSync() {
-    console.log("[Synchronizer] doSync() called")
+    // console.log("[Synchronizer] doSync() called")
     // console.time("[Synchronizer] doSync duration")
     const startTime = Date.now()
     let currentHeader
@@ -185,7 +185,7 @@ export class Synchronizer implements L2BlockStreamEventHandler {
     }
 
     const duration = Date.now() - startTime
-    console.log(`[Synchronizer] doSync duration: ${duration}ms`)
+    // console.log(`[Synchronizer] doSync duration: ${duration}ms`)
     // console.timeEnd("[Synchronizer] doSync duration")
     await this.blockStream.sync()
   }

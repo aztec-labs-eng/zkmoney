@@ -74,7 +74,7 @@ export async function createPXEService(
   const prover = options.prover ?? new BBRNPrivateKernelProver(simulator, proverLogger)
 
   // TODO: we shouldve used/modified pxe/server's createPXEServiceWithSimulator
-  console.log("createStaticProtocolContractsProvider")
+  // console.log("createStaticProtocolContractsProvider")
   const protocolContractsProvider = new StaticProtocolContractsProvider()
 
   const pxeLogger = loggers.pxe

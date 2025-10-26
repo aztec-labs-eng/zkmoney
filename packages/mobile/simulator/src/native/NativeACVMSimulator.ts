@@ -58,9 +58,47 @@ export class NativeACVMSimulator implements CircuitSimulator {
       }
       res = await resumeExecuteUserCircuit(res.token, responses as any)
     }
+
+    console.log(`[NativeACVMSimulator] Raw result from native:`, {
+      partialWitnessLength: res.partialWitness.length,
+      returnWitnessLength: res.returnWitness.length,
+      returnWitnessType: typeof res.returnWitness,
+      returnWitnessIsArray: Array.isArray(res.returnWitness),
+      returnWitness: res.returnWitness,
+      partialWitnessSample: res.partialWitness.slice(0, 5),
+    })
+
+    // Convert partialWitness array to Map
+    const partialWitnessMap = new Map(res.partialWitness)
+    console.log(`[NativeACVMSimulator] Partial witness map size: ${partialWitnessMap.size}`)
+
+    // Map returnWitness indices to their values from partialWitness
+    const returnWitnessMap = new Map(
+      res.returnWitness.map((witnessIndex) => {
+        const value = partialWitnessMap.get(witnessIndex)
+        console.log(`[NativeACVMSimulator] Looking up witness index ${witnessIndex}: ${value}`)
+        if (value === undefined) {
+          console.error(
+            `[NativeACVMSimulator] ❌ Return witness ${witnessIndex} not found in partial witness`,
+          )
+          console.error(
+            `[NativeACVMSimulator] Available witness indices:`,
+            Array.from(partialWitnessMap.keys()),
+          )
+          throw new Error(`Return witness ${witnessIndex} not found in partial witness`)
+        }
+        return [witnessIndex, value]
+      }),
+    )
+
+    console.log(`[NativeACVMSimulator] Return witness map:`, {
+      size: returnWitnessMap.size,
+      entries: Array.from(returnWitnessMap.entries()),
+    })
+
     return {
-      partialWitness: new Map(res.partialWitness),
-      returnWitness: new Map(res.returnWitness.map((val, idx) => [idx, val.toString()])),
+      partialWitness: partialWitnessMap,
+      returnWitness: returnWitnessMap,
     }
   }
 }

@@ -13,6 +13,7 @@ serde_json = "1"
 bincode = "1"
 uuid = { version = "1", features = ["v4"] }
 thiserror = "1"
+lazy_static = "1.4"
 
 # Pin to Noir monorepo commit
 # https://github.com/noir-lang/noir

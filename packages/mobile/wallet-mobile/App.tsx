@@ -93,6 +93,9 @@ const asyncStorageAdapter = new AsyncStorageAdapter()
 const contractServiceStorage = new MobileContractServiceStorage("testnet")
 import { MainPage } from "./src/components"
 import { useAuthenticator, useCommunicator } from "./src/hooks"
+import { testACVM } from "./test-acvm"
+import { testSimulation } from "./test-simulation"
+import { createAztecNodeClient } from "@aztec/aztec.js"
 
 // Mock hooks for React Native (we'll implement these properly later)
 const useWindowDimensions = () => ({ width: 375, height: 812 })
@@ -125,6 +128,10 @@ function AppInner() {
       if (currentNetwork !== null) {
         // Create SQLite store for PXE if we're creating a local PXE (no pxeUrl)
 
+        // // Test ACVM
+        // await testACVM()
+        // return
+
         // console.log("Creating SQLite store for PXE...")
         // const storeLogger = createLogger("pxe:data:sqlite")
         // const store = await createStore(
@@ -139,7 +146,11 @@ function AppInner() {
         const pxe = await initializePXE()
         if (pxe) {
           setPXE(pxe)
+
+          // const node = createAztecNodeClient(currentNetwork.nodeUrl)
+          // await testSimulation(pxe, node)
         }
+
         //   // try {
         //   // await initializePXE(store)
         //   // } catch (error) {
