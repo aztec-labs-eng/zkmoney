@@ -747,6 +747,9 @@ importers:
       '@aztec/noir-protocol-circuits-types':
         specifier: 2.0.3
         version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
+      '@aztec/noirc_abi_rn':
+        specifier: workspace:../noirc_abi_rn
+        version: link:../noirc_abi_rn
       '@aztec/protocol-contracts':
         specifier: 2.0.3
         version: 2.0.3(debug@4.4.3)(typescript@5.7.3)

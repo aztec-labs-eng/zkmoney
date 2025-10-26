@@ -98,6 +98,17 @@ target 'walletmobile' do
       end
     end
     
+    # Allow duplicate Rust runtime symbols from multiple static libraries
+    installer.pods_project.targets.each do |target|
+      if target.name == 'walletmobile'
+        target.build_configurations.each do |config|
+          # Add linker flag to allow duplicate Rust std symbols
+          config.build_settings['OTHER_LDFLAGS'] ||= '$(inherited)'
+          config.build_settings['OTHER_LDFLAGS'] += ' -Wl,-allow_duplicate_symbols'
+        end
+      end
+    end
+    
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|

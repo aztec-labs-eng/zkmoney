@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.platforms    = { :ios => "15.1" }
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
-  s.source_files = 'ios/NoircAbiNative.{h,m,mm,swift}'
+  s.source_files = 'ios/NoircAbiNative.{h,swift}'
   s.requires_arc = true
 
   # React Native dependencies (New Architecture compatible)

@@ -19,11 +19,11 @@ type RNExecutionStep = {
   vk: Uint8Array
 }
 
-function toRNExecutionStep(step: PrivateExecutionStep): RNExecutionStep {
+async function toRNExecutionStep(step: PrivateExecutionStep): Promise<RNExecutionStep> {
   return {
     functionName: step.functionName,
     bytecode: ungzip(step.bytecode),
-    witness: ungzip(serializeWitness(step.witness)),
+    witness: ungzip(await serializeWitness(step.witness)),
     vk: step.vk,
   }
 }
@@ -50,7 +50,7 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
   public override async createClientIvcProof(
     executionSteps: PrivateExecutionStep[],
   ): Promise<ClientIvcProof> {
-    const steps = executionSteps.map(toRNExecutionStep)
+    const steps = await Promise.all(executionSteps.map(toRNExecutionStep))
     const ivcInputs = packSteps(steps)
     const [proof] = await this.api.acirProveAztecClient(ivcInputs)
     return new ClientIvcProof(Buffer.from(proof))
