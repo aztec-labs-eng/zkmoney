@@ -11,6 +11,7 @@
       "@aztec/kv-store": "workspace:*",
       "@aztec/bb-prover": "workspace:*",
       "@aztec/noir-acvm_js": "workspace:../acvm_rn_js",
+      "@aztec/noir-noirc_abi": "workspace:../noirc_abi_rn",
       "@aztec/bb.js": "workspace:../bb-rn.js",
       "@obsidion/front-core": "workspace:../front-core-mobile",
       "@obsidion/sdk": "workspace:../aztec-contracts-mobile"

@@ -25,6 +25,15 @@ pre_install do |installer|
     ok = system("cd #{acvm_dir} && pnpm run build:xcframework")
     raise "Failed to build ACVMRN.xcframework" unless ok && File.exist?(xc_path)
   end
+
+  noirc_abi_dir = File.join(__dir__, '..', '..', 'noirc_abi_rn')
+  noirc_abi_xc_path = File.join(noirc_abi_dir, 'XCFrameworks', 'NoircAbiRN.xcframework')
+
+  unless File.exist?(noirc_abi_xc_path)
+    Pod::UI.puts "Building NoircAbiRN.xcframework..."
+    ok = system("cd #{noirc_abi_dir} && pnpm run build:xcframework")
+    raise "Failed to build NoircAbiRN.xcframework" unless ok && File.exist?(noirc_abi_xc_path)
+  end
 end
 
 target 'walletmobile' do
@@ -41,6 +50,7 @@ target 'walletmobile' do
   pod 'BBSwift', :path => '../../bb-swift'
   pod 'bb-rn', :path => '../../bb-rn.js'
   pod 'acvm-rn', :path => '../../acvm_rn_js'
+  pod 'noirc-abi-rn', :path => '../../noirc_abi_rn'
   
   # Explicitly add native modules for pnpm monorepo compatibility
   pod 'RNCAsyncStorage', :path => '../node_modules/@react-native-async-storage/async-storage'
@@ -93,9 +103,9 @@ target 'walletmobile' do
       target.build_configurations.each do |config|
         config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
         
-        # Only use Swift 6.0 for our custom modules (BBSwift, bb-rn, acvm-rn)
+        # Only use Swift 6.0 for our custom modules (BBSwift, bb-rn, acvm-rn, noirc-abi-rn)
         # Use Swift 5.x for everything else to avoid concurrency errors
-        if target.name == 'BBSwift' || target.name == 'bb-rn' || target.name == 'acvm-rn'
+        if target.name == 'BBSwift' || target.name == 'bb-rn' || target.name == 'acvm-rn' || target.name == 'noirc-abi-rn'
           config.build_settings['SWIFT_VERSION'] = '6.0'
           # Disable C++ interop to avoid CxxStdlib iOS 16.0 requirement with Xcode 16
           config.build_settings['SWIFT_OBJC_INTEROP_MODE'] = 'objc'

@@ -84,6 +84,7 @@ config.resolver.alias = {
   "@aztec/bb.js": path.resolve(__dirname, "../bb-rn.js/dest/index.js"),
   "bb-rn.js": path.resolve(__dirname, "../bb-rn.js/dest/index.js"),
   "@aztec/noir-acvm_js": path.resolve(__dirname, "../acvm_rn_js/dest/index.js"),
+  "@aztec/noir-noirc_abi": path.resolve(__dirname, "../noirc_abi_rn/dest/index.js"),
   // Force a single react-native instance from wallet-mobile
   // "react-native": path.resolve(__dirname, "node_modules/react-native"),
   // "react-native": rnRoot,

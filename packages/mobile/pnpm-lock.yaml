@@ -11,6 +11,7 @@ overrides:
   '@aztec/kv-store': workspace:*
   '@aztec/bb-prover': workspace:*
   '@aztec/noir-acvm_js': workspace:../acvm_rn_js
+  '@aztec/noir-noirc_abi': workspace:../noirc_abi_rn
   '@aztec/bb.js': workspace:../bb-rn.js
   '@obsidion/front-core': workspace:../front-core-mobile
   '@obsidion/sdk': workspace:../aztec-contracts-mobile
@@ -77,8 +78,8 @@ importers:
         specifier: workspace:*
         version: link:../foundation
       '@aztec/noir-noirc_abi':
-        specifier: 2.0.3
-        version: 2.0.3
+        specifier: workspace:../noirc_abi_rn
+        version: link:../noirc_abi_rn
       '@aztec/noir-protocol-circuits-types':
         specifier: 2.0.3
         version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
@@ -333,7 +334,7 @@ importers:
         version: 10.1.8(eslint@9.38.0(jiti@1.21.7))
       eslint-plugin-import:
         specifier: ^2.31.0
-        version: 2.32.0(@typescript-eslint/parser@8.46.2(eslint@9.38.0(jiti@1.21.7))(typescript@5.7.3))(eslint@9.38.0(jiti@1.21.7))
+        version: 2.32.0(eslint@9.38.0(jiti@1.21.7))
       eslint-plugin-jsdoc:
         specifier: ^50.6.14
         version: 50.8.0(eslint@9.38.0(jiti@1.21.7))
@@ -504,6 +505,25 @@ importers:
         specifier: ^5.3.3
         version: 5.7.3
 
+  noirc_abi_rn:
+    dependencies:
+      tslib:
+        specifier: ^2.4.0
+        version: 2.8.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.18.12
+      react:
+        specifier: 18.2.0
+        version: 18.2.0
+      react-native:
+        specifier: 0.74.5
+        version: 0.74.5(@babel/core@7.28.4)(@babel/preset-env@7.28.3(@babel/core@7.28.4))(@types/react@18.3.26)(react@18.2.0)
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
   pxe:
     dependencies:
       '@aztec/bb-prover':
@@ -613,8 +633,8 @@ importers:
         specifier: workspace:../acvm_rn_js
         version: link:../acvm_rn_js
       '@aztec/noir-noirc_abi':
-        specifier: 2.0.3
-        version: 2.0.3
+        specifier: workspace:../noirc_abi_rn
+        version: link:../noirc_abi_rn
       '@aztec/noir-protocol-circuits-types':
         specifier: 2.0.3
         version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
@@ -1010,9 +1030,6 @@ packages:
   '@aztec/noir-noir_codegen@2.0.3':
     resolution: {integrity: sha512-wPKroQazBfzngSMpUlWeF36Bf6CFmD6Mrly3KL3q0ebOoDwyzquhrLLXgHcpCBQo8R0ZruK/O3sVAiF4rFzGTg==}
     hasBin: true
-
-  '@aztec/noir-noirc_abi@2.0.3':
-    resolution: {integrity: sha512-6Ghb5l8vFV6L7mdJmp0fL9P6O6SBq2S6MTO0Jtvs5kF+De/qHxvp3GCtbUswoSBfqo3s5JbJyyTzDbM8V6SkZw==}
 
   '@aztec/noir-protocol-circuits-types@2.0.3':
     resolution: {integrity: sha512-E3X0NsIrTqrjqE8w10iOpMmrMruWn8OnjPJ/Y8fY45zOwvrn/vC+MeEkWuO5jLFVb225xI2k+a0EP7APiirpqg==}
@@ -9512,10 +9529,6 @@ snapshots:
       glob: 11.0.3
       ts-command-line-args: 2.5.1
 
-  '@aztec/noir-noirc_abi@2.0.3':
-    dependencies:
-      '@aztec/noir-types': 2.0.3
-
   '@aztec/noir-protocol-circuits-types@2.0.3(debug@4.4.3)(typescript@5.7.3)':
     dependencies:
       '@aztec/blob-lib': 2.0.3
@@ -9523,7 +9536,7 @@ snapshots:
       '@aztec/foundation': link:foundation
       '@aztec/noir-acvm_js': link:../acvm_rn_js
       '@aztec/noir-noir_codegen': 2.0.3
-      '@aztec/noir-noirc_abi': 2.0.3
+      '@aztec/noir-noirc_abi': link:../noirc_abi_rn
       '@aztec/noir-types': 2.0.3
       '@aztec/stdlib': 2.0.3(debug@4.4.3)(typescript@5.7.3)
       change-case: 5.4.4
@@ -9575,7 +9588,7 @@ snapshots:
       '@aztec/ethereum': 2.0.3(debug@4.4.3)(typescript@5.7.3)
       '@aztec/foundation': link:foundation
       '@aztec/l1-artifacts': 2.0.3
-      '@aztec/noir-noirc_abi': 2.0.3
+      '@aztec/noir-noirc_abi': link:../noirc_abi_rn
       '@google-cloud/storage': 7.17.2
       axios: 1.12.2(debug@4.4.3)
       json-stringify-deterministic: 1.0.12
@@ -11165,7 +11178,7 @@ snapshots:
       fs-extra: 10.1.0
       http-call: 5.3.0
       semver: 7.5.4
-      tslib: 2.6.2
+      tslib: 2.8.1
     transitivePeerDependencies:
       - '@swc/core'
       - '@swc/wasm'
@@ -11777,7 +11790,7 @@ snapshots:
       strip-ansi: 6.0.1
       supports-color: 8.1.1
       supports-hyperlinks: 2.3.0
-      tslib: 2.6.2
+      tslib: 2.8.1
       widest-line: 3.1.0
       wrap-ansi: 7.0.0
 
@@ -11807,7 +11820,7 @@ snapshots:
       supports-color: 8.1.1
       supports-hyperlinks: 2.3.0
       ts-node: 10.9.2(@swc/core@1.13.5)(@types/node@22.18.12)(typescript@5.7.3)
-      tslib: 2.6.2
+      tslib: 2.8.1
       widest-line: 3.1.0
       wordwrap: 1.0.0
       wrap-ansi: 7.0.0
@@ -14998,17 +15011,16 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-module-utils@2.12.1(@typescript-eslint/parser@8.46.2(eslint@9.38.0(jiti@1.21.7))(typescript@5.7.3))(eslint-import-resolver-node@0.3.9)(eslint@9.38.0(jiti@1.21.7)):
+  eslint-module-utils@2.12.1(eslint-import-resolver-node@0.3.9)(eslint@9.38.0(jiti@1.21.7)):
     dependencies:
       debug: 3.2.7
     optionalDependencies:
-      '@typescript-eslint/parser': 8.46.2(eslint@9.38.0(jiti@1.21.7))(typescript@5.7.3)
       eslint: 9.38.0(jiti@1.21.7)
       eslint-import-resolver-node: 0.3.9
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.46.2(eslint@9.38.0(jiti@1.21.7))(typescript@5.7.3))(eslint@9.38.0(jiti@1.21.7)):
+  eslint-plugin-import@2.32.0(eslint@9.38.0(jiti@1.21.7)):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.1.9
@@ -15019,7 +15031,7 @@ snapshots:
       doctrine: 2.1.0
       eslint: 9.38.0(jiti@1.21.7)
       eslint-import-resolver-node: 0.3.9
-      eslint-module-utils: 2.12.1(@typescript-eslint/parser@8.46.2(eslint@9.38.0(jiti@1.21.7))(typescript@5.7.3))(eslint-import-resolver-node@0.3.9)(eslint@9.38.0(jiti@1.21.7))
+      eslint-module-utils: 2.12.1(eslint-import-resolver-node@0.3.9)(eslint@9.38.0(jiti@1.21.7))
       hasown: 2.0.2
       is-core-module: 2.16.1
       is-glob: 4.0.3
@@ -15030,8 +15042,6 @@ snapshots:
       semver: 6.3.1
       string.prototype.trimend: 1.0.9
       tsconfig-paths: 3.15.0
-    optionalDependencies:
-      '@typescript-eslint/parser': 8.46.2(eslint@9.38.0(jiti@1.21.7))(typescript@5.7.3)
     transitivePeerDependencies:
       - eslint-import-resolver-typescript
       - eslint-import-resolver-webpack
@@ -15793,12 +15803,12 @@ snapshots:
   graphql-tag@2.12.6(graphql@15.8.0):
     dependencies:
       graphql: 15.8.0
-      tslib: 2.6.2
+      tslib: 2.8.1
 
   graphql-tag@2.12.6(graphql@16.8.1):
     dependencies:
       graphql: 16.8.1
-      tslib: 2.6.2
+      tslib: 2.8.1
 
   graphql@15.8.0: {}
 

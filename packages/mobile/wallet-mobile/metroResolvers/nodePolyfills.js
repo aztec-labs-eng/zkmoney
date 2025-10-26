@@ -58,10 +58,11 @@ const tryResolveNodePolyfill = (moduleName) => {
       type: "sourceFile",
     }
   }
-  // Mock @aztec/noir-noirc_abi to avoid WASM
+
+  // Resolve @aztec/noir-noirc_abi to noirc_abi_rn
   if (moduleName === "@aztec/noir-noirc_abi") {
     return {
-      filePath: path.resolve(__dirname, "../mocks/@aztec/noir-noirc_abi.ts"),
+      filePath: path.resolve(__dirname, "../../noirc_abi_rn/dest/index.js"),
       type: "sourceFile",
     }
   }

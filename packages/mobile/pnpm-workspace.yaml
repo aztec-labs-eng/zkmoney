@@ -3,6 +3,7 @@ packages:
   - bb-swift
   - bb-rn.js
   - acvm_rn_js
+  - noirc_abi_rn
   - simulator
   - kv-store
   - bb-prover

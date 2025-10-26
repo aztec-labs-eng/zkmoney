@@ -132,7 +132,7 @@ tryResolveFoundation("@aztec/foundation/fields")  → foundation/dest/fields.js
 - `@aztec/ethereum` → `mocks/@aztec/ethereum.ts` (L1 deployment, Node.js only)
 - `@aztec/bb.js` → `mocks/@aztec/bb.js/index.ts` (we use bb-rn.js instead)
 - `@aztec/noir-acvm_js` → `mocks/@aztec/noir-acvm_js.ts` (we use acvm_rn_js)
-- `@aztec/noir-noirc_abi` → `mocks/@aztec/noir-noirc_abi.ts` (avoid WASM)
+- `@aztec/noir-noirc_abi` → `noirc_abi_rn/dest/index.js` (we use noirc_abi_rn native module)
 - `ethers/utils` → `mocks/ethers-utils-mock.js` (ethers v6 compatibility)
 - `svelte/store` → `mocks/svelte-store-mock.js` (not compatible with RN)
 
