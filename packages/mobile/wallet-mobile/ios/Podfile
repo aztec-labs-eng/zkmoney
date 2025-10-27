@@ -92,6 +92,7 @@ target 'walletmobile' do
   pod 'op-sqlite', :path => '../node_modules/@op-engineering/op-sqlite'
   # pod 'op-sqlite', :podspec => './local-podspecs/op-sqlite.podspec.json' # need "op-sqlite": {} to mobile/package.json?
   # pod 'op-sqlite', :podspec => './local-podspecs/op-sqlite.podspec'
+  pod 'RNFS', :path => '../node_modules/react-native-fs'
 
   post_install do |installer|
     react_native_post_install(

@@ -10,7 +10,7 @@ import { BBPrivateKernelProver } from "../bb_private_kernel_prover.js"
 import { BundleArtifactProvider } from "@aztec/noir-protocol-circuits-types/client/bundle"
 
 // Import from bb-rn.js. We import direct source path to avoid ESM resolution pitfalls in workspace builds.
-import { BarretenbergApiNative } from "bb-rn.js"
+import { BarretenbergApiNative, Crs, GrumpkinCrs, type ProgressCallback } from "bb-rn.js"
 
 type RNExecutionStep = {
   functionName: string
@@ -52,8 +52,11 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
   /**
    * Ensures the CRS (Common Reference String) is initialized before proving.
    * The CRS is required by Barretenberg to generate zero-knowledge proofs.
+   *
+   * This downloads the CRS from Aztec's CDN and caches it locally on first use.
+   * Subsequent calls will use the cached version.
    */
-  private async ensureCRSInitialized(): Promise<void> {
+  private async ensureCRSInitialized(onProgress?: ProgressCallback): Promise<void> {
     if (this.crsInitialized) {
       return
     }
@@ -63,27 +66,30 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
 
     try {
       // For ClientIVC (Aztec Client proving), we need both BN254 and Grumpkin CRS
-      // The size 2^20 (1048576) is standard for Aztec
-      const srsSize = 2 ** 20 // ~1M points for BN254
-      const grumpkinSize = 2 ** 16 // ~65K points for Grumpkin
+      // The size 2^20 (1048576) is standard for Aztec circuits
+      const srsSize = 2 ** 20 // ~2M points for BN254 (524 MB G1 data + 128 bytes G2)
+      const grumpkinSize = 2 ** 16 + 1 // ~65537 points for Grumpkin (4 MB G1 data)
 
-      console.log(`[BBRNPrivateKernelProver] Initializing BN254 SRS (size: ${srsSize})...`)
-      // Note: The actual CRS data loading happens inside the native library
-      // These calls tell Barretenberg to initialize from its embedded CRS
-      await this.api.srsInitSrs(
-        new Uint8Array(0), // Empty buffer - native lib loads from embedded data
-        srsSize,
-        new Uint8Array(0), // Empty G2 buffer
+      console.log(
+        `[BBRNPrivateKernelProver] 📥 Downloading/loading BN254 CRS (${srsSize} points)...`,
       )
+      const crs = await Crs.new(srsSize, onProgress)
 
-      console.log(`[BBRNPrivateKernelProver] Initializing Grumpkin SRS (size: ${grumpkinSize})...`)
-      await this.api.srsInitGrumpkinSrs(
-        new Uint8Array(0), // Empty buffer - native lib loads from embedded data
-        grumpkinSize,
+      console.log(`[BBRNPrivateKernelProver] Initializing BN254 SRS in native library...`)
+      await this.api.srsInitSrs(crs.getG1Data(), srsSize, crs.getG2Data())
+      console.log(`[BBRNPrivateKernelProver] ✅ BN254 SRS initialized`)
+
+      console.log(
+        `[BBRNPrivateKernelProver] 📥 Downloading/loading Grumpkin CRS (${grumpkinSize} points)...`,
       )
+      const grumpkinCrs = await GrumpkinCrs.new(grumpkinSize, onProgress)
+
+      console.log(`[BBRNPrivateKernelProver] Initializing Grumpkin SRS in native library...`)
+      await this.api.srsInitGrumpkinSrs(grumpkinCrs.getG1Data(), grumpkinSize)
+      console.log(`[BBRNPrivateKernelProver] ✅ Grumpkin SRS initialized`)
 
       this.crsInitialized = true
-      console.log(`[BBRNPrivateKernelProver] ✅ CRS initialized successfully`)
+      console.log(`[BBRNPrivateKernelProver] ✅ CRS initialization complete`)
       this.log.info("CRS initialization complete")
     } catch (error) {
       console.error(`[BBRNPrivateKernelProver] ❌ CRS initialization failed:`, error)

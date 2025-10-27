@@ -450,8 +450,14 @@ class BBNative: NSObject {
             return BBSwift.acirProveAndVerifyMegaHonk(constraintSystemBuf: constraintSystemBuf, witnessBuf: witnessBuf)
             
         case "acir_prove_aztec_client":
+            NSLog("[BBNative] 🔵 acir_prove_aztec_client: Starting")
             let ivcInputsBuf = try parseData(args[0])
-            return BBSwift.acirProveAztecClient(ivcInputsBuf: ivcInputsBuf)
+            NSLog("[BBNative] 🔵 acir_prove_aztec_client: Parsed input (%d bytes), calling BBSwift", ivcInputsBuf.count)
+            let result = BBSwift.acirProveAztecClient(ivcInputsBuf: ivcInputsBuf)
+            NSLog("[BBNative] 🔵 acir_prove_aztec_client: BBSwift returned %d results", result.count)
+            let mapped = result.map { Array($0) }
+            NSLog("[BBNative] 🔵 acir_prove_aztec_client: Mapped to arrays (proof: %d bytes, vk: %d bytes)", mapped[0].count, mapped[1].count)
+            return mapped
             
         case "acir_verify_aztec_client":
             let proofBuf = try parseData(args[0])
@@ -497,7 +503,8 @@ class BBNative: NSObject {
             let acirComposerPtr = try parsePtr(args[0])
             let proofBuf = try parseData(args[1])
             let numInnerPublicInputs = try parseUInt32(args[2])
-            return BBSwift.acirSerializeProofIntoFields(acirComposerPtr: acirComposerPtr.value, proofBuf: proofBuf, numInnerPublicInputs: numInnerPublicInputs)
+            let result = BBSwift.acirSerializeProofIntoFields(acirComposerPtr: acirComposerPtr.value, proofBuf: proofBuf, numInnerPublicInputs: numInnerPublicInputs)
+            return result.map { Array($0) }
             
         case "acir_serialize_verification_key_into_fields":
             let acirComposerPtr = try parsePtr(args[0])
@@ -575,15 +582,37 @@ class BBNative: NSObject {
             
         case "acir_proof_as_fields_ultra_honk":
             let proofBuf = try parseData(args[0])
-            return BBSwift.acirProofAsFieldsUltraHonk(proofBuf: proofBuf)
+            let result = BBSwift.acirProofAsFieldsUltraHonk(proofBuf: proofBuf)
+            return result.map { Array($0) }
             
         case "acir_vk_as_fields_ultra_honk":
             let vkBuf = try parseData(args[0])
-            return BBSwift.acirVkAsFieldsUltraHonk(vkBuf: vkBuf)
+            let result = BBSwift.acirVkAsFieldsUltraHonk(vkBuf: vkBuf)
+            return result.map { Array($0) }
             
         case "acir_gates_aztec_client":
             let ivcInputsBuf = try parseData(args[0])
             return BBSwift.acirGatesAztecClient(ivcInputsBuf: ivcInputsBuf)
+            
+        // MARK: SRS Functions
+        case "srs_init_srs":
+            NSLog("[BBNative] 🔵 srs_init_srs: Starting")
+            let pointsBuf = try parseData(args[0])
+            let numPoints = try parseUInt32(args[1])
+            let g2PointBuf = try parseData(args[2])
+            NSLog("[BBNative] 🔵 srs_init_srs: Calling BBSwift with %d points (%d bytes G1, %d bytes G2)", numPoints, pointsBuf.count, g2PointBuf.count)
+            BBSwift.srsInitSrs(pointsBuf: pointsBuf, numPoints: numPoints, g2PointBuf: g2PointBuf)
+            NSLog("[BBNative] 🔵 srs_init_srs: Complete")
+            return [] // void return
+            
+        case "srs_init_grumpkin_srs":
+            NSLog("[BBNative] 🔵 srs_init_grumpkin_srs: Starting")
+            let pointsBuf = try parseData(args[0])
+            let numPoints = try parseUInt32(args[1])
+            NSLog("[BBNative] 🔵 srs_init_grumpkin_srs: Calling BBSwift with %d points (%d bytes)", numPoints, pointsBuf.count)
+            BBSwift.srsInitGrumpkinSrs(pointsBuf: pointsBuf, numPoints: numPoints)
+            NSLog("[BBNative] 🔵 srs_init_grumpkin_srs: Complete")
+            return [] // void return
             
         // MARK: ACIR Proving Functions (Stubs - BBSwift doesn't expose these yet)
         case "acir_prove_ultra_honk",

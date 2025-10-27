@@ -50,7 +50,7 @@ export DISABLE_AZTEC_VM=1
 export BB_DISABLE_TESTING=1
 
 # Disable multithreading - simpler and faster for mobile
-export BB_DISABLE_MULTITHREADING=1
+# export BB_DISABLE_MULTITHREADING=1
 
 # Build the barretenberg library target (needed for Swift bridge)
 # The bb executable doesn't expose FFI symbols that Swift needs

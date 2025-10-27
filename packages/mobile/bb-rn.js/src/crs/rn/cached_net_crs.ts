@@ -1,0 +1,291 @@
+/**
+ * React Native CRS downloader with filesystem caching
+ * Adapted from browser/cached_net_crs.ts to use react-native-fs instead of IndexedDB
+ */
+
+import RNFS from "react-native-fs"
+
+const CRS_URLS = {
+  BN254_G1: "https://crs.aztec.network/g1.dat",
+  BN254_G2: "https://crs.aztec.network/g2.dat",
+  GRUMPKIN_G1: "https://crs.aztec.network/grumpkin_g1.dat",
+} as const
+
+const BYTES_PER_POINT = 64
+
+export type ProgressCallback = (downloaded: number, total: number, phase: string) => void
+
+/**
+ * Downloader for BN254 CRS from the web with filesystem caching
+ */
+export class CachedNetCrs {
+  private g1Data!: Uint8Array
+  private g2Data!: Uint8Array
+  private cacheDir: string
+
+  constructor(public readonly numPoints: number) {
+    this.cacheDir = `${RNFS.LibraryDirectoryPath}/aztec-crs`
+  }
+
+  static async new(numPoints: number, onProgress?: ProgressCallback) {
+    const crs = new CachedNetCrs(numPoints)
+    await crs.init(onProgress)
+    return crs
+  }
+
+  /**
+   * Initialize CRS - download if not cached, load from cache otherwise
+   */
+  async init(onProgress?: ProgressCallback) {
+    await this.ensureCacheDir()
+
+    const g1Path = `${this.cacheDir}/bn254_g1_${this.numPoints}.dat`
+    const g2Path = `${this.cacheDir}/bn254_g2.dat`
+
+    const g1DataLength = this.numPoints * BYTES_PER_POINT
+
+    // Check and load/download G1
+    const g1Exists = await RNFS.exists(g1Path)
+    if (g1Exists) {
+      const stat = await RNFS.stat(g1Path)
+      if (Number(stat.size) === g1DataLength) {
+        console.log(`[CachedNetCrs] Loading BN254 G1 from cache (${this.numPoints} points)`)
+        this.g1Data = await this.loadFromFile(g1Path)
+      } else {
+        console.log(`[CachedNetCrs] Cached BN254 G1 size mismatch, re-downloading...`)
+        this.g1Data = await this.downloadG1Data(g1Path, onProgress)
+      }
+    } else {
+      console.log(`[CachedNetCrs] Downloading BN254 G1 (${this.numPoints} points)...`)
+      this.g1Data = await this.downloadG1Data(g1Path, onProgress)
+    }
+
+    // Check and load/download G2
+    const g2Exists = await RNFS.exists(g2Path)
+    if (g2Exists) {
+      console.log(`[CachedNetCrs] Loading BN254 G2 from cache`)
+      this.g2Data = await this.loadFromFile(g2Path)
+    } else {
+      console.log(`[CachedNetCrs] Downloading BN254 G2...`)
+      this.g2Data = await this.downloadG2Data(g2Path, onProgress)
+    }
+
+    console.log(`[CachedNetCrs] ✅ Initialization complete`)
+  }
+
+  /**
+   * Download G1 data with byte range
+   */
+  private async downloadG1Data(
+    destPath: string,
+    onProgress?: ProgressCallback,
+  ): Promise<Uint8Array> {
+    const g1End = this.numPoints * BYTES_PER_POINT - 1
+    const totalBytes = g1End + 1
+
+    const downloadOptions = {
+      fromUrl: CRS_URLS.BN254_G1,
+      toFile: destPath,
+      headers: {
+        Range: `bytes=0-${g1End}`,
+      },
+      progressDivider: 10,
+      progress: (res: any) => {
+        onProgress?.(res.bytesWritten, totalBytes, "BN254 G1")
+      },
+    }
+
+    const result = await RNFS.downloadFile(downloadOptions).promise
+
+    if (result.statusCode !== 206 && result.statusCode !== 200) {
+      throw new Error(`Download failed with status ${result.statusCode}`)
+    }
+
+    return await this.loadFromFile(destPath)
+  }
+
+  /**
+   * Download full G2 data (small file)
+   */
+  private async downloadG2Data(
+    destPath: string,
+    onProgress?: ProgressCallback,
+  ): Promise<Uint8Array> {
+    const downloadOptions = {
+      fromUrl: CRS_URLS.BN254_G2,
+      toFile: destPath,
+      progressDivider: 10,
+      progress: (res: any) => {
+        onProgress?.(res.bytesWritten, 128, "BN254 G2")
+      },
+    }
+
+    const result = await RNFS.downloadFile(downloadOptions).promise
+
+    if (result.statusCode !== 200) {
+      throw new Error(`Download failed with status ${result.statusCode}`)
+    }
+
+    return await this.loadFromFile(destPath)
+  }
+
+  /**
+   * Load binary data from file
+   */
+  private async loadFromFile(filePath: string): Promise<Uint8Array> {
+    const base64 = await RNFS.readFile(filePath, "base64")
+    return this.base64ToUint8Array(base64)
+  }
+
+  /**
+   * Convert base64 to Uint8Array
+   */
+  private base64ToUint8Array(base64: string): Uint8Array {
+    const binaryString = atob(base64)
+    const bytes = new Uint8Array(binaryString.length)
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+    return bytes
+  }
+
+  /**
+   * Ensure cache directory exists
+   */
+  private async ensureCacheDir(): Promise<void> {
+    const exists = await RNFS.exists(this.cacheDir)
+    if (!exists) {
+      await RNFS.mkdir(this.cacheDir)
+    }
+  }
+
+  /**
+   * G1 points data for prover key
+   */
+  getG1Data(): Uint8Array {
+    return this.g1Data
+  }
+
+  /**
+   * G2 points data for verification key
+   */
+  getG2Data(): Uint8Array {
+    return this.g2Data
+  }
+}
+
+/**
+ * Downloader for Grumpkin CRS from the web with filesystem caching
+ */
+export class CachedNetGrumpkinCrs {
+  private g1Data!: Uint8Array
+  private cacheDir: string
+
+  constructor(public readonly numPoints: number) {
+    this.cacheDir = `${RNFS.LibraryDirectoryPath}/aztec-crs`
+  }
+
+  static async new(numPoints: number, onProgress?: ProgressCallback) {
+    const crs = new CachedNetGrumpkinCrs(numPoints)
+    await crs.init(onProgress)
+    return crs
+  }
+
+  /**
+   * Initialize CRS - download if not cached, load from cache otherwise
+   */
+  async init(onProgress?: ProgressCallback) {
+    await this.ensureCacheDir()
+
+    const g1Path = `${this.cacheDir}/grumpkin_g1_${this.numPoints}.dat`
+    const g1DataLength = this.numPoints * BYTES_PER_POINT
+
+    // Check and load/download G1
+    const g1Exists = await RNFS.exists(g1Path)
+    if (g1Exists) {
+      const stat = await RNFS.stat(g1Path)
+      if (Number(stat.size) === g1DataLength) {
+        console.log(
+          `[CachedNetGrumpkinCrs] Loading Grumpkin G1 from cache (${this.numPoints} points)`,
+        )
+        this.g1Data = await this.loadFromFile(g1Path)
+      } else {
+        console.log(`[CachedNetGrumpkinCrs] Cached Grumpkin G1 size mismatch, re-downloading...`)
+        this.g1Data = await this.downloadG1Data(g1Path, onProgress)
+      }
+    } else {
+      console.log(`[CachedNetGrumpkinCrs] Downloading Grumpkin G1 (${this.numPoints} points)...`)
+      this.g1Data = await this.downloadG1Data(g1Path, onProgress)
+    }
+
+    console.log(`[CachedNetGrumpkinCrs] ✅ Initialization complete`)
+  }
+
+  /**
+   * Download G1 data with byte range
+   */
+  private async downloadG1Data(
+    destPath: string,
+    onProgress?: ProgressCallback,
+  ): Promise<Uint8Array> {
+    const g1End = this.numPoints * BYTES_PER_POINT - 1
+    const totalBytes = g1End + 1
+
+    const downloadOptions = {
+      fromUrl: CRS_URLS.GRUMPKIN_G1,
+      toFile: destPath,
+      headers: {
+        Range: `bytes=0-${g1End}`,
+      },
+      progressDivider: 10,
+      progress: (res: any) => {
+        onProgress?.(res.bytesWritten, totalBytes, "Grumpkin G1")
+      },
+    }
+
+    const result = await RNFS.downloadFile(downloadOptions).promise
+
+    if (result.statusCode !== 206 && result.statusCode !== 200) {
+      throw new Error(`Download failed with status ${result.statusCode}`)
+    }
+
+    return await this.loadFromFile(destPath)
+  }
+
+  /**
+   * Load binary data from file
+   */
+  private async loadFromFile(filePath: string): Promise<Uint8Array> {
+    const base64 = await RNFS.readFile(filePath, "base64")
+    return this.base64ToUint8Array(base64)
+  }
+
+  /**
+   * Convert base64 to Uint8Array
+   */
+  private base64ToUint8Array(base64: string): Uint8Array {
+    const binaryString = atob(base64)
+    const bytes = new Uint8Array(binaryString.length)
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+    return bytes
+  }
+
+  /**
+   * Ensure cache directory exists
+   */
+  private async ensureCacheDir(): Promise<void> {
+    const exists = await RNFS.exists(this.cacheDir)
+    if (!exists) {
+      await RNFS.mkdir(this.cacheDir)
+    }
+  }
+
+  /**
+   * G1 points data for prover key
+   */
+  getG1Data(): Uint8Array {
+    return this.g1Data
+  }
+}

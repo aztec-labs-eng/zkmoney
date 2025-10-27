@@ -27,6 +27,7 @@ use bb_rs::barretenberg_api::{
         ecc_secp256k1__mul, ecc_secp256k1__get_random_scalar_mod_circuit_modulus,
         ecc_secp256k1__reduce512_buffer_mod_circuit_modulus,
     },
+    srs::{init_srs, init_grumpkin_srs},
     traits::{DeserializeBuffer, SerializeBuffer},
 };
 
@@ -116,6 +117,10 @@ mod ffi {
         fn ecc_secp256k1_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8>;
         fn ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift() -> Vec<u8>;
         fn ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) -> Vec<u8>;
+
+        // SRS initialization
+        fn srs_init_srs_swift(points_buf: &[u8], num_points: u32, g2_point_buf: &[u8]);
+        fn srs_init_grumpkin_srs_swift(points_buf: &[u8], num_points: u32);
     }
 }
 
@@ -536,4 +541,17 @@ pub fn ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) ->
     
     let result = unsafe { ecc_secp256k1__reduce512_buffer_mod_circuit_modulus(&input_data) };
     result.to_buffer()
+}
+
+// ===== SRS =====
+pub fn srs_init_srs_swift(points_buf: &[u8], num_points: u32, g2_point_buf: &[u8]) {
+    unsafe {
+        init_srs(points_buf, num_points, g2_point_buf);
+    }
+}
+
+pub fn srs_init_grumpkin_srs_swift(points_buf: &[u8], num_points: u32) {
+    unsafe {
+        init_grumpkin_srs(points_buf, num_points);
+    }
 }

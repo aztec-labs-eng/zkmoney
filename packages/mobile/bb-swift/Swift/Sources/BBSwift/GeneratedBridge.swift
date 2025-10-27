@@ -113,6 +113,13 @@ public func ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift() -> RustV
 public func ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(_ input: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
     RustVec(ptr: __swift_bridge__$ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input.toFfiSlice()))
 }
+public func srs_init_srs_swift(_ points_buf: UnsafeBufferPointer<UInt8>, _ num_points: UInt32, _ g2_point_buf: UnsafeBufferPointer<UInt8>) {
+    __swift_bridge__$srs_init_srs_swift(points_buf.toFfiSlice(), num_points, g2_point_buf.toFfiSlice())
+}
+public func srs_init_grumpkin_srs_swift(_ points_buf: UnsafeBufferPointer<UInt8>, _ num_points: UInt32) {
+    __swift_bridge__$srs_init_grumpkin_srs_swift(points_buf.toFfiSlice(), num_points)
+}
+
 
 public class ProofAndVk: ProofAndVkRefMut {
     var isOwned: Bool = true
@@ -346,6 +353,7 @@ extension Fr: Vectorizable {
         __swift_bridge__$Vec_Fr$len(vecPtr)
     }
 }
+
 
 
 

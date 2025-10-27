@@ -1,4 +1,3 @@
-// export { Crs, GrumpkinCrs } from "./crs/index.js"
 export {
   // type BackendOptions,
   // Barretenberg,
@@ -14,3 +13,7 @@ export { BarretenbergApiNative } from "./barretenberg_api/native.js"
 export { randomBytes } from "./random/index.js"
 export { RawBuffer, Fr } from "./types/index.js"
 // export { splitHonkProof, reconstructHonkProof, deflattenFields, type ProofData } from './proof/index.js';
+
+// CRS management for React Native (with filesystem caching)
+export { Crs, GrumpkinCrs } from "./crs/rn/index.js"
+export type { ProgressCallback } from "./crs/rn/index.js"

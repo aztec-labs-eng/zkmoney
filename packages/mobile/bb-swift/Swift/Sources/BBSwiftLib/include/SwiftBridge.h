@@ -75,5 +75,7 @@ void* __swift_bridge__$schnorr_multisig_create_multisig_public_key_swift(struct 
 void* __swift_bridge__$ecc_secp256k1_mul_swift(struct __private__FfiSlice point_buf, struct __private__FfiSlice scalar_buf);
 void* __swift_bridge__$ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift(void);
 void* __swift_bridge__$ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(struct __private__FfiSlice input);
+void __swift_bridge__$srs_init_srs_swift(struct __private__FfiSlice points_buf, uint32_t num_points, struct __private__FfiSlice g2_point_buf);
+void __swift_bridge__$srs_init_grumpkin_srs_swift(struct __private__FfiSlice points_buf, uint32_t num_points);
 
 

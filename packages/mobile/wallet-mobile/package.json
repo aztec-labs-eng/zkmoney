@@ -97,6 +97,7 @@
     "react-native-css-interop": "^0.1.22",
     "react-native-dotenv": "^3.4.11",
     "react-native-get-random-values": "^1.11.0",
+    "react-native-fs": "^2.20.0",
     "react-native-reanimated": "~3.16.1",
     "react-native-url-polyfill": "^2.0.0",
     "text-encoding": "^0.7.0",

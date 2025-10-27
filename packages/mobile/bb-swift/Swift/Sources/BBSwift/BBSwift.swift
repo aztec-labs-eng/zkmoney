@@ -248,8 +248,13 @@ public final class BBSwift {
     
     /// ACIR prove Aztec client
     public static func acirProveAztecClient(ivcInputsBuf: Data) -> [Data] {
+        NSLog("[BBSwift] 🟢 acirProveAztecClient: Starting with %d bytes", ivcInputsBuf.count)
         let result = acir_prove_aztec_client_swift(ivcInputsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
-        return [Data(Array(result.proof())), Data(Array(result.vk()))]
+        NSLog("[BBSwift] 🟢 acirProveAztecClient: Rust returned, extracting proof and vk")
+        let proof = Data(Array(result.proof()))
+        let vk = Data(Array(result.vk()))
+        NSLog("[BBSwift] 🟢 acirProveAztecClient: Complete (proof: %d bytes, vk: %d bytes)", proof.count, vk.count)
+        return [proof, vk]
     }
     
     /// ACIR verify Aztec client
@@ -418,5 +423,21 @@ public final class BBSwift {
     public static func acirGatesAztecClient(ivcInputsBuf: Data) -> Data {
         let result = acir_gates_aztec_client_swift(ivcInputsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
         return Data(Array(result))
+    }
+
+    // MARK: - SRS Functions
+
+    /// SRS init SRS
+    public static func srsInitSrs(pointsBuf: Data, numPoints: UInt32, g2PointBuf: Data) {
+        NSLog("[BBSwift] 🟢 srsInitSrs: Starting with %d points (%d bytes G1, %d bytes G2)", numPoints, pointsBuf.count, g2PointBuf.count)
+        srs_init_srs_swift(pointsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, numPoints, g2PointBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        NSLog("[BBSwift] 🟢 srsInitSrs: Complete")
+    }
+    
+    /// SRS init Grumpkin SRS
+    public static func srsInitGrumpkinSrs(pointsBuf: Data, numPoints: UInt32) {
+        NSLog("[BBSwift] 🟢 srsInitGrumpkinSrs: Starting with %d points (%d bytes)", numPoints, pointsBuf.count)
+        srs_init_grumpkin_srs_swift(pointsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, numPoints)
+        NSLog("[BBSwift] 🟢 srsInitGrumpkinSrs: Complete")
     }
 }

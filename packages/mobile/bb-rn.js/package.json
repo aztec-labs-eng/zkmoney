@@ -24,7 +24,8 @@
   },
   "dependencies": {
     "tslib": "^2.4.0",
-    "text-encoding": "^0.7.0"
+    "text-encoding": "^0.7.0",
+    "react-native-fs": "^2.20.0"
   },
   "devDependencies": {
     "react-native": "0.74.5", 
