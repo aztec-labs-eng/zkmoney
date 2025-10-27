@@ -51,7 +51,7 @@ export class WASMSimulator implements CircuitSimulator {
       // Typescript types caught errors as unknown or any, so we need to narrow its type to check if it has raw
       // assertion payload.
       if (typeof err === "object" && err !== null && "rawAssertionPayload" in err) {
-        const parsed = enrichNoirError(artifact, err as ExecutionError)
+        const parsed = await enrichNoirError(artifact, err as ExecutionError)
         this.log.debug("execution failed", {
           hash: artifact.hash,
           error: parsed,

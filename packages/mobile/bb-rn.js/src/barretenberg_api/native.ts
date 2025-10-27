@@ -557,10 +557,26 @@ export class BarretenbergApiNative {
     return result[0]
   }
 
+  // async acirProveAztecClient(ivcInputsBuf: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
+  //   const inArgs = [ivcInputsBuf]
+  //   const outTypes: OutputType[] = [RawBufferDeserializer(), RawBufferDeserializer()]
+  //   const result = await this.callNative("acir_prove_aztec_client", inArgs, outTypes)
+  //   return result as any
+  // }
+
   async acirProveAztecClient(ivcInputsBuf: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
+    console.log(
+      `[BarretenbergApiNative] acirProveAztecClient called with ${ivcInputsBuf.length} bytes`,
+    )
     const inArgs = [ivcInputsBuf]
     const outTypes: OutputType[] = [RawBufferDeserializer(), RawBufferDeserializer()]
+
+    console.log(`[BarretenbergApiNative] 🔽 Calling native bridge (BBNative.callNativeFunction)...`)
+    const startTime = Date.now()
     const result = await this.callNative("acir_prove_aztec_client", inArgs, outTypes)
+    const duration = Date.now() - startTime
+    console.log(`[BarretenbergApiNative] ✅ Native bridge returned after ${duration}ms`)
+
     return result as any
   }
 

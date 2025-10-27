@@ -20,6 +20,7 @@ type RNExecutionStep = {
 }
 
 async function toRNExecutionStep(step: PrivateExecutionStep): Promise<RNExecutionStep> {
+  console.log("calling toRNExecutionStep")
   return {
     functionName: step.functionName,
     bytecode: ungzip(step.bytecode),
@@ -42,17 +43,99 @@ function parseBigEndianU32Array(buffer: Uint8Array): number[] {
 
 export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
   private api = new BarretenbergApiNative()
+  private crsInitialized = false
 
   constructor(simulator: CircuitSimulator, log: Logger = createLogger("bb-prover:rn")) {
     super(new BundleArtifactProvider(), simulator, log)
   }
 
+  /**
+   * Ensures the CRS (Common Reference String) is initialized before proving.
+   * The CRS is required by Barretenberg to generate zero-knowledge proofs.
+   */
+  private async ensureCRSInitialized(): Promise<void> {
+    if (this.crsInitialized) {
+      return
+    }
+
+    console.log(`[BBRNPrivateKernelProver] 🔑 Initializing CRS...`)
+    this.log.info("Initializing CRS for proving")
+
+    try {
+      // For ClientIVC (Aztec Client proving), we need both BN254 and Grumpkin CRS
+      // The size 2^20 (1048576) is standard for Aztec
+      const srsSize = 2 ** 20 // ~1M points for BN254
+      const grumpkinSize = 2 ** 16 // ~65K points for Grumpkin
+
+      console.log(`[BBRNPrivateKernelProver] Initializing BN254 SRS (size: ${srsSize})...`)
+      // Note: The actual CRS data loading happens inside the native library
+      // These calls tell Barretenberg to initialize from its embedded CRS
+      await this.api.srsInitSrs(
+        new Uint8Array(0), // Empty buffer - native lib loads from embedded data
+        srsSize,
+        new Uint8Array(0), // Empty G2 buffer
+      )
+
+      console.log(`[BBRNPrivateKernelProver] Initializing Grumpkin SRS (size: ${grumpkinSize})...`)
+      await this.api.srsInitGrumpkinSrs(
+        new Uint8Array(0), // Empty buffer - native lib loads from embedded data
+        grumpkinSize,
+      )
+
+      this.crsInitialized = true
+      console.log(`[BBRNPrivateKernelProver] ✅ CRS initialized successfully`)
+      this.log.info("CRS initialization complete")
+    } catch (error) {
+      console.error(`[BBRNPrivateKernelProver] ❌ CRS initialization failed:`, error)
+      this.log.error(`CRS initialization failed: ${error}`)
+      throw new Error(`Failed to initialize CRS: ${error}`)
+    }
+  }
+
+  // public override async createClientIvcProof(
+  //   executionSteps: PrivateExecutionStep[],
+  // ): Promise<ClientIvcProof> {
+  //   console.log("calling createClientIvcProof")
+  //   const steps = await Promise.all(executionSteps.map(toRNExecutionStep))
+  //   const ivcInputs = packSteps(steps)
+  //   console.log("calling acirProveAztecClient")
+  //   const [proof] = await this.api.acirProveAztecClient(ivcInputs)
+  //   console.log("returning ClientIvcProof")
+  //   return new ClientIvcProof(Buffer.from(proof))
+  // }
+  // packages/mobile/bb-prover/src/prover/client/rn/bb_rn_private_kernel_prover.ts
   public override async createClientIvcProof(
     executionSteps: PrivateExecutionStep[],
   ): Promise<ClientIvcProof> {
+    // Initialize CRS if not already done
+    await this.ensureCRSInitialized()
+
+    this.log.info(`Generating Client IVC proof`)
+    console.log(
+      `[BBRNPrivateKernelProver] 🔄 Starting createClientIvcProof with ${executionSteps.length} execution steps`,
+    )
+
+    console.log(
+      `[BBRNPrivateKernelProver] Converting ${executionSteps.length} steps to RN format...`,
+    )
     const steps = await Promise.all(executionSteps.map(toRNExecutionStep))
+    console.log(`[BBRNPrivateKernelProver] ✅ Converted all steps`)
+
+    console.log(`[BBRNPrivateKernelProver] Packing steps...`)
     const ivcInputs = packSteps(steps)
+    console.log(`[BBRNPrivateKernelProver] ✅ Packed ${ivcInputs.length} bytes`)
+
+    console.log(
+      `[BBRNPrivateKernelProver] 🚀 Calling native acirProveAztecClient (THIS MAY TAKE SEVERAL MINUTES)...`,
+    )
+    const startTime = Date.now()
     const [proof] = await this.api.acirProveAztecClient(ivcInputs)
+    const duration = Date.now() - startTime
+    console.log(
+      `[BBRNPrivateKernelProver] ✅ Native proving completed in ${duration}ms (${(duration / 1000).toFixed(1)}s)`,
+    )
+    console.log(`[BBRNPrivateKernelProver] Proof size: ${proof.length} bytes`)
+
     return new ClientIvcProof(Buffer.from(proof))
   }
 

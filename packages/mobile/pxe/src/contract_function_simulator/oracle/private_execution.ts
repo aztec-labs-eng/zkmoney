@@ -55,14 +55,24 @@ export async function executePrivateFunction(
   const functionName = await privateExecutionOracle.getDebugFunctionName()
   log.verbose(`Executing private function ${functionName}`, { contract: contractAddress })
   const initialWitness = privateExecutionOracle.getInitialWitness(artifact)
+
+  // DEBUG: Check initial witness type
+  console.log(`[private_execution] Initial witness type check for ${functionName}:`, {
+    isMap: initialWitness instanceof Map,
+    isArray: Array.isArray(initialWitness),
+    constructor: initialWitness?.constructor?.name,
+    size: initialWitness instanceof Map ? initialWitness.size : "NOT A MAP",
+  })
+
   const acvmCallback = new Oracle(privateExecutionOracle)
+  // COMMENTED OUT NOISY LOG
   console.log(`[private_execution] Executing ${functionName}`)
   const timer = new Timer()
   const acirExecutionResult = await simulator
     .executeUserCircuit(initialWitness, artifact, acvmCallback.toACIRCallback())
-    .catch((err: Error) => {
+    .catch(async (err: Error) => {
       console.error(`[private_execution] ❌ Execution failed:`, err)
-      err.message = resolveAssertionMessageFromError(err, artifact)
+      err.message = await resolveAssertionMessageFromError(err, artifact)
       throw new ExecutionError(
         err.message,
         {
@@ -74,10 +84,13 @@ export async function executePrivateFunction(
       )
     })
   const duration = timer.ms()
-  console.log(`[private_execution] Execution completed in ${duration}ms`, {
-    partialWitnessSize: acirExecutionResult.partialWitness.size,
-    returnWitnessSize: acirExecutionResult.returnWitness.size,
-  })
+  console.log(`[private_execution] ✅ Execution completed in ${duration}ms for ${functionName}`)
+
+  // COMMENTED OUT NOISY LOG
+  // console.log(`[private_execution] Execution completed in ${duration}ms`, {
+  //   partialWitnessSize: acirExecutionResult.partialWitness.size,
+  //   returnWitnessSize: acirExecutionResult.returnWitness.size,
+  // })
   const partialWitness = acirExecutionResult.partialWitness
   const publicInputs = extractPrivateCircuitPublicInputs(artifact, partialWitness)
 

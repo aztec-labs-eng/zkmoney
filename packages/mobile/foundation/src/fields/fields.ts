@@ -329,9 +329,9 @@ export class Fr extends BaseField {
    * @returns A square root of the field element (null if it does not exist).
    */
   async sqrt(): Promise<Fr | null> {
-    console.log('[Fr.sqrt] About to call BarretenbergNative.initSingleton');
-    console.log('[Fr.sqrt] BarretenbergNative:', typeof BarretenbergNative);
-    console.log('[Fr.sqrt] BarretenbergNative.initSingleton:', typeof BarretenbergNative?.initSingleton);
+    // console.log('[Fr.sqrt] About to call BarretenbergNative.initSingleton');
+    // console.log('[Fr.sqrt] BarretenbergNative:', typeof BarretenbergNative);
+    // console.log('[Fr.sqrt] BarretenbergNative.initSingleton:', typeof BarretenbergNative?.initSingleton);
 
     const api = await BarretenbergNative.initSingleton();
     const buf = await api.bn254FrSqrt(this.toBuffer());

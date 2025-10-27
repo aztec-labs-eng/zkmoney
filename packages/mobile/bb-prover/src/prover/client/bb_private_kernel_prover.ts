@@ -1,4 +1,8 @@
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger } from "@aztec/foundation/log"
+import {
+  getPrivateKernelResetArtifactName,
+  updateResetCircuitSampleInputs,
+} from "@aztec/noir-protocol-circuits-types/client"
 import {
   convertHidingKernelPublicInputsToWitnessMapWithAbi,
   convertHidingKernelToRollupInputsToWitnessMapWithAbi,
@@ -13,13 +17,14 @@ import {
   convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
   convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
   foreignCallHandler,
-  getPrivateKernelResetArtifactName,
-  updateResetCircuitSampleInputs,
-} from '@aztec/noir-protocol-circuits-types/client';
-import type { ArtifactProvider, ClientProtocolArtifact } from '@aztec/noir-protocol-circuits-types/types';
-import type { Abi, WitnessMap } from '@aztec/noir-types';
-import type { CircuitSimulator } from '@aztec/simulator/client';
-import type { PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
+} from "../../internalized/client.js"
+import type {
+  ArtifactProvider,
+  ClientProtocolArtifact,
+} from "@aztec/noir-protocol-circuits-types/types"
+import type { Abi, WitnessMap } from "@aztec/noir-types"
+import type { CircuitSimulator } from "@aztec/simulator/client"
+import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
 import type {
   HidingKernelToPublicPrivateInputs,
   HidingKernelToRollupPrivateInputs,
@@ -31,18 +36,18 @@ import type {
   PrivateKernelSimulateOutput,
   PrivateKernelTailCircuitPrivateInputs,
   PrivateKernelTailCircuitPublicInputs,
-} from '@aztec/stdlib/kernel';
-import type { NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
-import type { ClientIvcProof } from '@aztec/stdlib/proofs';
-import type { CircuitSimulationStats, CircuitWitnessGenerationStats } from '@aztec/stdlib/stats';
+} from "@aztec/stdlib/kernel"
+import type { NoirCompiledCircuitWithName } from "@aztec/stdlib/noir"
+import type { ClientIvcProof } from "@aztec/stdlib/proofs"
+import type { CircuitSimulationStats, CircuitWitnessGenerationStats } from "@aztec/stdlib/stats"
 
-import { mapProtocolArtifactNameToCircuitName } from '../../stats.js';
+import { mapProtocolArtifactNameToCircuitName } from "../../stats.js"
 
 export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   constructor(
     protected artifactProvider: ArtifactProvider,
     protected simulator: CircuitSimulator,
-    protected log = createLogger('bb-prover'),
+    protected log = createLogger("bb-prover"),
   ) {}
 
   public async generateInitOutput(
@@ -50,10 +55,10 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
     return await this.generateCircuitOutput(
       inputs,
-      'PrivateKernelInitArtifact',
+      "PrivateKernelInitArtifact",
       convertPrivateKernelInitInputsToWitnessMapWithAbi,
       convertPrivateKernelInitOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async simulateInit(
@@ -61,10 +66,10 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
     return await this.simulateCircuitOutput(
       inputs,
-      'PrivateKernelInitArtifact',
+      "PrivateKernelInitArtifact",
       convertPrivateKernelInitInputsToWitnessMapWithAbi,
       convertPrivateKernelInitOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async generateInnerOutput(
@@ -72,10 +77,10 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
     return await this.generateCircuitOutput(
       inputs,
-      'PrivateKernelInnerArtifact',
+      "PrivateKernelInnerArtifact",
       convertPrivateKernelInnerInputsToWitnessMapWithAbi,
       convertPrivateKernelInnerOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async simulateInner(
@@ -83,37 +88,37 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
     return await this.simulateCircuitOutput(
       inputs,
-      'PrivateKernelInnerArtifact',
+      "PrivateKernelInnerArtifact",
       convertPrivateKernelInnerInputsToWitnessMapWithAbi,
       convertPrivateKernelInnerOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async generateResetOutput(
     inputs: PrivateKernelResetCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
-    const variantInputs = inputs.trimToSizes();
-    const artifactName = getPrivateKernelResetArtifactName(inputs.dimensions);
+    const variantInputs = inputs.trimToSizes()
+    const artifactName = getPrivateKernelResetArtifactName(inputs.dimensions)
     return await this.generateCircuitOutput(
       variantInputs,
       artifactName,
       convertPrivateKernelResetInputsToWitnessMapWithAbi,
       convertPrivateKernelResetOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async simulateReset(
     inputs: PrivateKernelResetCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
-    updateResetCircuitSampleInputs(inputs);
-    const variantInputs = inputs.trimToSizes();
-    const artifactName = getPrivateKernelResetArtifactName(inputs.dimensions);
+    updateResetCircuitSampleInputs(inputs)
+    const variantInputs = inputs.trimToSizes()
+    const artifactName = getPrivateKernelResetArtifactName(inputs.dimensions)
     return await this.simulateCircuitOutput(
       variantInputs,
       artifactName,
       convertPrivateKernelResetInputsToWitnessMapWithAbi,
       convertPrivateKernelResetOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async generateTailOutput(
@@ -122,17 +127,17 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
     if (!inputs.isForPublic()) {
       return await this.generateCircuitOutput(
         inputs,
-        'PrivateKernelTailArtifact',
+        "PrivateKernelTailArtifact",
         convertPrivateKernelTailInputsToWitnessMapWithAbi,
         convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
-      );
+      )
     }
     return await this.generateCircuitOutput(
       inputs,
-      'PrivateKernelTailToPublicArtifact',
+      "PrivateKernelTailToPublicArtifact",
       convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
       convertPrivateKernelTailForPublicOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async simulateTail(
@@ -141,17 +146,17 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
     if (!inputs.isForPublic()) {
       return await this.simulateCircuitOutput(
         inputs,
-        'PrivateKernelTailArtifact',
+        "PrivateKernelTailArtifact",
         convertPrivateKernelTailInputsToWitnessMapWithAbi,
         convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
-      );
+      )
     }
     return await this.simulateCircuitOutput(
       inputs,
-      'PrivateKernelTailToPublicArtifact',
+      "PrivateKernelTailToPublicArtifact",
       convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
       convertPrivateKernelTailForPublicOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async generateHidingToRollupOutput(
@@ -159,10 +164,10 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
     return await this.generateCircuitOutput(
       inputs,
-      'HidingKernelToRollup',
+      "HidingKernelToRollup",
       convertHidingKernelToRollupInputsToWitnessMapWithAbi,
       convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async generateHidingToPublicOutput(
@@ -170,10 +175,10 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
     return await this.generateCircuitOutput(
       inputs,
-      'HidingKernelToPublic',
+      "HidingKernelToPublic",
       convertHidingKernelPublicInputsToWitnessMapWithAbi,
       convertPrivateKernelTailForPublicOutputsFromWitnessMapWithAbi,
-    );
+    )
   }
 
   public async simulateCircuitOutput<
@@ -182,13 +187,13 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   >(
     inputs: I,
     circuitType: ClientProtocolArtifact,
-    convertInputs: (inputs: I, abi: Abi) => WitnessMap,
-    convertOutputs: (outputs: WitnessMap, abi: Abi) => O,
+    convertInputs: (inputs: I, abi: Abi) => WitnessMap | Promise<WitnessMap>,
+    convertOutputs: (outputs: WitnessMap, abi: Abi) => O | Promise<O>,
   ): Promise<PrivateKernelSimulateOutput<O>> {
     const compiledCircuit: NoirCompiledCircuitWithName =
-      await this.artifactProvider.getSimulatedClientCircuitArtifactByName(circuitType);
+      await this.artifactProvider.getSimulatedClientCircuitArtifactByName(circuitType)
 
-    const witnessMap = convertInputs(inputs, compiledCircuit.abi);
+    const witnessMap = await convertInputs(inputs, compiledCircuit.abi)
 
     const outputWitness = await this.simulator
       .executeProtocolCircuit(witnessMap, compiledCircuit, foreignCallHandler)
@@ -196,20 +201,31 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
         this.log.debug(`Failed to simulate ${circuitType}`, {
           circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
           error: err,
-        });
-        throw err;
-      });
-    const output = convertOutputs(outputWitness.witness, compiledCircuit.abi);
+        })
+        throw err
+      })
+
+    console.log(`[BBPrivateKernelProver.simulateCircuitOutput] Received outputWitness:`, {
+      hasOutputWitness: !!outputWitness,
+      outputWitnessType: outputWitness?.constructor?.name,
+      hasWitnessProperty: "witness" in (outputWitness || {}),
+      witnessValue: outputWitness?.witness,
+      witnessType: outputWitness?.witness?.constructor?.name,
+      witnessSize: outputWitness?.witness?.size,
+      outputWitnessKeys: Object.keys(outputWitness || {}),
+    })
+
+    const output = await convertOutputs(outputWitness.witness, compiledCircuit.abi)
 
     this.log.debug(`Simulated ${circuitType}`, {
-      eventName: 'circuit-simulation',
+      eventName: "circuit-simulation",
       circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
       duration: outputWitness.duration,
       inputSize: inputs.toBuffer().length,
       outputSize: output.toBuffer().length,
-    } satisfies CircuitSimulationStats);
+    } satisfies CircuitSimulationStats)
 
-    return this.makeEmptyKernelSimulateOutput<O>(output, circuitType);
+    return this.makeEmptyKernelSimulateOutput<O>(output, circuitType)
   }
 
   public async generateCircuitOutput<
@@ -218,54 +234,60 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   >(
     inputs: I,
     circuitType: ClientProtocolArtifact,
-    convertInputs: (inputs: I, abi: Abi) => WitnessMap,
-    convertOutputs: (outputs: WitnessMap, abi: Abi) => O,
+    convertInputs: (inputs: I, abi: Abi) => WitnessMap | Promise<WitnessMap>,
+    convertOutputs: (outputs: WitnessMap, abi: Abi) => O | Promise<O>,
   ): Promise<PrivateKernelSimulateOutput<O>> {
-    this.log.debug(`Generating witness for ${circuitType}`);
+    this.log.debug(`Generating witness for ${circuitType}`)
     const compiledCircuit: NoirCompiledCircuitWithName =
-      await this.artifactProvider.getClientCircuitArtifactByName(circuitType);
+      await this.artifactProvider.getClientCircuitArtifactByName(circuitType)
 
-    const witnessMap = convertInputs(inputs, compiledCircuit.abi);
-    const outputWitness = await this.simulator.executeProtocolCircuit(witnessMap, compiledCircuit, foreignCallHandler);
-    const output = convertOutputs(outputWitness.witness, compiledCircuit.abi);
+    const witnessMap = await convertInputs(inputs, compiledCircuit.abi)
+    const outputWitness = await this.simulator.executeProtocolCircuit(
+      witnessMap,
+      compiledCircuit,
+      foreignCallHandler,
+    )
+    const output = await convertOutputs(outputWitness.witness, compiledCircuit.abi)
 
     this.log.debug(`Generated witness for ${circuitType}`, {
-      eventName: 'circuit-witness-generation',
+      eventName: "circuit-witness-generation",
       circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
       duration: outputWitness.duration,
       inputSize: inputs.toBuffer().length,
       outputSize: output.toBuffer().length,
-    } satisfies CircuitWitnessGenerationStats);
+    } satisfies CircuitWitnessGenerationStats)
 
-    const verificationKey = await this.artifactProvider.getCircuitVkByName(circuitType);
-    const bytecode = Buffer.from(compiledCircuit.bytecode, 'base64');
+    const verificationKey = await this.artifactProvider.getCircuitVkByName(circuitType)
+    const bytecode = Buffer.from(compiledCircuit.bytecode, "base64")
 
     const kernelOutput: PrivateKernelSimulateOutput<O> = {
       publicInputs: output,
       verificationKey,
       outputWitness: outputWitness.witness,
       bytecode,
-    };
-    return kernelOutput;
+    }
+    return kernelOutput
   }
 
   public async makeEmptyKernelSimulateOutput<
-    PublicInputsType extends PrivateKernelTailCircuitPublicInputs | PrivateKernelCircuitPublicInputs,
+    PublicInputsType extends
+      | PrivateKernelTailCircuitPublicInputs
+      | PrivateKernelCircuitPublicInputs,
   >(publicInputs: PublicInputsType, circuitType: ClientProtocolArtifact) {
     const kernelProofOutput: PrivateKernelSimulateOutput<PublicInputsType> = {
       publicInputs,
       verificationKey: await this.artifactProvider.getCircuitVkByName(circuitType),
       outputWitness: new Map(),
       bytecode: Buffer.from([]),
-    };
-    return kernelProofOutput;
+    }
+    return kernelProofOutput
   }
 
   public createClientIvcProof(_executionSteps: PrivateExecutionStep[]): Promise<ClientIvcProof> {
-    throw new Error('Not implemented');
+    throw new Error("Not implemented")
   }
 
   public computeGateCountForCircuit(_bytecode: Buffer, _circuitName: string): Promise<number> {
-    throw new Error('Not implemented');
+    throw new Error("Not implemented")
   }
 }

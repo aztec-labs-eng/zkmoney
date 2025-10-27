@@ -4,6 +4,7 @@
   "main": "index.ts",
   "private": true,
   "license": "(MIT-0 OR Apache-2.0)",
+  "op-sqlite": {},
   "scripts": {
     "dev": "npx expo start --dev-client --clear",
     "clear": "rm -rf \"$(xcrun simctl get_app_container A5850C1C-9AF3-41EA-801E-98F1A2DB7A3C com.anonymous.walletmobile data)/Library/AsyncStorage\"",

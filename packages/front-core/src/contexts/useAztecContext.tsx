@@ -44,11 +44,11 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     const loadNetworks = async () => {
       console.log("loading networks")
       const storedNetworks = await NetworkStorage.get().getAllNetworkConfigs()
-      console.log("storedNetworks", storedNetworks)
+      // console.log("storedNetworks", storedNetworks)
       setNetworks(Object.values(storedNetworks))
 
       const current = Object.values(storedNetworks).find((n) => n.current)
-      console.log("current", current)
+      // console.log("current", current)
       if (current) {
         console.log("setting current network")
         setCurrentNetwork(current)

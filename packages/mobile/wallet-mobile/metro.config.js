@@ -246,6 +246,7 @@ config.watchFolders = [
   path.resolve(__dirname, "../bb-prover"),
   path.resolve(__dirname, "../kv-store"),
   path.resolve(__dirname, "../acvm_rn_js"),
+  path.resolve(__dirname, "../noirc_abi_rn"),
   // Mobile wrapper packages
   path.resolve(__dirname, "../front-core-mobile"),
   path.resolve(__dirname, "../aztec-contracts-mobile"),

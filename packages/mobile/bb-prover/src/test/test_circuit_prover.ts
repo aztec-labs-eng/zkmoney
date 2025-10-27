@@ -5,12 +5,16 @@ import {
   NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
   RECURSIVE_PROOF_LENGTH,
   TUBE_PROOF_LENGTH,
-} from '@aztec/constants';
-import { createLogger } from '@aztec/foundation/log';
-import { sleep } from '@aztec/foundation/sleep';
-import { Timer } from '@aztec/foundation/timer';
+} from "@aztec/constants"
+import { createLogger } from "@aztec/foundation/log"
+import { sleep } from "@aztec/foundation/sleep"
+import { Timer } from "@aztec/foundation/timer"
 import {
   type ServerProtocolArtifact,
+  foreignCallHandler,
+  getSimulatedServerCircuitArtifact,
+} from "@aztec/noir-protocol-circuits-types/server"
+import {
   convertBaseParityInputsToWitnessMap,
   convertBaseParityOutputsFromWitnessMap,
   convertBlockMergeRollupInputsToWitnessMap,
@@ -33,22 +37,29 @@ import {
   convertSimulatedPublicBaseRollupOutputsFromWitnessMap,
   convertSimulatedSingleTxBlockRootRollupInputsToWitnessMap,
   convertSimulatedSingleTxBlockRootRollupOutputsFromWitnessMap,
-  foreignCallHandler,
-  getSimulatedServerCircuitArtifact,
-} from '@aztec/noir-protocol-circuits-types/server';
-import { ProtocolCircuitVks } from '@aztec/noir-protocol-circuits-types/server/vks';
-import type { WitnessMap } from '@aztec/noir-types';
-import { type CircuitSimulator, WASMSimulatorWithBlobs, emitCircuitSimulationStats } from '@aztec/simulator/server';
-import type { AvmCircuitInputs } from '@aztec/stdlib/avm';
+} from "../internalized/server.js"
+import { ProtocolCircuitVks } from "@aztec/noir-protocol-circuits-types/server/vks"
+import type { WitnessMap } from "@aztec/noir-types"
+import {
+  type CircuitSimulator,
+  WASMSimulatorWithBlobs,
+  emitCircuitSimulationStats,
+} from "@aztec/simulator/server"
+import type { AvmCircuitInputs } from "@aztec/stdlib/avm"
 import {
   type ProofAndVerificationKey,
   type PublicInputsAndRecursiveProof,
   type ServerCircuitProver,
   makeProofAndVerificationKey,
   makePublicInputsAndRecursiveProof,
-} from '@aztec/stdlib/interfaces/server';
-import type { BaseParityInputs, ParityPublicInputs, RootParityInputs } from '@aztec/stdlib/parity';
-import { type Proof, ProvingRequestType, makeEmptyRecursiveProof, makeRecursiveProof } from '@aztec/stdlib/proofs';
+} from "@aztec/stdlib/interfaces/server"
+import type { BaseParityInputs, ParityPublicInputs, RootParityInputs } from "@aztec/stdlib/parity"
+import {
+  type Proof,
+  ProvingRequestType,
+  makeEmptyRecursiveProof,
+  makeRecursiveProof,
+} from "@aztec/stdlib/proofs"
 import type {
   BaseOrMergeRollupPublicInputs,
   BlockMergeRollupInputs,
@@ -63,43 +74,43 @@ import type {
   RootRollupPublicInputs,
   SingleTxBlockRootRollupInputs,
   TubeInputs,
-} from '@aztec/stdlib/rollup';
-import { VerificationKeyData } from '@aztec/stdlib/vks';
-import { type TelemetryClient, getTelemetryClient, trackSpan } from '@aztec/telemetry-client';
+} from "@aztec/stdlib/rollup"
+import { VerificationKeyData } from "@aztec/stdlib/vks"
+import { type TelemetryClient, getTelemetryClient, trackSpan } from "@aztec/telemetry-client"
 
-import { ProverInstrumentation } from '../instrumentation.js';
-import { mapProtocolArtifactNameToCircuitName } from '../stats.js';
-import { PROOF_DELAY_MS, WITGEN_DELAY_MS } from './delay_values.js';
+import { ProverInstrumentation } from "../instrumentation.js"
+import { mapProtocolArtifactNameToCircuitName } from "../stats.js"
+import { PROOF_DELAY_MS, WITGEN_DELAY_MS } from "./delay_values.js"
 
 type TestDelay =
   | {
-      proverTestDelayType: 'fixed';
-      proverTestDelayMs?: number;
+      proverTestDelayType: "fixed"
+      proverTestDelayMs?: number
     }
   | {
-      proverTestDelayType: 'realistic';
-      proverTestDelayFactor?: number;
-    };
+      proverTestDelayType: "realistic"
+      proverTestDelayFactor?: number
+    }
 
 /**
  * A class for use in testing situations (e2e, unit test, etc) and temporarily for assembling a block in the sequencer.
  * Simulates circuits using the most efficient method and performs no proving.
  */
 export class TestCircuitProver implements ServerCircuitProver {
-  private wasmSimulator = new WASMSimulatorWithBlobs();
-  private instrumentation: ProverInstrumentation;
-  private logger = createLogger('bb-prover:test-prover');
+  private wasmSimulator = new WASMSimulatorWithBlobs()
+  private instrumentation: ProverInstrumentation
+  private logger = createLogger("bb-prover:test-prover")
 
   constructor(
     private simulator?: CircuitSimulator,
-    private opts: TestDelay = { proverTestDelayType: 'fixed', proverTestDelayMs: 0 },
+    private opts: TestDelay = { proverTestDelayType: "fixed", proverTestDelayMs: 0 },
     telemetry: TelemetryClient = getTelemetryClient(),
   ) {
-    this.instrumentation = new ProverInstrumentation(telemetry, 'TestCircuitProver');
+    this.instrumentation = new ProverInstrumentation(telemetry, "TestCircuitProver")
   }
 
   get tracer() {
-    return this.instrumentation.tracer;
+    return this.instrumentation.tracer
   }
 
   /**
@@ -107,19 +118,19 @@ export class TestCircuitProver implements ServerCircuitProver {
    * @param inputs - Inputs to the circuit.
    * @returns The public inputs of the parity circuit.
    */
-  @trackSpan('TestCircuitProver.getBaseParityProof')
+  @trackSpan("TestCircuitProver.getBaseParityProof")
   public getBaseParityProof(
     inputs: BaseParityInputs,
   ): Promise<PublicInputsAndRecursiveProof<ParityPublicInputs, typeof RECURSIVE_PROOF_LENGTH>> {
     return this.applyDelay(ProvingRequestType.BASE_PARITY, () =>
       this.simulate(
         inputs,
-        'BaseParityArtifact',
+        "BaseParityArtifact",
         RECURSIVE_PROOF_LENGTH,
         convertBaseParityInputsToWitnessMap,
         convertBaseParityOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
   /**
@@ -127,59 +138,72 @@ export class TestCircuitProver implements ServerCircuitProver {
    * @param inputs - Inputs to the circuit.
    * @returns The public inputs of the parity circuit.
    */
-  @trackSpan('TestCircuitProver.getRootParityProof')
+  @trackSpan("TestCircuitProver.getRootParityProof")
   public getRootParityProof(
     inputs: RootParityInputs,
-  ): Promise<PublicInputsAndRecursiveProof<ParityPublicInputs, typeof NESTED_RECURSIVE_PROOF_LENGTH>> {
+  ): Promise<
+    PublicInputsAndRecursiveProof<ParityPublicInputs, typeof NESTED_RECURSIVE_PROOF_LENGTH>
+  > {
     return this.applyDelay(ProvingRequestType.ROOT_PARITY, () =>
       this.simulate(
         inputs,
-        'RootParityArtifact',
+        "RootParityArtifact",
         NESTED_RECURSIVE_PROOF_LENGTH,
         convertRootParityInputsToWitnessMap,
         convertRootParityOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
-  public getTubeProof(_tubeInput: TubeInputs): Promise<ProofAndVerificationKey<typeof TUBE_PROOF_LENGTH>> {
+  public getTubeProof(
+    _tubeInput: TubeInputs,
+  ): Promise<ProofAndVerificationKey<typeof TUBE_PROOF_LENGTH>> {
     return this.applyDelay(ProvingRequestType.TUBE_PROOF, () =>
-      makeProofAndVerificationKey(makeEmptyRecursiveProof(TUBE_PROOF_LENGTH), VerificationKeyData.makeFakeRollupHonk()),
-    );
+      makeProofAndVerificationKey(
+        makeEmptyRecursiveProof(TUBE_PROOF_LENGTH),
+        VerificationKeyData.makeFakeRollupHonk(),
+      ),
+    )
   }
 
-  @trackSpan('TestCircuitProver.getPrivateBaseRollupProof')
+  @trackSpan("TestCircuitProver.getPrivateBaseRollupProof")
   public getPrivateBaseRollupProof(
     inputs: PrivateBaseRollupInputs,
   ): Promise<
-    PublicInputsAndRecursiveProof<BaseOrMergeRollupPublicInputs, typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH>
+    PublicInputsAndRecursiveProof<
+      BaseOrMergeRollupPublicInputs,
+      typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH
+    >
   > {
     return this.applyDelay(ProvingRequestType.PRIVATE_BASE_ROLLUP, () =>
       this.simulate(
         inputs,
-        'PrivateBaseRollupArtifact',
+        "PrivateBaseRollupArtifact",
         NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
         convertSimulatedPrivateBaseRollupInputsToWitnessMap,
         convertSimulatedPrivateBaseRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
-  @trackSpan('TestCircuitProver.getPublicBaseRollupProof')
+  @trackSpan("TestCircuitProver.getPublicBaseRollupProof")
   public getPublicBaseRollupProof(
     inputs: PublicBaseRollupInputs,
   ): Promise<
-    PublicInputsAndRecursiveProof<BaseOrMergeRollupPublicInputs, typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH>
+    PublicInputsAndRecursiveProof<
+      BaseOrMergeRollupPublicInputs,
+      typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH
+    >
   > {
     return this.applyDelay(ProvingRequestType.PUBLIC_BASE_ROLLUP, () =>
       this.simulate(
         inputs,
-        'PublicBaseRollupArtifact',
+        "PublicBaseRollupArtifact",
         NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
         convertSimulatedPublicBaseRollupInputsToWitnessMap,
         convertSimulatedPublicBaseRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
   /**
@@ -187,21 +211,24 @@ export class TestCircuitProver implements ServerCircuitProver {
    * @param input - Inputs to the circuit.
    * @returns The public inputs as outputs of the simulation.
    */
-  @trackSpan('TestCircuitProver.getMergeRollupProof')
+  @trackSpan("TestCircuitProver.getMergeRollupProof")
   public getMergeRollupProof(
     input: MergeRollupInputs,
   ): Promise<
-    PublicInputsAndRecursiveProof<BaseOrMergeRollupPublicInputs, typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH>
+    PublicInputsAndRecursiveProof<
+      BaseOrMergeRollupPublicInputs,
+      typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH
+    >
   > {
     return this.applyDelay(ProvingRequestType.MERGE_ROLLUP, () =>
       this.simulate(
         input,
-        'MergeRollupArtifact',
+        "MergeRollupArtifact",
         NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
         convertMergeRollupInputsToWitnessMap,
         convertMergeRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
   /**
@@ -209,38 +236,44 @@ export class TestCircuitProver implements ServerCircuitProver {
    * @param input - Inputs to the circuit.
    * @returns The public inputs as outputs of the simulation.
    */
-  @trackSpan('TestCircuitProver.getBlockRootRollupProof')
+  @trackSpan("TestCircuitProver.getBlockRootRollupProof")
   public getBlockRootRollupProof(
     input: BlockRootRollupInputs,
   ): Promise<
-    PublicInputsAndRecursiveProof<BlockRootOrBlockMergePublicInputs, typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH>
+    PublicInputsAndRecursiveProof<
+      BlockRootOrBlockMergePublicInputs,
+      typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH
+    >
   > {
     return this.applyDelay(ProvingRequestType.BLOCK_ROOT_ROLLUP, () =>
       this.simulate(
         input,
-        'BlockRootRollupArtifact',
+        "BlockRootRollupArtifact",
         NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
         convertSimulatedBlockRootRollupInputsToWitnessMap,
         convertSimulatedBlockRootRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
-  @trackSpan('TestCircuitProver.getSingleTxBlockRootRollupProof')
+  @trackSpan("TestCircuitProver.getSingleTxBlockRootRollupProof")
   public async getSingleTxBlockRootRollupProof(
     input: SingleTxBlockRootRollupInputs,
   ): Promise<
-    PublicInputsAndRecursiveProof<BlockRootOrBlockMergePublicInputs, typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH>
+    PublicInputsAndRecursiveProof<
+      BlockRootOrBlockMergePublicInputs,
+      typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH
+    >
   > {
     return await this.applyDelay(ProvingRequestType.SINGLE_TX_BLOCK_ROOT_ROLLUP, () =>
       this.simulate(
         input,
-        'SingleTxBlockRootRollupArtifact',
+        "SingleTxBlockRootRollupArtifact",
         NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
         convertSimulatedSingleTxBlockRootRollupInputsToWitnessMap,
         convertSimulatedSingleTxBlockRootRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
   /**
@@ -248,38 +281,44 @@ export class TestCircuitProver implements ServerCircuitProver {
    * @param input - Inputs to the circuit.
    * @returns The public inputs as outputs of the simulation.
    */
-  @trackSpan('TestCircuitProver.getEmptyBlockRootRollupProof')
+  @trackSpan("TestCircuitProver.getEmptyBlockRootRollupProof")
   public getEmptyBlockRootRollupProof(
     input: EmptyBlockRootRollupInputs,
   ): Promise<
-    PublicInputsAndRecursiveProof<BlockRootOrBlockMergePublicInputs, typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH>
+    PublicInputsAndRecursiveProof<
+      BlockRootOrBlockMergePublicInputs,
+      typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH
+    >
   > {
     return this.applyDelay(ProvingRequestType.EMPTY_BLOCK_ROOT_ROLLUP, () =>
       this.simulate(
         input,
-        'EmptyBlockRootRollupArtifact',
+        "EmptyBlockRootRollupArtifact",
         NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
         convertEmptyBlockRootRollupInputsToWitnessMap,
         convertEmptyBlockRootRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
-  @trackSpan('TestCircuitProver.getPaddingBlockRootRollupProof')
+  @trackSpan("TestCircuitProver.getPaddingBlockRootRollupProof")
   public getPaddingBlockRootRollupProof(
     input: PaddingBlockRootRollupInputs,
   ): Promise<
-    PublicInputsAndRecursiveProof<BlockRootOrBlockMergePublicInputs, typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH>
+    PublicInputsAndRecursiveProof<
+      BlockRootOrBlockMergePublicInputs,
+      typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH
+    >
   > {
     return this.applyDelay(ProvingRequestType.PADDING_BLOCK_ROOT_ROLLUP, () =>
       this.simulate(
         input,
-        'PaddingBlockRootRollupArtifact',
+        "PaddingBlockRootRollupArtifact",
         NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
         convertPaddingBlockRootRollupInputsToWitnessMap,
         convertPaddingBlockRootRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
   /**
@@ -287,21 +326,24 @@ export class TestCircuitProver implements ServerCircuitProver {
    * @param input - Inputs to the circuit.
    * @returns The public inputs as outputs of the simulation.
    */
-  @trackSpan('TestCircuitProver.getBlockMergeRollupProof')
+  @trackSpan("TestCircuitProver.getBlockMergeRollupProof")
   public getBlockMergeRollupProof(
     input: BlockMergeRollupInputs,
   ): Promise<
-    PublicInputsAndRecursiveProof<BlockRootOrBlockMergePublicInputs, typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH>
+    PublicInputsAndRecursiveProof<
+      BlockRootOrBlockMergePublicInputs,
+      typeof NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH
+    >
   > {
     return this.applyDelay(ProvingRequestType.BLOCK_MERGE_ROLLUP, () =>
       this.simulate(
         input,
-        'BlockMergeRollupArtifact',
+        "BlockMergeRollupArtifact",
         NESTED_RECURSIVE_ROLLUP_HONK_PROOF_LENGTH,
         convertBlockMergeRollupInputsToWitnessMap,
         convertBlockMergeRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
   /**
@@ -309,17 +351,19 @@ export class TestCircuitProver implements ServerCircuitProver {
    * @param input - Inputs to the circuit.
    * @returns The public inputs as outputs of the simulation.
    */
-  @trackSpan('TestCircuitProver.getRootRollupProof')
-  public getRootRollupProof(input: RootRollupInputs): Promise<PublicInputsAndRecursiveProof<RootRollupPublicInputs>> {
+  @trackSpan("TestCircuitProver.getRootRollupProof")
+  public getRootRollupProof(
+    input: RootRollupInputs,
+  ): Promise<PublicInputsAndRecursiveProof<RootRollupPublicInputs>> {
     return this.applyDelay(ProvingRequestType.ROOT_ROLLUP, () =>
       this.simulate(
         input,
-        'RootRollupArtifact',
+        "RootRollupArtifact",
         NESTED_RECURSIVE_PROOF_LENGTH,
         convertRootRollupInputsToWitnessMap,
         convertRootRollupOutputsFromWitnessMap,
       ),
-    );
+    )
   }
 
   public getAvmProof(
@@ -327,32 +371,35 @@ export class TestCircuitProver implements ServerCircuitProver {
   ): Promise<ProofAndVerificationKey<typeof AVM_V2_PROOF_LENGTH_IN_FIELDS_PADDED>> {
     // We can't simulate the AVM because we don't have enough context to do so (e.g., DBs).
     // We just return an empty proof and VK data.
-    this.logger.debug('Skipping AVM simulation in TestCircuitProver.');
+    this.logger.debug("Skipping AVM simulation in TestCircuitProver.")
     return this.applyDelay(ProvingRequestType.PUBLIC_VM, () =>
       makeProofAndVerificationKey(
         makeEmptyRecursiveProof(AVM_V2_PROOF_LENGTH_IN_FIELDS_PADDED),
         VerificationKeyData.makeFake(AVM_V2_VERIFICATION_KEY_LENGTH_IN_FIELDS_PADDED),
       ),
-    );
+    )
   }
 
-  private async applyDelay<F extends () => any>(type: ProvingRequestType, fn: F): Promise<Awaited<ReturnType<F>>> {
-    const timer = new Timer();
-    const res = await fn();
-    const duration = timer.ms();
-    if (this.opts.proverTestDelayType === 'fixed') {
-      await sleep(Math.max(0, (this.opts.proverTestDelayMs ?? 0) - duration));
-    } else if (this.opts.proverTestDelayType === 'realistic') {
-      const delay = WITGEN_DELAY_MS[type] + PROOF_DELAY_MS[type];
-      await sleep(Math.max(0, delay * (this.opts.proverTestDelayFactor ?? 1) - duration));
+  private async applyDelay<F extends () => any>(
+    type: ProvingRequestType,
+    fn: F,
+  ): Promise<Awaited<ReturnType<F>>> {
+    const timer = new Timer()
+    const res = await fn()
+    const duration = timer.ms()
+    if (this.opts.proverTestDelayType === "fixed") {
+      await sleep(Math.max(0, (this.opts.proverTestDelayMs ?? 0) - duration))
+    } else if (this.opts.proverTestDelayType === "realistic") {
+      const delay = WITGEN_DELAY_MS[type] + PROOF_DELAY_MS[type]
+      await sleep(Math.max(0, delay * (this.opts.proverTestDelayFactor ?? 1) - duration))
     }
 
-    return res;
+    return res
   }
 
   // Not implemented for test circuits
   public verifyProof(_1: ServerProtocolArtifact, _2: Proof): Promise<void> {
-    return Promise.reject(new Error('Method not implemented.'));
+    return Promise.reject(new Error("Method not implemented."))
   }
 
   private async simulate<
@@ -363,16 +410,16 @@ export class TestCircuitProver implements ServerCircuitProver {
     input: CircuitInputType,
     artifactName: ServerProtocolArtifact,
     proofLength: PROOF_LENGTH,
-    convertInput: (input: CircuitInputType) => WitnessMap,
-    convertOutput: (outputWitness: WitnessMap) => CircuitOutputType,
+    convertInput: (input: CircuitInputType) => WitnessMap | Promise<WitnessMap>,
+    convertOutput: (outputWitness: WitnessMap) => CircuitOutputType | Promise<CircuitOutputType>,
   ) {
-    const timer = new Timer();
-    const witnessMap = convertInput(input);
-    const circuitName = mapProtocolArtifactNameToCircuitName(artifactName);
+    const timer = new Timer()
+    const witnessMap = await convertInput(input)
+    const circuitName = mapProtocolArtifactNameToCircuitName(artifactName)
 
-    let witness: WitnessMap;
+    let witness: WitnessMap
     if (
-      ['BlockRootRollupArtifact', 'SingleTxBlockRootRollupArtifact'].includes(artifactName) ||
+      ["BlockRootRollupArtifact", "SingleTxBlockRootRollupArtifact"].includes(artifactName) ||
       this.simulator == undefined
     ) {
       // TODO(#10323): Native ACVM simulator does not support foreign call handler so we use the wasm simulator
@@ -384,7 +431,7 @@ export class TestCircuitProver implements ServerCircuitProver {
           getSimulatedServerCircuitArtifact(artifactName),
           foreignCallHandler,
         )
-      ).witness;
+      ).witness
     } else {
       witness = (
         await this.simulator.executeProtocolCircuit(
@@ -392,13 +439,23 @@ export class TestCircuitProver implements ServerCircuitProver {
           getSimulatedServerCircuitArtifact(artifactName),
           undefined, // Native ACM simulator does not support foreign call handler
         )
-      ).witness;
+      ).witness
     }
 
-    const result = convertOutput(witness);
+    const result = await convertOutput(witness)
 
-    this.instrumentation.recordDuration('simulationDuration', circuitName, timer);
-    emitCircuitSimulationStats(circuitName, timer.ms(), input.toBuffer().length, result.toBuffer().length, this.logger);
-    return makePublicInputsAndRecursiveProof(result, makeRecursiveProof(proofLength), ProtocolCircuitVks[artifactName]);
+    this.instrumentation.recordDuration("simulationDuration", circuitName, timer)
+    emitCircuitSimulationStats(
+      circuitName,
+      timer.ms(),
+      input.toBuffer().length,
+      result.toBuffer().length,
+      this.logger,
+    )
+    return makePublicInputsAndRecursiveProof(
+      result,
+      makeRecursiveProof(proofLength),
+      ProtocolCircuitVks[artifactName],
+    )
   }
 }

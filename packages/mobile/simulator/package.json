@@ -67,7 +67,7 @@
     "@aztec/constants": "2.0.3",
     "@aztec/foundation": "workspace:*",
     "@aztec/noir-acvm_js": "workspace:../acvm_rn_js",
-    "@aztec/noir-noirc_abi": "2.0.3",
+    "@aztec/noir-noirc_abi": "workspace:../noirc_abi_rn",
     "@aztec/noir-protocol-circuits-types": "2.0.3",
     "@aztec/noir-types": "2.0.3",
     "@aztec/protocol-contracts": "2.0.3",

@@ -21,7 +21,7 @@
     "@aztec/aztec.js": "2.0.3",
     "@aztec/bb.js": "2.0.3",
     "@aztec/noir-acvm_js": "2.0.3",
-    "@aztec/noir-noirc_abi": "2.0.3",
+    "@aztec/noir-noirc_abi": "workspace:../noirc_abi_rn",
     "@noble/curves": "^1.7.0",
     "@obsidion/bridge": "0.10.2",
     "@obsidion/front-core": "workspace:*",

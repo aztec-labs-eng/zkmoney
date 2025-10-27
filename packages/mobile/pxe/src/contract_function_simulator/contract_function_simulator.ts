@@ -254,10 +254,23 @@ export class ContractFunctionSimulator {
       })
 
       const initialWitness = toACVMWitness(0, call.args)
+
+      // DEBUG: Check what toACVMWitness returns
+      console.log(`[ContractFunctionSimulator] Initial witness type check:`, {
+        isMap: initialWitness instanceof Map,
+        isArray: Array.isArray(initialWitness),
+        constructor: initialWitness?.constructor?.name,
+        size: initialWitness instanceof Map ? initialWitness.size : "NOT A MAP",
+        sampleEntries:
+          initialWitness instanceof Map
+            ? Array.from(initialWitness.entries()).slice(0, 3)
+            : "NOT A MAP",
+      })
+
       const acirExecutionResult = await this.simulator
         .executeUserCircuit(initialWitness, entryPointArtifact, new Oracle(oracle).toACIRCallback())
-        .catch((err: Error) => {
-          err.message = resolveAssertionMessageFromError(err, entryPointArtifact)
+        .catch(async (err: Error) => {
+          err.message = await resolveAssertionMessageFromError(err, entryPointArtifact)
           throw new ExecutionError(
             err.message,
             {
@@ -269,24 +282,24 @@ export class ContractFunctionSimulator {
           )
         })
 
-      console.log(`[ContractFunctionSimulator] ACIR execution result:`, {
-        partialWitnessSize: acirExecutionResult.partialWitness.size,
-        returnWitnessSize: acirExecutionResult.returnWitness.size,
-        returnWitnessEntries: Array.from(acirExecutionResult.returnWitness.entries()),
-      })
+      // COMMENTED OUT NOISY LOGS
+      // console.log(`[ContractFunctionSimulator] ACIR execution result:`, {
+      //   partialWitnessSize: acirExecutionResult.partialWitness.size,
+      //   returnWitnessSize: acirExecutionResult.returnWitness.size,
+      //   returnWitnessEntries: Array.from(acirExecutionResult.returnWitness.entries()),
+      // })
 
       const returnWitness = witnessMapToFields(acirExecutionResult.returnWitness)
-      console.log(`[ContractFunctionSimulator] Return witness fields:`, {
-        length: returnWitness.length,
-        values: returnWitness.map((f) => f.toString()),
-      })
+
+      // COMMENTED OUT NOISY LOG
+      // console.log(`[ContractFunctionSimulator] Return witness fields:`, {
+      //   length: returnWitness.length,
+      //   values: returnWitness.map((f) => f.toString()),
+      // })
 
       this.log.verbose(`Utility simulation for ${call.to}.${call.selector} completed`)
-      console.log(
-        `[ContractFunctionSimulator] About to decode from ABI with ${entryPointArtifact.returnTypes.length} return types`,
-      )
       const decoded = decodeFromAbi(entryPointArtifact.returnTypes, returnWitness)
-      console.log(`[ContractFunctionSimulator] ✅ Successfully decoded:`, decoded)
+      console.log(`[ContractFunctionSimulator] ✅ Successfully decoded`)
       return decoded
     } catch (err) {
       throw createSimulationError(

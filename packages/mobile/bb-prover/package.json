@@ -72,21 +72,24 @@
     ]
   },
   "dependencies": {
-    "bb-rn.js": "workspace:^",
     "@aztec/constants": "2.0.3",
     "@aztec/foundation": "workspace:*",
-    "@aztec/noir-noirc_abi": "2.0.3",
+    "@aztec/noir-acvm_js": "workspace:../acvm_rn_js",
+    "@aztec/noir-noirc_abi": "workspace:../noirc_abi_rn",
     "@aztec/noir-protocol-circuits-types": "2.0.3",
     "@aztec/noir-types": "2.0.3",
     "@aztec/simulator": "workspace:*",
     "@aztec/stdlib": "2.0.3",
     "@aztec/telemetry-client": "2.0.3",
     "@aztec/world-state": "2.0.3",
-    "msgpackr": "^1.10.2",
+    "@aztec/blob-lib": "2.0.3",
+    "bb-rn.js": "workspace:^",
     "commander": "^12.1.0",
+    "msgpackr": "^1.10.2",
     "pako": "^2.1.0",
     "source-map-support": "^0.5.21",
-    "tslib": "^2.4.0"
+    "tslib": "^2.4.0",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@aztec/ethereum": "2.0.3",

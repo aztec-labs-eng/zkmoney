@@ -531,18 +531,18 @@ export class Oracle {
     [slot]: ACVMField[],
     [tSize]: ACVMField[],
   ): Promise<(ACVMField | ACVMField[])[]> {
-    console.log(`[utilityLoadCapsule] Called with:`, {
-      contractAddress,
-      slot,
-      tSize: Fr.fromString(tSize).toNumber(),
-    })
+    // console.log(`[utilityLoadCapsule] Called with:`, {
+    //   contractAddress,
+    //   slot,
+    //   tSize: Fr.fromString(tSize).toNumber(),
+    // })
 
     const values = await this.typedOracle.utilityLoadCapsule(
       AztecAddress.fromField(Fr.fromString(contractAddress)),
       Fr.fromString(slot),
     )
 
-    console.log(`[utilityLoadCapsule] Loaded values:`, values)
+    // console.log(`[utilityLoadCapsule] Loaded values:`, values)
 
     // We are going to return a Noir Option struct to represent the possibility of null values. Options are a struct
     // with two fields: `some` (a boolean) and `value` (a field array in this case).
@@ -550,24 +550,24 @@ export class Oracle {
       // No data was found so we set `some` to 0 and pad `value` with zeros get the correct return size.
       const arraySize = Fr.fromString(tSize).toNumber()
       const result = [toACVMField(0), Array(arraySize).fill(toACVMField(0))]
-      console.log(`[utilityLoadCapsule] Returning null result:`, {
-        someField: result[0],
-        arraySize,
-        arrayContent: result[1],
-        resultType: typeof result[1],
-        isArray: Array.isArray(result[1]),
-      })
+      // console.log(`[utilityLoadCapsule] Returning null result:`, {
+      //   someField: result[0],
+      //   arraySize,
+      //   arrayContent: result[1],
+      //   resultType: typeof result[1],
+      //   isArray: Array.isArray(result[1]),
+      // })
       return result
     } else {
       // Data was found so we set `some` to 1 and return it along with `value`.
       const result = [toACVMField(1), values.map(toACVMField)]
-      console.log(`[utilityLoadCapsule] Returning found result:`, {
-        someField: result[0],
-        valuesLength: values.length,
-        arrayContent: result[1],
-        resultType: typeof result[1],
-        isArray: Array.isArray(result[1]),
-      })
+      // console.log(`[utilityLoadCapsule] Returning found result:`, {
+      //   someField: result[0],
+      //   valuesLength: values.length,
+      //   arrayContent: result[1],
+      //   resultType: typeof result[1],
+      //   isArray: Array.isArray(result[1]),
+      // })
       return result
     }
   }

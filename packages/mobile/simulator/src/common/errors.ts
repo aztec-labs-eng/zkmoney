@@ -190,11 +190,11 @@ function extractBrilligLocation(opcodeLocation: string): string | undefined {
   return undefined
 }
 
-export function resolveAssertionMessage(
+export async function resolveAssertionMessage(
   errorPayload: RawAssertionPayload,
   abi: FunctionAbi,
-): string | undefined {
-  const decoded = abiDecodeError(
+): Promise<string | undefined> {
+  const decoded = await abiDecodeError(
     { parameters: [], error_types: abi.errorTypes, return_type: null }, // eslint-disable-line camelcase
     errorPayload,
   )
@@ -206,17 +206,17 @@ export function resolveAssertionMessage(
   }
 }
 
-export function resolveAssertionMessageFromRevertData(
+export async function resolveAssertionMessageFromRevertData(
   revertData: Fr[],
   abi: FunctionAbi,
-): string | undefined {
+): Promise<string | undefined> {
   if (revertData.length == 0) {
     return undefined
   }
 
   const [errorSelector, ...errorData] = revertData
 
-  return resolveAssertionMessage(
+  return await resolveAssertionMessage(
     {
       selector: errorSelector.toBigInt().toString(),
       data: errorData.map((f) => f.toString()),
@@ -225,14 +225,17 @@ export function resolveAssertionMessageFromRevertData(
   )
 }
 
-export function resolveAssertionMessageFromError(err: Error, abi: FunctionAbi): string {
+export async function resolveAssertionMessageFromError(
+  err: Error,
+  abi: FunctionAbi,
+): Promise<string> {
   if (
     typeof err === "object" &&
     err !== null &&
     "rawAssertionPayload" in err &&
     err.rawAssertionPayload
   ) {
-    return `Assertion failed: ${resolveAssertionMessage(
+    return `Assertion failed: ${await resolveAssertionMessage(
       err.rawAssertionPayload as RawAssertionPayload,
       abi,
     )}`

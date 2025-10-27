@@ -4,6 +4,37 @@ require_relative '../node_modules/react-native/scripts/cocoapods/new_architectur
 # Force New Architecture to be enabled
 ENV['RCT_NEW_ARCH_ENABLED'] = '1'
 
+# Fix for op-sqlite in pnpm monorepo - create package.json at expected location
+# This must run BEFORE CocoaPods evaluates dependencies
+begin
+  op_sqlite_symlink = File.join(__dir__, '..', 'node_modules', '@op-engineering', 'op-sqlite')
+  if File.symlink?(op_sqlite_symlink) || File.directory?(op_sqlite_symlink)
+    op_sqlite_real = File.realpath(op_sqlite_symlink)
+    # op-sqlite looks for ../../../package.json from its location
+    expected_pkg_dir = File.dirname(File.dirname(File.dirname(op_sqlite_real)))
+    expected_pkg_path = File.join(expected_pkg_dir, 'package.json')
+    
+    unless File.exist?(expected_pkg_path)
+      # Create the missing package.json with op-sqlite config
+      wallet_mobile_pkg = File.join(__dir__, '..', 'package.json')
+      if File.exist?(wallet_mobile_pkg)
+        # Copy the op-sqlite config from wallet-mobile package.json
+        require 'json'
+        wallet_pkg_content = JSON.parse(File.read(wallet_mobile_pkg))
+        minimal_pkg = {
+          'name' => 'pnpm-workspace-root',
+          'private' => true,
+          'op-sqlite' => wallet_pkg_content['op-sqlite'] || {}
+        }
+        File.write(expected_pkg_path, JSON.pretty_generate(minimal_pkg))
+        puts "✅ Created package.json for op-sqlite at #{expected_pkg_path}"
+      end
+    end
+  end
+rescue => e
+  puts "⚠️  Warning: Could not setup op-sqlite package.json: #{e.message}"
+end
+
 platform :ios, '15.1'
 prepare_react_native_project!
 
@@ -58,8 +89,9 @@ target 'walletmobile' do
   pod 'RNReanimated', :path => '../node_modules/react-native-reanimated'
   pod 'react-native-get-random-values', :path => '../node_modules/react-native-get-random-values'
   pod 'react-native-worklets-core', :path => '../node_modules/react-native-worklets-core'
-  # Replace NitroModules/RNNitroSQLite with OP-SQLite
   pod 'op-sqlite', :path => '../node_modules/@op-engineering/op-sqlite'
+  # pod 'op-sqlite', :podspec => './local-podspecs/op-sqlite.podspec.json' # need "op-sqlite": {} to mobile/package.json?
+  # pod 'op-sqlite', :podspec => './local-podspecs/op-sqlite.podspec'
 
   post_install do |installer|
     react_native_post_install(
@@ -97,7 +129,7 @@ target 'walletmobile' do
         end
       end
     end
-    
+
     # Allow duplicate Rust runtime symbols from multiple static libraries
     installer.pods_project.targets.each do |target|
       if target.name == 'walletmobile'

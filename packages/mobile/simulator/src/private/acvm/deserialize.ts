@@ -43,19 +43,32 @@ export function fromUintBoundedVec(
  * @returns The return values.
  */
 export function witnessMapToFields(witness: ACVMWitness): Fr[] {
+  // DEBUG: Check witness type
+  console.log(`[witnessMapToFields] Input type check:`, {
+    isMap: witness instanceof Map,
+    isArray: Array.isArray(witness),
+    isObject: typeof witness === "object",
+    constructor: witness?.constructor?.name,
+    hasKeysMethod: typeof (witness as any)?.keys === "function",
+    hasEntriesMethod: typeof (witness as any)?.entries === "function",
+    sampleData: JSON.stringify(witness).substring(0, 200),
+  })
+
   const sortedKeys = [...witness.keys()].sort((a, b) => a - b)
-  console.log(
-    `[witnessMapToFields] Converting witness map with ${sortedKeys.length} keys:`,
-    sortedKeys,
-  )
+  // COMMENTED OUT NOISY LOG
+  // console.log(
+  //   `[witnessMapToFields] Converting witness map with ${sortedKeys.length} keys:`,
+  //   sortedKeys,
+  // )
   const fields = sortedKeys
     .map((key) => {
       const value = witness.get(key)!
-      console.log(`[witnessMapToFields]   Key ${key} -> ${value}`)
+      // COMMENTED OUT NOISY LOG
+      // console.log(`[witnessMapToFields]   Key ${key} -> ${value}`)
       return value
     })
     .map(Fr.fromString)
-  console.log(`[witnessMapToFields] Converted to ${fields.length} fields`)
+  console.log(`[witnessMapToFields] ✅ Converted ${fields.length} fields`)
   return fields
 }
 

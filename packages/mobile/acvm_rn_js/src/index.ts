@@ -4,6 +4,8 @@
 
 import { NativeModules } from "react-native"
 
+export type WitnessMap = Map<number, string>
+
 export type ForeignCallInput = string[]
 export type ForeignCallOutput = string | string[]
 
