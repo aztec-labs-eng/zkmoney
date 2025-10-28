@@ -117,27 +117,6 @@ let state = ExecutionState {
 
 ---
 
-### 4. **TypeScript Console Logging (2-5% of execution time)**
-
-**Problem:** Active console.log statements in production code:
-
-```typescript
-// simulator/src/private/acvm/deserialize.ts:71
-console.log(`[witnessMapToFields] ✅ Converted ${fields.length} fields`)
-
-// pxe/src/contract_function_simulator/oracle/private_execution.ts:69, 87
-console.log(`[private_execution] Executing ${functionName}`)
-console.log(`[private_execution] ✅ Execution completed in ${duration}ms for ${functionName}`)
-```
-
-**Impact:**
-
-- Each console.log: **50-100ms** in React Native (bridge call + formatting)
-- Nested execution (4 circuits): **10+ console.log calls**
-- Total overhead: **0.5-1 second per transaction**
-
----
-
 ## 📊 Performance Breakdown
 
 **For Token:mint_to_private (24.5 seconds total):**
@@ -148,7 +127,6 @@ console.log(`[private_execution] ✅ Execution completed in ${duration}ms for ${
 | Bridge crossings (40×)   | 8-10s  | 33-41%     | 🔴 HIGH (batching)     |
 | JSON serialization (40×) | 3-5s   | 12-20%     | 🟡 MEDIUM (binary)     |
 | Oracle database queries  | 2-3s   | 8-12%      | 🟢 LOW                 |
-| Console.log overhead     | 0.5-1s | 2-4%       | ✅ EASY FIX            |
 | State management         | 0.5-1s | 2-4%       | 🟢 LOW                 |
 
 ---
@@ -281,40 +259,6 @@ const witness = readWitnessFromBuffer(sharedWitness)
 
 **Estimated Effort:** 1-2 weeks  
 **Risk:** High (requires deep React Native internals knowledge)
-
----
-
-### Solution 4: Remove Console Logging (QUICK WIN)
-
-**Approach:** Comment out or conditionally compile all production console.log statements.
-
-**Files to modify:**
-
-1. `packages/mobile/simulator/src/private/acvm/deserialize.ts:71`
-2. `packages/mobile/pxe/src/contract_function_simulator/oracle/private_execution.ts:69,87`
-
-**Implementation:**
-
-```typescript
-// Option 1: Comment out
-// console.log(`[witnessMapToFields] ✅ Converted ${fields.length} fields`)
-
-// Option 2: Conditional
-if (__DEV__) {
-  console.log(`[witnessMapToFields] ✅ Converted ${fields.length} fields`)
-}
-```
-
-**Benefits:**
-
-- **Immediate 2-5% improvement (1-2 seconds)**
-- **Zero risk**
-- **5 minutes of work**
-
-**Estimated Effort:** 5 minutes  
-**Risk:** None
-
----
 
 ## 🎯 Recommended Implementation Order
 
@@ -466,3 +410,132 @@ significantly more engineering effort.
 
 **Last Updated:** October 28, 2025  
 **Status:** Ready for implementation
+
+---
+
+## Migration Plan: Single-call JSI Migration Plan (Native ACVM with JS Oracle via JSI)
+
+Goal: Remove `beginExecuteUserCircuit`/`resumeExecuteUserCircuit` and JSON serialization by running
+the ACVM solve loop entirely in native code and invoking oracles synchronously via a JSI callback.
+One JS→native call per circuit; no token/state.
+
+### Target API (TypeScript)
+
+```ts
+// New single-call API (TurboModule/JSI)
+executeUserCircuit(
+  acir: Uint8Array,
+  witness: Array<[number, Uint8Array]>, // 32-byte field elements
+  oracle: (name: string, args: Uint8Array[]) => Uint8Array[] | Promise<Uint8Array[]>
+): Promise<{ partialWitness: Array<[number, Uint8Array]>; returnWitness: number[] }>
+```
+
+### Step-by-step migration
+
+1. Feature flag and scaffolding
+
+- Add a runtime flag `MOBILE_ACVM_JSI_SINGLECALL` to toggle new path.
+- Keep existing `beginExecuteUserCircuit`/`resumeExecuteUserCircuit` as fallback.
+
+2. Define binary data contract
+
+- Field element representation: 32-byte `Uint8Array` in big-endian.
+- Witness: `Array<[u32, Uint8Array(32)]>`.
+- Oracle args/returns: `Uint8Array[]` (each 32 bytes). For arrays-of-arrays from ACVM, encode
+  length-prefixing:
+  - Flatten as `[len, item1, item2, ...]` where `len` is a 32-byte field; or use a simple 4-byte
+    length prefix followed by items (both ends must match).
+- No JSON in the new path.
+
+3. TurboModule/JSI surface
+
+- Create a TurboModule with a single method `executeUserCircuit`.
+- Implementation detail:
+  - iOS: ObjC++ bridging file holds a `jsi::Function` for `oracle`.
+  - Android: C++/JNI equivalent.
+  - The module starts a background task (native thread), runs ACVM, and resolves a JS Promise once
+    done.
+
+4. Rust ACVM single-loop entrypoint
+
+- Add a Rust function
+  `execute_user_circuit_with_js_oracle(program_bytes: &[u8], initial_witness, oracle: OracleProviderJs) -> Result<(WitnessMap, Vec<u32>)>`.
+- Use the normal ACVM loop:
+  - On `RequiresForeignCall`, call `oracle.call(name, inputs)` and block until it returns.
+  - On `Solved`, finalize witness and compute `returnWitness` indices.
+- No global state, no leaked lifetimes, no tokens.
+
+5. JSI oracle adapter (sync bridge)
+
+- Implement `OracleProviderJs` in native C++/ObjC++:
+  - Marshal ACVM `ForeignCallParam` to `Uint8Array[]`.
+  - Invoke the captured JS `oracle` function on the JS thread using the RN `CallInvoker`.
+  - If `oracle` returns a Promise, wait for resolution (convert to blocking wait at native level via
+    `std::promise`/`std::future` or equivalent).
+  - Marshal returned `Uint8Array[]` back to ACVM `ForeignCallParam`.
+- Guardrails:
+  - Enforce a per-call timeout (configurable).
+  - Validate lengths (each field is 32 bytes).
+  - Map errors into ACVM failures with meaningful messages.
+
+6. Update simulator integration
+
+- In `packages/mobile/simulator/src/native/NativeACVMSimulator.ts`:
+  - Under the feature flag, replace the begin/resume loop with a single `executeUserCircuit` call.
+  - Convert Map witness to `Array<[number, Uint8Array]>` and back.
+  - Provide the `oracle` function that forwards to existing PXE `ACIRCallback` (reusing current
+    logic).
+
+7. Preserve old path for rollback
+
+- Keep the existing pause/resume functions and JSON path under a fallback flag.
+- Add a runtime switch in the simulator to choose path per device/session.
+
+8. Instrumentation
+
+- Add timers around:
+  - Native call total time.
+  - Count of ACVM foreign calls.
+  - Total JS oracle time and per-call breakdown.
+- Log sizes of marshaled buffers for sanity checks (debug only).
+
+9. Testing
+
+- Unit tests:
+  - Field encode/decode roundtrips.
+  - Oracle array flattening/deflattening.
+  - Error/timeout propagation.
+- Integration tests:
+  - Small (DevModule), medium (ObsidionDeployerFPC), large (Token) circuits.
+  - Nested private calls path (e.g., Account → Dripper → Token).
+- Regression:
+  - Compare partial/return witness equality vs. current implementation.
+  - Memory/leak checks on long runs.
+
+10. Rollout
+
+- Phase 1: iOS only, internal dev flag on.
+- Phase 2: Enable by default in debug; measure.
+- Phase 3: Android parity; enable by default in release; remove fallback after bake-in.
+
+11. Cleanup (after bake-in)
+
+- Remove `beginExecuteUserCircuit`/`resumeExecuteUserCircuit` and token/state machinery.
+- Delete JSON witness/oracle serializers.
+- Remove unsafe lifetime hacks (leaked program references).
+
+### Estimates
+
+- Effort: 4–7 days (iOS), +3–5 days (Android parity).
+- Performance uplift:
+  - DevModule: ~2.8s → ~1.4–1.8s
+  - Token: ~24.5s → ~11–14s
+  - Full transaction: ~73.7s → ~35–45s
+
+### Acceptance criteria
+
+- Single native call per circuit with no token/state.
+- No JSON in the new path; all payloads are typed arrays.
+- Witness parity with current implementation across all test circuits.
+- Stable under nested private calls; no UI deadlocks; graceful timeouts.
+- Documented API and migration notes for PXE/simulator consumers.

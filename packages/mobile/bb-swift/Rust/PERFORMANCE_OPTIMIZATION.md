@@ -11,6 +11,7 @@ This document describes advanced performance optimizations for BBSwift on iOS. T
 - Multithreading (custom thread pool)
 - DISABLE_AZTEC_VM (skips VM2 compilation)
 - DISABLE_TESTING (faster compilation)
+- **Link-Time Optimization (LTO)** - Added October 28, 2025 ✨
 
 ## Advanced Optimizations
 
@@ -27,29 +28,17 @@ elimination.
 
 #### How to enable
 
-Add to `bb_rs/build.rs` around line 150 in the iOS section:
+✅ **ENABLED** - Already configured in `bb_rs/build.rs` lines 158-162:
 
 ```rust
-// iOS - Enable parallelism (iOS doesn't have the macOS linker issues)
-if target_os == "ios" {
-    println!("cargo:warning=🚀 Building for iOS with {} parallel jobs ({})", build_jobs, cmake_build_type);
-    let mut config = Config::new("../cpp");
-    config
-        .generator("Ninja")
-        .configure_arg(format!("-DCMAKE_BUILD_TYPE={}", cmake_build_type))
-        .configure_arg("-DPLATFORM=OS64")
-        .configure_arg("-DDEPLOYMENT_TARGET=15.1")
-        .configure_arg("--toolchain=../bb_rs/ios.toolchain.cmake")
-        .configure_arg("-DTRACY_ENABLE=OFF")
-        .configure_arg("-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON");  // <-- ADD THIS LINE
+// Performance optimizations (Release mode only)
+if cmake_build_type == "Release" {
+    config.configure_arg("-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON");
+    println!("cargo:warning=🚀 Performance optimizations enabled: LTO");
+}
 ```
 
-**Alternative:** Set environment variable before build:
-
-```bash
-export RUSTFLAGS="-C lto=thin"
-./Scripts/build-dev-cache.sh ios_sim
-```
+This automatically enables LTO for all iOS release builds.
 
 ---
 
