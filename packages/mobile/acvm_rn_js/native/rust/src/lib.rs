@@ -229,23 +229,41 @@ pub extern "C" fn acvm_exec_protocol(
     acir_len: usize,
     witness_json: *const c_char,
 ) -> *mut c_char {
+    debug_log!("[ACVM Rust] [protocol] ▶️ acvm_exec_protocol called (acir_len={})", acir_len);
     if acir_ptr.is_null() || witness_json.is_null() {
+        debug_log!("[ACVM Rust] [protocol] ❌ Null pointer arguments");
         return json_error("ARG", "null pointer").into_raw();
     }
 
     let acir_bytes = unsafe { std::slice::from_raw_parts(acir_ptr, acir_len) };
     let witness_json_str = unsafe { CStr::from_ptr(witness_json).to_str().unwrap() };
+    debug_log!(
+        "[ACVM Rust] [protocol] Witness JSON length: {}",
+        witness_json_str.len()
+    );
+
+    let start_time = std::time::Instant::now();
 
     // Parse program
+    debug_log!("[ACVM Rust] [protocol] Parsing ACIR program...");
     let program = match Program::deserialize_program(acir_bytes) {
         Ok(p) => p,
-        Err(e) => return json_error("PARSE", &format!("Failed to parse ACIR: {:?}", e)).into_raw(),
+        Err(e) => {
+            debug_log!("[ACVM Rust] [protocol] ❌ Failed to parse ACIR: {:?}", e);
+            return json_error("PARSE", &format!("Failed to parse ACIR: {:?}", e)).into_raw()
+        }
     };
 
     // Parse initial witness
     let initial_witness = match json_to_witness_map(witness_json_str) {
-        Ok(w) => w,
-        Err(e) => return json_error("WITNESS", &e).into_raw(),
+        Ok(w) => {
+            debug_log!("[ACVM Rust] [protocol] ✅ Parsed initial witness ({} entries)", w.clone().into_iter().count());
+            w
+        }
+        Err(e) => {
+            debug_log!("[ACVM Rust] [protocol] ❌ Failed to parse witness: {}", e);
+            return json_error("WITNESS", &e).into_raw()
+        }
     };
 
     // Execute (protocol circuits don't have foreign calls)
@@ -262,29 +280,61 @@ pub extern "C" fn acvm_exec_protocol(
 
     loop {
         match acvm.solve() {
-            ACVMStatus::Solved => break,
+            ACVMStatus::Solved => {
+                debug_log!("[ACVM Rust] [protocol] ✅ Solved");
+                break
+            }
             ACVMStatus::InProgress => {
+                debug_log!("[ACVM Rust] [protocol] ⚠️ Unexpected InProgress state");
                 return json_error("EXEC", "Unexpected InProgress state").into_raw();
             }
             ACVMStatus::Failure(error) => {
+                debug_log!("[ACVM Rust] [protocol] ❌ Execution failed: {:?}", error);
                 return json_error("EXEC", &format!("Execution failed: {:?}", error)).into_raw();
             }
-            ACVMStatus::RequiresForeignCall(_) => {
-                return json_error("EXEC", "Protocol circuit should not have foreign calls").into_raw();
+            ACVMStatus::RequiresForeignCall(foreign_call) => {
+                // Protocol circuits are not expected to perform foreign calls.
+                // However, some builds may include a no-op debug oracle. Handle it locally.
+                let name = foreign_call.function.as_str();
+                debug_log!("[ACVM Rust] [protocol] ⏸️ RequiresForeignCall: {}", name);
+                if name == "noOp" {
+                    let result = ForeignCallResult { values: Vec::new() };
+                    debug_log!("[ACVM Rust] [protocol]   → Resolving noOp locally");
+                    acvm.resolve_pending_foreign_call(result);
+                    continue;
+                }
+                debug_log!(
+                    "[ACVM Rust] [protocol] ❌ Unsupported foreign call in protocol: {}",
+                    name
+                );
+                return json_error(
+                    "EXEC",
+                    &format!("Protocol circuit requested unsupported foreign call: {}", name),
+                )
+                .into_raw();
             }
             ACVMStatus::RequiresAcirCall(_) => {
+                debug_log!("[ACVM Rust] [protocol] ❌ ACIR calls not supported in protocol mode");
                 return json_error("EXEC", "ACIR calls not supported in protocol mode").into_raw();
             }
         }
     }
 
     let witness = acvm.finalize();
+    let witness_len = witness.clone().into_iter().count();
+    debug_log!("[ACVM Rust] [protocol] 🧮 Final witness entries: {}", witness_len);
     let witness_json = witness_map_to_json(&witness);
+    let duration_ms = start_time.elapsed().as_millis() as u64;
 
     let result = serde_json::json!({
         "witness": witness_json,
-        "durationMs": 0u64
+        "durationMs": duration_ms
     });
+    debug_log!(
+        "[ACVM Rust] [protocol] 🏁 Completed in {} ms (witness entries: {})",
+        duration_ms,
+        witness_len
+    );
     json_ok(result).into_raw()
 }
 

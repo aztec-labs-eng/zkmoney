@@ -40,161 +40,152 @@ declare global {
 }
 globalThis.__SCHEMA_FIX_APPLIED__ = false
 
-/**
- * Helper function to recursively convert null to undefined
- * This mimics the behavior of ZodNullableOptional which the schemas use
- */
-function cleanNullsToUndefined(obj: any): any {
-  if (obj === null) {
-    return undefined
-  }
+// At top
+const ENABLE_SCHEMAFIX = true // toggle per build
+const ENABLE_SCHEMAFIX_LOG = __DEV__ && false // silence success logs by default
 
-  if (Array.isArray(obj)) {
-    return obj.map(cleanNullsToUndefined)
-  }
-
-  if (typeof obj === "object" && obj !== null) {
-    const cleaned: any = {}
-    for (const key in obj) {
-      if (Object.prototype.hasOwnProperty.call(obj, key)) {
-        cleaned[key] = cleanNullsToUndefined(obj[key])
-      }
-    }
-    return cleaned
-  }
-
-  return obj
+// Simple metrics
+const metrics = {
+  parseCalls: 0,
+  parseMs: 0,
+  parseAsyncCalls: 0,
+  parseAsyncMs: 0,
+  cleaned: 0,
+}
+function nowMs() {
+  return (globalThis.performance?.now?.() as number) ?? Date.now()
+}
+function maybeLog(...args: any[]) {
+  if (ENABLE_SCHEMAFIX_LOG) console.log(...args)
 }
 
-/**
- * Apply the schema validation bypass patch
- */
+// Fast null check to skip cleaning when not needed
+function hasNullDeep(obj: any): boolean {
+  if (obj === null) return true
+  if (typeof obj !== "object") return false
+  const stack = [obj]
+  while (stack.length) {
+    const cur = stack.pop()
+    if (cur === null) return true
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i++) {
+        const v = cur[i]
+        if (v === null) return true
+        if (typeof v === "object" && v) stack.push(v)
+      }
+    } else {
+      for (const k in cur) {
+        if (!Object.prototype.hasOwnProperty.call(cur, k)) continue
+        const v = cur[k]
+        if (v === null) return true
+        if (typeof v === "object" && v) stack.push(v)
+      }
+    }
+  }
+  return false
+}
+
+// Optional memoization for cleaner
+const cleanMemo = new WeakMap<object, any>()
+function cleanNullsToUndefined(obj: any): any {
+  if (obj === null) return undefined
+  if (typeof obj !== "object") return obj
+  if (cleanMemo.has(obj)) return cleanMemo.get(obj)
+  if (Array.isArray(obj)) {
+    const out = obj.map(cleanNullsToUndefined)
+    cleanMemo.set(obj, out)
+    return out
+  }
+  const out: any = {}
+  for (const k in obj) {
+    if (Object.prototype.hasOwnProperty.call(obj, k)) {
+      out[k] = cleanNullsToUndefined(obj[k])
+    }
+  }
+  cleanMemo.set(obj, out)
+  return out
+}
+
 export function applySchemaFix() {
+  if (!ENABLE_SCHEMAFIX) return
   if (isPatched) {
-    console.log("[SchemaFix] ✓ Already patched, skipping")
+    maybeLog("[SchemaFix] ✓ Already patched, skipping")
     return
   }
 
-  console.log("================================================================================")
-  console.log("[SchemaFix] 🔧 APPLYING SCHEMA VALIDATION BYPASS FOR MOBILE COMPATIBILITY")
-  console.log("[SchemaFix] This must run BEFORE any Aztec contract operations")
-  console.log("================================================================================")
+  // 1) Avoid global prototype in production; keep it in dev only if needed
+  const enableGlobalPatch = __DEV__ // set to false in release
 
-  // Patch ALL Zod schemas globally to catch and skip validation errors
-  z.ZodType.prototype.parse = function (data: any, params?: any) {
-    try {
-      // Try original validation first
-      return originalZodParse.call(this, data, params)
-    } catch (error: any) {
-      // Log ALL errors to debug what's actually happening
-      console.error("[SchemaFix] 🚨 Caught error during parse:", {
-        message: error?.message,
-        name: error?.name,
-        constructor: error?.constructor?.name,
-        fullError: error,
-      })
-
-      // Check for _parse compatibility errors ONLY (not general validation errors)
-      const is_ParseError =
-        error?.message?.includes("_parse") ||
-        error?.message?.includes("Cannot read property") ||
-        error instanceof TypeError
-
-      if (is_ParseError) {
-        console.warn(
-          "[SchemaFix] ⚠️  Detected _parse compatibility error, returning data without validation (with null→undefined transform)",
-        )
-        console.warn(`[SchemaFix] Error details: ${error?.message}`)
-        return cleanNullsToUndefined(data)
+  if (enableGlobalPatch) {
+    z.ZodType.prototype.parse = function (data: any, params?: any) {
+      metrics.parseCalls++
+      const t0 = nowMs()
+      try {
+        const res = originalZodParse.call(this, data, params)
+        return res
+      } catch (error: any) {
+        const is_ParseError =
+          error?.message?.includes("_parse") ||
+          error?.message?.includes("Cannot read property") ||
+          error instanceof TypeError
+        if (is_ParseError) {
+          // Only clean if there’s actually nulls; otherwise return data directly
+          const out = hasNullDeep(data) ? (metrics.cleaned++, cleanNullsToUndefined(data)) : data
+          return out
+        }
+        throw error
+      } finally {
+        metrics.parseMs += nowMs() - t0
       }
-
-      // Re-throw other errors
-      throw error
+    }
+    z.ZodType.prototype.parseAsync = async function (data: any, params?: any) {
+      metrics.parseAsyncCalls++
+      const t0 = nowMs()
+      try {
+        const res = await originalZodParseAsync.call(this, data, params)
+        return res
+      } catch (error: any) {
+        const is_ParseError =
+          error?.message?.includes("_parse") ||
+          error?.message?.includes("Cannot read property") ||
+          error instanceof TypeError
+        if (is_ParseError) {
+          const out = hasNullDeep(data) ? (metrics.cleaned++, cleanNullsToUndefined(data)) : data
+          return out
+        }
+        throw error
+      } finally {
+        metrics.parseAsyncMs += nowMs() - t0
+      }
     }
   }
 
-  z.ZodType.prototype.parseAsync = async function (data: any, params?: any) {
-    try {
-      // Try original validation first
-      return await originalZodParseAsync.call(this, data, params)
-    } catch (error: any) {
-      // Log ALL errors to debug what's actually happening
-      console.error("[SchemaFix] 🚨 Caught error during parseAsync:", {
-        message: error?.message,
-        name: error?.name,
-      })
-
-      // Check for _parse compatibility errors ONLY (not general validation errors)
-      const is_ParseError =
-        error?.message?.includes("_parse") ||
-        error?.message?.includes("Cannot read property") ||
-        error instanceof TypeError
-
-      if (is_ParseError) {
-        console.warn(
-          "[SchemaFix] ⚠️  Detected _parse compatibility error in async, returning data without validation (with null→undefined transform)",
-        )
-        console.warn(`[SchemaFix] Error details: ${error?.message}`)
-        return cleanNullsToUndefined(data)
-      }
-
-      // Re-throw other errors
-      throw error
-    }
-  }
-
-  // Also patch specific known schemas directly for extra safety
+  // 2) For specific schemas, remove success logs and rely on global patch fallback
   schemasToBypass.forEach(({ name, schema }) => {
     const originalParse = schema.parse.bind(schema)
     const originalParseAsync = schema.parseAsync.bind(schema)
 
     ;(schema as any).parse = function (data: any) {
       try {
-        // First try the REAL parse to get proper transformations
-        // console.log(`[SchemaFix] 🔄 Attempting ${name}.parse with fallback`)
-        const result = originalParse(data)
-        console.log(`[SchemaFix] ✅ ${name}.parse succeeded`)
-        return result
+        return originalParse(data)
       } catch (error: any) {
-        // If it fails with _parse compatibility error, fall back to cleaned data
         const is_ParseError =
           error?.message?.includes("_parse") || error?.message?.includes("Cannot read property")
-
         if (is_ParseError) {
-          console.warn(
-            `[SchemaFix] ⚠️  ${name}.parse failed with _parse compatibility error, using cleaned data fallback`,
-          )
-          // console.warn(`[SchemaFix] Error: ${error?.message}`)
-          // console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
-          const cleaned = cleanNullsToUndefined(data)
-          // console.log(`[SchemaFix] 📊 Cleaned data keys:`, Object.keys(cleaned || {}))
-          return cleaned
+          return hasNullDeep(data) ? (metrics.cleaned++, cleanNullsToUndefined(data)) : data
         }
-        // Re-throw other errors (including real validation errors)
         throw error
       }
     }
     ;(schema as any).parseAsync = async function (data: any) {
       try {
-        // First try the REAL parse to get proper transformations
-        // console.log(`[SchemaFix] 🔄 Attempting ${name}.parseAsync with fallback`)
-        const result = await originalParseAsync(data)
-        console.log(`[SchemaFix] ✅ ${name}.parseAsync succeeded`)
-        return result
+        return await originalParseAsync(data)
       } catch (error: any) {
-        // If it fails with _parse compatibility error, fall back to cleaned data
         const is_ParseError =
           error?.message?.includes("_parse") || error?.message?.includes("Cannot read property")
-
         if (is_ParseError) {
-          // console.warn(
-          //   `[SchemaFix] ⚠️  ${name}.parseAsync failed with _parse compatibility error, using cleaned data fallback`,
-          // )
-          // console.warn(`[SchemaFix] Error: ${error?.message}`)
-          // console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
-          return cleanNullsToUndefined(data)
+          return hasNullDeep(data) ? (metrics.cleaned++, cleanNullsToUndefined(data)) : data
         }
-        // Re-throw other errors (including real validation errors)
         throw error
       }
     }
@@ -203,15 +194,164 @@ export function applySchemaFix() {
   isPatched = true
   globalThis.__SCHEMA_FIX_APPLIED__ = true
 
-  console.log("[SchemaFix] ✅ PATCH APPLIED SUCCESSFULLY")
-  console.log("[SchemaFix] - Patched Zod.ZodType.prototype globally")
-  console.log(`[SchemaFix] - Bypassed ${schemasToBypass.length} specific schemas`)
-  console.log(
-    "[SchemaFix] Global flag set: __SCHEMA_FIX_APPLIED__ =",
-    globalThis.__SCHEMA_FIX_APPLIED__,
-  )
-  console.log("================================================================================")
+  // Optional one-shot summary after startup
+  setTimeout(() => {
+    maybeLog("[SchemaFix] metrics:", {
+      parseCalls: metrics.parseCalls,
+      parseMs: Math.round(metrics.parseMs),
+      parseAsyncCalls: metrics.parseAsyncCalls,
+      parseAsyncMs: Math.round(metrics.parseAsyncMs),
+      cleaned: metrics.cleaned,
+    })
+  }, 10000)
 }
+
+// /**
+//  * Apply the schema validation bypass patch
+//  */
+// export function applySchemaFix() {
+//   if (isPatched) {
+//     console.log("[SchemaFix] ✓ Already patched, skipping")
+//     return
+//   }
+
+//   console.log("================================================================================")
+//   console.log("[SchemaFix] 🔧 APPLYING SCHEMA VALIDATION BYPASS FOR MOBILE COMPATIBILITY")
+//   console.log("[SchemaFix] This must run BEFORE any Aztec contract operations")
+//   console.log("================================================================================")
+
+//   // Patch ALL Zod schemas globally to catch and skip validation errors
+//   z.ZodType.prototype.parse = function (data: any, params?: any) {
+//     try {
+//       // Try original validation first
+//       return originalZodParse.call(this, data, params)
+//     } catch (error: any) {
+//       // Log ALL errors to debug what's actually happening
+//       console.error("[SchemaFix] 🚨 Caught error during parse:", {
+//         message: error?.message,
+//         name: error?.name,
+//         constructor: error?.constructor?.name,
+//         fullError: error,
+//       })
+
+//       // Check for _parse compatibility errors ONLY (not general validation errors)
+//       const is_ParseError =
+//         error?.message?.includes("_parse") ||
+//         error?.message?.includes("Cannot read property") ||
+//         error instanceof TypeError
+
+//       if (is_ParseError) {
+//         console.warn(
+//           "[SchemaFix] ⚠️  Detected _parse compatibility error, returning data without validation (with null→undefined transform)",
+//         )
+//         console.warn(`[SchemaFix] Error details: ${error?.message}`)
+//         return cleanNullsToUndefined(data)
+//       }
+
+//       // Re-throw other errors
+//       throw error
+//     }
+//   }
+
+//   z.ZodType.prototype.parseAsync = async function (data: any, params?: any) {
+//     try {
+//       // Try original validation first
+//       return await originalZodParseAsync.call(this, data, params)
+//     } catch (error: any) {
+//       // Log ALL errors to debug what's actually happening
+//       console.error("[SchemaFix] 🚨 Caught error during parseAsync:", {
+//         message: error?.message,
+//         name: error?.name,
+//       })
+
+//       // Check for _parse compatibility errors ONLY (not general validation errors)
+//       const is_ParseError =
+//         error?.message?.includes("_parse") ||
+//         error?.message?.includes("Cannot read property") ||
+//         error instanceof TypeError
+
+//       if (is_ParseError) {
+//         console.warn(
+//           "[SchemaFix] ⚠️  Detected _parse compatibility error in async, returning data without validation (with null→undefined transform)",
+//         )
+//         console.warn(`[SchemaFix] Error details: ${error?.message}`)
+//         return cleanNullsToUndefined(data)
+//       }
+
+//       // Re-throw other errors
+//       throw error
+//     }
+//   }
+
+//   // Also patch specific known schemas directly for extra safety
+//   schemasToBypass.forEach(({ name, schema }) => {
+//     const originalParse = schema.parse.bind(schema)
+//     const originalParseAsync = schema.parseAsync.bind(schema)
+
+//     ;(schema as any).parse = function (data: any) {
+//       try {
+//         // First try the REAL parse to get proper transformations
+//         // console.log(`[SchemaFix] 🔄 Attempting ${name}.parse with fallback`)
+//         const result = originalParse(data)
+//         console.log(`[SchemaFix] ✅ ${name}.parse succeeded`)
+//         return result
+//       } catch (error: any) {
+//         // If it fails with _parse compatibility error, fall back to cleaned data
+//         const is_ParseError =
+//           error?.message?.includes("_parse") || error?.message?.includes("Cannot read property")
+
+//         if (is_ParseError) {
+//           console.warn(
+//             `[SchemaFix] ⚠️  ${name}.parse failed with _parse compatibility error, using cleaned data fallback`,
+//           )
+//           // console.warn(`[SchemaFix] Error: ${error?.message}`)
+//           // console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
+//           const cleaned = cleanNullsToUndefined(data)
+//           // console.log(`[SchemaFix] 📊 Cleaned data keys:`, Object.keys(cleaned || {}))
+//           return cleaned
+//         }
+//         // Re-throw other errors (including real validation errors)
+//         throw error
+//       }
+//     }
+//     ;(schema as any).parseAsync = async function (data: any) {
+//       try {
+//         // First try the REAL parse to get proper transformations
+//         // console.log(`[SchemaFix] 🔄 Attempting ${name}.parseAsync with fallback`)
+//         const result = await originalParseAsync(data)
+//         console.log(`[SchemaFix] ✅ ${name}.parseAsync succeeded`)
+//         return result
+//       } catch (error: any) {
+//         // If it fails with _parse compatibility error, fall back to cleaned data
+//         const is_ParseError =
+//           error?.message?.includes("_parse") || error?.message?.includes("Cannot read property")
+
+//         if (is_ParseError) {
+//           // console.warn(
+//           //   `[SchemaFix] ⚠️  ${name}.parseAsync failed with _parse compatibility error, using cleaned data fallback`,
+//           // )
+//           // console.warn(`[SchemaFix] Error: ${error?.message}`)
+//           // console.log(`[SchemaFix] 📊 Input data keys:`, Object.keys(data || {}))
+//           return cleanNullsToUndefined(data)
+//         }
+//         // Re-throw other errors (including real validation errors)
+//         throw error
+//       }
+//     }
+//   })
+
+//   isPatched = true
+//   globalThis.__SCHEMA_FIX_APPLIED__ = true
+
+//   console.log("[SchemaFix] ✅ PATCH APPLIED SUCCESSFULLY")
+//   console.log("[SchemaFix] - Patched Zod.ZodType.prototype globally")
+//   console.log(`[SchemaFix] - Bypassed ${schemasToBypass.length} specific schemas`)
+//   console.log(
+//     "[SchemaFix] Global flag set: __SCHEMA_FIX_APPLIED__ =",
+//     globalThis.__SCHEMA_FIX_APPLIED__,
+//   )
+//   console.log("================================================================================")
+// }
 
 /**
  * Restore original validation (for debugging/testing)

@@ -90,10 +90,12 @@ export class PrivateKernelExecutionProver {
     },
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
     console.log("proveWithKernels called")
+    console.log("simulate", simulate)
     const skipProofGeneration = this.fakeProofs || simulate
-    // console.log("skipProofGeneration", skipProofGeneration)
+    console.log("skipProofGeneration", skipProofGeneration)
+    console.log("profileMode", profileMode)
     const generateWitnesses = !skipProofGeneration || profileMode !== "none"
-    // console.log("generateWitnesses", generateWitnesses)
+    console.log("generateWitnesses", generateWitnesses)
 
     const timer = new Timer()
 

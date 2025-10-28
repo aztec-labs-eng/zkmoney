@@ -147,6 +147,7 @@ export class PXEService implements PXE {
     config: PXEServiceConfig,
     loggerOrSuffix?: string | Logger,
   ) {
+    console.log("create called")
     const log =
       !loggerOrSuffix || typeof loggerOrSuffix === "string"
         ? createLogger(loggerOrSuffix ? `pxe:service:${loggerOrSuffix}` : `pxe:service`)
@@ -384,6 +385,7 @@ export class PXEService implements PXE {
     txRequest: TxExecutionRequest,
     scopes?: AztecAddress[],
   ): Promise<PrivateExecutionResult> {
+    console.log("executePrivate called")
     const { origin: contractAddress, functionSelector } = txRequest
 
     try {
@@ -478,6 +480,7 @@ export class PXEService implements PXE {
     privateExecutionResult: PrivateExecutionResult,
     config: PrivateKernelExecutionProverConfig,
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
+    console.log("prove called")
     const block = privateExecutionResult.getSimulationBlockNumber()
     const kernelOracle = new PrivateKernelOracleImpl(
       this.contractDataProvider,
@@ -773,6 +776,7 @@ export class PXEService implements PXE {
     txRequest: TxExecutionRequest,
     privateExecutionResult?: PrivateExecutionResult,
   ): Promise<TxProvingResult> {
+    console.log("proveTx called")
     // We disable proving concurrently mostly out of caution, since it accesses some of our stores. Proving is so
     // computationally demanding that it'd be rare for someone to try to do it concurrently regardless.
     return this.#putInJobQueue(async () => {
@@ -785,7 +789,9 @@ export class PXEService implements PXE {
           await this.synchronizer.sync()
           syncTime = syncTimer.ms()
           contractFunctionSimulator = this.#getSimulatorForTx()
+          console.log("executePrivate called in proveTx")
           privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest)
+          console.log("executePrivate completed in proveTx")
         }
         const {
           publicInputs,
@@ -921,6 +927,7 @@ export class PXEService implements PXE {
     overrides?: SimulationOverrides,
     scopes?: AztecAddress[],
   ): Promise<TxSimulationResult> {
+    console.log("simulateTx called")
     // We disable concurrent simulations since those might execute oracles which read and write to the PXE stores (e.g.
     // to the capsules), and we need to prevent concurrent runs from interfering with one another (e.g. attempting to
     // delete the same read value, or reading values that another simulation is currently modifying).
@@ -951,6 +958,7 @@ export class PXEService implements PXE {
           overrides?.contracts !== undefined && Object.keys(overrides.contracts ?? {}).length > 0
 
         // Execution of private functions only; no proving, and no kernel logic.
+        console.log("executePrivate called in simulateTx")
         const privateExecutionResult = await this.#executePrivate(
           contractFunctionSimulator,
           txRequest,
@@ -1074,6 +1082,7 @@ export class PXEService implements PXE {
   }
 
   public async sendTx(tx: Tx): Promise<TxHash> {
+    console.log("sendTx called")
     const txHash = tx.getTxHash()
     if (await this.node.getTxEffect(txHash)) {
       throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
