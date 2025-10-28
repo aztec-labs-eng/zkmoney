@@ -17,7 +17,7 @@ case "$BUILD_TARGET" in
     RUST_TARGET="aarch64-apple-ios-sim"
     DEPLOYMENT_TARGET_VAR="IPHONEOS_DEPLOYMENT_TARGET"
     DEPLOYMENT_TARGET_VALUE="15.1"
-    BUILD_MODE="debug"
+    BUILD_MODE="release"
     TARGET_NAME="iOS Simulator"
     SDK_PATH=$(xcrun --sdk iphonesimulator --show-sdk-path)
     ;;
@@ -67,6 +67,7 @@ unset CXXFLAGS
 # Reasonable parallelism
 CONSERVATIVE_JOBS=24
 export CARGO_BUILD_JOBS=$CONSERVATIVE_JOBS
+export RUSTFLAGS="-C target-cpu=native"
 
 ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 RUST_DIR="$ROOT_DIR/native/rust"
@@ -106,9 +107,11 @@ echo "📦 Copied -> $OUT_UNIVERSAL_DIR/"
 
 echo "📦 Creating XCFramework when slices are available"
 FRAME_NAME="ACVMRN"
-IOS_LIB="$ROOT_DIR/build/aarch64-apple-ios/release/libacvmrn.a"
-SIM_LIB="$ROOT_DIR/build/aarch64-apple-ios-sim/debug/libacvmrn.a"
-MAC_LIB="$ROOT_DIR/build/aarch64-apple-darwin/debug/libacvmrn.a"
+# iOS device always uses release (production), sim/mac use current BUILD_MODE
+IOS_BUILD_MODE="release"
+IOS_LIB="$ROOT_DIR/build/aarch64-apple-ios/$IOS_BUILD_MODE/libacvmrn.a"
+SIM_LIB="$ROOT_DIR/build/aarch64-apple-ios-sim/$BUILD_MODE/libacvmrn.a"
+MAC_LIB="$ROOT_DIR/build/aarch64-apple-darwin/$BUILD_MODE/libacvmrn.a"
 
 if [ -f "$IOS_LIB" ] && [ -f "$SIM_LIB" ]; then
   # Ensure we replace any existing XCFramework to avoid copy failures

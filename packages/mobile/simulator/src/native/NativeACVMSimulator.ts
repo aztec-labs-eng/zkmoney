@@ -49,14 +49,14 @@ export class NativeACVMSimulator implements CircuitSimulator {
     callback: ForeignCallHandler | undefined,
   ) {
     // DEBUG: Check input type
-    console.log(`[NativeACVMSimulator.executeProtocolCircuit] Input type check:`, {
-      isMap: input instanceof Map,
-      isArray: Array.isArray(input),
-      isObject: typeof input === "object",
-      constructor: input?.constructor?.name,
-      hasEntriesMethod: typeof (input as any)?.entries === "function",
-      keys: input instanceof Map ? Array.from(input.keys()).slice(0, 5) : "NOT A MAP",
-    })
+    // console.log(`[NativeACVMSimulator.executeProtocolCircuit] Input type check:`, {
+    //   isMap: input instanceof Map,
+    //   isArray: Array.isArray(input),
+    //   isObject: typeof input === "object",
+    //   constructor: input?.constructor?.name,
+    //   hasEntriesMethod: typeof (input as any)?.entries === "function",
+    //   keys: input instanceof Map ? Array.from(input.keys()).slice(0, 5) : "NOT A MAP",
+    // })
 
     const witnessPairs = Array.from(input.entries())
     // Convert base64 string to Uint8Array
@@ -83,7 +83,7 @@ export class NativeACVMSimulator implements CircuitSimulator {
       //   responses.push(...result)
       // }
       for (const request of res.requests) {
-        console.log("request name", request.name)
+        // console.log("request name", request.name)
         // callback is a function, not an object!
         const result = await callback(request.name, request.args as any)
         responses.push(...result)
@@ -105,22 +105,22 @@ export class NativeACVMSimulator implements CircuitSimulator {
       }),
     )
 
-    console.log(`[NativeACVMSimulator.executeProtocolCircuit] ✅ Execution complete:`, {
-      partialWitnessSize: partialWitnessMap.size,
-      returnWitnessSize: returnWitnessMap.size,
-    })
+    // console.log(`[NativeACVMSimulator.executeProtocolCircuit] ✅ Execution complete:`, {
+    //   partialWitnessSize: partialWitnessMap.size,
+    //   returnWitnessSize: returnWitnessMap.size,
+    // })
 
     const result = {
       witness: partialWitnessMap,
       duration: 0,
     }
 
-    console.log(`[NativeACVMSimulator.executeProtocolCircuit] Returning result:`, {
-      hasWitness: !!result.witness,
-      witnessType: result.witness?.constructor?.name,
-      witnessSize: result.witness?.size,
-      duration: result.duration,
-    })
+    // console.log(`[NativeACVMSimulator.executeProtocolCircuit] Returning result:`, {
+    //   hasWitness: !!result.witness,
+    //   witnessType: result.witness?.constructor?.name,
+    //   witnessSize: result.witness?.size,
+    //   duration: result.duration,
+    // })
 
     return result as any
   }
@@ -131,15 +131,15 @@ export class NativeACVMSimulator implements CircuitSimulator {
     callback: ACIRCallback,
   ): Promise<ACIRExecutionResult> {
     // DEBUG: Check input type
-    console.log(`[NativeACVMSimulator.executeUserCircuit] Input type check:`, {
-      isMap: input instanceof Map,
-      isArray: Array.isArray(input),
-      isObject: typeof input === "object",
-      constructor: input?.constructor?.name,
-      hasEntriesMethod: typeof (input as any)?.entries === "function",
-      keys: input instanceof Map ? Array.from(input.keys()).slice(0, 5) : "NOT A MAP",
-      sampleData: JSON.stringify(input).substring(0, 200),
-    })
+    // console.log(`[NativeACVMSimulator.executeUserCircuit] Input type check:`, {
+    //   isMap: input instanceof Map,
+    //   isArray: Array.isArray(input),
+    //   isObject: typeof input === "object",
+    //   constructor: input?.constructor?.name,
+    //   hasEntriesMethod: typeof (input as any)?.entries === "function",
+    //   keys: input instanceof Map ? Array.from(input.keys()).slice(0, 5) : "NOT A MAP",
+    //   sampleData: JSON.stringify(input).substring(0, 200),
+    // })
 
     // Convert base64 string to Uint8Array
     const bytecodeStr = artifact.bytecode as unknown as string
@@ -194,10 +194,10 @@ export class NativeACVMSimulator implements CircuitSimulator {
       }),
     )
 
-    console.log(`[NativeACVMSimulator] ✅ Execution complete:`, {
-      partialWitnessSize: partialWitnessMap.size,
-      returnWitnessSize: returnWitnessMap.size,
-    })
+    // console.log(`[NativeACVMSimulator] ✅ Execution complete:`, {
+    //   partialWitnessSize: partialWitnessMap.size,
+    //   returnWitnessSize: returnWitnessMap.size,
+    // })
 
     return {
       partialWitness: partialWitnessMap,

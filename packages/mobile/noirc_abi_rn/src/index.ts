@@ -39,7 +39,7 @@ function getNative(): NativeModuleShape {
  * @returns Uint8Array of serialized witness
  */
 export async function serializeWitness(witnessMap: WitnessMap): Promise<Uint8Array> {
-  console.log("calling serializeWitness")
+  // console.log("calling serializeWitness")
   const witnessPairs = Array.from(witnessMap.entries())
   const witnessJson = JSON.stringify(witnessPairs)
 

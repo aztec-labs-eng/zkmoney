@@ -15,6 +15,24 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 // ============================================================================
+// Debug Logging (only in debug builds)
+// ============================================================================
+
+/// Debug logging macro - only active in debug builds
+/// In release builds, these are completely removed (zero runtime cost)
+#[cfg(debug_assertions)]
+macro_rules! debug_log {
+    ($($arg:tt)*) => {
+        debug_log!($($arg)*);
+    };
+}
+
+#[cfg(not(debug_assertions))]
+macro_rules! debug_log {
+    ($($arg:tt)*) => {};
+}
+
+// ============================================================================
 // Types & Error Handling
 // ============================================================================
 
@@ -62,9 +80,9 @@ fn json_ok<S: Serialize>(value: S) -> CString {
 
 struct ExecutionState {
     program: Program<FieldElement>,
-    circuit_idx: usize,
+    _circuit_idx: usize,
     acvm: ACVM<'static, FieldElement, Bn254BlackBoxSolver>,
-    witness_stack: WitnessStack<FieldElement>,
+    _witness_stack: WitnessStack<FieldElement>,
 }
 
 lazy_static::lazy_static! {
@@ -119,7 +137,7 @@ fn foreign_call_to_json(foreign_call: &ForeignCallWaitInfo<FieldElement>) -> Vec
 }
 
 fn json_to_foreign_call_result(responses_json: &str) -> Result<ForeignCallResult<FieldElement>, String> {
-    eprintln!("[ACVM Rust] Parsing responses JSON: {}", responses_json);
+    debug_log!("[ACVM Rust] Parsing responses JSON: {}", responses_json);
     
     // Parse as generic JSON Value to handle any format
     let json_value: serde_json::Value = serde_json::from_str(responses_json)
@@ -129,11 +147,11 @@ fn json_to_foreign_call_result(responses_json: &str) -> Result<ForeignCallResult
     let array = json_value.as_array()
         .ok_or_else(|| "Expected array of responses".to_string())?;
     
-    eprintln!("[ACVM Rust] Array with {} elements", array.len());
+    debug_log!("[ACVM Rust] Array with {} elements", array.len());
     
     // Handle empty array
     if array.is_empty() {
-        eprintln!("[ACVM Rust] Empty response");
+        debug_log!("[ACVM Rust] Empty response");
         return Ok(ForeignCallResult { values: Vec::new() });
     }
     
@@ -143,14 +161,14 @@ fn json_to_foreign_call_result(responses_json: &str) -> Result<ForeignCallResult
         match element {
             serde_json::Value::String(hex_str) => {
                 // Single string value
-                eprintln!("[ACVM Rust] Element {}: Single value: {}", idx, hex_str);
+                debug_log!("[ACVM Rust] Element {}: Single value: {}", idx, hex_str);
                 let value = FieldElement::from_hex(hex_str)
                     .ok_or_else(|| format!("Invalid hex value: {}", hex_str))?;
                 values.push(ForeignCallParam::Single(value));
             }
             serde_json::Value::Array(inner_array) => {
                 // Array of values - ALWAYS keep as array (Brillig VM expects arrays to stay arrays)
-                eprintln!("[ACVM Rust] Element {}: Array with {} values", idx, inner_array.len());
+                debug_log!("[ACVM Rust] Element {}: Array with {} values", idx, inner_array.len());
                 
                 // Parse all array elements into field values
                 let mut field_values = Vec::new();
@@ -159,13 +177,13 @@ fn json_to_foreign_call_result(responses_json: &str) -> Result<ForeignCallResult
                         let value = FieldElement::from_hex(hex_str)
                             .ok_or_else(|| format!("Invalid hex value at [{}][{}]: {}", idx, inner_idx, hex_str))?;
                         field_values.push(value);
-                        eprintln!("[ACVM Rust]   [{}]: 0x{}", inner_idx, value.to_hex());
+                        debug_log!("[ACVM Rust]   [{}]: 0x{}", inner_idx, value.to_hex());
                     } else {
                         return Err(format!("Expected string at [{}][{}]", idx, inner_idx));
                     }
                 }
                 
-                eprintln!("[ACVM Rust]   → Keeping as ForeignCallParam::Array (length={})", field_values.len());
+                debug_log!("[ACVM Rust]   → Keeping as ForeignCallParam::Array (length={})", field_values.len());
                 values.push(ForeignCallParam::Array(field_values));
             }
             _ => {
@@ -174,18 +192,21 @@ fn json_to_foreign_call_result(responses_json: &str) -> Result<ForeignCallResult
         }
     }
     
-    eprintln!("[ACVM Rust] ✅ Parsed {} foreign call params", values.len());
+    debug_log!("[ACVM Rust] ✅ Parsed {} foreign call params", values.len());
     
-    // Log the exact structure being sent to Brillig VM
-    for (i, param) in values.iter().enumerate() {
-        match param {
-            ForeignCallParam::Single(v) => {
-                eprintln!("[ACVM Rust]   Param[{}]: Single(0x{})", i, v.to_hex());
-            }
-            ForeignCallParam::Array(arr) => {
-                eprintln!("[ACVM Rust]   Param[{}]: Array with {} values", i, arr.len());
-                for (j, v) in arr.iter().enumerate() {
-                    eprintln!("[ACVM Rust]     [{}]: 0x{}", j, v.to_hex());
+    // Log the exact structure being sent to Brillig VM (debug only)
+    #[cfg(debug_assertions)]
+    {
+        for (i, param) in values.iter().enumerate() {
+            match param {
+                ForeignCallParam::Single(v) => {
+                    debug_log!("[ACVM Rust]   Param[{}]: Single(0x{})", i, v.to_hex());
+                }
+                ForeignCallParam::Array(arr) => {
+                    debug_log!("[ACVM Rust]   Param[{}]: Array with {} values", i, arr.len());
+                    for (j, v) in arr.iter().enumerate() {
+                        debug_log!("[ACVM Rust]     [{}]: 0x{}", j, v.to_hex());
+                    }
                 }
             }
         }
@@ -273,47 +294,47 @@ pub extern "C" fn acvm_begin_user(
     acir_len: usize,
     witness_json: *const c_char,
 ) -> *mut c_char {
-    eprintln!("[ACVM Rust] ========== BEGIN CALLED ==========");
+    debug_log!("[ACVM Rust] ========== BEGIN CALLED ==========");
     
     if acir_ptr.is_null() || witness_json.is_null() {
-        eprintln!("[ACVM Rust] ERROR: Null pointer arguments");
+        debug_log!("[ACVM Rust] ERROR: Null pointer arguments");
         return json_error("ARG", "null pointer").into_raw();
     }
 
     let acir_bytes = unsafe { std::slice::from_raw_parts(acir_ptr, acir_len) };
     let witness_json_str = unsafe { CStr::from_ptr(witness_json).to_str().unwrap() };
     
-    eprintln!("[ACVM Rust] ACIR bytes length: {}", acir_len);
-    eprintln!("[ACVM Rust] Witness JSON length: {}", witness_json_str.len());
+    debug_log!("[ACVM Rust] ACIR bytes length: {}", acir_len);
+    debug_log!("[ACVM Rust] Witness JSON length: {}", witness_json_str.len());
 
     // Parse program
-    eprintln!("[ACVM Rust] Parsing ACIR program...");
+    debug_log!("[ACVM Rust] Parsing ACIR program...");
     let program = match Program::deserialize_program(acir_bytes) {
         Ok(p) => {
-            eprintln!("[ACVM Rust] ✅ Program parsed: {} functions", p.functions.len());
+            debug_log!("[ACVM Rust] ✅ Program parsed: {} functions", p.functions.len());
             p
         },
         Err(e) => {
-            eprintln!("[ACVM Rust] ❌ ERROR: Failed to parse ACIR: {:?}", e);
+            debug_log!("[ACVM Rust] ❌ ERROR: Failed to parse ACIR: {:?}", e);
             return json_error("PARSE", &format!("Failed to parse ACIR: {:?}", e)).into_raw();
         }
     };
 
     // Parse initial witness
-    eprintln!("[ACVM Rust] Parsing initial witness...");
+    debug_log!("[ACVM Rust] Parsing initial witness...");
     let initial_witness = match json_to_witness_map(witness_json_str) {
         Ok(w) => {
-            eprintln!("[ACVM Rust] ✅ Witness parsed");
+            debug_log!("[ACVM Rust] ✅ Witness parsed");
             w
         },
         Err(e) => {
-            eprintln!("[ACVM Rust] ❌ ERROR: Failed to parse witness: {}", e);
+            debug_log!("[ACVM Rust] ❌ ERROR: Failed to parse witness: {}", e);
             return json_error("WITNESS", &e).into_raw();
         }
     };
 
     // Create ACVM instance
-    eprintln!("[ACVM Rust] Creating ACVM instance...");
+    debug_log!("[ACVM Rust] Creating ACVM instance...");
     let blackbox_solver = Bn254BlackBoxSolver(false);
     
     // We need to leak the program and functions to get 'static lifetime for ACVM
@@ -329,15 +350,15 @@ pub extern "C" fn acvm_begin_user(
     );
 
     // Start execution
-    eprintln!("[ACVM Rust] Starting circuit execution...");
+    debug_log!("[ACVM Rust] Starting circuit execution...");
     match acvm.solve() {
         ACVMStatus::Solved => {
-            eprintln!("[ACVM Rust] ✅ SOLVED - Execution complete immediately!");
+            debug_log!("[ACVM Rust] ✅ SOLVED - Execution complete immediately!");
             
             // Completed immediately without foreign calls
             let witness = acvm.finalize();
             let witness_json = witness_map_to_json(&witness);
-            eprintln!("[ACVM Rust] Witness entries: {}", witness_json.len());
+            debug_log!("[ACVM Rust] Witness entries: {}", witness_json.len());
             
             // Extract return witness indices
             let return_indices: Vec<u32> = program_ref.functions[0]
@@ -346,53 +367,53 @@ pub extern "C" fn acvm_begin_user(
                 .iter()
                 .map(|w| w.witness_index())
                 .collect();
-            eprintln!("[ACVM Rust] Return indices: {:?}", return_indices);
+            debug_log!("[ACVM Rust] Return indices: {:?}", return_indices);
 
             let result = BeginOrResumeResult::Done {
                 done: true,
                 partial_witness: witness_json,
                 return_witness: return_indices,
             };
-            eprintln!("[ACVM Rust] Returning DONE result");
+            debug_log!("[ACVM Rust] Returning DONE result");
             json_ok(result).into_raw()
         }
         ACVMStatus::RequiresForeignCall(foreign_call) => {
-            eprintln!("[ACVM Rust] ⏸️ PAUSED - Requires foreign call: {}", foreign_call.function);
+            debug_log!("[ACVM Rust] ⏸️ PAUSED - Requires foreign call: {}", foreign_call.function);
             
             // Store state and return requests
             let token = Uuid::new_v4().to_string();
             let requests = foreign_call_to_json(&foreign_call);
-            eprintln!("[ACVM Rust] Token: {}", token);
-            eprintln!("[ACVM Rust] Requests: {} oracles", requests.len());
+            debug_log!("[ACVM Rust] Token: {}", token);
+            debug_log!("[ACVM Rust] Requests: {} oracles", requests.len());
 
             let state = ExecutionState {
                 program: unsafe { std::ptr::read(program_ref as *const _) },
-                circuit_idx: 0,
+                _circuit_idx: 0,
                 acvm,
-                witness_stack: WitnessStack::default(),
+                _witness_stack: WitnessStack::default(),
             };
 
             EXECUTIONS.lock().unwrap().insert(token.clone(), Box::new(state));
-            eprintln!("[ACVM Rust] State stored");
+            debug_log!("[ACVM Rust] State stored");
 
             let result = BeginOrResumeResult::Pending {
                 done: false,
                 token,
                 requests,
             };
-            eprintln!("[ACVM Rust] Returning PENDING result");
+            debug_log!("[ACVM Rust] Returning PENDING result");
             json_ok(result).into_raw()
         }
         ACVMStatus::Failure(error) => {
-            eprintln!("[ACVM Rust] ❌ FAILURE: {:?}", error);
+            debug_log!("[ACVM Rust] ❌ FAILURE: {:?}", error);
             json_error("EXEC", &format!("Execution failed: {:?}", error)).into_raw()
         }
         ACVMStatus::InProgress => {
-            eprintln!("[ACVM Rust] ❌ ERROR: Unexpected InProgress state");
+            debug_log!("[ACVM Rust] ❌ ERROR: Unexpected InProgress state");
             json_error("EXEC", "Unexpected InProgress state").into_raw()
         }
         ACVMStatus::RequiresAcirCall(_) => {
-            eprintln!("[ACVM Rust] ❌ ERROR: ACIR calls not supported");
+            debug_log!("[ACVM Rust] ❌ ERROR: ACIR calls not supported");
             json_error("EXEC", "ACIR calls not yet supported").into_raw()
         }
     }
@@ -403,63 +424,63 @@ pub extern "C" fn acvm_resume_user(
     token_cstr: *const c_char,
     responses_json: *const c_char,
 ) -> *mut c_char {
-    eprintln!("[ACVM Rust] ========== RESUME CALLED ==========");
+    debug_log!("[ACVM Rust] ========== RESUME CALLED ==========");
     
     if token_cstr.is_null() || responses_json.is_null() {
-        eprintln!("[ACVM Rust] ERROR: Null pointer arguments");
+        debug_log!("[ACVM Rust] ERROR: Null pointer arguments");
         return json_error("ARG", "null pointer").into_raw();
     }
 
     let token = unsafe { CStr::from_ptr(token_cstr).to_str().unwrap() };
     let responses_json_str = unsafe { CStr::from_ptr(responses_json).to_str().unwrap() };
     
-    eprintln!("[ACVM Rust] Token: {}", token);
-    eprintln!("[ACVM Rust] Responses JSON length: {}", responses_json_str.len());
+    debug_log!("[ACVM Rust] Token: {}", token);
+    debug_log!("[ACVM Rust] Responses JSON length: {}", responses_json_str.len());
 
     // Retrieve execution state
     let mut state = {
         let mut executions = EXECUTIONS.lock().unwrap();
-        eprintln!("[ACVM Rust] Active executions before retrieve: {}", executions.len());
+        debug_log!("[ACVM Rust] Active executions before retrieve: {}", executions.len());
         match executions.remove(token) {
             Some(s) => {
-                eprintln!("[ACVM Rust] ✅ State retrieved successfully");
+                debug_log!("[ACVM Rust] ✅ State retrieved successfully");
                 s
             },
             None => {
-                eprintln!("[ACVM Rust] ❌ ERROR: Token not found in state");
+                debug_log!("[ACVM Rust] ❌ ERROR: Token not found in state");
                 return json_error("TOKEN", "Invalid or expired token").into_raw();
             }
         }
     };
 
     // Parse responses
-    eprintln!("[ACVM Rust] Parsing foreign call responses...");
+    debug_log!("[ACVM Rust] Parsing foreign call responses...");
     let foreign_call_result = match json_to_foreign_call_result(responses_json_str) {
         Ok(r) => {
-            eprintln!("[ACVM Rust] ✅ Responses parsed: {} params", r.values.len());
+            debug_log!("[ACVM Rust] ✅ Responses parsed: {} params", r.values.len());
             r
         },
         Err(e) => {
-            eprintln!("[ACVM Rust] ❌ ERROR: Failed to parse responses: {}", e);
+            debug_log!("[ACVM Rust] ❌ ERROR: Failed to parse responses: {}", e);
             return json_error("RESPONSE", &e).into_raw();
         }
     };
 
     // Resume execution
-    eprintln!("[ACVM Rust] Resolving foreign call...");
+    debug_log!("[ACVM Rust] Resolving foreign call...");
     state.acvm.resolve_pending_foreign_call(foreign_call_result);
 
-    eprintln!("[ACVM Rust] Entering solve loop...");
+    debug_log!("[ACVM Rust] Entering solve loop...");
     loop {
-        eprintln!("[ACVM Rust] Calling acvm.solve()...");
+        debug_log!("[ACVM Rust] Calling acvm.solve()...");
         match state.acvm.solve() {
             ACVMStatus::Solved => {
-                eprintln!("[ACVM Rust] ✅ SOLVED - Execution complete!");
+                debug_log!("[ACVM Rust] ✅ SOLVED - Execution complete!");
                 
                 // Execution complete
                 let witness = state.acvm.finalize();
                 let witness_json = witness_map_to_json(&witness);
-                eprintln!("[ACVM Rust] Witness entries: {}", witness_json.len());
+                debug_log!("[ACVM Rust] Witness entries: {}", witness_json.len());
                 
                 // Extract return witness indices
                 let return_indices: Vec<u32> = state.program.functions[0]
@@ -468,7 +489,7 @@ pub extern "C" fn acvm_resume_user(
                     .iter()
                     .map(|w| w.witness_index())
                     .collect();
-                eprintln!("[ACVM Rust] Return indices: {:?}", return_indices);
+                // debug_log!("[ACVM Rust] Return indices: {:?}", return_indices);
 
                 let result = BeginOrResumeResult::Done {
                     done: true,
@@ -477,20 +498,20 @@ pub extern "C" fn acvm_resume_user(
                 };
                 
                 let json_result = json_ok(result);
-                eprintln!("[ACVM Rust] Returning DONE result");
+                debug_log!("[ACVM Rust] Returning DONE result");
                 return json_result.into_raw();
             }
             ACVMStatus::RequiresForeignCall(foreign_call) => {
-                eprintln!("[ACVM Rust] ⏸️ PAUSED - Requires foreign call: {}", foreign_call.function);
+                debug_log!("[ACVM Rust] ⏸️ PAUSED - Requires foreign call: {}", foreign_call.function);
                 
                 // Need more oracle calls - store state again
                 let new_token = Uuid::new_v4().to_string();
                 let requests = foreign_call_to_json(&foreign_call);
-                eprintln!("[ACVM Rust] New token: {}", new_token);
-                eprintln!("[ACVM Rust] Requests: {} oracles", requests.len());
+                debug_log!("[ACVM Rust] New token: {}", new_token);
+                debug_log!("[ACVM Rust] Requests: {} oracles", requests.len());
 
                 EXECUTIONS.lock().unwrap().insert(new_token.clone(), state);
-                eprintln!("[ACVM Rust] State stored for next resume");
+                debug_log!("[ACVM Rust] State stored for next resume");
 
                 let result = BeginOrResumeResult::Pending {
                     done: false,
@@ -499,19 +520,19 @@ pub extern "C" fn acvm_resume_user(
                 };
                 
                 let json_result = json_ok(result);
-                eprintln!("[ACVM Rust] Returning PENDING result");
+                debug_log!("[ACVM Rust] Returning PENDING result");
                 return json_result.into_raw();
             }
             ACVMStatus::Failure(error) => {
-                eprintln!("[ACVM Rust] ❌ FAILURE: {:?}", error);
+                debug_log!("[ACVM Rust] ❌ FAILURE: {:?}", error);
                 return json_error("EXEC", &format!("Execution failed: {:?}", error)).into_raw();
             }
             ACVMStatus::InProgress => {
-                eprintln!("[ACVM Rust] ❌ ERROR: Unexpected InProgress state");
+                debug_log!("[ACVM Rust] ❌ ERROR: Unexpected InProgress state");
                 return json_error("EXEC", "Unexpected InProgress state").into_raw();
             }
             ACVMStatus::RequiresAcirCall(_) => {
-                eprintln!("[ACVM Rust] ❌ ERROR: ACIR calls not supported");
+                debug_log!("[ACVM Rust] ❌ ERROR: ACIR calls not supported");
                 return json_error("EXEC", "ACIR calls not yet supported").into_raw();
             }
         }

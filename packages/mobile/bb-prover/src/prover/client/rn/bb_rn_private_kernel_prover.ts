@@ -20,7 +20,7 @@ type RNExecutionStep = {
 }
 
 async function toRNExecutionStep(step: PrivateExecutionStep): Promise<RNExecutionStep> {
-  console.log("calling toRNExecutionStep")
+  // console.log("calling toRNExecutionStep")
   return {
     functionName: step.functionName,
     bytecode: ungzip(step.bytecode),

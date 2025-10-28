@@ -64,19 +64,19 @@ export async function beginExecuteUserCircuit(
   acirBytes: Uint8Array,
   witness: Array<[number, string]>,
 ): Promise<BeginOrResumeResult> {
-  console.log(`[acvm_rn_js] beginExecuteUserCircuit called with ${witness.length} witness entries`)
+  // console.log(`[acvm_rn_js] beginExecuteUserCircuit called with ${witness.length} witness entries`)
   const base64Acir = Buffer.from(acirBytes).toString("base64")
   const witnessJson = JSON.stringify(witness)
   const resJson = await getNative().beginExecuteUserCircuit(base64Acir, witnessJson)
   const result = JSON.parse(resJson)
-  console.log(`[acvm_rn_js] Native returned:`, {
-    done: result.done,
-    hasPartialWitness: result.done ? result.partialWitness?.length : "N/A",
-    hasReturnWitness: result.done ? result.returnWitness?.length : "N/A",
-    returnWitnessType: result.done ? typeof result.returnWitness : "N/A",
-    returnWitnessIsArray: result.done ? Array.isArray(result.returnWitness) : "N/A",
-    returnWitness: result.done ? result.returnWitness : "N/A",
-  })
+  // console.log(`[acvm_rn_js] Native returned:`, {
+  //   done: result.done,
+  //   hasPartialWitness: result.done ? result.partialWitness?.length : "N/A",
+  //   hasReturnWitness: result.done ? result.returnWitness?.length : "N/A",
+  //   returnWitnessType: result.done ? typeof result.returnWitness : "N/A",
+  //   returnWitnessIsArray: result.done ? Array.isArray(result.returnWitness) : "N/A",
+  //   returnWitness: result.done ? result.returnWitness : "N/A",
+  // })
   return result
 }
 
@@ -84,17 +84,17 @@ export async function resumeExecuteUserCircuit(
   token: string,
   responses: any[][],
 ): Promise<BeginOrResumeResult> {
-  console.log(`[acvm_rn_js] resumeExecuteUserCircuit called`)
+  // console.log(`[acvm_rn_js] resumeExecuteUserCircuit called`)
   const resJson = await getNative().resumeExecuteUserCircuit(token, JSON.stringify(responses))
   const result = JSON.parse(resJson)
-  console.log(`[acvm_rn_js] Native returned:`, {
-    done: result.done,
-    hasPartialWitness: result.done ? result.partialWitness?.length : "N/A",
-    hasReturnWitness: result.done ? result.returnWitness?.length : "N/A",
-    returnWitnessType: result.done ? typeof result.returnWitness : "N/A",
-    returnWitnessIsArray: result.done ? Array.isArray(result.returnWitness) : "N/A",
-    returnWitness: result.done ? result.returnWitness : "N/A",
-  })
+  // console.log(`[acvm_rn_js] Native returned:`, {
+  //   done: result.done,
+  //   hasPartialWitness: result.done ? result.partialWitness?.length : "N/A",
+  //   hasReturnWitness: result.done ? result.returnWitness?.length : "N/A",
+  //   returnWitnessType: result.done ? typeof result.returnWitness : "N/A",
+  //   returnWitnessIsArray: result.done ? Array.isArray(result.returnWitness) : "N/A",
+  //   returnWitness: result.done ? result.returnWitness : "N/A",
+  // })
   return result
 }
 

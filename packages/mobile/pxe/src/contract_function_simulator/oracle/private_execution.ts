@@ -57,12 +57,12 @@ export async function executePrivateFunction(
   const initialWitness = privateExecutionOracle.getInitialWitness(artifact)
 
   // DEBUG: Check initial witness type
-  console.log(`[private_execution] Initial witness type check for ${functionName}:`, {
-    isMap: initialWitness instanceof Map,
-    isArray: Array.isArray(initialWitness),
-    constructor: initialWitness?.constructor?.name,
-    size: initialWitness instanceof Map ? initialWitness.size : "NOT A MAP",
-  })
+  // console.log(`[private_execution] Initial witness type check for ${functionName}:`, {
+  //   isMap: initialWitness instanceof Map,
+  //   isArray: Array.isArray(initialWitness),
+  //   constructor: initialWitness?.constructor?.name,
+  //   size: initialWitness instanceof Map ? initialWitness.size : "NOT A MAP",
+  // })
 
   const acvmCallback = new Oracle(privateExecutionOracle)
   // COMMENTED OUT NOISY LOG

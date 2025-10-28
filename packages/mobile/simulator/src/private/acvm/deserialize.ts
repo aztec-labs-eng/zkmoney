@@ -44,15 +44,15 @@ export function fromUintBoundedVec(
  */
 export function witnessMapToFields(witness: ACVMWitness): Fr[] {
   // DEBUG: Check witness type
-  console.log(`[witnessMapToFields] Input type check:`, {
-    isMap: witness instanceof Map,
-    isArray: Array.isArray(witness),
-    isObject: typeof witness === "object",
-    constructor: witness?.constructor?.name,
-    hasKeysMethod: typeof (witness as any)?.keys === "function",
-    hasEntriesMethod: typeof (witness as any)?.entries === "function",
-    sampleData: JSON.stringify(witness).substring(0, 200),
-  })
+  // console.log(`[witnessMapToFields] Input type check:`, {
+  //   isMap: witness instanceof Map,
+  //   isArray: Array.isArray(witness),
+  //   isObject: typeof witness === "object",
+  //   constructor: witness?.constructor?.name,
+  //   hasKeysMethod: typeof (witness as any)?.keys === "function",
+  //   hasEntriesMethod: typeof (witness as any)?.entries === "function",
+  //   sampleData: JSON.stringify(witness).substring(0, 200),
+  // })
 
   const sortedKeys = [...witness.keys()].sort((a, b) => a - b)
   // COMMENTED OUT NOISY LOG
@@ -68,7 +68,7 @@ export function witnessMapToFields(witness: ACVMWitness): Fr[] {
       return value
     })
     .map(Fr.fromString)
-  console.log(`[witnessMapToFields] ✅ Converted ${fields.length} fields`)
+  // console.log(`[witnessMapToFields] ✅ Converted ${fields.length} fields`)
   return fields
 }
 

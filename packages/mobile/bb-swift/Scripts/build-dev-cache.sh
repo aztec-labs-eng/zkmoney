@@ -18,7 +18,7 @@ case "$BUILD_TARGET" in
         RUST_TARGET="aarch64-apple-ios-sim"
         DEPLOYMENT_TARGET_VAR="IPHONEOS_DEPLOYMENT_TARGET"
         DEPLOYMENT_TARGET_VALUE="15.1"
-        BUILD_MODE="debug"
+        BUILD_MODE="release"
         TARGET_NAME="iOS Simulator"
         ;;
     "ios")
@@ -34,7 +34,7 @@ case "$BUILD_TARGET" in
         echo ""
         echo "Available targets:"
         echo "  mac      - macOS (aarch64-apple-darwin, debug)"
-        echo "  ios_sim  - iOS Simulator (aarch64-apple-ios-sim, debug)"
+        echo "  ios_sim  - iOS Simulator (aarch64-apple-ios-sim, release)"
         echo "  ios      - iOS Device (aarch64-apple-ios, release)"
         exit 1
         ;;
@@ -56,6 +56,9 @@ export BB_DISABLE_TESTING=1
 # The bb executable doesn't expose FFI symbols that Swift needs
 # VM2 is properly disabled via DISABLE_AZTEC_VM flag above
 export BB_BUILD_TARGET="barretenberg"
+
+# Around line 58, after BB_BUILD_TARGET
+export BB_DISABLE_WORLD_STATE=1  
 
 echo "🚀 Building BBSwift for $TARGET_NAME with CACHING PRIORITY..."
 
@@ -288,10 +291,10 @@ case "$BUILD_TARGET" in
         echo "export BBSWIFT_RUST_TARGET=$RUST_TARGET && \\"
         echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
         echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
-        echo "swift build -c debug"
+        echo "swift build -c $BUILD_MODE"
         echo "────────────────────────────────────────────────────────────────"
         echo ""
-        swift build -c debug
+        swift build -c $BUILD_MODE
         ;;
     "ios_sim")
         # For iOS Simulator (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
@@ -305,12 +308,12 @@ case "$BUILD_TARGET" in
         echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
         echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
         echo "export BBSWIFT_BUILD_FOR_EXPO=1 && \\"
-        echo "swift build -c debug \\"
+        echo "swift build -c $BUILD_MODE \\"
         echo "    --sdk \$(xcrun --sdk iphonesimulator --show-sdk-path) \\"
         echo "    -Xswiftc \"-target\" -Xswiftc \"arm64-apple-ios15.1-simulator\""
         echo "────────────────────────────────────────────────────────────────"
         echo ""
-        swift build -c debug \
+        swift build -c $BUILD_MODE \
             --sdk $(xcrun --sdk iphonesimulator --show-sdk-path) \
             -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1-simulator"
         ;;
@@ -326,12 +329,12 @@ case "$BUILD_TARGET" in
         echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
         echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
         echo "export BBSWIFT_BUILD_FOR_EXPO=1 && \\"
-        echo "swift build -c release \\"
+        echo "swift build -c $BUILD_MODE \\"
         echo "    --sdk \$(xcrun --sdk iphoneos --show-sdk-path) \\"
         echo "    -Xswiftc \"-target\" -Xswiftc \"arm64-apple-ios15.1\""
         echo "────────────────────────────────────────────────────────────────"
         echo ""
-        swift build -c release \
+        swift build -c $BUILD_MODE \
             --sdk $(xcrun --sdk iphoneos --show-sdk-path) \
             -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1"
         ;;
@@ -358,5 +361,5 @@ echo "   - Conservative parallelism avoids linker issues"
 echo ""
 echo "💡 Usage examples:"
 echo "   ./Scripts/build-dev-cache.sh mac      # Build for macOS (debug)"
-echo "   ./Scripts/build-dev-cache.sh ios_sim  # Build for iOS Simulator (debug)"
+echo "   ./Scripts/build-dev-cache.sh ios_sim  # Build for iOS Simulator (release)"
 echo "   ./Scripts/build-dev-cache.sh ios      # Build for iOS Device (release)" 

@@ -3,6 +3,27 @@ import Foundation
 /// BBSwift - Swift wrapper for Barretenberg cryptographic functions
 public final class BBSwift {
     
+    // MARK: - System Diagnostics
+    
+    /// Print system information and multithreading capabilities
+    public static func printSystemDiagnostics() {
+        NSLog("[BBSwift] 🔍 System Diagnostics:")
+        NSLog("[BBSwift] 📱 Device: iOS")
+        NSLog("[BBSwift] 🧵 Processor Count: %d cores", ProcessInfo.processInfo.processorCount)
+        NSLog("[BBSwift] 🧵 Active Processor Count: %d cores", ProcessInfo.processInfo.activeProcessorCount)
+        NSLog("[BBSwift] 💾 Physical Memory: %.2f GB", Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0)
+        
+        // Check build configuration
+        #if DEBUG
+        NSLog("[BBSwift] 🔧 Build Mode: DEBUG")
+        #else
+        NSLog("[BBSwift] 🔧 Build Mode: RELEASE")
+        #endif
+        
+        NSLog("[BBSwift] ✅ BBSwift initialized and ready")
+        NSLog("[BBSwift] 💡 Multithreading: Barretenberg will use custom thread pool for parallel operations")
+    }
+    
     // MARK: - ACIR Functions
     
     /// Convert verification key to fields for mega honk
@@ -249,11 +270,29 @@ public final class BBSwift {
     /// ACIR prove Aztec client
     public static func acirProveAztecClient(ivcInputsBuf: Data) -> [Data] {
         NSLog("[BBSwift] 🟢 acirProveAztecClient: Starting with %d bytes", ivcInputsBuf.count)
+        
+        // Performance monitoring: Record start time
+        let startTime = Date()
+        NSLog("[BBSwift] ⏱️  Starting proof generation at \(startTime)")
+        
         let result = acir_prove_aztec_client_swift(ivcInputsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        
+        // Performance monitoring: Calculate duration
+        let duration = Date().timeIntervalSince(startTime)
+        NSLog("[BBSwift] ⏱️  Proof generation completed in %.2f seconds (%.2f minutes)", duration, duration / 60.0)
+        
         NSLog("[BBSwift] 🟢 acirProveAztecClient: Rust returned, extracting proof and vk")
         let proof = Data(Array(result.proof()))
         let vk = Data(Array(result.vk()))
         NSLog("[BBSwift] 🟢 acirProveAztecClient: Complete (proof: %d bytes, vk: %d bytes)", proof.count, vk.count)
+        
+        // Performance summary
+        if duration < 120 {
+            NSLog("[BBSwift] ✅ Performance: GOOD - Multithreading appears to be working!")
+        } else {
+            NSLog("[BBSwift] ⚠️  Performance: SLOW - Multithreading may not be enabled (expected <2 min)")
+        }
+        
         return [proof, vk]
     }
     

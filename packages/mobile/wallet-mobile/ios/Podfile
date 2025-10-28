@@ -161,8 +161,10 @@ target 'walletmobile' do
         config.build_settings['BBSWIFT_USE_LOCAL_BUILD'] = '1'
         config.build_settings['BBSWIFT_BUILD_FOR_EXPO'] = '1'
         config.build_settings['BBSWIFT_RUST_TARGET'] = 'aarch64-apple-ios-sim'
-        config.build_settings['BBSWIFT_BUILD_MODE'] = 'debug'
-        config.build_settings['BBSWIFT_BB_RS_HASH'] = 'dfc900be1f3fc4ac'
+        # config.build_settings['BBSWIFT_BUILD_MODE'] = 'debug'
+        config.build_settings['BBSWIFT_BUILD_MODE'] = 'release'
+        # config.build_settings['BBSWIFT_BB_RS_HASH'] = 'dfc900be1f3fc4ac'
+        config.build_settings['BBSWIFT_BB_RS_HASH'] = '3745813bcb7dcbe9'
         
         # Disable explicit modules to fix sccache issues
         config.build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'

@@ -336,7 +336,7 @@ export async function convertPrivateKernelTailForPublicOutputsFromWitnessMapWith
  * Implements oracle functions that protocol circuits may call during simulation.
  */
 export const foreignCallHandler = async (name: string, inputs: string[][]): Promise<string[][]> => {
-  console.log("foreignCallHandler in internalized/client.ts", name)
+  // console.log("foreignCallHandler in internalized/client.ts", name)
   switch (name) {
     case "noOp":
       // No operation - just return empty array

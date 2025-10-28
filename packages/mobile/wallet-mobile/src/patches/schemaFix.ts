@@ -151,7 +151,7 @@ export function applySchemaFix() {
     ;(schema as any).parse = function (data: any) {
       try {
         // First try the REAL parse to get proper transformations
-        console.log(`[SchemaFix] 🔄 Attempting ${name}.parse with fallback`)
+        // console.log(`[SchemaFix] 🔄 Attempting ${name}.parse with fallback`)
         const result = originalParse(data)
         console.log(`[SchemaFix] ✅ ${name}.parse succeeded`)
         return result
@@ -177,7 +177,7 @@ export function applySchemaFix() {
     ;(schema as any).parseAsync = async function (data: any) {
       try {
         // First try the REAL parse to get proper transformations
-        console.log(`[SchemaFix] 🔄 Attempting ${name}.parseAsync with fallback`)
+        // console.log(`[SchemaFix] 🔄 Attempting ${name}.parseAsync with fallback`)
         const result = await originalParseAsync(data)
         console.log(`[SchemaFix] ✅ ${name}.parseAsync succeeded`)
         return result
