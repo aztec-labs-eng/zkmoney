@@ -120,7 +120,6 @@ public func srs_init_grumpkin_srs_swift(_ points_buf: UnsafeBufferPointer<UInt8>
     __swift_bridge__$srs_init_grumpkin_srs_swift(points_buf.toFfiSlice(), num_points)
 }
 
-
 public class ProofAndVk: ProofAndVkRefMut {
     var isOwned: Bool = true
 
@@ -353,7 +352,6 @@ extension Fr: Vectorizable {
         __swift_bridge__$Vec_Fr$len(vecPtr)
     }
 }
-
 
 
 

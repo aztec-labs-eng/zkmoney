@@ -243,12 +243,12 @@ export async function convertPrivateKernelInitOutputsFromWitnessMapWithAbi(
   outputs: WitnessMap,
   privateKernelInitAbi: Abi,
 ): Promise<PrivateKernelCircuitPublicInputs> {
-  console.log(`[convertPrivateKernelInitOutputsFromWitnessMapWithAbi] Called with:`, {
-    hasOutputs: !!outputs,
-    outputsType: outputs?.constructor?.name,
-    outputsSize: outputs?.size,
-    hasAbi: !!privateKernelInitAbi,
-  })
+  // console.log(`[convertPrivateKernelInitOutputsFromWitnessMapWithAbi] Called with:`, {
+  //   hasOutputs: !!outputs,
+  //   outputsType: outputs?.constructor?.name,
+  //   outputsSize: outputs?.size,
+  //   hasAbi: !!privateKernelInitAbi,
+  // })
 
   // Decode the witness map into two fields, the return values and the inputs
   const decodedInputs: DecodedInputs = await abiDecode(privateKernelInitAbi, outputs)
