@@ -37,6 +37,10 @@ const schemasToBypass = [
 // Expose patch status globally for verification
 declare global {
   var __SCHEMA_FIX_APPLIED__: boolean
+  var __schemaFixModule: {
+    getSchemaFixMetrics: () => any
+    resetSchemaFixMetrics: () => void
+  }
 }
 globalThis.__SCHEMA_FIX_APPLIED__ = false
 
@@ -386,9 +390,42 @@ export function verifySchemaFixApplied() {
   return true
 }
 
+/**
+ * Get current SchemaFix metrics (for performance analysis)
+ */
+export function getSchemaFixMetrics() {
+  return {
+    parseCalls: metrics.parseCalls,
+    parseMs: metrics.parseMs,
+    parseAsyncCalls: metrics.parseAsyncCalls,
+    parseAsyncMs: metrics.parseAsyncMs,
+    cleaned: metrics.cleaned,
+    totalMs: metrics.parseMs + metrics.parseAsyncMs,
+    totalCalls: metrics.parseCalls + metrics.parseAsyncCalls,
+  }
+}
+
+/**
+ * Reset metrics (for per-transaction measurement)
+ */
+export function resetSchemaFixMetrics() {
+  metrics.parseCalls = 0
+  metrics.parseMs = 0
+  metrics.parseAsyncCalls = 0
+  metrics.parseAsyncMs = 0
+  metrics.cleaned = 0
+}
+
 // ============================================================================
 // AUTO-APPLY ON IMPORT (this runs synchronously when the module is imported)
 // ============================================================================
 console.log("[SchemaFix] 📦 Module loaded, applying patch immediately...")
 applySchemaFix()
+
+// Expose module functions globally for cross-package access
+globalThis.__schemaFixModule = {
+  getSchemaFixMetrics,
+  resetSchemaFixMetrics,
+}
+
 console.log("[SchemaFix] 📦 Module initialization complete")

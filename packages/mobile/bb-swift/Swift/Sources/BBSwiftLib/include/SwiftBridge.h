@@ -40,6 +40,7 @@ uintptr_t __swift_bridge__$Vec_ProofAndVk$len(void* vec_ptr);
 void* __swift_bridge__$Vec_ProofAndVk$as_ptr(void* vec_ptr);
 
 void* __swift_bridge__$acir_vk_as_fields_mega_honk_swift(struct __private__FfiSlice vk_buf);
+void* __swift_bridge__$acir_prove_aztec_client_compressed_swift(struct __private__FfiSlice ivc_inputs_compressed_buf);
 void* __swift_bridge__$acir_prove_aztec_client_swift(struct __private__FfiSlice ivc_inputs_buf);
 bool __swift_bridge__$acir_verify_aztec_client_swift(struct __private__FfiSlice proof_buf, struct __private__FfiSlice vk_buf);
 void* __swift_bridge__$acir_gates_aztec_client_swift(struct __private__FfiSlice ivc_inputs_buf);

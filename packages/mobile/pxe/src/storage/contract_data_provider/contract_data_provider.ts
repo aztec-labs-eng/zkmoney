@@ -1,7 +1,7 @@
-import type { Fr } from '@aztec/foundation/fields';
-import { toArray } from '@aztec/foundation/iterable';
-import type { MembershipWitness } from '@aztec/foundation/trees';
-import type { AztecAsyncKVStore, AztecAsyncMap } from '@aztec/kv-store';
+import type { Fr } from "@aztec/foundation/fields"
+import { toArray } from "@aztec/foundation/iterable"
+import type { MembershipWitness } from "@aztec/foundation/trees"
+import type { AztecAsyncKVStore, AztecAsyncMap } from "@aztec/kv-store"
 import {
   type ContractArtifact,
   type FunctionAbi,
@@ -13,17 +13,17 @@ import {
   contractArtifactFromBuffer,
   contractArtifactToBuffer,
   getFunctionDebugMetadata,
-} from '@aztec/stdlib/abi';
-import { AztecAddress } from '@aztec/stdlib/aztec-address';
+} from "@aztec/stdlib/abi"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   type ContractClass,
   type ContractInstanceWithAddress,
   SerializableContractInstance,
   getContractClassFromArtifact,
-} from '@aztec/stdlib/contract';
+} from "@aztec/stdlib/contract"
 
-import type { DataProvider } from '../data_provider.js';
-import { PrivateFunctionsTree } from './private_functions_tree.js';
+import type { DataProvider } from "../data_provider.js"
+import { PrivateFunctionsTree } from "./private_functions_tree.js"
 
 /**
  * ContractDataProvider serves as a data manager and retriever for Aztec.nr contracts.
@@ -35,61 +35,70 @@ import { PrivateFunctionsTree } from './private_functions_tree.js';
 export class ContractDataProvider implements DataProvider {
   /** Map from contract class id to private function tree. */
   // TODO: Update it to be LRU cache so that it doesn't keep all the data all the time.
-  #privateFunctionTrees: Map<string, PrivateFunctionsTree> = new Map();
+  #privateFunctionTrees: Map<string, PrivateFunctionsTree> = new Map()
+
+  /** In-memory cache for contract artifacts to avoid repeated DB reads */
+  #artifactCache: Map<string, ContractArtifact> = new Map()
+
+  /** In-memory cache for contract classes to avoid repeated computation */
+  #contractClassCache: Map<string, ContractClass> = new Map()
 
   /** Map from contract address to contract class id */
-  #contractClassIdMap: Map<string, Fr> = new Map();
+  #contractClassIdMap: Map<string, Fr> = new Map()
 
-  #contractArtifacts: AztecAsyncMap<string, Buffer>;
-  #contractInstances: AztecAsyncMap<string, Buffer>;
+  #contractArtifacts: AztecAsyncMap<string, Buffer>
+  #contractInstances: AztecAsyncMap<string, Buffer>
 
   constructor(store: AztecAsyncKVStore) {
-    this.#contractArtifacts = store.openMap('contract_artifacts');
-    this.#contractInstances = store.openMap('contracts_instances');
+    this.#contractArtifacts = store.openMap("contract_artifacts")
+    this.#contractInstances = store.openMap("contracts_instances")
   }
 
   // Setters
 
   public async addContractArtifact(id: Fr, contract: ContractArtifact): Promise<void> {
     const privateFunctions = contract.functions.filter(
-      functionArtifact => functionArtifact.functionType === FunctionType.PRIVATE,
-    );
+      (functionArtifact) => functionArtifact.functionType === FunctionType.PRIVATE,
+    )
 
     const privateSelectors = await Promise.all(
-      privateFunctions.map(async privateFunctionArtifact =>
+      privateFunctions.map(async (privateFunctionArtifact) =>
         (
-          await FunctionSelector.fromNameAndParameters(privateFunctionArtifact.name, privateFunctionArtifact.parameters)
+          await FunctionSelector.fromNameAndParameters(
+            privateFunctionArtifact.name,
+            privateFunctionArtifact.parameters,
+          )
         ).toString(),
       ),
-    );
+    )
 
     if (privateSelectors.length !== new Set(privateSelectors).size) {
-      throw new Error('Repeated function selectors of private functions');
+      throw new Error("Repeated function selectors of private functions")
     }
 
-    await this.#contractArtifacts.set(id.toString(), contractArtifactToBuffer(contract));
+    await this.#contractArtifacts.set(id.toString(), contractArtifactToBuffer(contract))
   }
 
   async addContractInstance(contract: ContractInstanceWithAddress): Promise<void> {
-    this.#contractClassIdMap.set(contract.address.toString(), contract.currentContractClassId);
+    this.#contractClassIdMap.set(contract.address.toString(), contract.currentContractClassId)
 
     await this.#contractInstances.set(
       contract.address.toString(),
       new SerializableContractInstance(contract).toBuffer(),
-    );
+    )
   }
 
   // Private getters
 
   async #getContractClassId(contractAddress: AztecAddress): Promise<Fr | undefined> {
     if (!this.#contractClassIdMap.has(contractAddress.toString())) {
-      const instance = await this.getContractInstance(contractAddress);
+      const instance = await this.getContractInstance(contractAddress)
       if (!instance) {
-        return;
+        return
       }
-      this.#contractClassIdMap.set(contractAddress.toString(), instance.currentContractClassId);
+      this.#contractClassIdMap.set(contractAddress.toString(), instance.currentContractClassId)
     }
-    return this.#contractClassIdMap.get(contractAddress.toString());
+    return this.#contractClassIdMap.get(contractAddress.toString())
   }
 
   /**
@@ -103,59 +112,146 @@ export class ContractDataProvider implements DataProvider {
    * @throws An Error if the contract is not found in the ContractDatabase.
    */
   async #getPrivateFunctionTreeForClassId(classId: Fr): Promise<PrivateFunctionsTree | undefined> {
-    if (!this.#privateFunctionTrees.has(classId.toString())) {
-      const artifact = await this.getContractArtifact(classId);
+    const classIdStr = classId.toString()
+    const cached = this.#privateFunctionTrees.has(classIdStr)
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Perf][ContractDataProvider] #getPrivateFunctionTreeForClassId cached=${cached} classId=${classIdStr.slice(0, 16)}...`,
+    )
+
+    if (!cached) {
+      const t0 = Date.now()
+      const artifact = await this.getContractArtifact(classId)
+      const t1 = Date.now()
+
       if (!artifact) {
-        return;
+        return
       }
-      const tree = await PrivateFunctionsTree.create(artifact);
-      this.#privateFunctionTrees.set(classId.toString(), tree);
+
+      // Calculate artifact size for performance analysis
+      const artifactSizeBytes = JSON.stringify(artifact).length
+      const artifactSizeKB = (artifactSizeBytes / 1024).toFixed(2)
+      const numFunctions = artifact.functions.length
+
+      // eslint-disable-next-line no-console
+      console.log(
+        `[Perf][ContractDataProvider] getContractArtifact ms=${t1 - t0} size=${artifactSizeKB}KB functions=${numFunctions} name=${artifact.name}`,
+      )
+
+      const t2 = Date.now()
+      const tree = await PrivateFunctionsTree.create(artifact)
+      const t3 = Date.now()
+      // eslint-disable-next-line no-console
+      console.log(`[Perf][ContractDataProvider] PrivateFunctionsTree.create ms=${t3 - t2}`)
+
+      this.#privateFunctionTrees.set(classIdStr, tree)
     }
-    return this.#privateFunctionTrees.get(classId.toString())!;
+    return this.#privateFunctionTrees.get(classIdStr)!
   }
 
-  async #getContractArtifactByAddress(contractAddress: AztecAddress): Promise<ContractArtifact | undefined> {
-    const contractClassId = await this.#getContractClassId(contractAddress);
-    return contractClassId && this.getContractArtifact(contractClassId);
+  async #getContractArtifactByAddress(
+    contractAddress: AztecAddress,
+  ): Promise<ContractArtifact | undefined> {
+    const contractClassId = await this.#getContractClassId(contractAddress)
+    return contractClassId && this.getContractArtifact(contractClassId)
   }
 
   // Public getters
 
   async getContractsAddresses(): Promise<AztecAddress[]> {
-    const keys = await toArray(this.#contractInstances.keysAsync());
-    return keys.map(AztecAddress.fromString);
+    const keys = await toArray(this.#contractInstances.keysAsync())
+    return keys.map(AztecAddress.fromString)
   }
 
   /** Returns a contract instance for a given address. Throws if not found. */
-  public async getContractInstance(contractAddress: AztecAddress): Promise<ContractInstanceWithAddress | undefined> {
-    const contract = await this.#contractInstances.getAsync(contractAddress.toString());
-    return contract && SerializableContractInstance.fromBuffer(contract).withAddress(contractAddress);
+  public async getContractInstance(
+    contractAddress: AztecAddress,
+  ): Promise<ContractInstanceWithAddress | undefined> {
+    const contract = await this.#contractInstances.getAsync(contractAddress.toString())
+    return (
+      contract && SerializableContractInstance.fromBuffer(contract).withAddress(contractAddress)
+    )
   }
 
   public async getContractArtifact(contractClassId: Fr): Promise<ContractArtifact | undefined> {
-    const contract = await this.#contractArtifacts.getAsync(contractClassId.toString());
+    const key = contractClassId.toString()
+
+    // Check in-memory cache first
+    if (this.#artifactCache.has(key)) {
+      // eslint-disable-next-line no-console
+      console.log(
+        `[Perf][ContractDataProvider] getContractArtifact CACHE HIT for ${key.slice(0, 16)}...`,
+      )
+      return this.#artifactCache.get(key)
+    }
+
+    // Cache miss - read from DB
+    const contract = await this.#contractArtifacts.getAsync(key)
     // TODO(@spalladino): AztecAsyncMap lies and returns Uint8Arrays instead of Buffers, hence the extra Buffer.from.
-    return contract && contractArtifactFromBuffer(Buffer.from(contract));
+    const artifact = contract && contractArtifactFromBuffer(Buffer.from(contract))
+
+    // Store in cache for future use
+    if (artifact) {
+      this.#artifactCache.set(key, artifact)
+      // eslint-disable-next-line no-console
+      console.log(
+        `[Perf][ContractDataProvider] getContractArtifact CACHED ${key.slice(0, 16)}... (${artifact.name})`,
+      )
+    }
+
+    return artifact
   }
 
   /** Returns a contract class for a given class id. Throws if not found. */
   public async getContractClass(contractClassId: Fr): Promise<ContractClass | undefined> {
-    const artifact = await this.getContractArtifact(contractClassId);
-    return artifact && getContractClassFromArtifact(artifact);
+    const key = contractClassId.toString()
+
+    // Check cache first
+    if (this.#contractClassCache.has(key)) {
+      // eslint-disable-next-line no-console
+      console.log(
+        `[Perf][ContractDataProvider] getContractClass CACHE HIT for ${key.slice(0, 16)}...`,
+      )
+      return this.#contractClassCache.get(key)
+    }
+
+    // Cache miss - compute contract class
+    const t0 = Date.now()
+    const artifact = await this.getContractArtifact(contractClassId)
+    if (!artifact) {
+      return undefined
+    }
+
+    const contractClass = await getContractClassFromArtifact(artifact)
+    const t1 = Date.now()
+
+    // Store in cache
+    this.#contractClassCache.set(key, contractClass)
+
+    // Calculate size for performance analysis
+    const classSizeBytes = JSON.stringify(contractClass).length
+    const classSizeKB = (classSizeBytes / 1024).toFixed(2)
+
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Perf][ContractDataProvider] getContractClass CACHED ${key.slice(0, 16)}... ms=${t1 - t0} size=${classSizeKB}KB`,
+    )
+
+    return contractClass
   }
 
   public async getContract(
     address: AztecAddress,
   ): Promise<(ContractInstanceWithAddress & ContractArtifact) | undefined> {
-    const instance = await this.getContractInstance(address);
+    const instance = await this.getContractInstance(address)
     if (!instance) {
-      return;
+      return
     }
-    const artifact = await this.getContractArtifact(instance.currentContractClassId);
+    const artifact = await this.getContractArtifact(instance.currentContractClassId)
     if (!artifact) {
-      return;
+      return
     }
-    return { ...instance, ...artifact };
+    return { ...instance, ...artifact }
   }
 
   /**
@@ -171,17 +267,18 @@ export class ContractDataProvider implements DataProvider {
     contractAddress: AztecAddress,
     selector: FunctionSelector,
   ): Promise<FunctionArtifactWithContractName | undefined> {
-    const artifact = await this.#getContractArtifactByAddress(contractAddress);
-    const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector));
-    return fnArtifact && { ...fnArtifact, contractName: artifact.name };
+    const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector))
+    return fnArtifact && { ...fnArtifact, contractName: artifact.name }
   }
 
   public async getPublicFunctionArtifact(
     contractAddress: AztecAddress,
   ): Promise<FunctionArtifactWithContractName | undefined> {
-    const artifact = await this.#getContractArtifactByAddress(contractAddress);
-    const fnArtifact = artifact && artifact.functions.find(fn => fn.functionType === FunctionType.PUBLIC);
-    return fnArtifact && { ...fnArtifact, contractName: artifact.name };
+    const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    const fnArtifact =
+      artifact && artifact.functions.find((fn) => fn.functionType === FunctionType.PUBLIC)
+    return fnArtifact && { ...fnArtifact, contractName: artifact.name }
   }
 
   /**
@@ -197,16 +294,16 @@ export class ContractDataProvider implements DataProvider {
     contractAddress: AztecAddress,
     functionName: string,
   ): Promise<FunctionArtifact | undefined> {
-    const artifact = await this.#getContractArtifactByAddress(contractAddress);
-    return artifact?.functions.find(fn => fn.name === functionName);
+    const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    return artifact?.functions.find((fn) => fn.name === functionName)
   }
 
   public async getFunctionAbi(
     contractAddress: AztecAddress,
     selector: FunctionSelector,
   ): Promise<FunctionAbi | undefined> {
-    const artifact = await this.#getContractArtifactByAddress(contractAddress);
-    return artifact && (await this.#findFunctionAbiBySelector(artifact, selector));
+    const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    return artifact && (await this.#findFunctionAbiBySelector(artifact, selector))
   }
 
   /**
@@ -223,17 +320,18 @@ export class ContractDataProvider implements DataProvider {
     contractAddress: AztecAddress,
     selector: FunctionSelector,
   ): Promise<FunctionDebugMetadata | undefined> {
-    const artifact = await this.#getContractArtifactByAddress(contractAddress);
-    const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector));
-    return fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact);
+    const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector))
+    return fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact)
   }
 
   public async getPublicFunctionDebugMetadata(
     contractAddress: AztecAddress,
   ): Promise<FunctionDebugMetadata | undefined> {
-    const artifact = await this.#getContractArtifactByAddress(contractAddress);
-    const fnArtifact = artifact && artifact.functions.find(fn => fn.functionType === FunctionType.PUBLIC);
-    return fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact);
+    const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    const fnArtifact =
+      artifact && artifact.functions.find((fn) => fn.functionType === FunctionType.PUBLIC)
+    return fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact)
   }
 
   /**
@@ -249,37 +347,46 @@ export class ContractDataProvider implements DataProvider {
     contractClassId: Fr,
     selector: FunctionSelector,
   ): Promise<MembershipWitness<5> | undefined> {
-    const tree = await this.#getPrivateFunctionTreeForClassId(contractClassId);
-    return tree?.getFunctionMembershipWitness(selector);
+    const t0 = Date.now()
+    const tree = await this.#getPrivateFunctionTreeForClassId(contractClassId)
+    const t1 = Date.now()
+    // eslint-disable-next-line no-console
+    console.log(`[Perf][ContractDataProvider] getPrivateFunctionTreeForClassId ms=${t1 - t0}`)
+    const t2 = Date.now()
+    const witness = await tree?.getFunctionMembershipWitness(selector)
+    const t3 = Date.now()
+    // eslint-disable-next-line no-console
+    console.log(`[Perf][ContractDataProvider] tree.getFunctionMembershipWitness ms=${t3 - t2}`)
+    return witness
   }
 
   public async getDebugContractName(contractAddress: AztecAddress) {
-    const artifact = await this.#getContractArtifactByAddress(contractAddress);
-    return artifact?.name;
+    const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    return artifact?.name
   }
 
   public async getDebugFunctionName(contractAddress: AztecAddress, selector: FunctionSelector) {
-    const artifact = await this.#getContractArtifactByAddress(contractAddress);
-    const fnArtifact = artifact && (await this.#findFunctionAbiBySelector(artifact, selector));
-    return `${artifact?.name ?? contractAddress}:${fnArtifact?.name ?? selector}`;
+    const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    const fnArtifact = artifact && (await this.#findFunctionAbiBySelector(artifact, selector))
+    return `${artifact?.name ?? contractAddress}:${fnArtifact?.name ?? selector}`
   }
 
   public async getSize() {
     return (await toArray(this.#contractInstances.valuesAsync()))
       .concat(await toArray(this.#contractArtifacts.valuesAsync()))
-      .reduce((sum, value) => sum + value.length, 0);
+      .reduce((sum, value) => sum + value.length, 0)
   }
 
   async #findFunctionArtifactBySelector(
     artifact: ContractArtifact,
     selector: FunctionSelector,
   ): Promise<FunctionArtifact | undefined> {
-    const functions = artifact.functions;
+    const functions = artifact.functions
     for (let i = 0; i < functions.length; i++) {
-      const fn = functions[i];
-      const fnSelector = await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters);
+      const fn = functions[i]
+      const fnSelector = await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters)
       if (fnSelector.equals(selector)) {
-        return fn;
+        return fn
       }
     }
   }
@@ -288,12 +395,12 @@ export class ContractDataProvider implements DataProvider {
     artifact: ContractArtifact,
     selector: FunctionSelector,
   ): Promise<FunctionAbi | undefined> {
-    const functions = [...artifact.functions, ...(artifact.nonDispatchPublicFunctions ?? [])];
+    const functions = [...artifact.functions, ...(artifact.nonDispatchPublicFunctions ?? [])]
     for (let i = 0; i < functions.length; i++) {
-      const fn = functions[i];
-      const fnSelector = await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters);
+      const fn = functions[i]
+      const fnSelector = await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters)
       if (fnSelector.equals(selector)) {
-        return fn;
+        return fn
       }
     }
   }

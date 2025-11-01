@@ -30,8 +30,8 @@ Pod::Spec.new do |s|
   # ]
   s.preserve_paths = [
     "lib/libbbswift.a",
-    "Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-3745813bcb7dcbe9/out/build/lib/*.a",
-    "Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-3745813bcb7dcbe9/out/build/_deps/libdeflate-build/*.a"
+    "Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-0179b590b7eacaba/out/build/lib/*.a",
+    "Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-0179b590b7eacaba/out/build/_deps/libdeflate-build/*.a"
   ]
 
   # Library search paths and linker flags
@@ -44,7 +44,7 @@ Pod::Spec.new do |s|
   # }
 
   s.xcconfig = {
-    'LIBRARY_SEARCH_PATHS' => '"$(PODS_ROOT)/../../../bb-swift/lib" "$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-3745813bcb7dcbe9/out/build/lib" "$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-3745813bcb7dcbe9/out/build/_deps/libdeflate-build" "$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-3745813bcb7dcbe9/out/build/_deps/lmdb/src/lmdb_repo/libraries/liblmdb"',
+    'LIBRARY_SEARCH_PATHS' => '"$(PODS_ROOT)/../../../bb-swift/lib" "$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-0179b590b7eacaba/out/build/lib" "$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-0179b590b7eacaba/out/build/_deps/libdeflate-build" "$(PODS_ROOT)/../../../bb-swift/Rust/target/aarch64-apple-ios-sim/release/build/bb_rs-0179b590b7eacaba/out/build/_deps/lmdb/src/lmdb_repo/libraries/liblmdb"',
     'OTHER_LDFLAGS' => '-lbarretenberg -lapi -lclient_ivc -lhonk -lultra_honk -lgoblin -lprotogalaxy -leccvm -ltranslator_vm -lcircuit_checker -lrelations -lsumcheck -lcommitment_schemes -ltranscript -ltrace_to_polynomials -lpolynomials -lecc -lnumeric -lsrs -ldsl -lenv -lcrypto_sha256 -lcrypto_pedersen_hash -lcrypto_pedersen_commitment -lcrypto_blake2s -lcrypto_blake3s -lcrypto_keccak -lcrypto_poseidon2 -lstdlib_circuit_builders -lstdlib_primitives -lstdlib_schnorr -lstdlib_aes128 -lstdlib_sha256 -lstdlib_blake2s -lstdlib_blake3s -lstdlib_keccak -lstdlib_pedersen_hash -lstdlib_pedersen_commitment -lstdlib_poseidon2 -lstdlib_transcript -lstdlib_honk_verifier -lstdlib_eccvm_verifier -lstdlib_goblin_verifier -lstdlib_merge_verifier -lstdlib_translator_vm_verifier -lstdlib_protogalaxy_verifier -lext_starknet_crypto_poseidon -lcommon -ldeflate -llmdb -lc++',
     'SWIFT_VERSION' => '6.0',
     'BBSWIFT_USE_LOCAL_BUILD' => '1'

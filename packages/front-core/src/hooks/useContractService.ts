@@ -70,25 +70,25 @@ export const useContractService = (
   }, [pxe, aztecNode, currentNetwork, contractService, storage])
 
   useEffect(() => {
-    // const initObsidionDeployer = async () => {
-    //   if (!pxe || !aztecNode || !contractService || !versionToBump) return
-    //   // If the version isn't none, we don't need to initialize the obsidion deployer
-    //   if (versionToBump !== "none") return
-    //   const address = await contractService.getContractAddress(
-    //     DEFAULT_CONTRACTS.obsidionDeployerFPC,
-    //   )
-    //   // TODO: does network type matter here?
-    //   if (!address && contractService.getActiveNetwork() === NETWORK.SANDBOX) {
-    //     console.log("No obsidion deployer address found, skipping...")
-    //     return
-    //   }
-    //   try {
-    //     await getObsidionDeployer(pxe, aztecNode)
-    //   } catch (error) {
-    //     console.log("Error initializing obsidion deployer", error)
-    //   }
-    // }
-    // initObsidionDeployer()
+    const initObsidionDeployer = async () => {
+      if (!pxe || !aztecNode || !contractService || !versionToBump) return
+      // If the version isn't none, we don't need to initialize the obsidion deployer
+      if (versionToBump !== "none") return
+      const address = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      )
+      // TODO: does network type matter here?
+      if (!address && contractService.getActiveNetwork() === NETWORK.SANDBOX) {
+        console.log("No obsidion deployer address found, skipping...")
+        return
+      }
+      try {
+        await getObsidionDeployer(pxe, aztecNode)
+      } catch (error) {
+        console.log("Error initializing obsidion deployer", error)
+      }
+    }
+    initObsidionDeployer()
   }, [pxe, aztecNode, contractService, versionToBump])
 
   const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {

@@ -141,13 +141,13 @@ start_time=$(date +%s)
 
 # Set deployment target and build
 if [ "$BUILD_MODE" = "release" ]; then
-    eval "$DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE cargo build \
+    eval "DISABLE_AZTEC_VM=1 BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --release \
         --jobs $CONSERVATIVE_JOBS"
 else
-    eval "$DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE cargo build \
+    eval "DISABLE_AZTEC_VM=1 BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --jobs $CONSERVATIVE_JOBS"

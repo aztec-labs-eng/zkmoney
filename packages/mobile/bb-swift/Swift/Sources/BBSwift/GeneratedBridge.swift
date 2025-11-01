@@ -5,11 +5,15 @@ import Foundation
 import BBSwiftLib
 #endif
 
+
 public func acir_vk_as_fields_mega_honk_swift(_ vk_buf: UnsafeBufferPointer<UInt8>) -> RustVec<UInt8> {
     RustVec(ptr: __swift_bridge__$acir_vk_as_fields_mega_honk_swift(vk_buf.toFfiSlice()))
 }
 public func acir_prove_aztec_client_swift(_ ivc_inputs_buf: UnsafeBufferPointer<UInt8>) -> ProofAndVk {
     ProofAndVk(ptr: __swift_bridge__$acir_prove_aztec_client_swift(ivc_inputs_buf.toFfiSlice()))
+}
+public func acir_prove_aztec_client_compressed_swift(_ ivc_inputs_compressed_buf: UnsafeBufferPointer<UInt8>) -> ProofAndVk {
+    ProofAndVk(ptr: __swift_bridge__$acir_prove_aztec_client_compressed_swift(ivc_inputs_compressed_buf.toFfiSlice()))
 }
 public func acir_verify_aztec_client_swift(_ proof_buf: UnsafeBufferPointer<UInt8>, _ vk_buf: UnsafeBufferPointer<UInt8>) -> Bool {
     __swift_bridge__$acir_verify_aztec_client_swift(proof_buf.toFfiSlice(), vk_buf.toFfiSlice())
@@ -204,81 +208,6 @@ extension ProofAndVk: Vectorizable {
 }
 
 
-public class Point: PointRefMut {
-    var isOwned: Bool = true
-
-    public override init(ptr: UnsafeMutableRawPointer) {
-        super.init(ptr: ptr)
-    }
-
-    deinit {
-        if isOwned {
-            __swift_bridge__$Point$_free(ptr)
-        }
-    }
-}
-public class PointRefMut: PointRef {
-    public override init(ptr: UnsafeMutableRawPointer) {
-        super.init(ptr: ptr)
-    }
-}
-public class PointRef {
-    var ptr: UnsafeMutableRawPointer
-
-    public init(ptr: UnsafeMutableRawPointer) {
-        self.ptr = ptr
-    }
-}
-extension Point: Vectorizable {
-    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
-        __swift_bridge__$Vec_Point$new()
-    }
-
-    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
-        __swift_bridge__$Vec_Point$drop(vecPtr)
-    }
-
-    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Point) {
-        __swift_bridge__$Vec_Point$push(vecPtr, {value.isOwned = false; return value.ptr;}())
-    }
-
-    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
-        let pointer = __swift_bridge__$Vec_Point$pop(vecPtr)
-        if pointer == nil {
-            return nil
-        } else {
-            return (Point(ptr: pointer!) as! Self)
-        }
-    }
-
-    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<PointRef> {
-        let pointer = __swift_bridge__$Vec_Point$get(vecPtr, index)
-        if pointer == nil {
-            return nil
-        } else {
-            return PointRef(ptr: pointer!)
-        }
-    }
-
-    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<PointRefMut> {
-        let pointer = __swift_bridge__$Vec_Point$get_mut(vecPtr, index)
-        if pointer == nil {
-            return nil
-        } else {
-            return PointRefMut(ptr: pointer!)
-        }
-    }
-
-    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<PointRef> {
-        UnsafePointer<PointRef>(OpaquePointer(__swift_bridge__$Vec_Point$as_ptr(vecPtr)))
-    }
-
-    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
-        __swift_bridge__$Vec_Point$len(vecPtr)
-    }
-}
-
-
 public class Fr: FrRefMut {
     var isOwned: Bool = true
 
@@ -350,6 +279,81 @@ extension Fr: Vectorizable {
 
     public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
         __swift_bridge__$Vec_Fr$len(vecPtr)
+    }
+}
+
+
+public class Point: PointRefMut {
+    var isOwned: Bool = true
+
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+
+    deinit {
+        if isOwned {
+            __swift_bridge__$Point$_free(ptr)
+        }
+    }
+}
+public class PointRefMut: PointRef {
+    public override init(ptr: UnsafeMutableRawPointer) {
+        super.init(ptr: ptr)
+    }
+}
+public class PointRef {
+    var ptr: UnsafeMutableRawPointer
+
+    public init(ptr: UnsafeMutableRawPointer) {
+        self.ptr = ptr
+    }
+}
+extension Point: Vectorizable {
+    public static func vecOfSelfNew() -> UnsafeMutableRawPointer {
+        __swift_bridge__$Vec_Point$new()
+    }
+
+    public static func vecOfSelfFree(vecPtr: UnsafeMutableRawPointer) {
+        __swift_bridge__$Vec_Point$drop(vecPtr)
+    }
+
+    public static func vecOfSelfPush(vecPtr: UnsafeMutableRawPointer, value: Point) {
+        __swift_bridge__$Vec_Point$push(vecPtr, {value.isOwned = false; return value.ptr;}())
+    }
+
+    public static func vecOfSelfPop(vecPtr: UnsafeMutableRawPointer) -> Optional<Self> {
+        let pointer = __swift_bridge__$Vec_Point$pop(vecPtr)
+        if pointer == nil {
+            return nil
+        } else {
+            return (Point(ptr: pointer!) as! Self)
+        }
+    }
+
+    public static func vecOfSelfGet(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<PointRef> {
+        let pointer = __swift_bridge__$Vec_Point$get(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return PointRef(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfGetMut(vecPtr: UnsafeMutableRawPointer, index: UInt) -> Optional<PointRefMut> {
+        let pointer = __swift_bridge__$Vec_Point$get_mut(vecPtr, index)
+        if pointer == nil {
+            return nil
+        } else {
+            return PointRefMut(ptr: pointer!)
+        }
+    }
+
+    public static func vecOfSelfAsPtr(vecPtr: UnsafeMutableRawPointer) -> UnsafePointer<PointRef> {
+        UnsafePointer<PointRef>(OpaquePointer(__swift_bridge__$Vec_Point$as_ptr(vecPtr)))
+    }
+
+    public static func vecOfSelfLen(vecPtr: UnsafeMutableRawPointer) -> UInt {
+        __swift_bridge__$Vec_Point$len(vecPtr)
     }
 }
 

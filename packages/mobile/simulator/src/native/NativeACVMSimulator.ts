@@ -12,6 +12,9 @@ import type { ACIRCallback, ACIRExecutionResult } from "../private/acvm/acvm.js"
 import type { ACVMWitness } from "../private/acvm/acvm_types.js"
 import type { CircuitSimulator } from "../private/circuit_simulator.js"
 
+let __protocolExecCount = 0
+let __protocolExecTotalMs = 0
+
 export class NativeACVMSimulator implements CircuitSimulator {
   async executeProtocolCircuit(
     input: ACVMWitness,
@@ -22,6 +25,7 @@ export class NativeACVMSimulator implements CircuitSimulator {
       // Protocol circuits are expected to have no oracles; ignore callback.
     }
     // DEBUG: Check input type
+    // eslint-disable-next-line no-console
     console.log(`[NativeACVMSimulator.executeProtocolCircuit] Input type check:`, {
       isMap: input instanceof Map,
       isArray: Array.isArray(input),
@@ -41,6 +45,12 @@ export class NativeACVMSimulator implements CircuitSimulator {
       throw new Error((res as any).error?.message || "ACVM native error")
     }
     const { witness, durationMs } = res as { witness: Array<[number, string]>; durationMs: number }
+    __protocolExecCount += 1
+    __protocolExecTotalMs += durationMs || 0
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Perf][Protocol] executeProtocolCircuit #${__protocolExecCount}: duration=${durationMs}ms, total=${__protocolExecTotalMs}ms`,
+    )
     return { status: 0, witness: new Map(witness), duration: durationMs } as any
   }
   // async executeProtocolCircuit(
@@ -181,9 +191,11 @@ export class NativeACVMSimulator implements CircuitSimulator {
         const value = partialWitnessMap.get(witnessIndex)
         // console.log(`[NativeACVMSimulator] Looking up witness index ${witnessIndex}: ${value}`)
         if (value === undefined) {
+          // eslint-disable-next-line no-console
           console.error(
             `[NativeACVMSimulator] ❌ Return witness ${witnessIndex} not found in partial witness`,
           )
+          // eslint-disable-next-line no-console
           console.error(
             `[NativeACVMSimulator] Available witness indices:`,
             Array.from(partialWitnessMap.keys()),

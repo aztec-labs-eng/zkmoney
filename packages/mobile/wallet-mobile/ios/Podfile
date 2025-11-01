@@ -93,6 +93,7 @@ target 'walletmobile' do
   # pod 'op-sqlite', :podspec => './local-podspecs/op-sqlite.podspec.json' # need "op-sqlite": {} to mobile/package.json?
   # pod 'op-sqlite', :podspec => './local-podspecs/op-sqlite.podspec'
   pod 'RNFS', :path => '../node_modules/react-native-fs'
+  pod 'react-native-quick-crypto', :path => '../node_modules/react-native-quick-crypto'
 
   post_install do |installer|
     react_native_post_install(
@@ -164,7 +165,7 @@ target 'walletmobile' do
         # config.build_settings['BBSWIFT_BUILD_MODE'] = 'debug'
         config.build_settings['BBSWIFT_BUILD_MODE'] = 'release'
         # config.build_settings['BBSWIFT_BB_RS_HASH'] = 'dfc900be1f3fc4ac'
-        config.build_settings['BBSWIFT_BB_RS_HASH'] = '3745813bcb7dcbe9'
+        config.build_settings['BBSWIFT_BB_RS_HASH'] = '0179b590b7eacaba'
         
         # Disable explicit modules to fix sccache issues
         config.build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'

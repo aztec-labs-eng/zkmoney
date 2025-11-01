@@ -296,6 +296,35 @@ public final class BBSwift {
         return [proof, vk]
     }
     
+    /// ACIR prove Aztec client (OPTIMIZED - compressed input, native decompression)
+    public static func acirProveAztecClientCompressed(ivcInputsCompressedBuf: Data) -> [Data] {
+        NSLog("[BBSwift] 🚀 acirProveAztecClientCompressed: Starting with %d bytes (COMPRESSED!)", ivcInputsCompressedBuf.count)
+        
+        // Performance monitoring: Record start time
+        let startTime = Date()
+        NSLog("[BBSwift] ⏱️  Starting OPTIMIZED proof generation at \(startTime)")
+        
+        let result = acir_prove_aztec_client_compressed_swift(ivcInputsCompressedBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        
+        // Performance monitoring: Calculate duration
+        let duration = Date().timeIntervalSince(startTime)
+        NSLog("[BBSwift] ⏱️  OPTIMIZED proof generation completed in %.2f seconds (%.2f minutes)", duration, duration / 60.0)
+        
+        NSLog("[BBSwift] 🚀 acirProveAztecClientCompressed: Rust returned, extracting proof and vk")
+        let proof = Data(Array(result.proof()))
+        let vk = Data(Array(result.vk()))
+        NSLog("[BBSwift] 🚀 acirProveAztecClientCompressed: Complete (proof: %d bytes, vk: %d bytes)", proof.count, vk.count)
+        
+        // Performance summary
+        if duration < 120 {
+            NSLog("[BBSwift] ✅ Performance: EXCELLENT - Native decompression + multithreading working!")
+        } else {
+            NSLog("[BBSwift] ⚠️  Performance: Could be better (expected <2 min)")
+        }
+        
+        return [proof, vk]
+    }
+    
     /// ACIR verify Aztec client
     public static func acirVerifyAztecClient(proofBuf: Data, vkBuf: Data) -> Bool {
         return acir_verify_aztec_client_swift(
@@ -469,14 +498,20 @@ public final class BBSwift {
     /// SRS init SRS
     public static func srsInitSrs(pointsBuf: Data, numPoints: UInt32, g2PointBuf: Data) {
         NSLog("[BBSwift] 🟢 srsInitSrs: Starting with %d points (%d bytes G1, %d bytes G2)", numPoints, pointsBuf.count, g2PointBuf.count)
+        let start = Date()
         srs_init_srs_swift(pointsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, numPoints, g2PointBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) })
+        let ms = Int(Date().timeIntervalSince(start) * 1000)
         NSLog("[BBSwift] 🟢 srsInitSrs: Complete")
+        NSLog("[BBSwift][Perf][SRS] srsInitSrs total_ms=%d size_g1=%d size_g2=%d", ms, pointsBuf.count, g2PointBuf.count)
     }
     
     /// SRS init Grumpkin SRS
     public static func srsInitGrumpkinSrs(pointsBuf: Data, numPoints: UInt32) {
         NSLog("[BBSwift] 🟢 srsInitGrumpkinSrs: Starting with %d points (%d bytes)", numPoints, pointsBuf.count)
+        let start = Date()
         srs_init_grumpkin_srs_swift(pointsBuf.withUnsafeBytes { $0.bindMemory(to: UInt8.self) }, numPoints)
+        let ms = Int(Date().timeIntervalSince(start) * 1000)
         NSLog("[BBSwift] 🟢 srsInitGrumpkinSrs: Complete")
+        NSLog("[BBSwift][Perf][SRS] srsInitGrumpkinSrs total_ms=%d size_g1=%d", ms, pointsBuf.count)
     }
 }

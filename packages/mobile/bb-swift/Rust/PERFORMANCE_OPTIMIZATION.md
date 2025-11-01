@@ -239,3 +239,8 @@ export RUSTFLAGS="-C lto=thin"  # instead of -C lto=fat
 
 - **2025-01-28**: Initial documentation for BBSwift performance optimizations
 - Current baseline: Release + Multithreading + DISABLE_AZTEC_VM
+
+import Foundation
+
+// Conditional import for Swift Package Manager vs CocoaPods compatibility #if canImport(BBSwiftLib)
+import BBSwiftLib #endif

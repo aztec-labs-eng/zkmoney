@@ -105,7 +105,11 @@ export async function executeProtocolCircuit(
   const base64Acir = Buffer.from(acirBytes).toString("base64")
   const witnessJson = JSON.stringify(witness)
   const resJson = await getNative().executeProtocolCircuit(base64Acir, witnessJson)
-  return JSON.parse(resJson)
+  const res = JSON.parse(resJson)
+  if (!("error" in res)) {
+    console.log(`[Perf][ACVMRN] Protocol exec duration=${res.durationMs}ms`)
+  }
+  return res
 }
 
 // ============================================================================

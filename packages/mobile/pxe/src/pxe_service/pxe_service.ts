@@ -781,18 +781,34 @@ export class PXEService implements PXE {
     // computationally demanding that it'd be rare for someone to try to do it concurrently regardless.
     return this.#putInJobQueue(async () => {
       const totalTimer = new Timer()
+      const t0 = Date.now()
+
       try {
         let syncTime: number | undefined
         let contractFunctionSimulator: ContractFunctionSimulator | undefined
         if (!privateExecutionResult) {
           const syncTimer = new Timer()
+          const t1 = Date.now()
           await this.synchronizer.sync()
           syncTime = syncTimer.ms()
+          const t2 = Date.now()
+          // eslint-disable-next-line no-console
+          console.log(
+            `[Perf][ProveTx] 1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`,
+          )
+
           contractFunctionSimulator = this.#getSimulatorForTx()
           console.log("executePrivate called in proveTx")
           privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest)
+          const t3 = Date.now()
           console.log("executePrivate completed in proveTx")
+          // eslint-disable-next-line no-console
+          console.log(
+            `[Perf][ProveTx] 2️⃣ #executePrivate ms=${t3 - t2} (${(((t3 - t2) / (t3 - t0)) * 100).toFixed(1)}%)`,
+          )
         }
+
+        const tProveStart = Date.now()
         const {
           publicInputs,
           clientIvcProof,
@@ -803,8 +819,16 @@ export class PXEService implements PXE {
           skipFeeEnforcement: false,
           profileMode: "none",
         })
+        const tProveEnd = Date.now()
+        // eslint-disable-next-line no-console
+        console.log(
+          `[Perf][ProveTx] 3️⃣ #prove (total) ms=${tProveEnd - tProveStart} (${(((tProveEnd - tProveStart) / (tProveEnd - t0)) * 100).toFixed(1)}%)`,
+        )
 
         const totalTime = totalTimer.ms()
+        const tTotal = Date.now()
+        // eslint-disable-next-line no-console
+        console.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`)
 
         const perFunction = executionSteps.map(
           ({ functionName, timings: { witgen, oracles } }) => ({

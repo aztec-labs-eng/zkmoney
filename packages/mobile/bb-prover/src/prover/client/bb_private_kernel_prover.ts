@@ -192,9 +192,9 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
   ): Promise<PrivateKernelSimulateOutput<O>> {
     const compiledCircuit: NoirCompiledCircuitWithName =
       await this.artifactProvider.getSimulatedClientCircuitArtifactByName(circuitType)
-
+    const t0 = Date.now()
     const witnessMap = await convertInputs(inputs, compiledCircuit.abi)
-
+    const t1 = Date.now()
     const outputWitness = await this.simulator
       .executeProtocolCircuit(witnessMap, compiledCircuit, foreignCallHandler)
       .catch((err: Error) => {
@@ -204,7 +204,16 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
         })
         throw err
       })
-
+    const t2 = Date.now()
+    // this.log.info(`[BBPrivateKernelProver.simulateCircuitOutput] Received outputWitness:`, {
+    //   hasOutputWitness: !!outputWitness,
+    //   outputWitnessType: outputWitness?.constructor?.name,
+    //   hasWitnessProperty: "witness" in (outputWitness || {}),
+    //   witnessValue: outputWitness?.witness,
+    //   witnessType: outputWitness?.witness?.constructor?.name,
+    //   witnessSize: outputWitness?.witness?.size,
+    //   outputWitnessKeys: Object.keys(outputWitness || {}),
+    // })
     console.log(`[BBPrivateKernelProver.simulateCircuitOutput] Received outputWitness:`, {
       hasOutputWitness: !!outputWitness,
       outputWitnessType: outputWitness?.constructor?.name,
@@ -214,10 +223,23 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
       witnessSize: outputWitness?.witness?.size,
       outputWitnessKeys: Object.keys(outputWitness || {}),
     })
-
     const output = await convertOutputs(outputWitness.witness, compiledCircuit.abi)
+    const t3 = Date.now()
+    const abiEncodeMs = t1 - t0
+    const execMs = (outputWitness as any).duration ?? t2 - t1
+    const abiDecodeMs = t3 - t2
+    this.log.info(
+      `[Perf][Kernel][simulate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
+    )
 
-    this.log.debug(`Simulated ${circuitType}`, {
+    // this.log.debug(`Simulated ${circuitType}`, {
+    //   eventName: "circuit-simulation",
+    //   circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
+    //   duration: outputWitness.duration,
+    //   inputSize: inputs.toBuffer().length,
+    //   outputSize: output.toBuffer().length,
+    // } satisfies CircuitSimulationStats)
+    console.log(`Simulated ${circuitType}`, {
       eventName: "circuit-simulation",
       circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
       duration: outputWitness.duration,
@@ -240,16 +262,32 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
     this.log.debug(`Generating witness for ${circuitType}`)
     const compiledCircuit: NoirCompiledCircuitWithName =
       await this.artifactProvider.getClientCircuitArtifactByName(circuitType)
-
+    const t0 = Date.now()
     const witnessMap = await convertInputs(inputs, compiledCircuit.abi)
+    const t1 = Date.now()
     const outputWitness = await this.simulator.executeProtocolCircuit(
       witnessMap,
       compiledCircuit,
       foreignCallHandler,
     )
+    const t2 = Date.now()
     const output = await convertOutputs(outputWitness.witness, compiledCircuit.abi)
+    const t3 = Date.now()
+    const abiEncodeMs = t1 - t0
+    const execMs = (outputWitness as any).duration ?? t2 - t1
+    const abiDecodeMs = t3 - t2
+    this.log.info(
+      `[Perf][Kernel][generate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
+    )
 
-    this.log.debug(`Generated witness for ${circuitType}`, {
+    // this.log.debug(`Generated witness for ${circuitType}`, {
+    //   eventName: "circuit-witness-generation",
+    //   circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
+    //   duration: outputWitness.duration,
+    //   inputSize: inputs.toBuffer().length,
+    //   outputSize: output.toBuffer().length,
+    // } satisfies CircuitWitnessGenerationStats)
+    console.log(`Generated witness for ${circuitType}`, {
       eventName: "circuit-witness-generation",
       circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
       duration: outputWitness.duration,

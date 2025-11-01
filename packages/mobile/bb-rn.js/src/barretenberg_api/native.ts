@@ -183,7 +183,9 @@ export class BarretenbergApiNative {
     // console.log("1")
 
     // Serialize args using raw format (no length prefixes) for BBSwift
+    const tSerializeStart = Date.now()
     const serializedArgs = inArgs.map(serializeForNative)
+    const tSerializeEnd = Date.now()
 
     // console.log("2")
     // Convert Uint8Array to regular array for React Native bridge
@@ -192,7 +194,9 @@ export class BarretenbergApiNative {
     const bridgeArgs = serializedArgs
 
     // console.log("3")
+    const tBridgeStart = Date.now()
     const result = await nativeModule.callNativeFunction(functionName, bridgeArgs)
+    const tBridgeEnd = Date.now()
 
     // console.log(
     //   "4 - result type:",
@@ -223,6 +227,7 @@ export class BarretenbergApiNative {
     // console.log("5")
 
     // Convert result arrays back to Uint8Array for deserialization
+    const tConvertStart = Date.now()
     const convertToUint8Array = (data: any): Uint8Array => {
       // console.log("convertToUint8Array called with data")
       if (data instanceof Uint8Array) return data
@@ -234,6 +239,18 @@ export class BarretenbergApiNative {
       return data
     }
     // console.log("6")
+    const tConvertHelperReady = Date.now()
+
+    // Handle no output case first
+    if (outTypes.length === 0) {
+      // add log before returning so we see timings for void calls too
+      if (functionName === "srs_init_srs" || functionName === "srs_init_grumpkin_srs") {
+        console.log(
+          `[BarretenbergApiNative][Perf] callNative(${functionName}): serialize=${tSerializeEnd - tSerializeStart}ms, bridge=${tBridgeEnd - tBridgeStart}ms, convert=0ms`,
+        )
+      }
+      return []
+    }
 
     // Handle single output
     if (outTypes.length === 1) {
@@ -244,7 +261,18 @@ export class BarretenbergApiNative {
         return [outTypes[0].fromBuffer(convertToUint8Array(result[0]))]
       }
       // console.log("9")
-      return [outTypes[0].fromBuffer(convertToUint8Array(result))]
+      const out = [outTypes[0].fromBuffer(convertToUint8Array(result))]
+      const tConvertEnd = Date.now()
+      if (
+        functionName === "acir_prove_aztec_client" ||
+        functionName === "srs_init_srs" ||
+        functionName === "srs_init_grumpkin_srs"
+      ) {
+        console.log(
+          `[BarretenbergApiNative][Perf] callNative(${functionName}): serialize=${tSerializeEnd - tSerializeStart}ms, bridge=${tBridgeEnd - tBridgeStart}ms, convert=${tConvertEnd - tConvertStart}ms (helper=${tConvertHelperReady - tConvertStart}ms)`,
+        )
+      }
+      return out
     }
 
     // console.log("10")
@@ -256,7 +284,18 @@ export class BarretenbergApiNative {
 
     // console.log("11")
 
-    return result.map((r, i) => outTypes[i].fromBuffer(convertToUint8Array(r)))
+    const out = result.map((r, i) => outTypes[i].fromBuffer(convertToUint8Array(r)))
+    const tConvertEnd = Date.now()
+    if (
+      functionName === "acir_prove_aztec_client" ||
+      functionName === "srs_init_srs" ||
+      functionName === "srs_init_grumpkin_srs"
+    ) {
+      console.log(
+        `[BarretenbergApiNative][Perf] callNative(${functionName}): serialize=${tSerializeEnd - tSerializeStart}ms, bridge=${tBridgeEnd - tBridgeStart}ms, convert=${tConvertEnd - tConvertStart}ms (helper=${tConvertHelperReady - tConvertStart}ms)`,
+      )
+    }
+    return out
   }
 
   async pedersenCommit(inputsBuffer: Fr[], ctxIndex: number): Promise<Point> {
@@ -499,16 +538,28 @@ export class BarretenbergApiNative {
     numPoints: number,
     g2PointBuf: Uint8Array,
   ): Promise<void> {
+    console.log(
+      `[BarretenbergApiNative][Perf][SRS] srsInitSrs args: g1=${(pointsBuf.length / 1024 / 1024).toFixed(2)}MB g2=${g2PointBuf.length}B numPoints=${numPoints}`,
+    )
+    const tStart = Date.now()
     const inArgs = [pointsBuf, numPoints, g2PointBuf]
     const outTypes: OutputType[] = []
     await this.callNative("srs_init_srs", inArgs, outTypes)
+    const tEnd = Date.now()
+    console.log(`[BarretenbergApiNative][Perf][SRS] srsInitSrs total=${tEnd - tStart}ms`)
     return
   }
 
   async srsInitGrumpkinSrs(pointsBuf: Uint8Array, numPoints: number): Promise<void> {
+    console.log(
+      `[BarretenbergApiNative][Perf][SRS] srsInitGrumpkinSrs args: g1=${(pointsBuf.length / 1024 / 1024).toFixed(2)}MB numPoints=${numPoints}`,
+    )
+    const tStart = Date.now()
     const inArgs = [pointsBuf, numPoints]
     const outTypes: OutputType[] = []
     await this.callNative("srs_init_grumpkin_srs", inArgs, outTypes)
+    const tEnd = Date.now()
+    console.log(`[BarretenbergApiNative][Perf][SRS] srsInitGrumpkinSrs total=${tEnd - tStart}ms`)
     return
   }
 
@@ -576,6 +627,27 @@ export class BarretenbergApiNative {
     const result = await this.callNative("acir_prove_aztec_client", inArgs, outTypes)
     const duration = Date.now() - startTime
     console.log(`[BarretenbergApiNative] ✅ Native bridge returned after ${duration}ms`)
+
+    return result as any
+  }
+
+  // OPTIMIZED: Pass compressed data to native, let Rust handle decompression
+  async acirProveAztecClientCompressed(
+    ivcInputsCompressedBuf: Uint8Array,
+  ): Promise<[Uint8Array, Uint8Array]> {
+    console.log(
+      `[BarretenbergApiNative] 🚀 acirProveAztecClientCompressed called with ${ivcInputsCompressedBuf.length} bytes (COMPRESSED!)`,
+    )
+    const inArgs = [ivcInputsCompressedBuf]
+    const outTypes: OutputType[] = [RawBufferDeserializer(), RawBufferDeserializer()]
+
+    console.log(`[BarretenbergApiNative] 🔽 Calling native bridge with COMPRESSED data...`)
+    const startTime = Date.now()
+    const result = await this.callNative("acir_prove_aztec_client_compressed", inArgs, outTypes)
+    const duration = Date.now() - startTime
+    console.log(
+      `[BarretenbergApiNative] ✅ Native bridge (with decompression) returned after ${duration}ms`,
+    )
 
     return result as any
   }

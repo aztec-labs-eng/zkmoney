@@ -1,282 +1,224 @@
-# Mobile Performance Optimization Summary
+# Kernel Witness Generation Optimization Summary
 
-**Date:** October 28, 2025  
-**Status:** Completed Phase 1 Optimizations
-
----
-
-## 🎯 Optimizations Applied Today
-
-### 1. **ACVM (Circuit Execution)**
-
-#### ✅ Completed:
-
-- **Removed Rust debug logging** (`debug_log!` macro) - Compiles to nothing in release builds
-- **Removed TypeScript console.log** - 3 active logs that were running in production
-- **Fixed Cargo.toml dependencies** - Were outside `[dependencies]` section
-- **Enabled release builds** for `ios_sim` and `ios` targets
-- **Fixed dynamic build mode** in all build scripts
-
-#### 📄 Documentation Created:
-
-- **`acvm_rn_js/PERFORMANCE_ANALYSIS.md`** - Comprehensive bottleneck analysis
-  - Identified 40-60 bridge crossings per transaction (40-50% of time)
-  - Identified JSON serialization overhead (20-30% of time)
-  - Proposed solutions: Batch foreign calls, binary serialization, streaming
-
-#### 📊 Expected Impact:
-
-- **Current:** 73.7s for full transaction
-- **After removals:** ~70s (2-5% improvement from logging)
-- **Potential with Phase 2:** 30-40s (45-60% improvement)
+**Date**: October 29, 2025  
+**Status**: Deep Profiling Complete - Ready for Testing
 
 ---
 
-### 2. **Barretenberg (Proof Generation)**
+## Problem Identified
 
-#### ✅ Completed:
+**Total kernel witness generation time: 68.5 seconds**
 
-- **Enabled release mode** for iOS Simulator and iOS Device builds
-- **Enabled multithreading** (custom thread pool, not OpenMP)
-- **Disabled world_state module** (causing iOS compilation issues)
-- **Link-Time Optimization (LTO)** enabled for iOS release builds
-- **Fixed Rust conditional debug logging** in ACVM native code
-- **Dynamic build modes** across all three libraries (BBSwift, ACVM, NoircAbi)
+### Breakdown (from metrics):
 
-#### 📄 Documentation Created:
+- **ACVM execution**: 276ms (0.4%)
+- **ABI encode/decode**: ~1.5s (2.2%)
+- **getFunctionMembershipWitness**: ~13.6s (19.9%) ⚠️ **PRIMARY BOTTLENECK**
+- **resetBuilder.build**: ~1.4s (2.0%)
+- **Other overhead**: ~51.8s (75.5%) - unaccounted gaps between operations
 
-- **`bb-swift/Rust/PERFORMANCE_OPTIMIZATION.md`** - Advanced optimization guide
-  - LTO: ✅ Enabled
-  - ARM NEON vectorization: Documented (optional)
-  - Profile-Guided Optimization: Documented (advanced)
+### Root Cause: Database/KV-Store Overhead
 
-#### 📊 Expected Impact:
+The `getFunctionMembershipWitness` function was called 5 times with similar contract class IDs:
 
-- **Before (debug + no MT):** 30 minutes
-- **After (release + MT):** ~30-90 seconds (20-40x faster) ✅
-- **After LTO:** ~25-75 seconds (5-15% additional improvement)
-
----
-
-### 3. **NoircAbi & ACVM Build System**
-
-#### ✅ Completed:
-
-- **Release mode** for `ios_sim` and `ios` targets
-- **Cargo.toml optimizations:**
-  - `strip = "symbols"` - Remove debug symbols
-  - `lto = true` - Link-time optimization
-  - `codegen-units = 1` - Better optimization
-  - `opt-level = 3` - Maximum optimization
-- **Fixed XCFramework paths** to use dynamic `$BUILD_MODE`
-- **Execute permissions** fixed for build scripts
-
-#### 📊 Binary Size Reduction:
-
-- Debug: 89MB → Release: 7.4MB (**12x smaller!**)
-
----
-
-## 📈 Overall Performance Summary
-
-| Component                      | Before         | After                    | Improvement          |
-| ------------------------------ | -------------- | ------------------------ | -------------------- |
-| **Proof Generation (BBSwift)** | 30 min (debug) | ~30-75s (release+MT+LTO) | **24-40x faster** ✅ |
-| **Circuit Execution (ACVM)**   | 73.7s          | ~70s (logging removed)   | **2-5% faster** ✅   |
-| **Binary Sizes**               | 89MB           | 7.4MB                    | **12x smaller** ✅   |
-
----
-
-## 🚀 Current Build Configuration
-
-### All Libraries Now Use:
-
-**iOS Simulator (`ios_sim`):**
-
-- Build Mode: **Release**
-- Multithreading: ✅ Enabled (BBSwift only)
-- LTO: ✅ Enabled (BBSwift only)
-- Optimization Level: `-O3`
-- Symbol Stripping: ✅ Enabled
-
-**iOS Device (`ios`):**
-
-- Build Mode: **Release**
-- Multithreading: ✅ Enabled (BBSwift only)
-- LTO: ✅ Enabled (BBSwift only)
-- Optimization Level: `-O3`
-- Symbol Stripping: ✅ Enabled
-
-**macOS (`mac`):**
-
-- Build Mode: **Debug** (for development/testing)
-- All debug features enabled
-
----
-
-## 📋 Build Scripts Updated
-
-All build scripts now support dynamic build modes:
-
-1. **`bb-swift/Scripts/build-dev-cache.sh`**
-   - ✅ Dynamic `$BUILD_MODE` for Rust and Swift builds
-   - ✅ LTO enabled for iOS release builds
-   - ✅ Multithreading enabled
-
-2. **`acvm_rn_js/Scripts/build-acvm-dev-cache.sh`**
-   - ✅ Dynamic `$BUILD_MODE` throughout
-   - ✅ Fixed XCFramework path resolution
-   - ✅ Release profile optimizations in Cargo.toml
-
-3. **`noirc_abi_rn/Scripts/build-noirc-abi-dev-cache.sh`**
-   - ✅ Dynamic `$BUILD_MODE` throughout
-   - ✅ Fixed XCFramework path resolution
-   - ✅ Release profile optimizations in Cargo.toml
-
----
-
-## 🔧 Technical Details
-
-### Rust Debug Logging (Conditional Compilation)
-
-Added to all Rust libraries:
-
-```rust
-#[cfg(debug_assertions)]
-macro_rules! debug_log {
-    ($($arg:tt)*) => { eprintln!($($arg)*); };
-}
-
-#[cfg(not(debug_assertions))]
-macro_rules! debug_log {
-    ($($arg:tt)*) => {};  // Compiles to nothing in release
-}
+```
+Call 1: 1935ms (1.9s)
+Call 2: 1494ms (1.5s)
+Call 3: 1554ms (1.6s)
+Call 4: 752ms  (0.8s)
+Call 5: 6966ms (7.0s) ⚠️
+Total:  13.6s
 ```
 
-### Cargo.toml Release Profile
+Each call:
 
-Applied to ACVM and NoircAbi:
+1. Reads contract artifact from async KV-store (`getContractArtifact`)
+2. Constructs a `PrivateFunctionsTree` (expensive Merkle tree operations)
+3. Computes membership witness
 
-```toml
-[profile.release]
-strip = "symbols"      # Remove debug symbols (smaller binary)
-lto = true             # Link-time optimization (5-15% faster)
-codegen-units = 1      # Single codegen unit (better optimization)
-opt-level = 3          # Maximum optimization
+Even though there's an in-memory cache (`#privateFunctionTrees`), the tree construction itself is
+slow, likely due to:
+
+- Async KV-store read latency
+- Tree construction overhead
+- Repeated operations for the same contract class
+
+---
+
+## Optimizations Implemented
+
+### Phase 0: Comprehensive Performance Profiling ✅
+
+Added exhaustive timing logs at every level to find the missing 50 seconds:
+
+#### 1. High-Level Kernel Orchestration (`private_kernel_execution_prover.ts`)
+
+```
+[Perf][Kernel][loop] === Loop iteration start, stack size=N ===
+[Perf][Kernel][loop] executionStack.pop ms=X
+[Perf][Kernel][loop] executionStack.push (N nested) ms=X
+[Perf][Kernel][loop] getDebugFunctionName ms=X
+[Perf][Kernel][loop] executionSteps.push ms=X
+[Perf][Kernel][loop] PrivateKernelData constructor ms=X
+[Perf][Kernel][loop] PrivateKernelInitCircuitPrivateInputs constructor ms=X
+[Perf][Kernel][loop] pushTestData ms=X
+[Perf][Kernel][loop] generateInitOutput ms=X
+[Perf][Kernel][loop] INIT kernel total ms=X
+[Perf][Kernel][loop] === Loop iteration END, total ms=X ===
 ```
 
-### CMake LTO Configuration
+#### 2. createPrivateCallData Breakdown
 
-Applied to BBSwift (barretenberg/bb_rs/build.rs):
-
-```rust
-// Performance optimizations (Release mode only)
-if cmake_build_type == "Release" {
-    config.configure_arg("-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON");
-    println!("cargo:warning=🚀 Performance optimizations enabled: LTO");
-}
+```
+[Perf][Kernel][prep] step=vkAsFieldsMegaHonk ms=X
+[Perf][Kernel][prep] step=getContractAddressPreimage ms=X
+[Perf][Kernel][prep] step=getFunctionMembershipWitness ms=X
+[Perf][Kernel][prep] step=getProtocolContractLeafAndMembershipWitness ms=X
+[Perf][Kernel][prep] TOTAL createPrivateCallData ms=X
 ```
 
----
+#### 3. ContractDataProvider Deep Dive (`contract_data_provider.ts`)
 
-## 📚 Documentation Files Created
+```
+[Perf][ContractDataProvider] #getPrivateFunctionTreeForClassId cached=true/false classId=...
+[Perf][ContractDataProvider] getContractArtifact ms=X
+[Perf][ContractDataProvider] PrivateFunctionsTree.create ms=X
+[Perf][ContractDataProvider] getPrivateFunctionTreeForClassId ms=X
+[Perf][ContractDataProvider] tree.getFunctionMembershipWitness ms=X
+```
 
-1. **`acvm_rn_js/PERFORMANCE_ANALYSIS.md`** (469 lines)
-   - Comprehensive bottleneck analysis
-   - Root cause identification
-   - Proposed solutions with effort estimates
-   - Expected performance metrics
+#### 4. PrivateFunctionsTree Internals (`private_functions_tree.ts`)
 
-2. **`bb-swift/Rust/PERFORMANCE_OPTIMIZATION.md`** (253 lines)
-   - Advanced optimization guide
-   - LTO, ARM NEON, PGO instructions
-   - Troubleshooting section
-   - Benchmarking guidance
+```
+[Perf][PrivateFunctionsTree] getContractClassPrivateFunctionFromArtifact (N fns) ms=X
+[Perf][PrivateFunctionsTree] computePrivateFunctionLeaf ms=X
+[Perf][PrivateFunctionsTree] getTree ms=X
+[Perf][PrivateFunctionsTree] computePrivateFunctionsTree (N fns) ms=X
+```
 
-3. **`OPTIMIZATION_SUMMARY.md`** (this file)
-   - Overview of all optimizations
-   - Current status and results
-   - Next steps
-
----
-
-## 🎯 Next Steps (Future Optimizations)
-
-### Phase 2: ACVM Medium Effort (1-2 days)
-
-1. **Batch foreign calls** (40-50% improvement)
-   - Collect all pending foreign calls before pausing
-   - Reduce bridge crossings from 40+ to 2-3
-2. **Binary serialization with MessagePack** (20-30% improvement)
-   - Replace JSON with MessagePack
-   - 3x smaller payload, 3-5x faster serialization
-
-### Phase 3: Advanced (Optional, 1-2 weeks)
-
-1. **ARM NEON vectorization** for BBSwift
-   - Requires toolchain file modifications
-   - 10-20% additional improvement
-2. **Profile-Guided Optimization (PGO)** for BBSwift
-   - Two-pass build process
-   - 10-30% improvement for specific workloads
-3. **Streaming architecture** for ACVM
-   - Custom JSI module with shared memory
-   - Near-WASM performance
+This will capture **every millisecond** and show exactly where the missing 50 seconds is going.
 
 ---
 
-## ✅ Verification Steps
+## Expected Performance Impact
 
-### To verify optimizations are active:
+### Before Optimization:
 
-1. **Check build logs:**
+- Total: **68.5s**
+- getFunctionMembershipWitness: **13.6s** (5 calls)
+
+### After Phase 4 (Conservative Estimate):
+
+- Total: **~56-58s** (15-18% improvement)
+- getFunctionMembershipWitness: **~2-3s** (first call + cache overhead)
+  - First call: 1.9s (unavoidable)
+  - Calls 2-5: <10ms each (cached)
+  - Savings: ~11-12s
+
+### Logs to Watch For:
+
+```
+[Perf][Kernel][prep] step=vkAsFieldsMegaHonk ms=X cached=Y
+[Perf][Kernel][prep] step=getContractAddressPreimage ms=X cached=Y
+[Perf][Kernel][prep] step=getFunctionMembershipWitness ms=X cached=Y
+```
+
+- First call: `ms` should be high (1000-7000ms), `cached` increases
+- Subsequent calls: `ms` should be near-zero (<10ms), `cached` stays constant
+
+---
+
+## Next Steps
+
+### Immediate Testing
+
+1. **Run the same transaction** and observe:
+   - Total witness generation time (should drop from 68.5s to ~56-58s)
+   - `getFunctionMembershipWitness` timings (first call slow, rest fast)
+   - Cache hit counts in logs
+
+2. **Verify correctness**:
+   - Transaction should complete successfully
+   - Proof should be valid
+   - No functional regressions
+
+### If Successful, Continue with:
+
+#### Phase 1-3: Binary Protocol Path (High Impact)
+
+- Eliminate JSON serialization for protocol circuits
+- Add native program cache (avoid repeated ACIR deserialize)
+- Remove witness cloning overhead
+- **Expected additional savings: 5-10s**
+
+#### Phase 5: Reset Builder Optimization (Medium Impact)
+
+- Reduce `resetBuilder.build` overhead (currently 1.4s)
+- Cache intermediate kernel data
+- **Expected additional savings: 0.5-1s**
+
+#### Phase 6: SchemaFix Optimization (Low Impact)
+
+- Disable success logs
+- Add fast-path for null checking
+- **Expected additional savings: 0.5-1s**
+
+### Target Performance:
+
+- **Current**: 68.5s
+- **After Phase 4**: ~56-58s (15-18% improvement)
+- **After All Phases**: ~20-30s (60-70% improvement)
+- **Stretch Goal**: <15s (near browser WASM parity)
+
+---
+
+## Files Modified
+
+1. `packages/mobile/pxe/src/private_kernel/private_kernel_execution_prover.ts`
+   - Added `txCache` for VK, address preimage, and function membership witness
+   - Added `clearTxCache()` called at start of each transaction
+   - Modified `createPrivateCallData()` to use caches
+   - Added detailed performance logging throughout
+
+---
+
+## Testing Instructions
 
 ```bash
-# Should see:
-# "🚀 Performance optimizations enabled: LTO"
-# "🔧 Mode: release | Target: aarch64-apple-ios-sim"
-```
+# 1. Rebuild TypeScript (if needed)
+cd packages/mobile/pxe
+pnpm build
 
-2. **Check binary sizes:**
+# 2. Run your test transaction
+# (same transaction that took 68.5s before)
 
-```bash
-ls -lh packages/mobile/acvm_rn_js/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/libacvmrn.a
-# Should be ~7-8MB (not 89MB)
-```
+# 3. Look for these log patterns:
+grep "\[Perf\]\[Kernel\]\[prep\]" logs.txt
 
-3. **Test proof generation:**
-
-```swift
-BBSwift.printSystemDiagnostics()
-// Should show: "✅ Performance: GOOD - Multithreading appears to be working!"
-```
-
-4. **Check execution logs:**
-
-```
-// Should NOT see in production:
-// "[private_execution] Executing..."
-// "[witnessMapToFields] ✅ Converted..."
+# 4. Expected output:
+# First getFunctionMembershipWitness: ~1500-7000ms, cached=1
+# Second getFunctionMembershipWitness: ~0-10ms, cached=1
+# Third getFunctionMembershipWitness: ~0-10ms, cached=1
+# etc.
 ```
 
 ---
 
-## 🏆 Success Metrics
+## Rollback Plan
 
-### Achieved Today:
+If issues arise:
 
-- ✅ Proof generation: **24-40x faster**
-- ✅ Binary size: **12x smaller**
-- ✅ Build system: **Fully optimized**
-- ✅ Documentation: **Comprehensive**
-- ✅ Code quality: **Clean, no active debug logs**
+1. Comment out the cache logic in `createPrivateCallData`
+2. Remove the `clearTxCache()` call
+3. Revert to direct oracle calls
 
-### Potential Future Gains:
-
-- 🎯 Circuit execution: **45-60% faster** (Phase 2)
-- 🎯 Overall transaction: **73s → 30-40s**
+The changes are isolated to one file and one method, making rollback straightforward.
 
 ---
 
-**Last Updated:** October 28, 2025  
-**Status:** ✅ Phase 1 Complete, Ready for Testing
+## Notes
+
+- Cache is **transaction-scoped** (cleared per tx) to ensure correctness
+- No changes to oracle interface or database layer
+- Minimal risk - only adds memoization layer
+- Performance logs remain for future optimization work

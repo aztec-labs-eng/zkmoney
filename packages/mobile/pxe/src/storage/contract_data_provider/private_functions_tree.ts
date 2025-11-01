@@ -1,14 +1,14 @@
-import { FUNCTION_TREE_HEIGHT } from '@aztec/constants';
-import { Fr } from '@aztec/foundation/fields';
-import { assertLength } from '@aztec/foundation/serialize';
-import { MembershipWitness, type MerkleTree } from '@aztec/foundation/trees';
-import { type ContractArtifact, FunctionSelector, FunctionType } from '@aztec/stdlib/abi';
+import { FUNCTION_TREE_HEIGHT } from "@aztec/constants"
+import { Fr } from "@aztec/foundation/fields"
+import { assertLength } from "@aztec/foundation/serialize"
+import { MembershipWitness, type MerkleTree } from "@aztec/foundation/trees"
+import { type ContractArtifact, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import {
   type PrivateFunction,
   computePrivateFunctionLeaf,
   computePrivateFunctionsTree,
   getContractClassPrivateFunctionFromArtifact,
-} from '@aztec/stdlib/contract';
+} from "@aztec/stdlib/contract"
 
 /**
  * Represents a Merkle tree of functions for a particular Contract Class.
@@ -17,17 +17,23 @@ import {
  * It is used in combination with the AztecNode to compute various data for executing private transactions.
  */
 export class PrivateFunctionsTree {
-  private tree?: MerkleTree;
+  private tree?: MerkleTree
 
   private constructor(private readonly privateFunctions: PrivateFunction[]) {}
 
   static async create(artifact: ContractArtifact) {
+    const t0 = Date.now()
     const privateFunctions = await Promise.all(
       artifact.functions
-        .filter(fn => fn.functionType === FunctionType.PRIVATE)
+        .filter((fn) => fn.functionType === FunctionType.PRIVATE)
         .map(getContractClassPrivateFunctionFromArtifact),
-    );
-    return new PrivateFunctionsTree(privateFunctions);
+    )
+    const t1 = Date.now()
+    // eslint-disable-next-line no-console
+    console.log(
+      `[Perf][PrivateFunctionsTree] getContractClassPrivateFunctionFromArtifact (${privateFunctions.length} fns) ms=${t1 - t0}`,
+    )
+    return new PrivateFunctionsTree(privateFunctions)
   }
 
   /**
@@ -42,26 +48,44 @@ export class PrivateFunctionsTree {
   public async getFunctionMembershipWitness(
     selector: FunctionSelector,
   ): Promise<MembershipWitness<typeof FUNCTION_TREE_HEIGHT>> {
-    const fn = this.privateFunctions.find(f => f.selector.equals(selector));
+    const fn = this.privateFunctions.find((f) => f.selector.equals(selector))
     if (!fn) {
-      throw new Error(`Private function with selector ${selector.toString()} not found in contract class.`);
+      throw new Error(
+        `Private function with selector ${selector.toString()} not found in contract class.`,
+      )
     }
 
-    const leaf = await computePrivateFunctionLeaf(fn);
-    const tree = await this.getTree();
-    const index = tree.getIndex(leaf);
-    const path = tree.getSiblingPath(index);
+    const t0 = Date.now()
+    const leaf = await computePrivateFunctionLeaf(fn)
+    const t1 = Date.now()
+    // eslint-disable-next-line no-console
+    console.log(`[Perf][PrivateFunctionsTree] computePrivateFunctionLeaf ms=${t1 - t0}`)
+
+    const t2 = Date.now()
+    const tree = await this.getTree()
+    const t3 = Date.now()
+    // eslint-disable-next-line no-console
+    console.log(`[Perf][PrivateFunctionsTree] getTree ms=${t3 - t2}`)
+
+    const index = tree.getIndex(leaf)
+    const path = tree.getSiblingPath(index)
     return new MembershipWitness<typeof FUNCTION_TREE_HEIGHT>(
       FUNCTION_TREE_HEIGHT,
       BigInt(index),
       assertLength(path.map(Fr.fromBuffer), FUNCTION_TREE_HEIGHT),
-    );
+    )
   }
 
   private async getTree() {
     if (!this.tree) {
-      this.tree = await computePrivateFunctionsTree(this.privateFunctions);
+      const t0 = Date.now()
+      this.tree = await computePrivateFunctionsTree(this.privateFunctions)
+      const t1 = Date.now()
+      // eslint-disable-next-line no-console
+      console.log(
+        `[Perf][PrivateFunctionsTree] computePrivateFunctionsTree (${this.privateFunctions.length} fns) ms=${t1 - t0}`,
+      )
     }
-    return this.tree;
+    return this.tree
   }
 }

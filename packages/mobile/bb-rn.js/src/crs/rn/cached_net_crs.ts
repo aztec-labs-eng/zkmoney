@@ -37,7 +37,10 @@ export class CachedNetCrs {
    * Initialize CRS - download if not cached, load from cache otherwise
    */
   async init(onProgress?: ProgressCallback) {
+    const tInitStart = Date.now()
+    const tEnsureStart = Date.now()
     await this.ensureCacheDir()
+    const tEnsureEnd = Date.now()
 
     const g1Path = `${this.cacheDir}/bn254_g1_${this.numPoints}.dat`
     const g2Path = `${this.cacheDir}/bn254_g2.dat`
@@ -45,32 +48,59 @@ export class CachedNetCrs {
     const g1DataLength = this.numPoints * BYTES_PER_POINT
 
     // Check and load/download G1
+    const tG1Start = Date.now()
     const g1Exists = await RNFS.exists(g1Path)
     if (g1Exists) {
+      const tStatStart = Date.now()
       const stat = await RNFS.stat(g1Path)
+      const tStatEnd = Date.now()
       if (Number(stat.size) === g1DataLength) {
         console.log(`[CachedNetCrs] Loading BN254 G1 from cache (${this.numPoints} points)`)
+        const tLoadStart = Date.now()
         this.g1Data = await this.loadFromFile(g1Path)
+        const tLoadEnd = Date.now()
+        console.log(
+          `[Perf][CRS][RN] BN254 G1 cache: stat=${tStatEnd - tStatStart}ms load=${tLoadEnd - tLoadStart}ms`,
+        )
       } else {
         console.log(`[CachedNetCrs] Cached BN254 G1 size mismatch, re-downloading...`)
+        const tDlStart = Date.now()
         this.g1Data = await this.downloadG1Data(g1Path, onProgress)
+        const tDlEnd = Date.now()
+        console.log(`[Perf][CRS][RN] BN254 G1 re-download ms=${tDlEnd - tDlStart}`)
       }
     } else {
       console.log(`[CachedNetCrs] Downloading BN254 G1 (${this.numPoints} points)...`)
+      const tDlStart = Date.now()
       this.g1Data = await this.downloadG1Data(g1Path, onProgress)
+      const tDlEnd = Date.now()
+      console.log(`[Perf][CRS][RN] BN254 G1 download ms=${tDlEnd - tDlStart}`)
     }
+    const tG1End = Date.now()
 
     // Check and load/download G2
+    const tG2Start = Date.now()
     const g2Exists = await RNFS.exists(g2Path)
     if (g2Exists) {
       console.log(`[CachedNetCrs] Loading BN254 G2 from cache`)
+      const tLoadStart = Date.now()
       this.g2Data = await this.loadFromFile(g2Path)
+      const tLoadEnd = Date.now()
+      console.log(`[Perf][CRS][RN] BN254 G2 cache load ms=${tLoadEnd - tLoadStart}`)
     } else {
       console.log(`[CachedNetCrs] Downloading BN254 G2...`)
+      const tDlStart = Date.now()
       this.g2Data = await this.downloadG2Data(g2Path, onProgress)
+      const tDlEnd = Date.now()
+      console.log(`[Perf][CRS][RN] BN254 G2 download ms=${tDlEnd - tDlStart}`)
     }
+    const tG2End = Date.now()
 
     console.log(`[CachedNetCrs] ✅ Initialization complete`)
+    const tInitEnd = Date.now()
+    console.log(
+      `[Perf][CRS][RN] BN254 init breakdown: ensureDir=${tEnsureEnd - tEnsureStart}ms G1=${tG1End - tG1Start}ms G2=${tG2End - tG2Start}ms TOTAL=${tInitEnd - tInitStart}ms`,
+    )
   }
 
   /**
@@ -133,8 +163,16 @@ export class CachedNetCrs {
    * Load binary data from file
    */
   private async loadFromFile(filePath: string): Promise<Uint8Array> {
+    const tReadStart = Date.now()
     const base64 = await RNFS.readFile(filePath, "base64")
-    return this.base64ToUint8Array(base64)
+    const tReadEnd = Date.now()
+    const tConvStart = Date.now()
+    const out = this.base64ToUint8Array(base64)
+    const tConvEnd = Date.now()
+    console.log(
+      `[Perf][CRS][RN] loadFromFile ${filePath.split("/").pop()}: read=${tReadEnd - tReadStart}ms b64->u8=${tConvEnd - tConvStart}ms size=${out.length}`,
+    )
+    return out
   }
 
   /**
@@ -195,30 +233,52 @@ export class CachedNetGrumpkinCrs {
    * Initialize CRS - download if not cached, load from cache otherwise
    */
   async init(onProgress?: ProgressCallback) {
+    const tInitStart = Date.now()
+    const tEnsureStart = Date.now()
     await this.ensureCacheDir()
+    const tEnsureEnd = Date.now()
 
     const g1Path = `${this.cacheDir}/grumpkin_g1_${this.numPoints}.dat`
     const g1DataLength = this.numPoints * BYTES_PER_POINT
 
     // Check and load/download G1
+    const tG1Start = Date.now()
     const g1Exists = await RNFS.exists(g1Path)
     if (g1Exists) {
+      const tStatStart = Date.now()
       const stat = await RNFS.stat(g1Path)
+      const tStatEnd = Date.now()
       if (Number(stat.size) === g1DataLength) {
         console.log(
           `[CachedNetGrumpkinCrs] Loading Grumpkin G1 from cache (${this.numPoints} points)`,
         )
+        const tLoadStart = Date.now()
         this.g1Data = await this.loadFromFile(g1Path)
+        const tLoadEnd = Date.now()
+        console.log(
+          `[Perf][CRS][RN] Grumpkin G1 cache: stat=${tStatEnd - tStatStart}ms load=${tLoadEnd - tLoadStart}ms`,
+        )
       } else {
         console.log(`[CachedNetGrumpkinCrs] Cached Grumpkin G1 size mismatch, re-downloading...`)
+        const tDlStart = Date.now()
         this.g1Data = await this.downloadG1Data(g1Path, onProgress)
+        const tDlEnd = Date.now()
+        console.log(`[Perf][CRS][RN] Grumpkin G1 re-download ms=${tDlEnd - tDlStart}`)
       }
     } else {
       console.log(`[CachedNetGrumpkinCrs] Downloading Grumpkin G1 (${this.numPoints} points)...`)
+      const tDlStart = Date.now()
       this.g1Data = await this.downloadG1Data(g1Path, onProgress)
+      const tDlEnd = Date.now()
+      console.log(`[Perf][CRS][RN] Grumpkin G1 download ms=${tDlEnd - tDlStart}`)
     }
+    const tG1End = Date.now()
 
     console.log(`[CachedNetGrumpkinCrs] ✅ Initialization complete`)
+    const tInitEnd = Date.now()
+    console.log(
+      `[Perf][CRS][RN] Grumpkin init breakdown: ensureDir=${tEnsureEnd - tEnsureStart}ms G1=${tG1End - tG1Start}ms TOTAL=${tInitEnd - tInitStart}ms`,
+    )
   }
 
   /**

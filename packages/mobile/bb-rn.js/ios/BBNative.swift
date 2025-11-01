@@ -94,6 +94,7 @@ class BBNative: NSObject {
         "acir_prove_and_verify_ultra_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
         "acir_prove_and_verify_mega_honk": FunctionMetadata(argCount: 2, requiresProgress: true),
         "acir_prove_aztec_client": FunctionMetadata(argCount: 1, requiresProgress: true),
+        "acir_prove_aztec_client_compressed": FunctionMetadata(argCount: 1, requiresProgress: true),
         "acir_verify_aztec_client": FunctionMetadata(argCount: 2),
         "acir_load_verification_key": FunctionMetadata(argCount: 2),
         "acir_init_verification_key": FunctionMetadata(argCount: 1),
@@ -450,13 +451,36 @@ class BBNative: NSObject {
             return BBSwift.acirProveAndVerifyMegaHonk(constraintSystemBuf: constraintSystemBuf, witnessBuf: witnessBuf)
             
         case "acir_prove_aztec_client":
+            let t0 = CFAbsoluteTimeGetCurrent()
             NSLog("[BBNative] 🔵 acir_prove_aztec_client: Starting")
             let ivcInputsBuf = try parseData(args[0])
-            NSLog("[BBNative] 🔵 acir_prove_aztec_client: Parsed input (%d bytes), calling BBSwift", ivcInputsBuf.count)
+            let tParse = CFAbsoluteTimeGetCurrent()
+            NSLog("[BBNative] 🔵 acir_prove_aztec_client: Parsed input (%d bytes)", ivcInputsBuf.count)
+            // Call into BBSwift (Swift→Rust→C++)
+            let tSwiftStart = CFAbsoluteTimeGetCurrent()
             let result = BBSwift.acirProveAztecClient(ivcInputsBuf: ivcInputsBuf)
+            let tSwiftEnd = CFAbsoluteTimeGetCurrent()
             NSLog("[BBNative] 🔵 acir_prove_aztec_client: BBSwift returned %d results", result.count)
+            // Map Data to arrays for JS bridge
             let mapped = result.map { Array($0) }
+            let tMapEnd = CFAbsoluteTimeGetCurrent()
             NSLog("[BBNative] 🔵 acir_prove_aztec_client: Mapped to arrays (proof: %d bytes, vk: %d bytes)", mapped[0].count, mapped[1].count)
+            let tEnd = CFAbsoluteTimeGetCurrent()
+            let parseMs = Int((tParse - t0) * 1000)
+            let swiftMs = Int((tSwiftEnd - tSwiftStart) * 1000)
+            let mapMs = Int((tMapEnd - tSwiftEnd) * 1000)
+            let totalMs = Int((tEnd - t0) * 1000)
+            NSLog("[BBNative][Perf] acir_prove_aztec_client: parse=%dms, swift=%dms, map=%dms, total=%dms", parseMs, swiftMs, mapMs, totalMs)
+            return mapped
+            
+        case "acir_prove_aztec_client_compressed":
+            NSLog("[BBNative] 🚀 acir_prove_aztec_client_compressed: Starting (OPTIMIZED PATH!)")
+            let ivcInputsCompressedBuf = try parseData(args[0])
+            NSLog("[BBNative] 🚀 acir_prove_aztec_client_compressed: Parsed compressed input (%d bytes), calling BBSwift", ivcInputsCompressedBuf.count)
+            let result = BBSwift.acirProveAztecClientCompressed(ivcInputsCompressedBuf: ivcInputsCompressedBuf)
+            NSLog("[BBNative] 🚀 acir_prove_aztec_client_compressed: BBSwift returned %d results", result.count)
+            let mapped = result.map { Array($0) }
+            NSLog("[BBNative] 🚀 acir_prove_aztec_client_compressed: Mapped to arrays (proof: %d bytes, vk: %d bytes)", mapped[0].count, mapped[1].count)
             return mapped
             
         case "acir_verify_aztec_client":
@@ -601,8 +625,11 @@ class BBNative: NSObject {
             let numPoints = try parseUInt32(args[1])
             let g2PointBuf = try parseData(args[2])
             NSLog("[BBNative] 🔵 srs_init_srs: Calling BBSwift with %d points (%d bytes G1, %d bytes G2)", numPoints, pointsBuf.count, g2PointBuf.count)
+            let t0 = CFAbsoluteTimeGetCurrent()
             BBSwift.srsInitSrs(pointsBuf: pointsBuf, numPoints: numPoints, g2PointBuf: g2PointBuf)
+            let t1 = CFAbsoluteTimeGetCurrent()
             NSLog("[BBNative] 🔵 srs_init_srs: Complete")
+            NSLog("[BBNative][Perf][SRS] srs_init_srs total_ms=%d", Int((t1 - t0) * 1000))
             return [] // void return
             
         case "srs_init_grumpkin_srs":
@@ -610,8 +637,11 @@ class BBNative: NSObject {
             let pointsBuf = try parseData(args[0])
             let numPoints = try parseUInt32(args[1])
             NSLog("[BBNative] 🔵 srs_init_grumpkin_srs: Calling BBSwift with %d points (%d bytes)", numPoints, pointsBuf.count)
+            let t0 = CFAbsoluteTimeGetCurrent()
             BBSwift.srsInitGrumpkinSrs(pointsBuf: pointsBuf, numPoints: numPoints)
+            let t1 = CFAbsoluteTimeGetCurrent()
             NSLog("[BBNative] 🔵 srs_init_grumpkin_srs: Complete")
+            NSLog("[BBNative][Perf][SRS] srs_init_grumpkin_srs total_ms=%d", Int((t1 - t0) * 1000))
             return [] // void return
             
         // MARK: ACIR Proving Functions (Stubs - BBSwift doesn't expose these yet)
