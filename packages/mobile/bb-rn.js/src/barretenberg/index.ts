@@ -144,10 +144,12 @@ export class BarretenbergNative extends BarretenbergApiNative {
 
   static async initSingleton(logger: (msg: string) => void = createDebugLogger("bb_native_sync")) {
     if (!barretenbergNativeSingletonPromise) {
+      // console.log("BarretenbergNative.new(...) called")
       barretenbergNativeSingletonPromise = BarretenbergNative.new(logger)
     }
 
     barretenbergNativeSingleton = await barretenbergNativeSingletonPromise
+    // console.log("BarretenbergNative.initSingleton(...) returned")
     return barretenbergNativeSingleton
   }
 }

@@ -114,32 +114,118 @@ target 'walletmobile' do
       File.write(reachability_file, new_text) if text != new_text
     end
     
+    # NOTE: XCFramework is now used for BBSwift, so force_load is handled automatically by CocoaPods
     # Force-load libbbswift.a in the main app target to fix link order
     # Must prepend -force_load so Rust FFI symbols are loaded before Swift code
-    installer.aggregate_targets.each do |aggregate_target|
-      aggregate_target.xcconfigs.each do |config_name, config_file|
-        xcconfig_path = aggregate_target.xcconfig_path(config_name)
-        if File.exist?(xcconfig_path)
-          xcconfig = File.read(xcconfig_path)
-          # Prepend -force_load right after $(inherited)
-          xcconfig.gsub!(
-            /^(OTHER_LDFLAGS = \$\(inherited\))/,
-            "\\1 -force_load \"$(PODS_ROOT)/../../../bb-swift/lib/libbbswift.a\""
-          )
-          File.write(xcconfig_path, xcconfig)
-          puts "✅ Added -force_load to #{aggregate_target.name} (#{config_name})"
-        end
-      end
-    end
+    # installer.aggregate_targets.each do |aggregate_target|
+    #   aggregate_target.xcconfigs.each do |config_name, config_file|
+    #     xcconfig_path = aggregate_target.xcconfig_path(config_name)
+    #     if File.exist?(xcconfig_path)
+    #       xcconfig = File.read(xcconfig_path)
+    #       # Prepend -force_load right after $(inherited)
+    #       xcconfig.gsub!(
+    #         /^(OTHER_LDFLAGS = \$\(inherited\))/,
+    #         "\\1 -force_load \"$(PODS_ROOT)/../../../bb-swift/lib/libbbswift.a\""
+    #       )
+    #       File.write(xcconfig_path, xcconfig)
+    #       puts "✅ Added -force_load to #{aggregate_target.name} (#{config_name})"
+    #     end
+    #   end
+    # end
 
-    # Allow duplicate Rust runtime symbols from multiple static libraries
-    installer.pods_project.targets.each do |target|
-      if target.name == 'walletmobile'
-        target.build_configurations.each do |config|
-          # Add linker flag to allow duplicate Rust std symbols
-          config.build_settings['OTHER_LDFLAGS'] ||= '$(inherited)'
-          config.build_settings['OTHER_LDFLAGS'] += ' -Wl,-allow_duplicate_symbols'
+    # Force-load static XCFramework slices required by walletmobile (BBSwift, ACVMRN)
+    installer.aggregate_targets.each do |aggregate_target|
+      next unless aggregate_target.label == 'Pods-walletmobile'
+      xcframeworks = [
+        {
+          :root => File.join(__dir__, '..', '..', 'bb-swift', 'Frameworks', 'BBSwift.xcframework'),
+          :lib  => 'libBBSwiftLib.a',
+          :sim_dirs => ['ios-simulator-arm64'],
+          :device_dirs => []
+        },
+        {
+          :root => File.join(__dir__, '..', '..', 'acvm_rn_js', 'XCFrameworks', 'ACVMRN.xcframework'),
+          :lib  => 'libacvmrn.a',
+          :sim_dirs => ['ios-arm64-simulator', 'ios-simulator-arm64'],
+          :device_dirs => ['ios-arm64']
+        },
+        {
+          :root => File.join(__dir__, '..', '..', 'noirc_abi_rn', 'XCFrameworks', 'NoircAbiRN.xcframework'),
+          :lib  => 'libnoirc_abi_rn.a',
+          :sim_dirs => ['ios-arm64-simulator'],
+          :device_dirs => ['ios-arm64']
+        }
+      ]
+      
+      # Add LMDB library (required by bb-swift)
+      lmdb_sim_path = File.join(__dir__, '..', '..', 'bb-swift', 'Rust', 'target', 'aarch64-apple-ios-sim', 'release', 'liblmdb.a')
+      if File.exist?(lmdb_sim_path)
+        xcframeworks << {
+          :root => File.join(__dir__, '..', '..', 'bb-swift', 'Rust', 'target'),
+          :lib  => 'liblmdb.a',
+          :sim_dirs => ['aarch64-apple-ios-sim/release'],
+          :device_dirs => []
+        }
+      end
+
+      aggregate_target.xcconfigs.each do |config_name, _config_file|
+        config_path = aggregate_target.xcconfig_path(config_name)
+        next unless config_path && File.exist?(config_path)
+
+        contents = File.read(config_path)
+
+        ensure_setting = lambda do |text, key, value|
+          if text =~ /^#{Regexp.escape(key)} = /
+            text.gsub(/^#{Regexp.escape(key)} = .*$/) do |line|
+              line.include?(value) ? line : "#{line} #{value}"
+            end
+          else
+            text << "\n#{key} = $(inherited) #{value}\n"
+          end
         end
+
+        xcframeworks.each do |xc|
+          xc[:sim_dirs].each do |slice_dir|
+            lib_path = File.join(xc[:root], slice_dir, xc[:lib])
+            next unless File.exist?(lib_path)
+
+            # Only force-load BBSwift and LMDB, link others normally to avoid duplicate compiler-rt symbols
+            if xc[:lib].include?('BBSwiftLib') || xc[:lib].include?('lmdb')
+              contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
+            else
+              # For ACVMRN and NoircAbiRN, use regular linking (they're already in LIBRARY_SEARCH_PATHS)
+              # This allows the linker to deduplicate compiler-rt symbols
+              contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "\"#{lib_path}\"")
+            end
+
+            headers_path = File.join(xc[:root], slice_dir, 'Headers')
+            if File.directory?(headers_path) && !contents.include?(headers_path)
+              contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+                line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
+              end
+            end
+          end
+
+          xc[:device_dirs].each do |slice_dir|
+            lib_path = File.join(xc[:root], slice_dir, xc[:lib])
+            next unless File.exist?(lib_path)
+
+            contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
+
+            headers_path = File.join(xc[:root], slice_dir, 'Headers')
+            if File.directory?(headers_path) && !contents.include?(headers_path)
+              contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+                line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
+              end
+            end
+          end
+        end
+
+        # Add global linker flag to handle duplicate compiler-rt symbols from Rust libraries
+        # This is safe because compiler-rt symbols are identical across all libraries
+        contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-Wl,-commons,use_dylibs")
+        
+        File.write(config_path, contents)
       end
     end
     
@@ -165,7 +251,7 @@ target 'walletmobile' do
         # config.build_settings['BBSWIFT_BUILD_MODE'] = 'debug'
         config.build_settings['BBSWIFT_BUILD_MODE'] = 'release'
         # config.build_settings['BBSWIFT_BB_RS_HASH'] = 'dfc900be1f3fc4ac'
-        config.build_settings['BBSWIFT_BB_RS_HASH'] = '0179b590b7eacaba'
+        config.build_settings['BBSWIFT_BB_RS_HASH'] = '71bd3bdd36e8a31d'
         
         # Disable explicit modules to fix sccache issues
         config.build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'
@@ -176,6 +262,10 @@ target 'walletmobile' do
         
         # Set C++ standard to c++20 for all targets (required by barretenberg)
         config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++20'
+        config.build_settings['CLANG_CXX_LIBRARY'] = 'libc++'
+        
+        # Ensure all .mm files are compiled as Objective-C++
+        config.build_settings['GCC_INPUT_FILETYPE'] = 'automatic'
         
         # Disable Swift concurrency warnings being treated as errors for all targets
         config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
@@ -184,6 +274,12 @@ target 'walletmobile' do
         # This is necessary for Xcode 14, because it signs resource bundles by default
         # when building for devices.
         config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO' if target.respond_to?(:product_type) && target.product_type == "com.apple.product-type.bundle"
+
+        #  # Force linker to accept newer LLVM
+        # config.build_settings['OTHER_LDFLAGS'] ||= '$(inherited)'
+        # config.build_settings['OTHER_LDFLAGS'] += ' -Wl,-no_compact_unwind'
+        # config.build_settings['ENABLE_BITCODE'] = 'NO'
+        # config.build_settings['DEAD_CODE_STRIPPING'] = 'NO'
       end
     end
 

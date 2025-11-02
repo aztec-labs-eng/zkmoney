@@ -31,7 +31,6 @@ PODS:
     - RCTRequired
     - RCTTypeSafety
     - React
-    - React-callinvoker
     - React-Codegen
     - React-Core
     - React-debug
@@ -46,7 +45,9 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - BBSwift (0.1.0)
+  - BBSwift (0.1.0):
+    - React-Core
+    - ReactCommon/turbomodule/core
   - boost (1.83.0)
   - DoubleConversion (1.1.6)
   - EASClient (0.12.0):
@@ -1753,8 +1754,8 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   acvm-rn: 74562e5d6baea6ba1355482916099d056ff7f052
-  bb-rn: 763f41d89b6f6c31ea1abe3e75e3ae02bdd9c1b4
-  BBSwift: 613cfabed70e0e3e20982f14e0f70e1e2dfdf7b5
+  bb-rn: 77927703ebb656ec28dbc571a97c847d74304104
+  BBSwift: 96da81f377cbc70058259e4ed40e565dfebaac49
   boost: d3f49c53809116a5d38da093a8aa78bf551aed09
   DoubleConversion: 76ab83afb40bddeeee456813d9c04f67f78771b5
   EASClient: 95592393d6d1e60609f0afb373191d918c687b98
@@ -1837,6 +1838,6 @@ SPEC CHECKSUMS:
   sqlite3: 02d1f07eaaa01f80a1c16b4b31dfcbb3345ee01a
   Yoga: 950bbfd7e6f04790fdb51149ed51df41f329fcc8
 
-PODFILE CHECKSUM: 009cb5408376f15b17b28b4eb0135887011b6dbc
+PODFILE CHECKSUM: 571004792af05cf2687f46904442eda2893c99d2
 
 COCOAPODS: 1.16.2

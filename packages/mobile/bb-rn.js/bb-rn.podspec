@@ -1,7 +1,6 @@
 require "json"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
-fabric_enabled = ENV['RCT_NEW_ARCH_ENABLED'] == '1'
 
 Pod::Spec.new do |s|
   s.name         = "bb-rn"
@@ -13,31 +12,36 @@ Pod::Spec.new do |s|
   s.platforms    = { :ios => "15.1" }
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
-  s.source_files = "ios/**/*.{h,m,mm,swift}"
+  s.source_files = [
+    "ios/BBNative.mm",
+    "ios/BBNativeJSI.h",
+    "ios/BBNativeJSI.mm"
+  ]
+  
   s.requires_arc = true
 
-  # React Native dependencies (New Architecture compatible)
-  s.dependency "React"
-  s.dependency "React-callinvoker"
-  
-  if fabric_enabled
-    install_modules_dependencies(s)
-  else
-    s.dependency "React-Core"
-  end
-  
   # BBSwift dependency
   s.dependency "BBSwift"
   
-  # Swift version
-  s.swift_version = "6.0"
+  # Use install_modules_dependencies helper (React Native 0.71+)
+  if defined?(install_modules_dependencies()) != nil
+    install_modules_dependencies(s)
+    s.dependency "React" # explicit for compatibility
+  else
+    # Old React Native versions
+    s.dependency "React"
+    s.dependency "React-Core"
+    s.dependency "React-callinvoker"
+    s.dependency "ReactCommon/turbomodule/core"
+  end
   
-  # iOS deployment target
-  s.ios.deployment_target = "15.1"
-  
-  # Framework dependencies
-  s.frameworks = "Foundation"
-  
-  # Module map
-  s.module_name = "BBNative"
+  # C++17 for JSI
+  s.pod_target_xcconfig = {
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'CLANG_CXX_LIBRARY' => 'libc++',
+    'HEADER_SEARCH_PATHS' => [
+      '"$(PODS_TARGET_SRCROOT)/../bb-swift/Frameworks/BBSwift.xcframework/ios-arm64/Headers"',
+      '"$(PODS_TARGET_SRCROOT)/../bb-swift/Frameworks/BBSwift.xcframework/ios-simulator-arm64/Headers"'
+    ].join(' ')
+  }
 end

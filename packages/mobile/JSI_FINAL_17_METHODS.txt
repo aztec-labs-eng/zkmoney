@@ -1,0 +1,471 @@
+// ========== Grumpkin ECC (5 methods) ==========
+
+auto eccGrumpkinMul = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "eccGrumpkinMul"),
+    2,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        if (count < 2 || !args[0].isObject() || !args[1].isObject()) {
+            throw jsi::JSError(rt, "eccGrumpkinMul: expected (ArrayBuffer, ArrayBuffer)");
+        }
+        
+        auto pointAB = args[0].asObject(rt).getArrayBuffer(rt);
+        auto scalarAB = args[1].asObject(rt).getArrayBuffer(rt);
+        std::vector<uint8_t> pointCopy(pointAB.data(rt), pointAB.data(rt) + pointAB.size(rt));
+        std::vector<uint8_t> scalarCopy(scalarAB.data(rt), scalarAB.data(rt) + scalarAB.size(rt));
+        
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker, pointCopy = std::move(pointCopy), scalarCopy = std::move(scalarCopy)](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    uint8_t out[64];
+                    bool success = bb_ecc_grumpkin_mul(pointCopy.data(), pointCopy.size(), scalarCopy.data(), scalarCopy.size(), out);
+                    
+                    if (!success) {
+                        callInvoker->invokeAsync([reject, runtimePtr]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromAscii(rt, "bb_ecc_grumpkin_mul failed"));
+                        });
+                        return;
+                    }
+                    
+                    std::vector<uint8_t> resultCopy(out, out + 64);
+                    callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
+                        memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
+                        jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
+                        resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+auto eccGrumpkinAdd = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "eccGrumpkinAdd"),
+    2,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        if (count < 2 || !args[0].isObject() || !args[1].isObject()) {
+            throw jsi::JSError(rt, "eccGrumpkinAdd: expected (ArrayBuffer, ArrayBuffer)");
+        }
+        
+        auto point1AB = args[0].asObject(rt).getArrayBuffer(rt);
+        auto point2AB = args[1].asObject(rt).getArrayBuffer(rt);
+        std::vector<uint8_t> point1Copy(point1AB.data(rt), point1AB.data(rt) + point1AB.size(rt));
+        std::vector<uint8_t> point2Copy(point2AB.data(rt), point2AB.data(rt) + point2AB.size(rt));
+        
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker, point1Copy = std::move(point1Copy), point2Copy = std::move(point2Copy)](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    uint8_t out[64];
+                    bool success = bb_ecc_grumpkin_add(point1Copy.data(), point1Copy.size(), point2Copy.data(), point2Copy.size(), out);
+                    
+                    if (!success) {
+                        callInvoker->invokeAsync([reject, runtimePtr]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromAscii(rt, "bb_ecc_grumpkin_add failed"));
+                        });
+                        return;
+                    }
+                    
+                    std::vector<uint8_t> resultCopy(out, out + 64);
+                    callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
+                        memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
+                        jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
+                        resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+auto eccGrumpkinBatchMul = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "eccGrumpkinBatchMul"),
+    2,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        if (count < 2 || !args[0].isObject() || !args[1].isObject()) {
+            throw jsi::JSError(rt, "eccGrumpkinBatchMul: expected (ArrayBuffer, ArrayBuffer)");
+        }
+        
+        auto pointsAB = args[0].asObject(rt).getArrayBuffer(rt);
+        auto scalarsAB = args[1].asObject(rt).getArrayBuffer(rt);
+        std::vector<uint8_t> pointsCopy(pointsAB.data(rt), pointsAB.data(rt) + pointsAB.size(rt));
+        std::vector<uint8_t> scalarsCopy(scalarsAB.data(rt), scalarsAB.data(rt) + scalarsAB.size(rt));
+        
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker, pointsCopy = std::move(pointsCopy), scalarsCopy = std::move(scalarsCopy)](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    uint8_t* out_ptr = nullptr;
+                    size_t out_len = 0;
+                    bool success = bb_ecc_grumpkin_batch_mul(pointsCopy.data(), pointsCopy.size(), scalarsCopy.data(), scalarsCopy.size(), &out_ptr, &out_len);
+                    
+                    if (!success) {
+                        callInvoker->invokeAsync([reject, runtimePtr]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromAscii(rt, "bb_ecc_grumpkin_batch_mul failed"));
+                        });
+                        return;
+                    }
+                    
+                    std::vector<uint8_t> resultCopy(out_ptr, out_ptr + out_len);
+                    bb_free_buffer(out_ptr, out_len);
+                    
+                    callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
+                        memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
+                        jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
+                        resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+auto eccGrumpkinGetRandomScalarModCircuitModulus = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "eccGrumpkinGetRandomScalarModCircuitModulus"),
+    0,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    uint8_t out[32];
+                    bool success = bb_ecc_grumpkin_get_random_scalar_mod_circuit_modulus(out);
+                    
+                    if (!success) {
+                        callInvoker->invokeAsync([reject, runtimePtr]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromAscii(rt, "bb_ecc_grumpkin_get_random_scalar_mod_circuit_modulus failed"));
+                        });
+                        return;
+                    }
+                    
+                    std::vector<uint8_t> resultCopy(out, out + 32);
+                    callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
+                        memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
+                        jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
+                        resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+auto eccGrumpkinReduce512BufferModCircuitModulus = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "eccGrumpkinReduce512BufferModCircuitModulus"),
+    1,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        if (count < 1 || !args[0].isObject()) {
+            throw jsi::JSError(rt, "eccGrumpkinReduce512BufferModCircuitModulus: expected ArrayBuffer");
+        }
+        
+        auto inputAB = args[0].asObject(rt).getArrayBuffer(rt);
+        std::vector<uint8_t> inputCopy(inputAB.data(rt), inputAB.data(rt) + inputAB.size(rt));
+        
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker, inputCopy = std::move(inputCopy)](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    uint8_t out[32];
+                    bool success = bb_ecc_grumpkin_reduce512_buffer_mod_circuit_modulus(inputCopy.data(), inputCopy.size(), out);
+                    
+                    if (!success) {
+                        callInvoker->invokeAsync([reject, runtimePtr]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromAscii(rt, "bb_ecc_grumpkin_reduce512_buffer_mod_circuit_modulus failed"));
+                        });
+                        return;
+                    }
+                    
+                    std::vector<uint8_t> resultCopy(out, out + 32);
+                    callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
+                        memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
+                        jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
+                        resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+// ========== ECDSA (4 methods) ==========
+
+auto ecdsaComputePublicKey = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "ecdsaComputePublicKey"),
+    1,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        if (count < 1 || !args[0].isObject()) {
+            throw jsi::JSError(rt, "ecdsaComputePublicKey: expected ArrayBuffer");
+        }
+        
+        auto privateKeyAB = args[0].asObject(rt).getArrayBuffer(rt);
+        std::vector<uint8_t> privateKeyCopy(privateKeyAB.data(rt), privateKeyAB.data(rt) + privateKeyAB.size(rt));
+        
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker, privateKeyCopy = std::move(privateKeyCopy)](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    uint8_t out[64];
+                    bool success = bb_ecdsa_compute_public_key(privateKeyCopy.data(), privateKeyCopy.size(), out);
+                    
+                    if (!success) {
+                        callInvoker->invokeAsync([reject, runtimePtr]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromAscii(rt, "bb_ecdsa_compute_public_key failed"));
+                        });
+                        return;
+                    }
+                    
+                    std::vector<uint8_t> resultCopy(out, out + 64);
+                    callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
+                        memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
+                        jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
+                        resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+auto ecdsaConstructSignature = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "ecdsaConstructSignature"),
+    2,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        if (count < 2 || !args[0].isObject() || !args[1].isObject()) {
+            throw jsi::JSError(rt, "ecdsaConstructSignature: expected (ArrayBuffer, ArrayBuffer)");
+        }
+        
+        auto messageAB = args[0].asObject(rt).getArrayBuffer(rt);
+        auto privateKeyAB = args[1].asObject(rt).getArrayBuffer(rt);
+        std::vector<uint8_t> messageCopy(messageAB.data(rt), messageAB.data(rt) + messageAB.size(rt));
+        std::vector<uint8_t> privateKeyCopy(privateKeyAB.data(rt), privateKeyAB.data(rt) + privateKeyAB.size(rt));
+        
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker, messageCopy = std::move(messageCopy), privateKeyCopy = std::move(privateKeyCopy)](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    uint8_t out[65];
+                    bool success = bb_ecdsa_construct_signature(messageCopy.data(), messageCopy.size(), privateKeyCopy.data(), privateKeyCopy.size(), out);
+                    
+                    if (!success) {
+                        callInvoker->invokeAsync([reject, runtimePtr]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromAscii(rt, "bb_ecdsa_construct_signature failed"));
+                        });
+                        return;
+                    }
+                    
+                    std::vector<uint8_t> resultCopy(out, out + 65);
+                    callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
+                        memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
+                        jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
+                        resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+auto ecdsaRecoverPublicKeyFromSignature = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "ecdsaRecoverPublicKeyFromSignature"),
+    2,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        if (count < 2 || !args[0].isObject() || !args[1].isObject()) {
+            throw jsi::JSError(rt, "ecdsaRecoverPublicKeyFromSignature: expected (ArrayBuffer, ArrayBuffer)");
+        }
+        
+        auto messageAB = args[0].asObject(rt).getArrayBuffer(rt);
+        auto signatureAB = args[1].asObject(rt).getArrayBuffer(rt);
+        std::vector<uint8_t> messageCopy(messageAB.data(rt), messageAB.data(rt) + messageAB.size(rt));
+        std::vector<uint8_t> signatureCopy(signatureAB.data(rt), signatureAB.data(rt) + signatureAB.size(rt));
+        
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker, messageCopy = std::move(messageCopy), signatureCopy = std::move(signatureCopy)](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    uint8_t out[64];
+                    bool success = bb_ecdsa_recover_public_key_from_signature(messageCopy.data(), messageCopy.size(), signatureCopy.data(), signatureCopy.size(), out);
+                    
+                    if (!success) {
+                        callInvoker->invokeAsync([reject, runtimePtr]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromAscii(rt, "bb_ecdsa_recover_public_key_from_signature failed"));
+                        });
+                        return;
+                    }
+                    
+                    std::vector<uint8_t> resultCopy(out, out + 64);
+                    callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
+                        memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
+                        jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
+                        resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+auto ecdsaVerifySignature = jsi::Function::createFromHostFunction(
+    runtime,
+    jsi::PropNameID::forAscii(runtime, "ecdsaVerifySignature"),
+    3,
+    [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+        if (count < 3 || !args[0].isObject() || !args[1].isObject() || !args[2].isObject()) {
+            throw jsi::JSError(rt, "ecdsaVerifySignature: expected (ArrayBuffer, ArrayBuffer, ArrayBuffer)");
+        }
+        
+        auto messageAB = args[0].asObject(rt).getArrayBuffer(rt);
+        auto publicKeyAB = args[1].asObject(rt).getArrayBuffer(rt);
+        auto signatureAB = args[2].asObject(rt).getArrayBuffer(rt);
+        std::vector<uint8_t> messageCopy(messageAB.data(rt), messageAB.data(rt) + messageAB.size(rt));
+        std::vector<uint8_t> publicKeyCopy(publicKeyAB.data(rt), publicKeyAB.data(rt) + publicKeyAB.size(rt));
+        std::vector<uint8_t> signatureCopy(signatureAB.data(rt), signatureAB.data(rt) + signatureAB.size(rt));
+        
+        auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+        return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "executor"),
+            2,
+            [callInvoker, messageCopy = std::move(messageCopy), publicKeyCopy = std::move(publicKeyCopy), signatureCopy = std::move(signatureCopy)](
+                jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count
+            ) -> jsi::Value {
+                jsi::Runtime* runtimePtr = &rt;
+                auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                
+                dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+                    bool result = bb_ecdsa_verify_signature(messageCopy.data(), messageCopy.size(), publicKeyCopy.data(), publicKeyCopy.size(), signatureCopy.data(), signatureCopy.size());
+                    
+                    callInvoker->invokeAsync([resolve, runtimePtr, result]() {
+                        jsi::Runtime& rt = *runtimePtr;
+                        resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value(result));
+                    });
+                });
+                
+                return jsi::Value::undefined();
+            }
+        ));
+    }
+);
+
+// ========== Schnorr, Secp256k1, VK methods continue in next file ==========
+

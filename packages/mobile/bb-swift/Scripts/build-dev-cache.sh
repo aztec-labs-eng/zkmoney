@@ -141,13 +141,13 @@ start_time=$(date +%s)
 
 # Set deployment target and build
 if [ "$BUILD_MODE" = "release" ]; then
-    eval "DISABLE_AZTEC_VM=1 BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
+    eval "DISABLE_AZTEC_VM=1 BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.76.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --release \
         --jobs $CONSERVATIVE_JOBS"
 else
-    eval "DISABLE_AZTEC_VM=1 BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
+    eval "DISABLE_AZTEC_VM=1 BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.76.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --jobs $CONSERVATIVE_JOBS"
@@ -294,8 +294,8 @@ case "$BUILD_TARGET" in
         echo "swift build -c $BUILD_MODE"
         echo "────────────────────────────────────────────────────────────────"
         echo ""
-        swift build -c $BUILD_MODE
-        ;;
+        # swift build -c $BUILD_MODE
+        # ;;
     "ios_sim")
         # For iOS Simulator (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
         export BBSWIFT_BUILD_FOR_EXPO=1
@@ -313,10 +313,10 @@ case "$BUILD_TARGET" in
         echo "    -Xswiftc \"-target\" -Xswiftc \"arm64-apple-ios15.1-simulator\""
         echo "────────────────────────────────────────────────────────────────"
         echo ""
-        swift build -c $BUILD_MODE \
-            --sdk $(xcrun --sdk iphonesimulator --show-sdk-path) \
-            -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1-simulator"
-        ;;
+        # swift build -c $BUILD_MODE \
+        #     --sdk $(xcrun --sdk iphonesimulator --show-sdk-path) \
+        #     -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1-simulator"
+        # ;;
     "ios")
         # For iOS Device (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
         export BBSWIFT_BUILD_FOR_EXPO=1
@@ -334,10 +334,10 @@ case "$BUILD_TARGET" in
         echo "    -Xswiftc \"-target\" -Xswiftc \"arm64-apple-ios15.1\""
         echo "────────────────────────────────────────────────────────────────"
         echo ""
-        swift build -c $BUILD_MODE \
-            --sdk $(xcrun --sdk iphoneos --show-sdk-path) \
-            -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1"
-        ;;
+        # swift build -c $BUILD_MODE \
+        #     --sdk $(xcrun --sdk iphoneos --show-sdk-path) \
+        #     -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1"
+        # ;;
 esac
 
 swift_end=$(date +%s)
