@@ -46,88 +46,88 @@ private:
 RCT_EXPORT_MODULE(BBNativeJSI)
 
 + (BOOL)requiresMainQueueSetup {
-  NSLog(@"[BBNativeJSI] 📋 requiresMainQueueSetup called, returning YES");
+//   NSLog(@"[BBNativeJSI] 📋 requiresMainQueueSetup called, returning YES");
   return YES;
 }
 
 - (instancetype)init {
-  NSLog(@"[BBNativeJSI] 🎯 init called - module instance being created");
+//   NSLog(@"[BBNativeJSI] 🎯 init called - module instance being created");
   if (self = [super init]) {
-    NSLog(@"[BBNativeJSI] ✅ Module instance created successfully");
+    // NSLog(@"[BBNativeJSI] ✅ Module instance created successfully");
   }
   return self;
 }
 
 - (void)setBridge:(RCTBridge *)bridge {
-  NSLog(@"[BBNativeJSI] 🌉 setBridge: called");
-  NSLog(@"[BBNativeJSI]    Bridge pointer: %p", bridge);
-  NSLog(@"[BBNativeJSI]    Bridge class: %@", [bridge class]);
-  NSLog(@"[BBNativeJSI]    Is RCTCxxBridge: %@", [bridge isKindOfClass:[RCTCxxBridge class]] ? @"YES" : @"NO");
+//   NSLog(@"[BBNativeJSI] 🌉 setBridge: called");
+//   NSLog(@"[BBNativeJSI]    Bridge pointer: %p", bridge);
+//   NSLog(@"[BBNativeJSI]    Bridge class: %@", [bridge class]);
+//   NSLog(@"[BBNativeJSI]    Is RCTCxxBridge: %@", [bridge isKindOfClass:[RCTCxxBridge class]] ? @"YES" : @"NO");
   
   _bridge = bridge;
   
   if ([bridge isKindOfClass:[RCTCxxBridge class]]) {
     RCTCxxBridge *cxxBridge = (RCTCxxBridge *)bridge;
-    NSLog(@"[BBNativeJSI]    Runtime pointer: %p", cxxBridge.runtime);
-    NSLog(@"[BBNativeJSI]    Runtime available: %@", cxxBridge.runtime ? @"YES" : @"NO");
+    // NSLog(@"[BBNativeJSI]    Runtime pointer: %p", cxxBridge.runtime);
+    // NSLog(@"[BBNativeJSI]    Runtime available: %@", cxxBridge.runtime ? @"YES" : @"NO");
   }
   
   NSLog(@"[BBNativeJSI] ✅ Bridge stored in _bridge");
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
-  NSLog(@"[BBNativeJSI] 🚀 install() called from JavaScript (BLOCKING SYNCHRONOUS)");
-  NSLog(@"[BBNativeJSI]    Thread: %@", [NSThread currentThread]);
-  NSLog(@"[BBNativeJSI]    Is main thread: %@", [NSThread isMainThread] ? @"YES" : @"NO");
-  NSLog(@"[BBNativeJSI]    _bridge pointer: %p", _bridge);
-  NSLog(@"[BBNativeJSI]    _bridge is nil: %@", _bridge == nil ? @"YES" : @"NO");
+//   NSLog(@"[BBNativeJSI] 🚀 install() called from JavaScript (BLOCKING SYNCHRONOUS)");
+//   NSLog(@"[BBNativeJSI]    Thread: %@", [NSThread currentThread]);
+//   NSLog(@"[BBNativeJSI]    Is main thread: %@", [NSThread isMainThread] ? @"YES" : @"NO");
+//   NSLog(@"[BBNativeJSI]    _bridge pointer: %p", _bridge);
+//   NSLog(@"[BBNativeJSI]    _bridge is nil: %@", _bridge == nil ? @"YES" : @"NO");
   
   if (_bridge) {
-    NSLog(@"[BBNativeJSI]    _bridge class: %@", [_bridge class]);
+    // NSLog(@"[BBNativeJSI]    _bridge class: %@", [_bridge class]);
   }
   
   RCTCxxBridge* cxxBridge = (RCTCxxBridge*)_bridge;
   if (cxxBridge == nil) {
-    NSLog(@"[BBNativeJSI] ❌ Bridge is nil - cannot install JSI");
-    NSLog(@"[BBNativeJSI]    This usually means:");
-    NSLog(@"[BBNativeJSI]    1. setBridge: was never called (Bridgeless mode?)");
-    NSLog(@"[BBNativeJSI]    2. Module was created but not properly initialized");
+    // NSLog(@"[BBNativeJSI] ❌ Bridge is nil - cannot install JSI");
+    // NSLog(@"[BBNativeJSI]    This usually means:");
+    // NSLog(@"[BBNativeJSI]    1. setBridge: was never called (Bridgeless mode?)");
+    // NSLog(@"[BBNativeJSI]    2. Module was created but not properly initialized");
     return @false;
   }
 
-  NSLog(@"[BBNativeJSI] ✅ Bridge is available, checking runtime...");
-  NSLog(@"[BBNativeJSI]    cxxBridge pointer: %p", cxxBridge);
-  NSLog(@"[BBNativeJSI]    cxxBridge.runtime pointer: %p", cxxBridge.runtime);
+//   NSLog(@"[BBNativeJSI] ✅ Bridge is available, checking runtime...");
+//   NSLog(@"[BBNativeJSI]    cxxBridge pointer: %p", cxxBridge);
+//   NSLog(@"[BBNativeJSI]    cxxBridge.runtime pointer: %p", cxxBridge.runtime);
 
   using namespace facebook;
 
   auto jsiRuntime = (jsi::Runtime*)cxxBridge.runtime;
   if (jsiRuntime == nil) {
-    NSLog(@"[BBNativeJSI] ❌ Runtime is nil - JSI not ready yet");
-    NSLog(@"[BBNativeJSI]    This usually means:");
-    NSLog(@"[BBNativeJSI]    1. JavaScript engine hasn't initialized yet");
-    NSLog(@"[BBNativeJSI]    2. install() was called too early");
+    // NSLog(@"[BBNativeJSI] ❌ Runtime is nil - JSI not ready yet");
+    // NSLog(@"[BBNativeJSI]    This usually means:");
+    // NSLog(@"[BBNativeJSI]    1. JavaScript engine hasn't initialized yet");
+    // NSLog(@"[BBNativeJSI]    2. install() was called too early");
     return @false;
   }
   
-  NSLog(@"[BBNativeJSI] ✅ Runtime is available!");
-  NSLog(@"[BBNativeJSI]    jsiRuntime pointer: %p", jsiRuntime);
+//   NSLog(@"[BBNativeJSI] ✅ Runtime is available!");
+//   NSLog(@"[BBNativeJSI]    jsiRuntime pointer: %p", jsiRuntime);
   
   auto& runtime = *jsiRuntime;
   auto callInvoker = _bridge.jsCallInvoker;
   
-  NSLog(@"[BBNativeJSI]    callInvoker available: %@", callInvoker ? @"YES" : @"NO");
-  NSLog(@"[BBNativeJSI] 📦 Calling installJSIBindings...");
+//   NSLog(@"[BBNativeJSI]    callInvoker available: %@", callInvoker ? @"YES" : @"NO");
+//   NSLog(@"[BBNativeJSI] 📦 Calling installJSIBindings...");
 
   [self installJSIBindings:runtime withCallInvoker:callInvoker];
 
-  NSLog(@"[BBNativeJSI] ✅ Successfully installed JSI bindings on globalThis.__bbnative!");
-  NSLog(@"[BBNativeJSI] 🎉 JSI is ready for zero-copy ArrayBuffer operations");
+//   NSLog(@"[BBNativeJSI] ✅ Successfully installed JSI bindings on globalThis.__bbnative!");
+//   NSLog(@"[BBNativeJSI] 🎉 JSI is ready for zero-copy ArrayBuffer operations");
   return @true;
 }
 
 - (void)installJSIBindings:(jsi::Runtime&)runtime withCallInvoker:(std::shared_ptr<facebook::react::CallInvoker>)callInvoker {
-    NSLog(@"[BBNativeJSI] 📦 Installing JSI bindings on globalThis.__bbnative");
+    // NSLog(@"[BBNativeJSI] 📦 Installing JSI bindings on globalThis.__bbnative");
     
     // Install acirProveAztecClient JSI function (returns Promise)
     auto acirProve = jsi::Function::createFromHostFunction(
@@ -146,11 +146,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
             const uint8_t* data = arrayBuffer.data(rt);
             size_t len = arrayBuffer.size(rt);
             
-            NSLog(@"[BBNativeJSI] 🔵 Input: %zu bytes", len);
+            // NSLog(@"[BBNativeJSI] 🔵 Input: %zu bytes", len);
             
             // Copy input data (needed because we're going async)
             std::vector<uint8_t> inputCopy(data, data + len);
-            NSLog(@"[BBNativeJSI] 🔵 Copied input to background thread");
+            // NSLog(@"[BBNativeJSI] 🔵 Copied input to background thread");
             
             // Create a Promise
             auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
@@ -261,11 +261,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
             const uint8_t* data = arrayBuffer.data(rt);
             size_t len = arrayBuffer.size(rt);
             
-            NSLog(@"[BBNativeJSI] 🚀 Input: %zu bytes (raw steps)", len);
+            // NSLog(@"[BBNativeJSI] 🚀 Input: %zu bytes (raw steps)", len);
             
             // Copy input data (needed because we're going async)
             std::vector<uint8_t> inputCopy(data, data + len);
-            NSLog(@"[BBNativeJSI] 🚀 Copied input to background thread");
+            // NSLog(@"[BBNativeJSI] 🚀 Copied input to background thread");
             
             // Create a Promise
             auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
@@ -287,8 +287,8 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                     
                     // Run proving on background thread (don't block UI!)
                     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-                        NSLog(@"[BBNativeJSI] 🚀 Starting OPTIMIZED proof on background thread...");
-                        NSLog(@"[BBNativeJSI] 🚀 This version does ungzip + witness serialization natively!");
+                        // NSLog(@"[BBNativeJSI] 🚀 Starting OPTIMIZED proof on background thread...");
+                        // NSLog(@"[BBNativeJSI] 🚀 This version does ungzip + witness serialization natively!");
                         
                         uint8_t* proof_ptr = nullptr;
                         size_t proof_len = 0;
@@ -317,8 +317,8 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             return;
                         }
                         
-                        NSLog(@"[BBNativeJSI] ✅ Native OPTIMIZED proving complete in %.2f seconds (saved ~4s!)", t1 - t0);
-                        NSLog(@"[BBNativeJSI] 🚀 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
+                        // NSLog(@"[BBNativeJSI] ✅ Native OPTIMIZED proving complete in %.2f seconds (saved ~4s!)", t1 - t0);
+                        // NSLog(@"[BBNativeJSI] 🚀 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
                         
                         // Copy results before invoking JS (avoid lifetime issues)
                         std::vector<uint8_t> proofCopy(proof_ptr, proof_ptr + proof_len);
@@ -328,7 +328,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         bb_free_buffer(proof_ptr, proof_len);
                         bb_free_buffer(vk_ptr, vk_len);
                         
-                        NSLog(@"[BBNativeJSI] 🚀 Copied results, invoking JS callback...");
+                        // NSLog(@"[BBNativeJSI] 🚀 Copied results, invoking JS callback...");
                         
                         // Invoke resolve on JS thread
                         callInvoker->invokeAsync([resolve, runtimePtr, proofCopy = std::move(proofCopy), vkCopy = std::move(vkCopy)]() {
@@ -343,7 +343,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             memcpy(vkBuffer->data(), vkCopy.data(), vkCopy.size());
                             jsi::Object vkAB = jsi::ArrayBuffer(rt, vkBuffer);
                             
-                            NSLog(@"[BBNativeJSI] ✅ Returning OPTIMIZED results to JS");
+                            // NSLog(@"[BBNativeJSI] ✅ Returning OPTIMIZED results to JS");
                             
                             // Return [proofAB, vkAB]
                             jsi::Array result(rt, 2);

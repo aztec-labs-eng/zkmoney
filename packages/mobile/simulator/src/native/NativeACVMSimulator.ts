@@ -24,16 +24,16 @@ export class NativeACVMSimulator implements CircuitSimulator {
     if (callback) {
       // Protocol circuits are expected to have no oracles; ignore callback.
     }
-    // DEBUG: Check input type
-    // eslint-disable-next-line no-console
-    console.log(`[NativeACVMSimulator.executeProtocolCircuit] Input type check:`, {
-      isMap: input instanceof Map,
-      isArray: Array.isArray(input),
-      isObject: typeof input === "object",
-      constructor: input?.constructor?.name,
-      hasEntriesMethod: typeof (input as any)?.entries === "function",
-      keys: input instanceof Map ? Array.from(input.keys()).slice(0, 5) : "NOT A MAP",
-    })
+    // // DEBUG: Check input type
+    // // eslint-disable-next-line no-console
+    // console.log(`[NativeACVMSimulator.executeProtocolCircuit] Input type check:`, {
+    //   isMap: input instanceof Map,
+    //   isArray: Array.isArray(input),
+    //   isObject: typeof input === "object",
+    //   constructor: input?.constructor?.name,
+    //   hasEntriesMethod: typeof (input as any)?.entries === "function",
+    //   keys: input instanceof Map ? Array.from(input.keys()).slice(0, 5) : "NOT A MAP",
+    // })
 
     const witnessPairs = Array.from(input.entries())
     // Convert base64 string to Uint8Array

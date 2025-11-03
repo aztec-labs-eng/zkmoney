@@ -276,9 +276,9 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
     const abiEncodeMs = t1 - t0
     const execMs = (outputWitness as any).duration ?? t2 - t1
     const abiDecodeMs = t3 - t2
-    this.log.info(
-      `[Perf][Kernel][generate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
-    )
+    // this.log.info(
+    //   `[Perf][Kernel][generate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
+    // )
 
     // this.log.debug(`Generated witness for ${circuitType}`, {
     //   eventName: "circuit-witness-generation",
@@ -287,13 +287,13 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
     //   inputSize: inputs.toBuffer().length,
     //   outputSize: output.toBuffer().length,
     // } satisfies CircuitWitnessGenerationStats)
-    console.log(`Generated witness for ${circuitType}`, {
-      eventName: "circuit-witness-generation",
-      circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
-      duration: outputWitness.duration,
-      inputSize: inputs.toBuffer().length,
-      outputSize: output.toBuffer().length,
-    } satisfies CircuitWitnessGenerationStats)
+    // console.log(`Generated witness for ${circuitType}`, {
+    //   eventName: "circuit-witness-generation",
+    //   circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
+    //   duration: outputWitness.duration,
+    //   inputSize: inputs.toBuffer().length,
+    //   outputSize: output.toBuffer().length,
+    // } satisfies CircuitWitnessGenerationStats)
 
     const verificationKey = await this.artifactProvider.getCircuitVkByName(circuitType)
     const bytecode = Buffer.from(compiledCircuit.bytecode, "base64")

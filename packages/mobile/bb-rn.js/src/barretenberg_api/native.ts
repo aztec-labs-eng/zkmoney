@@ -29,66 +29,65 @@ interface BarretenbergNativeModule {
 export let nativeModule: BarretenbergNativeModule | null = null
 
 try {
-  console.log("[native.ts] 🚀 Initializing Barretenberg Native Module...")
-  console.log("[native.ts]    Timestamp:", new Date().toISOString())
-  console.log("[native.ts]    Platform:", require("react-native").Platform.OS)
+  // console.log("[native.ts] 🚀 Initializing Barretenberg Native Module...")
+  // console.log("[native.ts]    Timestamp:", new Date().toISOString())
+  // console.log("[native.ts]    Platform:", require("react-native").Platform.OS)
 
-  // Debug: List all available native modules
-  const allModules = Object.keys(NativeModules)
-  console.log("[native.ts] 📋 Total native modules available:", allModules.length)
-  const bbModules = allModules.filter((k) => k.includes("BB") || k.includes("Native"))
-  console.log("[native.ts] 🔍 BB/Native modules:", bbModules)
+  // // Debug: List all available native modules
+  // const allModules = Object.keys(NativeModules)
+  // console.log("[native.ts] 📋 Total native modules available:", allModules.length)
+  // const bbModules = allModules.filter((k) => k.includes("BB") || k.includes("Native"))
+  // console.log("[native.ts] 🔍 BB/Native modules:", bbModules)
 
   // Import BBNativeJSI module (the actual JSI module, not BBNative wrapper)
   const BBNativeJSI = NativeModules.BBNativeJSI
   const BBNative = NativeModules.BBNative
 
-  console.log("[native.ts] 🔍 BBNativeJSI module:", BBNativeJSI ? "✅ FOUND" : "❌ NOT FOUND")
-  console.log("[native.ts] 🔍 BBNative module:", BBNative ? "✅ FOUND" : "❌ NOT FOUND")
+  // console.log("[native.ts] 🔍 BBNativeJSI module:", BBNativeJSI ? "✅ FOUND" : "❌ NOT FOUND")
+  // console.log("[native.ts] 🔍 BBNative module:", BBNative ? "✅ FOUND" : "❌ NOT FOUND")
 
   if (BBNativeJSI) {
-    console.log("[native.ts] ✅ BBNativeJSI module loaded successfully")
-    const methods = Object.keys(BBNativeJSI)
-    console.log("[native.ts] 📋 Available methods:", methods)
-    console.log("[native.ts] 📋 Method count:", methods.length)
+    //   // console.log("[native.ts] ✅ BBNativeJSI module loaded successfully")
+    //   // const methods = Object.keys(BBNativeJSI)
+    //   // console.log("[native.ts] 📋 Available methods:", methods)
+    //   // console.log("[native.ts] 📋 Method count:", methods.length)
 
-    // Check for install method
-    console.log("[native.ts] 🔍 install method type:", typeof BBNativeJSI.install)
-    console.log("[native.ts] 🔍 install is function:", typeof BBNativeJSI.install === "function")
+    //   // // Check for install method
+    //   // console.log("[native.ts] 🔍 install method type:", typeof BBNativeJSI.install)
+    //   // console.log("[native.ts] 🔍 install is function:", typeof BBNativeJSI.install === "function")
 
-    // Try to install JSI bindings synchronously (like react-native-quick-crypto)
-    if (typeof BBNativeJSI.install === "function") {
-      console.log("[native.ts] 🔧 Calling BBNativeJSI.install() synchronously...")
-      console.log("[native.ts]    This should trigger native install() method")
+    //   // // Try to install JSI bindings synchronously (like react-native-quick-crypto)
+    //   // if (typeof BBNativeJSI.install === "function") {
+    //   //   console.log("[native.ts] 🔧 Calling BBNativeJSI.install() synchronously...")
+    //   //   console.log("[native.ts]    This should trigger native install() method")
 
-      const startTime = Date.now()
-      const success = BBNativeJSI.install()
-      const duration = Date.now() - startTime
+    //   //   const startTime = Date.now()
+    const success = BBNativeJSI.install()
+    //   //   const duration = Date.now() - startTime
 
-      console.log("[native.ts] 📊 install() returned:", success)
-      console.log("[native.ts] 📊 install() took:", duration, "ms")
-      console.log("[native.ts] 📊 install() return type:", typeof success)
+    //   //   console.log("[native.ts] 📊 install() returned:", success)
+    //   //   console.log("[native.ts] 📊 install() took:", duration, "ms")
+    //   //   console.log("[native.ts] 📊 install() return type:", typeof success)
 
-      if (success === true) {
-        console.log("[native.ts] ✅ JSI bindings installed successfully!")
-        console.log("[native.ts]    Native side should have logged installation details")
-      } else {
-        console.warn("[native.ts] ⚠️  JSI bindings installation returned false")
-        console.warn("[native.ts]    Possible reasons:")
-        console.warn("[native.ts]    1. Bridge is nil (Bridgeless mode?)")
-        console.warn("[native.ts]    2. Runtime not ready yet")
-        console.warn("[native.ts]    3. setBridge: was never called")
-      }
-    } else {
-      console.error("[native.ts] ❌ No install() method found on BBNativeJSI module")
-      console.error("[native.ts]    Available methods:", methods)
-    }
+    //   //   if (success === true) {
+    //   //     console.log("[native.ts] ✅ JSI bindings installed successfully!")
+    //   //     console.log("[native.ts]    Native side should have logged installation details")
+    //   //   } else {
+    //   //     console.warn("[native.ts] ⚠️  JSI bindings installation returned false")
+    //   //     console.warn("[native.ts]    Possible reasons:")
+    //   //     console.warn("[native.ts]    1. Bridge is nil (Bridgeless mode?)")
+    //   //     console.warn("[native.ts]    2. Runtime not ready yet")
+    //   //     console.warn("[native.ts]    3. setBridge: was never called")
+    //   //   }
+    //   // } else {
+    //   //   console.error("[native.ts] ❌ No install() method found on BBNativeJSI module")
+    //   //   console.error("[native.ts]    Available methods:", methods)
+    //   // }
   } else if (BBNative) {
     console.log("[native.ts] ⚠️  BBNative module found (but not BBNativeJSI)")
-    console.log("[native.ts] 📋 BBNative available methods:", Object.keys(BBNative))
   } else {
     console.error("[native.ts] ❌ Neither BBNativeJSI nor BBNative found!")
-    console.error("[native.ts]    Available BB modules:", bbModules)
+    // console.error("[native.ts]    Available BB modules:", bbModules)
   }
 
   // Also try BBNative for backward compatibility
@@ -112,24 +111,24 @@ try {
 }
 
 // JSI fast-path detection (zero-copy ArrayBuffer bridge)
-console.log("[native.ts] 🔍 Checking for JSI fast-path (immediate check)...")
+// console.log("[native.ts] 🔍 Checking for JSI fast-path (immediate check)...")
 const jsiImmediate = (globalThis as any).__bbnative
 console.log("[native.ts]    globalThis.__bbnative:", jsiImmediate ? "✅ EXISTS" : "❌ NOT FOUND")
 
-if (jsiImmediate) {
-  console.log("[native.ts]    __bbnative type:", typeof jsiImmediate)
-  console.log("[native.ts]    __bbnative keys:", Object.keys(jsiImmediate).slice(0, 5), "...")
-  console.log("[native.ts]    acirProveAztecClient:", typeof jsiImmediate.acirProveAztecClient)
-}
+// if (jsiImmediate) {
+//   console.log("[native.ts]    __bbnative type:", typeof jsiImmediate)
+//   console.log("[native.ts]    __bbnative keys:", Object.keys(jsiImmediate).slice(0, 5), "...")
+//   console.log("[native.ts]    acirProveAztecClient:", typeof jsiImmediate.acirProveAztecClient)
+// }
 
 const hasJSIImmediate = typeof jsiImmediate?.acirProveAztecClient === "function"
 console.log("[native.ts]    JSI available (immediate):", hasJSIImmediate ? "✅ YES" : "❌ NO")
 
-if (hasJSIImmediate) {
-  console.log("[native.ts] 🎉 JSI fast-path available (zero-copy) - IMMEDIATE!")
-} else {
-  console.log("[native.ts] ⏳ JSI not available yet, will check again in 100ms...")
-}
+// if (hasJSIImmediate) {
+//   console.log("[native.ts] 🎉 JSI fast-path available (zero-copy) - IMMEDIATE!")
+// } else {
+//   console.log("[native.ts] ⏳ JSI not available yet, will check again in 100ms...")
+// }
 
 // Wait a bit for JSI to be installed (in case it's async)
 setTimeout(() => {
@@ -137,27 +136,27 @@ setTimeout(() => {
   const jsi = (globalThis as any).__bbnative
   console.log("[native.ts]    globalThis.__bbnative:", jsi ? "✅ EXISTS" : "❌ NOT FOUND")
 
-  if (jsi) {
-    console.log("[native.ts]    __bbnative type:", typeof jsi)
-    const keys = Object.keys(jsi)
-    console.log("[native.ts]    __bbnative method count:", keys.length)
-    console.log("[native.ts]    __bbnative methods:", keys.slice(0, 10))
-    console.log("[native.ts]    acirProveAztecClient:", typeof jsi.acirProveAztecClient)
-    console.log("[native.ts]    srsInitSrs:", typeof jsi.srsInitSrs)
-    console.log("[native.ts]    pedersenCommit:", typeof jsi.pedersenCommit)
-  }
+  // if (jsi) {
+  //   console.log("[native.ts]    __bbnative type:", typeof jsi)
+  //   const keys = Object.keys(jsi)
+  //   console.log("[native.ts]    __bbnative method count:", keys.length)
+  //   console.log("[native.ts]    __bbnative methods:", keys.slice(0, 10))
+  //   console.log("[native.ts]    acirProveAztecClient:", typeof jsi.acirProveAztecClient)
+  //   console.log("[native.ts]    srsInitSrs:", typeof jsi.srsInitSrs)
+  //   console.log("[native.ts]    pedersenCommit:", typeof jsi.pedersenCommit)
+  // }
 
-  const hasJSI = typeof jsi?.acirProveAztecClient === "function"
-  console.log("[native.ts]    JSI available (delayed):", hasJSI ? "✅ YES" : "❌ NO")
+  // const hasJSI = typeof jsi?.acirProveAztecClient === "function"
+  // console.log("[native.ts]    JSI available (delayed):", hasJSI ? "✅ YES" : "❌ NO")
 
-  if (hasJSI) {
-    console.log("[native.ts] 🎉 JSI fast-path available (zero-copy)")
-    console.log("[native.ts]    All cryptographic operations will use zero-copy ArrayBuffer")
-  } else {
-    console.warn("[native.ts] ⚠️  Using legacy Promise bridge (number[] conversion)")
-    console.warn("[native.ts]    This will be slower due to data copying")
-    console.warn("[native.ts]    Check native logs for why JSI installation failed")
-  }
+  // if (hasJSI) {
+  //   console.log("[native.ts] 🎉 JSI fast-path available (zero-copy)")
+  //   console.log("[native.ts]    All cryptographic operations will use zero-copy ArrayBuffer")
+  // } else {
+  //   console.warn("[native.ts] ⚠️  Using legacy Promise bridge (number[] conversion)")
+  //   console.warn("[native.ts]    This will be slower due to data copying")
+  //   console.warn("[native.ts]    Check native logs for why JSI installation failed")
+  // }
 }, 100)
 
 // Export for external checks
@@ -994,7 +993,7 @@ export class BarretenbergApiNative {
       jsi.srsInitSrs(pointsAB, numPoints, g2PointAB)
 
       const tEnd = Date.now()
-      console.log(`[BarretenbergApiNative][Perf][SRS] srsInitSrs total=${tEnd - tStart}ms (JSI)`)
+      // console.log(`[BarretenbergApiNative][Perf][SRS] srsInitSrs total=${tEnd - tStart}ms (JSI)`)
       return
     }
 
@@ -1023,9 +1022,9 @@ export class BarretenbergApiNative {
       jsi.srsInitGrumpkinSrs(pointsAB, numPoints)
 
       const tEnd = Date.now()
-      console.log(
-        `[BarretenbergApiNative][Perf][SRS] srsInitGrumpkinSrs total=${tEnd - tStart}ms (JSI)`,
-      )
+      // console.log(
+      //   `[BarretenbergApiNative][Perf][SRS] srsInitGrumpkinSrs total=${tEnd - tStart}ms (JSI)`,
+      // )
       return
     }
 
@@ -1046,30 +1045,30 @@ export class BarretenbergApiNative {
    * @param numPoints - Number of points to use
    */
   async srsInitSrsFromBundle(bundlePath: string, numPoints: number): Promise<void> {
-    console.log(
-      `[BarretenbergApiNative] 🚀 srsInitSrsFromBundle: path=${bundlePath} numPoints=${numPoints}`,
-    )
+    // console.log(
+    //   `[BarretenbergApiNative] 🚀 srsInitSrsFromBundle: path=${bundlePath} numPoints=${numPoints}`,
+    // )
     const tStart = Date.now()
 
     // JSI fast-path (synchronous, ~100ms)
     if (hasJSI) {
       jsi.srsInitSrsFromBundle(bundlePath, numPoints)
       const tEnd = Date.now()
-      console.log(
-        `[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrsFromBundle total=${tEnd - tStart}ms (from bundle via JSI!)`,
-      )
+      // console.log(
+      //   `[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrsFromBundle total=${tEnd - tStart}ms (from bundle via JSI!)`,
+      // )
       return
     }
 
     // Fallback to Promise bridge (shouldn't happen, but for completeness)
-    console.log(`[BarretenbergApiNative] 🔽 Using legacy Promise bridge for srsInitSrsFromBundle`)
+    // console.log(`[BarretenbergApiNative] 🔽 Using legacy Promise bridge for srsInitSrsFromBundle`)
     const inArgs = [bundlePath, numPoints]
     const outTypes: OutputType[] = []
     await this.callNative("srs_init_srs_from_bundle", inArgs, outTypes)
     const tEnd = Date.now()
-    console.log(
-      `[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrsFromBundle total=${tEnd - tStart}ms (from bundle!)`,
-    )
+    // console.log(
+    //   `[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrsFromBundle total=${tEnd - tStart}ms (from bundle!)`,
+    // )
   }
 
   /**
@@ -1079,86 +1078,33 @@ export class BarretenbergApiNative {
    * @param numPoints - Number of points to use
    */
   async srsInitGrumpkinSrsFromBundle(bundlePath: string, numPoints: number): Promise<void> {
-    console.log(
-      `[BarretenbergApiNative] 🚀 srsInitGrumpkinSrsFromBundle: path=${bundlePath} numPoints=${numPoints}`,
-    )
+    // console.log(
+    //   `[BarretenbergApiNative] 🚀 srsInitGrumpkinSrsFromBundle: path=${bundlePath} numPoints=${numPoints}`,
+    // )
     const tStart = Date.now()
 
     // JSI fast-path (synchronous, ~20ms)
     if (hasJSI) {
       jsi.srsInitGrumpkinSrsFromBundle(bundlePath, numPoints)
       const tEnd = Date.now()
-      console.log(
-        `[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrsFromBundle total=${tEnd - tStart}ms (from bundle via JSI!)`,
-      )
+      // console.log(
+      //   `[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrsFromBundle total=${tEnd - tStart}ms (from bundle via JSI!)`,
+      // )
       return
     }
 
     // Fallback to Promise bridge (shouldn't happen, but for completeness)
-    console.log(
-      `[BarretenbergApiNative] 🔽 Using legacy Promise bridge for srsInitGrumpkinSrsFromBundle`,
-    )
+    // console.log(
+    //   `[BarretenbergApiNative] 🔽 Using legacy Promise bridge for srsInitGrumpkinSrsFromBundle`,
+    // )
     const inArgs = [bundlePath, numPoints]
     const outTypes: OutputType[] = []
     await this.callNative("srs_init_grumpkin_srs_from_bundle", inArgs, outTypes)
     const tEnd = Date.now()
-    console.log(
-      `[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrsFromBundle total=${tEnd - tStart}ms (from bundle!)`,
-    )
+    // console.log(
+    //   `[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrsFromBundle total=${tEnd - tStart}ms (from bundle!)`,
+    // )
   }
-
-  // async testThreads(threads: number, iterations: number): Promise<number> {
-  //   const inArgs = [threads, iterations]
-  //   const outTypes: OutputType[] = [NumberDeserializer()]
-  //   const result = await this.callNative("test_threads", inArgs, outTypes)
-  //   return result[0]
-  //   return 9
-  // }
-
-  // async commonInitSlabAllocator(circuitSize: number): Promise<void> {
-  //   const inArgs = [circuitSize]
-  //   const outTypes: OutputType[] = []
-  //   await this.callNative("common_init_slab_allocator", inArgs, outTypes)
-  //   return
-  // }
-
-  // async acirGetCircuitSizes(
-  //   constraintSystemBuf: Uint8Array,
-  //   recursive: boolean,
-  //   honkRecursion: boolean,
-  // ): Promise<[number, number]> {
-  //   const inArgs = [constraintSystemBuf, recursive, honkRecursion]
-  //   const outTypes: OutputType[] = [NumberDeserializer(), NumberDeserializer()]
-  //   const result = await this.callNative("acir_get_circuit_sizes", inArgs, outTypes)
-  //   return result as any
-  // }
-
-  // async acirProveAndVerifyUltraHonk(
-  //   constraintSystemBuf: Uint8Array,
-  //   witnessBuf: Uint8Array,
-  // ): Promise<boolean> {
-  //   const inArgs = [constraintSystemBuf, witnessBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_prove_and_verify_ultra_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirProveAndVerifyMegaHonk(
-  //   constraintSystemBuf: Uint8Array,
-  //   witnessBuf: Uint8Array,
-  // ): Promise<boolean> {
-  //   const inArgs = [constraintSystemBuf, witnessBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_prove_and_verify_mega_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirProveAztecClient(ivcInputsBuf: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
-  //   const inArgs = [ivcInputsBuf]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer(), RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_prove_aztec_client", inArgs, outTypes)
-  //   return result as any
-  // }
 
   async acirProveAztecClient(ivcInputsBuf: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
     console.log(
@@ -1209,9 +1155,9 @@ export class BarretenbergApiNative {
    * @returns [proof, vk] tuple
    */
   async acirProveAztecClientV2(rawStepsMsgpack: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
-    console.log(
-      `[BarretenbergApiNative] 🚀 acirProveAztecClientV2 called with ${rawStepsMsgpack.length} bytes (OPTIMIZED!)`,
-    )
+    // console.log(
+    //   `[BarretenbergApiNative] 🚀 acirProveAztecClientV2 called with ${rawStepsMsgpack.length} bytes (OPTIMIZED!)`,
+    // )
 
     if (!hasJSI) {
       throw new Error("acirProveAztecClientV2 requires JSI (not available on this platform)")
@@ -1227,298 +1173,10 @@ export class BarretenbergApiNative {
     const [proofAB, vkAB] = await jsi.acirProveAztecClientV2(inputAB)
 
     const duration = Date.now() - startTime
-    console.log(`[BarretenbergApiNative] ✅ JSI V2 returned after ${duration}ms (saved ~4s!)`)
+    console.log(`[BarretenbergApiNative] ✅ JSI V2 returned after ${duration}ms`)
 
     return [new Uint8Array(proofAB), new Uint8Array(vkAB)]
   }
-
-  // // OPTIMIZED: Pass compressed data to native, let Rust handle decompression
-  // async acirProveAztecClientCompressed(
-  //   ivcInputsCompressedBuf: Uint8Array,
-  // ): Promise<[Uint8Array, Uint8Array]> {
-  //   console.log(
-  //     `[BarretenbergApiNative] 🚀 acirProveAztecClientCompressed called with ${ivcInputsCompressedBuf.length} bytes (COMPRESSED!)`,
-  //   )
-  //   const inArgs = [ivcInputsCompressedBuf]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer(), RawBufferDeserializer()]
-
-  //   console.log(`[BarretenbergApiNative] 🔽 Calling native bridge with COMPRESSED data...`)
-  //   const startTime = Date.now()
-  //   const result = await this.callNative("acir_prove_aztec_client_compressed", inArgs, outTypes)
-  //   const duration = Date.now() - startTime
-  //   console.log(
-  //     `[BarretenbergApiNative] ✅ Native bridge (with decompression) returned after ${duration}ms`,
-  //   )
-
-  //   return result as any
-  // }
-
-  // async acirVerifyAztecClient(proofBuf: Uint8Array, vkBuf: Uint8Array): Promise<boolean> {
-  //   const inArgs = [proofBuf, vkBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_verify_aztec_client", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirLoadVerificationKey(acirComposerPtr: Ptr, vkBuf: Uint8Array): Promise<void> {
-  //   const inArgs = [acirComposerPtr, vkBuf]
-  //   const outTypes: OutputType[] = []
-  //   await this.callNative("acir_load_verification_key", inArgs, outTypes)
-  //   return
-  // }
-
-  // async acirInitVerificationKey(acirComposerPtr: Ptr): Promise<void> {
-  //   const inArgs = [acirComposerPtr]
-  //   const outTypes: OutputType[] = []
-  //   await this.callNative("acir_init_verification_key", inArgs, outTypes)
-  //   return
-  // }
-
-  // async acirGetVerificationKey(acirComposerPtr: Ptr): Promise<Uint8Array> {
-  //   const inArgs = [acirComposerPtr]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_get_verification_key", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirGetProvingKey(
-  //   acirComposerPtr: Ptr,
-  //   acirVec: Uint8Array,
-  //   recursive: boolean,
-  // ): Promise<Uint8Array> {
-  //   const inArgs = [acirComposerPtr, acirVec, recursive]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_get_proving_key", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirVerifyProof(acirComposerPtr: Ptr, proofBuf: Uint8Array): Promise<boolean> {
-  //   const inArgs = [acirComposerPtr, proofBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_verify_proof", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirGetSolidityVerifier(acirComposerPtr: Ptr): Promise<string> {
-  //   const inArgs = [acirComposerPtr]
-  //   const outTypes: OutputType[] = [StringDeserializer()]
-  //   const result = await this.callNative("acir_get_solidity_verifier", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirHonkSolidityVerifier(proofBuf: Uint8Array, vkBuf: Uint8Array): Promise<string> {
-  //   const inArgs = [proofBuf, vkBuf]
-  //   const outTypes: OutputType[] = [StringDeserializer()]
-  //   const result = await this.callNative("acir_honk_solidity_verifier", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirSerializeProofIntoFields(
-  //   acirComposerPtr: Ptr,
-  //   proofBuf: Uint8Array,
-  //   numInnerPublicInputs: number,
-  // ): Promise<Fr[]> {
-  //   const inArgs = [acirComposerPtr, proofBuf, numInnerPublicInputs]
-  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
-  //   const result = await this.callNative("acir_serialize_proof_into_fields", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirSerializeVerificationKeyIntoFields(acirComposerPtr: Ptr): Promise<[Fr[], Fr]> {
-  //   const inArgs = [acirComposerPtr]
-  //   const outTypes: OutputType[] = [VectorDeserializer(Fr), Fr]
-  //   const result = await this.callNative(
-  //     "acir_serialize_verification_key_into_fields",
-  //     inArgs,
-  //     outTypes,
-  //   )
-  //   return result as any
-  // }
-
-  // async acirProveUltraHonk(
-  //   acirVec: Uint8Array,
-  //   witnessVec: Uint8Array,
-  //   onProgress?: (progress: number) => void,
-  // ): Promise<Uint8Array> {
-  //   const inArgs = [acirVec, witnessVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-
-  //   // Use progress callback if available and provided
-  //   if (onProgress && nativeModule?.callNativeFunctionWithProgress) {
-  //     const serializedArgs = inArgs.map(serializeForNative)
-  //     const bridgeArgs = serializedArgs.map((arg) => Array.from(arg))
-  //     const result = await nativeModule.callNativeFunctionWithProgress(
-  //       "acir_prove_ultra_honk",
-  //       bridgeArgs,
-  //       onProgress,
-  //     )
-  //     // Convert result array back to Uint8Array
-  //     const resultBuffer = Array.isArray(result) ? new Uint8Array(result) : result
-  //     return outTypes[0].fromBuffer(resultBuffer)
-  //   }
-
-  //   const result = await this.callNative("acir_prove_ultra_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirProveUltraKeccakHonk(acirVec: Uint8Array, witnessVec: Uint8Array): Promise<Uint8Array> {
-  //   const inArgs = [acirVec, witnessVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_prove_ultra_keccak_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirProveUltraKeccakZkHonk(
-  //   acirVec: Uint8Array,
-  //   witnessVec: Uint8Array,
-  // ): Promise<Uint8Array> {
-  //   const inArgs = [acirVec, witnessVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_prove_ultra_keccak_zk_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirProveUltraStarknetHonk(
-  //   acirVec: Uint8Array,
-  //   witnessVec: Uint8Array,
-  // ): Promise<Uint8Array> {
-  //   const inArgs = [acirVec, witnessVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_prove_ultra_starknet_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirProveUltraStarknetZkHonk(
-  //   acirVec: Uint8Array,
-  //   witnessVec: Uint8Array,
-  // ): Promise<Uint8Array> {
-  //   const inArgs = [acirVec, witnessVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_prove_ultra_starknet_zk_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirVerifyUltraHonk(proofBuf: Uint8Array, vkBuf: Uint8Array): Promise<boolean> {
-  //   const inArgs = [proofBuf, vkBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_verify_ultra_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirVerifyUltraKeccakHonk(proofBuf: Uint8Array, vkBuf: Uint8Array): Promise<boolean> {
-  //   const inArgs = [proofBuf, vkBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_verify_ultra_keccak_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirVerifyUltraKeccakZkHonk(proofBuf: Uint8Array, vkBuf: Uint8Array): Promise<boolean> {
-  //   const inArgs = [proofBuf, vkBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_verify_ultra_keccak_zk_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirVerifyUltraStarknetHonk(proofBuf: Uint8Array, vkBuf: Uint8Array): Promise<boolean> {
-  //   const inArgs = [proofBuf, vkBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_verify_ultra_starknet_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirVerifyUltraStarknetZkHonk(proofBuf: Uint8Array, vkBuf: Uint8Array): Promise<boolean> {
-  //   const inArgs = [proofBuf, vkBuf]
-  //   const outTypes: OutputType[] = [BoolDeserializer()]
-  //   const result = await this.callNative("acir_verify_ultra_starknet_zk_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirWriteVkUltraHonk(acirVec: Uint8Array): Promise<Uint8Array> {
-  //   const inArgs = [acirVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_write_vk_ultra_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirWriteVkUltraKeccakHonk(acirVec: Uint8Array): Promise<Uint8Array> {
-  //   const inArgs = [acirVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_write_vk_ultra_keccak_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirWriteVkUltraKeccakZkHonk(acirVec: Uint8Array): Promise<Uint8Array> {
-  //   const inArgs = [acirVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_write_vk_ultra_keccak_zk_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirWriteVkUltraStarknetHonk(acirVec: Uint8Array): Promise<Uint8Array> {
-  //   const inArgs = [acirVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_write_vk_ultra_starknet_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirWriteVkUltraStarknetZkHonk(acirVec: Uint8Array): Promise<Uint8Array> {
-  //   const inArgs = [acirVec]
-  //   const outTypes: OutputType[] = [RawBufferDeserializer()]
-  //   const result = await this.callNative("acir_write_vk_ultra_starknet_zk_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirProofAsFieldsUltraHonk(proofBuf: Uint8Array): Promise<Fr[]> {
-  //   const inArgs = [proofBuf]
-  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
-  //   const result = await this.callNative("acir_proof_as_fields_ultra_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirVkAsFieldsUltraHonk(vkBuf: Uint8Array): Promise<Fr[]> {
-  //   const inArgs = [vkBuf]
-  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
-  //   const result = await this.callNative("acir_vk_as_fields_ultra_honk", inArgs, outTypes)
-  //   return result[0]
-  // }
-
-  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
-  //   const inArgs = [vkBuf]
-  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
-
-  //   this.vkCallCounter++
-
-  //   // Create a simple hash of the input for tracking
-  //   const inputHash = vkBuf
-  //     .slice(0, 8)
-  //     .reduce((acc, byte) => acc + byte.toString(16).padStart(2, "0"), "")
-  //   console.log(`\n========================================`)
-  //   console.log(`acirVkAsFieldsMegaHonk CALLED [VK Call #${this.vkCallCounter}]`)
-  //   console.log(`  timestamp: ${Date.now()}`)
-  //   console.log(`  vkBuf length: ${vkBuf.length}`)
-  //   console.log(`  vkBuf hash (first 8 bytes): ${inputHash}`)
-  //   console.log(
-  //     `  vkBuf first 32 bytes: ${Array.from(vkBuf.slice(0, 32))
-  //       .map((b) => b.toString(16).padStart(2, "0"))
-  //       .join("")}`,
-  //   )
-
-  //   const result = await this.callNative("acir_vk_as_fields_mega_honk", inArgs, outTypes)
-
-  //   console.log(`acirVkAsFieldsMegaHonk RETURNED`)
-  //   console.log(`  result[0] is null: ${result[0] === null}`)
-  //   console.log(`  result[0] is undefined: ${result[0] === undefined}`)
-  //   if (result[0]) {
-  //     console.log(`  result[0] length: ${result[0].length}`)
-  //     console.log(`  result[0] type: ${result[0].constructor.name}`)
-  //   }
-  //   console.log(`========================================\n`)
-
-  //   if (!result[0]) {
-  //     throw new Error("acirVkAsFieldsMegaHonk returned null or undefined result")
-  //   }
-  //   return result[0]
-  // }
 
   convertToUint8Array = (data: any): Uint8Array => {
     if (data instanceof Uint8Array) return data
@@ -1526,80 +1184,6 @@ export class BarretenbergApiNative {
     if (data?.buffer) return new Uint8Array(data.buffer)
     return data
   }
-
-  // async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
-  //   console.log("acirVkAsFieldsMegaHonk 1")
-  //   // const inArgs = [vkBuf].map(serializeBufferable)
-  //   const inArgs = [vkBuf]
-  //   const outTypes: OutputType[] = [VectorDeserializer(Fr)]
-  //   // const result = await this.callNative("acir_vk_as_fields_mega_honk", inArgs, outTypes)
-
-  //   console.log("2")
-  //   // Convert Uint8Array to regular array for React Native bridge
-  //   // React Native bridge can't properly serialize Uint8Array, so convert to plain arrays
-  //   const bridgeArgs = inArgs.map((arg) => Array.from(arg))
-
-  //   // const bridgeArgs = [vkBuf] // 1
-  //   //     const bridgeArgs: number[] = Array.from(vkBuf)
-
-  //   console.log("3")
-  //   console.log("bridgeArgs len: ", bridgeArgs.length)
-
-  // if (!nativeModule) {
-  //   throw new Error(
-  //     "Barretenberg native module not available. Make sure bb-swift is properly linked.",
-  //   )
-  // }
-  // const result: any = await nativeModule.callNativeFunction(
-  //   "acir_vk_as_fields_mega_honk",
-  //   bridgeArgs,
-  // )
-  //   console.log("4")
-  //   console.log("result type:", typeof result)
-  //   console.log("result is array:", Array.isArray(result))
-  //   console.log("result len:", result.length)
-
-  //   // Detect which scenario we're in
-  //   let out: any[]
-  //   if (Array.isArray(result) && result.length > 0) {
-  //     if (typeof result[0] === "number") {
-  //       // Scenario 1: Flat array of numbers [1, 2, 3, 4, ...]
-  //       // This means Swift returned a single Data object
-  //       console.log("✅ SCENARIO 1: Flat array (single Data from Swift)")
-  //       console.log("First few bytes:", result.slice(0, 10))
-  //       // out = [outTypes[0].fromBuffer(new Uint8Array(result))]
-  //       // out = result.map((r: any, i: number) => outTypes[i].fromBuffer(new Uint8Array(r)))
-  // const wrappedResult = [new Uint8Array(result)]
-  // out = wrappedResult.map((r, i) => outTypes[i].fromBuffer(r))
-  //     } else if (Array.isArray(result[0])) {
-  //       // Scenario 2: Array of arrays [[1,2,3], [4,5,6], ...]
-  //       // This means Swift returned an array of Data objects
-  //       console.log("✅ SCENARIO 2: Array of arrays (multiple Data from Swift)")
-  //       console.log("Number of sub-arrays:", result.length)
-  //       console.log("First sub-array length:", result[0].length)
-  //       console.log("First sub-array first few bytes:", result[0].slice(0, 10))
-
-  //       // Convert each sub-array to Uint8Array and deserialize
-  //       const convertToUint8Array = (data: any): Uint8Array => {
-  //         if (data instanceof Uint8Array) return data
-  //         if (Array.isArray(data)) return new Uint8Array(data)
-  //         if (data?.buffer) return new Uint8Array(data.buffer)
-  //         return data
-  //       }
-  //       out = result.map((r: any, i: number) => outTypes[i].fromBuffer(convertToUint8Array(r)))
-  //     } else {
-  //       console.error("❌ UNKNOWN SCENARIO: result[0] type:", typeof result[0])
-  //       throw new Error(`Unexpected result structure: result[0] is ${typeof result[0]}`)
-  //     }
-  //   } else {
-  //     console.error("❌ Result is empty or not an array")
-  //     throw new Error("Result is empty or not an array")
-  //   }
-
-  //   console.log("5")
-  //   console.log("out len:", out.length)
-  //   return out[0]
-  // }
 
   async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
     // JSI fast-path (zero-copy ArrayBuffer)

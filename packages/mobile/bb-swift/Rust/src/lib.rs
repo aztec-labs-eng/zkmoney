@@ -839,11 +839,11 @@ pub extern "C" fn bb_acir_prove_aztec_client_v2(
     
     match result {
         Ok(Ok((proof, vk))) => {
-            println!(
-                "[bb_acir_prove_aztec_client_v2] ✅ Success! Proof: {} bytes, VK: {} bytes",
-                proof.len(),
-                vk.len()
-            );
+            // println!(
+            //     "[bb_acir_prove_aztec_client_v2] ✅ Success! Proof: {} bytes, VK: {} bytes",
+            //     proof.len(),
+            //     vk.len()
+            // );
             
             // Allocate and return proof
             let proof_box = proof.into_boxed_slice();

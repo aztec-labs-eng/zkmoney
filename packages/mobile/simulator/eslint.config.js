@@ -1,11 +1,11 @@
-import config from '@aztec/foundation/eslint';
+// import config from '@aztec/foundation/eslint';
 
-export default [
-  ...config,
-  {
-    files: ['src/public/avm/opcodes/*.ts'],
-    rules: {
-      'require-await': 'off',
-    },
-  },
-];
+// export default [
+//   ...config,
+//   {
+//     files: ['src/public/avm/opcodes/*.ts'],
+//     rules: {
+//       'require-await': 'off',
+//     },
+//   },
+// ];

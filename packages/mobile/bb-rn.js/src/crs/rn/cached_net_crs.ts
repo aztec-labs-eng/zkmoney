@@ -73,9 +73,9 @@ export class CachedNetCrs {
       await this.api.srsInitSrsFromBundle(bundlePath, this.numPoints)
 
       const tEnd = Date.now()
-      console.log(
-        `[CachedNetCrs] ✅ Bundle load complete in ${tEnd - tStart}ms (vs ~4500ms network download!)`,
-      )
+      // console.log(
+      //   `[CachedNetCrs] ✅ Bundle load complete in ${tEnd - tStart}ms (vs ~4500ms network download!)`,
+      // )
 
       // Set dummy data (SRS already initialized in native)
       this.g1Data = new Uint8Array(0)
@@ -98,7 +98,7 @@ export class CachedNetCrs {
     const loadedFromBundle = await this.tryLoadFromBundle()
     if (loadedFromBundle) {
       const tInitEnd = Date.now()
-      console.log(`[Perf][CRS][RN] BN254 init (BUNDLE): ${tInitEnd - tInitStart}ms 🚀`)
+      // console.log(`[Perf][CRS][RN] BN254 init (BUNDLE): ${tInitEnd - tInitStart}ms 🚀`)
       return
     }
 
@@ -125,22 +125,22 @@ export class CachedNetCrs {
         const tLoadStart = Date.now()
         this.g1Data = await this.loadFromFile(g1Path)
         const tLoadEnd = Date.now()
-        console.log(
-          `[Perf][CRS][RN] BN254 G1 cache: stat=${tStatEnd - tStatStart}ms load=${tLoadEnd - tLoadStart}ms`,
-        )
+        // console.log(
+        //   `[Perf][CRS][RN] BN254 G1 cache: stat=${tStatEnd - tStatStart}ms load=${tLoadEnd - tLoadStart}ms`,
+        // )
       } else {
         console.log(`[CachedNetCrs] Cached BN254 G1 size mismatch, re-downloading...`)
         const tDlStart = Date.now()
         this.g1Data = await this.downloadG1Data(g1Path, onProgress)
         const tDlEnd = Date.now()
-        console.log(`[Perf][CRS][RN] BN254 G1 re-download ms=${tDlEnd - tDlStart}`)
+        // console.log(`[Perf][CRS][RN] BN254 G1 re-download ms=${tDlEnd - tDlStart}`)
       }
     } else {
       console.log(`[CachedNetCrs] Downloading BN254 G1 (${this.numPoints} points)...`)
       const tDlStart = Date.now()
       this.g1Data = await this.downloadG1Data(g1Path, onProgress)
       const tDlEnd = Date.now()
-      console.log(`[Perf][CRS][RN] BN254 G1 download ms=${tDlEnd - tDlStart}`)
+      // console.log(`[Perf][CRS][RN] BN254 G1 download ms=${tDlEnd - tDlStart}`)
     }
     const tG1End = Date.now()
 
@@ -152,21 +152,21 @@ export class CachedNetCrs {
       const tLoadStart = Date.now()
       this.g2Data = await this.loadFromFile(g2Path)
       const tLoadEnd = Date.now()
-      console.log(`[Perf][CRS][RN] BN254 G2 cache load ms=${tLoadEnd - tLoadStart}`)
+      // console.log(`[Perf][CRS][RN] BN254 G2 cache load ms=${tLoadEnd - tLoadStart}`)
     } else {
       console.log(`[CachedNetCrs] Downloading BN254 G2...`)
       const tDlStart = Date.now()
       this.g2Data = await this.downloadG2Data(g2Path, onProgress)
       const tDlEnd = Date.now()
-      console.log(`[Perf][CRS][RN] BN254 G2 download ms=${tDlEnd - tDlStart}`)
+      // console.log(`[Perf][CRS][RN] BN254 G2 download ms=${tDlEnd - tDlStart}`)
     }
     const tG2End = Date.now()
 
     console.log(`[CachedNetCrs] ✅ Initialization complete`)
     const tInitEnd = Date.now()
-    console.log(
-      `[Perf][CRS][RN] BN254 init breakdown: ensureDir=${tEnsureEnd - tEnsureStart}ms G1=${tG1End - tG1Start}ms G2=${tG2End - tG2Start}ms TOTAL=${tInitEnd - tInitStart}ms`,
-    )
+    // console.log(
+    //   `[Perf][CRS][RN] BN254 init breakdown: ensureDir=${tEnsureEnd - tEnsureStart}ms G1=${tG1End - tG1Start}ms G2=${tG2End - tG2Start}ms TOTAL=${tInitEnd - tInitStart}ms`,
+    // )
   }
 
   /**
@@ -235,9 +235,9 @@ export class CachedNetCrs {
     const tConvStart = Date.now()
     const out = this.base64ToUint8Array(base64)
     const tConvEnd = Date.now()
-    console.log(
-      `[Perf][CRS][RN] loadFromFile ${filePath.split("/").pop()}: read=${tReadEnd - tReadStart}ms b64->u8=${tConvEnd - tConvStart}ms size=${out.length}`,
-    )
+    // console.log(
+    //   `[Perf][CRS][RN] loadFromFile ${filePath.split("/").pop()}: read=${tReadEnd - tReadStart}ms b64->u8=${tConvEnd - tConvStart}ms size=${out.length}`,
+    // )
     return out
   }
 
@@ -334,9 +334,9 @@ export class CachedNetGrumpkinCrs {
       await this.api.srsInitGrumpkinSrsFromBundle(bundlePath, this.numPoints)
 
       const tEnd = Date.now()
-      console.log(
-        `[CachedNetGrumpkinCrs] ✅ Bundle load complete in ${tEnd - tStart}ms (vs ~300ms network download)`,
-      )
+      // console.log(
+      //   `[CachedNetGrumpkinCrs] ✅ Bundle load complete in ${tEnd - tStart}ms (vs ~300ms network download)`,
+      // )
 
       // Set dummy data (SRS already initialized in native)
       this.g1Data = new Uint8Array(0)
@@ -358,7 +358,7 @@ export class CachedNetGrumpkinCrs {
     const loadedFromBundle = await this.tryLoadFromBundle()
     if (loadedFromBundle) {
       const tInitEnd = Date.now()
-      console.log(`[Perf][CRS][RN] Grumpkin init (BUNDLE): ${tInitEnd - tInitStart}ms 🚀`)
+      // console.log(`[Perf][CRS][RN] Grumpkin init (BUNDLE): ${tInitEnd - tInitStart}ms 🚀`)
       return
     }
 
@@ -385,30 +385,30 @@ export class CachedNetGrumpkinCrs {
         const tLoadStart = Date.now()
         this.g1Data = await this.loadFromFile(g1Path)
         const tLoadEnd = Date.now()
-        console.log(
-          `[Perf][CRS][RN] Grumpkin G1 cache: stat=${tStatEnd - tStatStart}ms load=${tLoadEnd - tLoadStart}ms`,
-        )
+        // console.log(
+        //   `[Perf][CRS][RN] Grumpkin G1 cache: stat=${tStatEnd - tStatStart}ms load=${tLoadEnd - tLoadStart}ms`,
+        // )
       } else {
         console.log(`[CachedNetGrumpkinCrs] Cached Grumpkin G1 size mismatch, re-downloading...`)
         const tDlStart = Date.now()
         this.g1Data = await this.downloadG1Data(g1Path, onProgress)
         const tDlEnd = Date.now()
-        console.log(`[Perf][CRS][RN] Grumpkin G1 re-download ms=${tDlEnd - tDlStart}`)
+        // console.log(`[Perf][CRS][RN] Grumpkin G1 re-download ms=${tDlEnd - tDlStart}`)
       }
     } else {
       console.log(`[CachedNetGrumpkinCrs] Downloading Grumpkin G1 (${this.numPoints} points)...`)
       const tDlStart = Date.now()
       this.g1Data = await this.downloadG1Data(g1Path, onProgress)
       const tDlEnd = Date.now()
-      console.log(`[Perf][CRS][RN] Grumpkin G1 download ms=${tDlEnd - tDlStart}`)
+      // console.log(`[Perf][CRS][RN] Grumpkin G1 download ms=${tDlEnd - tDlStart}`)
     }
     const tG1End = Date.now()
 
     console.log(`[CachedNetGrumpkinCrs] ✅ Initialization complete`)
     const tInitEnd = Date.now()
-    console.log(
-      `[Perf][CRS][RN] Grumpkin init breakdown: ensureDir=${tEnsureEnd - tEnsureStart}ms G1=${tG1End - tG1Start}ms TOTAL=${tInitEnd - tInitStart}ms`,
-    )
+    // console.log(
+    //   `[Perf][CRS][RN] Grumpkin init breakdown: ensureDir=${tEnsureEnd - tEnsureStart}ms G1=${tG1End - tG1Start}ms TOTAL=${tInitEnd - tInitStart}ms`,
+    // )
   }
 
   /**

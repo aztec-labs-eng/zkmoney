@@ -45,17 +45,17 @@ impl Srs {
 
 /// Initialize BN254 SRS from a bundled .local file
 pub fn init_srs_from_bundle(path: &str, num_points: u32) -> Result<(), String> {
-    println!("[local_srs] Loading BN254 SRS from bundle: {}", path);
+    // println!("[local_srs] Loading BN254 SRS from bundle: {}", path);
     
     let srs = Srs::from_file(path)?
         .get(num_points);
     
-    println!(
-        "[local_srs] Loaded BN254 SRS: {} points ({} MB G1, {} bytes G2)",
-        srs.num_points,
-        srs.g1_data.len() as f64 / 1024.0 / 1024.0,
-        srs.g2_data.len()
-    );
+    // println!(
+    //     "[local_srs] Loaded BN254 SRS: {} points ({} MB G1, {} bytes G2)",
+    //     srs.num_points,
+    //     srs.g1_data.len() as f64 / 1024.0 / 1024.0,
+    //     srs.g2_data.len()
+    // );
     
     // Initialize bb_rs with the loaded SRS
     unsafe {
@@ -66,22 +66,22 @@ pub fn init_srs_from_bundle(path: &str, num_points: u32) -> Result<(), String> {
         );
     }
     
-    println!("[local_srs] ✅ BN254 SRS initialized from bundle");
+    // println!("[local_srs] ✅ BN254 SRS initialized from bundle");
     Ok(())
 }
 
 /// Initialize Grumpkin SRS from a bundled .local file
 pub fn init_grumpkin_srs_from_bundle(path: &str, num_points: u32) -> Result<(), String> {
-    println!("[local_srs] Loading Grumpkin SRS from bundle: {}", path);
+    // println!("[local_srs] Loading Grumpkin SRS from bundle: {}", path);
     
     let srs = Srs::from_file(path)?
         .get(num_points);
     
-    println!(
-        "[local_srs] Loaded Grumpkin SRS: {} points ({} MB G1)",
-        srs.num_points,
-        srs.g1_data.len() as f64 / 1024.0 / 1024.0
-    );
+    // println!(
+    //     "[local_srs] Loaded Grumpkin SRS: {} points ({} MB G1)",
+    //     srs.num_points,
+    //     srs.g1_data.len() as f64 / 1024.0 / 1024.0
+    // );
     
     // Initialize bb_rs with the loaded SRS
     unsafe {
@@ -91,7 +91,7 @@ pub fn init_grumpkin_srs_from_bundle(path: &str, num_points: u32) -> Result<(), 
         );
     }
     
-    println!("[local_srs] ✅ Grumpkin SRS initialized from bundle");
+    // println!("[local_srs] ✅ Grumpkin SRS initialized from bundle");
     Ok(())
 }
 

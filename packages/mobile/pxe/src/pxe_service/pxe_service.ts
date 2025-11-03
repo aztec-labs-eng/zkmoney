@@ -153,21 +153,21 @@ export class PXEService implements PXE {
         ? createLogger(loggerOrSuffix ? `pxe:service:${loggerOrSuffix}` : `pxe:service`)
         : loggerOrSuffix
 
-    console.log("1 - creating providers")
+    // console.log("1 - creating providers")
     const packageVersion = "2.0.3"
     const proverEnabled = !!config.proverEnabled
     const addressDataProvider = new AddressDataProvider(store)
     const privateEventDataProvider = new PrivateEventDataProvider(store)
     const contractDataProvider = new ContractDataProvider(store)
-    console.log("2 - before NoteDataProvider.create")
+    // console.log("2 - before NoteDataProvider.create")
     const noteDataProvider = await NoteDataProvider.create(store)
-    console.log("3 - after NoteDataProvider.create")
+    // console.log("3 - after NoteDataProvider.create")
     const syncDataProvider = new SyncDataProvider(store)
     const taggingDataProvider = new TaggingDataProvider(store)
     const capsuleDataProvider = new CapsuleDataProvider(store)
     const keyStore = new KeyStore(store)
     const tipsStore = new L2TipsKVStore(store, "pxe")
-    console.log("4 - creating Synchronizer")
+    // console.log("4 - creating Synchronizer")
     const synchronizer = new Synchronizer(
       node,
       syncDataProvider,
@@ -180,7 +180,7 @@ export class PXEService implements PXE {
 
     const jobQueue = new SerialQueue()
 
-    console.log("5 - creating PXEService instance")
+    // console.log("5 - creating PXEService instance")
     const pxeService = new PXEService(
       node,
       synchronizer,
@@ -203,11 +203,11 @@ export class PXEService implements PXE {
 
     pxeService.jobQueue.start()
 
-    console.log("6 - before registerProtocolContracts")
+    // console.log("6 - before registerProtocolContracts")
     await pxeService.#registerProtocolContracts()
-    console.log("7 - after registerProtocolContracts, before getNodeInfo")
+    // console.log("7 - after registerProtocolContracts, before getNodeInfo")
     const info = await pxeService.getNodeInfo()
-    console.log("8 - after getNodeInfo")
+    // console.log("8 - after getNodeInfo")
     log.info(`Started PXE connected to chain ${info.l1ChainId} version ${info.rollupVersion}`)
     return pxeService
   }
@@ -486,7 +486,7 @@ export class PXEService implements PXE {
     privateExecutionResult: PrivateExecutionResult,
     config: PrivateKernelExecutionProverConfig,
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
-    console.log("prove called")
+    console.log("pxe.#prove called")
     const block = privateExecutionResult.getSimulationBlockNumber()
     const kernelOracle = new PrivateKernelOracleImpl(
       this.contractDataProvider,
@@ -804,7 +804,7 @@ export class PXEService implements PXE {
           )
 
           contractFunctionSimulator = this.#getSimulatorForTx()
-          console.log("executePrivate called in proveTx")
+          // console.log("executePrivate called in proveTx")
           privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest)
           const t3 = Date.now()
           console.log("executePrivate completed in proveTx")
@@ -833,8 +833,8 @@ export class PXEService implements PXE {
 
         const totalTime = totalTimer.ms()
         const tTotal = Date.now()
-        // eslint-disable-next-line no-console
-        console.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`)
+        // // eslint-disable-next-line no-console
+        // console.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`)
 
         const perFunction = executionSteps.map(
           ({ functionName, timings: { witgen, oracles } }) => ({

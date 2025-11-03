@@ -124,14 +124,14 @@ function prepareStepsForNativeV2(steps: PrivateExecutionStep[]): Uint8Array {
   }))
   const t1 = Date.now()
   // eslint-disable-next-line no-console
-  console.log(`[Perf][Proof] prepareStepsForNativeV2 (hex→bytes) ms=${t1 - t0}`)
+  // console.log(`[Perf][Proof] prepareStepsForNativeV2 (hex→bytes) ms=${t1 - t0}`)
 
   const msgpack = pack(rawSteps) // Fast for binary data!
   const t2 = Date.now()
   // eslint-disable-next-line no-console
-  console.log(
-    `[Perf][Proof] MessagePack encode ms=${t2 - t1} size=${(msgpack.length / 1024 / 1024).toFixed(2)}MB`,
-  )
+  // console.log(
+  //   `[Perf][Proof] MessagePack encode ms=${t2 - t1} size=${(msgpack.length / 1024 / 1024).toFixed(2)}MB`,
+  // )
 
   return msgpack
 }
@@ -164,7 +164,7 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
       return
     }
 
-    console.log(`[BBRNPrivateKernelProver] 🔑 Initializing CRS...`)
+    // console.log(`[BBRNPrivateKernelProver] 🔑 Initializing CRS...`)
     this.log.info("Initializing CRS for proving")
 
     try {
@@ -174,9 +174,9 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
       const srsSize = 2 ** 20 // ~2M points for BN254 (524 MB G1 data + 128 bytes G2)
       const grumpkinSize = 2 ** 16 + 1 // ~65537 points for Grumpkin (4 MB G1 data)
 
-      console.log(
-        `[BBRNPrivateKernelProver] 📥 Loading BN254 CRS (${srsSize} points) - trying bundle first...`,
-      )
+      // console.log(
+      //   `[BBRNPrivateKernelProver] 📥 Loading BN254 CRS (${srsSize} points) - trying bundle first...`,
+      // )
       const tBnLoadStart = Date.now()
       // Pass this.api to enable bundle-first loading (eliminates 4.5s network download!)
       const crs = await Crs.new(srsSize, onProgress, this.api)
@@ -192,16 +192,16 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
         tBnInitStart = Date.now()
         await this.api.srsInitSrs(crs.getG1Data(), srsSize, crs.getG2Data())
         tBnInitEnd = Date.now()
-        console.log(
-          `[BBRNPrivateKernelProver] ✅ BN254 SRS initialized from data (${tBnInitEnd - tBnInitStart}ms)`,
-        )
+        // console.log(
+        //   `[BBRNPrivateKernelProver] ✅ BN254 SRS initialized from data (${tBnInitEnd - tBnInitStart}ms)`,
+        // )
       } else {
-        console.log(`[BBRNPrivateKernelProver] ✅ BN254 SRS already initialized from bundle`)
+        // console.log(`[BBRNPrivateKernelProver] ✅ BN254 SRS already initialized from bundle`)
       }
 
-      console.log(
-        `[BBRNPrivateKernelProver] 📥 Loading Grumpkin CRS (${grumpkinSize} points) - trying bundle first...`,
-      )
+      // console.log(
+      //   `[BBRNPrivateKernelProver] 📥 Loading Grumpkin CRS (${grumpkinSize} points) - trying bundle first...`,
+      // )
       const tGrLoadStart = Date.now()
       // Pass this.api to enable bundle-first loading
       const grumpkinCrs = await GrumpkinCrs.new(grumpkinSize, onProgress, this.api)
@@ -217,15 +217,15 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
         tGrInitStart = Date.now()
         await this.api.srsInitGrumpkinSrs(grumpkinCrs.getG1Data(), grumpkinSize)
         tGrInitEnd = Date.now()
-        console.log(
-          `[BBRNPrivateKernelProver] ✅ Grumpkin SRS initialized from data (${tGrInitEnd - tGrInitStart}ms)`,
-        )
+        // console.log(
+        //   `[BBRNPrivateKernelProver] ✅ Grumpkin SRS initialized from data (${tGrInitEnd - tGrInitStart}ms)`,
+        // )
       } else {
-        console.log(`[BBRNPrivateKernelProver] ✅ Grumpkin SRS already initialized from bundle`)
+        // console.log(`[BBRNPrivateKernelProver] ✅ Grumpkin SRS already initialized from bundle`)
       }
 
       this.crsInitialized = true
-      console.log(`[BBRNPrivateKernelProver] ✅ CRS initialization complete`)
+      // console.log(`[BBRNPrivateKernelProver] ✅ CRS initialization complete`)
       this.log.info("CRS initialization complete")
 
       // Performance breakdown logs
@@ -238,22 +238,22 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
         const grLoadMs = tGrLoadEnd - tGrLoadStart
         const grInitMs = tGrInitEnd - tGrInitStart
         const totalMs = Date.now() - tTotalStart
-        // eslint-disable-next-line no-console
-        console.log(
-          `[Perf][CRS] BN254 load ms=${bnLoadMs} sizeG1=${(g1Bytes / 1024 / 1024).toFixed(2)}MB sizeG2=${g2Bytes}B`,
-        )
-        // eslint-disable-next-line no-console
-        console.log(`[Perf][CRS] BN254 init ms=${bnInitMs}`)
-        // eslint-disable-next-line no-console
-        console.log(
-          `[Perf][CRS] Grumpkin load ms=${grLoadMs} sizeG1=${(grG1Bytes / 1024 / 1024).toFixed(2)}MB`,
-        )
-        // eslint-disable-next-line no-console
-        console.log(`[Perf][CRS] Grumpkin init ms=${grInitMs}`)
-        // eslint-disable-next-line no-console
-        console.log(
-          `[Perf][CRS] TOTAL ensureCRSInitialized ms=${totalMs} (BNload=${bnLoadMs}, BNinit=${bnInitMs}, GRload=${grLoadMs}, GRinit=${grInitMs})`,
-        )
+        // // eslint-disable-next-line no-console
+        // console.log(
+        //   `[Perf][CRS] BN254 load ms=${bnLoadMs} sizeG1=${(g1Bytes / 1024 / 1024).toFixed(2)}MB sizeG2=${g2Bytes}B`,
+        // )
+        // // eslint-disable-next-line no-console
+        // console.log(`[Perf][CRS] BN254 init ms=${bnInitMs}`)
+        // // eslint-disable-next-line no-console
+        // console.log(
+        //   `[Perf][CRS] Grumpkin load ms=${grLoadMs} sizeG1=${(grG1Bytes / 1024 / 1024).toFixed(2)}MB`,
+        // )
+        // // eslint-disable-next-line no-console
+        // console.log(`[Perf][CRS] Grumpkin init ms=${grInitMs}`)
+        // // eslint-disable-next-line no-console
+        // console.log(
+        //   `[Perf][CRS] TOTAL ensureCRSInitialized ms=${totalMs} (BNload=${bnLoadMs}, BNinit=${bnInitMs}, GRload=${grLoadMs}, GRinit=${grInitMs})`,
+        // )
       } catch (_) {
         // ignore metrics logging errors
       }
@@ -292,39 +292,39 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     await this.ensureCRSInitialized()
     const tCrsEnd = Date.now()
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Proof] CRS init ms=${tCrsEnd - tCrsStart} (cached=${this.crsInitialized})`)
+    // console.log(`[Perf][Proof] CRS init ms=${tCrsEnd - tCrsStart} (cached=${this.crsInitialized})`)
 
     this.log.info(`Generating Client IVC proof (V2 OPTIMIZED)`)
     // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Proof] 🚀 Starting createClientIvcProof V2 with ${executionSteps.length} execution steps`,
-    )
+    // console.log(
+    //   `[Perf][Proof] 🚀 Starting createClientIvcProof V2 with ${executionSteps.length} execution steps`,
+    // )
 
     // PHASE 1: Prepare raw steps (minimal JS work - just extract data!)
     const tPrepareStart = Date.now()
     // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Proof] 🚀 Preparing ${executionSteps.length} steps (MINIMAL JS, native will do the heavy lifting!)...`,
-    )
+    // console.log(
+    //   `[Perf][Proof] 🚀 Preparing ${executionSteps.length} steps (MINIMAL JS, native will do the heavy lifting!)...`,
+    // )
 
     const rawStepsMessagePack = prepareStepsForNativeV2(executionSteps)
 
     const tPrepareEnd = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Proof] ✅ prepareStepsForNativeV2 ms=${tPrepareEnd - tPrepareStart} (vs ~4000ms in old path!)`,
-    )
+    // // eslint-disable-next-line no-console
+    // console.log(
+    //   `[Perf][Proof] ✅ prepareStepsForNativeV2 ms=${tPrepareEnd - tPrepareStart} (vs ~4000ms in old path!)`,
+    // )
 
     // PHASE 2: Native proving (ALL processing + proving happens in Rust!)
     const tProveStart = Date.now()
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Proof] 🔥 Calling acirProveAztecClientV2 (EVERYTHING native!)...`)
+    // console.log(`[Perf][Proof] 🔥 Calling acirProveAztecClientV2 (EVERYTHING native!)...`)
     const [proof] = await this.api.acirProveAztecClientV2(rawStepsMessagePack)
     const tProveEnd = Date.now()
     // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Proof] ✅ acirProveAztecClientV2 (ALL native!) ms=${tProveEnd - tProveStart} (${((tProveEnd - tProveStart) / 1000).toFixed(1)}s)`,
-    )
+    // console.log(
+    //   `[Perf][Proof] ✅ acirProveAztecClientV2 (ALL native!) ms=${tProveEnd - tProveStart} (${((tProveEnd - tProveStart) / 1000).toFixed(1)}s)`,
+    // )
 
     const tTotal = Date.now()
     // eslint-disable-next-line no-console
@@ -335,10 +335,10 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     console.log(
       `[Perf][Proof] 🎉 V2 Breakdown: CRS=${tCrsEnd - tCrsStart}ms, Prepare=${tPrepareEnd - tPrepareStart}ms, ProveAll=${tProveEnd - tProveStart}ms`,
     )
+    // // eslint-disable-next-line no-console
+    // console.log(`[Perf][Proof] 🎉 SAVINGS: ~4 seconds eliminated by native witness processing!`)
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Proof] 🎉 SAVINGS: ~4 seconds eliminated by native witness processing!`)
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][Proof] Proof size: ${(proof.length / 1024).toFixed(2)}KB`)
+    // console.log(`[Perf][Proof] Proof size: ${(proof.length / 1024).toFixed(2)}KB`)
 
     return new ClientIvcProof(Buffer.from(proof))
   }

@@ -30,9 +30,9 @@ export class PrivateFunctionsTree {
     )
     const t1 = Date.now()
     // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][PrivateFunctionsTree] getContractClassPrivateFunctionFromArtifact (${privateFunctions.length} fns) ms=${t1 - t0}`,
-    )
+    // console.log(
+    //   `[Perf][PrivateFunctionsTree] getContractClassPrivateFunctionFromArtifact (${privateFunctions.length} fns) ms=${t1 - t0}`,
+    // )
     return new PrivateFunctionsTree(privateFunctions)
   }
 
@@ -58,14 +58,14 @@ export class PrivateFunctionsTree {
     const t0 = Date.now()
     const leaf = await computePrivateFunctionLeaf(fn)
     const t1 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][PrivateFunctionsTree] computePrivateFunctionLeaf ms=${t1 - t0}`)
+    // // eslint-disable-next-line no-console
+    // console.log(`[Perf][PrivateFunctionsTree] computePrivateFunctionLeaf ms=${t1 - t0}`)
 
     const t2 = Date.now()
     const tree = await this.getTree()
     const t3 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][PrivateFunctionsTree] getTree ms=${t3 - t2}`)
+    // // eslint-disable-next-line no-console
+    // console.log(`[Perf][PrivateFunctionsTree] getTree ms=${t3 - t2}`)
 
     const index = tree.getIndex(leaf)
     const path = tree.getSiblingPath(index)
@@ -82,9 +82,9 @@ export class PrivateFunctionsTree {
       this.tree = await computePrivateFunctionsTree(this.privateFunctions)
       const t1 = Date.now()
       // eslint-disable-next-line no-console
-      console.log(
-        `[Perf][PrivateFunctionsTree] computePrivateFunctionsTree (${this.privateFunctions.length} fns) ms=${t1 - t0}`,
-      )
+      // console.log(
+      //   `[Perf][PrivateFunctionsTree] computePrivateFunctionsTree (${this.privateFunctions.length} fns) ms=${t1 - t0}`,
+      // )
     }
     return this.tree
   }

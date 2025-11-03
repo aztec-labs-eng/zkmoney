@@ -114,10 +114,10 @@ export class ContractDataProvider implements DataProvider {
   async #getPrivateFunctionTreeForClassId(classId: Fr): Promise<PrivateFunctionsTree | undefined> {
     const classIdStr = classId.toString()
     const cached = this.#privateFunctionTrees.has(classIdStr)
-    // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][ContractDataProvider] #getPrivateFunctionTreeForClassId cached=${cached} classId=${classIdStr.slice(0, 16)}...`,
-    )
+    // // eslint-disable-next-line no-console
+    // console.log(
+    //   `[Perf][ContractDataProvider] #getPrivateFunctionTreeForClassId cached=${cached} classId=${classIdStr.slice(0, 16)}...`,
+    // )
 
     if (!cached) {
       const t0 = Date.now()
@@ -133,16 +133,16 @@ export class ContractDataProvider implements DataProvider {
       const artifactSizeKB = (artifactSizeBytes / 1024).toFixed(2)
       const numFunctions = artifact.functions.length
 
-      // eslint-disable-next-line no-console
-      console.log(
-        `[Perf][ContractDataProvider] getContractArtifact ms=${t1 - t0} size=${artifactSizeKB}KB functions=${numFunctions} name=${artifact.name}`,
-      )
+      // // eslint-disable-next-line no-console
+      // console.log(
+      //   `[Perf][ContractDataProvider] getContractArtifact ms=${t1 - t0} size=${artifactSizeKB}KB functions=${numFunctions} name=${artifact.name}`,
+      // )
 
       const t2 = Date.now()
       const tree = await PrivateFunctionsTree.create(artifact)
       const t3 = Date.now()
-      // eslint-disable-next-line no-console
-      console.log(`[Perf][ContractDataProvider] PrivateFunctionsTree.create ms=${t3 - t2}`)
+      // // eslint-disable-next-line no-console
+      // console.log(`[Perf][ContractDataProvider] PrivateFunctionsTree.create ms=${t3 - t2}`)
 
       this.#privateFunctionTrees.set(classIdStr, tree)
     }
@@ -179,9 +179,9 @@ export class ContractDataProvider implements DataProvider {
     // Check in-memory cache first
     if (this.#artifactCache.has(key)) {
       // eslint-disable-next-line no-console
-      console.log(
-        `[Perf][ContractDataProvider] getContractArtifact CACHE HIT for ${key.slice(0, 16)}...`,
-      )
+      // console.log(
+      //   `[Perf][ContractDataProvider] getContractArtifact CACHE HIT for ${key.slice(0, 16)}...`,
+      // )
       return this.#artifactCache.get(key)
     }
 
@@ -209,9 +209,9 @@ export class ContractDataProvider implements DataProvider {
     // Check cache first
     if (this.#contractClassCache.has(key)) {
       // eslint-disable-next-line no-console
-      console.log(
-        `[Perf][ContractDataProvider] getContractClass CACHE HIT for ${key.slice(0, 16)}...`,
-      )
+      // console.log(
+      //   `[Perf][ContractDataProvider] getContractClass CACHE HIT for ${key.slice(0, 16)}...`,
+      // )
       return this.#contractClassCache.get(key)
     }
 
@@ -350,13 +350,13 @@ export class ContractDataProvider implements DataProvider {
     const t0 = Date.now()
     const tree = await this.#getPrivateFunctionTreeForClassId(contractClassId)
     const t1 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][ContractDataProvider] getPrivateFunctionTreeForClassId ms=${t1 - t0}`)
+    // // eslint-disable-next-line no-console
+    // console.log(`[Perf][ContractDataProvider] getPrivateFunctionTreeForClassId ms=${t1 - t0}`)
     const t2 = Date.now()
     const witness = await tree?.getFunctionMembershipWitness(selector)
     const t3 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][ContractDataProvider] tree.getFunctionMembershipWitness ms=${t3 - t2}`)
+    // // eslint-disable-next-line no-console
+    // console.log(`[Perf][ContractDataProvider] tree.getFunctionMembershipWitness ms=${t3 - t2}`)
     return witness
   }
 

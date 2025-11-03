@@ -139,15 +139,15 @@ pub fn process_raw_step(raw: &RawExecutionStep) -> Result<ProcessedExecutionStep
         ))?;
     let t2 = std::time::Instant::now();
     
-    println!(
-        "[Perf][Rust][{}] ungzip={:.1}ms, witness_parse+serialize+ungzip={:.1}ms (total={:.1}ms, {} witnesses → {} bytes uncompressed)",
-        raw.function_name,
-        (t1 - t_start).as_secs_f64() * 1000.0,
-        (t2 - t1).as_secs_f64() * 1000.0,
-        (t2 - t_start).as_secs_f64() * 1000.0,
-        witness_count,
-        witness.len()
-    );
+    // println!(
+    //     "[Perf][Rust][{}] ungzip={:.1}ms, witness_parse+serialize+ungzip={:.1}ms (total={:.1}ms, {} witnesses → {} bytes uncompressed)",
+    //     raw.function_name,
+    //     (t1 - t_start).as_secs_f64() * 1000.0,
+    //     (t2 - t1).as_secs_f64() * 1000.0,
+    //     (t2 - t_start).as_secs_f64() * 1000.0,
+    //     witness_count,
+    //     witness.len()
+    // );
     
     Ok(ProcessedExecutionStep {
         bytecode,
@@ -176,27 +176,27 @@ pub fn process_and_prove(
     let raw_steps: Vec<RawExecutionStep> = rmp_serde::from_slice(raw_steps_msgpack)
         .map_err(|e| format!("Failed to deserialize MessagePack: {}", e))?;
     let t1 = std::time::Instant::now();
-    println!(
-        "[Perf][Rust] MessagePack unpack: {:.1}ms ({} steps)",
-        (t1 - t0).as_secs_f64() * 1000.0,
-        raw_steps.len()
-    );
+    // println!(
+    //     "[Perf][Rust] MessagePack unpack: {:.1}ms ({} steps)",
+    //     (t1 - t0).as_secs_f64() * 1000.0,
+    //     raw_steps.len()
+    // );
     
     // 2. Process all steps (THIS IS WHERE WE SAVE 4+ SECONDS!)
-    println!(
-        "[Perf][Rust] 🚀 Processing {} steps (native conversion)...",
-        raw_steps.len()
-    );
+    // println!(
+    //     "[Perf][Rust] 🚀 Processing {} steps (native conversion)...",
+    //     raw_steps.len()
+    // );
     let processed_steps: Result<Vec<_>, _> = raw_steps
         .iter()
         .map(|step| process_raw_step(step))
         .collect();
     let processed_steps = processed_steps?;
     let t2 = std::time::Instant::now();
-    println!(
-        "[Perf][Rust] ✅ Process all steps (NATIVE!): {:.1}ms (vs ~4000ms in JS!)",
-        (t2 - t1).as_secs_f64() * 1000.0
-    );
+    // println!(
+    //     "[Perf][Rust] ✅ Process all steps (NATIVE!): {:.1}ms (vs ~4000ms in JS!)",
+    //     (t2 - t1).as_secs_f64() * 1000.0
+    // );
     
     // 3. Re-pack for bb_rs (processed steps ready for prover)
     // CRITICAL: Use to_vec_named to create maps (like JS Encoder), not tuples!
@@ -204,11 +204,11 @@ pub fn process_and_prove(
     let ivc_inputs = rmp_serde::to_vec_named(&processed_steps)
         .map_err(|e| format!("Failed to serialize processed steps: {}", e))?;
     let t3 = std::time::Instant::now();
-    println!(
-        "[Perf][Rust] Re-pack MessagePack: {:.1}ms (size: {:.2}MB)",
-        (t3 - t2).as_secs_f64() * 1000.0,
-        ivc_inputs.len() as f64 / 1024.0 / 1024.0
-    );
+    // println!(
+    //     "[Perf][Rust] Re-pack MessagePack: {:.1}ms (size: {:.2}MB)",
+    //     (t3 - t2).as_secs_f64() * 1000.0,
+    //     ivc_inputs.len() as f64 / 1024.0 / 1024.0
+    // );
     
     // 4. Call bb_rs prover (existing proven path)
     println!("[Perf][Rust] 🔥 Calling bb_rs prover...");
