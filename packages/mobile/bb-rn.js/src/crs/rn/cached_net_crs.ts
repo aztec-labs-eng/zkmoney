@@ -4,6 +4,7 @@
  */
 
 import RNFS from "react-native-fs"
+import type { BarretenbergApiNative } from "../../barretenberg_api/native.js"
 
 const CRS_URLS = {
   BN254_G1: "https://crs.aztec.network/g1.dat",
@@ -17,27 +18,92 @@ export type ProgressCallback = (downloaded: number, total: number, phase: string
 
 /**
  * Downloader for BN254 CRS from the web with filesystem caching
+ * Now with bundle-first loading strategy (eliminates 4.5s network download!)
  */
 export class CachedNetCrs {
   private g1Data!: Uint8Array
   private g2Data!: Uint8Array
   private cacheDir: string
+  private api?: BarretenbergApiNative
 
-  constructor(public readonly numPoints: number) {
+  constructor(
+    public readonly numPoints: number,
+    api?: BarretenbergApiNative,
+  ) {
     this.cacheDir = `${RNFS.LibraryDirectoryPath}/aztec-crs`
+    this.api = api
   }
 
-  static async new(numPoints: number, onProgress?: ProgressCallback) {
-    const crs = new CachedNetCrs(numPoints)
+  static async new(numPoints: number, onProgress?: ProgressCallback, api?: BarretenbergApiNative) {
+    const crs = new CachedNetCrs(numPoints, api)
     await crs.init(onProgress)
     return crs
   }
 
   /**
-   * Initialize CRS - download if not cached, load from cache otherwise
+   * Try to load CRS from bundled .local file (FAST - no network!)
+   * Returns true if successful, false if bundle not found
+   */
+  private async tryLoadFromBundle(): Promise<boolean> {
+    if (!this.api) {
+      return false
+    }
+
+    // Note: On iOS, RNFS doesn't expose MainBundlePath directly in TypeScript types
+    // but it exists at runtime. We cast to any to access it.
+    const MainBundlePath = (RNFS as any).MainBundlePath as string | undefined
+    if (!MainBundlePath) {
+      console.log(`[CachedNetCrs] 📦 MainBundlePath not available (non-iOS platform?)`)
+      return false
+    }
+
+    const bundlePath = `${MainBundlePath}/bn254.local`
+    const exists = await RNFS.exists(bundlePath)
+
+    if (!exists) {
+      console.log(`[CachedNetCrs] 📦 No bundled CRS found at ${bundlePath}`)
+      return false
+    }
+
+    try {
+      console.log(`[CachedNetCrs] 🚀 Loading BN254 SRS from bundle (FAST!)...`)
+      const tStart = Date.now()
+
+      // Let native code handle everything (deserialize + init)
+      await this.api.srsInitSrsFromBundle(bundlePath, this.numPoints)
+
+      const tEnd = Date.now()
+      console.log(
+        `[CachedNetCrs] ✅ Bundle load complete in ${tEnd - tStart}ms (vs ~4500ms network download!)`,
+      )
+
+      // Set dummy data (SRS already initialized in native)
+      this.g1Data = new Uint8Array(0)
+      this.g2Data = new Uint8Array(0)
+
+      return true
+    } catch (error) {
+      console.error(`[CachedNetCrs] ❌ Failed to load from bundle:`, error)
+      return false
+    }
+  }
+
+  /**
+   * Initialize CRS - try bundle first, fallback to cache/download
    */
   async init(onProgress?: ProgressCallback) {
     const tInitStart = Date.now()
+
+    // FAST PATH: Try bundled CRS first (eliminates 4.5s download!)
+    const loadedFromBundle = await this.tryLoadFromBundle()
+    if (loadedFromBundle) {
+      const tInitEnd = Date.now()
+      console.log(`[Perf][CRS][RN] BN254 init (BUNDLE): ${tInitEnd - tInitStart}ms 🚀`)
+      return
+    }
+
+    // SLOW PATH: Fallback to network download with filesystem caching
+    console.log(`[CachedNetCrs] 📥 Falling back to network download...`)
     const tEnsureStart = Date.now()
     await this.ensureCacheDir()
     const tEnsureEnd = Date.now()
@@ -214,26 +280,90 @@ export class CachedNetCrs {
 
 /**
  * Downloader for Grumpkin CRS from the web with filesystem caching
+ * Now with bundle-first loading strategy (eliminates network download!)
  */
 export class CachedNetGrumpkinCrs {
   private g1Data!: Uint8Array
   private cacheDir: string
+  private api?: BarretenbergApiNative
 
-  constructor(public readonly numPoints: number) {
+  constructor(
+    public readonly numPoints: number,
+    api?: BarretenbergApiNative,
+  ) {
     this.cacheDir = `${RNFS.LibraryDirectoryPath}/aztec-crs`
+    this.api = api
   }
 
-  static async new(numPoints: number, onProgress?: ProgressCallback) {
-    const crs = new CachedNetGrumpkinCrs(numPoints)
+  static async new(numPoints: number, onProgress?: ProgressCallback, api?: BarretenbergApiNative) {
+    const crs = new CachedNetGrumpkinCrs(numPoints, api)
     await crs.init(onProgress)
     return crs
   }
 
   /**
-   * Initialize CRS - download if not cached, load from cache otherwise
+   * Try to load CRS from bundled .local file (FAST - no network!)
+   * Returns true if successful, false if bundle not found
+   */
+  private async tryLoadFromBundle(): Promise<boolean> {
+    if (!this.api) {
+      return false
+    }
+
+    // Note: On iOS, RNFS doesn't expose MainBundlePath directly in TypeScript types
+    // but it exists at runtime. We cast to any to access it.
+    const MainBundlePath = (RNFS as any).MainBundlePath as string | undefined
+    if (!MainBundlePath) {
+      console.log(`[CachedNetGrumpkinCrs] 📦 MainBundlePath not available (non-iOS platform?)`)
+      return false
+    }
+
+    const bundlePath = `${MainBundlePath}/grumpkin.local`
+    const exists = await RNFS.exists(bundlePath)
+
+    if (!exists) {
+      console.log(`[CachedNetGrumpkinCrs] 📦 No bundled CRS found at ${bundlePath}`)
+      return false
+    }
+
+    try {
+      console.log(`[CachedNetGrumpkinCrs] 🚀 Loading Grumpkin SRS from bundle (FAST!)...`)
+      const tStart = Date.now()
+
+      // Let native code handle everything (deserialize + init)
+      await this.api.srsInitGrumpkinSrsFromBundle(bundlePath, this.numPoints)
+
+      const tEnd = Date.now()
+      console.log(
+        `[CachedNetGrumpkinCrs] ✅ Bundle load complete in ${tEnd - tStart}ms (vs ~300ms network download)`,
+      )
+
+      // Set dummy data (SRS already initialized in native)
+      this.g1Data = new Uint8Array(0)
+
+      return true
+    } catch (error) {
+      console.error(`[CachedNetGrumpkinCrs] ❌ Failed to load from bundle:`, error)
+      return false
+    }
+  }
+
+  /**
+   * Initialize CRS - try bundle first, fallback to cache/download
    */
   async init(onProgress?: ProgressCallback) {
     const tInitStart = Date.now()
+
+    // FAST PATH: Try bundled CRS first (eliminates network download!)
+    const loadedFromBundle = await this.tryLoadFromBundle()
+    if (loadedFromBundle) {
+      const tInitEnd = Date.now()
+      console.log(`[Perf][CRS][RN] Grumpkin init (BUNDLE): ${tInitEnd - tInitStart}ms 🚀`)
+      return
+    }
+
+    // SLOW PATH: Fallback to network download with filesystem caching
+    console.log(`[CachedNetGrumpkinCrs] 📥 Falling back to network download...`)
     const tEnsureStart = Date.now()
     await this.ensureCacheDir()
     const tEnsureEnd = Date.now()

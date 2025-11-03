@@ -11,6 +11,8 @@
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		13B07FC11A68108700A75B9A /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 13B07FB71A68108700A75B9A /* main.m */; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
+		543C094F2EB8A55A00039045 /* bn254.local in Resources */ = {isa = PBXBuildFile; fileRef = 543C094D2EB8A55A00039045 /* bn254.local */; };
+		543C09502EB8A55A00039045 /* grumpkin.local in Resources */ = {isa = PBXBuildFile; fileRef = 543C094E2EB8A55A00039045 /* grumpkin.local */; };
 		6161889882834AB7AAFF1165 /* noop-file.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F1A2EB0234740C0BBDAE994 /* noop-file.swift */; };
 		A5C7E0F633145EC46E20E30A /* libPods-walletmobile.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 4812CC34ECB33690DF8DD4F7 /* libPods-walletmobile.a */; };
 		B18059E884C0ABDD17F3DC3D /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC715A2D49A985799AEE119 /* ExpoModulesProvider.swift */; };
@@ -29,6 +31,8 @@
 		1AB03EBB1D4D47AF8DD49FC0 /* walletmobile-Bridging-Header.h */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.h; name = "walletmobile-Bridging-Header.h"; path = "walletmobile/walletmobile-Bridging-Header.h"; sourceTree = "<group>"; };
 		4812CC34ECB33690DF8DD4F7 /* libPods-walletmobile.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-walletmobile.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		49D4BDDF2E64378F933CF399 /* Pods-walletmobile.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-walletmobile.debug.xcconfig"; path = "Target Support Files/Pods-walletmobile/Pods-walletmobile.debug.xcconfig"; sourceTree = "<group>"; };
+		543C094D2EB8A55A00039045 /* bn254.local */ = {isa = PBXFileReference; lastKnownFileType = file; path = bn254.local; sourceTree = "<group>"; };
+		543C094E2EB8A55A00039045 /* grumpkin.local */ = {isa = PBXFileReference; lastKnownFileType = file; path = grumpkin.local; sourceTree = "<group>"; };
 		5F1A2EB0234740C0BBDAE994 /* noop-file.swift */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = "noop-file.swift"; path = "walletmobile/noop-file.swift"; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = walletmobile/SplashScreen.storyboard; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
@@ -85,6 +89,8 @@
 		83CBB9F61A601CBA00E9B192 = {
 			isa = PBXGroup;
 			children = (
+				543C094D2EB8A55A00039045 /* bn254.local */,
+				543C094E2EB8A55A00039045 /* grumpkin.local */,
 				13B07FAE1A68108700A75B9A /* walletmobile */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
@@ -200,6 +206,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				543C094F2EB8A55A00039045 /* bn254.local in Resources */,
+				543C09502EB8A55A00039045 /* grumpkin.local in Resources */,
 				BB2F792D24A3F905000567C9 /* Expo.plist in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,

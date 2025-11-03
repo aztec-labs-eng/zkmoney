@@ -416,6 +416,51 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
         }
     );
     
+    // Bundle loading functions (load from .local files - FAST!)
+    auto srsInitSrsFromBundle = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "srsInitSrsFromBundle"),
+        2, // argc: path (string), numPoints (number)
+        [](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+            if (count < 2 || !args[0].isString()) {
+                throw jsi::JSError(rt, "srsInitSrsFromBundle: expected (string path, number)");
+            }
+            
+            std::string path = args[0].asString(rt).utf8(rt);
+            uint32_t numPoints = (uint32_t)args[1].asNumber();
+            
+            bool success = bb_srs_init_srs_from_bundle(path.c_str(), numPoints);
+            
+            if (!success) {
+                throw jsi::JSError(rt, "bb_srs_init_srs_from_bundle failed");
+            }
+            
+            return jsi::Value::undefined();
+        }
+    );
+    
+    auto srsInitGrumpkinSrsFromBundle = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "srsInitGrumpkinSrsFromBundle"),
+        2, // argc: path (string), numPoints (number)
+        [](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+            if (count < 2 || !args[0].isString()) {
+                throw jsi::JSError(rt, "srsInitGrumpkinSrsFromBundle: expected (string path, number)");
+            }
+            
+            std::string path = args[0].asString(rt).utf8(rt);
+            uint32_t numPoints = (uint32_t)args[1].asNumber();
+            
+            bool success = bb_srs_init_grumpkin_srs_from_bundle(path.c_str(), numPoints);
+            
+            if (!success) {
+                throw jsi::JSError(rt, "bb_srs_init_grumpkin_srs_from_bundle failed");
+            }
+            
+            return jsi::Value::undefined();
+        }
+    );
+    
     // ========================================================================
     // Gate Counting (async - can take a few seconds)
     // ========================================================================
@@ -2004,11 +2049,13 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     // Install on globalThis.__bbnative
     jsi::Object bbnative(runtime);
     
-    // Proving & SRS (5)
+    // Proving & SRS (7)
     bbnative.setProperty(runtime, "acirProveAztecClient", std::move(acirProve));
     bbnative.setProperty(runtime, "acirProveAztecClientV2", std::move(acirProveV2));
     bbnative.setProperty(runtime, "srsInitSrs", std::move(srsInitSrs));
     bbnative.setProperty(runtime, "srsInitGrumpkinSrs", std::move(srsInitGrumpkinSrs));
+    bbnative.setProperty(runtime, "srsInitSrsFromBundle", std::move(srsInitSrsFromBundle));
+    bbnative.setProperty(runtime, "srsInitGrumpkinSrsFromBundle", std::move(srsInitGrumpkinSrsFromBundle));
     bbnative.setProperty(runtime, "acirGatesAztecClient", std::move(acirGatesAztecClient));
     
     // VK Serialization (1)
@@ -2062,8 +2109,8 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     runtime.global().setProperty(runtime, "__bbnative", std::move(bbnative));
     
     NSLog(@"[BBNativeJSI] ✅ JSI bindings installed on globalThis.__bbnative (all async with Promise)");
-    NSLog(@"[BBNativeJSI] ✅ Installed 34 methods:");
-    NSLog(@"[BBNativeJSI]    - Proving & SRS (5) - includes OPTIMIZED V2!");
+    NSLog(@"[BBNativeJSI] ✅ Installed 36 methods:");
+    NSLog(@"[BBNativeJSI]    - Proving & SRS (7) - includes OPTIMIZED V2 + BUNDLE loading!");
     NSLog(@"[BBNativeJSI]    - Pedersen (4), Poseidon2 (3), Blake2s (2)");
     NSLog(@"[BBNativeJSI]    - AES (2), BN254 (1)");
     NSLog(@"[BBNativeJSI]    - Grumpkin ECC (5), ECDSA (4)");

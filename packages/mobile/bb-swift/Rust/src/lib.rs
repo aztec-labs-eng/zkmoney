@@ -34,6 +34,9 @@ use bb_rs::barretenberg_api::{
 // Optimized witness processing module (eliminates 4+ seconds of JS overhead)
 mod witness_processing;
 
+// Local SRS loading from bundled files (eliminates 4.5+ seconds of network download)
+mod local_srs;
+
 /// Struct to hold proof and verification key returned from acir_prove_aztec_client
 pub struct ProofAndVk {
     pub proof: Vec<u8>,
@@ -192,6 +195,10 @@ mod ffi {
         // SRS initialization
         fn srs_init_srs_swift(points_buf: &[u8], num_points: u32, g2_point_buf: &[u8]);
         fn srs_init_grumpkin_srs_swift(points_buf: &[u8], num_points: u32);
+        
+        // SRS initialization from bundled files (fast local loading)
+        fn srs_init_srs_from_bundle_swift(path: &str, num_points: u32) -> Result<(), String>;
+        fn srs_init_grumpkin_srs_from_bundle_swift(path: &str, num_points: u32) -> Result<(), String>;
     }
 }
 
@@ -715,6 +722,17 @@ pub fn srs_init_grumpkin_srs_swift(points_buf: &[u8], num_points: u32) {
     unsafe {
         init_grumpkin_srs(points_buf, num_points);
     }
+}
+
+/// Initialize BN254 SRS from bundled .local file (fast, no network!)
+/// This eliminates 4.5+ seconds of network download time on first run
+pub fn srs_init_srs_from_bundle_swift(path: &str, num_points: u32) -> Result<(), String> {
+    local_srs::init_srs_from_bundle(path, num_points)
+}
+
+/// Initialize Grumpkin SRS from bundled .local file (fast, no network!)
+pub fn srs_init_grumpkin_srs_from_bundle_swift(path: &str, num_points: u32) -> Result<(), String> {
+    local_srs::init_grumpkin_srs_from_bundle(path, num_points)
 }
 
 // ============================================================================
@@ -1620,6 +1638,70 @@ pub extern "C" fn bb_srs_init_grumpkin_srs(
         Ok(_) => true,
         Err(e) => {
             eprintln!("[bb_srs_init_grumpkin_srs] ERROR: Panicked: {:?}", e);
+            false
+        }
+    }
+}
+
+/// Initialize BN254 SRS from bundled .local file (C FFI for JSI)
+#[no_mangle]
+pub extern "C" fn bb_srs_init_srs_from_bundle(
+    path_ptr: *const std::os::raw::c_char,
+    num_points: u32,
+) -> bool {
+    if path_ptr.is_null() {
+        eprintln!("[bb_srs_init_srs_from_bundle] ERROR: Null path pointer");
+        return false;
+    }
+    
+    let result = std::panic::catch_unwind(|| {
+        let path_cstr = unsafe { std::ffi::CStr::from_ptr(path_ptr) };
+        let path = path_cstr.to_str()
+            .expect("Failed to convert path to UTF-8");
+        
+        local_srs::init_srs_from_bundle(path, num_points)
+    });
+    
+    match result {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            eprintln!("[bb_srs_init_srs_from_bundle] ERROR: {}", e);
+            false
+        }
+        Err(e) => {
+            eprintln!("[bb_srs_init_srs_from_bundle] ERROR: Panicked: {:?}", e);
+            false
+        }
+    }
+}
+
+/// Initialize Grumpkin SRS from bundled .local file (C FFI for JSI)
+#[no_mangle]
+pub extern "C" fn bb_srs_init_grumpkin_srs_from_bundle(
+    path_ptr: *const std::os::raw::c_char,
+    num_points: u32,
+) -> bool {
+    if path_ptr.is_null() {
+        eprintln!("[bb_srs_init_grumpkin_srs_from_bundle] ERROR: Null path pointer");
+        return false;
+    }
+    
+    let result = std::panic::catch_unwind(|| {
+        let path_cstr = unsafe { std::ffi::CStr::from_ptr(path_ptr) };
+        let path = path_cstr.to_str()
+            .expect("Failed to convert path to UTF-8");
+        
+        local_srs::init_grumpkin_srs_from_bundle(path, num_points)
+    });
+    
+    match result {
+        Ok(Ok(())) => true,
+        Ok(Err(e)) => {
+            eprintln!("[bb_srs_init_grumpkin_srs_from_bundle] ERROR: {}", e);
+            false
+        }
+        Err(e) => {
+            eprintln!("[bb_srs_init_grumpkin_srs_from_bundle] ERROR: Panicked: {:?}", e);
             false
         }
     }

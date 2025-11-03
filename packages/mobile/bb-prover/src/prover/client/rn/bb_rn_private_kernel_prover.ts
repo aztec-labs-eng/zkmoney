@@ -175,30 +175,54 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
       const grumpkinSize = 2 ** 16 + 1 // ~65537 points for Grumpkin (4 MB G1 data)
 
       console.log(
-        `[BBRNPrivateKernelProver] 📥 Downloading/loading BN254 CRS (${srsSize} points)...`,
+        `[BBRNPrivateKernelProver] 📥 Loading BN254 CRS (${srsSize} points) - trying bundle first...`,
       )
       const tBnLoadStart = Date.now()
-      const crs = await Crs.new(srsSize, onProgress)
+      // Pass this.api to enable bundle-first loading (eliminates 4.5s network download!)
+      const crs = await Crs.new(srsSize, onProgress, this.api)
       const tBnLoadEnd = Date.now()
 
-      console.log(`[BBRNPrivateKernelProver] Initializing BN254 SRS in native library...`)
-      const tBnInitStart = Date.now()
-      await this.api.srsInitSrs(crs.getG1Data(), srsSize, crs.getG2Data())
-      const tBnInitEnd = Date.now()
-      console.log(`[BBRNPrivateKernelProver] ✅ BN254 SRS initialized`)
+      // Initialize timing variables
+      let tBnInitStart = tBnLoadEnd
+      let tBnInitEnd = tBnLoadEnd
+
+      // Only init from data if we didn't load from bundle (bundle loading handles init internally)
+      if (crs.getG1Data().length > 0) {
+        console.log(`[BBRNPrivateKernelProver] Initializing BN254 SRS in native library...`)
+        tBnInitStart = Date.now()
+        await this.api.srsInitSrs(crs.getG1Data(), srsSize, crs.getG2Data())
+        tBnInitEnd = Date.now()
+        console.log(
+          `[BBRNPrivateKernelProver] ✅ BN254 SRS initialized from data (${tBnInitEnd - tBnInitStart}ms)`,
+        )
+      } else {
+        console.log(`[BBRNPrivateKernelProver] ✅ BN254 SRS already initialized from bundle`)
+      }
 
       console.log(
-        `[BBRNPrivateKernelProver] 📥 Downloading/loading Grumpkin CRS (${grumpkinSize} points)...`,
+        `[BBRNPrivateKernelProver] 📥 Loading Grumpkin CRS (${grumpkinSize} points) - trying bundle first...`,
       )
       const tGrLoadStart = Date.now()
-      const grumpkinCrs = await GrumpkinCrs.new(grumpkinSize, onProgress)
+      // Pass this.api to enable bundle-first loading
+      const grumpkinCrs = await GrumpkinCrs.new(grumpkinSize, onProgress, this.api)
       const tGrLoadEnd = Date.now()
 
-      console.log(`[BBRNPrivateKernelProver] Initializing Grumpkin SRS in native library...`)
-      const tGrInitStart = Date.now()
-      await this.api.srsInitGrumpkinSrs(grumpkinCrs.getG1Data(), grumpkinSize)
-      const tGrInitEnd = Date.now()
-      console.log(`[BBRNPrivateKernelProver] ✅ Grumpkin SRS initialized`)
+      // Initialize timing variables
+      let tGrInitStart = tGrLoadEnd
+      let tGrInitEnd = tGrLoadEnd
+
+      // Only init from data if we didn't load from bundle
+      if (grumpkinCrs.getG1Data().length > 0) {
+        console.log(`[BBRNPrivateKernelProver] Initializing Grumpkin SRS in native library...`)
+        tGrInitStart = Date.now()
+        await this.api.srsInitGrumpkinSrs(grumpkinCrs.getG1Data(), grumpkinSize)
+        tGrInitEnd = Date.now()
+        console.log(
+          `[BBRNPrivateKernelProver] ✅ Grumpkin SRS initialized from data (${tGrInitEnd - tGrInitStart}ms)`,
+        )
+      } else {
+        console.log(`[BBRNPrivateKernelProver] ✅ Grumpkin SRS already initialized from bundle`)
+      }
 
       this.crsInitialized = true
       console.log(`[BBRNPrivateKernelProver] ✅ CRS initialization complete`)

@@ -9,7 +9,7 @@ source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb3
 dependencies = [
  "acir_field",
  "base64",
- "bincode",
+ "bincode 2.0.1",
  "brillig",
  "color-eyre",
  "flate2",
@@ -318,6 +318,7 @@ dependencies = [
  "acir_field",
  "acvm",
  "bb_rs",
+ "bincode 1.3.3",
  "flate2",
  "rmp-serde",
  "serde",
@@ -326,6 +327,15 @@ dependencies = [
  "swift-bridge-build",
  "thiserror",
  "tracing",
+]
+
+[[package]]
+name = "bincode"
+version = "1.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

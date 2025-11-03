@@ -112,6 +112,16 @@ public func srs_init_srs_swift(_ points_buf: UnsafeBufferPointer<UInt8>, _ num_p
 public func srs_init_grumpkin_srs_swift(_ points_buf: UnsafeBufferPointer<UInt8>, _ num_points: UInt32) {
     __swift_bridge__$srs_init_grumpkin_srs_swift(points_buf.toFfiSlice(), num_points)
 }
+public func srs_init_srs_from_bundle_swift<GenericToRustStr: ToRustStr>(_ path: GenericToRustStr, _ num_points: UInt32) throws -> () {
+    return path.toRustStr({ pathAsRustStr in
+        try { let val = __swift_bridge__$srs_init_srs_from_bundle_swift(pathAsRustStr, num_points); if val != nil { throw RustString(ptr: val!) } else { return } }()
+    })
+}
+public func srs_init_grumpkin_srs_from_bundle_swift<GenericToRustStr: ToRustStr>(_ path: GenericToRustStr, _ num_points: UInt32) throws -> () {
+    return path.toRustStr({ pathAsRustStr in
+        try { let val = __swift_bridge__$srs_init_grumpkin_srs_from_bundle_swift(pathAsRustStr, num_points); if val != nil { throw RustString(ptr: val!) } else { return } }()
+    })
+}
 
 public class ProofAndVk: ProofAndVkRefMut {
     var isOwned: Bool = true

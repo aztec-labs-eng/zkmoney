@@ -1039,6 +1039,74 @@ export class BarretenbergApiNative {
     return
   }
 
+  /**
+   * Initialize BN254 SRS from bundled .local file (FAST - no network!)
+   * This eliminates 4.5+ seconds of network download on first run
+   * @param bundlePath - Path to bn254.local in app bundle
+   * @param numPoints - Number of points to use
+   */
+  async srsInitSrsFromBundle(bundlePath: string, numPoints: number): Promise<void> {
+    console.log(
+      `[BarretenbergApiNative] 🚀 srsInitSrsFromBundle: path=${bundlePath} numPoints=${numPoints}`,
+    )
+    const tStart = Date.now()
+
+    // JSI fast-path (synchronous, ~100ms)
+    if (hasJSI) {
+      jsi.srsInitSrsFromBundle(bundlePath, numPoints)
+      const tEnd = Date.now()
+      console.log(
+        `[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrsFromBundle total=${tEnd - tStart}ms (from bundle via JSI!)`,
+      )
+      return
+    }
+
+    // Fallback to Promise bridge (shouldn't happen, but for completeness)
+    console.log(`[BarretenbergApiNative] 🔽 Using legacy Promise bridge for srsInitSrsFromBundle`)
+    const inArgs = [bundlePath, numPoints]
+    const outTypes: OutputType[] = []
+    await this.callNative("srs_init_srs_from_bundle", inArgs, outTypes)
+    const tEnd = Date.now()
+    console.log(
+      `[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrsFromBundle total=${tEnd - tStart}ms (from bundle!)`,
+    )
+  }
+
+  /**
+   * Initialize Grumpkin SRS from bundled .local file (FAST - no network!)
+   * This eliminates network download time
+   * @param bundlePath - Path to grumpkin.local in app bundle
+   * @param numPoints - Number of points to use
+   */
+  async srsInitGrumpkinSrsFromBundle(bundlePath: string, numPoints: number): Promise<void> {
+    console.log(
+      `[BarretenbergApiNative] 🚀 srsInitGrumpkinSrsFromBundle: path=${bundlePath} numPoints=${numPoints}`,
+    )
+    const tStart = Date.now()
+
+    // JSI fast-path (synchronous, ~20ms)
+    if (hasJSI) {
+      jsi.srsInitGrumpkinSrsFromBundle(bundlePath, numPoints)
+      const tEnd = Date.now()
+      console.log(
+        `[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrsFromBundle total=${tEnd - tStart}ms (from bundle via JSI!)`,
+      )
+      return
+    }
+
+    // Fallback to Promise bridge (shouldn't happen, but for completeness)
+    console.log(
+      `[BarretenbergApiNative] 🔽 Using legacy Promise bridge for srsInitGrumpkinSrsFromBundle`,
+    )
+    const inArgs = [bundlePath, numPoints]
+    const outTypes: OutputType[] = []
+    await this.callNative("srs_init_grumpkin_srs_from_bundle", inArgs, outTypes)
+    const tEnd = Date.now()
+    console.log(
+      `[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrsFromBundle total=${tEnd - tStart}ms (from bundle!)`,
+    )
+  }
+
   // async testThreads(threads: number, iterations: number): Promise<number> {
   //   const inArgs = [threads, iterations]
   //   const outTypes: OutputType[] = [NumberDeserializer()]
