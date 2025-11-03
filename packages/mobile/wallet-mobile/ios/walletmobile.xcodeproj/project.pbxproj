@@ -391,6 +391,14 @@
 					"-ObjC",
 					"-lc++",
 				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"-force_load",
+					"\"/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/wallet-mobile/ios/../../bb-swift/Frameworks/BBSwift.xcframework/ios-simulator-arm64/libBBSwiftLib.a\"",
+					"\"/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/wallet-mobile/ios/../../acvm_rn_js/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/libacvmrn.a\"",
+					"\"/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/wallet-mobile/ios/../../noirc_abi_rn/XCFrameworks/NoircAbiRN.xcframework/ios-arm64-simulator/libnoirc_abi_rn.a\"",
+					"-Wl,-commons,use_dylibs",
+				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = com.anonymous.walletmobile;
 				PRODUCT_NAME = walletmobile;
@@ -525,6 +533,7 @@
 					"$(inherited)",
 					" ",
 				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "";
 				REACT_NATIVE_PATH = "${PODS_ROOT}/../../node_modules/react-native";
 				SDKROOT = iphoneos;
 				USE_HERMES = true;

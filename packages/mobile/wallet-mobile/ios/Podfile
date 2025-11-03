@@ -157,16 +157,16 @@ target 'walletmobile' do
         }
       ]
       
-      # Add LMDB library (required by bb-swift)
-      lmdb_sim_path = File.join(__dir__, '..', '..', 'bb-swift', 'Rust', 'target', 'aarch64-apple-ios-sim', 'release', 'liblmdb.a')
-      if File.exist?(lmdb_sim_path)
-        xcframeworks << {
-          :root => File.join(__dir__, '..', '..', 'bb-swift', 'Rust', 'target'),
-          :lib  => 'liblmdb.a',
-          :sim_dirs => ['aarch64-apple-ios-sim/release'],
-          :device_dirs => []
-        }
-      end
+      # # Add LMDB library (required by bb-swift)
+      # lmdb_sim_path = File.join(__dir__, '..', '..', 'bb-swift', 'Rust', 'target', 'aarch64-apple-ios-sim', 'release', 'liblmdb.a')
+      # if File.exist?(lmdb_sim_path)
+      #   xcframeworks << {
+      #     :root => File.join(__dir__, '..', '..', 'bb-swift', 'Rust', 'target'),
+      #     :lib  => 'liblmdb.a',
+      #     :sim_dirs => ['aarch64-apple-ios-sim/release'],
+      #     :device_dirs => []
+      #   }
+      # end
 
       aggregate_target.xcconfigs.each do |config_name, _config_file|
         config_path = aggregate_target.xcconfig_path(config_name)
@@ -190,7 +190,8 @@ target 'walletmobile' do
             next unless File.exist?(lib_path)
 
             # Only force-load BBSwift and LMDB, link others normally to avoid duplicate compiler-rt symbols
-            if xc[:lib].include?('BBSwiftLib') || xc[:lib].include?('lmdb')
+            # if xc[:lib].include?('BBSwiftLib') || xc[:lib].include?('lmdb')
+            if xc[:lib].include?('BBSwiftLib')
               contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
             else
               # For ACVMRN and NoircAbiRN, use regular linking (they're already in LIBRARY_SEARCH_PATHS)

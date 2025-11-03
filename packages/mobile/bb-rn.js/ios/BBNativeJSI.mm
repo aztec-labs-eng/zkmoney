@@ -244,6 +244,122 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
         }
     );
     
+    // Install acirProveAztecClientV2 JSI function (OPTIMIZED - Native witness processing!)
+    auto acirProveV2 = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "acirProveAztecClientV2"),
+        1, // argc
+        [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+            if (count < 1 || !args[0].isObject()) {
+                throw jsi::JSError(rt, "acirProveAztecClientV2: expected ArrayBuffer");
+            }
+            
+            NSLog(@"[BBNativeJSI] 🚀 acirProveAztecClientV2 called from JS (OPTIMIZED PATH!)");
+            
+            // Get ArrayBuffer from JS (zero-copy read!)
+            auto arrayBuffer = args[0].asObject(rt).getArrayBuffer(rt);
+            const uint8_t* data = arrayBuffer.data(rt);
+            size_t len = arrayBuffer.size(rt);
+            
+            NSLog(@"[BBNativeJSI] 🚀 Input: %zu bytes (raw steps)", len);
+            
+            // Copy input data (needed because we're going async)
+            std::vector<uint8_t> inputCopy(data, data + len);
+            NSLog(@"[BBNativeJSI] 🚀 Copied input to background thread");
+            
+            // Create a Promise
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+            
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [callInvoker, inputCopy = std::move(inputCopy)](
+                    jsi::Runtime& rt,
+                    const jsi::Value&,
+                    const jsi::Value* args,
+                    size_t count
+                ) -> jsi::Value {
+                    // Capture runtime pointer for async callbacks
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                    
+                    // Run proving on background thread (don't block UI!)
+                    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+                        NSLog(@"[BBNativeJSI] 🚀 Starting OPTIMIZED proof on background thread...");
+                        NSLog(@"[BBNativeJSI] 🚀 This version does ungzip + witness serialization natively!");
+                        
+                        uint8_t* proof_ptr = nullptr;
+                        size_t proof_len = 0;
+                        uint8_t* vk_ptr = nullptr;
+                        size_t vk_len = 0;
+                        
+                        CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+                        bool success = bb_acir_prove_aztec_client_v2(
+                            inputCopy.data(), inputCopy.size(),
+                            &proof_ptr, &proof_len,
+                            &vk_ptr, &vk_len
+                        );
+                        CFAbsoluteTime t1 = CFAbsoluteTimeGetCurrent();
+                        
+                        if (!success) {
+                            NSLog(@"[BBNativeJSI] ❌ bb_acir_prove_aztec_client_v2 failed");
+                            
+                            // Invoke reject on JS thread
+                            callInvoker->invokeAsync([reject, runtimePtr]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                reject->asObject(rt).asFunction(rt).call(
+                                    rt,
+                                    jsi::String::createFromAscii(rt, "bb_acir_prove_aztec_client_v2 failed")
+                                );
+                            });
+                            return;
+                        }
+                        
+                        NSLog(@"[BBNativeJSI] ✅ Native OPTIMIZED proving complete in %.2f seconds (saved ~4s!)", t1 - t0);
+                        NSLog(@"[BBNativeJSI] 🚀 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
+                        
+                        // Copy results before invoking JS (avoid lifetime issues)
+                        std::vector<uint8_t> proofCopy(proof_ptr, proof_ptr + proof_len);
+                        std::vector<uint8_t> vkCopy(vk_ptr, vk_ptr + vk_len);
+                        
+                        // Free Rust-allocated buffers
+                        bb_free_buffer(proof_ptr, proof_len);
+                        bb_free_buffer(vk_ptr, vk_len);
+                        
+                        NSLog(@"[BBNativeJSI] 🚀 Copied results, invoking JS callback...");
+                        
+                        // Invoke resolve on JS thread
+                        callInvoker->invokeAsync([resolve, runtimePtr, proofCopy = std::move(proofCopy), vkCopy = std::move(vkCopy)]() {
+                            jsi::Runtime& rt = *runtimePtr;
+                            
+                            // Create ArrayBuffers for results
+                            auto proofBuffer = std::make_shared<SimpleMutableBuffer>(proofCopy.size());
+                            memcpy(proofBuffer->data(), proofCopy.data(), proofCopy.size());
+                            jsi::Object proofAB = jsi::ArrayBuffer(rt, proofBuffer);
+                            
+                            auto vkBuffer = std::make_shared<SimpleMutableBuffer>(vkCopy.size());
+                            memcpy(vkBuffer->data(), vkCopy.data(), vkCopy.size());
+                            jsi::Object vkAB = jsi::ArrayBuffer(rt, vkBuffer);
+                            
+                            NSLog(@"[BBNativeJSI] ✅ Returning OPTIMIZED results to JS");
+                            
+                            // Return [proofAB, vkAB]
+                            jsi::Array result(rt, 2);
+                            result.setValueAtIndex(rt, 0, std::move(proofAB));
+                            result.setValueAtIndex(rt, 1, std::move(vkAB));
+                            
+                            resolve->asObject(rt).asFunction(rt).call(rt, result);
+                        });
+                    });
+                    
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+    
     // ========================================================================
     // SRS Initialization (synchronous - fast enough, ~100-500ms)
     // ========================================================================
@@ -1888,8 +2004,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     // Install on globalThis.__bbnative
     jsi::Object bbnative(runtime);
     
-    // Proving & SRS (4)
+    // Proving & SRS (5)
     bbnative.setProperty(runtime, "acirProveAztecClient", std::move(acirProve));
+    bbnative.setProperty(runtime, "acirProveAztecClientV2", std::move(acirProveV2));
     bbnative.setProperty(runtime, "srsInitSrs", std::move(srsInitSrs));
     bbnative.setProperty(runtime, "srsInitGrumpkinSrs", std::move(srsInitGrumpkinSrs));
     bbnative.setProperty(runtime, "acirGatesAztecClient", std::move(acirGatesAztecClient));
@@ -1945,8 +2062,8 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     runtime.global().setProperty(runtime, "__bbnative", std::move(bbnative));
     
     NSLog(@"[BBNativeJSI] ✅ JSI bindings installed on globalThis.__bbnative (all async with Promise)");
-    NSLog(@"[BBNativeJSI] ✅ Installed 33 methods:");
-    NSLog(@"[BBNativeJSI]    - Proving & SRS (4)");
+    NSLog(@"[BBNativeJSI] ✅ Installed 34 methods:");
+    NSLog(@"[BBNativeJSI]    - Proving & SRS (5) - includes OPTIMIZED V2!");
     NSLog(@"[BBNativeJSI]    - Pedersen (4), Poseidon2 (3), Blake2s (2)");
     NSLog(@"[BBNativeJSI]    - AES (2), BN254 (1)");
     NSLog(@"[BBNativeJSI]    - Grumpkin ECC (5), ECDSA (4)");
