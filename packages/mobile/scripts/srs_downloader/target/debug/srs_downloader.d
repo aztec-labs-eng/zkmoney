@@ -1,1 +1,0 @@
-/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/scripts/srs_downloader/target/debug/srs_downloader: /Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/scripts/srs_downloader/src/main.rs
