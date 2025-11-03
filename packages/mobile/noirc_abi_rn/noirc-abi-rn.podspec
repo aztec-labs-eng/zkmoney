@@ -15,12 +15,16 @@ Pod::Spec.new do |s|
   s.platforms    = { :ios => "15.1" }
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
-  s.source_files = 'ios/NoircAbiNative.{h,m,swift}'
+  s.source_files = [
+    'ios/NoircAbiNative.{h,m,mm,swift}',
+    'ios/NoircAbiNativeJSI.{h,mm}'  # JSI bridge for zero-copy
+  ]
   s.requires_arc = true
 
   # React Native dependencies (New Architecture compatible)
   s.dependency "React"
   s.dependency "React-callinvoker"
+  s.dependency "ReactCommon/turbomodule/core"  # JSI support
   
   if fabric_enabled
     install_modules_dependencies(s)
@@ -48,6 +52,11 @@ Pod::Spec.new do |s|
   # Expose XCFramework headers to Swift via search paths
   s.xcconfig = {
     'HEADER_SEARCH_PATHS' => '"$(PODS_TARGET_SRCROOT)/XCFrameworks/NoircAbiRN.xcframework/ios-arm64-simulator/Headers" "$(PODS_TARGET_SRCROOT)/XCFrameworks/NoircAbiRN.xcframework/ios-arm64/Headers"'
+  }
+  
+  # C++ compile flags for JSI
+  s.pod_target_xcconfig = {
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17'
   }
 end
 

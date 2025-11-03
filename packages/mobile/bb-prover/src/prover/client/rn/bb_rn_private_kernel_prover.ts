@@ -1,6 +1,7 @@
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import type { CircuitSimulator } from "@aztec/simulator/client"
 import type { PrivateExecutionStep } from "@aztec/stdlib/kernel"
+import type { Fr } from "@aztec/foundation/fields"
 import { ClientIvcProof } from "@aztec/stdlib/proofs"
 import { serializeWitness } from "@aztec/noir-noirc_abi"
 import { Encoder } from "msgpackr/pack"
@@ -24,30 +25,30 @@ type RNExecutionStep = {
   vk: Uint8Array
 }
 
-async function toRNExecutionStep(step: PrivateExecutionStep): Promise<RNExecutionStep> {
-  const t0 = Date.now()
+// async function toRNExecutionStep(step: PrivateExecutionStep): Promise<RNExecutionStep> {
+//   const t0 = Date.now()
 
-  // Decompress bytecode (fast - native zlib)
-  const bytecode = ungzip(step.bytecode)
-  const t1 = Date.now()
+//   // Decompress bytecode (fast - native zlib)
+//   const bytecode = ungzip(step.bytecode)
+//   const t1 = Date.now()
 
-  // Serialize witness using native library (FAST - single call, no JS overhead)
-  // This returns gzipped witness data, so we decompress it
-  const witness = ungzip(await serializeWitness(step.witness))
-  const t2 = Date.now()
+//   // Serialize witness using native library (FAST - single call, no JS overhead)
+//   // This returns gzipped witness data, so we decompress it
+//   const witness = ungzip(await serializeWitness(step.witness))
+//   const t2 = Date.now()
 
-  // eslint-disable-next-line no-console
-  console.log(
-    `[Perf][Step] ${step.functionName}: ungzip=${t1 - t0}ms, serialize+ungzip=${t2 - t1}ms`,
-  )
+//   // eslint-disable-next-line no-console
+//   console.log(
+//     `[Perf][Step] ${step.functionName}: ungzip=${t1 - t0}ms, serialize+ungzip=${t2 - t1}ms`,
+//   )
 
-  return {
-    functionName: step.functionName,
-    bytecode,
-    witness,
-    vk: step.vk,
-  }
-}
+//   return {
+//     functionName: step.functionName,
+//     bytecode,
+//     witness,
+//     vk: step.vk,
+//   }
+// }
 
 function packSteps(steps: RNExecutionStep[]): Uint8Array {
   return new Encoder({ useRecords: false }).pack(steps)
@@ -73,32 +74,75 @@ type RawExecutionStep = {
   vk: Uint8Array
 }
 
+// /**
+//  * Convert WitnessMap to binary format for efficient MessagePack encoding
+//  *
+//  * Format: For each entry, write 4 bytes (index) + 32 bytes (field element)
+//  * This is fast to encode/decode and avoids MessagePack's string overhead
+//  *
+//  * @param witness - The witness map to convert
+//  * @returns Binary buffer with all witness entries
+//  */
+// function witnessMapToBytes(witness: Map<number, string>): Uint8Array {
+//   const entries = Array.from(witness.entries())
+//   const buffer = new Uint8Array(entries.length * 36) // 4 bytes index + 32 bytes value
+//   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+
+//   let offset = 0
+//   for (const [index, hexValue] of entries) {
+//     // Write index as big-endian u32
+//     view.setUint32(offset, index, false)
+//     offset += 4
+
+//     // Convert hex string to 32 bytes
+//     const hex = hexValue.startsWith("0x") ? hexValue.slice(2) : hexValue
+//     const padded = hex.padStart(64, "0")
+//     for (let i = 0; i < 32; i++) {
+//       buffer[offset++] = parseInt(padded.substr(i * 2, 2), 16)
+//     }
+//   }
+
+//   return buffer
+// }
+
 /**
  * Convert WitnessMap to binary format for efficient MessagePack encoding
  *
  * Format: For each entry, write 4 bytes (index) + 32 bytes (field element)
  * This is fast to encode/decode and avoids MessagePack's string overhead
  *
- * @param witness - The witness map to convert
+ * @param witness - The witness map to convert (can contain Fr objects or hex strings)
  * @returns Binary buffer with all witness entries
  */
-function witnessMapToBytes(witness: Map<number, string>): Uint8Array {
+function witnessMapToBytes(witness: Map<number, string | Fr>): Uint8Array {
   const entries = Array.from(witness.entries())
   const buffer = new Uint8Array(entries.length * 36) // 4 bytes index + 32 bytes value
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
 
   let offset = 0
-  for (const [index, hexValue] of entries) {
+  for (const [index, value] of entries) {
     // Write index as big-endian u32
     view.setUint32(offset, index, false)
     offset += 4
 
-    // Convert hex string to 32 bytes
-    const hex = hexValue.startsWith("0x") ? hexValue.slice(2) : hexValue
-    const padded = hex.padStart(64, "0")
-    for (let i = 0; i < 32; i++) {
-      buffer[offset++] = parseInt(padded.substr(i * 2, 2), 16)
+    // Convert value to 32 bytes
+    let fieldBytes: Uint8Array
+    if (typeof value === "string") {
+      // Handle hex string (legacy path)
+      const hex = value.startsWith("0x") ? value.slice(2) : value
+      const padded = hex.padStart(64, "0")
+      fieldBytes = new Uint8Array(32)
+      for (let i = 0; i < 32; i++) {
+        fieldBytes[i] = parseInt(padded.substr(i * 2, 2), 16)
+      }
+    } else {
+      // Handle Fr object (FAST PATH! - direct buffer access)
+      fieldBytes = new Uint8Array(value.toBuffer())
     }
+
+    // Write field bytes
+    buffer.set(fieldBytes, offset)
+    offset += 32
   }
 
   return buffer

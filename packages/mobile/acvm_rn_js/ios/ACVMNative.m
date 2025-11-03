@@ -30,4 +30,9 @@ RCT_EXTERN_METHOD(executeProtocolCircuit:(NSString *)base64Acir
 
 @end
 
+// JSI module for zero-copy ArrayBuffer communication
+@interface RCT_EXTERN_MODULE(ACVMNativeJSI, NSObject)
+RCT_EXTERN_METHOD(install)
+@end
+
 

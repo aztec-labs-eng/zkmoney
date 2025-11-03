@@ -346,6 +346,8 @@
 			baseConfigurationReference = 49D4BDDF2E64378F933CF399 /* Pods-walletmobile.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_CXX_LIBRARY = "libc++";
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = walletmobile/walletmobile.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
@@ -383,6 +385,8 @@
 			baseConfigurationReference = E47E5FA5F25EABBBD31316DB /* Pods-walletmobile.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++20";
+				CLANG_CXX_LIBRARY = "libc++";
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = walletmobile/walletmobile.entitlements;
 				CURRENT_PROJECT_VERSION = 1;

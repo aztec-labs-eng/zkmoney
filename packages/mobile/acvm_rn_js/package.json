@@ -25,14 +25,13 @@
     "react-native": "^0.74"
   },
   "dependencies": {
+    "msgpackr": "^1.11.5",
     "tslib": "^2.4.0"
   },
   "devDependencies": {
-    "react-native": "0.74.5", 
-    "react": "18.2.0",
     "@types/node": "^22.15.17",
+    "react": "18.2.0",
+    "react-native": "0.74.5",
     "typescript": "^5.3.3"
   }
 }
-
-

@@ -271,14 +271,16 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
       foreignCallHandler,
     )
     const t2 = Date.now()
-    const output = await convertOutputs(outputWitness.witness, compiledCircuit.abi)
+    // ⚡ OPTIMIZATION: Pass entire outputWitness object to enable binary path
+    // If witnessBinary is present, convertOutputs will use it directly (saves ~130ms!)
+    const output = await convertOutputs(outputWitness as any, compiledCircuit.abi)
     const t3 = Date.now()
     const abiEncodeMs = t1 - t0
     const execMs = (outputWitness as any).duration ?? t2 - t1
     const abiDecodeMs = t3 - t2
-    // this.log.info(
-    //   `[Perf][Kernel][generate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
-    // )
+    this.log.info(
+      `[Perf][Kernel][generate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
+    )
 
     // this.log.debug(`Generated witness for ${circuitType}`, {
     //   eventName: "circuit-witness-generation",

@@ -4,8 +4,14 @@
 #import <React/RCTLinkingManager.h>
 #import <React/RCTBridge+Private.h>
 
-// Import BBNativeJSI to ensure it's registered
+// Import JSI modules to ensure they're registered
 @interface BBNativeJSI : NSObject
+@end
+
+@interface ACVMNativeJSI : NSObject
+@end
+
+@interface NoircAbiNativeJSI : NSObject
 @end
 
 @implementation AppDelegate

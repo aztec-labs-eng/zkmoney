@@ -25,6 +25,7 @@
     "react-native": "^0.74"
   },
   "dependencies": {
+    "msgpackr": "^1.11.5",
     "tslib": "^2.4.0"
   },
   "devDependencies": {

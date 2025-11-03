@@ -15,12 +15,16 @@ Pod::Spec.new do |s|
   s.platforms    = { :ios => "15.1" }
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
-  s.source_files = 'ios/ACVMNative.{h,m,mm,swift}'
+  s.source_files = [
+    'ios/ACVMNative.{h,m,mm,swift}',
+    'ios/ACVMNativeJSI.{h,mm}'  # JSI bridge for zero-copy
+  ]
   s.requires_arc = true
 
   # React Native dependencies (New Architecture compatible)
   s.dependency "React"
   s.dependency "React-callinvoker"
+  s.dependency "ReactCommon/turbomodule/core"  # JSI support
   
   if fabric_enabled
     install_modules_dependencies(s)
@@ -45,8 +49,16 @@ Pod::Spec.new do |s|
   # Public header for umbrella import
   s.public_header_files = 'ios/ACVMNative.h'
   
-  # Expose XCFramework headers to Swift via search paths
+  # Expose XCFramework headers to Swift via search paths + JSI headers
   s.xcconfig = {
-    'HEADER_SEARCH_PATHS' => '"$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/Headers" "$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64/Headers"'
+    'HEADER_SEARCH_PATHS' => '"$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/Headers" "$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64/Headers"',
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'CLANG_CXX_LIBRARY' => 'libc++'
+  }
+  
+  # C++ compile flags for JSI
+  s.pod_target_xcconfig = {
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'CLANG_CXX_LIBRARY' => 'libc++'
   }
 end
