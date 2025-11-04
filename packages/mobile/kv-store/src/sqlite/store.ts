@@ -1,16 +1,10 @@
 // File: storage/opsqlite/store.ts
 import { open } from "@op-engineering/op-sqlite"
 type SQLiteDB = ReturnType<typeof open>
-import { hash } from "ohash"
 
 // Reuse your existing interfaces so this is a drop‑in replacement
-import type { AztecAsyncArray } from "../interfaces/array.js"
 import type { AztecAsyncCounter } from "../interfaces/counter.js"
-import type { Key, Range, StoreSize, Value } from "../interfaces/common.js"
-import type { AztecAsyncMap } from "../interfaces/map.js"
-import type { AztecAsyncMultiMap } from "../interfaces/multi_map.js"
-import type { AztecAsyncSet } from "../interfaces/set.js"
-import type { AztecAsyncSingleton } from "../interfaces/singleton.js"
+import type { Key, StoreSize, Value } from "../interfaces/common.js"
 import type { AztecAsyncKVStore } from "../interfaces/store.js"
 import { OPSqliteAztecMap } from "./map.js"
 import { OPSqliteAztecMultiMap } from "./multi_map.js"
@@ -20,7 +14,7 @@ import { OPSqliteAztecSingleton } from "./singleton.js"
 
 /**
  * Schema
- * data(container, key, keyCount, slot, value TEXT, hash TEXT)
+ * data(container, key, keyCount, slot, value BLOB, hash TEXT)
  * Indexes:
  *  - by_container_key: (container, key)
  *  - by_container_key_hash: (container, key, hash)
@@ -33,7 +27,7 @@ CREATE TABLE IF NOT EXISTS data (
   key       TEXT NOT NULL,
   keyCount  INTEGER NOT NULL,
   slot      TEXT NOT NULL,
-  value     TEXT,              -- store base64-encoded msgpack data
+  value     BLOB,              -- store binary msgpack data directly
   hash      TEXT NOT NULL,
   PRIMARY KEY(container, slot)
 ) STRICT;`
@@ -69,21 +63,40 @@ export class OPSqliteKVStore implements AztecAsyncKVStore {
   }
 
   static async open({ name = "aztec_kv.sqlite", performancePragmas = true }: OpenOptions = {}) {
+    console.log(`[OPSqliteKVStore] 🔧 Opening database: ${name}`)
     const db = open({ name })
+    console.log(`[OPSqliteKVStore] ✅ Database opened: ${name}`)
 
     if (performancePragmas) {
+      console.log(`[OPSqliteKVStore] ⚙️  Applying performance pragmas...`)
       // Best‑effort only; ignore errors on unsupported pragmas
       try {
+        console.log(`[OPSqliteKVStore]    - Setting journal_mode=WAL...`)
         await db.execute("PRAGMA journal_mode=WAL;")
+        console.log(`[OPSqliteKVStore]    - Setting synchronous=NORMAL...`)
         await db.execute("PRAGMA synchronous=NORMAL;")
+        console.log(`[OPSqliteKVStore]    - Setting foreign_keys=ON...`)
         await db.execute("PRAGMA foreign_keys=ON;")
+        console.log(`[OPSqliteKVStore]    - Setting temp_store=MEMORY...`)
         await db.execute("PRAGMA temp_store=MEMORY;")
-      } catch {}
+        console.log(`[OPSqliteKVStore] ✅ Performance pragmas applied`)
+      } catch (err) {
+        console.log(`[OPSqliteKVStore] ⚠️  Pragma error (ignored):`, err)
+      }
     }
 
+    console.log(`[OPSqliteKVStore] 📋 Creating table if not exists...`)
     await db.execute(CREATE_TABLE)
-    for (const sql of CREATE_INDEXES) await db.execute(sql)
+    console.log(`[OPSqliteKVStore] ✅ Table created`)
 
+    console.log(`[OPSqliteKVStore] 📇 Creating indexes...`)
+    for (let i = 0; i < CREATE_INDEXES.length; i++) {
+      console.log(`[OPSqliteKVStore]    - Creating index ${i + 1}/${CREATE_INDEXES.length}...`)
+      await db.execute(CREATE_INDEXES[i])
+    }
+    console.log(`[OPSqliteKVStore] ✅ Indexes created`)
+
+    console.log(`[OPSqliteKVStore] 🎉 Store initialization complete: ${name}`)
     return new OPSqliteKVStore(db, name)
   }
 

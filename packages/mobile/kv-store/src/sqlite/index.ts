@@ -35,7 +35,9 @@ export async function createStore(
   config: DataStoreConfig,
   log: Logger,
 ): Promise<OPSqliteKVStore> {
+  console.log(`[createStore] 🚀 Starting store creation for: ${name}`)
   const dbName = config.dataDirectory ? `${config.dataDirectory}_${name}` : name
+  console.log(`[createStore] 📝 Database name: ${dbName}`)
 
   log.info(
     config.dataDirectory
@@ -43,12 +45,20 @@ export async function createStore(
       : `Creating ${name} ephemeral SQLite store`,
   )
 
+  console.log(`[createStore] 🔓 Calling OPSqliteKVStore.open()...`)
   const store = await OPSqliteKVStore.open({ name: dbName, performancePragmas: true })
+  console.log(`[createStore] ✅ OPSqliteKVStore.open() completed`)
 
   if (config.l1Contracts?.rollupAddress) {
-    return initStoreForRollup(store, config.l1Contracts.rollupAddress, log)
+    console.log(
+      `[createStore] 🔄 Initializing store for rollup: ${config.l1Contracts.rollupAddress}`,
+    )
+    const result = await initStoreForRollup(store, config.l1Contracts.rollupAddress, log)
+    console.log(`[createStore] ✅ Store initialized for rollup`)
+    return result
   }
 
+  console.log(`[createStore] ✅ Store creation complete (no rollup init)`)
   return store
 }
 

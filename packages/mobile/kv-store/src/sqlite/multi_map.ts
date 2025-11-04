@@ -16,11 +16,12 @@ export class OPSqliteAztecMultiMap<K extends Key, V extends Value>
     // insert only; allow duplicates suppressed by (container,key,hash)
     const norm = this.normalizeKey(key)
     const slot = `multimap:${this.name}:slot:${norm}:${hash(val)}`
-    // Pack with msgpackr (returns Uint8Array), convert to Buffer, then encode to base64 string
-    const base64Value = Buffer.from(this.encoder.pack(val)).toString("base64")
+    // Pack with msgpackr (returns Uint8Array) - convert to Buffer for BLOB storage
+    const packed = this.encoder.pack(val)
+    const buffer = Buffer.from(packed)
     await this.db.execute(
       "INSERT OR IGNORE INTO data(container,key,keyCount,slot,value,hash) VALUES(?,?,?,?,?,?)",
-      [this.container, norm, 1, slot, base64Value, hash(val)],
+      [this.container, norm, 1, slot, buffer, hash(val)],
     )
   }
 
@@ -31,9 +32,12 @@ export class OPSqliteAztecMultiMap<K extends Key, V extends Value>
       [this.container, norm, `multimap:${this.name}:slot:${norm}:%`],
     )
     return (rows as any[]).map((r) => {
-      // Decode base64 string to Buffer, then unpack with msgpackr
-      const buffer = Buffer.from(r.value as string, "base64")
-      const unpacked = this.encoder.unpack(buffer)
+      // op-sqlite returns BLOB as ArrayBuffer or Uint8Array - convert to Uint8Array for msgpackr
+      const bytes =
+        r.value instanceof ArrayBuffer
+          ? new Uint8Array(r.value)
+          : (r.value as unknown as Uint8Array)
+      const unpacked = this.encoder.unpack(bytes)
       // Convert any Uint8Array to Buffer (msgpackr returns Uint8Array for binary data)
       return ensureBuffers(unpacked)
     })
@@ -56,9 +60,12 @@ export class OPSqliteAztecMultiMap<K extends Key, V extends Value>
       [this.container, norm, `multimap:${this.name}:slot:${norm}:%`],
     )
     for (const r of rows as any[]) {
-      // Decode base64 string to Buffer, then unpack with msgpackr
-      const buffer = Buffer.from(r.value as string, "base64")
-      const unpacked = this.encoder.unpack(buffer)
+      // op-sqlite returns BLOB as ArrayBuffer or Uint8Array - convert to Uint8Array for msgpackr
+      const bytes =
+        r.value instanceof ArrayBuffer
+          ? new Uint8Array(r.value)
+          : (r.value as unknown as Uint8Array)
+      const unpacked = this.encoder.unpack(bytes)
       // Convert any Uint8Array to Buffer (msgpackr returns Uint8Array for binary data)
       yield ensureBuffers(unpacked)
     }

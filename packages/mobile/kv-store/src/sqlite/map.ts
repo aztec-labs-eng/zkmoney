@@ -31,9 +31,9 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
     ])
     const v = rows?.[0]?.value
     if (!v) return undefined
-    // Decode base64 string to Buffer, then unpack with msgpackr
-    const buffer = Buffer.from(v as string, "base64")
-    const unpacked = this.encoder.unpack(buffer)
+    // op-sqlite returns BLOB as ArrayBuffer or Uint8Array - convert to Uint8Array for msgpackr
+    const bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : (v as unknown as Uint8Array)
+    const unpacked = this.encoder.unpack(bytes)
     // Convert any Uint8Array to Buffer (msgpackr returns Uint8Array for binary data)
     return ensureBuffers(unpacked)
   }
@@ -58,11 +58,12 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
   async set(key: K, val: V): Promise<void> {
     const norm = this.normalizeKey(key)
     const slot = this.slot(key, 0)
-    // Pack with msgpackr (returns Uint8Array), convert to Buffer, then encode to base64 string
-    const base64Value = Buffer.from(this.encoder.pack(val)).toString("base64")
+    // Pack with msgpackr (returns Uint8Array) - convert to Buffer for BLOB storage
+    const packed = this.encoder.pack(val)
+    const buffer = Buffer.from(packed)
     await this.db.execute(
       "INSERT OR REPLACE INTO data(container,key,keyCount,slot,value,hash) VALUES(?,?,?,?,?,?)",
-      [this.container, norm, 1, slot, base64Value, hash(val)],
+      [this.container, norm, 1, slot, buffer, hash(val)],
     )
   }
 
@@ -119,9 +120,12 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
 
     for (const r of rows as any[]) {
       const k = this.denormalizeKey(String(r.key))
-      // Decode base64 string to Buffer, then unpack with msgpackr
-      const buffer = Buffer.from(r.value as string, "base64")
-      const unpacked = this.encoder.unpack(buffer)
+      // op-sqlite returns BLOB as ArrayBuffer or Uint8Array - convert to Uint8Array for msgpackr
+      const bytes =
+        r.value instanceof ArrayBuffer
+          ? new Uint8Array(r.value)
+          : (r.value as unknown as Uint8Array)
+      const unpacked = this.encoder.unpack(bytes)
       // Convert any Uint8Array to Buffer (msgpackr returns Uint8Array for binary data)
       yield [k as K, ensureBuffers(unpacked) as V]
     }

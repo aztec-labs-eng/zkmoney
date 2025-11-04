@@ -22,25 +22,47 @@ export class OPSqliteAztecSingleton<T extends Value> implements AztecAsyncSingle
   }
 
   async getAsync(): Promise<T | undefined> {
+    console.log(
+      `[Singleton.getAsync] 🔍 Reading from container: ${this.#container}, slot: ${this.#slot}`,
+    )
+    console.log(`[Singleton.getAsync] 📊 Executing SELECT query...`)
     const { rows } = await this.#db.execute("SELECT value FROM data WHERE container=? AND slot=?", [
       this.#container,
       this.#slot,
     ])
+    console.log(`[Singleton.getAsync] ✅ Query executed, rows count: ${rows?.length ?? 0}`)
+
     const v = rows[0]?.value
-    if (!v) return undefined
-    // Decode base64 string to Buffer, then unpack with msgpackr
-    const buffer = Buffer.from(v as string, "base64")
-    const unpacked = this.#encoder.unpack(buffer)
+    console.log(`[Singleton.getAsync] 📦 Value type: ${typeof v}, is null/undefined: ${v == null}`)
+
+    if (!v) {
+      console.log(`[Singleton.getAsync] ✅ No value found, returning undefined`)
+      return undefined
+    }
+
+    console.log(`[Singleton.getAsync] 🔄 Converting to Uint8Array...`)
+    // op-sqlite returns BLOB as ArrayBuffer or Uint8Array - convert to Uint8Array for msgpackr
+    const bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : (v as unknown as Uint8Array)
+    console.log(`[Singleton.getAsync] 📏 Bytes length: ${bytes?.length ?? 0}`)
+
+    console.log(`[Singleton.getAsync] 📦 Unpacking with msgpackr...`)
+    const unpacked = this.#encoder.unpack(bytes)
+    console.log(`[Singleton.getAsync] ✅ Unpacked successfully`)
+
     // Convert any Uint8Array to Buffer (msgpackr returns Uint8Array for binary data)
-    return ensureBuffers(unpacked)
+    console.log(`[Singleton.getAsync] 🔄 Ensuring buffers...`)
+    const result = ensureBuffers(unpacked)
+    console.log(`[Singleton.getAsync] ✅ Returning result`)
+    return result
   }
 
   async set(val: T): Promise<boolean> {
-    // Pack with msgpackr (returns Uint8Array), convert to Buffer, then encode to base64 string
-    const base64Value = Buffer.from(this.#encoder.pack(val)).toString("base64")
+    // Pack with msgpackr (returns Uint8Array) - convert to Buffer for BLOB storage
+    const packed = this.#encoder.pack(val)
+    const buffer = Buffer.from(packed)
     await this.#db.execute(
       "INSERT OR REPLACE INTO data(container,key,keyCount,slot,value,hash) VALUES(?,?,?,?,?,?)",
-      [this.#container, this.#slot, 1, this.#slot, base64Value, hash(val)],
+      [this.#container, this.#slot, 1, this.#slot, buffer, hash(val)],
     )
     return true
   }

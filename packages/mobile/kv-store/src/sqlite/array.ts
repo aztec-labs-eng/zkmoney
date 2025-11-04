@@ -37,9 +37,9 @@ export class OPSqliteAztecArray<T extends Value> implements AztecAsyncArray<T> {
     ])
     const v = rows[0]?.value
     if (!v) return undefined
-    // Decode base64 string to Buffer, then unpack with msgpackr
-    const buffer = Buffer.from(v as string, "base64")
-    const unpacked = this.#encoder.unpack(buffer)
+    // op-sqlite returns BLOB as ArrayBuffer or Uint8Array - convert to Uint8Array for msgpackr
+    const bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : (v as unknown as Uint8Array)
+    const unpacked = this.#encoder.unpack(bytes)
     // Convert any Uint8Array to Buffer (msgpackr returns Uint8Array for binary data)
     return ensureBuffers(unpacked)
   }
@@ -48,11 +48,12 @@ export class OPSqliteAztecArray<T extends Value> implements AztecAsyncArray<T> {
     let len = await this.lengthAsync()
     for (const val of vals) {
       const slot = this.#slot(len)
-      // Pack with msgpackr (returns Uint8Array), convert to Buffer, then encode to base64 string
-      const base64Value = Buffer.from(this.#encoder.pack(val)).toString("base64")
+      // Pack with msgpackr (returns Uint8Array) - convert to Buffer for BLOB storage
+      const packed = this.#encoder.pack(val)
+      const buffer = Buffer.from(packed)
       await this.#db.execute(
         "INSERT OR REPLACE INTO data(container,key,keyCount,slot,value,hash) VALUES(?,?,?,?,?,?)",
-        [this.#container, String(len), 1, slot, base64Value, hash(val)],
+        [this.#container, String(len), 1, slot, buffer, hash(val)],
       )
       len++
     }
@@ -71,11 +72,12 @@ export class OPSqliteAztecArray<T extends Value> implements AztecAsyncArray<T> {
 
   async setAt(index: number, val: T): Promise<boolean> {
     const slot = this.#slot(index)
-    // Pack with msgpackr (returns Uint8Array), convert to Buffer, then encode to base64 string
-    const base64Value = Buffer.from(this.#encoder.pack(val)).toString("base64")
+    // Pack with msgpackr (returns Uint8Array) - convert to Buffer for BLOB storage
+    const packed = this.#encoder.pack(val)
+    const buffer = Buffer.from(packed)
     await this.#db.execute(
       "INSERT OR REPLACE INTO data(container,key,keyCount,slot,value,hash) VALUES(?,?,?,?,?,?)",
-      [this.#container, String(index), 1, slot, base64Value, hash(val)],
+      [this.#container, String(index), 1, slot, buffer, hash(val)],
     )
     return true
   }
@@ -93,9 +95,12 @@ export class OPSqliteAztecArray<T extends Value> implements AztecAsyncArray<T> {
       [this.#container, `array:${this.#name}:slot:%`],
     )
     for (const r of rows as any[]) {
-      // Decode base64 string to Buffer, then unpack with msgpackr
-      const buffer = Buffer.from(r.value as string, "base64")
-      const unpacked = this.#encoder.unpack(buffer)
+      // op-sqlite returns BLOB as ArrayBuffer or Uint8Array - convert to Uint8Array for msgpackr
+      const bytes =
+        r.value instanceof ArrayBuffer
+          ? new Uint8Array(r.value)
+          : (r.value as unknown as Uint8Array)
+      const unpacked = this.#encoder.unpack(bytes)
       // Convert any Uint8Array to Buffer (msgpackr returns Uint8Array for binary data)
       yield [Number(r.key), ensureBuffers(unpacked)]
     }

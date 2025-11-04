@@ -4,7 +4,7 @@
  */
 
 import { open } from "@op-engineering/op-sqlite"
-import { initializeSQLiteNative, createStore } from "@aztec/kv-store/sqlite"
+import { createStore } from "@aztec/kv-store/sqlite"
 import { createLogger } from "@aztec/foundation/log"
 
 // Guard to prevent test from running multiple times
