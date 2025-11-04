@@ -98,6 +98,7 @@ export class ContractFunctionSimulator {
     senderForTags?: AztecAddress,
     scopes?: AztecAddress[],
   ): Promise<PrivateExecutionResult> {
+    const t0 = performance.now()
     const simulatorSetupTimer = new Timer()
     const header = await this.executionDataProvider.getBlockHeader()
 
@@ -153,12 +154,14 @@ export class ContractFunctionSimulator {
     )
 
     const setupTime = simulatorSetupTimer.ms()
+    console.log(`[Perf][Simulator] Setup: ${setupTime}ms`)
 
     try {
       // Note: any nested private function calls are made recursively within this
       // function call. So this execution result is the result of executing _all_
       // private functions of this tx (the results of those executions are contained
       // within executionResult.nestedExecutionResults).
+      const t_exec_start = performance.now()
       const executionResult = await executePrivateFunction(
         this.simulator,
         privateExecutionOracle,
@@ -166,7 +169,14 @@ export class ContractFunctionSimulator {
         contractAddress,
         request.functionSelector,
       )
+      const t_exec_end = performance.now()
+      console.log(
+        `[Perf][Simulator] executePrivateFunction: ${(t_exec_end - t_exec_start).toFixed(1)}ms`,
+      )
+
       const simulatorTeardownTimer = new Timer()
+      const t_teardown_start = performance.now()
+
       const { usedTxRequestHashForNonces } = noteCache.finish()
       const firstNullifierHint = usedTxRequestHashForNonces
         ? Fr.ZERO
@@ -182,6 +192,8 @@ export class ContractFunctionSimulator {
               : [r.publicInputs.publicTeardownCallRequest],
           ),
       )
+
+      const t_calldata_start = performance.now()
       const publicFunctionsCalldata = await Promise.all(
         publicCallRequests.map(async (r) => {
           const calldata = await privateExecutionOracle.privateLoadFromExecutionCache(
@@ -190,13 +202,21 @@ export class ContractFunctionSimulator {
           return new HashedValues(calldata, r.calldataHash)
         }),
       )
+      const t_calldata_end = performance.now()
+      console.log(
+        `[Perf][Simulator] Public calldata prep: ${(t_calldata_end - t_calldata_start).toFixed(1)}ms`,
+      )
 
       const teardownTime = simulatorTeardownTimer.ms()
+      console.log(`[Perf][Simulator] Teardown: ${teardownTime}ms`)
 
       // Add simulator overhead to topmost call in the stack
       if (executionResult.profileResult) {
         executionResult.profileResult.timings.witgen += setupTime + teardownTime
       }
+
+      const t_total = performance.now() - t0
+      console.log(`[Perf][Simulator] TOTAL run(): ${t_total.toFixed(1)}ms`)
 
       // Not to be confused with a PrivateCallExecutionResult. This is a superset
       // of the PrivateCallExecutionResult, containing also firstNullifierHint

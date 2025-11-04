@@ -47,7 +47,7 @@ RCT_EXPORT_MODULE(ACVMNativeJSI)
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
-    NSLog(@"[ACVMNativeJSI] 🚀 install() called from JavaScript");
+    // NSLog(@"[ACVMNativeJSI] 🚀 install() called from JavaScript");
     
     RCTCxxBridge* cxxBridge = (RCTCxxBridge*)_bridge;
     if (cxxBridge == nil) {
@@ -64,9 +64,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     auto& runtime = *jsiRuntime;
     auto callInvoker = _bridge.jsCallInvoker;
     
-    NSLog(@"[ACVMNativeJSI] 🔧 Installing JSI bindings...");
+    // NSLog(@"[ACVMNativeJSI] 🔧 Installing JSI bindings...");
     [self installJSIBindings:runtime withCallInvoker:callInvoker];
-    NSLog(@"[ACVMNativeJSI] ✅ install() complete");
+    // NSLog(@"[ACVMNativeJSI] ✅ install() complete");
     
     return @true;
 }
@@ -74,7 +74,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
 - (void)installJSIBindings:(jsi::Runtime&)runtime 
            withCallInvoker:(std::shared_ptr<facebook::react::CallInvoker>)callInvoker {
     
-    NSLog(@"[ACVMNativeJSI] 📦 Creating JSI functions...");
+    // NSLog(@"[ACVMNativeJSI] 📦 Creating JSI functions...");
     
     // ========================================================================
     // executeProtocolCircuit JSI function
@@ -247,7 +247,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                     auto reject = std::make_shared<jsi::Value>(rt, args[1]);
                     
                     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-                        NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] Starting Rust call...");
+                        // NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] Starting Rust call...");
                         uint8_t* result_out = nullptr;
                         size_t result_out_len = 0;
                         
@@ -268,11 +268,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             return;
                         }
                         
-                        NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] ✅ Rust call succeeded, result_out_len=%zu", result_out_len);
+                        // NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] ✅ Rust call succeeded, result_out_len=%zu", result_out_len);
                         std::vector<uint8_t> resultCopy(result_out, result_out + result_out_len);
                         acvm_free_buffer(result_out, result_out_len);
                         
-                        NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] Resolving Promise with ArrayBuffer of size %zu", resultCopy.size());
+                        // NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] Resolving Promise with ArrayBuffer of size %zu", resultCopy.size());
                         callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
                             jsi::Runtime& rt = *runtimePtr;
                             
@@ -280,9 +280,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
                             jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
                             
-                            NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] Calling resolve()...");
+                            // NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] Calling resolve()...");
                             resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
-                            NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] resolve() completed");
+                            // NSLog(@"[ACVMNativeJSI::beginExecuteUserCircuit] resolve() completed");
                         });
                     });
                     
@@ -399,10 +399,10 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     
     runtime.global().setProperty(runtime, "__acvmnative", std::move(acvmnative));
     
-    NSLog(@"[ACVMNativeJSI] ✅ Installed 3 JSI methods on globalThis.__acvmnative:");
-    NSLog(@"[ACVMNativeJSI]    - executeProtocolCircuit");
-    NSLog(@"[ACVMNativeJSI]    - beginExecuteUserCircuit");
-    NSLog(@"[ACVMNativeJSI]    - resumeExecuteUserCircuit");
+    // NSLog(@"[ACVMNativeJSI] ✅ Installed 3 JSI methods on globalThis.__acvmnative:");
+    // NSLog(@"[ACVMNativeJSI]    - executeProtocolCircuit");
+    // NSLog(@"[ACVMNativeJSI]    - beginExecuteUserCircuit");
+    // NSLog(@"[ACVMNativeJSI]    - resumeExecuteUserCircuit");
 }
 
 @end

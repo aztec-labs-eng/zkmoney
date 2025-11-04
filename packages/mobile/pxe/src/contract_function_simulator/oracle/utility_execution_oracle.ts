@@ -292,6 +292,7 @@ export class UtilityExecutionOracle extends TypedOracle {
       this.log.debug(
         `Oracle storage read: slot=${storageSlot.toString()} address-${contractAddress.toString()} value=${value}`,
       )
+
       values.push(value)
     }
     return values

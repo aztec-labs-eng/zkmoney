@@ -17,29 +17,29 @@ export async function initStoreForRollup<T extends AztecKVStore | AztecAsyncKVSt
   rollupAddress: EthAddress,
   log?: Logger,
 ): Promise<T> {
-  console.log(`[initStoreForRollup] 🔄 Starting rollup initialization...`)
+  // console.log(`[initStoreForRollup] 🔄 Starting rollup initialization...`)
 
   if (!rollupAddress) {
     throw new Error("Rollup address is required")
   }
 
-  console.log(`[initStoreForRollup] 📝 Opening rollupAddress singleton...`)
+  // console.log(`[initStoreForRollup] 📝 Opening rollupAddress singleton...`)
   const rollupAddressValue =
     store.openSingleton<ReturnType<EthAddress["toString"]>>("rollupAddress")
-  console.log(`[initStoreForRollup] ✅ Singleton opened`)
+  // console.log(`[initStoreForRollup] ✅ Singleton opened`)
 
   const rollupAddressString = rollupAddress.toString()
-  console.log(`[initStoreForRollup] 🔍 Current rollup address: ${rollupAddressString}`)
+  //  console.log(`[initStoreForRollup] 🔍 Current rollup address: ${rollupAddressString}`)
 
-  console.log(`[initStoreForRollup] 📖 Retrieving stored rollup address...`)
+  // console.log(`[initStoreForRollup] 📖 Retrieving stored rollup address...`)
   const storedRollupAddressString = isSyncStore(store)
     ? (rollupAddressValue as AztecSingleton<ReturnType<EthAddress["toString"]>>).get()
     : await (
         rollupAddressValue as AztecAsyncSingleton<ReturnType<EthAddress["toString"]>>
       ).getAsync()
-  console.log(
-    `[initStoreForRollup] 📖 Stored rollup address: ${storedRollupAddressString ?? "undefined"}`,
-  )
+  // console.log(
+  //   `[initStoreForRollup] 📖 Stored rollup address: ${storedRollupAddressString ?? "undefined"}`,
+  // )
 
   if (
     typeof storedRollupAddressString !== "undefined" &&
@@ -49,16 +49,16 @@ export async function initStoreForRollup<T extends AztecKVStore | AztecAsyncKVSt
       expected: rollupAddressString,
       found: storedRollupAddressString,
     })
-    console.log(`[initStoreForRollup] ⚠️  Rollup mismatch - clearing database...`)
+    // console.log(`[initStoreForRollup] ⚠️  Rollup mismatch - clearing database...`)
 
     await store.clear()
-    console.log(`[initStoreForRollup] ✅ Database cleared`)
+    // console.log(`[initStoreForRollup] ✅ Database cleared`)
   }
 
-  console.log(`[initStoreForRollup] 💾 Setting rollup address in store...`)
+  // console.log(`[initStoreForRollup] 💾 Setting rollup address in store...`)
   await rollupAddressValue.set(rollupAddressString)
-  console.log(`[initStoreForRollup] ✅ Rollup address set`)
+  // console.log(`[initStoreForRollup] ✅ Rollup address set`)
 
-  console.log(`[initStoreForRollup] 🎉 Rollup initialization complete`)
+  // console.log(`[initStoreForRollup] 🎉 Rollup initialization complete`)
   return store
 }

@@ -47,7 +47,7 @@ RCT_EXPORT_MODULE(NoircAbiNativeJSI)
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
-    NSLog(@"[NoircAbiNativeJSI] 🚀 install() called from JavaScript");
+    // NSLog(@"[NoircAbiNativeJSI] 🚀 install() called from JavaScript");
     
     RCTCxxBridge* cxxBridge = (RCTCxxBridge*)_bridge;
     if (cxxBridge == nil) {
@@ -64,9 +64,9 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     auto& runtime = *jsiRuntime;
     auto callInvoker = _bridge.jsCallInvoker;
     
-    NSLog(@"[NoircAbiNativeJSI] 🔧 Installing JSI bindings...");
+    // NSLog(@"[NoircAbiNativeJSI] 🔧 Installing JSI bindings...");
     [self installJSIBindings:runtime withCallInvoker:callInvoker];
-    NSLog(@"[NoircAbiNativeJSI] ✅ install() complete");
+    // NSLog(@"[NoircAbiNativeJSI] ✅ install() complete");
     
     return @true;
 }
@@ -74,7 +74,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
 - (void)installJSIBindings:(jsi::Runtime&)runtime 
            withCallInvoker:(std::shared_ptr<facebook::react::CallInvoker>)callInvoker {
     
-    NSLog(@"[NoircAbiNativeJSI] 📦 Creating JSI functions...");
+    // NSLog(@"[NoircAbiNativeJSI] 📦 Creating JSI functions...");
     
     // ========================================================================
     // serializeWitnessJSI function
@@ -326,10 +326,10 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     
     runtime.global().setProperty(runtime, "__noircabinative", std::move(noircabinative));
     
-    NSLog(@"[NoircAbiNativeJSI] ✅ Installed 3 JSI methods on globalThis.__noircabinative:");
-    NSLog(@"[NoircAbiNativeJSI]    - serializeWitnessJSI");
-    NSLog(@"[NoircAbiNativeJSI]    - abiEncodeJSI");
-    NSLog(@"[NoircAbiNativeJSI]    - abiDecodeJSI");
+    // NSLog(@"[NoircAbiNativeJSI] ✅ Installed 3 JSI methods on globalThis.__noircabinative:");
+    // NSLog(@"[NoircAbiNativeJSI]    - serializeWitnessJSI");
+    // NSLog(@"[NoircAbiNativeJSI]    - abiEncodeJSI");
+    // NSLog(@"[NoircAbiNativeJSI]    - abiDecodeJSI");
 }
 
 @end

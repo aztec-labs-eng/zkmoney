@@ -834,7 +834,7 @@ export class PXEService implements PXE {
         const totalTime = totalTimer.ms()
         const tTotal = Date.now()
         // // eslint-disable-next-line no-console
-        // console.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`)
+        console.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`)
 
         const perFunction = executionSteps.map(
           ({ functionName, timings: { witgen, oracles } }) => ({

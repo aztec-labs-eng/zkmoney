@@ -156,100 +156,16 @@ fi
 end_time=$(date +%s)
 build_duration=$((end_time - start_time))
 
-# Copy the library from the appropriate target directory
+# Verify the library was built
 TARGET_LIB_PATH="Rust/target/$RUST_TARGET/$BUILD_MODE/libbbswift.a"
 
-if [ -f "$TARGET_LIB_PATH" ]; then
-    cp "$TARGET_LIB_PATH" lib/
-    echo "✅ Rust build completed in ${build_duration}s!"
-    echo "📦 Copied library from: $TARGET_LIB_PATH"
-else
+if [ ! -f "$TARGET_LIB_PATH" ]; then
     echo "❌ Error: Library not found at $TARGET_LIB_PATH"
     exit 1
 fi
 
-# Move generated Swift files to avoid duplicate symbols
-echo "🔄 Organizing Swift bridge files..."
-if [ -f "Swift/Sources/BBSwift/bbswift/bbswift.swift" ]; then
-    mv Swift/Sources/BBSwift/bbswift/bbswift.swift Swift/Sources/BBSwift/GeneratedBridge.swift
-    echo "   ✅ Moved bbswift.swift -> GeneratedBridge.swift"
-fi
-if [ -d "Swift/Sources/BBSwift/bbswift" ]; then
-    rm -rf Swift/Sources/BBSwift/bbswift
-    echo "   ✅ Removed bbswift/ subdirectory"
-fi
-
-# Add conditional import for both Swift PM and CocoaPods compatibility
-echo "🔄 Adding conditional imports to bridge files..."
-for file in Swift/Sources/BBSwift/GeneratedBridge.swift Swift/Sources/BBSwift/SwiftBridgeCore.swift; do
-    if [ ! -f "$file" ]; then
-        echo "   ⚠️  $(basename $file) not found, skipping"
-        continue
-    fi
-    
-    if grep -q "#if canImport(BBSwiftLib)" "$file"; then
-        echo "   ✅ $(basename $file) already has conditional import"
-        continue
-    fi
-    
-    # Check if file starts with "import Foundation"
-    FIRST_LINE=$(head -1 "$file")
-    if [ "$FIRST_LINE" != "import Foundation" ]; then
-        echo "   ⚠️  $(basename $file) doesn't start with 'import Foundation' (starts with: '$FIRST_LINE'), skipping"
-        continue
-    fi
-    
-    # Add conditional import after "import Foundation"
-    if ed -s "$file" <<'EOF'
-1a
-
-// Conditional import for Swift Package Manager vs CocoaPods compatibility
-#if canImport(BBSwiftLib)
-import BBSwiftLib
-#endif
-.
-w
-q
-EOF
-    then
-        echo "   ✅ Added conditional import to $(basename $file)"
-    else
-        echo "   ❌ Failed to add conditional import to $(basename $file)"
-    fi
-done
-
-# Add toArray() method to RustVec in SwiftBridgeCore.swift if not already present
-echo "🔄 Patching SwiftBridgeCore.swift..."
-if ! grep -q "func toArray()" Swift/Sources/BBSwift/SwiftBridgeCore.swift; then
-    # Find the line number of "public func len() -> Int" in RustVec class
-    LINE=$(grep -n "public func len() -> Int" Swift/Sources/BBSwift/SwiftBridgeCore.swift | head -1 | cut -d: -f1)
-    if [ ! -z "$LINE" ]; then
-        # Add toArray() method after len() method (add 3 lines after to skip the closing brace)
-        ed -s Swift/Sources/BBSwift/SwiftBridgeCore.swift <<EOF
-$((LINE + 3))a
-    
-    /// Convert RustVec to Swift Array
-    public func toArray() -> [T.SelfRef] {
-        var array: [T.SelfRef] = []
-        array.reserveCapacity(self.len())
-        for i in 0..<self.len() {
-            if let element = self.get(index: UInt(i)) {
-                array.append(element)
-            }
-        }
-        return array
-    }
-.
-w
-q
-EOF
-        echo "   ✅ Added toArray() method to RustVec"
-    else
-        echo "   ⚠️  Could not find len() method in SwiftBridgeCore.swift"
-    fi
-else
-    echo "   ✅ toArray() method already exists"
-fi
+echo "✅ Rust build completed in ${build_duration}s!"
+echo "📦 Built library at: $TARGET_LIB_PATH"
 
 # Show sccache stats after build
 if command -v sccache &> /dev/null; then
@@ -259,91 +175,180 @@ if command -v sccache &> /dev/null; then
     echo "💡 NEXT BUILD WILL BE MUCH FASTER thanks to sccache!"
 fi
 
-# Detect the bb_rs build directory (the hash can change between builds)
-echo "🔍 Detecting bb_rs build directory..."
-BB_RS_BUILD_DIR=$(find "Rust/target/$RUST_TARGET/$BUILD_MODE/build" -maxdepth 1 -name "bb_rs-*" -type d | head -1)
-if [ -z "$BB_RS_BUILD_DIR" ]; then
-    echo "❌ Error: Could not find bb_rs build directory"
-    exit 1
+# Framework creation logic
+XCFWNAME="BBSwift"
+FWNAME="BBSwiftLib"
+
+function copy_framework_files() {
+    local target=$1
+    rm -rf ".artifacts/Frameworks/$target"
+
+    local FRAMEWORK_PATH=".artifacts/Frameworks/$target/BBSwiftLib.framework"
+    mkdir -p "$FRAMEWORK_PATH/Headers"
+    
+    # Copy swift-bridge headers
+    cp .artifacts/swift-bridge/SwiftBridge/SwiftBridge.h .artifacts/swift-bridge/SwiftBridgeCore.h $FRAMEWORK_PATH/Headers
+    
+    # Copy C ABI header for JSI
+    if [ -f "Rust/include/bbswift.h" ]; then
+        cp Rust/include/bbswift.h $FRAMEWORK_PATH/Headers/
+        echo "   ✅ Copied bbswift.h (C ABI for JSI)"
+    fi
+    
+    # Copy static library from the appropriate build mode
+    local lib_path="Rust/target/$target/$BUILD_MODE/libbbswift.a"
+    if [ "$target" = "macos-arm64" ]; then
+        lib_path="Rust/target/macos-arm64/$BUILD_MODE/libbbswift.a"
+    fi
+    cp "$lib_path" $FRAMEWORK_PATH/BBSwiftLib
+}
+
+function create_framework() {
+    for fw in "$@"; do
+        copy_framework_files "${fw}"
+    done
+
+    # For static libraries, we manually create the XCFramework structure
+    # xcodebuild doesn't handle ar archives well
+    rm -rf "Frameworks/$XCFWNAME.xcframework"
+    mkdir -p "Frameworks/$XCFWNAME.xcframework"
+    
+    # Create Info.plist for XCFramework
+    {
+        echo "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        echo "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">"
+        echo "<plist version=\"1.0\">"
+        echo "<dict>"
+        echo "    <key>AvailableLibraries</key>"
+        echo "    <array>"
+        for fw in "$@"; do
+            local arch="arm64"
+            local platform=""
+            case "$fw" in
+                "macos-arm64")
+                    platform="macos"
+                    ;;
+                "aarch64-apple-ios")
+                    platform="ios"
+                    ;;
+                "aarch64-apple-ios-sim")
+                    platform="ios-simulator"
+                    ;;
+            esac
+            echo "        <dict>"
+            echo "            <key>HeadersPath</key>"
+            echo "            <string>Headers</string>"
+            echo "            <key>LibraryIdentifier</key>"
+            echo "            <string>$platform-$arch</string>"
+            echo "            <key>LibraryPath</key>"
+            echo "            <string>lib$FWNAME.a</string>"
+            echo "            <key>SupportedArchitectures</key>"
+            echo "            <array>"
+            echo "                <string>$arch</string>"
+            echo "            </array>"
+            echo "            <key>SupportedPlatform</key>"
+            echo "            <string>$platform</string>"
+            echo "        </dict>"
+        done
+        echo "    </array>"
+        echo "    <key>CFBundlePackageType</key>"
+        echo "    <string>XFWK</string>"
+        echo "    <key>XCFrameworkFormatVersion</key>"
+        echo "    <string>1.0</string>"
+        echo "</dict>"
+        echo "</plist>"
+    } > "Frameworks/$XCFWNAME.xcframework/Info.plist"
+    
+    # Copy library slices
+    for fw in "$@"; do
+        local arch="arm64"
+        local platform=""
+        case "$fw" in
+            "macos-arm64")
+                platform="macos"
+                ;;
+            "aarch64-apple-ios")
+                platform="ios"
+                ;;
+            "aarch64-apple-ios-sim")
+                platform="ios-simulator"
+                ;;
+        esac
+        
+        local slice_dir="Frameworks/$XCFWNAME.xcframework/$platform-$arch"
+        mkdir -p "$slice_dir/Headers"
+        
+        # Copy library
+        cp ".artifacts/Frameworks/$fw/$FWNAME.framework/$FWNAME" "$slice_dir/lib$FWNAME.a"
+        
+        # Copy headers
+        cp -r ".artifacts/Frameworks/$fw/$FWNAME.framework/Headers/"* "$slice_dir/Headers/"
+    done
+
+    # Set the SIGNING_IDENTITY environment variable to enable signing of the framework
+    # It's the name of the certificate you want to use to sign the framework
+    # e.g. "Apple Distribution: Company Name (ID)"
+    if [ -n "$SIGNING_IDENTITY" ]; then
+        codesign --timestamp -s "$SIGNING_IDENTITY" "Frameworks/$XCFWNAME.xcframework"
+    fi
+}
+
+# Only create framework for release builds
+if [ "$BUILD_MODE" = "release" ]; then
+    echo ""
+    echo "📦 Creating XCFramework..."
+    
+    # Strip debug symbols to reduce module size (only if files exist)
+    echo "Stripping debug symbols..."
+    [ -f "Rust/target/aarch64-apple-darwin/release/libbbswift.a" ] && strip -x Rust/target/aarch64-apple-darwin/release/libbbswift.a
+    [ -f "Rust/target/aarch64-apple-ios/release/libbbswift.a" ] && strip -x Rust/target/aarch64-apple-ios/release/libbbswift.a
+    [ -f "Rust/target/aarch64-apple-ios-sim/release/libbbswift.a" ] && strip -x Rust/target/aarch64-apple-ios-sim/release/libbbswift.a
+
+    # Determine which frameworks to build based on available targets
+    frameworks=()
+
+    # macOS arm64 (universal)
+    if [ -f "Rust/target/aarch64-apple-darwin/release/libbbswift.a" ]; then
+        echo "✅ Found macOS target, creating universal arm64 module..."
+        mkdir -p Rust/target/macos-arm64/release
+        lipo -create -output Rust/target/macos-arm64/release/libbbswift.a \
+            Rust/target/aarch64-apple-darwin/release/libbbswift.a
+        frameworks+=("macos-arm64")
+    else
+        echo "⚠️  macOS target not found, skipping..."
+    fi
+
+    # iOS device
+    if [ -f "Rust/target/aarch64-apple-ios/release/libbbswift.a" ]; then
+        echo "✅ Found iOS device target"
+        frameworks+=("aarch64-apple-ios")
+    else
+        echo "⚠️  iOS device target not found, skipping..."
+    fi
+
+    # iOS simulator
+    if [ -f "Rust/target/aarch64-apple-ios-sim/release/libbbswift.a" ]; then
+        echo "✅ Found iOS simulator target"
+        frameworks+=("aarch64-apple-ios-sim")
+    else
+        echo "⚠️  iOS simulator target not found, skipping..."
+    fi
+
+    # Check if we have at least one framework
+    if [ ${#frameworks[@]} -eq 0 ]; then
+        echo "❌ Error: No built targets found for framework creation!"
+        exit 1
+    fi
+
+    echo "Building XCFramework with targets: ${frameworks[@]}"
+    create_framework "${frameworks[@]}"
+
+    echo "Zipping framework"
+    pushd "Frameworks"
+    zip -X -9 -r "$XCFWNAME.xcframework.zip" "$XCFWNAME.xcframework"
+    popd
+    echo "✅ Created zipped framework at Frameworks/$XCFWNAME.xcframework.zip"
 fi
-BB_RS_BUILD_HASH=$(basename "$BB_RS_BUILD_DIR" | sed 's/bb_rs-//')
-echo "   ✅ Found bb_rs build hash: $BB_RS_BUILD_HASH"
-
-# Swift build with timing
-echo "🧪 Testing Swift build..."
-swift_start=$(date +%s)
-
-# Export environment variables for Swift Package Manager
-export BBSWIFT_USE_LOCAL_BUILD=1
-export BBSWIFT_RUST_TARGET=$RUST_TARGET
-export BBSWIFT_BUILD_MODE=$BUILD_MODE
-export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH
-
-# Build for the correct platform
-case "$BUILD_TARGET" in
-    "mac")
-        # macOS build for CLI testing - don't set BBSWIFT_BUILD_FOR_EXPO
-        echo ""
-        echo "📋 Swift Build Command (copy/paste to re-run):"
-        echo "────────────────────────────────────────────────────────────────"
-        echo "cd $(pwd) && \\"
-        echo "export BBSWIFT_USE_LOCAL_BUILD=1 && \\"
-        echo "export BBSWIFT_RUST_TARGET=$RUST_TARGET && \\"
-        echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
-        echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
-        echo "swift build -c $BUILD_MODE"
-        echo "────────────────────────────────────────────────────────────────"
-        echo ""
-        # swift build -c $BUILD_MODE
-        # ;;
-    "ios_sim")
-        # For iOS Simulator (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
-        export BBSWIFT_BUILD_FOR_EXPO=1
-        echo ""
-        echo "📋 Swift Build Command (copy/paste to re-run):"
-        echo "────────────────────────────────────────────────────────────────"
-        echo "cd $(pwd) && \\"
-        echo "export BBSWIFT_USE_LOCAL_BUILD=1 && \\"
-        echo "export BBSWIFT_RUST_TARGET=$RUST_TARGET && \\"
-        echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
-        echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
-        echo "export BBSWIFT_BUILD_FOR_EXPO=1 && \\"
-        echo "swift build -c $BUILD_MODE \\"
-        echo "    --sdk \$(xcrun --sdk iphonesimulator --show-sdk-path) \\"
-        echo "    -Xswiftc \"-target\" -Xswiftc \"arm64-apple-ios15.1-simulator\""
-        echo "────────────────────────────────────────────────────────────────"
-        echo ""
-        # swift build -c $BUILD_MODE \
-        #     --sdk $(xcrun --sdk iphonesimulator --show-sdk-path) \
-        #     -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1-simulator"
-        # ;;
-    "ios")
-        # For iOS Device (Expo/React Native) - set BBSWIFT_BUILD_FOR_EXPO to skip CLI tester
-        export BBSWIFT_BUILD_FOR_EXPO=1
-        echo ""
-        echo "📋 Swift Build Command (copy/paste to re-run):"
-        echo "────────────────────────────────────────────────────────────────"
-        echo "cd $(pwd) && \\"
-        echo "export BBSWIFT_USE_LOCAL_BUILD=1 && \\"
-        echo "export BBSWIFT_RUST_TARGET=$RUST_TARGET && \\"
-        echo "export BBSWIFT_BUILD_MODE=$BUILD_MODE && \\"
-        echo "export BBSWIFT_BB_RS_HASH=$BB_RS_BUILD_HASH && \\"
-        echo "export BBSWIFT_BUILD_FOR_EXPO=1 && \\"
-        echo "swift build -c $BUILD_MODE \\"
-        echo "    --sdk \$(xcrun --sdk iphoneos --show-sdk-path) \\"
-        echo "    -Xswiftc \"-target\" -Xswiftc \"arm64-apple-ios15.1\""
-        echo "────────────────────────────────────────────────────────────────"
-        echo ""
-        # swift build -c $BUILD_MODE \
-        #     --sdk $(xcrun --sdk iphoneos --show-sdk-path) \
-        #     -Xswiftc "-target" -Xswiftc "arm64-apple-ios15.1"
-        # ;;
-esac
-
-swift_end=$(date +%s)
-swift_duration=$((swift_end - swift_start))
-
-total_duration=$((build_duration + swift_duration))
 
 echo ""
 echo "🎉 BUILD COMPLETE!"
@@ -351,8 +356,6 @@ echo "📦 Target: $TARGET_NAME ($RUST_TARGET)"
 echo "🔧 Build Mode: $BUILD_MODE"
 echo "⏱️  Timing:"
 echo "   Rust build: ${build_duration}s"
-echo "   Swift build: ${swift_duration}s"
-echo "   Total: ${total_duration}s"
 echo ""
 echo "🚀 Performance Notes:"
 echo "   - First build: Slower (building cache)"

@@ -792,20 +792,20 @@ export class PrivateKernelExecutionProver {
     const vkAsFields = await vkAsFieldsMegaHonk(vkAsBuffer)
     const t1 = Date.now()
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=vkAsFieldsMegaHonk ms=${t1 - t0}`)
+    // console.log(`[Perf][Kernel][prep] step=vkAsFieldsMegaHonk ms=${t1 - t0}`)
 
     const t1b = Date.now()
     const vk = await VerificationKeyAsFields.fromKey(vkAsFields)
     const t1c = Date.now()
     //eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=VerificationKeyAsFields.fromKey ms=${t1c - t1b}`)
+    // console.log(`[Perf][Kernel][prep] step=VerificationKeyAsFields.fromKey ms=${t1c - t1b}`)
 
     const t2 = Date.now()
     const { currentContractClassId, publicKeys, saltedInitializationHash } =
       await this.oracle.getContractAddressPreimage(contractAddress)
     const t3 = Date.now()
     //eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=getContractAddressPreimage ms=${t3 - t2}`)
+    // console.log(`[Perf][Kernel][prep] step=getContractAddressPreimage ms=${t3 - t2}`)
 
     const t4 = Date.now()
     const functionLeafMembershipWitness = await this.oracle.getFunctionMembershipWitness(
@@ -815,7 +815,7 @@ export class PrivateKernelExecutionProver {
 
     const t5 = Date.now()
     //eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=getFunctionMembershipWitness ms=${t5 - t4}`)
+    // console.log(`[Perf][Kernel][prep] step=getFunctionMembershipWitness ms=${t5 - t4}`)
 
     const t5b = Date.now()
     const {
@@ -824,7 +824,7 @@ export class PrivateKernelExecutionProver {
     } = await this.oracle.getContractClassIdPreimage(currentContractClassId)
     const t5c = Date.now()
     //eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=getContractClassIdPreimage ms=${t5c - t5b}`)
+    // console.log(`[Perf][Kernel][prep] step=getContractClassIdPreimage ms=${t5c - t5b}`)
 
     // This will be the address computed in the kernel by the executed class. We need to provide non membership of it in the protocol contract tree.
     // This would only be equal to contractAddress if the currentClassId is equal to the original class id (no update happened).
@@ -836,16 +836,16 @@ export class PrivateKernelExecutionProver {
     })
     const t5e = Date.now()
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=computeContractAddressFromInstance ms=${t5e - t5d}`)
+    // console.log(`[Perf][Kernel][prep] step=computeContractAddressFromInstance ms=${t5e - t5d}`)
 
     const t6 = Date.now()
     const { lowLeaf: protocolContractLeaf, witness: protocolContractMembershipWitness } =
       await getProtocolContractLeafAndMembershipWitness(contractAddress, computedAddress)
     const t7 = Date.now()
     // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Kernel][prep] step=getProtocolContractLeafAndMembershipWitness ms=${t7 - t6}`,
-    )
+    // console.log(
+    //   `[Perf][Kernel][prep] step=getProtocolContractLeafAndMembershipWitness ms=${t7 - t6}`,
+    // )
 
     const t7b = Date.now()
     // Await only the specific contract we need (truly parallel!)
@@ -858,7 +858,7 @@ export class PrivateKernelExecutionProver {
     const updatedClassIdHints = await updatedClassIdHintsPromise
     const t7c = Date.now()
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=getUpdatedClassIdHints (cached) ms=${t7c - t7b}`)
+    // console.log(`[Perf][Kernel][prep] step=getUpdatedClassIdHints (cached) ms=${t7c - t7b}`)
 
     const t8 = Date.now()
     const t8a = Date.now()
@@ -874,7 +874,7 @@ export class PrivateKernelExecutionProver {
     })
     const t8b = Date.now()
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=PrivateVerificationKeyHints.from ms=${t8b - t8a}`)
+    // console.log(`[Perf][Kernel][prep] step=PrivateVerificationKeyHints.from ms=${t8b - t8a}`)
 
     const t8c = Date.now()
     const privateCallData = PrivateCallData.from({
@@ -884,9 +884,9 @@ export class PrivateKernelExecutionProver {
     })
     const t9 = Date.now()
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=PrivateCallData.from ms=${t9 - t8c}`)
+    // console.log(`[Perf][Kernel][prep] step=PrivateCallData.from ms=${t9 - t8c}`)
     // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][prep] step=TOTAL_object_construction ms=${t9 - t8}`)
+    // console.log(`[Perf][Kernel][prep] step=TOTAL_object_construction ms=${t9 - t8}`)
 
     return privateCallData
   }

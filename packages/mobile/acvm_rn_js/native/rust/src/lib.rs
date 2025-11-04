@@ -475,8 +475,8 @@ pub extern "C" fn acvm_begin_user(
             // Store state and return requests
             let token = Uuid::new_v4().to_string();
             let requests = foreign_call_to_json(&foreign_call);
-            debug_log!("[ACVM Rust] Token: {}", token);
-            debug_log!("[ACVM Rust] Requests: {} oracles", requests.len());
+            // debug_log!("[ACVM Rust] Token: {}", token);
+            // debug_log!("[ACVM Rust] Requests: {} oracles", requests.len());
 
             let state = ExecutionState {
                 program: unsafe { std::ptr::read(program_ref as *const _) },
@@ -526,8 +526,8 @@ pub extern "C" fn acvm_resume_user(
     let token = unsafe { CStr::from_ptr(token_cstr).to_str().unwrap() };
     let responses_json_str = unsafe { CStr::from_ptr(responses_json).to_str().unwrap() };
     
-    debug_log!("[ACVM Rust] Token: {}", token);
-    debug_log!("[ACVM Rust] Responses JSON length: {}", responses_json_str.len());
+    // debug_log!("[ACVM Rust] Token: {}", token);
+    // debug_log!("[ACVM Rust] Responses JSON length: {}", responses_json_str.len());
 
     // Retrieve execution state
     let mut state = {
@@ -535,7 +535,7 @@ pub extern "C" fn acvm_resume_user(
         debug_log!("[ACVM Rust] Active executions before retrieve: {}", executions.len());
         match executions.remove(token) {
             Some(s) => {
-                debug_log!("[ACVM Rust] ✅ State retrieved successfully");
+                // debug_log!("[ACVM Rust] ✅ State retrieved successfully");
                 s
             },
             None => {
@@ -549,7 +549,7 @@ pub extern "C" fn acvm_resume_user(
     debug_log!("[ACVM Rust] Parsing foreign call responses...");
     let foreign_call_result = match json_to_foreign_call_result(responses_json_str) {
         Ok(r) => {
-            debug_log!("[ACVM Rust] ✅ Responses parsed: {} params", r.values.len());
+            // debug_log!("[ACVM Rust] ✅ Responses parsed: {} params", r.values.len());
             r
         },
         Err(e) => {
@@ -662,7 +662,7 @@ fn msgpack_to_witness_map(msgpack_bytes: &[u8]) -> Result<WitnessMap<FieldElemen
             // If JSON fails, try MessagePack (for future optimization)
             match rmp_serde::from_slice(msgpack_bytes) {
                 Ok(p) => {
-                    eprintln!("[msgpack_to_witness_map] ✅ Successfully parsed as MessagePack");
+                    // eprintln!("[msgpack_to_witness_map] ✅ Successfully parsed as MessagePack");
                     p
                 }
                 Err(msgpack_err) => {
@@ -689,12 +689,12 @@ fn msgpack_to_witness_map(msgpack_bytes: &[u8]) -> Result<WitnessMap<FieldElemen
 /// MessagePack/JSON helper to deserialize foreign call responses
 /// Currently accepts JSON from C++ layer (will migrate to MessagePack later)
 fn msgpack_to_foreign_call_result(msgpack_bytes: &[u8]) -> Result<ForeignCallResult<FieldElement>, String> {
-    eprintln!("[msgpack_to_foreign_call_result] Received {} bytes", msgpack_bytes.len());
+    // eprintln!("[msgpack_to_foreign_call_result] Received {} bytes", msgpack_bytes.len());
     
     // Try JSON first (current C++ implementation passes JSON string as bytes)
     let json_value: serde_json::Value = match serde_json::from_slice(msgpack_bytes) {
         Ok(v) => {
-            eprintln!("[msgpack_to_foreign_call_result] ✅ Successfully parsed as JSON");
+            // eprintln!("[msgpack_to_foreign_call_result] ✅ Successfully parsed as JSON");
             v
         }
         Err(json_err) => {
@@ -702,7 +702,7 @@ fn msgpack_to_foreign_call_result(msgpack_bytes: &[u8]) -> Result<ForeignCallRes
             // If JSON fails, try MessagePack (for future optimization)
             match rmp_serde::from_slice(msgpack_bytes) {
                 Ok(v) => {
-                    eprintln!("[msgpack_to_foreign_call_result] ✅ Successfully parsed as MessagePack");
+                    // eprintln!("[msgpack_to_foreign_call_result] ✅ Successfully parsed as MessagePack");
                     v
                 }
                 Err(msgpack_err) => {
@@ -718,7 +718,7 @@ fn msgpack_to_foreign_call_result(msgpack_bytes: &[u8]) -> Result<ForeignCallRes
     let array = json_value.as_array()
         .ok_or_else(|| "Expected array of responses".to_string())?;
     
-    eprintln!("[msgpack_to_foreign_call_result] Parsed array with {} responses", array.len());
+    // eprintln!("[msgpack_to_foreign_call_result] Parsed array with {} responses", array.len());
     
     if array.is_empty() {
         return Ok(ForeignCallResult { values: Vec::new() });
@@ -752,7 +752,7 @@ fn msgpack_to_foreign_call_result(msgpack_bytes: &[u8]) -> Result<ForeignCallRes
         }
     }
     
-    eprintln!("[msgpack_to_foreign_call_result] ✅ Created ForeignCallResult with {} values", values.len());
+    // eprintln!("[msgpack_to_foreign_call_result] ✅ Created ForeignCallResult with {} values", values.len());
     Ok(ForeignCallResult { values })
 }
 
@@ -766,7 +766,7 @@ pub extern "C" fn acvm_exec_protocol_jsi(
     result_msgpack_ptr: *mut *mut c_uchar,
     result_msgpack_len: *mut usize,
 ) -> bool {
-    eprintln!("[acvm_exec_protocol_jsi] 🚀 Called with acir_len={}, witness_len={}", acir_len, witness_msgpack_len);
+    // eprintln!("[acvm_exec_protocol_jsi] 🚀 Called with acir_len={}, witness_len={}", acir_len, witness_msgpack_len);
     
     // Validate pointers
     if acir_ptr.is_null() || witness_msgpack_ptr.is_null() 
@@ -791,7 +791,7 @@ pub extern "C" fn acvm_exec_protocol_jsi(
         let program = Program::deserialize_program(acir_bytes)
             .map_err(|e| format!("Failed to parse ACIR: {:?}", e))?;
         
-        eprintln!("[acvm_exec_protocol_jsi] Executing protocol circuit...");
+        // eprintln!("[acvm_exec_protocol_jsi] Executing protocol circuit...");
         // Execute protocol circuit (same logic as acvm_exec_protocol)
         let blackbox_solver = Bn254BlackBoxSolver(false);
         let main_circuit = &program.functions[0];
@@ -827,8 +827,8 @@ pub extern "C" fn acvm_exec_protocol_jsi(
         let witness_binary = witness_map_to_binary(&witness);
         let witness_count = witness.clone().into_iter().count();
         let binary_us = t_binary_start.elapsed().as_micros() as u64;
-        eprintln!("[acvm_exec_protocol_jsi] Binary encoding: {}μs ({} witnesses → {} bytes)", 
-            binary_us, witness_count, witness_binary.len());
+        // eprintln!("[acvm_exec_protocol_jsi] Binary encoding: {}μs ({} witnesses → {} bytes)", 
+        //     binary_us, witness_count, witness_binary.len());
         
         // Pack result as MessagePack: { witnessBinary: bytes, durationMs: number }
         #[derive(serde::Serialize)]
@@ -881,7 +881,7 @@ pub extern "C" fn acvm_begin_user_jsi(
     result_msgpack_ptr: *mut *mut c_uchar,
     result_msgpack_len: *mut usize,
 ) -> bool {
-    eprintln!("[acvm_begin_user_jsi] 🚀 Called with acir_len={}, witness_len={}", acir_len, witness_msgpack_len);
+    // eprintln!("[acvm_begin_user_jsi] 🚀 Called with acir_len={}, witness_len={}", acir_len, witness_msgpack_len);
     
     if acir_ptr.is_null() || witness_msgpack_ptr.is_null() 
         || result_msgpack_ptr.is_null() || result_msgpack_len.is_null() {
@@ -893,14 +893,14 @@ pub extern "C" fn acvm_begin_user_jsi(
         let acir_bytes = unsafe { std::slice::from_raw_parts(acir_ptr, acir_len) };
         let witness_msgpack = unsafe { std::slice::from_raw_parts(witness_msgpack_ptr, witness_msgpack_len) };
         
-        eprintln!("[acvm_begin_user_jsi] Deserializing witness...");
+        // eprintln!("[acvm_begin_user_jsi] Deserializing witness...");
         let initial_witness = msgpack_to_witness_map(witness_msgpack)?;
         
-        eprintln!("[acvm_begin_user_jsi] Parsing ACIR program...");
+        // eprintln!("[acvm_begin_user_jsi] Parsing ACIR program...");
         let program = Program::deserialize_program(acir_bytes)
             .map_err(|e| format!("Failed to parse ACIR: {:?}", e))?;
         
-        eprintln!("[acvm_begin_user_jsi] Creating ACVM instance...");
+        // eprintln!("[acvm_begin_user_jsi] Creating ACVM instance...");
         // Leak program and blackbox_solver to get 'static lifetimes (required by ACVM)
         let program_box = Box::new(program);
         let program_ref: &'static Program<FieldElement> = Box::leak(program_box);
@@ -914,20 +914,20 @@ pub extern "C" fn acvm_begin_user_jsi(
             &program_ref.functions[0].assert_messages,
         );
         
-        eprintln!("[acvm_begin_user_jsi] Starting ACVM solve...");
+        // eprintln!("[acvm_begin_user_jsi] Starting ACVM solve...");
         // Try to solve immediately
         let status = acvm.solve();
         
         let result = match status {
             ACVMStatus::Solved => {
-                eprintln!("[acvm_begin_user_jsi] ✅ Circuit solved immediately (no oracle calls)");
+                // eprintln!("[acvm_begin_user_jsi] ✅ Circuit solved immediately (no oracle calls)");
                 let witness_stack = acvm.finalize();
                 
                 let return_witness: Vec<u32> = program_ref.functions[0].return_values.0.iter().map(|w| w.witness_index()).collect();
                 
                 // DEBUG: Check witness stack contents
-                eprintln!("[acvm_begin_user_jsi] Witness stack contains {} entries", witness_stack.clone().into_iter().count());
-                eprintln!("[acvm_begin_user_jsi] Return witness indices: {:?}", return_witness);
+                // eprintln!("[acvm_begin_user_jsi] Witness stack contains {} entries", witness_stack.clone().into_iter().count());
+                // eprintln!("[acvm_begin_user_jsi] Return witness indices: {:?}", return_witness);
                 // Check if all return witnesses are present
                 for idx in &return_witness {
                     let witness = Witness(*idx);
@@ -938,8 +938,8 @@ pub extern "C" fn acvm_begin_user_jsi(
                 
                 // Convert witness to binary format (FAST!)
                 let partial_witness_binary = witness_map_to_binary(&witness_stack);
-                eprintln!("[acvm_begin_user_jsi] Encoded {} witnesses to {} bytes (binary)", 
-                    witness_stack.clone().into_iter().count(), partial_witness_binary.len());
+                // eprintln!("[acvm_begin_user_jsi] Encoded {} witnesses to {} bytes (binary)", 
+                //     witness_stack.clone().into_iter().count(), partial_witness_binary.len());
                 
                 BeginOrResumeResult::Done {
                     done: true,
@@ -962,7 +962,7 @@ pub extern "C" fn acvm_begin_user_jsi(
                 });
                 
                 EXECUTIONS.lock().unwrap().insert(token.clone(), state);
-                eprintln!("[acvm_begin_user_jsi] Stored execution state with token={}", token);
+                // eprintln!("[acvm_begin_user_jsi] Stored execution state with token={}", token);
                 
                 BeginOrResumeResult::Pending {
                     done: false,
@@ -984,9 +984,9 @@ pub extern "C" fn acvm_begin_user_jsi(
         let result_msgpack = rmp_serde::to_vec_named(&result)
             .map_err(|e| format!("Failed to serialize result: {}", e))?;
         
-            // DEBUG: Log the first 50 bytes of MessagePack to see the format
-            eprintln!("[acvm_begin_user_jsi] MessagePack result (first 50 bytes): {:?}", 
-            &result_msgpack[..result_msgpack.len().min(50)]);
+            // // DEBUG: Log the first 50 bytes of MessagePack to see the format
+            // eprintln!("[acvm_begin_user_jsi] MessagePack result (first 50 bytes): {:?}", 
+            // &result_msgpack[..result_msgpack.len().min(50)]);
 
         Ok(result_msgpack)
     });
@@ -1031,22 +1031,22 @@ pub extern "C" fn acvm_resume_user_jsi(
         let token = token_cstr.to_str()
             .map_err(|e| format!("Invalid token string: {}", e))?;
         
-        eprintln!("[acvm_resume_user_jsi] 🔄 Resuming execution with token={}", token);
+        // eprintln!("[acvm_resume_user_jsi] 🔄 Resuming execution with token={}", token);
         let responses_msgpack = unsafe { std::slice::from_raw_parts(responses_msgpack_ptr, responses_msgpack_len) };
         
         let mut executions = EXECUTIONS.lock().unwrap();
         let mut state = executions.remove(token)
             .ok_or_else(|| "Invalid token: execution not found".to_string())?;
         
-        eprintln!("[acvm_resume_user_jsi] Deserializing oracle responses...");
+        // eprintln!("[acvm_resume_user_jsi] Deserializing oracle responses...");
         let responses = msgpack_to_foreign_call_result(responses_msgpack)?;
         state.acvm.resolve_pending_foreign_call(responses);
         
-        eprintln!("[acvm_resume_user_jsi] Continuing ACVM solve...");
+        // eprintln!("[acvm_resume_user_jsi] Continuing ACVM solve...");
         loop {
             match state.acvm.solve() {
                 ACVMStatus::Solved => {
-                    eprintln!("[acvm_resume_user_jsi] ✅ Circuit solved");
+                    // eprintln!("[acvm_resume_user_jsi] ✅ Circuit solved");
                     let witness_stack = state.acvm.finalize();
                     
                     let main_circuit = &state.program.functions[0];
@@ -1055,11 +1055,11 @@ pub extern "C" fn acvm_resume_user_jsi(
                     
                     // DEBUG: Check witness stack contents
                     let witness_indices: Vec<u32> = witness_stack.clone().into_iter().map(|(w, _)| w.witness_index()).collect();
-                    eprintln!("[acvm_resume_user_jsi] Witness stack contains {} entries", witness_indices.len());
-                    eprintln!("[acvm_resume_user_jsi] Witness indices (first 50): {:?}", &witness_indices[..witness_indices.len().min(50)]);
-                    eprintln!("[acvm_resume_user_jsi] Witness indices (40-90): {:?}", 
-                        (40..=90).filter(|i| witness_stack.contains_key(&Witness(*i))).collect::<Vec<u32>>());
-                    eprintln!("[acvm_resume_user_jsi] Return witness indices from circuit: {:?}", return_witness);
+                    // eprintln!("[acvm_resume_user_jsi] Witness stack contains {} entries", witness_indices.len());
+                    // eprintln!("[acvm_resume_user_jsi] Witness indices (first 50): {:?}", &witness_indices[..witness_indices.len().min(50)]);
+                    // eprintln!("[acvm_resume_user_jsi] Witness indices (40-90): {:?}", 
+                    //     (40..=90).filter(|i| witness_stack.contains_key(&Witness(*i))).collect::<Vec<u32>>());
+                    // eprintln!("[acvm_resume_user_jsi] Return witness indices from circuit: {:?}", return_witness);
                     
                     // Convert witness to binary format (FAST!)
                     let partial_witness_binary = witness_map_to_binary(&witness_stack);
@@ -1077,12 +1077,12 @@ pub extern "C" fn acvm_resume_user_jsi(
                     return Ok(result_msgpack);
                 }
                 ACVMStatus::RequiresForeignCall(foreign_call) => {
-                    eprintln!("[acvm_resume_user_jsi] ⏸️ Circuit requires another oracle call: {}", foreign_call.function);
+                    // eprintln!("[acvm_resume_user_jsi] ⏸️ Circuit requires another oracle call: {}", foreign_call.function);
                     let new_token = Uuid::new_v4().to_string();
                     let requests = foreign_call_to_json(&foreign_call);
                     
                     executions.insert(new_token.clone(), state);
-                    eprintln!("[acvm_resume_user_jsi] Stored execution state with new token={}", new_token);
+                    // eprintln!("[acvm_resume_user_jsi] Stored execution state with new token={}", new_token);
                     
                     let result = BeginOrResumeResult::Pending {
                         done: false,

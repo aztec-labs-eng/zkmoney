@@ -63,38 +63,38 @@ export class OPSqliteKVStore implements AztecAsyncKVStore {
   }
 
   static async open({ name = "aztec_kv.sqlite", performancePragmas = true }: OpenOptions = {}) {
-    console.log(`[OPSqliteKVStore] 🔧 Opening database: ${name}`)
+    // console.log(`[OPSqliteKVStore] 🔧 Opening database: ${name}`)
     const db = open({ name })
-    console.log(`[OPSqliteKVStore] ✅ Database opened: ${name}`)
+    // console.log(`[OPSqliteKVStore] ✅ Database opened: ${name}`)
 
     if (performancePragmas) {
-      console.log(`[OPSqliteKVStore] ⚙️  Applying performance pragmas...`)
+      // console.log(`[OPSqliteKVStore] ⚙️  Applying performance pragmas...`)
       // Best‑effort only; ignore errors on unsupported pragmas
       try {
-        console.log(`[OPSqliteKVStore]    - Setting journal_mode=WAL...`)
+        // console.log(`[OPSqliteKVStore]    - Setting journal_mode=WAL...`)
         await db.execute("PRAGMA journal_mode=WAL;")
-        console.log(`[OPSqliteKVStore]    - Setting synchronous=NORMAL...`)
+        // console.log(`[OPSqliteKVStore]    - Setting synchronous=NORMAL...`)
         await db.execute("PRAGMA synchronous=NORMAL;")
-        console.log(`[OPSqliteKVStore]    - Setting foreign_keys=ON...`)
+        // console.log(`[OPSqliteKVStore]    - Setting foreign_keys=ON...`)
         await db.execute("PRAGMA foreign_keys=ON;")
-        console.log(`[OPSqliteKVStore]    - Setting temp_store=MEMORY...`)
+        // console.log(`[OPSqliteKVStore]    - Setting temp_store=MEMORY...`)
         await db.execute("PRAGMA temp_store=MEMORY;")
-        console.log(`[OPSqliteKVStore] ✅ Performance pragmas applied`)
+        // console.log(`[OPSqliteKVStore] ✅ Performance pragmas applied`)
       } catch (err) {
         console.log(`[OPSqliteKVStore] ⚠️  Pragma error (ignored):`, err)
       }
     }
 
-    console.log(`[OPSqliteKVStore] 📋 Creating table if not exists...`)
+    // console.log(`[OPSqliteKVStore] 📋 Creating table if not exists...`)
     await db.execute(CREATE_TABLE)
-    console.log(`[OPSqliteKVStore] ✅ Table created`)
+    // console.log(`[OPSqliteKVStore] ✅ Table created`)
 
-    console.log(`[OPSqliteKVStore] 📇 Creating indexes...`)
+    // console.log(`[OPSqliteKVStore] 📇 Creating indexes...`)
     for (let i = 0; i < CREATE_INDEXES.length; i++) {
-      console.log(`[OPSqliteKVStore]    - Creating index ${i + 1}/${CREATE_INDEXES.length}...`)
+      // console.log(`[OPSqliteKVStore]    - Creating index ${i + 1}/${CREATE_INDEXES.length}...`)
       await db.execute(CREATE_INDEXES[i])
     }
-    console.log(`[OPSqliteKVStore] ✅ Indexes created`)
+    // console.log(`[OPSqliteKVStore] ✅ Indexes created`)
 
     console.log(`[OPSqliteKVStore] 🎉 Store initialization complete: ${name}`)
     return new OPSqliteKVStore(db, name)

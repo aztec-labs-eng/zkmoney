@@ -564,7 +564,7 @@ export async function abiDecodeError(abi: any, payload: RawAssertionPayload): Pr
  * @returns Witness map
  */
 export async function abiEncode(abi: any, inputs: Record<string, any>): Promise<WitnessMap> {
-  console.log(`[abiEncode] Called with inputs:`, Object.keys(inputs), `hasJSI=${hasJSI}`)
+  // console.log(`[abiEncode] Called with inputs:`, Object.keys(inputs), `hasJSI=${hasJSI}`)
 
   // Use JSI fast-path if available (eliminates JSON overhead)
   if (hasJSI && jsi) {

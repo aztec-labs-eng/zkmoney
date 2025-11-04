@@ -166,62 +166,96 @@ export class NativeACVMSimulator implements CircuitSimulator {
     artifact: FunctionArtifactWithContractName,
     callback: ACIRCallback,
   ): Promise<ACIRExecutionResult> {
-    // DEBUG: Check input type
-    // console.log(`[NativeACVMSimulator.executeUserCircuit] Input type check:`, {
-    //   isMap: input instanceof Map,
-    //   isArray: Array.isArray(input),
-    //   isObject: typeof input === "object",
-    //   constructor: input?.constructor?.name,
-    //   hasEntriesMethod: typeof (input as any)?.entries === "function",
-    //   keys: input instanceof Map ? Array.from(input.keys()).slice(0, 5) : "NOT A MAP",
-    //   sampleData: JSON.stringify(input).substring(0, 200),
-    // })
+    const funcName = artifact.name
+    const t0 = performance.now()
 
-    // Convert base64 string to Uint8Array
+    // TIME: Bytecode conversion
+    const t_bytecode_start = performance.now()
     const bytecodeStr = artifact.bytecode as unknown as string
     const buffer = Buffer.from(bytecodeStr, "base64")
     const acirBytes = new Uint8Array(buffer)
+    const t_bytecode_end = performance.now()
+    console.log(
+      `[Perf][Native][${funcName}] Bytecode decode: ${(t_bytecode_end - t_bytecode_start).toFixed(1)}ms`,
+    )
+
+    // TIME: Witness serialization
+    const t_witness_start = performance.now()
     const witnessPairs = Array.from(input.entries())
+    const t_witness_end = performance.now()
+    console.log(
+      `[Perf][Native][${funcName}] Witness Array.from: ${(t_witness_end - t_witness_start).toFixed(1)}ms (${witnessPairs.length} entries)`,
+    )
+
+    // TIME: Begin execution (JSI call)
+    const t_begin_start = performance.now()
     let res = await beginExecuteUserCircuit(acirBytes, witnessPairs)
+    const t_begin_end = performance.now()
+    console.log(
+      `[Perf][Native][${funcName}] beginExecuteUserCircuit: ${(t_begin_end - t_begin_start).toFixed(1)}ms`,
+    )
+
+    let oracleCallCount = 0
+    let totalOracleTime = 0
+
+    // TIME: Oracle loop
     while (!res.done) {
-      // Convert ACIRCallback (Record<string, function>) to responses array
+      oracleCallCount++
+      const t_oracle_round_start = performance.now()
+
+      // TIME: Response preparation
+      const t_resp_prep_start = performance.now()
       const responses: ForeignCallOutput[] = []
       for (const request of res.requests) {
+        const t_oracle_call_start = performance.now()
         const oracleFunc = callback[request.name]
         if (!oracleFunc) {
           throw new Error(`Oracle function ${request.name} not found`)
         }
         const result = await oracleFunc(...(request.args as any))
+        const t_oracle_call_end = performance.now()
+        console.log(
+          `[Perf][Native][${funcName}] Oracle ${request.name}: ${(t_oracle_call_end - t_oracle_call_start).toFixed(1)}ms`,
+        )
         responses.push(...result)
       }
+      const t_resp_prep_end = performance.now()
+      console.log(
+        `[Perf][Native][${funcName}] Oracle responses prep (round ${oracleCallCount}): ${(t_resp_prep_end - t_resp_prep_start).toFixed(1)}ms`,
+      )
+
+      // TIME: Resume execution (JSI call)
+      const t_resume_start = performance.now()
       res = await resumeExecuteUserCircuit(res.token, responses as any)
+      const t_resume_end = performance.now()
+      console.log(
+        `[Perf][Native][${funcName}] resumeExecuteUserCircuit (round ${oracleCallCount}): ${(t_resume_end - t_resume_start).toFixed(1)}ms`,
+      )
+
+      const t_oracle_round_end = performance.now()
+      const roundTime = t_oracle_round_end - t_oracle_round_start
+      totalOracleTime += roundTime
+      console.log(
+        `[Perf][Native][${funcName}] Oracle round ${oracleCallCount} total: ${roundTime.toFixed(1)}ms`,
+      )
     }
 
-    // COMMENTED OUT NOISY LOGS
-    // console.log(`[NativeACVMSimulator] Raw result from native:`, {
-    //   partialWitnessLength: res.partialWitness.length,
-    //   returnWitnessLength: res.returnWitness.length,
-    //   returnWitnessType: typeof res.returnWitness,
-    //   returnWitnessIsArray: Array.isArray(res.returnWitness),
-    //   returnWitness: res.returnWitness,
-    //   partialWitnessSample: res.partialWitness.slice(0, 5),
-    // })
+    console.log(
+      `[Perf][Native][${funcName}] Total oracle rounds: ${oracleCallCount}, cumulative time: ${totalOracleTime.toFixed(1)}ms`,
+    )
 
-    // Convert partialWitness array to Map
+    // TIME: Result deserialization
+    const t_deser_start = performance.now()
     const partialWitnessMap = new Map(res.partialWitness)
-    // console.log(`[NativeACVMSimulator] Partial witness map size: ${partialWitnessMap.size}`)
 
     // Map returnWitness indices to their values from partialWitness
     const returnWitnessMap = new Map(
       res.returnWitness.map((witnessIndex) => {
         const value = partialWitnessMap.get(witnessIndex)
-        // console.log(`[NativeACVMSimulator] Looking up witness index ${witnessIndex}: ${value}`)
         if (value === undefined) {
-          // eslint-disable-next-line no-console
           console.error(
             `[NativeACVMSimulator] ❌ Return witness ${witnessIndex} not found in partial witness`,
           )
-          // eslint-disable-next-line no-console
           console.error(
             `[NativeACVMSimulator] Available witness indices:`,
             Array.from(partialWitnessMap.keys()),
@@ -231,11 +265,13 @@ export class NativeACVMSimulator implements CircuitSimulator {
         return [witnessIndex, value]
       }),
     )
+    const t_deser_end = performance.now()
+    console.log(
+      `[Perf][Native][${funcName}] Result deserialization: ${(t_deser_end - t_deser_start).toFixed(1)}ms`,
+    )
 
-    // console.log(`[NativeACVMSimulator] ✅ Execution complete:`, {
-    //   partialWitnessSize: partialWitnessMap.size,
-    //   returnWitnessSize: returnWitnessMap.size,
-    // })
+    const t_total = performance.now() - t0
+    console.log(`[Perf][Native][${funcName}] TOTAL executeUserCircuit: ${t_total.toFixed(1)}ms`)
 
     return {
       partialWitness: partialWitnessMap,

@@ -267,8 +267,27 @@ export class ContractDataProvider implements DataProvider {
     contractAddress: AztecAddress,
     selector: FunctionSelector,
   ): Promise<FunctionArtifactWithContractName | undefined> {
+    const t_total_start = performance.now()
+
+    const t_artifact_start = performance.now()
     const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    const t_artifact_end = performance.now()
+    console.log(
+      `[Perf][ContractDataProvider.getFunctionArtifact] getContractArtifactByAddress: ${(t_artifact_end - t_artifact_start).toFixed(1)}ms`,
+    )
+
+    const t_find_start = performance.now()
     const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector))
+    const t_find_end = performance.now()
+    console.log(
+      `[Perf][ContractDataProvider.getFunctionArtifact] findFunctionArtifactBySelector: ${(t_find_end - t_find_start).toFixed(1)}ms`,
+    )
+
+    const t_total_end = performance.now()
+    console.log(
+      `[Perf][ContractDataProvider.getFunctionArtifact] TOTAL: ${(t_total_end - t_total_start).toFixed(1)}ms`,
+    )
+
     return fnArtifact && { ...fnArtifact, contractName: artifact.name }
   }
 
@@ -306,23 +325,83 @@ export class ContractDataProvider implements DataProvider {
     return artifact && (await this.#findFunctionAbiBySelector(artifact, selector))
   }
 
-  /**
-   * Retrieves the debug metadata of a specified function within a given contract.
-   * The function is identified by its selector, which is a unique code generated from the function's signature.
-   * Returns undefined if the debug metadata for the given function is not found.
-   * Throws if the contract has not been added to the database.
-   *
-   * @param contractAddress - The AztecAddress representing the contract containing the function.
-   * @param selector - The function selector.
-   * @returns The corresponding function's artifact as an object.
-   */
+  // /**
+  //  * Retrieves the debug metadata of a specified function within a given contract.
+  //  * The function is identified by its selector, which is a unique code generated from the function's signature.
+  //  * Returns undefined if the debug metadata for the given function is not found.
+  //  * Throws if the contract has not been added to the database.
+  //  *
+  //  * @param contractAddress - The AztecAddress representing the contract containing the function.
+  //  * @param selector - The function selector.
+  //  * @returns The corresponding function's artifact as an object.
+  //  */
+  // public async getFunctionDebugMetadata(
+  //   contractAddress: AztecAddress,
+  //   selector: FunctionSelector,
+  // ): Promise<FunctionDebugMetadata | undefined> {
+  //   const t_total_start = performance.now()
+
+  //   const t_artifact_start = performance.now()
+  //   const artifact = await this.#getContractArtifactByAddress(contractAddress)
+  //   const t_artifact_end = performance.now()
+  //   console.log(
+  //     `[Perf][ContractDataProvider.getFunctionDebugMetadata] getContractArtifactByAddress: ${(t_artifact_end - t_artifact_start).toFixed(1)}ms`,
+  //   )
+
+  //   const t_find_start = performance.now()
+  //   const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector))
+  //   const t_find_end = performance.now()
+  //   console.log(
+  //     `[Perf][ContractDataProvider.getFunctionDebugMetadata] findFunctionArtifactBySelector: ${(t_find_end - t_find_start).toFixed(1)}ms`,
+  //   )
+
+  //   const t_getmeta_start = performance.now()
+  //   const result = fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact)
+  //   const t_getmeta_end = performance.now()
+  //   console.log(
+  //     `[Perf][ContractDataProvider.getFunctionDebugMetadata] getFunctionDebugMetadata: ${(t_getmeta_end - t_getmeta_start).toFixed(1)}ms`,
+  //   )
+
+  //   const t_total_end = performance.now()
+  //   console.log(
+  //     `[Perf][ContractDataProvider.getFunctionDebugMetadata] TOTAL: ${(t_total_end - t_total_start).toFixed(1)}ms`,
+  //   )
+
+  //   return result
+  // }
+
+  #debugMetadataCache: Map<string, FunctionDebugMetadata> = new Map()
+
   public async getFunctionDebugMetadata(
     contractAddress: AztecAddress,
     selector: FunctionSelector,
   ): Promise<FunctionDebugMetadata | undefined> {
+    const t_total_start = performance.now()
+    // Check cache first
+    const cacheKey = `${contractAddress.toString()}_${selector.toString()}`
+    if (this.#debugMetadataCache.has(cacheKey)) {
+      const t_cache_end = performance.now()
+      console.log(
+        `[Perf][ContractDataProvider.getFunctionDebugMetadata] CACHE HIT: ${(t_cache_end - t_total_start).toFixed(1)}ms`,
+      )
+      return this.#debugMetadataCache.get(cacheKey)
+    }
+
     const artifact = await this.#getContractArtifactByAddress(contractAddress)
     const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector))
-    return fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact)
+    const result = fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact)
+
+    // Cache the result
+    if (result) {
+      this.#debugMetadataCache.set(cacheKey, result)
+    }
+
+    const t_total_end = performance.now()
+    console.log(
+      `[Perf][ContractDataProvider.getFunctionDebugMetadata] TOTAL: ${(t_total_end - t_total_start).toFixed(1)}ms`,
+    )
+
+    return result
   }
 
   public async getPublicFunctionDebugMetadata(
@@ -366,8 +445,27 @@ export class ContractDataProvider implements DataProvider {
   }
 
   public async getDebugFunctionName(contractAddress: AztecAddress, selector: FunctionSelector) {
+    const t_total_start = performance.now()
+
+    const t_artifact_start = performance.now()
     const artifact = await this.#getContractArtifactByAddress(contractAddress)
+    const t_artifact_end = performance.now()
+    console.log(
+      `[Perf][ContractDataProvider.getDebugFunctionName] getContractArtifactByAddress: ${(t_artifact_end - t_artifact_start).toFixed(1)}ms`,
+    )
+
+    const t_find_start = performance.now()
     const fnArtifact = artifact && (await this.#findFunctionAbiBySelector(artifact, selector))
+    const t_find_end = performance.now()
+    console.log(
+      `[Perf][ContractDataProvider.getDebugFunctionName] findFunctionAbiBySelector: ${(t_find_end - t_find_start).toFixed(1)}ms`,
+    )
+
+    const t_total_end = performance.now()
+    console.log(
+      `[Perf][ContractDataProvider.getDebugFunctionName] TOTAL: ${(t_total_end - t_total_start).toFixed(1)}ms`,
+    )
+
     return `${artifact?.name ?? contractAddress}:${fnArtifact?.name ?? selector}`
   }
 

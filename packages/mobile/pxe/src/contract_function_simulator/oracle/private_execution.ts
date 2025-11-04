@@ -52,22 +52,23 @@ export async function executePrivateFunction(
   functionSelector: FunctionSelector,
   log = createLogger("simulator:private_execution"),
 ): Promise<PrivateCallExecutionResult> {
+  const t0 = performance.now()
   const functionName = await privateExecutionOracle.getDebugFunctionName()
   log.verbose(`Executing private function ${functionName}`, { contract: contractAddress })
-  const initialWitness = privateExecutionOracle.getInitialWitness(artifact)
 
-  // DEBUG: Check initial witness type
-  // console.log(`[private_execution] Initial witness type check for ${functionName}:`, {
-  //   isMap: initialWitness instanceof Map,
-  //   isArray: Array.isArray(initialWitness),
-  //   constructor: initialWitness?.constructor?.name,
-  //   size: initialWitness instanceof Map ? initialWitness.size : "NOT A MAP",
-  // })
+  // TIME: Initial witness preparation
+  const t_witness_start = performance.now()
+  const initialWitness = privateExecutionOracle.getInitialWitness(artifact)
+  const t_witness_end = performance.now()
+  console.log(
+    `[Perf][${functionName}] getInitialWitness: ${(t_witness_end - t_witness_start).toFixed(1)}ms`,
+  )
 
   const acvmCallback = new Oracle(privateExecutionOracle)
-  // COMMENTED OUT NOISY LOG
-  console.log(`[private_execution] Executing ${functionName}`)
+  console.log(`[Perf][${functionName}] About to call executeUserCircuit`)
+
   const timer = new Timer()
+  const t_exec_start = performance.now()
   const acirExecutionResult = await simulator
     .executeUserCircuit(initialWitness, artifact, acvmCallback.toACIRCallback())
     .catch(async (err: Error) => {
@@ -83,19 +84,30 @@ export async function executePrivateFunction(
         { cause: err },
       )
     })
+  const t_exec_end = performance.now()
   const duration = timer.ms()
-  console.log(`[private_execution] ✅ Execution completed in ${duration}ms for ${functionName}`)
 
-  // COMMENTED OUT NOISY LOG
-  // console.log(`[private_execution] Execution completed in ${duration}ms`, {
-  //   partialWitnessSize: acirExecutionResult.partialWitness.size,
-  //   returnWitnessSize: acirExecutionResult.returnWitness.size,
-  // })
+  console.log(
+    `[Perf][${functionName}] executeUserCircuit completed: ${(t_exec_end - t_exec_start).toFixed(1)}ms`,
+  )
+  console.log(`[Perf][${functionName}] executeUserCircuit (timer.ms): ${duration}ms`)
+
+  // TIME: Extract public inputs
+  const t_extract_start = performance.now()
   const partialWitness = acirExecutionResult.partialWitness
   const publicInputs = extractPrivateCircuitPublicInputs(artifact, partialWitness)
+  const t_extract_end = performance.now()
+  console.log(
+    `[Perf][${functionName}] extractPrivateCircuitPublicInputs: ${(t_extract_end - t_extract_start).toFixed(1)}ms`,
+  )
 
-  // TODO (alexg) estimate this size
+  // TIME: Initial witness size calculation
+  const t_size_start = performance.now()
   const initialWitnessSize = witnessMapToFields(initialWitness).length * Fr.SIZE_IN_BYTES
+  const t_size_end = performance.now()
+  console.log(
+    `[Perf][${functionName}] witnessMapToFields size calc: ${(t_size_end - t_size_start).toFixed(1)}ms`,
+  )
   log.debug(`Ran external function ${contractAddress.toString()}:${functionSelector}`, {
     circuitName: "app-circuit",
     duration,
@@ -105,6 +117,8 @@ export async function executePrivateFunction(
     appCircuitName: functionName,
   } satisfies CircuitWitnessGenerationStats)
 
+  // TIME: Oracle data retrieval
+  const t_oracle_start = performance.now()
   const contractClassLogs = privateExecutionOracle.getContractClassLogs()
 
   const rawReturnValues = await privateExecutionOracle.privateLoadFromExecutionCache(
@@ -116,6 +130,10 @@ export async function executePrivateFunction(
   const noteHashNullifierCounterMap = privateExecutionOracle.getNoteHashNullifierCounterMap()
   const offchainEffects = privateExecutionOracle.getOffchainEffects()
   const nestedExecutionResults = privateExecutionOracle.getNestedExecutionResults()
+  const t_oracle_end = performance.now()
+  console.log(
+    `[Perf][${functionName}] Oracle data retrieval: ${(t_oracle_end - t_oracle_start).toFixed(1)}ms`,
+  )
 
   let timerSubtractionList = nestedExecutionResults
   let witgenTime = duration
@@ -132,6 +150,9 @@ export async function executePrivateFunction(
   }
 
   log.debug(`Returning from call to ${contractAddress.toString()}:${functionSelector}`)
+
+  const t_total = performance.now() - t0
+  console.log(`[Perf][${functionName}] TOTAL executePrivateFunction: ${t_total.toFixed(1)}ms`)
 
   return new PrivateCallExecutionResult(
     artifact.bytecode,
@@ -188,6 +209,30 @@ export function extractPrivateCircuitPublicInputs(
  * @param timestamp - The timestamp at which to obtain the class id from the DelayedPublicMutable.
  * @returns The current class id.
  */
+// export async function readCurrentClassId(
+//   contractAddress: AztecAddress,
+//   instance: ContractInstance,
+//   executionDataProvider: ExecutionDataProvider | AztecNode,
+//   blockNumber: number,
+//   timestamp: UInt64,
+// ) {
+//   const { delayedPublicMutableSlot } =
+//     await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(contractAddress)
+//   const delayedPublicMutableValues = await DelayedPublicMutableValues.readFromTree(
+//     delayedPublicMutableSlot,
+//     (slot) =>
+//       executionDataProvider.getPublicStorageAt(
+//         blockNumber,
+//         ProtocolContractAddress.ContractInstanceRegistry,
+//         slot,
+//       ),
+//   )
+//   let currentClassId = delayedPublicMutableValues.svc.getCurrentAt(timestamp)[0]
+//   if (currentClassId.isZero()) {
+//     currentClassId = instance.originalContractClassId
+//   }
+//   return currentClassId
+// }
 export async function readCurrentClassId(
   contractAddress: AztecAddress,
   instance: ContractInstance,
@@ -197,15 +242,24 @@ export async function readCurrentClassId(
 ) {
   const { delayedPublicMutableSlot } =
     await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(contractAddress)
-  const delayedPublicMutableValues = await DelayedPublicMutableValues.readFromTree(
-    delayedPublicMutableSlot,
-    (slot) =>
+
+  // ✨ PARALLELIZE THE READS ✨
+  const DELAYED_PUBLIC_MUTABLE_VALUES_LEN = 11 // or compute it
+  const readPromises = []
+  for (let i = 0; i < DELAYED_PUBLIC_MUTABLE_VALUES_LEN; i++) {
+    readPromises.push(
       executionDataProvider.getPublicStorageAt(
         blockNumber,
         ProtocolContractAddress.ContractInstanceRegistry,
-        slot,
+        delayedPublicMutableSlot.add(new Fr(i)),
       ),
-  )
+    )
+  }
+
+  // Execute all reads in parallel
+  const fields = await Promise.all(readPromises)
+  const delayedPublicMutableValues = DelayedPublicMutableValues.fromFields(fields)
+
   let currentClassId = delayedPublicMutableValues.svc.getCurrentAt(timestamp)[0]
   if (currentClassId.isZero()) {
     currentClassId = instance.originalContractClassId
@@ -226,8 +280,11 @@ export async function verifyCurrentClassId(
   executionDataProvider: ExecutionDataProvider,
   header?: BlockHeader,
 ) {
+  const t_total_start = performance.now()
+
   let blockNumber: number
   let timestamp: UInt64
+  const t_block_start = performance.now()
   if (header) {
     blockNumber = header.globalVariables.blockNumber
     timestamp = header.globalVariables.timestamp
@@ -237,8 +294,19 @@ export async function verifyCurrentClassId(
       executionDataProvider.getTimestamp(),
     ])
   }
+  const t_block_end = performance.now()
+  console.log(
+    `[Perf][verifyCurrentClassId] getBlockNumber/Timestamp: ${(t_block_end - t_block_start).toFixed(1)}ms`,
+  )
 
+  const t_instance_start = performance.now()
   const instance = await executionDataProvider.getContractInstance(contractAddress)
+  const t_instance_end = performance.now()
+  console.log(
+    `[Perf][verifyCurrentClassId] getContractInstance: ${(t_instance_end - t_instance_start).toFixed(1)}ms`,
+  )
+
+  const t_readclass_start = performance.now()
   const currentClassId = await readCurrentClassId(
     contractAddress,
     instance,
@@ -246,9 +314,17 @@ export async function verifyCurrentClassId(
     blockNumber,
     timestamp,
   )
+  const t_readclass_end = performance.now()
+  console.log(
+    `[Perf][verifyCurrentClassId] readCurrentClassId: ${(t_readclass_end - t_readclass_start).toFixed(1)}ms`,
+  )
+
   if (!instance.currentContractClassId.equals(currentClassId)) {
     throw new Error(
       `Contract ${contractAddress} is outdated, current class id is ${currentClassId}, local class id is ${instance.currentContractClassId}`,
     )
   }
+
+  const t_total_end = performance.now()
+  console.log(`[Perf][verifyCurrentClassId] TOTAL: ${(t_total_end - t_total_start).toFixed(1)}ms`)
 }
