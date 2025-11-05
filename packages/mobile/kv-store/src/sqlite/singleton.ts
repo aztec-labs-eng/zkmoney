@@ -8,12 +8,14 @@ import type { AztecAsyncSingleton } from "../interfaces/singleton.js"
 import type { Value } from "../interfaces/common.js"
 import { ensureBuffers } from "./utils.js"
 
+// Shared encoder instance for all singletons to reduce memory overhead
+const SHARED_ENCODER = new Encoder()
+
 // ========== Singleton ==========
 export class OPSqliteAztecSingleton<T extends Value> implements AztecAsyncSingleton<T> {
   #db: SQLiteDB
   #container: string
   #slot: string
-  #encoder = new Encoder()
 
   constructor(db: SQLiteDB, name: string) {
     this.#db = db
@@ -46,7 +48,7 @@ export class OPSqliteAztecSingleton<T extends Value> implements AztecAsyncSingle
     // console.log(`[Singleton.getAsync] 📏 Bytes length: ${bytes?.length ?? 0}`)
 
     // console.log(`[Singleton.getAsync] 📦 Unpacking with msgpackr...`)
-    const unpacked = this.#encoder.unpack(bytes)
+    const unpacked = SHARED_ENCODER.unpack(bytes)
     // console.log(`[Singleton.getAsync] ✅ Unpacked successfully`)
 
     // Convert any Uint8Array to Buffer (msgpackr returns Uint8Array for binary data)
@@ -58,11 +60,13 @@ export class OPSqliteAztecSingleton<T extends Value> implements AztecAsyncSingle
 
   async set(val: T): Promise<boolean> {
     // Pack with msgpackr (returns Uint8Array) - convert to Buffer for BLOB storage
-    const packed = this.#encoder.pack(val)
+    const packed = SHARED_ENCODER.pack(val)
     const buffer = Buffer.from(packed)
+    // Skip expensive hash computation for large values
+    const hashValue = packed.length < 4096 ? hash(val) : "large"
     await this.#db.execute(
       "INSERT OR REPLACE INTO data(container,key,keyCount,slot,value,hash) VALUES(?,?,?,?,?,?)",
-      [this.#container, this.#slot, 1, this.#slot, buffer, hash(val)],
+      [this.#container, this.#slot, 1, this.#slot, buffer, hashValue],
     )
     return true
   }

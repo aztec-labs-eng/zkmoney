@@ -857,6 +857,7 @@ export class PXEService implements PXE {
         }
 
         this.log.debug(`Proving completed in ${totalTime}ms`, { timings })
+
         return new TxProvingResult(privateExecutionResult, publicInputs, clientIvcProof!, {
           timings,
           nodeRPCCalls: contractFunctionSimulator?.getStats().nodeRPCCalls,

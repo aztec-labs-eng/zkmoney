@@ -158,28 +158,12 @@ export class PrivateKernelExecutionProver {
     // eslint-disable-next-line no-console
     console.log(`[Perf][Kernel] ======== proveWithKernels START ========`)
 
-    // OPTIMIZATION: Prefetch all UpdatedClassIdHints in parallel
-    const allContractAddresses = this.collectAllContractAddresses(executionResult)
-    const updatedClassIdHintsCache = this.prefetchUpdatedClassIdHints(allContractAddresses)
-
-    // // eslint-disable-next-line no-console
-    // console.log(
-    //   `[Perf][Kernel] config: simulate=${simulate}, skipFeeEnforcement=${skipFeeEnforcement}, profileMode=${profileMode}`,
-    // )
-
     // Clear transaction-level caches at start of each transaction
     this.txCache.contractArtifacts.clear()
 
-    // // Reset SchemaFix metrics at start of transaction
-    // try {
-    //   // Dynamic import to avoid circular dependency - wallet-mobile is a sibling package
-    //   const schemaFixModule = (globalThis as any).__schemaFixModule
-    //   if (schemaFixModule?.resetSchemaFixMetrics) {
-    //     schemaFixModule.resetSchemaFixMetrics()
-    //   }
-    // } catch {
-    //   // SchemaFix not available (e.g., in tests)
-    // }
+    // OPTIMIZATION: Prefetch all UpdatedClassIdHints in parallel
+    const allContractAddresses = this.collectAllContractAddresses(executionResult)
+    const updatedClassIdHintsCache = this.prefetchUpdatedClassIdHints(allContractAddresses)
 
     // eslint-disable-next-line no-console
     console.log("proveWithKernels called")
@@ -278,7 +262,7 @@ export class PrivateKernelExecutionProver {
         }
         const resetBlockEnd = Date.now()
         // // eslint-disable-next-line no-console
-        console.log(`[Perf][Kernel][loop] Reset block total ms=${resetBlockEnd - resetBlockStart}`)
+        // console.log(`[Perf][Kernel][loop] Reset block total ms=${resetBlockEnd - resetBlockStart}`)
       }
 
       const popStart = Date.now()
@@ -332,7 +316,7 @@ export class PrivateKernelExecutionProver {
       )
       const prepT1 = Date.now()
       // // eslint-disable-next-line no-console
-      console.log(`[Perf][Kernel][prep] TOTAL createPrivateCallData ms=${prepT1 - prepT0}`)
+      // console.log(`[Perf][Kernel][prep] TOTAL createPrivateCallData ms=${prepT1 - prepT0}`)
 
       const beforeKernelStart = Date.now()
       // // eslint-disable-next-line no-console

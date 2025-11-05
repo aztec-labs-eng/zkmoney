@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS data (
 const CREATE_INDEXES = [
   `CREATE INDEX IF NOT EXISTS by_container_key ON data(container, key);`,
   `CREATE INDEX IF NOT EXISTS by_container_key_hash ON data(container, key, hash);`,
+  `CREATE INDEX IF NOT EXISTS by_container_slot_prefix ON data(container, slot);`,
 ]
 
 export type StoredRow<V extends Value = any> = {
@@ -125,11 +126,24 @@ export class OPSqliteKVStore implements AztecAsyncKVStore {
     throw new Error("openCounter not yet implemented for OPSqlite")
   }
 
+  // async transactionAsync<T extends Exclude<any, Promise<any>>>(
+  //   callback: () => Promise<T>,
+  // ): Promise<T> {
+  //   // SQLite doesn't expose explicit transaction API in op-sqlite, using serial execution
+  //   return callback()
+  // }
   async transactionAsync<T extends Exclude<any, Promise<any>>>(
     callback: () => Promise<T>,
   ): Promise<T> {
-    // SQLite doesn't expose explicit transaction API in op-sqlite, using serial execution
-    return callback()
+    try {
+      await this.#db.execute("BEGIN TRANSACTION;")
+      const result = await callback()
+      await this.#db.execute("COMMIT;")
+      return result
+    } catch (error) {
+      await this.#db.execute("ROLLBACK;")
+      throw error
+    }
   }
 
   async clear(): Promise<void> {

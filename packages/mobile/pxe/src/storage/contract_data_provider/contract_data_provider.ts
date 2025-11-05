@@ -43,6 +43,9 @@ export class ContractDataProvider implements DataProvider {
   /** In-memory cache for contract classes to avoid repeated computation */
   #contractClassCache: Map<string, ContractClass> = new Map()
 
+  /** In-memory cache for contract instances to avoid repeated DB reads */
+  #contractInstanceCache: Map<string, ContractInstanceWithAddress> = new Map()
+
   /** Map from contract address to contract class id */
   #contractClassIdMap: Map<string, Fr> = new Map()
 
@@ -80,12 +83,13 @@ export class ContractDataProvider implements DataProvider {
   }
 
   async addContractInstance(contract: ContractInstanceWithAddress): Promise<void> {
-    this.#contractClassIdMap.set(contract.address.toString(), contract.currentContractClassId)
+    const key = contract.address.toString()
+    this.#contractClassIdMap.set(key, contract.currentContractClassId)
 
-    await this.#contractInstances.set(
-      contract.address.toString(),
-      new SerializableContractInstance(contract).toBuffer(),
-    )
+    // Invalidate cache when adding/updating a contract instance
+    this.#contractInstanceCache.delete(key)
+
+    await this.#contractInstances.set(key, new SerializableContractInstance(contract).toBuffer())
   }
 
   // Private getters
@@ -167,10 +171,27 @@ export class ContractDataProvider implements DataProvider {
   public async getContractInstance(
     contractAddress: AztecAddress,
   ): Promise<ContractInstanceWithAddress | undefined> {
-    const contract = await this.#contractInstances.getAsync(contractAddress.toString())
-    return (
-      contract && SerializableContractInstance.fromBuffer(contract).withAddress(contractAddress)
-    )
+    const key = contractAddress.toString()
+
+    // Check in-memory cache first
+    if (this.#contractInstanceCache.has(key)) {
+      return this.#contractInstanceCache.get(key)
+    }
+
+    // Cache miss - read from DB
+    const contract = await this.#contractInstances.getAsync(key)
+    const instance =
+      contract &&
+      SerializableContractInstance.fromBuffer(Buffer.from(contract)).withAddress(contractAddress)
+
+    // Store in cache for future use
+    if (instance) {
+      this.#contractInstanceCache.set(key, instance)
+      // eslint-disable-next-line no-console
+      // console.log(`[Perf][ContractDataProvider] getContractInstance CACHED ${key.slice(0, 10)}...`)
+    }
+
+    return instance
   }
 
   public async getContractArtifact(contractClassId: Fr): Promise<ContractArtifact | undefined> {
@@ -450,21 +471,21 @@ export class ContractDataProvider implements DataProvider {
     const t_artifact_start = performance.now()
     const artifact = await this.#getContractArtifactByAddress(contractAddress)
     const t_artifact_end = performance.now()
-    console.log(
-      `[Perf][ContractDataProvider.getDebugFunctionName] getContractArtifactByAddress: ${(t_artifact_end - t_artifact_start).toFixed(1)}ms`,
-    )
+    // console.log(
+    //   `[Perf][ContractDataProvider.getDebugFunctionName] getContractArtifactByAddress: ${(t_artifact_end - t_artifact_start).toFixed(1)}ms`,
+    // )
 
     const t_find_start = performance.now()
     const fnArtifact = artifact && (await this.#findFunctionAbiBySelector(artifact, selector))
     const t_find_end = performance.now()
-    console.log(
-      `[Perf][ContractDataProvider.getDebugFunctionName] findFunctionAbiBySelector: ${(t_find_end - t_find_start).toFixed(1)}ms`,
-    )
+    // console.log(
+    //   `[Perf][ContractDataProvider.getDebugFunctionName] findFunctionAbiBySelector: ${(t_find_end - t_find_start).toFixed(1)}ms`,
+    // )
 
     const t_total_end = performance.now()
-    console.log(
-      `[Perf][ContractDataProvider.getDebugFunctionName] TOTAL: ${(t_total_end - t_total_start).toFixed(1)}ms`,
-    )
+    // console.log(
+    //   `[Perf][ContractDataProvider.getDebugFunctionName] TOTAL: ${(t_total_end - t_total_start).toFixed(1)}ms`,
+    // )
 
     return `${artifact?.name ?? contractAddress}:${fnArtifact?.name ?? selector}`
   }

@@ -405,15 +405,15 @@ async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<
   const witnessMsgpackAB = toArrayBuffer(witnessMsgpack)
   const to_arraybuffer_ms = performance.now() - t4
 
-  console.log(
-    `[abiDecodeBinaryJSI] Encoded - ABI: ${abiMsgpack.length} bytes, Witness (binary): ${witnessMsgpack.length} bytes (already binary!)`,
-  )
+  // console.log(
+  //   `[abiDecodeBinaryJSI] Encoded - ABI: ${abiMsgpack.length} bytes, Witness (binary): ${witnessMsgpack.length} bytes (already binary!)`,
+  // )
 
   // Call JSI function (zero-copy!)
   const t5 = performance.now()
   const resultAB = await jsi.abiDecodeJSI(abiMsgpackAB, witnessMsgpackAB)
   const jsi_call_ms = performance.now() - t5
-  console.log(`[abiDecodeBinaryJSI] JSI returned: ${resultAB.byteLength} bytes`)
+  // console.log(`[abiDecodeBinaryJSI] JSI returned: ${resultAB.byteLength} bytes`)
 
   // Decode MessagePack result {inputs, return_value} (using configured decoder)
   const t6 = performance.now()
@@ -423,7 +423,7 @@ async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<
   const total_ms = performance.now() - t_start
 
   console.log(
-    `[abiDecodeBinaryJSI] JS PERF: total=${total_ms.toFixed(1)}ms | abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms witness_encode=${witness_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms | ⚡ NO HEX CONVERSION!`,
+    `[abiDecodeBinaryJSI] JS PERF: total=${total_ms.toFixed(1)}ms | abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms witness_encode=${witness_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms`,
   )
 
   return result
@@ -468,15 +468,15 @@ async function abiDecodeJSI(abi: any, witnessMap: WitnessMap): Promise<any> {
   const witnessMsgpackAB = toArrayBuffer(witnessMsgpack)
   const to_arraybuffer_ms = performance.now() - t5
 
-  console.log(
-    `[abiDecodeJSI] Encoded - ABI: ${abiMsgpack.length} bytes, Witness (binary): ${witnessMsgpack.length} bytes (${witnessMap.size} entries)`,
-  )
+  // console.log(
+  //   `[abiDecodeJSI] Encoded - ABI: ${abiMsgpack.length} bytes, Witness (binary): ${witnessMsgpack.length} bytes (${witnessMap.size} entries)`,
+  // )
 
   // Call JSI function (zero-copy!)
   const t6 = performance.now()
   const resultAB = await jsi.abiDecodeJSI(abiMsgpackAB, witnessMsgpackAB)
   const jsi_call_ms = performance.now() - t6
-  console.log(`[abiDecodeJSI] JSI returned: ${resultAB.byteLength} bytes`)
+  // console.log(`[abiDecodeJSI] JSI returned: ${resultAB.byteLength} bytes`)
 
   // Decode MessagePack result {inputs, return_value} (using configured decoder)
   const t7 = performance.now()
@@ -568,12 +568,12 @@ export async function abiEncode(abi: any, inputs: Record<string, any>): Promise<
 
   // Use JSI fast-path if available (eliminates JSON overhead)
   if (hasJSI && jsi) {
-    console.log("[abiEncode] Using JSI fast-path")
+    // console.log("[abiEncode] Using JSI fast-path")
     return abiEncodeJSI(abi, inputs)
   }
 
   // Fallback to Promise bridge (slower)
-  console.log("[abiEncode] Using Promise bridge fallback")
+  // console.log("[abiEncode] Using Promise bridge fallback")
   const abiJson = JSON.stringify(abi)
   const inputsJson = JSON.stringify(inputs)
 
@@ -604,18 +604,18 @@ export async function abiEncode(abi: any, inputs: Record<string, any>): Promise<
  * @returns Decoded values
  */
 export async function abiDecodeBinary(abi: any, witnessBinary: Uint8Array): Promise<any> {
-  console.log(
-    `[abiDecodeBinary] Called with ${witnessBinary.length} bytes binary witness, hasJSI=${hasJSI}`,
-  )
+  // console.log(
+  //   `[abiDecodeBinary] Called with ${witnessBinary.length} bytes binary witness, hasJSI=${hasJSI}`,
+  // )
 
   // Use JSI fast-path if available
   if (hasJSI && jsi) {
-    console.log("[abiDecodeBinary] Using JSI binary fast-path (NO HEX CONVERSION!)")
+    // console.log("[abiDecodeBinary] Using JSI binary fast-path (NO HEX CONVERSION!)")
     return abiDecodeBinaryJSI(abi, witnessBinary)
   }
 
   // Fallback: Convert binary to WitnessMap, then use regular path
-  console.log("[abiDecodeBinary] No JSI - converting to WitnessMap first")
+  // console.log("[abiDecodeBinary] No JSI - converting to WitnessMap first")
   const witnessMap = parseBinaryToWitnessMap(witnessBinary)
   return abiDecode(abi, witnessMap)
 }
@@ -627,30 +627,30 @@ export async function abiDecodeBinary(abi: any, witnessBinary: Uint8Array): Prom
  * @returns Decoded values
  */
 export async function abiDecode(abi: any, witnessMap: WitnessMap): Promise<any> {
-  console.log(`[abiDecode] Called with ${witnessMap.size} witnesses, hasJSI=${hasJSI}`)
-  console.log(
-    `[abiDecode] ABI parameters:`,
-    abi.parameters?.map((p: any) => p.name) || "no parameters",
-  )
+  // console.log(`[abiDecode] Called with ${witnessMap.size} witnesses, hasJSI=${hasJSI}`)
+  // console.log(
+  //   `[abiDecode] ABI parameters:`,
+  //   abi.parameters?.map((p: any) => p.name) || "no parameters",
+  // )
 
   // Use JSI fast-path if available (eliminates JSON overhead)
   if (hasJSI && jsi) {
-    console.log("[abiDecode] Using JSI fast-path")
+    // console.log("[abiDecode] Using JSI fast-path")
     const result = await abiDecodeJSI(abi, witnessMap)
-    console.log(`[abiDecode] JSI result keys:`, Object.keys(result))
-    console.log(
-      `[abiDecode] JSI result.inputs keys:`,
-      result.inputs ? Object.keys(result.inputs) : "no inputs",
-    )
-    console.log(
-      `[abiDecode] JSI result.return_value:`,
-      result.return_value !== undefined ? "present" : "undefined",
-    )
+    // console.log(`[abiDecode] JSI result keys:`, Object.keys(result))
+    // console.log(
+    //   `[abiDecode] JSI result.inputs keys:`,
+    //   result.inputs ? Object.keys(result.inputs) : "no inputs",
+    // )
+    // console.log(
+    //   `[abiDecode] JSI result.return_value:`,
+    //   result.return_value !== undefined ? "present" : "undefined",
+    // )
     return result
   }
 
   // Fallback to Promise bridge (slower)
-  console.log("[abiDecode] Using Promise bridge fallback")
+  // console.log("[abiDecode] Using Promise bridge fallback")
   const abiJson = JSON.stringify(abi)
   const witnessPairs = Array.from(witnessMap.entries())
   const witnessJson = JSON.stringify(witnessPairs)
@@ -662,7 +662,7 @@ export async function abiDecode(abi: any, witnessMap: WitnessMap): Promise<any> 
     throw new Error(`abiDecode failed: ${result.error.message}`)
   }
 
-  console.log(`[abiDecode] Promise bridge result keys:`, Object.keys(result))
+  // console.log(`[abiDecode] Promise bridge result keys:`, Object.keys(result))
   return result
 }
 
