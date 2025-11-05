@@ -16,12 +16,30 @@
  */
 const { getDefaultConfig } = require("expo/metro-config")
 const path = require("path")
-const exclusionList = require("metro-config/src/defaults/exclusionList")
 const { createCustomResolver } = require("./metroResolvers")
 // const { resolve } = require("metro-resolver")
 
 const config = getDefaultConfig(__dirname)
 // const rnRoot = path.resolve(__dirname, "node_modules/react-native")
+
+// Compatible with both Metro <0.77 and >=0.80 and PNPM layouts
+let exclusionList
+try {
+  // Standard location for Metro 0.76.x
+  exclusionList = require("metro-config/src/defaults/exclusionList")
+} catch (err) {
+  try {
+    // Fallback for Metro >=0.80
+    const { exclusionList: exList } = require("metro-config")
+    exclusionList = exList
+  } catch (innerErr) {
+    console.warn(
+      "[metro.config.js] Could not resolve exclusionList, defaulting to RegExp()",
+      innerErr,
+    )
+    exclusionList = () => new RegExp("$^") // matches nothing
+  }
+}
 
 // ============================================================================
 // CIRCULAR DEPENDENCY WARNING SUPPRESSION
@@ -95,6 +113,9 @@ config.resolver.alias = {
   // NEW: Force wrapper packages (backup safeguard)
   "@obsidion/front-core": path.resolve(__dirname, "../front-core-mobile/src/index.ts"),
   "@obsidion/sdk": path.resolve(__dirname, "../aztec-contracts-mobile/src/index.ts"),
+  // Point -impl packages directly to SOURCE files (not dist) to avoid built dependencies
+  "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
+  "@obsidion/sdk-impl": path.resolve(__dirname, "../../aztec-contracts/src/index.ts"),
 }
 
 // Add ES module support
@@ -106,9 +127,12 @@ config.resolver.sourceExts = [...(config.resolver.sourceExts || []), "mjs"]
 
 // Node.js polyfills
 config.resolver.extraNodeModules = {
-  assert: require.resolve("assert/"),
-  util: require.resolve("util/"),
-  buffer: require.resolve("buffer/"),
+  // assert: require.resolve("assert/"),
+  // util: require.resolve("util/"),
+  // buffer: require.resolve("buffer/"),
+  assert: require.resolve("assert"),
+  util: require.resolve("util"),
+  buffer: require.resolve("buffer"),
   process: require.resolve("process/browser"),
   // process: require.resolve("process"),
   path: require.resolve("path-browserify"),
@@ -136,37 +160,70 @@ config.resolver.blockList = exclusionList([
     `${path.resolve(__dirname, "../../wallet-web").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 
-  // Block React in front-core and aztec-contracts node_modules to force using wallet-mobile's React
-  new RegExp(
-    `${path.resolve(__dirname, "../../front-core/node_modules/react").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-  ),
-  new RegExp(
-    `${path.resolve(__dirname, "../../aztec-contracts/node_modules/react").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-  ),
-
   // ============================================================================
-  // CRITICAL: Block original Aztec packages in front-core and aztec-contracts
-  // This forces Metro to use mobile workspace versions instead of npm versions
+  // CRITICAL: Block problematic packages in front-core and aztec-contracts
   // ============================================================================
-
-  // this is what enforced aztec-contracts and front-core to use the mobile workspace versions of the Aztec packages
-  // so wrapper pkgs and other measurements are not smth we may need.
-  // Block @aztec/* packages in front-core/node_modules
+  // Block ALL node_modules in front-core (not used for source)
   new RegExp(
-    `${path.resolve(__dirname, "../../front-core/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path.resolve(__dirname, "../../front-core/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 
-  // Block @aztec/* packages in aztec-contracts/node_modules
+  // For aztec-contracts, only block @aztec packages (we need other deps since we use source files)
   new RegExp(
     `${path.resolve(__dirname, "../../aztec-contracts/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
-
-  // Also block in wrapper packages' node_modules (if they exist)
+  // Also block viem and abitype which have issues
   new RegExp(
-    `${path.resolve(__dirname, "../front-core-mobile/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path.resolve(__dirname, "../../aztec-contracts/node_modules/viem").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../aztec-contracts-mobile/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path.resolve(__dirname, "../../aztec-contracts/node_modules/abitype").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+
+  // Block dist/build folders - mobile should only use source files
+  new RegExp(
+    `${path.resolve(__dirname, "../../front-core/dist").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../../aztec-contracts/dist").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+
+  // Also block wrapper packages' node_modules (if they exist)
+  new RegExp(
+    `${path.resolve(__dirname, "../front-core-mobile/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../aztec-contracts-mobile/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+
+  // ============================================================================
+  // CRITICAL: Block node_modules in ALL mobile workspace packages
+  // ============================================================================
+  // Metro should only use the built 'dest' folders of these packages, not traverse their dependencies
+  // All dependencies are properly hoisted to packages/mobile/node_modules by pnpm
+  new RegExp(
+    `${path.resolve(__dirname, "../foundation/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../pxe/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../simulator/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../bb-prover/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../kv-store/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../acvm_rn_js/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../noirc_abi_rn/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  ),
+  new RegExp(
+    `${path.resolve(__dirname, "../bb-rn.js/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 ])
 
@@ -211,12 +268,12 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
 // NOTE: We DON'T include paths to symlinked packages (front-core, aztec-contracts)
 // because they have pnpm symlinks that cause SHA-1 errors. Custom resolvers handle them.
 config.resolver.nodeModulesPaths = [
-  path.resolve(__dirname, "node_modules"), // wallet-mobile's node_modules
-  // path.resolve(__dirname, "../../front-core/node_modules"), // front-core's dependencies
-  // path.resolve(__dirname, "../../aztec-contracts/node_modules"), // aztec-contracts dependencies
-  // Note: ../node_modules doesn't have direct @aztec packages, they're in .pnpm store
-  // Metro follows symlinks from wallet-mobile/node_modules to .pnpm store automatically
-  // Avoid resolving from the root-level node_modules to prevent duplicate RN
+  path.resolve(__dirname, "node_modules"), // wallet-mobile's node_modules (primary)
+  path.resolve(__dirname, "../node_modules"), // packages/mobile/node_modules (for workspace deps)
+  // IMPORTANT: The parent node_modules contains all transitive dependencies of
+  // front-core and aztec-contracts thanks to pnpm workspace hoisting.
+  // This prevents "Unable to resolve module X" errors for packages that are
+  // dependencies of our source packages but not direct deps of wallet-mobile.
 ]
 
 // ENABLE symlink following - required for pnpm to work
@@ -230,9 +287,9 @@ config.watcher = {
   additionalExts: [],
 }
 // Watchman config - no need to ignore paths, blockList handles it
-config.watchman = {
-  ...config.watchman,
-}
+// config.watchman = {
+//   ...config.watchman,
+// }
 
 // Watch folders - Metro watches these for file changes
 // With unstable_enableSymlinks = true, Metro needs to watch all directories
@@ -253,6 +310,8 @@ config.watchFolders = [
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../aztec-contracts"),
+  // Parent node_modules for transitive dependencies
+  path.resolve(__dirname, "../node_modules"),
   // pnpm store - Metro needs to watch this for SHA-1 computation of symlinked packages
   path.resolve(__dirname, "../node_modules/.pnpm"), // mobile workspace .pnpm (has @aztec/constants)
   path.resolve(__dirname, "../../../node_modules/.pnpm"), // ROOT workspace .pnpm (has @aztec/entrypoints)

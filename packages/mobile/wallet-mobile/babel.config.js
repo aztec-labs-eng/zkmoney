@@ -123,5 +123,20 @@ module.exports = function (api) {
       ],
       "react-native-reanimated/plugin", // Must be last in the plugins array
     ],
+    overrides: [
+      {
+        // Only apply TypeScript plugin to .ts and .tsx files
+        test: /\.tsx?$/,
+        plugins: [
+          [
+            "@babel/plugin-transform-typescript",
+            {
+              allowDeclareFields: true, // Allow TypeScript 'declare' keyword
+              onlyRemoveTypeImports: true, // Preserve value imports
+            },
+          ],
+        ],
+      },
+    ],
   }
 }

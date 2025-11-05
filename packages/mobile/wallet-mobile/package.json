@@ -69,6 +69,7 @@
     "assert": "^2.1.0",
     "base64-js": "^1.5.1",
     "bb-rn.js": "workspace:*",
+    "buffer": "^6.0.3",
     "date-fns": "^4.1.0",
     "debug": "^4.4.3",
     "eas-cli": "^16.19.3",
@@ -88,7 +89,11 @@
     "ieee754": "^1.2.1",
     "inherits": "^2.0.4",
     "invariant": "^2.2.4",
+    "metro": "0.76.7",
+    "metro-config": "0.76.7",
+    "metro-core": "0.76.7",
     "metro-minify-terser": "^0.82.0",
+    "path": "^0.12.7",
     "path-browserify": "^1.0.1",
     "process": "^0.11.10",
     "react": "18.2.0",
@@ -110,8 +115,10 @@
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@babel/plugin-transform-runtime": "^7.28.3",
+    "@babel/plugin-transform-typescript": "^7.28.5",
     "@types/react": "^18.3.23",
     "@types/react-dom": "^18.3.7",
+    "babel-preset-expo": "^54.0.6",
     "react-native-worklets-core": "^1.6.2",
     "typescript": "5.7.3"
   }

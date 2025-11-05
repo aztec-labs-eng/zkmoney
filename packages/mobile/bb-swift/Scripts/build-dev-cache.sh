@@ -125,6 +125,16 @@ unset CXXFLAGS
 
 echo "🧹 Using conservative settings to avoid linker issues"
 
+# Add after line 126 where LDFLAGS is unset:
+unset LDFLAGS
+unset CFLAGS  
+unset CXXFLAGS
+
+# Add explicit deployment target flags for C/C++ compilation
+export CFLAGS="-mios-simulator-version-min=15.1"
+export CXXFLAGS="-mios-simulator-version-min=15.1"
+export LDFLAGS="-mios-simulator-version-min=15.1"
+
 # Clean everything to start fresh
 rm -f lib/libbbswift.a
 # rm -f Swift/Sources/BBSwift/SwiftBridge.swift 2>/dev/null || true

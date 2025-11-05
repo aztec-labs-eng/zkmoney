@@ -148,7 +148,7 @@ target 'walletmobile' do
           :root => File.join(__dir__, '..', '..', 'bb-swift', 'Frameworks', 'BBSwift.xcframework'),
           :lib  => 'libBBSwiftLib.a',
           :sim_dirs => ['ios-simulator-arm64'],
-          :device_dirs => []
+          :device_dirs => ['ios-arm64']  # ✅ Added device support!
         },
         {
           :root => File.join(__dir__, '..', '..', 'acvm_rn_js', 'XCFrameworks', 'ACVMRN.xcframework'),
@@ -161,7 +161,7 @@ target 'walletmobile' do
           :lib  => 'libnoirc_abi_rn.a',
           :sim_dirs => ['ios-arm64-simulator'],
           :device_dirs => ['ios-arm64']
-        }
+        },
       ]
     
 
@@ -181,21 +181,93 @@ target 'walletmobile' do
           end
         end
 
+        # xcframeworks.each do |xc|
+        #   xc[:sim_dirs].each do |slice_dir|
+        #     lib_path = File.join(xc[:root], slice_dir, xc[:lib])
+        #     next unless File.exist?(lib_path)
+
+        #     # Only force-load BBSwift and LMDB, link others normally to avoid duplicate compiler-rt symbols
+        #     # if xc[:lib].include?('BBSwiftLib') || xc[:lib].include?('lmdb')
+        #     if xc[:lib].include?('BBSwiftLib')
+        #       # contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
+        #       contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
+        #     else
+        #       # For ACVMRN and NoircAbiRN, use regular linking (they're already in LIBRARY_SEARCH_PATHS)
+        #       # This allows the linker to deduplicate compiler-rt symbols
+        #       # contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "\"#{lib_path}\"")
+        #       contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-Wl,-commons,use_dylibs")
+        #     end
+
+        #     headers_path = File.join(xc[:root], slice_dir, 'Headers')
+        #     if File.directory?(headers_path) && !contents.include?(headers_path)
+        #       contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+        #         line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
+        #       end
+        #     end
+        #   end
+
+        #   xc[:device_dirs].each do |slice_dir|
+        #     lib_path = File.join(xc[:root], slice_dir, xc[:lib])
+        #     next unless File.exist?(lib_path)
+
+        #     contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
+
+        #     headers_path = File.join(xc[:root], slice_dir, 'Headers')
+        #     if File.directory?(headers_path) && !contents.include?(headers_path)
+        #       contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+        #         line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
+        #       end
+        #     end
+        #   end
+        # end
+
+        # xcframeworks.each do |xc|
+        #   xc[:sim_dirs].each do |slice_dir|
+        #     lib_path = File.join(xc[:root], slice_dir, xc[:lib])
+        #     next unless File.exist?(lib_path)
+        
+        #     # ✅ Use iphonesimulator* for simulator builds
+        #     if xc[:lib].include?('BBSwiftLib')
+        #       contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
+        #     else
+        #       contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "\"#{lib_path}\"")
+        #     end
+        
+        #     headers_path = File.join(xc[:root], slice_dir, 'Headers')
+        #     if File.directory?(headers_path) && !contents.include?(headers_path)
+        #       contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+        #         line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
+        #       end
+        #     end
+        #   end
+        
+        #   xc[:device_dirs].each do |slice_dir|
+        #     lib_path = File.join(xc[:root], slice_dir, xc[:lib])
+        #     next unless File.exist?(lib_path)
+        
+        #     # ✅ Use iphoneos* for device builds
+        #     contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
+        
+        #     headers_path = File.join(xc[:root], slice_dir, 'Headers')
+        #     if File.directory?(headers_path) && !contents.include?(headers_path)
+        #       contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+        #         line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
+        #       end
+        #     end
+        #   end
+        # end
         xcframeworks.each do |xc|
           xc[:sim_dirs].each do |slice_dir|
             lib_path = File.join(xc[:root], slice_dir, xc[:lib])
             next unless File.exist?(lib_path)
-
-            # Only force-load BBSwift and LMDB, link others normally to avoid duplicate compiler-rt symbols
-            # if xc[:lib].include?('BBSwiftLib') || xc[:lib].include?('lmdb')
+        
+            # ✅ Use iphonesimulator* for simulator builds
             if xc[:lib].include?('BBSwiftLib')
               contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
             else
-              # For ACVMRN and NoircAbiRN, use regular linking (they're already in LIBRARY_SEARCH_PATHS)
-              # This allows the linker to deduplicate compiler-rt symbols
               contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "\"#{lib_path}\"")
             end
-
+        
             headers_path = File.join(xc[:root], slice_dir, 'Headers')
             if File.directory?(headers_path) && !contents.include?(headers_path)
               contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
@@ -203,13 +275,18 @@ target 'walletmobile' do
               end
             end
           end
-
+        
           xc[:device_dirs].each do |slice_dir|
             lib_path = File.join(xc[:root], slice_dir, xc[:lib])
             next unless File.exist?(lib_path)
-
-            contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
-
+        
+            # ✅ Use iphoneos* for device builds - only force-load BBSwift!
+            if xc[:lib].include?('BBSwiftLib')
+              contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
+            else
+              contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "\"#{lib_path}\"")
+            end
+        
             headers_path = File.join(xc[:root], slice_dir, 'Headers')
             if File.directory?(headers_path) && !contents.include?(headers_path)
               contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
@@ -222,6 +299,7 @@ target 'walletmobile' do
         # Add global linker flag to handle duplicate compiler-rt symbols from Rust libraries
         # This is safe because compiler-rt symbols are identical across all libraries
         contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-Wl,-commons,use_dylibs")
+        contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-Wl,-commons,use_dylibs")
         
         File.write(config_path, contents)
       end
@@ -245,12 +323,14 @@ target 'walletmobile' do
         # Enable local BBSwift build for Expo/iOS
         config.build_settings['BBSWIFT_USE_LOCAL_BUILD'] = '1'
         config.build_settings['BBSWIFT_BUILD_FOR_EXPO'] = '1'
-        config.build_settings['BBSWIFT_RUST_TARGET'] = 'aarch64-apple-ios-sim'
+        # config.build_settings['BBSWIFT_RUST_TARGET'] = 'aarch64-apple-ios-sim'
+        config.build_settings['BBSWIFT_RUST_TARGET'] = 'aarch64-apple-ios'
         # config.build_settings['BBSWIFT_BUILD_MODE'] = 'debug'
         config.build_settings['BBSWIFT_BUILD_MODE'] = 'release'
         # config.build_settings['BBSWIFT_BB_RS_HASH'] = 'dfc900be1f3fc4ac'
-        config.build_settings['BBSWIFT_BB_RS_HASH'] = 'b25aa2cdec1ee55b'
-        
+        # config.build_settings['BBSWIFT_BB_RS_HASH'] = 'b25aa2cdec1ee55b' # ios simulator
+        config.build_settings['BBSWIFT_BB_RS_HASH'] = '0c475525855b884e' # ios 
+
         # Disable explicit modules to fix sccache issues
         config.build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'
         

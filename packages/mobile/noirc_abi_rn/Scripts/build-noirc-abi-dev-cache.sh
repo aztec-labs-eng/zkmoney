@@ -66,6 +66,17 @@ unset LDFLAGS
 unset CFLAGS
 unset CXXFLAGS
 
+# Set explicit deployment target for C/C++ code
+if [ "$BUILD_TARGET" = "ios" ]; then
+  export CFLAGS="-mios-version-min=15.1"
+  export CXXFLAGS="-mios-version-min=15.1"
+  export LDFLAGS="-mios-version-min=15.1"
+elif [ "$BUILD_TARGET" = "ios_sim" ]; then
+  export CFLAGS="-mios-simulator-version-min=15.1"
+  export CXXFLAGS="-mios-simulator-version-min=15.1"
+  export LDFLAGS="-mios-simulator-version-min=15.1"
+fi
+
 # Reasonable parallelism
 CONSERVATIVE_JOBS=24
 export CARGO_BUILD_JOBS=$CONSERVATIVE_JOBS
@@ -142,5 +153,3 @@ echo "💡 Usage:"
 echo "   ./Scripts/build-noirc-abi-dev-cache.sh ios_sim"
 echo "   ./Scripts/build-noirc-abi-dev-cache.sh ios"
 echo "   ./Scripts/build-noirc-abi-dev-cache.sh mac    # optional"
-
-
