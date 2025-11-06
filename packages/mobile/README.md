@@ -10,7 +10,7 @@ Create a full-featured, privacy-first crypto wallet that makes the entire money 
 paid in USDC, allocate some to lending protocol, and off-ramp the rest to a bank, P2P splits at
 restaurant —with smooth UX and not revealing balances.
 
-**Last Updated:** October 21, 2025
+**Last Updated:** November 6, 2025
 
 ---
 
@@ -26,16 +26,19 @@ obsidion-wallet/
 ├── pnpm-workspace.yaml        # Main workspace (excludes mobile/*)
 ├── packages/
 │   ├── mobile/
-│   │   ├── package.json       # 🔑 Has pnpm.overrides!
-│   │   ├── pnpm-workspace.yaml # Nested workspace
+│   │   ├── bb-rn.js/          # JSI Barretenberg module
+│   │   ├── acvm_rn_js/        # JSI ACVM module
+│   │   ├── noirc_abi_rn/      # JSI Noir ABI module
 │   │   ├── foundation/        # Local fork
-│   │   ├── pxe/               # Uses workspace:* foundation
-│   │   ├── simulator/         # Uses workspace:* foundation
-│   │   ├── kv-store/          # Uses workspace:* foundation
-│   │   ├── bb-prover/         # Uses workspace:* foundation
-│   │   ├── wallet-mobile/     # Consumes all above
+│   │   ├── pxe/               # Local fork
+│   │   ├── simulator/         # Local fork
+│   │   ├── kv-store/          # Local fork
+│   │   ├── bb-prover/         # Local fork
 │   │   ├── front-core-mobile/        # wrapper for ../../front-core
-│   │   └── aztec-contracts-mobile/   # wrapper for ../../aztec-contracts
+│   │   ├── aztec-contracts-mobile/   # wrapper for ../../aztec-contracts
+│   │   ├── wallet-mobile/     # Consumes all above
+│   │   ├── package.json       # 🔑 Has pnpm.overrides!
+│   │   └──pnpm-workspace.yaml # Nested workspace
 │   ├── aztec-contracts/       # Main workspace
 │   ├── front-core/            # Main workspace
 │   └── wallet-web/            # Main workspace
@@ -111,10 +114,12 @@ Build a production-ready mobile wallet for Aztec Protocol that:
 
 Replace browser/Node.js dependencies with React Native equivalents:
 
-- **WASM → Native modules** (Rust/Swift bindings)
+- **WASM → JSI Native Modules** (Rust static libraries via JSI - zero-copy, high performance)
 - **IndexedDB/LMDB → SQLite** (cross-platform mobile storage)
 - **Web Workers → Native threads** (better mobile performance)
-- **@aztec/bb.js → bb-rn.js** (native Barretenberg bindings)
+- **@aztec/bb.js → bb-rn.js** (native Barretenberg via JSI)
+- **@aztec/noir-acvm_js → acvm_rn_js** (native ACVM via JSI)
+- **@aztec/noir-noirc_abi → noirc_abi_rn** (native ABI encoding via JSI)
 
 ---
 
@@ -122,62 +127,51 @@ Replace browser/Node.js dependencies with React Native equivalents:
 
 ### Core Native Modules
 
-#### 1. [`bb-swift/`](./bb-swift)
+#### 1. [`bb-rn.js/`](./bb-rn.js)
 
-**Swift bindings for Barretenberg (C++ cryptographic library)**
+**React Native JSI module for Barretenberg (C++ cryptographic library)**
 
-- **Purpose:** Expose Barretenberg functions to iOS/macOS
-- **Technology:** Rust FFI (`bb_rs`) → Swift via `swift-bridge`
+- **Purpose:** Expose Barretenberg functions to JavaScript via zero-copy JSI
+- **Technology:** JSI (JavaScript Interface) → Objective-C++ → C ABI → Rust → C++ Barretenberg
+- **Architecture:**
+  ```
+  JavaScript (React Native)
+    ↓ JSI (zero-copy ArrayBuffers)
+  Objective-C++ (BBNativeJSI.mm)
+    ↓ C ABI (bbrn.h)
+  Rust (libbbrn.a - native static library)
+    ↓ FFI
+  C++ Barretenberg
+  ```
 - **Upstream:** Custom `bb_rs` developed at
   [zkpassport/aztec-packages](https://github.com/zkpassport/aztec-packages/tree/pr/additional-bb-methods/barretenberg/bb_rs)
 - **Key Functions:**
-  - `acir_prove_aztec_client` - Generate Client IVC proofs (uses C++ Barretenberg backend)
+  - `acir_prove_aztec_client` - Generate Client IVC proofs
   - `acir_verify_aztec_client` - Verify proofs
   - `acir_gates_aztec_client` - Calculate circuit gate counts
-  - Pedersen hashing, Schnorr signatures, AES encryption
-- **Build:** `make` (compiles Rust → static lib → Swift package)
-- **Platform:** iOS + macOS (ARM64 + x86_64)
-
-**Note:** Barretenberg is C++-based, accessed via Rust FFI bindings.
-
-**Documentation:** See [`bb-swift/README.md`](./bb-swift/README.md) for build instructions
-
----
-
-#### 2. [`bb-rn.js/`](./bb-rn.js)
-
-**React Native module exposing Barretenberg to JavaScript**
-
-- **Purpose:** Bridge between JavaScript and bb-swift
-- **Technology:** React Native Native Modules (Swift/Objective-C)
-- **Architecture:**
-  ```
-  JS: BarretenbergApiNative.acirProveAztecClient()
-    ↓
-  RN Bridge: BBNative.swift
-    ↓
-  Swift: BBSwift.acirProveAztecClient()
-    ↓
-  Rust FFI: bb_rs::acir_prove_aztec_client()
-    ↓
-  C++: Barretenberg Client IVC
-  ```
+  - Pedersen hashing, Schnorr signatures, AES encryption, Poseidon2
 - **Key Features:**
-  - Async API (all operations return Promises)
-  - Binary data transfer (Uint8Array)
-  - Memory-safe (automatic cleanup via Swift ARC)
-- **Platform:** iOS + Android (Android TODO)
+  - Zero-copy data transfer (no serialization overhead)
+  - Synchronous API (JSI enables sync calls from JS)
+  - Pre-built XCFramework (no Swift build required)
+  - 10-30x faster than WASM for cryptographic operations
+- **Build:** `native/Scripts/build-dev-cache.sh` (compiles Rust → XCFramework with headers)
+- **Platform:** iOS (ARM64 + x86_64 simulator)
+- **Distribution:** Vendored XCFramework at `native/Frameworks/BBRN.xcframework`
 
-**Documentation:** See [`bb-rn.js/INTEGRATION_GUIDE.md`](./bb-rn.js/INTEGRATION_GUIDE.md)
+**Note:** Previously split into `bb-swift` (Swift wrapper) and `bb-rn.js` (React Native bridge). Now
+unified with direct JSI integration for better performance.
+
+**Documentation:** See [`bb-rn.js/README.md`](./bb-rn.js/README.md) for architecture details
 
 ---
 
-#### 3. [`acvm_rn_js/`](./acvm_rn_js)
+#### 2. [`acvm_rn_js/`](./acvm_rn_js)
 
 **Native ACVM (Abstract Circuit Virtual Machine) for React Native**
 
 - **Purpose:** Execute Noir circuits natively (replaces @aztec/noir-acvm_js WASM)
-- **Technology:** Rust static library → XCFramework → React Native
+- **Technology:** Rust static library → XCFramework → JSI
 - **Upstream:** Based on [noir-lang/noir](https://github.com/noir-lang/noir) ACVM (pure Rust, no
   C++)
 - **Key Functions:**
@@ -193,9 +187,41 @@ Both are needed for full mobile proving.
 
 ---
 
+#### 3. [`noirc_abi_rn/`](./noirc_abi_rn)
+
+**Native Noir ABI encoding/decoding for React Native**
+
+- **Purpose:** Encode/decode Noir function arguments (replaces @aztec/noir-noirc_abi WASM)
+- **Technology:** Rust static library → XCFramework → JSI
+- **Upstream:** Based on [noir-lang/noir](https://github.com/noir-lang/noir) noirc_abi crate
+- **Key Functions:**
+  - `encode_to_abi` - Encode JavaScript values to Noir ABI format
+  - `decode_from_abi` - Decode Noir ABI to JavaScript values
+  - Type conversion (Field, Array, Struct, etc.)
+- **Platform:** iOS (vendored XCFramework)
+- **Integration:** Used by `@aztec/simulator` for witness preparation
+
+---
+
 ### Aztec Protocol Forks
 
-#### 4. [`simulator/`](./simulator)
+#### 4. [`foundation/`](./foundation)
+
+**Forked @aztec/foundation adapted for React Native**
+
+- **Purpose:** Core utilities and cryptography
+- **Changes:**
+  - `foundation/crypto` uses `bb-rn.js` JSI methods (not `@aztec/bb.js` WASM)
+  - All crypto operations work with React Native environment (no Node.js APIs)
+  - Compatible with both sync (JSI) and async patterns
+- **Key Modules:**
+  - `/crypto` - Hashing, encryption, signatures via BBRN
+  - `/fields` - Field arithmetic
+  - `/serialize` - Data serialization
+
+---
+
+#### 5. [`simulator/`](./simulator)
 
 **Forked @aztec/simulator adapted for React Native**
 
@@ -217,7 +243,7 @@ for complete details
 
 ---
 
-#### 5. [`bb-prover/`](./bb-prover)
+#### 6. [`bb-prover/`](./bb-prover)
 
 **Forked @aztec/bb-prover with native React Native prover**
 
@@ -237,7 +263,7 @@ for complete details
 
 ---
 
-#### 6. [`pxe/`](./pxe)
+#### 7. [`pxe/`](./pxe)
 
 **Forked @aztec/pxe (Private Execution Environment) for mobile**
 
@@ -257,7 +283,7 @@ for complete details
 
 ---
 
-#### 7. [`kv-store/`](./kv-store)
+#### 8. [`kv-store/`](./kv-store)
 
 **Forked @aztec/kv-store with SQLite implementation**
 
@@ -270,22 +296,6 @@ for complete details
 - **Schema:** Compatible with upstream (IndexedDB/LMDB)
 
 **Documentation:** See [`kv-store/MOBILE_MODIFICATIONS.md`](./kv-store/MOBILE_MODIFICATIONS.md)
-
----
-
-#### 8. [`foundation/`](./foundation)
-
-**Forked @aztec/foundation adapted for React Native**
-
-- **Purpose:** Core utilities and cryptography
-- **Changes:**
-  - `foundation/crypto` uses `bb-rn.js` async methods (not `@aztec/bb.js` sync)
-  - All crypto operations return Promises
-  - Compatible with React Native environment (no Node.js APIs)
-- **Key Modules:**
-  - `/crypto` - Hashing, encryption, signatures
-  - `/fields` - Field arithmetic
-  - `/serialize` - Data serialization
 
 ---
 
@@ -332,8 +342,13 @@ for complete details
 └──────────────────┘    └──────────────────┘    └────────────────┘
           ↓                           ↓
 ┌──────────────────┐    ┌──────────────────┐
-│  BBSwift         │    │  ACVM            │
-│  (Swift)         │    │  (Rust)          │
+│  BBRN JSI        │    │  ACVM JSI        │
+│  (Objective-C++) │    │  (Objective-C++) │
+└──────────────────┘    └──────────────────┘
+          ↓                           ↓
+┌──────────────────┐    ┌──────────────────┐
+│  libbbrn.a       │    │  libacvm_rn.a    │
+│  (Rust)          │    │  (Rust)          │
 └──────────────────┘    └──────────────────┘
           ↓                           ↓
 ┌─────────────────────────────────────────────────────────────┐
@@ -343,6 +358,9 @@ for complete details
 │  - Cryptographic primitives                                  │
 └─────────────────────────────────────────────────────────────┘
 ```
+
+**Key:** All native modules use **JSI (JavaScript Interface)** for zero-copy data transfer. No Swift
+bridge layer - direct Objective-C++ → C ABI → Rust → C++.
 
 ### Type System Flow
 
@@ -374,18 +392,22 @@ ACVM (Rust) executes circuit
 
 ---
 
-### ✅ Phase 2: Native Crypto (Complete)
+### ✅ Phase 2: Native Crypto via JSI (Complete)
 
-- **Setup:** Bare Expo (ejected, native modules)
+- **Setup:** Bare Expo (ejected, JSI modules)
 - **Proving:** Still remote (bb-server)
 - **PXE:** Still Docker (remote)
-- **Crypto:** bb-rn.js (native Barretenberg)
+- **Crypto:** bb-rn.js (native Barretenberg via JSI)
 - **Storage:** AsyncStorage
 - **Authentication:** Dev module
 
-**Status:** Native crypto working, 10x faster than WASM for hashing/signatures
+**Status:** JSI-based crypto working, 10-30x faster than WASM for hashing/signatures
 
-**Key Achievement:** Proved native modules work reliably on iOS
+**Key Achievements:**
+
+- Zero-copy data transfer via JSI
+- Synchronous crypto operations from JavaScript
+- Direct Rust integration without Swift wrapper overhead
 
 ---
 
@@ -438,8 +460,9 @@ ACVM (Rust) executes circuit
 **Developer Experience:**
 
 - Package publications (currently all local workspace imports for development)
-- Merge `bb-swift` into [Swoir](https://github.com/mach-34/swoir) framework
+- Upstream contributions to Aztec Protocol for mobile compatibility
 - Minimize forking strategy (see below)
+- Android JSI implementation (currently iOS only)
 
 **Platforms:**
 
@@ -588,31 +611,46 @@ dependencies to ensure type compatibility.
 ### Prerequisites
 
 ```bash
-# Install dependencies
+# Install dependencies (root workspace)
+cd obsidion-wallet
 pnpm install
 
-# Build Rust/Swift native modules
-cd packages/mobile/bb-swift && make
-
-# Build TypeScript packages
-pnpm -w -r build
+# Install dependencies (mobile workspace)
+cd packages/mobile
+pnpm install
 ```
 
 ### Build Order (Important!)
 
 ```bash
-# 1. Native modules first (no dependencies)
-cd packages/mobile/acvm_rn_js && pnpm build
-cd packages/mobile/bb-rn.js && pnpm build
+# 1. Build shared packages in root workspace first
+cd obsidion-wallet
+pnpm --filter @obsidion/sdk build
+pnpm --filter @obsidion/front-core build
 
-# 2. Simulator (depends on acvm_rn_js)
-cd packages/mobile/simulator && pnpm build --force
+# 2. Build native modules (vendored XCFrameworks - no build needed)
+# bb-rn.js, acvm_rn_js, noirc_abi_rn use pre-built XCFrameworks
+# To rebuild from source (advanced):
+cd packages/mobile/bb-rn.js/native
+./Scripts/build-dev-cache.sh ios
 
-# 3. bb-prover (depends on simulator)
-cd packages/mobile/bb-prover && pnpm build
+# 3. Build mobile TypeScript packages
+cd packages/mobile
 
-# 4. PXE (depends on simulator + bb-prover)
-cd packages/mobile/pxe && pnpm build
+# Foundation first
+cd foundation && pnpm build
+
+# Simulator (depends on acvm_rn_js, noirc_abi_rn)
+cd ../simulator && pnpm build
+
+# KV-store
+cd ../kv-store && pnpm build
+
+# BB-prover (depends on simulator, bb-rn.js)
+cd ../bb-prover && pnpm build
+
+# PXE (depends on simulator + bb-prover + kv-store)
+cd ../pxe && pnpm build
 ```
 
 ### Running Tests
@@ -634,15 +672,15 @@ See `MOBILE_MODIFICATIONS.md` in each package for troubleshooting.
 
 ## Documentation
 
-Each package has detailed modification documentation:
+Each package has detailed documentation:
 
+- [`bb-rn.js/README.md`](./bb-rn.js/README.md) - JSI architecture, build process, native integration
 - [`simulator/MOBILE_MODIFICATIONS.md`](./simulator/MOBILE_MODIFICATIONS.md) - Type system, ACVM
   integration
 - [`bb-prover/MOBILE_MODIFICATIONS.md`](./bb-prover/MOBILE_MODIFICATIONS.md) - Native prover
   implementation
 - [`pxe/MOBILE_MODIFICATIONS.md`](./pxe/MOBILE_MODIFICATIONS.md) - Oracle adapter, PXE integration
 - [`kv-store/MOBILE_MODIFICATIONS.md`](./kv-store/MOBILE_MODIFICATIONS.md) - SQLite storage
-- [`bb-rn.js/INTEGRATION_GUIDE.md`](./bb-rn.js/INTEGRATION_GUIDE.md) - Native module integration
 
 ---
 
@@ -663,10 +701,12 @@ When modifying mobile packages:
 
 For questions about mobile development:
 
-- **Architecture:** Check package-specific `MOBILE_MODIFICATIONS.md` files
-- **Build Issues:** Check [`bb-rn.js/INTEGRATION_GUIDE.md`](./bb-rn.js/INTEGRATION_GUIDE.md)
+- **JSI Architecture:** Check [`bb-rn.js/README.md`](./bb-rn.js/README.md) for JSI integration
+  details
+- **Build Issues:** See [`bb-rn.js/README.md`](./bb-rn.js/README.md) build section
 - **Type Errors:** See [`simulator/MOBILE_MODIFICATIONS.md`](./simulator/MOBILE_MODIFICATIONS.md)
   section 2.3-2.5
+- **Native Module Development:** Check package-specific `MOBILE_MODIFICATIONS.md` files
 - **Upstream Source:** [zkpassport/aztec-packages](https://github.com/zkpassport/aztec-packages)
   (custom `bb_rs` implementation)
 

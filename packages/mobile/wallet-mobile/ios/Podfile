@@ -89,8 +89,6 @@ target 'walletmobile' do
   pod 'react-native-get-random-values', :path => '../node_modules/react-native-get-random-values'
   pod 'react-native-worklets-core', :path => '../node_modules/react-native-worklets-core'
   pod 'op-sqlite', :path => '../node_modules/@op-engineering/op-sqlite'
-  # pod 'op-sqlite', :podspec => './local-podspecs/op-sqlite.podspec.json' # need "op-sqlite": {} to mobile/package.json?
-  # pod 'op-sqlite', :podspec => './local-podspecs/op-sqlite.podspec'
   pod 'RNFS', :path => '../node_modules/react-native-fs'
   pod 'react-native-quick-crypto', :path => '../node_modules/react-native-quick-crypto'
 
