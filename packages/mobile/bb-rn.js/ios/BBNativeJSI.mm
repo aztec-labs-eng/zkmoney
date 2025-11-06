@@ -7,7 +7,7 @@
 #import <vector>
 
 extern "C" {
-#import "bbswift.h"
+#import "bbrn.h"
 }
 
 using namespace facebook;

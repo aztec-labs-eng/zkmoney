@@ -25,7 +25,7 @@ interface BarretenbergNativeModule {
   installJSIBindingsSync?(): boolean
 }
 
-// React Native native module - BBNative bridges to BBSwift
+// React Native native module - BBNative bridges to BBRN (Barretenberg React Native)
 export let nativeModule: BarretenbergNativeModule | null = null
 
 try {
@@ -180,8 +180,8 @@ function RawBufferDeserializer(): OutputType {
 }
 
 /**
- * Serialize arguments for BBSwift native bridge.
- * BBSwift expects raw buffers without length prefixes.
+ * Serialize arguments for BBRN native bridge.
+ * BBRN expects raw buffers without length prefixes.
  */
 function serializeForNative(arg: any): any {
   // // For objects with toBuffer(), call it directly
@@ -192,7 +192,7 @@ function serializeForNative(arg: any): any {
   // }
 
   // // For arrays of Fr/Point, concatenate buffers directly (NO vector serialization)
-  // // BBSwift expects raw concatenated Fr elements (each 32 bytes)
+  // // BBRN expects raw concatenated Fr elements (each 32 bytes)
   // if (Array.isArray(arg)) {
   //   const buffers = arg.map((item: any) =>
   //     item && typeof item.toBuffer === "function" ? item.toBuffer() : item,
@@ -309,7 +309,7 @@ export class BarretenbergApiNative {
 
     // console.log("1")
 
-    // Serialize args using raw format (no length prefixes) for BBSwift
+    // Serialize args using raw format (no length prefixes) for BBRN
     const tSerializeStart = Date.now()
     const serializedArgs = inArgs.map(serializeForNative)
     const tSerializeEnd = Date.now()

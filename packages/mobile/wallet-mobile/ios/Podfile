@@ -78,7 +78,6 @@ target 'walletmobile' do
   )
 
   # Add our custom pods manually
-  pod 'BBSwift', :path => '../../bb-swift'
   pod 'bb-rn', :path => '../../bb-rn.js'
   pod 'acvm-rn', :path => '../../acvm_rn_js'
   pod 'noirc-abi-rn', :path => '../../noirc_abi_rn'
@@ -140,13 +139,13 @@ target 'walletmobile' do
       File.write(reachability_file, new_text) if text != new_text
     end
 
-    # Force-load static XCFramework slices required by walletmobile (BBSwift, ACVMRN)
+    # Force-load static XCFramework slices required by walletmobile (BBRN, ACVMRN)
     installer.aggregate_targets.each do |aggregate_target|
       next unless aggregate_target.label == 'Pods-walletmobile'
       xcframeworks = [
         {
-          :root => File.join(__dir__, '..', '..', 'bb-swift', 'Frameworks', 'BBSwift.xcframework'),
-          :lib  => 'libBBSwiftLib.a',
+          :root => File.join(__dir__, '..', '..', 'bb-rn.js', 'native', 'Frameworks', 'BBRN.xcframework'),
+          :lib  => 'libBBRNLib.a',
           :sim_dirs => ['ios-simulator-arm64'],
           :device_dirs => ['ios-arm64']  # ✅ Added device support!
         },
@@ -181,88 +180,13 @@ target 'walletmobile' do
           end
         end
 
-        # xcframeworks.each do |xc|
-        #   xc[:sim_dirs].each do |slice_dir|
-        #     lib_path = File.join(xc[:root], slice_dir, xc[:lib])
-        #     next unless File.exist?(lib_path)
-
-        #     # Only force-load BBSwift and LMDB, link others normally to avoid duplicate compiler-rt symbols
-        #     # if xc[:lib].include?('BBSwiftLib') || xc[:lib].include?('lmdb')
-        #     if xc[:lib].include?('BBSwiftLib')
-        #       # contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
-        #       contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
-        #     else
-        #       # For ACVMRN and NoircAbiRN, use regular linking (they're already in LIBRARY_SEARCH_PATHS)
-        #       # This allows the linker to deduplicate compiler-rt symbols
-        #       # contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "\"#{lib_path}\"")
-        #       contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-Wl,-commons,use_dylibs")
-        #     end
-
-        #     headers_path = File.join(xc[:root], slice_dir, 'Headers')
-        #     if File.directory?(headers_path) && !contents.include?(headers_path)
-        #       contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
-        #         line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
-        #       end
-        #     end
-        #   end
-
-        #   xc[:device_dirs].each do |slice_dir|
-        #     lib_path = File.join(xc[:root], slice_dir, xc[:lib])
-        #     next unless File.exist?(lib_path)
-
-        #     contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
-
-        #     headers_path = File.join(xc[:root], slice_dir, 'Headers')
-        #     if File.directory?(headers_path) && !contents.include?(headers_path)
-        #       contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
-        #         line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
-        #       end
-        #     end
-        #   end
-        # end
-
-        # xcframeworks.each do |xc|
-        #   xc[:sim_dirs].each do |slice_dir|
-        #     lib_path = File.join(xc[:root], slice_dir, xc[:lib])
-        #     next unless File.exist?(lib_path)
-        
-        #     # ✅ Use iphonesimulator* for simulator builds
-        #     if xc[:lib].include?('BBSwiftLib')
-        #       contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
-        #     else
-        #       contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "\"#{lib_path}\"")
-        #     end
-        
-        #     headers_path = File.join(xc[:root], slice_dir, 'Headers')
-        #     if File.directory?(headers_path) && !contents.include?(headers_path)
-        #       contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
-        #         line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
-        #       end
-        #     end
-        #   end
-        
-        #   xc[:device_dirs].each do |slice_dir|
-        #     lib_path = File.join(xc[:root], slice_dir, xc[:lib])
-        #     next unless File.exist?(lib_path)
-        
-        #     # ✅ Use iphoneos* for device builds
-        #     contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
-        
-        #     headers_path = File.join(xc[:root], slice_dir, 'Headers')
-        #     if File.directory?(headers_path) && !contents.include?(headers_path)
-        #       contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
-        #         line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
-        #       end
-        #     end
-        #   end
-        # end
         xcframeworks.each do |xc|
           xc[:sim_dirs].each do |slice_dir|
             lib_path = File.join(xc[:root], slice_dir, xc[:lib])
             next unless File.exist?(lib_path)
         
             # ✅ Use iphonesimulator* for simulator builds
-            if xc[:lib].include?('BBSwiftLib')
+            if xc[:lib].include?('BBRNLib')
               contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
             else
               contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "\"#{lib_path}\"")
@@ -280,8 +204,8 @@ target 'walletmobile' do
             lib_path = File.join(xc[:root], slice_dir, xc[:lib])
             next unless File.exist?(lib_path)
         
-            # ✅ Use iphoneos* for device builds - only force-load BBSwift!
-            if xc[:lib].include?('BBSwiftLib')
+            # ✅ Use iphoneos* for device builds - only force-load BBRN!
+            if xc[:lib].include?('BBRNLib')
               contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
             else
               contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "\"#{lib_path}\"")
@@ -310,26 +234,15 @@ target 'walletmobile' do
       target.build_configurations.each do |config|
         config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
         
-        # Only use Swift 6.0 for our custom modules (BBSwift, bb-rn, acvm-rn, noirc-abi-rn)
+        # Only use Swift 6.0 for our custom modules (bb-rn, acvm-rn, noirc-abi-rn)
         # Use Swift 5.x for everything else to avoid concurrency errors
-        if target.name == 'BBSwift' || target.name == 'bb-rn' || target.name == 'acvm-rn' || target.name == 'noirc-abi-rn'
+        if target.name == 'bb-rn' || target.name == 'acvm-rn' || target.name == 'noirc-abi-rn'
           config.build_settings['SWIFT_VERSION'] = '6.0'
           # Disable C++ interop to avoid CxxStdlib iOS 16.0 requirement with Xcode 16
           config.build_settings['SWIFT_OBJC_INTEROP_MODE'] = 'objc'
         else
           config.build_settings['SWIFT_VERSION'] = '5.0'
         end
-        
-        # Enable local BBSwift build for Expo/iOS
-        config.build_settings['BBSWIFT_USE_LOCAL_BUILD'] = '1'
-        config.build_settings['BBSWIFT_BUILD_FOR_EXPO'] = '1'
-        # config.build_settings['BBSWIFT_RUST_TARGET'] = 'aarch64-apple-ios-sim'
-        config.build_settings['BBSWIFT_RUST_TARGET'] = 'aarch64-apple-ios'
-        # config.build_settings['BBSWIFT_BUILD_MODE'] = 'debug'
-        config.build_settings['BBSWIFT_BUILD_MODE'] = 'release'
-        # config.build_settings['BBSWIFT_BB_RS_HASH'] = 'dfc900be1f3fc4ac'
-        # config.build_settings['BBSWIFT_BB_RS_HASH'] = 'b25aa2cdec1ee55b' # ios simulator
-        config.build_settings['BBSWIFT_BB_RS_HASH'] = '0c475525855b884e' # ios 
 
         # Disable explicit modules to fix sccache issues
         config.build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'

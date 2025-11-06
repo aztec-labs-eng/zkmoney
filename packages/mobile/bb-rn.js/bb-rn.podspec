@@ -19,9 +19,13 @@ Pod::Spec.new do |s|
   ]
   
   s.requires_arc = true
-
-  # BBSwift dependency
-  s.dependency "BBSwift"
+  
+  # Preserve native build artifacts and scripts
+  s.preserve_paths = [
+    "native/Frameworks/BBRN.xcframework",
+    "native/Rust/**/*",
+    "native/Scripts/**/*"
+  ]
   
   # Use install_modules_dependencies helper (React Native 0.71+)
   if defined?(install_modules_dependencies()) != nil
@@ -40,8 +44,8 @@ Pod::Spec.new do |s|
     'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
     'CLANG_CXX_LIBRARY' => 'libc++',
     'HEADER_SEARCH_PATHS' => [
-      '"$(PODS_TARGET_SRCROOT)/../bb-swift/Frameworks/BBSwift.xcframework/ios-arm64/Headers"',
-      '"$(PODS_TARGET_SRCROOT)/../bb-swift/Frameworks/BBSwift.xcframework/ios-simulator-arm64/Headers"'
+      '"$(PODS_TARGET_SRCROOT)/native/Frameworks/BBRN.xcframework/ios-arm64/Headers"',
+      '"$(PODS_TARGET_SRCROOT)/native/Frameworks/BBRN.xcframework/ios-simulator-arm64/Headers"'
     ].join(' ')
   }
 end

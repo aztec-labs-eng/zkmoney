@@ -1,6 +1,7 @@
 # Mobile Modifications Documentation - bb-prover
 
-This document outlines all modifications made to the bb-prover package to enable React Native mobile support with native proving.
+This document outlines all modifications made to the bb-prover package to enable React Native mobile
+support with native proving.
 
 **Last Updated:** October 16, 2025
 
@@ -55,6 +56,7 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
 ```
 
 **Rationale:**
+
 - Extends `BBPrivateKernelProver` to reuse common logic
 - Uses `BarretenbergApiNative` from `bb-rn.js` for native proving
 - Passes `undefined as any` for backend since we don't use WASM backend
@@ -85,6 +87,7 @@ function packSteps(steps: RNExecutionStep[]): Uint8Array {
 ```
 
 **Rationale:**
+
 - Execution steps are serialized using msgpack for efficient binary transfer
 - Bytecode and witness are decompressed (ungzipped) before sending to native
 - `useRecords: false` ensures msgpack uses arrays instead of maps for better compatibility
@@ -102,6 +105,7 @@ function parseBigEndianU32Array(buffer: Uint8Array): number[] {
 ```
 
 **Rationale:**
+
 - Native module returns gate counts as big-endian u32 array
 - We parse it manually using DataView for correct endianness
 
@@ -137,12 +141,14 @@ function parseBigEndianU32Array(buffer: Uint8Array): number[] {
 ```
 
 **Changes:**
+
 - `bb-rn.js` - Native module for Barretenberg functions
 - `@aztec/simulator` - Changed from npm version to workspace version to use mobile simulator
 - `msgpackr` - MessagePack serialization
 - `pako` - Gzip decompression for bytecode/witness
 
 **Rationale:**
+
 - Using workspace versions ensures type compatibility
 - msgpackr provides efficient binary serialization
 - pako handles decompression of gzipped circuit data
@@ -164,10 +170,11 @@ function parseBigEndianU32Array(buffer: Uint8Array): number[] {
 **File:** `packages/mobile/bb-prover/src/pako.d.ts`
 
 ```typescript
-declare module 'pako';
+declare module "pako"
 ```
 
-**Rationale:** The `pako` package lacks TypeScript declarations, so we provide a minimal stub to avoid compilation errors.
+**Rationale:** The `pako` package lacks TypeScript declarations, so we provide a minimal stub to
+avoid compilation errors.
 
 ---
 
@@ -187,14 +194,14 @@ export * from "./client/rn/bb_rn_private_kernel_prover.js"
 
 ## 5. Key Differences: WASM vs Native Prover
 
-| Aspect | WASM Prover | Native (RN) Prover |
-|--------|-------------|-------------------|
-| **Backend** | `BarretenbergWasmWorker` or `UltraHonkBackend` | `BarretenbergApiNative` from `bb-rn.js` |
-| **Initialization** | Requires WASM module loading | Native module always available |
-| **Data Format** | JavaScript objects | MessagePack-serialized binary |
-| **Compression** | Handles gzipped data internally | Must decompress before passing to native |
-| **Performance** | Slower (WASM) | Faster (native ARM/x64) |
-| **Platform** | Web + Node.js | iOS + Android (React Native) |
+| Aspect             | WASM Prover                                    | Native (RN) Prover                       |
+| ------------------ | ---------------------------------------------- | ---------------------------------------- |
+| **Backend**        | `BarretenbergWasmWorker` or `UltraHonkBackend` | `BarretenbergApiNative` from `bb-rn.js`  |
+| **Initialization** | Requires WASM module loading                   | Native module always available           |
+| **Data Format**    | JavaScript objects                             | MessagePack-serialized binary            |
+| **Compression**    | Handles gzipped data internally                | Must decompress before passing to native |
+| **Performance**    | Slower (WASM)                                  | Faster (native ARM/x64)                  |
+| **Platform**       | Web + Node.js                                  | iOS + Android (React Native)             |
 
 ---
 
@@ -217,12 +224,12 @@ The prover is part of the complete native proving stack:
 └─────────────────────────────────────────────┘
                     ↓
 ┌─────────────────────────────────────────────┐
-│   BBNative.swift (iOS Native Bridge)        │
-│   - Calls BBSwift functions                 │
+│   BBNative.mm/BBNativeJSI.mm (JSI Bridge)   │
+│   - Calls BBRN functions                    │
 └─────────────────────────────────────────────┘
                     ↓
 ┌─────────────────────────────────────────────┐
-│   BBSwift.swift (Swift Wrapper)             │
+│   BBRN  (Rust bridge)                       │
 │   - Calls Rust FFI functions                │
 └─────────────────────────────────────────────┘
                     ↓
@@ -257,7 +264,7 @@ const prover = new BBRNPrivateKernelProver(simulator)
 const pxe = await PXEService.create(
   aztecNode,
   store,
-  prover,  // RN prover
+  prover, // RN prover
   simulator,
   protocolContractsProvider,
   config,
@@ -292,7 +299,8 @@ const pxe = await PXEService.create(
 
 ### Known Limitations
 
-1. **iOS Only:** Currently only implemented for iOS. Android support requires additional native bridge code.
+1. **iOS Only:** Currently only implemented for iOS. Android support requires additional native
+   bridge code.
 2. **No Verification:** The `verifyProof` method is not yet implemented in the RN prover.
 3. **Memory Usage:** Large circuits may require significant memory for serialization.
 
@@ -302,13 +310,15 @@ const pxe = await PXEService.create(
 
 ### Optimization Opportunities
 
-1. **Streaming Serialization:** Currently serializes all steps at once. Could stream for large circuits.
+1. **Streaming Serialization:** Currently serializes all steps at once. Could stream for large
+   circuits.
 2. **Compression:** Could compress the msgpack payload for network transfer scenarios.
 3. **Caching:** Gate counts could be cached by bytecode hash.
 
 ### Benchmarks
 
 Initial testing shows:
+
 - Native proving is ~2-3x faster than WASM on mobile devices
 - Serialization overhead is <5% of total proving time
 - Memory usage is similar to WASM implementation
@@ -322,6 +332,7 @@ Initial testing shows:
 #### "Cannot find module 'bb-rn.js'"
 
 **Solution:** Ensure `bb-rn.js` is built:
+
 ```bash
 cd packages/mobile/bb-rn.js && pnpm build
 ```
@@ -329,6 +340,7 @@ cd packages/mobile/bb-rn.js && pnpm build
 #### "Cannot find module '@aztec/bb-prover/client/rn'"
 
 **Solution:** Rebuild bb-prover to generate type declarations:
+
 ```bash
 cd packages/mobile/bb-prover && pnpm build
 ```
@@ -339,8 +351,9 @@ cd packages/mobile/bb-prover && pnpm build
 
 #### Native module errors at runtime
 
-**Solution:** 
-1. Check that bb-swift is built: `cd packages/mobile/bb-swift && make`
+**Solution:**
+
+1. Check that bb-rn is built: `cd packages/mobile/bb-rn.js/native`
 2. Verify the native module is linked in Xcode
 3. Check React Native logs for native errors
 
@@ -353,6 +366,7 @@ cd packages/mobile/bb-prover && pnpm build
 To migrate from WASM to RN prover:
 
 1. Replace import:
+
 ```typescript
 // Before
 import { BBWASMBundlePrivateKernelProver } from "@aztec/bb-prover/client/wasm/bundle"
@@ -362,6 +376,7 @@ import { BBRNPrivateKernelProver } from "@aztec/bb-prover/client/rn"
 ```
 
 2. Update instantiation:
+
 ```typescript
 // Before
 const prover = new BBWASMBundlePrivateKernelProver(simulator, numWorkers, logger)
@@ -371,6 +386,7 @@ const prover = new BBRNPrivateKernelProver(simulator, logger)
 ```
 
 3. Ensure dependencies are installed:
+
 ```bash
 pnpm add msgpackr pako
 ```
@@ -380,6 +396,7 @@ pnpm add msgpackr pako
 ## 12. Related Files
 
 ### Modified Files
+
 - `src/prover/client/rn/bb_rn_private_kernel_prover.ts` (new)
 - `src/prover/index.ts`
 - `src/pako.d.ts` (new)
@@ -387,6 +404,7 @@ pnpm add msgpackr pako
 - `tsconfig.json`
 
 ### Dependencies
+
 - `bb-rn.js` - Native Barretenberg module
 - `@aztec/simulator` - Circuit simulator (workspace version)
 - `msgpackr` - Serialization
@@ -404,5 +422,5 @@ pnpm add msgpackr pako
 
 ---
 
-**Note:** These modifications are specific to the mobile (React Native) build and should not be applied to web or Node.js builds. The WASM provers remain available for those platforms.
-
+**Note:** These modifications are specific to the mobile (React Native) build and should not be
+applied to web or Node.js builds. The WASM provers remain available for those platforms.

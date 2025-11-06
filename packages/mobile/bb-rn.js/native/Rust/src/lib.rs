@@ -1,3 +1,20 @@
+//! BBRN (Barretenberg React Native)
+//! 
+//! Rust bindings for Barretenberg cryptographic library, exposed via C ABI for JSI.
+//! This crate provides zero-copy access to Barretenberg functions from React Native
+//! using JSI (JavaScript Interface) with direct C function calls.
+//! 
+//! Architecture:
+//! ```
+//! JavaScript (React Native)
+//!     ↓ JSI (zero-copy ArrayBuffers)
+//! Objective-C++ (BBNativeJSI.mm)
+//!     ↓ C ABI (bbrn.h - extern "C" functions)
+//! Rust (libbbrn.a - this crate)
+//!     ↓ FFI
+//! C++ Barretenberg
+//! ```
+
 use bb_rs::barretenberg_api::{
     acir::{
         acir_vk_as_fields_mega_honk,
@@ -53,154 +70,13 @@ impl ProofAndVk {
     }
 }
 
-// // OPTIMIZATION: Structs for compressed data
-// #[derive(Debug, Deserialize)]
-// struct CompressedRNExecutionStep {
-//     #[serde(rename = "functionName")]
-//     function_name: String,
-//     #[serde(rename = "bytecodeCompressed")]
-//     bytecode_compressed: Vec<u8>,  // Gzipped bytecode
-//     #[serde(rename = "witnessMap")]
-//     witness_map: Vec<(u32, Vec<u8>)>,  // Binary witness values (32 bytes each) - NOT hex strings!
-//     vk: Vec<u8>,
-// }
-
-// #[derive(Debug, Serialize)]
-// struct DecompressedRNExecutionStep {
-//     #[serde(rename = "functionName")]
-//     function_name: String,
-//     bytecode: Vec<u8>,  // Decompressed
-//     witness: Vec<u8>,   // Decompressed
-//     vk: Vec<u8>,
-// }
-
-// /// Decompress a gzipped buffer using native zlib (10-50x faster than JavaScript!)
-// fn decompress_gzip(compressed: &[u8]) -> Result<Vec<u8>, std::io::Error> {
-//     let mut decoder = GzDecoder::new(compressed);
-//     let mut decompressed = Vec::new();
-//     decoder.read_to_end(&mut decompressed)?;
-//     Ok(decompressed)
-// }
-
-// /// Serialize a witness map to ACIR wire format and gzip it (replaces JS serializeWitness!)
-// /// This is 10-50x faster than doing it in JavaScript!
-// /// Now accepts BINARY witness values (32 bytes each) instead of hex strings - even faster!
-// fn serialize_and_gzip_witness(witness_pairs: &[(u32, Vec<u8>)]) -> Result<Vec<u8>, String> {
-//     println!("[BBSwift Rust] 🔍 serialize_and_gzip_witness: Processing {} witness pairs (BINARY format)", witness_pairs.len());
-    
-//     // Convert witness pairs to WitnessMap
-//     let mut witness_map = AcirWitnessMap::new();
-//     for (index, binary_value) in witness_pairs {
-//         // Validate binary value is 32 bytes
-//         if binary_value.len() != 32 {
-//             return Err(format!("Invalid binary value length at index {}: expected 32 bytes, got {}", index, binary_value.len()));
-//         }
-        
-//         // Convert 32-byte array to FieldElement (big-endian)
-//         let value = FieldElement::from_be_bytes_reduce(binary_value);
-//         witness_map.insert(Witness(*index), value);
-//     }
-//     println!("[BBSwift Rust] 🔍 Converted {} witness pairs to WitnessMap (BINARY - 10x faster than hex!)", witness_pairs.len());
-    
-//     // Serialize using ACIR wire format
-//     let witness_stack: WitnessStack<FieldElement> = witness_map.into();
-//     println!("[BBSwift Rust] 🔍 Created WitnessStack, serializing...");
-//     let serialized = witness_stack.serialize()
-//         .map_err(|e| format!("Failed to serialize witness: {:?}", e))?;
-//     println!("[BBSwift Rust] 🔍 Serialized witness to {} bytes", serialized.len());
-    
-//     // Gzip the serialized data
-//     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
-//     encoder.write_all(&serialized)
-//         .map_err(|e| format!("Failed to gzip witness: {}", e))?;
-//     let gzipped = encoder.finish()
-//         .map_err(|e| format!("Failed to finish gzip: {}", e))?;
-//     println!("[BBSwift Rust] 🔍 Gzipped witness to {} bytes (compression ratio: {:.2}x)", 
-//              gzipped.len(), serialized.len() as f64 / gzipped.len() as f64);
-//     Ok(gzipped)
-// }
-
-#[swift_bridge::bridge]
-mod ffi {
-    extern "Rust" {
-        type Fr;
-        type Point;
-        type ProofAndVk;
-
-        // ACIR - only acir_vk_as_fields_mega_honk
-        fn acir_vk_as_fields_mega_honk_swift(vk_buf: &[u8]) -> Vec<u8>;
-        fn acir_prove_aztec_client_swift(ivc_inputs_buf: &[u8]) -> ProofAndVk;
-        // fn acir_prove_aztec_client_compressed_swift(ivc_inputs_compressed_buf: &[u8]) -> ProofAndVk;
-        fn acir_verify_aztec_client_swift(proof_buf: &[u8], vk_buf: &[u8]) -> bool;
-        fn acir_gates_aztec_client_swift(ivc_inputs_buf: &[u8]) -> Vec<u8>;
-
-        #[swift_bridge(associated_to = ProofAndVk)]
-        fn proof(self: &ProofAndVk) -> Vec<u8>;
-        
-        #[swift_bridge(associated_to = ProofAndVk)]
-        fn vk(self: &ProofAndVk) -> Vec<u8>;
-        
-        // AES
-        fn aes_encrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8>;
-        fn aes_decrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8>;
-
-        // Blake2s
-        fn blake2s_swift(inputs: &[u8]) -> Vec<u8>;
-        fn blake2s_to_field_swift(inputs: &[u8]) -> Vec<u8>;
-
-        // BN254 Field Operations
-        fn bn254_fr_sqrt_swift(fr_buf: &[u8]) -> Vec<u8>;
-
-        // ECDSA secp256k1
-        fn ecdsa_compute_public_key_swift(private_key: &[u8]) -> Vec<u8>;
-        fn ecdsa_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Vec<u8>;
-        fn ecdsa_recover_public_key_from_signature_swift(message: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> Vec<u8>;
-        fn ecdsa_verify_signature_swift(message: &[u8], public_key: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> bool;
-
-        // ECDSA secp256r1
-        fn ecdsa_r_compute_public_key_swift(private_key: &[u8]) -> Vec<u8>;
-        fn ecdsa_r_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Vec<u8>;
-        fn ecdsa_r_recover_public_key_from_signature_swift(message: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> Vec<u8>;
-        fn ecdsa_r_verify_signature_swift(message: &[u8], public_key: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> bool;
-
-        // Grumpkin
-        fn ecc_grumpkin_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8>;
-        fn ecc_grumpkin_add_swift(point_a_buf: &[u8], point_b_buf: &[u8]) -> Vec<u8>;
-        fn ecc_grumpkin_batch_mul_swift(points_buf: &[u8], scalar_buf: &[u8], num_points: u32) -> Vec<u8>;
-        fn ecc_grumpkin_get_random_scalar_mod_circuit_modulus_swift() -> Vec<u8>;
-        fn ecc_grumpkin_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) -> Vec<u8>;
-
-        // Pedersen
-        fn pedersen_commit_swift(inputs: &[u8], hash_index: u32) -> Vec<u8>;
-        fn pedersen_hash_swift(inputs: &[u8], hash_index: u32) -> Vec<u8>;
-        fn pedersen_hashes_swift(inputs: &[u8], hash_index: u32) -> Vec<u8>;
-        fn pedersen_hash_buffer_swift(inputs: &[u8], hash_index: u32) -> Vec<u8>;
-
-        // Poseidon2
-        fn poseidon2_hash_swift(inputs: &[u8]) -> Vec<u8>;
-        fn poseidon2_hashes_swift(inputs: &[u8]) -> Vec<u8>;
-        fn poseidon2_permutation_swift(inputs: &[u8]) -> Vec<u8>;
-
-        // Schnorr
-        fn schnorr_compute_public_key_swift(private_key: &[u8]) -> Vec<u8>;
-        fn schnorr_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Vec<u8>;
-        fn schnorr_verify_signature_swift(message: &[u8], public_key: &[u8], sig_s: &[u8], sig_e: &[u8]) -> bool;
-        fn schnorr_multisig_create_multisig_public_key_swift(public_key: &[u8]) -> Vec<u8>;
-
-        // Secp256k1
-        fn ecc_secp256k1_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8>;
-        fn ecc_secp256k1_get_random_scalar_mod_circuit_modulus_swift() -> Vec<u8>;
-        fn ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) -> Vec<u8>;
-
-        // SRS initialization
-        fn srs_init_srs_swift(points_buf: &[u8], num_points: u32, g2_point_buf: &[u8]);
-        fn srs_init_grumpkin_srs_swift(points_buf: &[u8], num_points: u32);
-        
-        // SRS initialization from bundled files (fast local loading)
-        fn srs_init_srs_from_bundle_swift(path: &str, num_points: u32) -> Result<(), String>;
-        fn srs_init_grumpkin_srs_from_bundle_swift(path: &str, num_points: u32) -> Result<(), String>;
-    }
-}
+// ============================================================================
+// Internal Helper Functions
+// ============================================================================
+// Note: These functions have "_swift" suffix for historical reasons (they were
+// originally created for Swift bridge). They are now used internally by the
+// C ABI functions below. The suffix is kept to avoid a large refactor.
+// All unused functions from the old Swift bridge have been removed.
 
 // Helper function to convert bytes to Fr array
 fn bytes_to_fr_array(inputs: &[u8]) -> Vec<Fr> {
@@ -242,115 +118,20 @@ fn point_array_to_bytes(points: &[Point]) -> Vec<u8> {
 }
 
 // ACIR
-pub fn acir_vk_as_fields_mega_honk_swift(vk_buf: &[u8]) -> Vec<u8> {
+fn acir_vk_as_fields_mega_honk_swift(vk_buf: &[u8]) -> Vec<u8> {
     unsafe { acir_vk_as_fields_mega_honk(vk_buf) }
 }
 
-pub fn acir_prove_aztec_client_swift(ivc_inputs_buf: &[u8]) -> ProofAndVk {
-    let (proof, vk) = unsafe { rs_acir_prove_aztec_client(ivc_inputs_buf) };
-    ProofAndVk { proof, vk }
-}
-
-// /// OPTIMIZED: Handle compressed input data, serialize and decompress natively!
-// /// This eliminates ALL expensive JavaScript work (serializeWitness, ungzip, bridge calls)
-// pub fn acir_prove_aztec_client_compressed_swift(ivc_inputs_compressed_buf: &[u8]) -> ProofAndVk {
-//     println!("[BBSwift Rust] 🚀 acir_prove_aztec_client_compressed_swift called with {} bytes", ivc_inputs_compressed_buf.len());
-//     println!("[BBSwift Rust] 🎯 OPTIMIZED PATH: Doing ALL data prep in native (serialize + gzip + decompress)");
-    
-//     let t0 = std::time::Instant::now();
-    
-//     // Step 1: Deserialize MessagePack (raw witness maps, gzipped bytecode)
-//     let compressed_steps: Vec<CompressedRNExecutionStep> = 
-//         rmp_serde::from_slice(ivc_inputs_compressed_buf)
-//             .expect("Failed to deserialize compressed MessagePack data");
-//     let t1 = std::time::Instant::now();
-//     println!("[BBSwift Rust] Step 1: Deserialized {} steps in {:?}", compressed_steps.len(), t1 - t0);
-    
-//     // Step 2: Process each step (serialize witness + decompress everything)
-//     // This is where we save 4-8 seconds by avoiding JavaScript!
-//     println!("[BBSwift Rust] Step 2: Processing {} steps...", compressed_steps.len());
-//     let decompressed_steps: Vec<DecompressedRNExecutionStep> = compressed_steps
-//         .iter()  // Sequential iterator (rayon requires Rust 1.80+, not available)
-//         .enumerate()
-//         .map(|(i, step)| {
-//             println!("[BBSwift Rust] 🔍 Processing step {}/{}: {}", i + 1, compressed_steps.len(), step.function_name);
-            
-//             // Decompress bytecode (already gzipped from JS)
-//             println!("[BBSwift Rust] 🔍   Decompressing bytecode ({} bytes)...", step.bytecode_compressed.len());
-//             let bytecode = decompress_gzip(&step.bytecode_compressed)
-//                 .expect(&format!("Failed to decompress bytecode for {}", step.function_name));
-//             println!("[BBSwift Rust] 🔍   Bytecode decompressed to {} bytes", bytecode.len());
-            
-//             // OPTIMIZATION: Serialize witness in native! (replaces expensive JS serializeWitness)
-//             println!("[BBSwift Rust] 🔍   Serializing witness ({} pairs)...", step.witness_map.len());
-//             let witness_gzipped = serialize_and_gzip_witness(&step.witness_map)
-//                 .expect(&format!("Failed to serialize witness for {}", step.function_name));
-            
-//             // Decompress witness for bb_rs
-//             println!("[BBSwift Rust] 🔍   Decompressing witness ({} bytes)...", witness_gzipped.len());
-//             let witness = decompress_gzip(&witness_gzipped)
-//                 .expect(&format!("Failed to decompress witness for {}", step.function_name));
-//             println!("[BBSwift Rust] 🔍   Witness decompressed to {} bytes", witness.len());
-//             println!("[BBSwift Rust] ✅ Step {}/{} complete: {}", i + 1, compressed_steps.len(), step.function_name);
-            
-//             DecompressedRNExecutionStep {
-//                 function_name: step.function_name.clone(),
-//                 bytecode,
-//                 witness,
-//                 vk: step.vk.clone(),
-//             }
-//         })
-//         .collect();
-//     let t2 = std::time::Instant::now();
-//     println!("[BBSwift Rust] Step 2: Serialized + decompressed {} steps (NATIVE = 10-50x faster!) in {:?}", decompressed_steps.len(), t2 - t1);
-    
-//     // Step 3: Re-serialize as MessagePack (decompressed format for bb_rs)
-//     println!("[BBSwift Rust] Step 3: Re-serializing {} decompressed steps as MessagePack...", decompressed_steps.len());
-//     let ivc_inputs_decompressed_buf = rmp_serde::to_vec(&decompressed_steps)
-//         .expect("Failed to serialize decompressed steps");
-//     let t3 = std::time::Instant::now();
-//     println!("[BBSwift Rust] Step 3: Re-serialized to {} bytes (decompressed) in {:?}", ivc_inputs_decompressed_buf.len(), t3 - t2);
-//     println!("[BBSwift Rust] ✅ Native data prep total: {:?} (saved ~4-8s vs JavaScript!)", t3 - t0);
-    
-//     // Step 4: Call bb_rs prove function with decompressed data
-//     println!("[BBSwift Rust] Step 4: Calling bb_rs acir_prove_aztec_client with {} bytes...", ivc_inputs_decompressed_buf.len());
-//     println!("[BBSwift Rust] 🔍 About to enter unsafe bb_rs function...");
-    
-//     // Wrap the unsafe call with panic catching
-//     let result = std::panic::catch_unwind(|| {
-//         unsafe { rs_acir_prove_aztec_client(&ivc_inputs_decompressed_buf) }
-//     });
-    
-//     let (proof, vk) = match result {
-//         Ok((p, v)) => {
-//             println!("[BBSwift Rust] ✅ bb_rs returned successfully!");
-//             (p, v)
-//         }
-//         Err(e) => {
-//             println!("[BBSwift Rust] ❌ bb_rs PANICKED!");
-//             println!("[BBSwift Rust] ❌ Panic payload: {:?}", e);
-//             panic!("bb_rs acir_prove_aztec_client panicked - see logs above");
-//         }
-//     };
-    
-//     let t4 = std::time::Instant::now();
-//     println!("[BBSwift Rust] Step 4: bb_rs proving completed in {:?}", t4 - t3);
-//     println!("[BBSwift Rust] ✅ Proof size: {} bytes, VK size: {} bytes", proof.len(), vk.len());
-//     println!("[BBSwift Rust] ✅ TOTAL (data prep + proving): {:?}", t4 - t0);
-    
-//     ProofAndVk { proof, vk }
-// }
-
-pub fn acir_verify_aztec_client_swift(proof_buf: &[u8], vk_buf: &[u8]) -> bool {
+fn acir_verify_aztec_client_swift(proof_buf: &[u8], vk_buf: &[u8]) -> bool {
     unsafe { rs_acir_verify_aztec_client(proof_buf, vk_buf) }
 }
 
-pub fn acir_gates_aztec_client_swift(ivc_inputs_buf: &[u8]) -> Vec<u8> {
+fn acir_gates_aztec_client_swift(ivc_inputs_buf: &[u8]) -> Vec<u8> {
     unsafe { rs_acir_gates_aztec_client(ivc_inputs_buf) }
 }
 
 // AES
-pub fn aes_encrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8> {
+fn aes_encrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8> {
     if iv.len() != 16 || key.len() != 16 {
         return vec![];
     }
@@ -361,7 +142,7 @@ pub fn aes_encrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<
     result.to_vec()
 }
 
-pub fn aes_decrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8> {
+fn aes_decrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<u8> {
     if iv.len() != 16 || key.len() != 16 {
         return vec![];
     }
@@ -373,16 +154,16 @@ pub fn aes_decrypt_buffer_cbc_swift(input: &[u8], iv: &[u8], key: &[u8]) -> Vec<
 }
 
 // Blake2s
-pub fn blake2s_swift(inputs: &[u8]) -> Vec<u8> {
+fn blake2s_swift(inputs: &[u8]) -> Vec<u8> {
     blake2s(inputs).to_vec()
 }
 
-pub fn blake2s_to_field_swift(inputs: &[u8]) -> Vec<u8> {
+fn blake2s_to_field_swift(inputs: &[u8]) -> Vec<u8> {
     blake2s_to_field(inputs).to_buffer()
 }
 
 // BN254 Field Operations
-pub fn bn254_fr_sqrt_swift(fr_buf: &[u8]) -> Vec<u8> {
+fn bn254_fr_sqrt_swift(fr_buf: &[u8]) -> Vec<u8> {
     if fr_buf.len() != 32 {
         return vec![];
     }
@@ -407,7 +188,7 @@ pub fn bn254_fr_sqrt_swift(fr_buf: &[u8]) -> Vec<u8> {
 }
 
 // ECDSA secp256k1
-pub fn ecdsa_compute_public_key_swift(private_key: &[u8]) -> Vec<u8> {
+fn ecdsa_compute_public_key_swift(private_key: &[u8]) -> Vec<u8> {
     if private_key.len() != 32 {
         return vec![];
     }
@@ -416,7 +197,7 @@ pub fn ecdsa_compute_public_key_swift(private_key: &[u8]) -> Vec<u8> {
     result.to_vec()
 }
 
-pub fn ecdsa_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Vec<u8> {
+fn ecdsa_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Vec<u8> {
     if private_key.len() != 32 {
         return vec![];
     }
@@ -430,7 +211,7 @@ pub fn ecdsa_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Ve
     result
 }
 
-pub fn ecdsa_recover_public_key_from_signature_swift(message: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> Vec<u8> {
+fn ecdsa_recover_public_key_from_signature_swift(message: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> Vec<u8> {
     if sig_r.len() != 32 || sig_s.len() != 32 {
         return vec![];
     }
@@ -442,7 +223,7 @@ pub fn ecdsa_recover_public_key_from_signature_swift(message: &[u8], sig_r: &[u8
     result.to_vec()
 }
 
-pub fn ecdsa_verify_signature_swift(message: &[u8], public_key: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> bool {
+fn ecdsa_verify_signature_swift(message: &[u8], public_key: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> bool {
     if public_key.len() != 64 || sig_r.len() != 32 || sig_s.len() != 32 {
         return false;
     }
@@ -454,7 +235,7 @@ pub fn ecdsa_verify_signature_swift(message: &[u8], public_key: &[u8], sig_r: &[
 }
 
 // ECDSA secp256r1
-pub fn ecdsa_r_compute_public_key_swift(private_key: &[u8]) -> Vec<u8> {
+fn ecdsa_r_compute_public_key_swift(private_key: &[u8]) -> Vec<u8> {
     if private_key.len() != 32 {
         return vec![];
     }
@@ -463,7 +244,7 @@ pub fn ecdsa_r_compute_public_key_swift(private_key: &[u8]) -> Vec<u8> {
     result.to_vec()
 }
 
-pub fn ecdsa_r_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Vec<u8> {
+fn ecdsa_r_construct_signature_swift(message: &[u8], private_key: &[u8]) -> Vec<u8> {
     if private_key.len() != 32 {
         return vec![];
     }
@@ -477,7 +258,7 @@ pub fn ecdsa_r_construct_signature_swift(message: &[u8], private_key: &[u8]) -> 
     result
 }
 
-pub fn ecdsa_r_recover_public_key_from_signature_swift(message: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> Vec<u8> {
+fn ecdsa_r_recover_public_key_from_signature_swift(message: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> Vec<u8> {
     if sig_r.len() != 32 || sig_s.len() != 32 {
         return vec![];
     }
@@ -489,7 +270,7 @@ pub fn ecdsa_r_recover_public_key_from_signature_swift(message: &[u8], sig_r: &[
     result.to_vec()
 }
 
-pub fn ecdsa_r_verify_signature_swift(message: &[u8], public_key: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> bool {
+fn ecdsa_r_verify_signature_swift(message: &[u8], public_key: &[u8], sig_r: &[u8], sig_s: &[u8], sig_v: u8) -> bool {
     if public_key.len() != 64 || sig_r.len() != 32 || sig_s.len() != 32 {
         return false;
     }
@@ -501,7 +282,7 @@ pub fn ecdsa_r_verify_signature_swift(message: &[u8], public_key: &[u8], sig_r: 
 }
 
 // Grumpkin
-pub fn ecc_grumpkin_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8> {
+fn ecc_grumpkin_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8> {
     if point_buf.len() != 64 || scalar_buf.len() != 32 {
         return vec![];
     }
@@ -516,7 +297,7 @@ pub fn ecc_grumpkin_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8> {
     result.to_buffer()
 }
 
-pub fn ecc_grumpkin_add_swift(point_a_buf: &[u8], point_b_buf: &[u8]) -> Vec<u8> {
+fn ecc_grumpkin_add_swift(point_a_buf: &[u8], point_b_buf: &[u8]) -> Vec<u8> {
     if point_a_buf.len() != 64 || point_b_buf.len() != 64 {
         return vec![];
     }
@@ -531,7 +312,7 @@ pub fn ecc_grumpkin_add_swift(point_a_buf: &[u8], point_b_buf: &[u8]) -> Vec<u8>
     result.to_buffer()
 }
 
-pub fn ecc_grumpkin_batch_mul_swift(points_buf: &[u8], scalar_buf: &[u8], num_points: u32) -> Vec<u8> {
+fn ecc_grumpkin_batch_mul_swift(points_buf: &[u8], scalar_buf: &[u8], num_points: u32) -> Vec<u8> {
     if scalar_buf.len() != 32 || points_buf.len() != (num_points as usize * 64) {
         return vec![];
     }
@@ -545,12 +326,12 @@ pub fn ecc_grumpkin_batch_mul_swift(points_buf: &[u8], scalar_buf: &[u8], num_po
     point_array_to_bytes(&results)
 }
 
-pub fn ecc_grumpkin_get_random_scalar_mod_circuit_modulus_swift() -> Vec<u8> {
+fn ecc_grumpkin_get_random_scalar_mod_circuit_modulus_swift() -> Vec<u8> {
     let result = unsafe { ecc_grumpkin__get_random_scalar_mod_circuit_modulus() };
     result.to_buffer()
 }
 
-pub fn ecc_grumpkin_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) -> Vec<u8> {
+fn ecc_grumpkin_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) -> Vec<u8> {
     if input.len() != 64 {
         return vec![];
     }
@@ -562,19 +343,19 @@ pub fn ecc_grumpkin_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) -> 
 }
 
 // Pedersen
-pub fn pedersen_commit_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
+fn pedersen_commit_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
     let fr_inputs = bytes_to_fr_array(inputs);
     let result = unsafe { pedersen_commit(&fr_inputs, hash_index) };
     result.to_buffer()
 }
 
-pub fn pedersen_hash_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
+fn pedersen_hash_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
     let fr_inputs = bytes_to_fr_array(inputs);
     let result = unsafe { pedersen_hash(&fr_inputs, hash_index) };
     result.to_buffer()
 }
 
-pub fn pedersen_hashes_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
+fn pedersen_hashes_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
     // Convert input bytes to Vec<Vec<Fr>> for pairs
     let fr_inputs = bytes_to_fr_array(inputs);
     let pairs: Vec<Vec<Fr>> = fr_inputs.chunks(2).map(|chunk| chunk.to_vec()).collect();
@@ -587,19 +368,19 @@ pub fn pedersen_hashes_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
     output
 }
 
-pub fn pedersen_hash_buffer_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
+fn pedersen_hash_buffer_swift(inputs: &[u8], hash_index: u32) -> Vec<u8> {
     let result = unsafe { pedersen_hash_buffer(inputs, hash_index) };
     result.to_buffer()
 }
 
 // Poseidon2
-pub fn poseidon2_hash_swift(inputs: &[u8]) -> Vec<u8> {
+fn poseidon2_hash_swift(inputs: &[u8]) -> Vec<u8> {
     let fr_inputs = bytes_to_fr_array(inputs);
     let result = unsafe { poseidon2_hash(&fr_inputs) };
     result.to_buffer()
 }
 
-pub fn poseidon2_hashes_swift(inputs: &[u8]) -> Vec<u8> {
+fn poseidon2_hashes_swift(inputs: &[u8]) -> Vec<u8> {
     let fr_inputs = bytes_to_fr_array(inputs);
     let results = unsafe { poseidon2_hashes(&fr_inputs) };
     
@@ -610,7 +391,7 @@ pub fn poseidon2_hashes_swift(inputs: &[u8]) -> Vec<u8> {
     output
 }
 
-pub fn poseidon2_permutation_swift(inputs: &[u8]) -> Vec<u8> {
+fn poseidon2_permutation_swift(inputs: &[u8]) -> Vec<u8> {
     let fr_inputs = bytes_to_fr_array(inputs);
     let results = unsafe { poseidon2_permutation(&fr_inputs) };
     
@@ -667,18 +448,6 @@ pub fn schnorr_verify_signature_swift(message: &[u8], public_key: &[u8], sig_s: 
     unsafe { schnorr_verify_signature(message, &point_key, &mut s_data, &mut e_data) }
 }
 
-pub fn schnorr_multisig_create_multisig_public_key_swift(public_key: &[u8]) -> Vec<u8> {
-    if public_key.len() != 32 {
-        return vec![];
-    }
-    let mut key_data = [0u8; 32];
-    key_data.copy_from_slice(public_key);
-    let fq_key = bb_rs::barretenberg_api::models::Fq::from_buffer(key_data);
-    
-    let result = unsafe { schnorr_multisig_create_multisig_public_key(&fq_key) };
-    result.to_vec()
-}
-
 // Secp256k1
 pub fn ecc_secp256k1_mul_swift(point_buf: &[u8], scalar_buf: &[u8]) -> Vec<u8> {
     if point_buf.len() != 64 || scalar_buf.len() != 32 {
@@ -709,30 +478,6 @@ pub fn ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) ->
     
     let result = unsafe { ecc_secp256k1__reduce512_buffer_mod_circuit_modulus(&input_data) };
     result.to_buffer()
-}
-
-// ===== SRS =====
-pub fn srs_init_srs_swift(points_buf: &[u8], num_points: u32, g2_point_buf: &[u8]) {
-    unsafe {
-        init_srs(points_buf, num_points, g2_point_buf);
-    }
-}
-
-pub fn srs_init_grumpkin_srs_swift(points_buf: &[u8], num_points: u32) {
-    unsafe {
-        init_grumpkin_srs(points_buf, num_points);
-    }
-}
-
-/// Initialize BN254 SRS from bundled .local file (fast, no network!)
-/// This eliminates 4.5+ seconds of network download time on first run
-pub fn srs_init_srs_from_bundle_swift(path: &str, num_points: u32) -> Result<(), String> {
-    local_srs::init_srs_from_bundle(path, num_points)
-}
-
-/// Initialize Grumpkin SRS from bundled .local file (fast, no network!)
-pub fn srs_init_grumpkin_srs_from_bundle_swift(path: &str, num_points: u32) -> Result<(), String> {
-    local_srs::init_grumpkin_srs_from_bundle(path, num_points)
 }
 
 // ============================================================================

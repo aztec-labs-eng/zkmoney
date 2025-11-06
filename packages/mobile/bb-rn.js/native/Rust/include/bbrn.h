@@ -1,5 +1,5 @@
-#ifndef BBSWIFT_H
-#define BBSWIFT_H
+#ifndef BBRN_H
+#define BBRN_H
 
 #include <stdint.h>
 #include <stdbool.h>
@@ -665,5 +665,5 @@ bool bb_acir_vk_as_fields_mega_honk(
 }
 #endif
 
-#endif // BBSWIFT_H
+#endif // BBRN_H
 

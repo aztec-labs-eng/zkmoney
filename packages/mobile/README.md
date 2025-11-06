@@ -14,39 +14,10 @@ restaurant —with smooth UX and not revealing balances.
 
 ---
 
-## 🏗️ Nested Monorepo Architecture
+## 🏗️ Monorepo Architecture
 
 This is a **separate pnpm workspace** nested within the main Obsidion wallet monorepo. This
 structure was implemented to solve critical dependency resolution and type compatibility issues.
-
-### Why Nested Monorepo?
-
-**The Problem:**
-
-- Mobile packages need forked `@aztec/foundation` for React Native compatibility
-- BUT their dependencies (like `@aztec/stdlib`) import `@aztec/foundation@2.0.3` from npm
-- This created **dual-type errors**: two different `Fr` class instances causing TypeScript
-  compilation failures
-- Metro had `hash.js` path resolution issues due to pnpm symlinks + macOS case sensitivity
-- Build-time: `pnpm build` would fail with type conflicts
-- Runtime: Metro would fail with SHA-1 hash computation errors
-
-**Solutions Attempted:**
-
-1. ❌ Metro runtime resolution only - couldn't fix build-time type conflicts
-2. ❌ TypeScript `paths` mapping - doesn't affect transitive dependencies
-3. ❌ Root `pnpm.overrides` - would affect all packages (not environment-agnostic for
-   aztec-contracts/front-core)
-
-**The Solution: Isolated Workspace with Overrides** ✅
-
-By creating a nested workspace with its own `package.json` and `pnpm.overrides`, we:
-
-- Force ALL dependencies in the mobile workspace to use local packages
-- Keep the main workspace unaffected (aztec-contracts, front-core remain env-agnostic)
-- Eliminate dual-type errors at the source
-- Fix all symlink/path resolution issues
-- Enable clean builds of all mobile packages
 
 ### Structure
 
@@ -63,8 +34,8 @@ obsidion-wallet/
 │   │   ├── kv-store/          # Uses workspace:* foundation
 │   │   ├── bb-prover/         # Uses workspace:* foundation
 │   │   ├── wallet-mobile/     # Consumes all above
-│   │   ├── front-core/        # Symlink to ../../front-core
-│   │   └── aztec-contracts/   # Symlink to ../../aztec-contracts
+│   │   ├── front-core-mobile/        # wrapper for ../../front-core
+│   │   └── aztec-contracts-mobile/   # wrapper for ../../aztec-contracts
 │   ├── aztec-contracts/       # Main workspace
 │   ├── front-core/            # Main workspace
 │   └── wallet-web/            # Main workspace
@@ -590,7 +561,6 @@ dependencies to ensure type compatibility.
 3. **Minimal Patch Files:** Use `pnpm patch` for small changes instead of full forks
 
 4. **Upstream Contributions:** Submit PRs for mobile-friendly changes:
-
    - Make storage layer pluggable (already in progress)
    - Make ACVM backend swappable
    - Export public types consistently

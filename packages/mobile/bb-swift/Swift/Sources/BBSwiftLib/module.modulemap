@@ -1,5 +1,0 @@
-module BBSwiftLib {
-    umbrella header "include/BBSwiftLib.h"
-    link "bbswift"
-    export *
-}

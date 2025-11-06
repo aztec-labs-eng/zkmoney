@@ -1,7 +1,0 @@
-.artifacts
-.build
-.build-ios-sim
-Frameworks
-.DS_Store
-target
-lib/

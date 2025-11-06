@@ -1,5 +1,5 @@
 [package]
-name = "bbswift"
+name = "bbrn"
 version = "2.0.3"
 authors = ["Porco", "Bartosz Nowak", "Théo Madzou"]
 license = "Apache-2.0"
@@ -8,12 +8,8 @@ edition = "2021"
 [lib]
 crate-type = ["staticlib"]
 
-[build-dependencies]
-swift-bridge-build = "0.1.57"
-
 [dependencies]
-swift-bridge = "0.1.57"
-bb_rs = { path = "../../../../../aztec-packages/barretenberg/bb_rs"}
+bb_rs = { path = "../../../../../../aztec-packages/barretenberg/bb_rs"}
 thiserror = "1.0.58"
 tracing = "0.1"
 # For native witness processing optimization
