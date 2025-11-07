@@ -46,27 +46,23 @@
 const path = require("path")
 // Debug flags (opt-in via env)
 const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
-
 const { tryResolveNodePolyfill } = require("./nodePolyfills")
-
-const {
-  pxeSubpathMap,
-  foundationSubpathMap,
-  kvStoreSubpathMap,
-  simulatorSubpathMap,
-  bbProverSubpathMap,
-} = require("./modulePath")
 
 /**
  * Main resolver function
  *
  * Priority order:
- * 1. Node.js polyfills/mocks (fs, net, etc. -> empty or React Native equivalents)
- * 2. Foundation (forked) - explicit resolution for @aztec/foundation subpaths
- * 3. Mobile forks (pxe, simulator, kv-store, bb-prover) - explicit resolution
- * 4. Mobile node_modules (exports-only packages resolved via pnpm.overrides)
- * 5. Other workspace packages (@zkpassport, @nemi-fi, @obsidion)
- * 6. Default Metro resolver (fallback)
+ * 1. @obsidion packages - redirect to mobile wrapper packages
+ * 2. Node.js polyfills/mocks (fs, net, etc. -> empty or React Native equivalents)
+ * 3. Mobile workspace @aztec packages with subpaths (dynamic resolution)
+ * 4. TypeScript ESM imports (.js -> .ts) - for aztec-contracts/front-core
+ * 5. TypeScript path aliases (src/* in front-core and aztec-contracts)
+ * 6. Default Metro resolver with universal fallback
+ *
+ * Note: Dynamic workspace resolution replaces ~200 lines of hardcoded subpath maps.
+ * Universal fallback handles ALL resolution failures with sophisticated package.json
+ * exports parsing (exact match, wildcards, conditionals) + .pnpm store searching
+ * for transitive dependencies from front-core/aztec-contracts.
  */
 const createCustomResolver = (defaultResolver) => {
   return (context, moduleName, platform) => {
@@ -83,71 +79,16 @@ const createCustomResolver = (defaultResolver) => {
     }
 
     // Handle @obsidion packages - redirect to source files via wrapper packages
-    if (moduleName === "@obsidion/front-core") {
-      const resolved = path.resolve(__dirname, "../../obsidion/front-core-mobile/src/index.ts")
+    const obsidionPackages = {
+      "@obsidion/front-core": "../../obsidion/front-core-mobile/src/index.ts",
+      "@obsidion/sdk": "../../obsidion/aztec-contracts-mobile/src/index.ts",
+      "@obsidion/front-core-impl": "../../../front-core/src/index.ts",
+      "@obsidion/sdk-impl": "../../../aztec-contracts/src/index.ts",
+    }
+    if (obsidionPackages[moduleName]) {
+      const resolved = path.resolve(__dirname, obsidionPackages[moduleName])
       if (DEBUG) console.log(`[resolver:obsidion] ${moduleName} -> ${resolved}`)
       return { type: "sourceFile", filePath: resolved }
-    }
-    if (moduleName === "@obsidion/sdk") {
-      const resolved = path.resolve(__dirname, "../../obsidion/aztec-contracts-mobile/src/index.ts")
-      if (DEBUG) console.log(`[resolver:obsidion] ${moduleName} -> ${resolved}`)
-      return { type: "sourceFile", filePath: resolved }
-    }
-    if (moduleName === "@obsidion/front-core-impl") {
-      const resolved = path.resolve(__dirname, "../../../front-core/src/index.ts")
-      if (DEBUG) console.log(`[resolver:obsidion-impl] ${moduleName} -> ${resolved}`)
-      return { type: "sourceFile", filePath: resolved }
-    }
-    if (moduleName === "@obsidion/sdk-impl") {
-      const resolved = path.resolve(__dirname, "../../../aztec-contracts/src/index.ts")
-      if (DEBUG) console.log(`[resolver:obsidion-impl] ${moduleName} -> ${resolved}`)
-      return { type: "sourceFile", filePath: resolved }
-    }
-
-    // Handle @aztec/pxe subpath exports before Haste resolver tries to resolve them
-    // Metro's Haste doesn't properly handle package.json exports, so we manually resolve these
-    if (moduleName.startsWith("@aztec/pxe/")) {
-      const resolved = pxeSubpathMap[moduleName]
-      if (resolved) {
-        if (DEBUG) console.log(`[resolver:pxe-subpath] ${moduleName} -> ${resolved}`)
-        return { type: "sourceFile", filePath: resolved }
-      }
-    }
-
-    // Handle @aztec/foundation subpath exports
-    if (moduleName.startsWith("@aztec/foundation/")) {
-      const resolved = foundationSubpathMap[moduleName]
-      if (resolved) {
-        if (DEBUG) console.log(`[resolver:foundation-subpath] ${moduleName} -> ${resolved}`)
-        return { type: "sourceFile", filePath: resolved }
-      }
-    }
-
-    // Handle @aztec/kv-store subpath exports
-    if (moduleName.startsWith("@aztec/kv-store/")) {
-      const resolved = kvStoreSubpathMap[moduleName]
-      if (resolved) {
-        if (DEBUG) console.log(`[resolver:kv-store-subpath] ${moduleName} -> ${resolved}`)
-        return { type: "sourceFile", filePath: resolved }
-      }
-    }
-
-    // Handle @aztec/simulator subpath exports
-    if (moduleName.startsWith("@aztec/simulator/")) {
-      const resolved = simulatorSubpathMap[moduleName]
-      if (resolved) {
-        if (DEBUG) console.log(`[resolver:simulator-subpath] ${moduleName} -> ${resolved}`)
-        return { type: "sourceFile", filePath: resolved }
-      }
-    }
-
-    // Handle @aztec/bb-prover subpath exports
-    if (moduleName.startsWith("@aztec/bb-prover/")) {
-      const resolved = bbProverSubpathMap[moduleName]
-      if (resolved) {
-        if (DEBUG) console.log(`[resolver:bb-prover-subpath] ${moduleName} -> ${resolved}`)
-        return { type: "sourceFile", filePath: resolved }
-      }
     }
 
     // Try Node.js polyfills and mocks
@@ -162,8 +103,37 @@ const createCustomResolver = (defaultResolver) => {
       return nodePolyfill
     }
 
+    // Handle mobile workspace @aztec packages with subpaths (dynamic resolution)
+    // These are our forked packages in packages/mobile/aztec/*
+    // Example: @aztec/foundation/fields -> ../aztec/foundation/dest/fields/index.js
+    const workspacePackages = [
+      "@aztec/foundation",
+      "@aztec/pxe",
+      "@aztec/simulator",
+      "@aztec/kv-store",
+      "@aztec/bb-prover",
+    ]
+    for (const pkg of workspacePackages) {
+      if (moduleName.startsWith(pkg + "/")) {
+        const fs = require("fs")
+        const subpath = moduleName.slice(pkg.length + 1) // Remove "@aztec/foundation/" to get "fields"
+        const pkgDir = pkg.split("/")[1] // "foundation" from "@aztec/foundation"
+        const basePath = path.resolve(__dirname, `../../aztec/${pkgDir}/dest/${subpath}`)
+
+        // Try direct path and index.js
+        const candidates = [basePath + ".js", basePath + "/index.js"]
+        for (const candidate of candidates) {
+          if (fs.existsSync(candidate)) {
+            if (DEBUG) console.log(`[resolver:workspace-subpath] ${moduleName} -> ${candidate}`)
+            return { type: "sourceFile", filePath: candidate }
+          }
+        }
+      }
+    }
+
     // Handle TypeScript ESM pattern: .js imports that should resolve to .ts files
     // This is common in TS projects that use "type": "module"
+    // Example: import './artifacts/index.js' -> ./artifacts/index.ts
     if (moduleName.endsWith(".js") && context.originModulePath) {
       const fs = require("fs")
       const tsModule = moduleName.slice(0, -3) + ".ts"
@@ -203,164 +173,6 @@ const createCustomResolver = (defaultResolver) => {
       }
     }
 
-    // Handle transitive dependencies from parent workspace's .pnpm store
-    // This is needed because pnpm only creates symlinks for direct dependencies
-    if (context.originModulePath && !moduleName.startsWith(".") && !moduleName.startsWith("/")) {
-      const fs = require("fs")
-      const origin = context.originModulePath
-
-      // Check if the import is from front-core, aztec-contracts, or mobile packages' built code
-      const isFromFrontCore = origin.includes("/front-core/")
-      const isFromAztecContracts = origin.includes("/aztec-contracts/")
-      const isFromMobilePackage =
-        origin.includes("/foundation/dest/") ||
-        origin.includes("/pxe/dest/") ||
-        origin.includes("/simulator/dest/") ||
-        origin.includes("/kv-store/dest/") ||
-        origin.includes("/bb-prover/dest/") ||
-        origin.includes("/noirc_abi_rn/dest/") ||
-        origin.includes("/acvm_rn_js/dest/") ||
-        origin.includes("/bb-rn.js/dest/")
-
-      if (isFromFrontCore || isFromAztecContracts || isFromMobilePackage) {
-        // Try to find the package in .pnpm stores (mobile workspace, then root workspace)
-        const pnpmStores = [
-          path.resolve(__dirname, "../../node_modules/.pnpm"), // packages/mobile/node_modules/.pnpm
-          path.resolve(__dirname, "../../../../node_modules/.pnpm"), // root workspace node_modules/.pnpm
-        ]
-
-        for (const pnpmStore of pnpmStores) {
-          if (!fs.existsSync(pnpmStore)) continue
-
-          try {
-            // List all matching package directories in .pnpm store
-            const pnpmDirs = fs.readdirSync(pnpmStore)
-            const packageName = moduleName.split("/")[0].startsWith("@")
-              ? moduleName.split("/").slice(0, 2).join("/")
-              : moduleName.split("/")[0]
-
-            // Find the package directory (e.g., ts-essentials@10.1.1_typescript@5.7.3)
-            // Use case-insensitive matching for macOS case-sensitivity issues (e.g. hash.js vs Hash.js)
-            const searchPattern = `${packageName.replace("/", "+")}@`.toLowerCase()
-            const matchingDir = pnpmDirs.find((dir) => dir.toLowerCase().startsWith(searchPattern))
-
-            if (matchingDir) {
-              // Extract the actual package name from the directory
-              // Examples:
-              //   "hash.js@1.1.7" -> "hash.js"
-              //   "@obsidion+bridge@0.10.5_typescript@5.7.3" -> "@obsidion/bridge"
-              let actualPackageName
-              if (matchingDir.startsWith("@")) {
-                // Scoped package: @scope+name@version -> @scope/name
-                const parts = matchingDir.split("@")
-                // parts = ["", "scope+name", "version..."]
-                actualPackageName = "@" + parts[1].replace("+", "/")
-              } else {
-                // Regular package: name@version -> name
-                actualPackageName = matchingDir.split("@")[0]
-              }
-
-              const packagePath = path.join(
-                pnpmStore,
-                matchingDir,
-                "node_modules",
-                actualPackageName,
-              )
-
-              // Fallback to original packageName if actualPackageName path doesn't exist
-              const finalPackagePath = fs.existsSync(packagePath)
-                ? packagePath
-                : path.join(pnpmStore, matchingDir, "node_modules", packageName)
-
-              if (fs.existsSync(finalPackagePath)) {
-                // Read package.json to find the main entry
-                const pkgJsonPath = path.join(finalPackagePath, "package.json")
-                const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"))
-
-                // Determine the subpath (if any)
-                const subpath = moduleName.slice(packageName.length + 1) || ""
-                let resolvedPath
-
-                if (subpath) {
-                  // Handle subpath exports
-                  if (pkgJson.exports) {
-                    // Try exact match first
-                    if (pkgJson.exports["./" + subpath]) {
-                      const exportEntry = pkgJson.exports["./" + subpath]
-                      const exportPath =
-                        typeof exportEntry === "string"
-                          ? exportEntry
-                          : exportEntry.default || exportEntry.require
-                      resolvedPath = path.join(finalPackagePath, exportPath)
-                    } else if (pkgJson.exports["./*"]) {
-                      // Try wildcard match: ./* pattern
-                      const wildcardEntry = pkgJson.exports["./*"]
-                      const wildcardPath =
-                        typeof wildcardEntry === "string"
-                          ? wildcardEntry
-                          : wildcardEntry.default || wildcardEntry.require
-                      // Replace * with the subpath (e.g., ./dist/exports/*.js -> ./dist/exports/internal.js)
-                      const expandedPath = wildcardPath.replace("*", subpath)
-                      resolvedPath = path.join(finalPackagePath, expandedPath)
-                    } else {
-                      resolvedPath = path.join(finalPackagePath, subpath)
-                    }
-                  } else {
-                    resolvedPath = path.join(finalPackagePath, subpath)
-                  }
-                } else {
-                  // Use main entry point
-                  let mainEntry
-                  if (pkgJson.module) {
-                    mainEntry = pkgJson.module
-                  } else if (pkgJson.main) {
-                    mainEntry = pkgJson.main
-                  } else if (pkgJson.exports) {
-                    // Handle different export formats
-                    if (typeof pkgJson.exports === "string") {
-                      // Simple string: "exports": "./dest/index.js"
-                      mainEntry = pkgJson.exports
-                    } else if (pkgJson.exports["."]?.default) {
-                      // Object with default: "exports": { ".": { "default": "./dist/index.js" } }
-                      mainEntry = pkgJson.exports["."].default
-                    } else if (pkgJson.exports["."]) {
-                      // Object with string: "exports": { ".": "./dist/index.js" }
-                      mainEntry = pkgJson.exports["."]
-                    } else {
-                      mainEntry = "index.js"
-                    }
-                  } else {
-                    mainEntry = "index.js"
-                  }
-                  resolvedPath = path.join(finalPackagePath, mainEntry)
-                }
-
-                // Try different extensions and ensure we return a FILE, not a directory
-                const extensions = ["", ".js", ".ts", ".tsx", ".jsx", "/index.js", "/index.ts"]
-                for (const ext of extensions) {
-                  const testPath = resolvedPath + ext
-                  if (fs.existsSync(testPath)) {
-                    const stats = fs.statSync(testPath)
-                    if (stats.isFile()) {
-                      if (DEBUG) console.log(`[resolver:pnpm-store] ${moduleName} -> ${testPath}`)
-                      return { type: "sourceFile", filePath: testPath }
-                    }
-                  }
-                }
-              }
-            }
-          } catch (e) {
-            // Silently fail and try next store
-            if (DEBUG)
-              console.log(
-                `[resolver:pnpm-store] Failed to resolve ${moduleName} in ${pnpmStore}:`,
-                e.message,
-              )
-          }
-        }
-      }
-    }
-
     // Fallback to default resolver with automatic exports fallback
     // This handles packages with proper exports (like @aztec/stdlib/abi) AND
     // packages without proper exports (like @noble/hashes/sha256)
@@ -373,9 +185,17 @@ const createCustomResolver = (defaultResolver) => {
       }
       return defaultResolution
     } catch (error) {
-      // If exports-based resolution fails, try direct file resolution for subpath imports
-      // This is a universal fallback that works for any package with missing exports config
-      if (moduleName.includes("/") && !moduleName.startsWith(".") && !moduleName.startsWith("/")) {
+      // If default resolution fails, try .pnpm store search
+      // Handles both main imports (ts-essentials) and subpath imports (@noble/hashes/sha256)
+      // Skip relative imports (./file) and React Native core modules
+      if (
+        !moduleName.startsWith(".") &&
+        !moduleName.startsWith("/") &&
+        moduleName !== "react" &&
+        moduleName !== "react-native" &&
+        !moduleName.startsWith("react/") &&
+        !moduleName.startsWith("react-native/")
+      ) {
         const fs = require("fs")
 
         // Try to find package in node_modules and resolve directly to file
@@ -393,18 +213,23 @@ const createCustomResolver = (defaultResolver) => {
             subpath = parts.slice(1).join("/")
           }
 
-          if (subpath) {
-            // Try to resolve package location in multiple places:
-            // 1. Regular node_modules (hoisted packages)
-            // 2. .pnpm structure (pnpm nested packages)
-            const searchPaths = [
-              // Regular hoisted packages
-              path.resolve(__dirname, "../../node_modules"),
-              path.resolve(__dirname, "../node_modules"),
-            ]
+          // Try to resolve package location in multiple places:
+          // 1. Regular node_modules (hoisted packages)
+          // 2. .pnpm structure (pnpm nested packages in both mobile and root workspaces)
+          const searchPaths = [
+            // Regular hoisted packages
+            path.resolve(__dirname, "../../node_modules"),
+            path.resolve(__dirname, "../node_modules"),
+          ]
 
-            // Also search in .pnpm structure for packages with missing exports
-            const pnpmDir = path.resolve(__dirname, "../../node_modules/.pnpm")
+          // Search in .pnpm structure for packages with missing exports or transitive deps
+          // Check both mobile workspace and root workspace .pnpm stores
+          const pnpmDirs = [
+            path.resolve(__dirname, "../../node_modules/.pnpm"), // mobile workspace
+            path.resolve(__dirname, "../../../../node_modules/.pnpm"), // root workspace
+          ]
+
+          for (const pnpmDir of pnpmDirs) {
             if (fs.existsSync(pnpmDir)) {
               try {
                 const pnpmEntries = fs.readdirSync(pnpmDir)
@@ -421,22 +246,104 @@ const createCustomResolver = (defaultResolver) => {
                 // Ignore errors reading .pnpm directory
               }
             }
+          }
 
-            for (const searchPath of searchPaths) {
-              const packageDir = path.join(searchPath, packageName)
-              if (fs.existsSync(packageDir)) {
-                // Try common file extensions
-                const extensions = [".js", ".ts", ".jsx", ".tsx", ".json", "/index.js", "/index.ts"]
-                for (const ext of extensions) {
-                  const filePath = path.join(packageDir, subpath + ext)
-                  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-                    if (DEBUG) {
-                      console.log(
-                        `[resolver:exports-fallback] ${moduleName} -> ${filePath} (exports failed, using direct resolution)`,
-                      )
+          for (const searchPath of searchPaths) {
+            const packageDir = path.join(searchPath, packageName)
+            if (fs.existsSync(packageDir)) {
+              const pkgJsonPath = path.join(packageDir, "package.json")
+              if (fs.existsSync(pkgJsonPath)) {
+                try {
+                  const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"))
+                  let resolvedPath
+
+                  if (subpath) {
+                    // Subpath import: @noble/hashes/sha256, @aztec/foundation/abi
+                    // Try package.json exports first (for proper export configurations)
+                    if (pkgJson.exports) {
+                      // Try exact match: exports["./sha256"]
+                      if (pkgJson.exports["./" + subpath]) {
+                        const exportEntry = pkgJson.exports["./" + subpath]
+                        const exportPath =
+                          typeof exportEntry === "string"
+                            ? exportEntry
+                            : exportEntry.default || exportEntry.require || exportEntry.import
+                        resolvedPath = path.join(packageDir, exportPath)
+                      }
+                      // Try wildcard match: exports["./*"] = "./dist/*.js"
+                      else if (pkgJson.exports["./*"]) {
+                        const wildcardEntry = pkgJson.exports["./*"]
+                        const wildcardPath =
+                          typeof wildcardEntry === "string"
+                            ? wildcardEntry
+                            : wildcardEntry.default || wildcardEntry.require || wildcardEntry.import
+                        // Replace * with subpath
+                        const expandedPath = wildcardPath.replace("*", subpath)
+                        resolvedPath = path.join(packageDir, expandedPath)
+                      }
                     }
-                    return { type: "sourceFile", filePath }
+
+                    // If no exports match, try direct file path
+                    if (!resolvedPath) {
+                      resolvedPath = path.join(packageDir, subpath)
+                    }
+
+                    // Try extensions on resolved path
+                    const extensions = [
+                      "",
+                      ".js",
+                      ".ts",
+                      ".jsx",
+                      ".tsx",
+                      ".json",
+                      "/index.js",
+                      "/index.ts",
+                    ]
+                    for (const ext of extensions) {
+                      const testPath = resolvedPath + ext
+                      if (fs.existsSync(testPath) && fs.statSync(testPath).isFile()) {
+                        if (DEBUG) {
+                          console.log(`[resolver:pnpm-fallback] ${moduleName} -> ${testPath}`)
+                        }
+                        return { type: "sourceFile", filePath: testPath }
+                      }
+                    }
+                  } else {
+                    // Main import: ts-essentials, @obsidion/bridge
+                    // Try exports field first
+                    if (pkgJson.exports) {
+                      if (typeof pkgJson.exports === "string") {
+                        // Simple: "exports": "./dist/index.js"
+                        resolvedPath = path.join(packageDir, pkgJson.exports)
+                      } else if (pkgJson.exports["."]?.default) {
+                        // Object with default: "exports": { ".": { "default": "./dist/index.js" } }
+                        resolvedPath = path.join(packageDir, pkgJson.exports["."].default)
+                      } else if (typeof pkgJson.exports["."] === "string") {
+                        // Object with string: "exports": { ".": "./dist/index.js" }
+                        resolvedPath = path.join(packageDir, pkgJson.exports["."])
+                      }
+                    }
+
+                    // Fallback to module/main fields
+                    if (!resolvedPath) {
+                      const mainEntry = pkgJson.module || pkgJson.main || "index.js"
+                      resolvedPath = path.join(packageDir, mainEntry)
+                    }
+
+                    // Try extensions on resolved path
+                    const extensions = ["", ".js", ".ts", "/index.js", "/index.ts"]
+                    for (const ext of extensions) {
+                      const testPath = resolvedPath + ext
+                      if (fs.existsSync(testPath) && fs.statSync(testPath).isFile()) {
+                        if (DEBUG) {
+                          console.log(`[resolver:pnpm-fallback] ${moduleName} -> ${testPath}`)
+                        }
+                        return { type: "sourceFile", filePath: testPath }
+                      }
+                    }
                   }
+                } catch (e) {
+                  // JSON parse error, skip to next search path
                 }
               }
             }

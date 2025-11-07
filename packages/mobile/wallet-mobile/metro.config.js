@@ -17,10 +17,7 @@
 const { getDefaultConfig } = require("expo/metro-config")
 const path = require("path")
 const { createCustomResolver } = require("./metroResolvers")
-// const { resolve } = require("metro-resolver")
-
 const config = getDefaultConfig(__dirname)
-// const rnRoot = path.resolve(__dirname, "node_modules/react-native")
 
 // Compatible with both Metro <0.77 and >=0.80 and PNPM layouts
 let exclusionList
@@ -42,23 +39,6 @@ try {
 }
 
 // ============================================================================
-// CIRCULAR DEPENDENCY WARNING SUPPRESSION
-// ============================================================================
-
-// const silenceCircularWarnings = () => {
-//   const originalWarn = console.warn
-//   console.warn = (...args) => {
-//     const message = args.join(" ")
-//     if (message.includes("Require cycle:") || message.includes("require cycles are allowed")) {
-//       return
-//     }
-//     originalWarn.apply(console, args)
-//   }
-// }
-
-// silenceCircularWarnings()
-
-// ============================================================================
 // TRANSFORMER CONFIG
 // ============================================================================
 
@@ -77,19 +57,6 @@ config.transformer = {
 }
 
 // ============================================================================
-// SERIALIZER CONFIG
-// ============================================================================
-
-// const originalCreateModuleIdFactory = config.serializer?.createModuleIdFactory
-// config.serializer = {
-//   ...config.serializer,
-//   createModuleIdFactory: originalCreateModuleIdFactory || (() => (path) => path),
-//   processModuleFilter: (module) => {
-//     return true
-//   },
-// }
-
-// ============================================================================
 // RESOLVER CONFIG
 // ============================================================================
 
@@ -98,15 +65,12 @@ config.resolver.alias = {
   ...(config.resolver.alias || {}),
   // Fix ethers v6 compatibility
   "ethers/utils": "ethers",
-  // Map bb-rn.js to local workspace entry
-  "@aztec/bb.js": path.resolve(__dirname, "../aztec/bb-rn.js/dest/index.js"),
-  "@aztec/noir-acvm_js": path.resolve(__dirname, "../noir/acvm_rn_js/dest/index.js"),
-  "@aztec/noir-noirc_abi": path.resolve(__dirname, "../noir/noirc_abi_rn/dest/index.js"),
   // Force a single react-native instance from wallet-mobile
   "react": path.resolve(__dirname, "node_modules/react"),
   "react-native": path.resolve(__dirname, "node_modules/react-native"),
 
   // Force workspace packages to use mobile-specific wrappers
+  // These are handled by custom resolver, but kept here for clarity and potential performance
   "@obsidion/front-core": path.resolve(__dirname, "../obsidion/front-core-mobile/src/index.ts"),
   "@obsidion/sdk": path.resolve(__dirname, "../obsidion/aztec-contracts-mobile/src/index.ts"),
 
@@ -118,140 +82,55 @@ config.resolver.alias = {
 // Add ES module support
 config.resolver.sourceExts = [...(config.resolver.sourceExts || []), "mjs"]
 
-// Tell Metro to look for react-native field in package.json before main field
-// This ensures React Native-specific entry points are used (e.g., dist/index.native.js)
-// config.resolver.resolverMainFields = ["react-native", "main"]
-
 // Node.js polyfills
 config.resolver.extraNodeModules = {
-  // assert: require.resolve("assert/"),
-  // util: require.resolve("util/"),
-  // buffer: require.resolve("buffer/"),
   assert: require.resolve("assert"),
   util: require.resolve("util"),
   buffer: require.resolve("buffer"),
   process: require.resolve("process/browser"),
-  // process: require.resolve("process"),
   path: require.resolve("path-browserify"),
   fs: require.resolve("./mocks/fs-mock.js"),
   crypto: require.resolve("./mocks/crypto-mock.js"),
   tty: require.resolve("tty-browserify"),
-  // "react-native": rnRoot,
-  // "react": path.resolve(__dirname, "node_modules/react"),
-  // "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
-  // "react-native": path.resolve(__dirname, "node_modules/react-native"),
+}
+
+// Helper to create blockList regex from paths
+const createBlockRegex = (relativePath) => {
+  const fullPath = path.resolve(__dirname, relativePath)
+  const escapedPath = fullPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  return new RegExp(`${escapedPath}/.*`)
 }
 
 // Exclude irrelevant workspace packages from Metro graph
 config.resolver.blockList = exclusionList([
-  // Entire backend package
-  new RegExp(
-    `${path.resolve(__dirname, "../../backend").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  // Entire example-app package
-  new RegExp(
-    `${path.resolve(__dirname, "../../example-app").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  // Entire wallet-web package
-  new RegExp(
-    `${path.resolve(__dirname, "../../wallet-web").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+  // Entire irrelevant workspace packages
+  ...["../../backend", "../../example-app", "../../wallet-web"].map(createBlockRegex),
+
+  // Block node_modules and dist in front-core/aztec-contracts
+  ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
+
+  // For aztec-contracts, block specific problematic packages
+  ...["../../aztec-contracts/node_modules/@aztec", "../../aztec-contracts/dist"].map(
+    createBlockRegex,
   ),
 
-  // ============================================================================
-  // CRITICAL: Block problematic packages in front-core and aztec-contracts
-  // ============================================================================
-  // Block ALL node_modules in front-core (not used for source)
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../../front-core/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
+  // Block wrapper packages' node_modules
+  ...[
+    "../obsidion/front-core-mobile/node_modules",
+    "../obsidion/aztec-contracts-mobile/node_modules",
+  ].map(createBlockRegex),
 
-  // For aztec-contracts, only block @aztec packages (we need other deps since we use source files)
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../../aztec-contracts/node_modules/@aztec")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  // Also block viem and abitype which have issues
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../../aztec-contracts/node_modules/viem")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../../aztec-contracts/node_modules/abitype")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-
-  // Block dist/build folders - mobile should only use source files
-  new RegExp(
-    `${path.resolve(__dirname, "../../front-core/dist").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../../aztec-contracts/dist")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-
-  // Also block wrapper packages' node_modules (if they exist)
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../obsidion/front-core-mobile/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../obsidion/aztec-contracts-mobile/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-
-  // ============================================================================
-  // CRITICAL: Block node_modules in ALL mobile workspace packages
-  // ============================================================================
-  // Metro should only use the built 'dest' folders of these packages, not traverse their dependencies
-  // All dependencies are properly hoisted to packages/mobile/node_modules by pnpm
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../aztec/foundation/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../aztec/pxe/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../aztec/simulator/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../aztec/bb-prover/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../aztec/kv-store/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../noir/acvm_rn_js/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../noir/noirc_abi_rn/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
-  new RegExp(
-    `${path
-      .resolve(__dirname, "../aztec/bb-rn.js/node_modules")
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
-  ),
+  // Block node_modules in mobile workspace packages (Metro should only use 'dest' folders)
+  ...[
+    "../aztec/foundation",
+    "../aztec/pxe",
+    "../aztec/simulator",
+    "../aztec/bb-prover",
+    "../aztec/kv-store",
+    "../noir/acvm_rn_js",
+    "../noir/noirc_abi_rn",
+    "../aztec/bb-rn.js",
+  ].map((pkg) => createBlockRegex(`${pkg}/node_modules`)),
 ])
 
 // Custom resolver DISABLED - causes roundToNearestPixel errors

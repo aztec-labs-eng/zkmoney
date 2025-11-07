@@ -5,8 +5,6 @@ const path = require("path")
  * Handles fs, crypto, process, path, and other Node-only modules
  */
 
-const fs = require("fs")
-
 const tryResolveNodePolyfill = (moduleName) => {
   // Block Node.js core modules that don't work in React Native
   // nodePolyfills.js line 13-15
@@ -16,36 +14,10 @@ const tryResolveNodePolyfill = (moduleName) => {
     }
   }
 
-  if (moduleName === "@aztec/bb.js") {
-    return {
-      filePath: path.resolve(__dirname, "../../aztec/bb-rn.js/dest/index.js"),
-      type: "sourceFile",
-    }
-  }
-
-  // pnpm.overrides and workspace:../acvm_rn_js were not enough.
-  if (moduleName === "@aztec/noir-acvm_js") {
-    return {
-      filePath: path.resolve(__dirname, "../../noir/acvm_rn_js/dest/index.js"),
-      type: "sourceFile",
-    }
-  }
-
-  // Resolve @aztec/noir-noirc_abi to noirc_abi_rn
-  if (moduleName === "@aztec/noir-noirc_abi") {
-    return {
-      filePath: path.resolve(__dirname, "../../noir/noirc_abi_rn/dest/index.js"),
-      type: "sourceFile",
-    }
-  }
-
-  // Handle ethers v6 compatibility
-  if (moduleName === "ethers/utils") {
-    return {
-      filePath: path.resolve(__dirname, "../mocks/ethers-utils-mock.js"),
-      type: "sourceFile",
-    }
-  }
+  // if i removed svelte resolver, below error will be thrown:
+  // obsidion-wallet/node_modules/.pnpm/svelte@5.43.4/node_modules/svelte/src/internal/client/reactivity/effects.js:36:8: Unable to resolve module #client/constants
+  // from obsidion-wallet/node_modules/.pnpm/svelte@5.43.4/node_modules/svelte/src/internal/client/reactivity/effects.js:
+  // #client/constants could not be found within the project or in these directories:
 
   // Handle svelte/store - not compatible with React Native
   if (moduleName === "svelte/store") {
