@@ -23,25 +23,34 @@ structure was implemented to solve critical dependency resolution and type compa
 
 ```
 obsidion-wallet/
-├── pnpm-workspace.yaml        # Main workspace (excludes mobile/*)
+├── pnpm-workspace.yaml                    # Main workspace (excludes mobile/*)
 ├── packages/
-│   ├── mobile/
-│   │   ├── bb-rn.js/          # JSI Barretenberg module
-│   │   ├── acvm_rn_js/        # JSI ACVM module
-│   │   ├── noirc_abi_rn/      # JSI Noir ABI module
-│   │   ├── foundation/        # Local fork
-│   │   ├── pxe/               # Local fork
-│   │   ├── simulator/         # Local fork
-│   │   ├── kv-store/          # Local fork
-│   │   ├── bb-prover/         # Local fork
-│   │   ├── front-core-mobile/        # wrapper for ../../front-core
-│   │   ├── aztec-contracts-mobile/   # wrapper for ../../aztec-contracts
-│   │   ├── wallet-mobile/     # Consumes all above
-│   │   ├── package.json       # 🔑 Has pnpm.overrides!
-│   │   └──pnpm-workspace.yaml # Nested workspace
-│   ├── aztec-contracts/       # Main workspace
-│   ├── front-core/            # Main workspace
-│   └── wallet-web/            # Main workspace
+│   ├── mobile/                            # Nested workspace for mobile
+│   │   ├── pnpm-workspace.yaml            # Nested workspace config
+│   │   ├── package.json                   # 🔑 Has pnpm.overrides!
+│   │   │
+│   │   ├── aztec/                         # Mobile-adapted Aztec forks
+│   │   │   ├── foundation/                # @aztec/foundation fork (uses bb-rn.js)
+│   │   │   ├── pxe/                       # @aztec/pxe fork (native proving)
+│   │   │   ├── simulator/                 # @aztec/simulator fork (uses acvm_rn_js)
+│   │   │   ├── kv-store/                  # @aztec/kv-store fork (SQLite)
+│   │   │   ├── bb-prover/                 # @aztec/bb-prover fork (BBRNPrivateKernelProver)
+│   │   │   └── bb-rn.js/                  # JSI Barretenberg module (renamed from bb.js)
+│   │   │
+│   │   ├── noir/                          # Native Noir modules
+│   │   │   ├── acvm_rn_js/                # JSI ACVM module (native circuit execution)
+│   │   │   └── noirc_abi_rn/              # JSI Noir ABI module (encode/decode)
+│   │   │
+│   │   ├── obsidion/                      # Wrapper packages for main workspace
+│   │   │   ├── front-core-mobile/         # Wrapper: re-exports ../../front-core with mobile deps
+│   │   │   └── aztec-contracts-mobile/    # Wrapper: re-exports ../../aztec-contracts with mobile deps
+│   │   │
+│   │   └── wallet-mobile/                 # Mobile wallet app (React Native + Expo)
+│   │
+│   ├── aztec-contracts/                   # Main workspace: Contract SDKs (used by web + mobile)
+│   ├── front-core/                        # Main workspace: Shared business logic (used by web + mobile)
+│   ├── wallet-web/                        # Main workspace: Web wallet (Next.js)
+│   └── backend/                           # Main workspace: Backend services
 ```
 
 ### The Magic: `pnpm.overrides`
@@ -56,7 +65,12 @@ In `packages/mobile/package.json`:
       "@aztec/pxe": "workspace:*",
       "@aztec/simulator": "workspace:*",
       "@aztec/kv-store": "workspace:*",
-      "@aztec/bb-prover": "workspace:*"
+      "@aztec/bb-prover": "workspace:*",
+      "@aztec/noir-acvm_js": "workspace:*",
+      "@aztec/noir-noirc_abi": "workspace:*",
+      "@aztec/bb.js": "workspace:*",
+      "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
+      "@obsidion/sdk": "workspace:../obsidion/aztec-contracts-mobile"
     }
   }
 }
@@ -64,6 +78,13 @@ In `packages/mobile/package.json`:
 
 This forces **every package** in the mobile workspace (including deep sub-dependencies like
 `@aztec/stdlib`) to use the local workspace versions instead of npm versions.
+
+**Key Points:**
+
+- Aztec forks (`@aztec/*`) use `workspace:*` to resolve to `mobile/aztec/` or `mobile/noir/`
+  directories
+- Wrapper packages use unique names (`-mobile` suffix) to avoid Haste naming collisions
+- All dependencies are resolved at pnpm install time, ensuring type consistency across the workspace
 
 ### Installation
 
@@ -89,12 +110,44 @@ cd packages/mobile
 pnpm -r build
 ```
 
+### Wrapper Package Architecture
+
+The `obsidion/` directory contains **wrapper packages** that bridge the main workspace and mobile
+workspace:
+
+```typescript
+// front-core-mobile/package.json
+{
+  "name": "@obsidion/front-core-mobile",
+  "dependencies": {
+    "@aztec/pxe": "workspace:*",              // ← Mobile fork
+    "@aztec/foundation": "workspace:*",        // ← Mobile fork
+    "@obsidion/front-core-impl": "link:../../../front-core"  // ← Main workspace
+  }
+}
+
+// front-core-mobile/src/index.ts
+export * from "@obsidion/front-core-impl"  // Re-export everything
+```
+
+**Why wrappers are necessary:**
+
+1. **Dependency Injection**: Wrapper's `package.json` declares mobile Aztec dependencies
+2. **Type Resolution**: TypeScript sees mobile fork types through the wrapper
+3. **pnpm Isolation**: `pnpm.overrides` only work within the mobile workspace
+4. **Source Files**: Metro processes `front-core/src/` directly, intercepting `@aztec/*` imports at
+   runtime
+
+Without wrappers, `front-core` would install npm `@aztec/*` versions, causing type mismatches.
+
 ### Why This Works
 
 1. **Type Consistency:** All packages in mobile workspace see the same `@aztec/foundation` types
-2. **Symlink Resolution:** Metro can properly resolve dependencies without pnpm store symlinks
+2. **Runtime Import Interception:** Metro processes source files and redirects `@aztec/*` imports to
+   mobile forks
 3. **Build Isolation:** Mobile builds don't affect main workspace and vice versa
 4. **Clean Separation:** Mobile-specific overrides don't leak into web/desktop builds
+5. **Environment Agnostic:** `front-core` and `aztec-contracts` remain usable by both web and mobile
 
 ---
 
