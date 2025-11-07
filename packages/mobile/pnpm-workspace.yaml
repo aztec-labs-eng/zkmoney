@@ -1,13 +1,12 @@
 packages:
-  - foundation
-  - bb-swift
-  - bb-rn.js
-  - acvm_rn_js
-  - noirc_abi_rn
-  - simulator
-  - kv-store
-  - bb-prover
-  - pxe
+  - aztec/foundation
+  - aztec/bb-rn.js
+  - aztec/simulator
+  - aztec/kv-store
+  - aztec/bb-prover
+  - aztec/pxe
+  - noir/acvm_rn_js
+  - noir/noirc_abi_rn
+  - obsidion/front-core-mobile
+  - obsidion/aztec-contracts-mobile
   - wallet-mobile
-  - front-core-mobile
-  - aztec-contracts-mobile

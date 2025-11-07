@@ -48,7 +48,7 @@ if linkage != nil
 end
 
 pre_install do |installer|
-  acvm_dir = File.join(__dir__, '..', '..', 'acvm_rn_js')
+  acvm_dir = File.join(__dir__, '..', '..', 'noir', 'acvm_rn_js')
   xc_path  = File.join(acvm_dir, 'XCFrameworks', 'ACVMRN.xcframework')
 
   unless File.exist?(xc_path)
@@ -57,7 +57,7 @@ pre_install do |installer|
     raise "Failed to build ACVMRN.xcframework" unless ok && File.exist?(xc_path)
   end
 
-  noirc_abi_dir = File.join(__dir__, '..', '..', 'noirc_abi_rn')
+  noirc_abi_dir = File.join(__dir__, '..', '..', 'noir', 'noirc_abi_rn')
   noirc_abi_xc_path = File.join(noirc_abi_dir, 'XCFrameworks', 'NoircAbiRN.xcframework')
 
   unless File.exist?(noirc_abi_xc_path)
@@ -78,9 +78,9 @@ target 'walletmobile' do
   )
 
   # Add our custom pods manually
-  pod 'bb-rn', :path => '../../bb-rn.js'
-  pod 'acvm-rn', :path => '../../acvm_rn_js'
-  pod 'noirc-abi-rn', :path => '../../noirc_abi_rn'
+  pod 'bb-rn', :path => '../../aztec/bb-rn.js'
+  pod 'acvm-rn', :path => '../../noir/acvm_rn_js'
+  pod 'noirc-abi-rn', :path => '../../noir/noirc_abi_rn'
   
   # Explicitly add native modules for pnpm monorepo compatibility
   pod 'RNCAsyncStorage', :path => '../node_modules/@react-native-async-storage/async-storage'
@@ -142,19 +142,19 @@ target 'walletmobile' do
       next unless aggregate_target.label == 'Pods-walletmobile'
       xcframeworks = [
         {
-          :root => File.join(__dir__, '..', '..', 'bb-rn.js', 'native', 'Frameworks', 'BBRN.xcframework'),
+          :root => File.join(__dir__, '..', '..', 'aztec', 'bb-rn.js', 'native', 'Frameworks', 'BBRN.xcframework'),
           :lib  => 'libBBRNLib.a',
           :sim_dirs => ['ios-simulator-arm64'],
-          :device_dirs => ['ios-arm64']  # ✅ Added device support!
+          :device_dirs => ['ios-arm64'] 
         },
         {
-          :root => File.join(__dir__, '..', '..', 'acvm_rn_js', 'XCFrameworks', 'ACVMRN.xcframework'),
+          :root => File.join(__dir__, '..', '..', 'noir', 'acvm_rn_js', 'XCFrameworks', 'ACVMRN.xcframework'),
           :lib  => 'libacvmrn.a',
           :sim_dirs => ['ios-arm64-simulator', 'ios-simulator-arm64'],
           :device_dirs => ['ios-arm64']
         },
         {
-          :root => File.join(__dir__, '..', '..', 'noirc_abi_rn', 'XCFrameworks', 'NoircAbiRN.xcframework'),
+          :root => File.join(__dir__, '..', '..', 'noir', 'noirc_abi_rn', 'XCFrameworks', 'NoircAbiRN.xcframework'),
           :lib  => 'libnoirc_abi_rn.a',
           :sim_dirs => ['ios-arm64-simulator'],
           :device_dirs => ['ios-arm64']

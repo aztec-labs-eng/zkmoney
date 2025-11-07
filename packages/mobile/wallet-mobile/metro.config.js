@@ -99,20 +99,17 @@ config.resolver.alias = {
   // Fix ethers v6 compatibility
   "ethers/utils": "ethers",
   // Map bb-rn.js to local workspace entry
-  "@aztec/bb.js": path.resolve(__dirname, "../bb-rn.js/dest/index.js"),
-  "bb-rn.js": path.resolve(__dirname, "../bb-rn.js/dest/index.js"),
-  "@aztec/noir-acvm_js": path.resolve(__dirname, "../acvm_rn_js/dest/index.js"),
-  "@aztec/noir-noirc_abi": path.resolve(__dirname, "../noirc_abi_rn/dest/index.js"),
+  "@aztec/bb.js": path.resolve(__dirname, "../aztec/bb-rn.js/dest/index.js"),
+  "@aztec/noir-acvm_js": path.resolve(__dirname, "../noir/acvm_rn_js/dest/index.js"),
+  "@aztec/noir-noirc_abi": path.resolve(__dirname, "../noir/noirc_abi_rn/dest/index.js"),
   // Force a single react-native instance from wallet-mobile
-  // "react-native": path.resolve(__dirname, "node_modules/react-native"),
-  // "react-native": rnRoot,
   "react": path.resolve(__dirname, "node_modules/react"),
-  // "react-dom": path.resolve(__dirname, "node_modules/react-dom"),
   "react-native": path.resolve(__dirname, "node_modules/react-native"),
 
-  // NEW: Force wrapper packages (backup safeguard)
-  "@obsidion/front-core": path.resolve(__dirname, "../front-core-mobile/src/index.ts"),
-  "@obsidion/sdk": path.resolve(__dirname, "../aztec-contracts-mobile/src/index.ts"),
+  // Force workspace packages to use mobile-specific wrappers
+  "@obsidion/front-core": path.resolve(__dirname, "../obsidion/front-core-mobile/src/index.ts"),
+  "@obsidion/sdk": path.resolve(__dirname, "../obsidion/aztec-contracts-mobile/src/index.ts"),
+
   // Point -impl packages directly to SOURCE files (not dist) to avoid built dependencies
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
   "@obsidion/sdk-impl": path.resolve(__dirname, "../../aztec-contracts/src/index.ts"),
@@ -165,19 +162,27 @@ config.resolver.blockList = exclusionList([
   // ============================================================================
   // Block ALL node_modules in front-core (not used for source)
   new RegExp(
-    `${path.resolve(__dirname, "../../front-core/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../../front-core/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 
   // For aztec-contracts, only block @aztec packages (we need other deps since we use source files)
   new RegExp(
-    `${path.resolve(__dirname, "../../aztec-contracts/node_modules/@aztec").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../../aztec-contracts/node_modules/@aztec")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   // Also block viem and abitype which have issues
   new RegExp(
-    `${path.resolve(__dirname, "../../aztec-contracts/node_modules/viem").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../../aztec-contracts/node_modules/viem")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../../aztec-contracts/node_modules/abitype").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../../aztec-contracts/node_modules/abitype")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 
   // Block dist/build folders - mobile should only use source files
@@ -185,15 +190,21 @@ config.resolver.blockList = exclusionList([
     `${path.resolve(__dirname, "../../front-core/dist").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../../aztec-contracts/dist").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../../aztec-contracts/dist")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 
   // Also block wrapper packages' node_modules (if they exist)
   new RegExp(
-    `${path.resolve(__dirname, "../front-core-mobile/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../obsidion/front-core-mobile/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../aztec-contracts-mobile/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../obsidion/aztec-contracts-mobile/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 
   // ============================================================================
@@ -202,28 +213,44 @@ config.resolver.blockList = exclusionList([
   // Metro should only use the built 'dest' folders of these packages, not traverse their dependencies
   // All dependencies are properly hoisted to packages/mobile/node_modules by pnpm
   new RegExp(
-    `${path.resolve(__dirname, "../foundation/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../aztec/foundation/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../pxe/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../aztec/pxe/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../simulator/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../aztec/simulator/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../bb-prover/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../aztec/bb-prover/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../kv-store/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../aztec/kv-store/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../acvm_rn_js/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../noir/acvm_rn_js/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../noirc_abi_rn/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../noir/noirc_abi_rn/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
   new RegExp(
-    `${path.resolve(__dirname, "../bb-rn.js/node_modules").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
+    `${path
+      .resolve(__dirname, "../aztec/bb-rn.js/node_modules")
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/.*`,
   ),
 ])
 
@@ -237,6 +264,9 @@ config.resolver.resolveRequest = createCustomResolver(
 )
 
 // Enable package.json exports support in Metro (experimental)
+// RE-ENABLED: Now with universal fallback in metroResolvers/index.js that handles
+// packages without proper exports (like @noble/hashes/sha256) by falling back to
+// direct file resolution when exports-based resolution fails.
 config.resolver.unstable_enablePackageExports = true
 config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
 
@@ -252,7 +282,12 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
  *   "@aztec/pxe": "workspace:*",
  *   "@aztec/simulator": "workspace:*",
  *   "@aztec/kv-store": "workspace:*",
- *   "@aztec/bb-prover": "workspace:*"
+ *   "@aztec/bb-prover": "workspace:*",
+ *   "@aztec/noir-acvm_js": "workspace:*",
+ *   "@aztec/noir-noirc_abi": "workspace:*",
+ *   "@aztec/bb.js": "workspace:*",
+ *   "@obsidion/front-core-mobile": "workspace:*",
+ *   "@obsidion/sdk-mobile": "workspace:*"
  * }
  *
  * This forces ALL packages (including deep dependencies like @aztec/stdlib)
@@ -296,17 +331,17 @@ config.watcher = {
 // that symlinks point to, including their node_modules for SHA-1 computation.
 config.watchFolders = [
   // Mobile workspace packages (source files)
-  path.resolve(__dirname, "../foundation"),
-  path.resolve(__dirname, "../bb-rn.js"),
-  path.resolve(__dirname, "../pxe"),
-  path.resolve(__dirname, "../simulator"),
-  path.resolve(__dirname, "../bb-prover"),
-  path.resolve(__dirname, "../kv-store"),
-  path.resolve(__dirname, "../acvm_rn_js"),
-  path.resolve(__dirname, "../noirc_abi_rn"),
+  path.resolve(__dirname, "../aztec/foundation"),
+  path.resolve(__dirname, "../aztec/bb-rn.js"),
+  path.resolve(__dirname, "../aztec/pxe"),
+  path.resolve(__dirname, "../aztec/simulator"),
+  path.resolve(__dirname, "../aztec/bb-prover"),
+  path.resolve(__dirname, "../aztec/kv-store"),
+  path.resolve(__dirname, "../noir/acvm_rn_js"),
+  path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages
-  path.resolve(__dirname, "../front-core-mobile"),
-  path.resolve(__dirname, "../aztec-contracts-mobile"),
+  path.resolve(__dirname, "../obsidion/front-core-mobile"),
+  path.resolve(__dirname, "../obsidion/aztec-contracts-mobile"),
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../aztec-contracts"),

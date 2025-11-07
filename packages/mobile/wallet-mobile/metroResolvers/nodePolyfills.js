@@ -18,7 +18,7 @@ const tryResolveNodePolyfill = (moduleName) => {
 
   if (moduleName === "@aztec/bb.js") {
     return {
-      filePath: path.resolve(__dirname, "../../bb-rn.js/dest/index.js"),
+      filePath: path.resolve(__dirname, "../../aztec/bb-rn.js/dest/index.js"),
       type: "sourceFile",
     }
   }
@@ -26,7 +26,7 @@ const tryResolveNodePolyfill = (moduleName) => {
   // pnpm.overrides and workspace:../acvm_rn_js were not enough.
   if (moduleName === "@aztec/noir-acvm_js") {
     return {
-      filePath: path.resolve(__dirname, "../../acvm_rn_js/dest/index.js"),
+      filePath: path.resolve(__dirname, "../../noir/acvm_rn_js/dest/index.js"),
       type: "sourceFile",
     }
   }
@@ -34,7 +34,7 @@ const tryResolveNodePolyfill = (moduleName) => {
   // Resolve @aztec/noir-noirc_abi to noirc_abi_rn
   if (moduleName === "@aztec/noir-noirc_abi") {
     return {
-      filePath: path.resolve(__dirname, "../../noirc_abi_rn/dest/index.js"),
+      filePath: path.resolve(__dirname, "../../noir/noirc_abi_rn/dest/index.js"),
       type: "sourceFile",
     }
   }

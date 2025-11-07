@@ -13,7 +13,12 @@
  *         "@aztec/pxe": "workspace:*",
  *         "@aztec/simulator": "workspace:*",
  *         "@aztec/kv-store": "workspace:*",
- *         "@aztec/bb-prover": "workspace:*"
+ *         "@aztec/bb-prover": "workspace:*",
+ *         "@aztec/noir-acvm_js": "workspace:*",
+ *         "@aztec/noir-noirc_abi": "workspace:*",
+ *         "@aztec/bb.js": "workspace:*",
+ *         "@obsidion/front-core": "workspace:*",
+ *         "@obsidion/sdk": "workspace:*"
  *       }
  *     }
  *   }
@@ -79,12 +84,12 @@ const createCustomResolver = (defaultResolver) => {
 
     // Handle @obsidion packages - redirect to source files via wrapper packages
     if (moduleName === "@obsidion/front-core") {
-      const resolved = path.resolve(__dirname, "../../front-core-mobile/src/index.ts")
+      const resolved = path.resolve(__dirname, "../../obsidion/front-core-mobile/src/index.ts")
       if (DEBUG) console.log(`[resolver:obsidion] ${moduleName} -> ${resolved}`)
       return { type: "sourceFile", filePath: resolved }
     }
     if (moduleName === "@obsidion/sdk") {
-      const resolved = path.resolve(__dirname, "../../aztec-contracts-mobile/src/index.ts")
+      const resolved = path.resolve(__dirname, "../../obsidion/aztec-contracts-mobile/src/index.ts")
       if (DEBUG) console.log(`[resolver:obsidion] ${moduleName} -> ${resolved}`)
       return { type: "sourceFile", filePath: resolved }
     }
@@ -356,20 +361,99 @@ const createCustomResolver = (defaultResolver) => {
       }
     }
 
-    // Fallback to default resolver (always return its result to avoid null errors)
-    const defaultResolution = defaultResolver(context, moduleName, platform)
-    if (DEBUG && defaultResolution && defaultResolution.filePath) {
-      console.log(
-        `[resolver:default] ${moduleName} -> ${defaultResolution.filePath} (from ${context.originModulePath})`,
-      )
+    // Fallback to default resolver with automatic exports fallback
+    // This handles packages with proper exports (like @aztec/stdlib/abi) AND
+    // packages without proper exports (like @noble/hashes/sha256)
+    try {
+      const defaultResolution = defaultResolver(context, moduleName, platform)
+      if (DEBUG && defaultResolution && defaultResolution.filePath) {
+        console.log(
+          `[resolver:default] ${moduleName} -> ${defaultResolution.filePath} (from ${context.originModulePath})`,
+        )
+      }
+      return defaultResolution
+    } catch (error) {
+      // If exports-based resolution fails, try direct file resolution for subpath imports
+      // This is a universal fallback that works for any package with missing exports config
+      if (moduleName.includes("/") && !moduleName.startsWith(".") && !moduleName.startsWith("/")) {
+        const fs = require("fs")
+
+        // Try to find package in node_modules and resolve directly to file
+        try {
+          // For scoped packages: @scope/package/subpath
+          // For regular packages: package/subpath
+          const parts = moduleName.split("/")
+          let packageName, subpath
+
+          if (moduleName.startsWith("@")) {
+            packageName = `${parts[0]}/${parts[1]}`
+            subpath = parts.slice(2).join("/")
+          } else {
+            packageName = parts[0]
+            subpath = parts.slice(1).join("/")
+          }
+
+          if (subpath) {
+            // Try to resolve package location in multiple places:
+            // 1. Regular node_modules (hoisted packages)
+            // 2. .pnpm structure (pnpm nested packages)
+            const searchPaths = [
+              // Regular hoisted packages
+              path.resolve(__dirname, "../../node_modules"),
+              path.resolve(__dirname, "../node_modules"),
+            ]
+
+            // Also search in .pnpm structure for packages with missing exports
+            const pnpmDir = path.resolve(__dirname, "../../node_modules/.pnpm")
+            if (fs.existsSync(pnpmDir)) {
+              try {
+                const pnpmEntries = fs.readdirSync(pnpmDir)
+                // Convert package name to pnpm directory format
+                // @noble/hashes -> @noble+hashes@
+                const pnpmPattern = packageName.replace("/", "+") + "@"
+                const matchingDirs = pnpmEntries.filter((dir) => dir.startsWith(pnpmPattern))
+
+                for (const dir of matchingDirs) {
+                  // Add the nested node_modules location inside .pnpm
+                  searchPaths.push(path.join(pnpmDir, dir, "node_modules"))
+                }
+              } catch (e) {
+                // Ignore errors reading .pnpm directory
+              }
+            }
+
+            for (const searchPath of searchPaths) {
+              const packageDir = path.join(searchPath, packageName)
+              if (fs.existsSync(packageDir)) {
+                // Try common file extensions
+                const extensions = [".js", ".ts", ".jsx", ".tsx", ".json", "/index.js", "/index.ts"]
+                for (const ext of extensions) {
+                  const filePath = path.join(packageDir, subpath + ext)
+                  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+                    if (DEBUG) {
+                      console.log(
+                        `[resolver:exports-fallback] ${moduleName} -> ${filePath} (exports failed, using direct resolution)`,
+                      )
+                    }
+                    return { type: "sourceFile", filePath }
+                  }
+                }
+              }
+            }
+          }
+        } catch (fallbackError) {
+          if (DEBUG) {
+            console.log(
+              `[resolver:exports-fallback] Failed for ${moduleName}:`,
+              fallbackError.message,
+            )
+          }
+        }
+      }
+
+      // Re-throw original error if fallback didn't work
+      throw error
     }
-    if (defaultResolution && defaultResolution.filePath) {
-      const p = defaultResolution.filePath
-      // if (isBlockedPath(p)) {
-      //   throw new Error(`Module "${moduleName}" resolved to blocked path: ${p}`)
-      // }
-    }
-    return defaultResolution
   }
 }
 
