@@ -180,7 +180,7 @@ Replace browser/Node.js dependencies with React Native equivalents:
 
 ### Core Native Modules
 
-#### 1. [`bb-rn.js/`](./bb-rn.js)
+#### 1. [`bb-rn.js/`](./aztec/bb-rn.js)
 
 **React Native JSI module for Barretenberg (C++ cryptographic library)**
 
@@ -219,7 +219,7 @@ unified with direct JSI integration for better performance.
 
 ---
 
-#### 2. [`acvm_rn_js/`](./acvm_rn_js)
+#### 2. [`acvm_rn_js/`](./noir/acvm_rn_js)
 
 **Native ACVM (Abstract Circuit Virtual Machine) for React Native**
 
@@ -240,7 +240,7 @@ Both are needed for full mobile proving.
 
 ---
 
-#### 3. [`noirc_abi_rn/`](./noirc_abi_rn)
+#### 3. [`noirc_abi_rn/`](./noir/noirc_abi_rn)
 
 **Native Noir ABI encoding/decoding for React Native**
 
@@ -258,7 +258,7 @@ Both are needed for full mobile proving.
 
 ### Aztec Protocol Forks
 
-#### 4. [`foundation/`](./foundation)
+#### 4. [`foundation/`](./aztec/foundation)
 
 **Forked @aztec/foundation adapted for React Native**
 
@@ -274,7 +274,7 @@ Both are needed for full mobile proving.
 
 ---
 
-#### 5. [`simulator/`](./simulator)
+#### 5. [`simulator/`](./aztec/simulator)
 
 **Forked @aztec/simulator adapted for React Native**
 
@@ -296,7 +296,7 @@ for complete details
 
 ---
 
-#### 6. [`bb-prover/`](./bb-prover)
+#### 6. [`bb-prover/`](./aztec/bb-prover)
 
 **Forked @aztec/bb-prover with native React Native prover**
 
@@ -316,7 +316,7 @@ for complete details
 
 ---
 
-#### 7. [`pxe/`](./pxe)
+#### 7. [`pxe/`](./aztec/pxe)
 
 **Forked @aztec/pxe (Private Execution Environment) for mobile**
 
@@ -336,7 +336,7 @@ for complete details
 
 ---
 
-#### 8. [`kv-store/`](./kv-store)
+#### 8. [`kv-store/`](./aztec/kv-store)
 
 **Forked @aztec/kv-store with SQLite implementation**
 
