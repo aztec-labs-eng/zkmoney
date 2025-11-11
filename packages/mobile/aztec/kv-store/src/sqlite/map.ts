@@ -72,12 +72,6 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
     )
   }
 
-  // async setMany(entries: { key: K; value: V }[]): Promise<void> {
-  //   // simple batch; switch to transaction() if you’ve enabled it in your wrapper
-  //   for (const { key, value } of entries) {
-  //     await this.set(key, value)
-  //   }
-  // }
   async setMany(entries: { key: K; value: V }[]): Promise<void> {
     if (entries.length === 0) return
 
@@ -99,13 +93,6 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
     )
   }
 
-  // async setIfNotExists(key: K, val: V): Promise<boolean> {
-  //   if (!(await this.hasAsync(key))) {
-  //     await this.set(key, val)
-  //     return true
-  //   }
-  //   return false
-  // }
   async setIfNotExists(key: K, val: V): Promise<boolean> {
     const norm = this.normalizeKey(key)
     const slot = this.slot(key, 0)

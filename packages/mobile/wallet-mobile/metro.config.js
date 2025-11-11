@@ -200,10 +200,6 @@ config.watcher = {
   ...config.watcher,
   additionalExts: [],
 }
-// Watchman config - no need to ignore paths, blockList handles it
-// config.watchman = {
-//   ...config.watchman,
-// }
 
 // Watch folders - Metro watches these for file changes
 // With unstable_enableSymlinks = true, Metro needs to watch all directories
