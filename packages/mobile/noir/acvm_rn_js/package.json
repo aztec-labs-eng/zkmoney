@@ -16,7 +16,7 @@
     "build:ios": "sh ./Scripts/build-acvm-dev-cache.sh ios",
     "build:ios:sim": "sh ./Scripts/build-acvm-dev-cache.sh ios_sim",
     "build:mac": "sh ./Scripts/build-acvm-dev-cache.sh mac",
-    "build:xcframework": "sh ./Scripts/build-acvm-dev-cache.sh ios_sim && sh ./Scripts/build-acvm-dev-cache.sh ios",
+    "build:native": "sh ./Scripts/build-acvm-dev-cache.sh ios_sim && sh ./Scripts/build-acvm-dev-cache.sh ios",
     "clean": "rm -rf dest tsconfig.tsbuildinfo XCFrameworks",
     "test": "echo 'No tests yet'"
   },

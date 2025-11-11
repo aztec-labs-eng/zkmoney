@@ -13,6 +13,7 @@
   },
   "scripts": {
     "build": "rm -rf dest tsconfig.tsbuildinfo && tsc",
+    "build:native": "cd native && ./Scripts/build.sh ios && ./Scripts/build.sh ios_sim",
     "start": "react-native start",
     "test": "jest"
   },

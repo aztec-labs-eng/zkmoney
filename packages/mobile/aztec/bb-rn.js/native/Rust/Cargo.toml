@@ -9,7 +9,7 @@ edition = "2021"
 crate-type = ["staticlib"]
 
 [dependencies]
-bb_rs = { path = "../../../../../../aztec-packages/barretenberg/bb_rs"}
+bb_rs = { git = "https://github.com/zkpassport/aztec-packages", branch = "pr/additional-bb-methods" }
 thiserror = "1.0.58"
 tracing = "0.1"
 # For native witness processing optimization

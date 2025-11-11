@@ -86,14 +86,6 @@ OUT_UNIVERSAL_DIR="$ROOT_DIR/build/$RUST_TARGET/$BUILD_MODE"
 XCFRAMEWORK_DIR="$ROOT_DIR/XCFrameworks"
 INCLUDE_DIR="$RUST_DIR/include"
 
-# Guard: ensure acvm-repo exists at expected location
-ACVM_REPO_DIR="$ROOT_DIR/../acvm-repo"
-if [ ! -d "$ACVM_REPO_DIR" ]; then
-  echo "❌ Expected ACVM repo at: $ACVM_REPO_DIR"
-  echo "   Fix Cargo.toml paths or move acvm-repo under packages/mobile/acvm-repo"
-  exit 1
-fi
-
 mkdir -p "$OUT_UNIVERSAL_DIR" "$XCFRAMEWORK_DIR" "$INCLUDE_DIR"
 
 echo "🔨 Cargo build ($RUST_TARGET, $BUILD_MODE)"

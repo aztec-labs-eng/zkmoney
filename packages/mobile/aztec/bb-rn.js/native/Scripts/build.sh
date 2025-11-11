@@ -3,7 +3,7 @@
 set -e
 
 # Parse build target parameter
-BUILD_TARGET="${1:-mac}"  # Default to mac if no parameter provided
+BUILD_TARGET="${1:-ios}"  # Default to mac if no parameter provided
 
 # Validate and set target configuration
 case "$BUILD_TARGET" in

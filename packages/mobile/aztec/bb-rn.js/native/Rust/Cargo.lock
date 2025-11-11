@@ -298,6 +298,7 @@ checksum = "55248b47b0caf0546f7988906588779981c43bb1bc9d0c44087278f80cdb44ba"
 [[package]]
 name = "bb_rs"
 version = "2.0.3"
+source = "git+https://github.com/zkpassport/aztec-packages?branch=pr%2Fadditional-bb-methods#1c4f07779d955805f827be1709bfbccf51cfd150"
 dependencies = [
  "bindgen",
  "cmake",
