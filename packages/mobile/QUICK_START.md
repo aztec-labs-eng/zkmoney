@@ -246,6 +246,9 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 
 #### 7.6 Switch to Release Mode for Optimal Performance
 
+⚠️　Warning: Stick to Debug if you are changing ts/tsx code often, cuz Refresh is not supported in
+Release mode.
+
 1. In Xcode's top toolbar, click on the scheme selector (next to the device selector) where it says
    **"walletmobile"**
 2. Select **"Edit Scheme..."**
@@ -284,7 +287,15 @@ npx expo run:ios --device
 
 ---
 
-### Step 9: Verify Installation
+### Step 9: Run JS (Only in Debug mode)
+
+run
+
+```shell
+cd wallet-mobile && pnpm start --reset-cache
+```
+
+### Step 10: Verify Installation
 
 Once the app launches on your device:
 
