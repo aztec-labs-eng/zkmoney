@@ -1,7 +1,11 @@
-import { AztecNode, BaseAccount, BaseWallet, Fr, TxReceipt } from "@aztec/aztec.js"
+import { BaseWallet } from "@aztec/aztec.js/wallet"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { PXE } from "@aztec/pxe/server"
+import { Fr } from "@aztec/foundation/fields"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion

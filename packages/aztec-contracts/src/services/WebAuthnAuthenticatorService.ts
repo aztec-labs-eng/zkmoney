@@ -1,7 +1,9 @@
 import { hexToBytes } from "viem"
 import { type SignReturnType, SignParameters } from "webauthn-p256"
 import { assert } from "ts-essentials"
-import { AccountWallet, AztecAddress, Fr, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/fields"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { ObsidionAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
 import {
   WebAuthnAuthenticator,
@@ -10,7 +12,6 @@ import {
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { WebauthnData } from "../obsidion/authenticators/WebAuthnAuthenticator.js"
-import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
 let webAuthnLoginInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null

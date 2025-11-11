@@ -1,12 +1,11 @@
-import {
-  AuthWitness,
-  AztecAddress,
-  AztecNode,
-  CompleteAddress,
-  Schnorr,
-  Wallet,
-} from "@aztec/aztec.js"
-import { BaseAccount, type AuthWitnessProvider } from "@aztec/aztec.js/account"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { CompleteAddress } from "@aztec/stdlib/contract"
+import { Schnorr } from "@aztec/foundation/crypto"
+import { Wallet } from "@aztec/aztec.js/wallet"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
 import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
 import { Fr, GrumpkinScalar } from "@aztec/foundation/fields"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"

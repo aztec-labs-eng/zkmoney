@@ -1,11 +1,9 @@
-import {
-  AztecAddress,
-  Contract,
-  Fr,
-  readFieldCompressedString,
-  SendInteractionOptions,
-  BaseAccount,
-} from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { Fr } from "@aztec/foundation/fields"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { readFieldCompressedString } from "@aztec/aztec.js/utils"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
 import {

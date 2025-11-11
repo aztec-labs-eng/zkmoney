@@ -1,24 +1,16 @@
-import {
-  Fr,
-  TxReceipt,
-  TxStatus,
-  Salt,
-  SendInteractionOptions,
-  deriveMasterIncomingViewingSecretKey,
-  AztecNode,
-  FunctionCall,
-  ContractArtifact,
-  FunctionSelector,
-  FunctionType,
-  BaseAccount,
-} from "@aztec/aztec.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ObsidionAccountInterface } from "./ObsidionAccount.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
-import { computeAddressSecret } from "@aztec/stdlib/keys"
+import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { AztecWallet } from "../wallet.js"
+import { BaseAccount, Salt } from "@aztec/aztec.js/account"
+import { Fr } from "@aztec/foundation/fields"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { ContractArtifact, FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { TxReceipt, TxStatus } from "@aztec/stdlib/tx"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -221,6 +213,7 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
         this.getAddress(),
         await FunctionSelector.fromSignature(functionName + "((Field))"),
         FunctionType.PUBLIC,
+        false,
         true,
         args,
         // this.obsidionContractArtifact.functions.find((f) => f.name === functionName)

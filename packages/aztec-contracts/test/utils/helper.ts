@@ -1,20 +1,18 @@
 import { expect } from "vitest"
-import {
-  AztecAddress,
-  deriveMasterIncomingViewingSecretKey,
-  Fr,
-  Logger,
-  type Wallet,
-  AztecNode,
-  createAztecNodeClient,
-  AccountManager,
-  Contract,
-  loadContractArtifact,
-  NoirCompiledContract,
-  AccountWithSecretKey,
-  SponsoredFeePaymentMethod,
-  SendInteractionOptions,
-} from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
+import { Fr } from "@aztec/foundation/fields"
+import { Logger } from "@aztec/foundation/log"
+import { type Wallet } from "@aztec/aztec.js/wallet"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AccountManager } from "@aztec/aztec.js/wallet"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { ContractService, getSponsoredFPCInstance, TokenContract } from "../../src/index.js"

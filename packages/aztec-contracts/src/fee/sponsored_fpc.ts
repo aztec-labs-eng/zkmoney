@@ -1,8 +1,6 @@
-import {
-  type ContractInstanceWithAddress,
-  Fr,
-  getContractInstanceFromInstantiationParams,
-} from "@aztec/aztec.js"
+import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { Fr } from "@aztec/foundation/fields"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { SPONSORED_FPC_SALT } from "@aztec/constants"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { PXE } from "@aztec/pxe/server"

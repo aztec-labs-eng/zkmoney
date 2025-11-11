@@ -34,7 +34,7 @@
     "@aztec/pxe": "3.0.0-devnet.2",
     "@aztec/stdlib": "3.0.0-devnet.2",
     "@aztec/test-wallet": "3.0.0-devnet.2",
-    "@defi-wonderland/aztec-standards": "2.0.3",
+    "@defi-wonderland/aztec-standards": "3.0.0-devnet.2",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@noble/curves": "^1.9.7",
     "@shield-labs/utils": "0.1.0",

@@ -1,4 +1,4 @@
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { getDeployedSponsoredFPCAddress } from "./sponsored_fpc.js"
 import { PXE } from "@aztec/pxe/server"
 

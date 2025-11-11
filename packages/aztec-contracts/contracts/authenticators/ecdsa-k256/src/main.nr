@@ -1,10 +1,9 @@
 use dep::aztec::macros::aztec;
-// use dep::sha256;
 
 #[aztec]
 contract EcdsaK256Module {
     use dep::aztec::{
-        macros::{functions::{internal, private, public, utility, view}, storage::storage},
+        macros::{functions::{external, view, internal}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{address::AztecAddress, traits::ToField},
@@ -27,10 +26,10 @@ contract EcdsaK256Module {
         pubkey_index: Map<AztecAddress, DelayedPublicMutable<Field, SHARED_MUTABLE_DELAY, Context>, Context>,
     }
 
-    #[private]
+    #[external("private")]
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[EcdsaK256Module] install...");
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("keys {}", keys);
 
         let pubkey_index = 1;
@@ -42,9 +41,8 @@ contract EcdsaK256Module {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            &mut context,
             sender,
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
         // update the pubkey_index in the storage
@@ -55,10 +53,10 @@ contract EcdsaK256Module {
         debug_log("[EcdsaK256Module] install done");
     }
 
-    #[private]
+    #[external("private")]
     fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[EcdsaK256Module] reinstall...");
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("keys {}", keys);
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
@@ -78,9 +76,8 @@ contract EcdsaK256Module {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            &mut context,
             sender,
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
         // update the pubkey_index in the storage
@@ -90,11 +87,11 @@ contract EcdsaK256Module {
 
         debug_log("[EcdsaK256Module] reinstall done");
     }
-    #[private]
+    #[external("private")]
     fn uninstall() {
         debug_log("[EcdsaK256Module] uninstall...");
         // Load public key from storage
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
@@ -111,11 +108,11 @@ contract EcdsaK256Module {
 
     // NOTE: Now this method has to be called from "rotate()" in ObsidionAccount2 contract.
     // If directly called, subsequent validation will fail as authenticator_enabled remains false.
-    #[private]
+    #[external("private")]
     fn rotate(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
         debug_log("[EcdsaK256Module] rotate...");
         // Load public key from storage
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
@@ -128,9 +125,8 @@ contract EcdsaK256Module {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            &mut context,
             sender,
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
         // update the pubkey_index in the storage
@@ -141,12 +137,12 @@ contract EcdsaK256Module {
         debug_log("[EcdsaK256Module] rotate done");
     }
 
-    #[private]
+    #[external("private")]
     fn validate(outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] validate...");
 
         // Load public key from storage
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
@@ -166,11 +162,11 @@ contract EcdsaK256Module {
         validate_signature(public_key, outer_hash, witness.signature)
     }
 
-    #[private]
+    #[external("private")]
     fn validate_stateless(outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] validate_stateless...");
         // Load public key from storage
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
@@ -218,7 +214,7 @@ contract EcdsaK256Module {
         ret
     }
 
-    #[public]
+    #[external("public")]
     #[internal]
     fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field) {
         // debug_log("[EcdsaK256Module] _update_pubkey_index...");
@@ -226,19 +222,19 @@ contract EcdsaK256Module {
         storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
     }
 
-    #[public]
+    #[external("public")]
     #[view]
     fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
         storage.pubkey_index.at(account).get_current_value()
     }
 
-    #[utility]
+    #[external("utility")]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
         let index = storage.pubkey_index.at(account).get_current_value();
         (index as u32 > 0) & (index as u32 < PUBKEY_MAX_INDEX as u32)
     }
 
-    #[utility]
+    #[external("utility")]
     unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
         debug_log("[EcdsaK256Module] view_public_keys...");
         let pubkey_index = storage.pubkey_index.at(account).get_current_value();

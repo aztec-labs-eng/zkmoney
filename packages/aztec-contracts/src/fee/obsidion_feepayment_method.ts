@@ -1,11 +1,9 @@
-import {
-  FunctionType,
-  FeePaymentMethod,
-  FunctionSelector,
-  AztecAddress,
-  Fr,
-  ProtocolContractAddress,
-} from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/fields"
+import { FunctionSelector } from "@aztec/stdlib/abi"
+import { FunctionType } from "@aztec/stdlib/abi"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FunctionCall } from "@aztec/stdlib/abi"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { GasSettings } from "@aztec/stdlib/gas"
 

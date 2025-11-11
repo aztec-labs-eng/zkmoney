@@ -1,13 +1,11 @@
-import {
-  Fr,
-  AccountManager,
-  AztecAddress,
-  CompleteAddress,
-  AztecNode,
-  DeployMethod,
-  publishInstance,
-  publishContractClass,
-} from "@aztec/aztec.js"
+import { Fr } from "@aztec/foundation/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { CompleteAddress } from "@aztec/stdlib/contract"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { DeployMethod } from "@aztec/aztec.js/contracts"
+import { publishInstance } from "@aztec/aztec.js/deployment"
+import { publishContractClass } from "@aztec/aztec.js/deployment"
+import { AccountManager } from "@aztec/aztec.js/wallet"
 import { getAccountContractAddress, type Salt } from "@aztec/aztec.js/account"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import {

@@ -268,8 +268,8 @@ contract WebauthnModule {
     #[external("public")]
     #[internal]
     fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field) {
-        debug_log("[WebAuthnModule] _update_pubkey_index...");
-        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
+        // debug_log("[WebAuthnModule] _update_pubkey_index...");
+        // debug_log_format("pubkey_index: {0}", [pubkey_index.to_field()]);
         storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
     }
 

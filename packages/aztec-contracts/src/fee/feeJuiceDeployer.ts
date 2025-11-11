@@ -2,20 +2,16 @@
 //when testing on testnet/ our hosted pxe, this will be already deployed.
 //all deployed on one pxe instance for now.
 
-import {
-  AztecAddress,
-  Fr,
-  L1FeeJuicePortalManager,
-  createLogger,
-  Logger,
-  Fq,
-  FeeJuicePaymentMethodWithClaim,
-  AztecNode,
-  AccountWithSecretKey,
-  BaseWallet,
-} from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/fields"
+import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
+import { createLogger, Logger } from "@aztec/foundation/log"
+import { Fq } from "@aztec/foundation/fields"
+import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { AccountManager } from "@aztec/aztec.js"
+import { AccountManager, BaseWallet } from "@aztec/aztec.js/wallet"
 import { mnemonicToAccount } from "viem/accounts"
 import {
   createExtendedL1Client,
@@ -24,10 +20,11 @@ import {
 } from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FEE_MULTIPLIER, L1_CHAIN_ID, sendEmptyTxs, TESTNET_TIMEOUT } from "../utils/index.js"
+import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
 import { PXE } from "@aztec/pxe/server"
+import { sendEmptyTxs } from "../utils/helper.js"
 
 const MONEYMONEY = 1000000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000000n
@@ -80,7 +77,7 @@ export class FeeJuiceDeployer {
       this.l1RpcUrl,
       this.chainId,
       this.isTestnet,
-      this.deployer?.get().toString(),
+      this.deployer?.address.toString(),
     )
   }
 

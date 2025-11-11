@@ -1,4 +1,7 @@
-import { AztecAddress, Fr, BaseWallet, BaseAccount } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/fields"
+import { BaseWallet } from "@aztec/aztec.js/wallet"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { assert } from "ts-essentials"
 import { IDevModeAuthenticatorServiceStorage, ObsidionAuthenticatorService } from "./interfaces.js"
 import {
@@ -7,7 +10,6 @@ import {
 } from "../obsidion/authenticators/index.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { DevModuleContract } from "../artifacts/DevModule.js"
-import { getPaymentOptions } from "../fee/getPaymentOptions.js"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 let contractRegistrationInProgress = false

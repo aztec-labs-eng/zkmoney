@@ -1,4 +1,6 @@
-import { ContractArtifact, loadContractArtifact, NoirCompiledContract } from "@aztec/aztec.js"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ArtifactOptions, ContractName } from "./types.js"
 import { DEFAULT_CONTRACTS } from "./constants.js"
 

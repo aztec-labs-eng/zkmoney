@@ -1,8 +1,8 @@
 import { Fr } from "@aztec/foundation/fields"
-import { AuthWitness } from "@aztec/aztec.js"
 import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractClass.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { getSigOffset } from "./authenticators/utils.js"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
 
 export class ObsidionAuthWitnessProvider implements ObsidionAuthWitnessProviderInterface {
   // accountClassId acts as a flag to indicate that the witness is for a deployment

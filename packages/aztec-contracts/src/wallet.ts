@@ -1,25 +1,14 @@
-import {
-  AccountManager,
-  AztecAddress,
-  DeployMethod,
-  Fr,
-  publishContractClass,
-  publishInstance,
-  Salt,
-  SendInteractionOptions,
-  type AztecNode,
-} from "@aztec/aztec.js"
 import { TestWallet } from "@aztec/test-wallet/server"
 import { ContractService, DEFAULT_CONTRACTS } from "./services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
+import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
 import { FEE_MULTIPLIER } from "./utils/constants.js"
-import { ObsidionFeeJuicePaymentMethod } from "./fee/obsidion_feepayment_method.js"
+// import { ObsidionFeeJuicePaymentMethod } from "./fee/obsidion_feepayment_method.js"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 import {
   CreateObsidionAccountWalletOptions,
   GetObsidionAccountWalletOptions,
-  ObsidionAccountService,
 } from "./services/ObsidionAccountService.js"
 import {
   ObsidionAccount,
@@ -30,6 +19,12 @@ import {
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { ObsidionAccountContract } from "./artifacts/ObsidionAccount.js"
 import { computePartialAddress } from "@aztec/stdlib/contract"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec/foundation/fields"
+import { AccountManager } from "@aztec/aztec.js/wallet"
+import { Salt } from "@aztec/aztec.js/account"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 export class AztecWallet extends TestWallet {
   constructor(public pxe: PXE, public node: AztecNode) {
@@ -183,9 +178,10 @@ export class AztecWallet extends TestWallet {
 
     // if the tx is sent by the obsidion deployer, e.g. deployment, use the fee juice payment method
     // otherwise, use the obsidion fee juice payment method
-    const paymentMethod = !IsSentByObsidionDeployer
-      ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
-      : undefined
+    // const paymentMethod = !IsSentByObsidionDeployer
+    //   ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
+    //   : undefined
+    const paymentMethod = undefined
 
     const options: SendInteractionOptions = {
       from: IsSentByObsidionDeployer ? fpcAddress : from,
