@@ -9,7 +9,7 @@ pub contract ObsidionAccount {
     use dep::aztec::{
         authwit::{auth::IS_VALID_SELECTOR, entrypoint::app::AppPayload},
         context::PrivateContext,
-        macros::{functions::{internal, private, public, utility, view, noinitcheck}, storage::storage},
+        macros::{functions::{external, internal, view, noinitcheck}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::{
             auth_witness::get_auth_witness,
@@ -32,7 +32,7 @@ pub contract ObsidionAccount {
         used_meta_payloads_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
     }
 
-    #[private]
+    #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         debug_log("verify_private_authwit()...");
@@ -46,7 +46,7 @@ pub contract ObsidionAccount {
         IS_VALID_SELECTOR
     }
 
-    #[private]
+    #[external("private")]
     fn entrypoint(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint...");
 
@@ -58,7 +58,7 @@ pub contract ObsidionAccount {
     }
 
     // TODO: support "authwit to others"
-    #[private]
+    #[external("private")]
     fn entrypoint_with_intent(
         app_payload: AppPayload,
         fee_payment_method: u8,
@@ -79,9 +79,8 @@ pub contract ObsidionAccount {
         // so that verify_private_authwit() can check if the authwit is valid in _entrypoint_with_intent().
         let note = BoolNote::new(true, context.this_address());
         storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(note).emit(
-            &mut context,
             context.this_address(),
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
         // 3. verify authwit and execute payloads()
@@ -129,11 +128,11 @@ pub contract ObsidionAccount {
         verification
     }
 
-    #[private]
+    #[external("private")]
     fn rotate(authenticator_address: AztecAddress, pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
         debug_log("[ObsidionAccount] install_authenticator...");
         assert(
-            context.msg_sender() == context.this_address(),
+            context.msg_sender().unwrap() == context.this_address(),
             "only obsidion account can install authenticator",
         );
 
@@ -148,14 +147,14 @@ pub contract ObsidionAccount {
     }
 
     /// As long as shared mutable is used and the acc is not publicly deployed, this will fail.
-    #[private]
+    #[external("private")]
     fn install_authenticator(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
     ) {
         debug_log("[ObsidionAccount] install_authenticator...");
         assert(
-            context.msg_sender() == context.this_address(),
+            context.msg_sender().unwrap() == context.this_address(),
             "only obsidion account can install authenticator",
         );
 
@@ -170,14 +169,14 @@ pub contract ObsidionAccount {
     }
 
     // used when you want to reinstall an authenticator after uninstalling
-    #[private]
+    #[external("private")]
     fn reinstall_authenticator(
         authenticator_address: AztecAddress,
         signing_pubkeys: [Field; INSTALL_KEYS_LEN],
     ) {
         debug_log("[ObsidionAccount] reinstall_authenticator...");
         assert(
-            context.msg_sender() == context.this_address(),
+            context.msg_sender().unwrap() == context.this_address(),
             "only obsidion account can reinstall authenticator",
         );
 
@@ -191,11 +190,11 @@ pub contract ObsidionAccount {
             .enqueue(&mut context);
     }
 
-    #[private]
+    #[external("private")]
     fn uninstall_authenticator(authenticator_address: AztecAddress) {
         debug_log("[ObsidionAccount] uninstall_authenticator...");
         assert(
-            context.msg_sender() == context.this_address(),
+            context.msg_sender().unwrap() == context.this_address(),
             "only obsidion account can uninstall authenticator",
         );
 
@@ -210,14 +209,14 @@ pub contract ObsidionAccount {
     }
 
     /// ---- Internal functions ---- ///
-    #[public]
+    #[external("public")]
     #[internal]
     fn _enable_authenticator(authenticator: AztecAddress) {
         // debug_log("[ObsidionAccount] _enable_authenticator...");
         storage.authenticator_enabled.at(authenticator).schedule_value_change(true);
     }
 
-    #[public]
+    #[external("public")]
     #[internal]
     fn _disable_authenticator(authenticator: AztecAddress) {
         // debug_log("[ObsidionAccount] _disable_authenticator...");
@@ -225,7 +224,7 @@ pub contract ObsidionAccount {
     }
 
     /// ---- Utility functions ---- ///
-    #[utility]
+    #[external("utility")]
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         storage.authenticator_enabled.at(authenticator).get_current_value()
     }

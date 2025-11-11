@@ -11,47 +11,47 @@ importers:
   packages/aztec-contracts:
     dependencies:
       '@aztec/accounts':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/aztec.js':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/constants':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
       '@aztec/entrypoints':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/ethereum':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/foundation':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
       '@aztec/kv-store':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/l1-artifacts':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
       '@aztec/noir-contracts.js':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/noir-protocol-circuits-types':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/protocol-contracts':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
       '@aztec/stdlib':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/test-wallet':
-        specifier: 3.0.0-nightly.20251013
-        version: 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
       '@defi-wonderland/aztec-standards':
         specifier: 2.0.3
         version: 2.0.3
@@ -102,7 +102,7 @@ importers:
         version: 2.23.7(typescript@5.7.3)(zod@3.25.30)
       vite-plugin-wasm:
         specifier: ^3.3.0
-        version: 3.4.1(vite@5.4.19(@types/node@18.19.104)(sugarss@4.0.1(postcss@8.5.3)))
+        version: 3.4.1(vite@6.3.5(@types/node@18.19.104)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.20.3)(yaml@2.8.0))
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.104)(jsdom@25.0.1)(sugarss@4.0.1(postcss@8.5.3))
@@ -866,8 +866,8 @@ packages:
     resolution: {integrity: sha512-RNOQOgkRVQT6exmZ9IvqerTq5R/D/ptVXjIEuWmtu0pw/nAYypUAuF05vsTv7KP7ZhMvrUh40pSgAbgQSXFH9A==}
     engines: {node: '>=20.10'}
 
-  '@aztec/accounts@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-kRQUTLTMUKuyQOrH5WgnSmduTeL65S67Iz+krxD2W0Vs4kfJEq5HOdcTVWV4ZGreKbtElqshD7z6ZBJPSebyFg==}
+  '@aztec/accounts@3.0.0-devnet.2':
+    resolution: {integrity: sha512-xmhQYvkIR3KMhpTJoTPCSrOwdOOEbNUF4mXkQh0JWfWRPCw8DWqJr0dJcECS+PlxABIFE/OcLdUq7gNXmhhxWg==}
     engines: {node: '>=20.10'}
 
   '@aztec/aztec.js@0.87.2':
@@ -878,8 +878,8 @@ packages:
     resolution: {integrity: sha512-3JxvC1R0IvvIr0VUEIhM6Eu9MgBH7+VQosTfcX8J+Gx5b0ZWRDxhJT1YrWyst0JJnoPFEfFXThINJ5vJsq8W9A==}
     engines: {node: '>=20.10'}
 
-  '@aztec/aztec.js@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-P1y+g4ee0hL0BjKobbrd35yodNnKAJPFQcaIYlsI0U04ehx7kAtEej4axd0PK5f/XG6KGlHhIIVTqOqeOQOmjg==}
+  '@aztec/aztec.js@3.0.0-devnet.2':
+    resolution: {integrity: sha512-3suXrSKeZUq9rMWgyYLxOUDKwxcbcnX1PX82dBRqlsAagThwHi3NPD+9QiEO/7vU2G27oQzrb6YRmARnVqL6aQ==}
     engines: {node: '>=20.10'}
 
   '@aztec/bb-prover@2.0.3':
@@ -887,8 +887,8 @@ packages:
     engines: {node: '>=20.10'}
     hasBin: true
 
-  '@aztec/bb-prover@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-olzavz5/EY4kNzfBDdCjEoSEvk+SCz88+YQMnbtsyWKngqCkIaogG89163d0kYez0OBql5iUuhMccjtUrFOIng==}
+  '@aztec/bb-prover@3.0.0-devnet.2':
+    resolution: {integrity: sha512-b/uNARAQcrOFH3WGbdQB5+zZyu3rA5uX61L2Au//GAu2pLPAq9BjJfHPhDXrNmV5q8vk0RiMX0jR+ITw73jfww==}
     engines: {node: '>=20.10'}
     hasBin: true
 
@@ -904,8 +904,8 @@ packages:
     resolution: {integrity: sha512-sI8lA2L8RMACsi6iBtcuKgGLx4crMzoAaTNtfP3VAaOpjoIwB3O/AMETz5IDGdkOA6tOqM2R0nWh1J+wDYPlVQ==}
     hasBin: true
 
-  '@aztec/bb.js@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-7VrQr2jvKSSpDfknlGCRWJ4LGr7iLZGL0CPrgga5qjiaxGtoqRFbscxxQGR7kPB8mcyKGAklobb0RdNZguYDUw==}
+  '@aztec/bb.js@3.0.0-devnet.2':
+    resolution: {integrity: sha512-KRU8YuFuZ68J2I6woQ+NJsRZcr3WG2n1KaRKcT83l9fjG8OtNmPH77/SXio/cPOXjXvdzTDvfiNNt54o1olfLg==}
     hasBin: true
 
   '@aztec/blob-lib@0.87.2':
@@ -916,8 +916,8 @@ packages:
     resolution: {integrity: sha512-bVyFI9s/VdT6kIgYz36X79E85gYdF8LwNvsHLqWKJdKokN5RKPxaD/Ez5+3h3R4HZpWIMc9yjUIKpp1Tn8ebWg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/blob-lib@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-c3w8iZd9G3qnenCiBMJ1/JAyDCgeX+IX9e588hQAkIGhLK3Y0WvbI3uv+Wj+aNVJMmeHAlwdpFZw7s4jj6UlFQ==}
+  '@aztec/blob-lib@3.0.0-devnet.2':
+    resolution: {integrity: sha512-cRyjcgljsQ8ChNxufo4AdAasgS7IFzAgZw2pdkOkRyP/nXh1TyUx1QtrmgDU2R5oam+7HtUDck28gI0u2O80SA==}
     engines: {node: '>=20.10'}
 
   '@aztec/builder@2.0.3':
@@ -925,8 +925,8 @@ packages:
     engines: {node: '>=20.10'}
     hasBin: true
 
-  '@aztec/builder@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-CJxEkHLFsZZEaPp5hE25NIhYE8gyh+1MdcPFugzvG+DONIAJiZyBS0fSv4iucAcbcUCFbvpb/m86YjtKJ9EYnw==}
+  '@aztec/builder@3.0.0-devnet.2':
+    resolution: {integrity: sha512-zSSG3nDsHAlyUI8Ct3rpWmEOjc7MGQo7MSb9znPLa8mxZoLrXA0lP6R0M1srwjdhNxgTMod+VceAXocvka+sDQ==}
     engines: {node: '>=20.10'}
     hasBin: true
 
@@ -938,8 +938,8 @@ packages:
     resolution: {integrity: sha512-2HVuOWTFmpYphCMvA+HMKhQ6qmoZwlO4azlqEnnHTao6MP6SetEduRiqNSapRk8oFfuE7s/DKwnCwpxedcWRAw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/constants@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-xLeQz250ejJ9ci/vcNopLQjFvQpxKBFwHMdv/kfGL9wTETgez7QLLij+T6Sbf12qrnLj1nftWujD4lMYbNx2Fg==}
+  '@aztec/constants@3.0.0-devnet.2':
+    resolution: {integrity: sha512-uM9kD87JDPwsSjb9ty6CO65I14G3J44FB90Btyf61Cv1Vi21hcTjWDLlExLdvm2EXSPyry/c3IM8hV7xMV5ZGA==}
     engines: {node: '>=20.10'}
 
   '@aztec/entrypoints@0.87.2':
@@ -950,8 +950,8 @@ packages:
     resolution: {integrity: sha512-1mgEUC94411aXWXbrbTNJpDJwocwEskGW7vQ9sCbeDb2IvxDs3C904SDcJUJhSTUKDpWRGbINlXB26gFeAGhWQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/entrypoints@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-7J6OWXCXZYB7VIpX7+5R9z8hCLrHuO6vLYZa0V80mPt0zyB5LP+NAjf+dVPhGqiYfcQw+HNHCbznBa4QNHQI2Q==}
+  '@aztec/entrypoints@3.0.0-devnet.2':
+    resolution: {integrity: sha512-7A/CbOj8ACKkKi2Fet5Ddl44Pfohp3j8RewFR4j8ZyT55EKJBabM3SdGcQ9aGA9TaNAoMoqmOqp1R3yRCVj5Vw==}
     engines: {node: '>=20.10'}
 
   '@aztec/ethereum@0.87.2':
@@ -962,8 +962,8 @@ packages:
     resolution: {integrity: sha512-i6SYcYRecuSbABsoYAdtIJsBlmF+mW9Be++W2qyi1uSAlqTDHo6eJ0yfbXMe+193zxZ053OPAn/KAS2vTY3Yiw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/ethereum@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-shIxfG+kdLE1/H6mN/RASYjvj/1k6wQw0BNtYgrAaJ+RbDEphxU8/rdjNtyP40SWc7RsrM5agCO68HYed0Hjbg==}
+  '@aztec/ethereum@3.0.0-devnet.2':
+    resolution: {integrity: sha512-BkY6jt10LifQkATtaeyenXBSMbVAWcH95dPaQbeQMykMlmT4c2sNISn8O69IQDY8zAoET61+ivBbT7hP108FpQ==}
     engines: {node: '>=20.10'}
 
   '@aztec/foundation@0.87.2':
@@ -974,24 +974,24 @@ packages:
     resolution: {integrity: sha512-qFDpKJQfB4pMORDr4i71C/zy2henlAS4hxG8WEOtiTn0bvTG+o5zekmtZMfDF5QR7LUDWg0kvQ9OFZB20sOItg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/foundation@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-LqpA8KNa4wLGwE6d8ypEXazy1DklRdaRoPa4ejYiosP4SiWRdp3OIBs+fWvBCrQ/Eqla2/3PGocAbRscRU5JqA==}
+  '@aztec/foundation@3.0.0-devnet.2':
+    resolution: {integrity: sha512-EYtzdsr8R+tIBjQWSKA/Z91ElCPSUobdcP9RmXmnNi5ByOs+3gpRIbrIz1mBb+9dG+jq0iVNadq/2raUz+e4pQ==}
     engines: {node: '>=20.10'}
 
   '@aztec/key-store@2.0.3':
     resolution: {integrity: sha512-SKTBm6Mhrv7NcWzPCMcs2IOKd8dkjvBk40dTY8rV+Jj9y720vCie9fdhe4u5E/1bIXq2toLuV0idUb5Y4Rp7wA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/key-store@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-XXrXp8rRCQEh0m7QqIx2oVuN4kt/96Fndj2MstdqJyCvK9bUOQCbAqCyuhyiUV6JZQTxCC+kzb/lpwITfZzVog==}
+  '@aztec/key-store@3.0.0-devnet.2':
+    resolution: {integrity: sha512-gCrhwzGx9/fXHRF+x/6r2BrmCMvz6QkLGeROjNu9Fr5xcLxrxIiPrqzShaHTgSBzYCBiZRbdd7VQB6GUR9e59w==}
     engines: {node: '>=20.10'}
 
   '@aztec/kv-store@2.0.3':
     resolution: {integrity: sha512-U43RY0CxvWN9ryk3lBMlawV348ur/L5faA+ABP1xn1emXC5W60qyJ9fthv4jdUrz8s+czjFQDwjF4GERWHGReg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/kv-store@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-jBqmZOdhZJOz8J5wxp8lYRgEOC7cyMojbbCSIhWDdRNcc6tnDlI5EfBl0cSMC01YZkn0YYDsEN1KtHwX/aRROQ==}
+  '@aztec/kv-store@3.0.0-devnet.2':
+    resolution: {integrity: sha512-U2VvPiZVwNIXNWCNu2h+3kfSXH6MoMjWQb1dNlm6CWh7O3PBxnJ+96YUWm1oY1kmQA5YcbU31kjYa0s93HntZA==}
     engines: {node: '>=20.10'}
 
   '@aztec/l1-artifacts@0.87.2':
@@ -1000,30 +1000,30 @@ packages:
   '@aztec/l1-artifacts@2.0.3':
     resolution: {integrity: sha512-APwOQZH0JeZ4Z836tZycHNR/f0gWflb8Fjkp8p3xKocm0ZXocnDlOJhnu7Waiz2i+rTHmSCVPdeOjYc7plEqJQ==}
 
-  '@aztec/l1-artifacts@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-sCwIAZmwFSvkWrBMUSXUt8qANmQPXLaVw7wqq7XSqsAKrKgWAiAFc3HieK1XxcY02DHTsqr0wnnLfmCmr21KXw==}
+  '@aztec/l1-artifacts@3.0.0-devnet.2':
+    resolution: {integrity: sha512-F/zs3JlV6tA09OgxvrLZkphG+f+GvLPRqgPGD0JxHqYpcyHhj6oF91sCoUNmja/L1WhY9PBblI5/Sz2yftEySw==}
 
   '@aztec/merkle-tree@2.0.3':
     resolution: {integrity: sha512-PgND5Gysca1XcriXZpE2bBHJr8AVI/OuvYNDzGvp4rH6a6yHqpZq+U5y+6CUQJDR9cIuoEVaU1VnwMHlmaD9fQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/merkle-tree@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-Trv4njWjBAwFHdx9YCcHUOZaVzVQUz6sUaAslhVB0g1aJYIB0imjxQKrJLIspXdmuAjXV4icDzUo2Is+BJk/6A==}
+  '@aztec/merkle-tree@3.0.0-devnet.2':
+    resolution: {integrity: sha512-E5A5ZRKz1k/R8IG37e6o3rFHysmeC1uBg+TxYKyi07P6TgFeBTb9J+F2fCCDyPHAQSWU5yQbEbGaexVwuqzkXw==}
     engines: {node: '>=20.10'}
 
   '@aztec/native@2.0.3':
     resolution: {integrity: sha512-fgRFz8HNFo7leiWv4FXGZ8RFUqiY0+Y7VoglSrEmAhDQWvLE7X3xl/hyLWlztLRcXDeXNPPF+3bgzTcNv0VpbA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/native@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-LLWZVJ6ualn2HZxuzIidl5MbNJhJpKbdhF4NWYfRHBss7nuPVQ+tciBdbUENvruKitdmxgLru+YaLOR00apByw==}
+  '@aztec/native@3.0.0-devnet.2':
+    resolution: {integrity: sha512-FF67c8s8Wgu6s8Qvfg3Aq2RvLDFZZvwyHz4+mwI5aXbI2//xo65jPxz3HozjaLWz/CRiYC9Dkg9faZ9wUiG+Iw==}
     engines: {node: '>=20.10'}
 
   '@aztec/noir-acvm_js@2.0.3':
     resolution: {integrity: sha512-ykxlUHop7ouYpsCstd55h97ijTYPr9feDmrg0Mcb3cyQMhyAIMnEfkDV8/sUdqmA+UetE1n1x1/91F/+AD6fBg==}
 
-  '@aztec/noir-acvm_js@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-4DJzbyxWdDXYLGzDKHvX/z4EedXoEnyyL2xCR4I7nJa6Fz/TlDO9/yFLJrzipsrD29epqmtwD2jltODMgegnSg==}
+  '@aztec/noir-acvm_js@3.0.0-devnet.2':
+    resolution: {integrity: sha512-CyKCYq32w0gWN14Vc7SwAAsjMqKmQD5G2ssy6MW0UNJ5mVXusUTdq90LfFZFIAh139tLcpxG2lOOd7jYhzNZ/A==}
 
   '@aztec/noir-contracts.js@0.87.2':
     resolution: {integrity: sha512-EOnjvUAIm2WYPahS1RCgUuG8Zn8T1cLfQ/j2bsi2hkucQM2B3VItLbJ1DWyqneYDis27QzM/sZkt0QiXV3FzgA==}
@@ -1033,16 +1033,16 @@ packages:
     resolution: {integrity: sha512-7gMTJ7FAVM20w/pJSJDG1+WJCTMFQyutQnMvkI0IbTEYVnUlwpytcsCKlZ3sWrl48mC3kw04JQ0s6WmIEPmtHw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-contracts.js@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-jCN+TsQu/WVgi5IcuAR45OCYEo9QnNesZuPz+1cmkIPQLjAmgllasavy/Sp/zLCIK0Xceehv7/CgnDrFTfhhtQ==}
+  '@aztec/noir-contracts.js@3.0.0-devnet.2':
+    resolution: {integrity: sha512-GDItJIjO5AGuWKbS8mAbgEI+PrT1ZWafvf7BY+OXKjLAdRZ8lzLx9ftug9/iic6S1v3wHKC1R79YJj30YxQpLw==}
     engines: {node: '>=20.10'}
 
   '@aztec/noir-noir_codegen@2.0.3':
     resolution: {integrity: sha512-wPKroQazBfzngSMpUlWeF36Bf6CFmD6Mrly3KL3q0ebOoDwyzquhrLLXgHcpCBQo8R0ZruK/O3sVAiF4rFzGTg==}
     hasBin: true
 
-  '@aztec/noir-noir_codegen@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-ikZVB+eyGXVkDBC4aJhSCN0WS9GbB4LDxT0umWBGYtUdfU0eMgp2uQ0yjGL81k//ZlAl2YocIQfWs/670EXo0Q==}
+  '@aztec/noir-noir_codegen@3.0.0-devnet.2':
+    resolution: {integrity: sha512-4H4QGvqXpyk6pV7khu88D2WDDkXUn6SxVMA6686qvJCK11I17g49f1Kg6+94XKWTAQ+BWFJgm0Ff3k7S3gppkA==}
     hasBin: true
 
   '@aztec/noir-noirc_abi@0.87.2':
@@ -1051,15 +1051,15 @@ packages:
   '@aztec/noir-noirc_abi@2.0.3':
     resolution: {integrity: sha512-6Ghb5l8vFV6L7mdJmp0fL9P6O6SBq2S6MTO0Jtvs5kF+De/qHxvp3GCtbUswoSBfqo3s5JbJyyTzDbM8V6SkZw==}
 
-  '@aztec/noir-noirc_abi@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-hj2vcK76dFwRkU66hnzR9o1THBy3eryg8LWP0S9Bmu66+HRZ0qUiJszuSRlYzOmisFKcj1yGoapymGJbS8oZ0g==}
+  '@aztec/noir-noirc_abi@3.0.0-devnet.2':
+    resolution: {integrity: sha512-stPneUeYTdGBzzt21oPJv3+8/QpjiI/3rvmet3k1ZFvGZFyPq0GL87kTKOQdStE4shc8ypOEG00isGTGNtTRmg==}
 
   '@aztec/noir-protocol-circuits-types@2.0.3':
     resolution: {integrity: sha512-E3X0NsIrTqrjqE8w10iOpMmrMruWn8OnjPJ/Y8fY45zOwvrn/vC+MeEkWuO5jLFVb225xI2k+a0EP7APiirpqg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-protocol-circuits-types@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-EAxMRJoIVKn+GBNfqaKSCfEArDTYUAVWtStjqV9aYv0FY33yxSP3A9eqIsro5rJzrnAD3p3h5DTr0d0JEeHaXw==}
+  '@aztec/noir-protocol-circuits-types@3.0.0-devnet.2':
+    resolution: {integrity: sha512-jOHgAMoOH52QDeEW8lIH+Fy9+rOf90DPNSO65DHgVt+n/VZG7ln7FxQl3lxHA2cjMv8moKD/wtTusAy77MXQuw==}
     engines: {node: '>=20.10'}
 
   '@aztec/noir-types@0.87.2':
@@ -1068,8 +1068,8 @@ packages:
   '@aztec/noir-types@2.0.3':
     resolution: {integrity: sha512-f8eEjPg+vdbAJ+RD8YHH7PFuUdxU59/3VAf6QBT7VTN6yL52LKVH7XP/g3Dy4vkfctyUWcQsuI4n+k8Uq4Ur7A==}
 
-  '@aztec/noir-types@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-fksUOJcgpeC+fj3jqbLzFmbVOx57TM0QmXv9iMTRKaVCgOOXUxvGxzqwHf4I6fFrFBRfc0On18eC0tulNsHoCg==}
+  '@aztec/noir-types@3.0.0-devnet.2':
+    resolution: {integrity: sha512-XXOfS9flhEStIJOneZJJlIQjgegWvmfeqSpGzSPHBBvYUAWSZVbjfl+8AEJcamVo311EyqQWiwScJh+1xvM4lw==}
 
   '@aztec/protocol-contracts@0.87.2':
     resolution: {integrity: sha512-tGLri+o/ZTl6UbqnO0ho2kQTLp6ojcuCVcKY0q/L+pYezqMxhZqpzkQuqB12p9wbZ2DFRS5R24hKsF/t89AQJg==}
@@ -1079,8 +1079,8 @@ packages:
     resolution: {integrity: sha512-Uri5NxnTpCqSFOY4hDVVUj74sGtg8SUFHdEbKKPOH+RGvs2zocYNNaQ+l6CWqDtYmJZnhsBLJMaMImSCupm7rQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/protocol-contracts@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-whlDaMlBfKaHkYP3n5TUc0SlWiivaoT9l4ib06zvQlkUfKgh9yHqAaDadPZs/ODZMhTA/7Hh7OY7oBtl3TyAvw==}
+  '@aztec/protocol-contracts@3.0.0-devnet.2':
+    resolution: {integrity: sha512-W4bcAv2c5FwxzA9JLm8aQx5J0aH7hEWGICK/lMGTr0AotuXsg3mzixg27JB2T4XHSmL7jVX589ci72FdBv4/nQ==}
     engines: {node: '>=20.10'}
 
   '@aztec/pxe@2.0.3':
@@ -1088,8 +1088,8 @@ packages:
     engines: {node: '>=20.10'}
     hasBin: true
 
-  '@aztec/pxe@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-55DfuKPla411dIG2nBpvKqEpLVRYcGcPRHr3nWv5oWSR7OSgjMpxNji4GQwJG7OXLnUMNZgiDLBoHDHomV2AmA==}
+  '@aztec/pxe@3.0.0-devnet.2':
+    resolution: {integrity: sha512-DmY5j3YxJhdVnd2Ri2bqcOY4s996xmPcRCoIvg2kJwobKzaWTCHub0fdmHb8fJOJyiw5JVQhRrFYw0bY6ftyEA==}
     engines: {node: '>=20.10'}
     hasBin: true
 
@@ -1097,8 +1097,8 @@ packages:
     resolution: {integrity: sha512-v1N1yqbiFYn7Pk1QvhoBaHpRgPfR7SiyhS44cNwgh5+EHUo1e9R43/hzxFIunckWoNl2arMHjX2JYUaE7Q6u3Q==}
     engines: {node: '>=20.10'}
 
-  '@aztec/simulator@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-Fc0zgiWwLNeNAAnxA551x1TH6o8l/JtOlA6vjrr1tGRjDs3pQoyfRkH7dL3XVoLYfEklNCkObyBnEsX4/0+98g==}
+  '@aztec/simulator@3.0.0-devnet.2':
+    resolution: {integrity: sha512-WjLeQRSLkuE3HqTDBO2j9rUGKjDTxv0pUOa3BSmF+WtatZsjX5YjcBmnJO+Oca6wXYy3Asmif3L2k42rAOqCuA==}
     engines: {node: '>=20.10'}
 
   '@aztec/stdlib@0.87.2':
@@ -1109,28 +1109,28 @@ packages:
     resolution: {integrity: sha512-kzYspDE4xWTRZQOEMwuYRD84YE5XNJQBzTo/pLq5UnhupdnyqjW1KJIVmi82Ql3vstjx6ZzIldveqjzE3Q0QwQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/stdlib@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-vInZKmMiPcVaYvBALjvndFbwLm3TjC40GGUKUNji3GcjKupuxlijjGAchMnDR5wL04oPNxZf2TSYXzIa89kN5g==}
+  '@aztec/stdlib@3.0.0-devnet.2':
+    resolution: {integrity: sha512-YTepOqs+0aPK6pXj1LqPiYFJHcq2pyYDvUXaNaLG5FdxghdhepZQd1KjG4V7zm2cXIqASlgVyzsBJ2mTZKhaXQ==}
     engines: {node: '>=20.10'}
 
   '@aztec/telemetry-client@2.0.3':
     resolution: {integrity: sha512-3geZjXE0U8Y3QzGoaVBhscOqE/d7hu5xpnu3yQuaM20VQEN7VeP3E1JTSg9YTCwXtdXnQ9ethSQrmXt3jq0ICA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/telemetry-client@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-DhebtklAz9jbIH/MLnfDbXHj63sTpWRJbmjzfuIjcY9Galoo5IUuHfhmY0wKOqhalDRKfpLXDkbNGjMa0j9srQ==}
+  '@aztec/telemetry-client@3.0.0-devnet.2':
+    resolution: {integrity: sha512-SAIg2ANvVzUDWbP00+2lN35dBRdJQPMcQ8QZ2M+aQBMKvRbyClgVy9800UVGRplPiiirClkN57kkwW+TWX9rrQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/test-wallet@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-vyCze0qq0hqJtTLmDVsNHalXWRks4fe/vQ+ZL1HuYgZvucfnDiAuEOK8R0MSY3uMg1d9CSlDjDJieFUIi8rRig==}
+  '@aztec/test-wallet@3.0.0-devnet.2':
+    resolution: {integrity: sha512-IhAqs9b1gZebciUCqNyU89SvvqfHLJYocoPk53cHGKvz3X5vDUbwx/GwQhePhzanyh2R4onVMfD9qX5BVn1xGg==}
     engines: {node: '>=20.10'}
 
   '@aztec/world-state@2.0.3':
     resolution: {integrity: sha512-PwoscvIQzaOR3gV72PZbAkfpHcTip5O5AOyhW5s05NScNc+EKkEdXJLuzUoorec5GIIfPxkPkJDxZSoWYJznOw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/world-state@3.0.0-nightly.20251013':
-    resolution: {integrity: sha512-HRZ5UUzaCu2vTF1kwkaE1aW898rAAl5Qe7yOAcRFqc3gGIb4HicqPjHLk76TIPRy/8Jo5twQMaWueEmn8vOtiQ==}
+  '@aztec/world-state@3.0.0-devnet.2':
+    resolution: {integrity: sha512-YGcKr49SYgDrcUBiXLfbuAog9vzvv5+u6VDBeowBRbfjOrk5oEsujD+DvwwICl+y/vDEFV+uAtJF+QsjP3fBfQ==}
     engines: {node: '>=20.10'}
 
   '@babel/code-frame@7.27.1':
@@ -1263,6 +1263,46 @@ packages:
     engines: {node: '>=16.0.0', yarn: '>=1.22.18'}
     peerDependencies:
       storybook: ^8.2.0 || ^8.3.0-0 || ^8.4.0-0 || ^8.5.0-0 || ^8.6.0-0
+
+  '@crate-crypto/node-eth-kzg-darwin-arm64@0.10.0':
+    resolution: {integrity: sha512-cKhqkrRdnWhgPycHkcdwfu/w41PuCvAERkX5yYDR3cSYR4h87Gn4t/infE6UNsPDBCN7yYV42YmZfQDfEt2xrw==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@crate-crypto/node-eth-kzg-darwin-x64@0.10.0':
+    resolution: {integrity: sha512-8fn4+UBP01ZBxVARTZvxPBGrmcUbYFM/b5z0wZkEevQ9Sz5GYk8hursgpqbhekj+xTCxmwa9pPkzDbtG6oZGQg==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@crate-crypto/node-eth-kzg-linux-arm64-gnu@0.10.0':
+    resolution: {integrity: sha512-euuqBTDLOpI9wNx0jO7AD24BdiCs9sz8cBybsdGJvyZ8QLUIezTnA/aXcrZBzsA5ZOrHYjaWS2NJpgDdAjLLuQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@crate-crypto/node-eth-kzg-linux-x64-gnu@0.10.0':
+    resolution: {integrity: sha512-b4klE/jp98PBZ7PWuFE1OscWBILSS8jP+JMbIJ+qE7y42s/6ImWH5bWmVdFOfh6u0o95cb9hCS0xIECM80SqBg==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+
+  '@crate-crypto/node-eth-kzg-win32-arm64-msvc@0.10.0':
+    resolution: {integrity: sha512-tFKv02TG/JYsD4gvV0gTvjLqd09/4g/B37fCPXIuEFzq5LgIuWHu37hhQ6K8eIfoXZOTY3wqqkY1jTXYhs2sTA==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@crate-crypto/node-eth-kzg-win32-x64-msvc@0.10.0':
+    resolution: {integrity: sha512-mYieW1mBesbLFRB2j4LdodpCkwIxZ8ZHZzzwV+MXqapI61B2SbH+FyMYQ5lJYqQeMHCY0ojq5ScW1zZj1uNGjA==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
+
+  '@crate-crypto/node-eth-kzg@0.10.0':
+    resolution: {integrity: sha512-sGDPH1nW2EhJzjzHyINvTQwDNGRzdq/2vVzFwwrmFOHtIBaRjXGqo7wKj/JoJoNjuRSGeXz/EmaahRq0pgxzqw==}
+    engines: {node: '>= 10'}
 
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
@@ -2716,6 +2756,14 @@ packages:
     resolution: {integrity: sha512-4aUIteuyxtBUhVdiQqcDhKFitwfd9hqoSDYY2KRXiWtgoWJ9Bmise+KfEPDiVHWeJepvF8xJO9/9+WDIciMFFw==}
     engines: {node: '>=18.0.0'}
 
+  '@spalladino/viem@2.38.2-eip7594.0':
+    resolution: {integrity: sha512-1gwcB0wxqUoSuzbwTafhqLOeNPWOaIKkSUUvzgsg5gBDOXDxA8tPJWUXBFFdr640maizWRjTbP9GLuLzgMeSuQ==}
+    peerDependencies:
+      typescript: '>=5.0.4'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   '@storybook/addon-actions@8.6.14':
     resolution: {integrity: sha512-mDQxylxGGCQSK7tJPkD144J8jWh9IU9ziJMHfB84PKpI/V5ZgqMDnpr2bssTrUaGDqU5e1/z8KcRF+Melhs9pQ==}
     peerDependencies:
@@ -3501,6 +3549,17 @@ packages:
     peerDependencies:
       typescript: '>=5.0.4'
       zod: ^3 >=3.22.0
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+      zod:
+        optional: true
+
+  abitype@1.1.0:
+    resolution: {integrity: sha512-6Vh4HcRxNMLA0puzPjM5GBgT4aAcFGKZzSgAXvuZ27shJP6NEpielTuqbBmZILR5/xd0PizkBGy5hReKz9jl5A==}
+    peerDependencies:
+      typescript: '>=5.0.4'
+      zod: ^3.22.0 || ^4.0.0
     peerDependenciesMeta:
       typescript:
         optional: true
@@ -7167,6 +7226,14 @@ packages:
       typescript:
         optional: true
 
+  ox@0.9.6:
+    resolution: {integrity: sha512-8SuCbHPvv2eZLYXrNmC0EC12rdzXQLdhnOMlHDW2wiCPLxBrOOJwX5L5E61by+UjTPOryqQiRSnjIKCI+GykKg==}
+    peerDependencies:
+      typescript: '>=5.4.0'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   p-filter@2.1.0:
     resolution: {integrity: sha512-ZBxxZ5sL2HghephhpGAQdoskxplTwr7ICaehZwLIlfL6acuVgZPm8yBNuRAFBGEqtD/hmUeq9eqLg2ys9Xr/yw==}
     engines: {node: '>=8'}
@@ -9797,13 +9864,13 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/accounts@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/accounts@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/aztec.js': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/entrypoints': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/ethereum': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/aztec.js': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/entrypoints': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/ethereum': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
       - aws-crt
@@ -9856,18 +9923,18 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/aztec.js@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/aztec.js@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/entrypoints': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/ethereum': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/l1-artifacts': 3.0.0-nightly.20251013
-      '@aztec/protocol-contracts': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/entrypoints': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/ethereum': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/l1-artifacts': 3.0.0-devnet.2
+      '@aztec/protocol-contracts': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       axios: 1.12.2
       tslib: 2.8.1
-      viem: 2.23.7(typescript@5.7.3)(zod@3.25.30)
+      viem: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.30)'
       zod: 3.25.30
     transitivePeerDependencies:
       - aws-crt
@@ -9903,18 +9970,18 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb-prover@3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)':
+  '@aztec/bb-prover@3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)':
     dependencies:
-      '@aztec/bb.js': 3.0.0-nightly.20251013
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/noir-noirc_abi': 3.0.0-nightly.20251013
-      '@aztec/noir-protocol-circuits-types': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/noir-types': 3.0.0-nightly.20251013
-      '@aztec/simulator': 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/telemetry-client': 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
-      '@aztec/world-state': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/bb.js': 3.0.0-devnet.2
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/noir-noirc_abi': 3.0.0-devnet.2
+      '@aztec/noir-protocol-circuits-types': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/noir-types': 3.0.0-devnet.2
+      '@aztec/simulator': 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/telemetry-client': 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
+      '@aztec/world-state': 3.0.0-devnet.2(typescript@5.7.3)
       commander: 12.1.0
       pako: 2.1.0
       source-map-support: 0.5.21
@@ -9961,7 +10028,7 @@ snapshots:
       pino: 9.7.0
       tslib: 2.8.1
 
-  '@aztec/bb.js@3.0.0-nightly.20251013':
+  '@aztec/bb.js@3.0.0-devnet.2':
     dependencies:
       comlink: 4.4.2
       commander: 12.1.0
@@ -9989,11 +10056,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/blob-lib@3.0.0-nightly.20251013':
+  '@aztec/blob-lib@3.0.0-devnet.2':
     dependencies:
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      c-kzg: 4.0.0-alpha.1
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@crate-crypto/node-eth-kzg': 0.10.0
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
@@ -10011,10 +10078,10 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/builder@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/builder@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       commander: 12.1.0
     transitivePeerDependencies:
       - aws-crt
@@ -10033,7 +10100,7 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/constants@3.0.0-nightly.20251013':
+  '@aztec/constants@3.0.0-devnet.2':
     dependencies:
       tslib: 2.8.1
 
@@ -10067,12 +10134,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/entrypoints@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/entrypoints@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/protocol-contracts': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/protocol-contracts': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
       - aws-crt
@@ -10120,18 +10187,18 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/ethereum@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/ethereum@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/blob-lib': 3.0.0-nightly.20251013
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/l1-artifacts': 3.0.0-nightly.20251013
+      '@aztec/blob-lib': 3.0.0-devnet.2
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/l1-artifacts': 3.0.0-devnet.2
       '@viem/anvil': 0.0.10
       dotenv: 16.5.0
       lodash.chunk: 4.2.0
       lodash.pickby: 4.6.0
       tslib: 2.8.1
-      viem: 2.23.7(typescript@5.7.3)(zod@3.25.30)
+      viem: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.30)'
       zod: 3.25.30
     transitivePeerDependencies:
       - bufferutil
@@ -10192,9 +10259,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/foundation@3.0.0-nightly.20251013':
+  '@aztec/foundation@3.0.0-devnet.2':
     dependencies:
-      '@aztec/bb.js': 3.0.0-nightly.20251013
+      '@aztec/bb.js': 3.0.0-devnet.2
       '@koa/cors': 5.0.0
       '@noble/curves': 1.7.0
       bn.js: 5.2.2
@@ -10232,12 +10299,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/key-store@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/key-store@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/kv-store': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/kv-store': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
       - aws-crt
@@ -10267,12 +10334,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/kv-store@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/kv-store@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/ethereum': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/native': 3.0.0-nightly.20251013
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/ethereum': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/native': 3.0.0-devnet.2
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       idb: 8.0.3
       lmdb: 3.4.0
       msgpackr: 1.11.4
@@ -10295,7 +10362,7 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/l1-artifacts@3.0.0-nightly.20251013':
+  '@aztec/l1-artifacts@3.0.0-devnet.2':
     dependencies:
       tslib: 2.8.1
 
@@ -10314,11 +10381,11 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/merkle-tree@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/merkle-tree@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/kv-store': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/kv-store': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       sha256: 0.2.0
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -10338,16 +10405,16 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/native@3.0.0-nightly.20251013':
+  '@aztec/native@3.0.0-devnet.2':
     dependencies:
-      '@aztec/foundation': 3.0.0-nightly.20251013
+      '@aztec/foundation': 3.0.0-devnet.2
       msgpackr: 1.11.4
     transitivePeerDependencies:
       - supports-color
 
   '@aztec/noir-acvm_js@2.0.3': {}
 
-  '@aztec/noir-acvm_js@3.0.0-nightly.20251013': {}
+  '@aztec/noir-acvm_js@3.0.0-devnet.2': {}
 
   '@aztec/noir-contracts.js@0.87.2(typescript@5.7.3)(zod@3.25.30)':
     dependencies:
@@ -10375,9 +10442,9 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/noir-contracts.js@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/noir-contracts.js@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/aztec.js': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/aztec.js': 3.0.0-devnet.2(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
       - aws-crt
@@ -10394,9 +10461,9 @@ snapshots:
       glob: 11.0.3
       ts-command-line-args: 2.5.1
 
-  '@aztec/noir-noir_codegen@3.0.0-nightly.20251013':
+  '@aztec/noir-noir_codegen@3.0.0-devnet.2':
     dependencies:
-      '@aztec/noir-types': 3.0.0-nightly.20251013
+      '@aztec/noir-types': 3.0.0-devnet.2
       glob: 11.0.3
       ts-command-line-args: 2.5.1
 
@@ -10408,9 +10475,9 @@ snapshots:
     dependencies:
       '@aztec/noir-types': 2.0.3
 
-  '@aztec/noir-noirc_abi@3.0.0-nightly.20251013':
+  '@aztec/noir-noirc_abi@3.0.0-devnet.2':
     dependencies:
-      '@aztec/noir-types': 3.0.0-nightly.20251013
+      '@aztec/noir-types': 3.0.0-devnet.2
 
   '@aztec/noir-protocol-circuits-types@2.0.3(typescript@5.7.3)':
     dependencies:
@@ -10432,16 +10499,16 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-protocol-circuits-types@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/noir-protocol-circuits-types@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/blob-lib': 3.0.0-nightly.20251013
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/noir-acvm_js': 3.0.0-nightly.20251013
-      '@aztec/noir-noir_codegen': 3.0.0-nightly.20251013
-      '@aztec/noir-noirc_abi': 3.0.0-nightly.20251013
-      '@aztec/noir-types': 3.0.0-nightly.20251013
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/blob-lib': 3.0.0-devnet.2
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/noir-acvm_js': 3.0.0-devnet.2
+      '@aztec/noir-noir_codegen': 3.0.0-devnet.2
+      '@aztec/noir-noirc_abi': 3.0.0-devnet.2
+      '@aztec/noir-types': 3.0.0-devnet.2
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       change-case: 5.4.4
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -10457,7 +10524,7 @@ snapshots:
 
   '@aztec/noir-types@2.0.3': {}
 
-  '@aztec/noir-types@3.0.0-nightly.20251013': {}
+  '@aztec/noir-types@3.0.0-devnet.2': {}
 
   '@aztec/protocol-contracts@0.87.2(typescript@5.7.3)':
     dependencies:
@@ -10491,11 +10558,11 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/protocol-contracts@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/protocol-contracts@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       lodash.chunk: 4.2.0
       lodash.omit: 4.5.0
       tslib: 2.8.1
@@ -10539,27 +10606,27 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/pxe@3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)':
+  '@aztec/pxe@3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)':
     dependencies:
-      '@aztec/bb-prover': 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
-      '@aztec/bb.js': 3.0.0-nightly.20251013
-      '@aztec/builder': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/ethereum': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/key-store': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/kv-store': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/noir-protocol-circuits-types': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/noir-types': 3.0.0-nightly.20251013
-      '@aztec/protocol-contracts': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/simulator': 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/bb-prover': 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
+      '@aztec/bb.js': 3.0.0-devnet.2
+      '@aztec/builder': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/ethereum': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/key-store': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/kv-store': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/noir-protocol-circuits-types': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/noir-types': 3.0.0-devnet.2
+      '@aztec/protocol-contracts': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/simulator': 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       koa: 2.16.1
       koa-router: 13.1.1
       lodash.omit: 4.5.0
       sha3: 2.1.4
       tslib: 2.8.1
-      viem: 2.23.7(typescript@5.7.3)(zod@3.25.30)
+      viem: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.30)'
     transitivePeerDependencies:
       - aws-crt
       - bufferutil
@@ -10594,18 +10661,19 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)':
+  '@aztec/simulator@3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)':
     dependencies:
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/noir-acvm_js': 3.0.0-nightly.20251013
-      '@aztec/noir-noirc_abi': 3.0.0-nightly.20251013
-      '@aztec/noir-protocol-circuits-types': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/noir-types': 3.0.0-nightly.20251013
-      '@aztec/protocol-contracts': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/telemetry-client': 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
-      '@aztec/world-state': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/native': 3.0.0-devnet.2
+      '@aztec/noir-acvm_js': 3.0.0-devnet.2
+      '@aztec/noir-noirc_abi': 3.0.0-devnet.2
+      '@aztec/noir-protocol-circuits-types': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/noir-types': 3.0.0-devnet.2
+      '@aztec/protocol-contracts': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/telemetry-client': 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
+      '@aztec/world-state': 3.0.0-devnet.2(typescript@5.7.3)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
       tslib: 2.8.1
@@ -10676,16 +10744,16 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/stdlib@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/stdlib@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
       '@aws-sdk/client-s3': 3.907.0
-      '@aztec/bb.js': 3.0.0-nightly.20251013
-      '@aztec/blob-lib': 3.0.0-nightly.20251013
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/ethereum': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/l1-artifacts': 3.0.0-nightly.20251013
-      '@aztec/noir-noirc_abi': 3.0.0-nightly.20251013
+      '@aztec/bb.js': 3.0.0-devnet.2
+      '@aztec/blob-lib': 3.0.0-devnet.2
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/ethereum': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/l1-artifacts': 3.0.0-devnet.2
+      '@aztec/noir-noirc_abi': 3.0.0-devnet.2
       '@google-cloud/storage': 7.16.0
       axios: 1.12.2
       json-stringify-deterministic: 1.0.12
@@ -10696,7 +10764,7 @@ snapshots:
       msgpackr: 1.11.4
       pako: 2.1.0
       tslib: 2.8.1
-      viem: 2.23.7(typescript@5.7.3)(zod@3.25.30)
+      viem: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.30)'
       zod: 3.25.30
     transitivePeerDependencies:
       - aws-crt
@@ -10736,10 +10804,10 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/telemetry-client@3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)':
+  '@aztec/telemetry-client@3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)':
     dependencies:
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       '@opentelemetry/api': 1.9.0
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 1.30.1(@opentelemetry/api@1.9.0)
@@ -10755,7 +10823,7 @@ snapshots:
       '@opentelemetry/sdk-trace-node': 1.30.1(@opentelemetry/api@1.9.0)
       '@opentelemetry/semantic-conventions': 1.34.0
       prom-client: 15.1.3
-      viem: 2.23.7(typescript@5.7.3)(zod@3.25.30)
+      viem: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.30)'
     transitivePeerDependencies:
       - aws-crt
       - bufferutil
@@ -10766,15 +10834,15 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/test-wallet@3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)':
+  '@aztec/test-wallet@3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)':
     dependencies:
-      '@aztec/accounts': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/aztec.js': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/entrypoints': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/noir-contracts.js': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/pxe': 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
+      '@aztec/accounts': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/aztec.js': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/entrypoints': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/noir-contracts.js': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/pxe': 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
     transitivePeerDependencies:
       - aws-crt
       - bufferutil
@@ -10805,16 +10873,16 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/world-state@3.0.0-nightly.20251013(typescript@5.7.3)':
+  '@aztec/world-state@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 3.0.0-nightly.20251013
-      '@aztec/foundation': 3.0.0-nightly.20251013
-      '@aztec/kv-store': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/merkle-tree': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/native': 3.0.0-nightly.20251013
-      '@aztec/protocol-contracts': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/stdlib': 3.0.0-nightly.20251013(typescript@5.7.3)
-      '@aztec/telemetry-client': 3.0.0-nightly.20251013(typescript@5.7.3)(zod@3.25.30)
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/kv-store': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/merkle-tree': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/native': 3.0.0-devnet.2
+      '@aztec/protocol-contracts': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/telemetry-client': 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.30)
       tslib: 2.8.1
       zod: 3.25.30
     transitivePeerDependencies:
@@ -11082,6 +11150,33 @@ snapshots:
       - '@chromatic-com/cypress'
       - '@chromatic-com/playwright'
       - react
+
+  '@crate-crypto/node-eth-kzg-darwin-arm64@0.10.0':
+    optional: true
+
+  '@crate-crypto/node-eth-kzg-darwin-x64@0.10.0':
+    optional: true
+
+  '@crate-crypto/node-eth-kzg-linux-arm64-gnu@0.10.0':
+    optional: true
+
+  '@crate-crypto/node-eth-kzg-linux-x64-gnu@0.10.0':
+    optional: true
+
+  '@crate-crypto/node-eth-kzg-win32-arm64-msvc@0.10.0':
+    optional: true
+
+  '@crate-crypto/node-eth-kzg-win32-x64-msvc@0.10.0':
+    optional: true
+
+  '@crate-crypto/node-eth-kzg@0.10.0':
+    optionalDependencies:
+      '@crate-crypto/node-eth-kzg-darwin-arm64': 0.10.0
+      '@crate-crypto/node-eth-kzg-darwin-x64': 0.10.0
+      '@crate-crypto/node-eth-kzg-linux-arm64-gnu': 0.10.0
+      '@crate-crypto/node-eth-kzg-linux-x64-gnu': 0.10.0
+      '@crate-crypto/node-eth-kzg-win32-arm64-msvc': 0.10.0
+      '@crate-crypto/node-eth-kzg-win32-x64-msvc': 0.10.0
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
@@ -11357,7 +11452,7 @@ snapshots:
   '@eslint/eslintrc@2.1.4':
     dependencies:
       ajv: 6.12.6
-      debug: 4.4.1
+      debug: 4.4.3
       espree: 9.6.1
       globals: 13.24.0
       ignore: 5.3.2
@@ -11434,7 +11529,7 @@ snapshots:
   '@humanwhocodes/config-array@0.13.0':
     dependencies:
       '@humanwhocodes/object-schema': 2.0.3
-      debug: 4.4.1
+      debug: 4.4.3
       minimatch: 3.1.2
     transitivePeerDependencies:
       - supports-color
@@ -12497,6 +12592,23 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
+  '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.30)':
+    dependencies:
+      '@noble/curves': 1.9.1
+      '@noble/hashes': 1.8.0
+      '@scure/bip32': 1.7.0
+      '@scure/bip39': 1.6.0
+      abitype: 1.1.0(typescript@5.7.3)(zod@3.25.30)
+      isows: 1.0.7(ws@8.18.3)
+      ox: 0.9.6(typescript@5.7.3)(zod@3.25.30)
+      ws: 8.18.3
+    optionalDependencies:
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+      - zod
+
   '@storybook/addon-actions@8.6.14(storybook@8.6.14(prettier@2.8.8))':
     dependencies:
       '@storybook/global': 5.0.0
@@ -13106,7 +13218,7 @@ snapshots:
     dependencies:
       '@typescript-eslint/typescript-estree': 5.62.0(typescript@5.7.3)
       '@typescript-eslint/utils': 5.62.0(eslint@8.57.1)(typescript@5.7.3)
-      debug: 4.4.1
+      debug: 4.4.3
       eslint: 8.57.1
       tsutils: 3.21.0(typescript@5.7.3)
     optionalDependencies:
@@ -13133,7 +13245,7 @@ snapshots:
     dependencies:
       '@typescript-eslint/types': 5.62.0
       '@typescript-eslint/visitor-keys': 5.62.0
-      debug: 4.4.1
+      debug: 4.4.3
       globby: 11.1.0
       is-glob: 4.0.3
       semver: 7.7.2
@@ -13448,6 +13560,11 @@ snapshots:
       zod: 3.25.30
 
   abitype@1.0.8(typescript@5.7.3)(zod@3.25.30):
+    optionalDependencies:
+      typescript: 5.7.3
+      zod: 3.25.30
+
+  abitype@1.1.0(typescript@5.7.3)(zod@3.25.30):
     optionalDependencies:
       typescript: 5.7.3
       zod: 3.25.30
@@ -16820,6 +16937,10 @@ snapshots:
     dependencies:
       ws: 8.18.2
 
+  isows@1.0.7(ws@8.18.3):
+    dependencies:
+      ws: 8.18.3
+
   istanbul-lib-coverage@3.2.2: {}
 
   istanbul-lib-report@3.0.1:
@@ -16831,7 +16952,7 @@ snapshots:
   istanbul-lib-source-maps@5.0.6:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.25
-      debug: 4.4.1
+      debug: 4.4.3
       istanbul-lib-coverage: 3.2.2
     transitivePeerDependencies:
       - supports-color
@@ -18174,6 +18295,21 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.0.8(typescript@5.7.3)(zod@3.25.30)
+      eventemitter3: 5.0.1
+    optionalDependencies:
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - zod
+
+  ox@0.9.6(typescript@5.7.3)(zod@3.25.30):
+    dependencies:
+      '@adraffy/ens-normalize': 1.11.0
+      '@noble/ciphers': 1.3.0
+      '@noble/curves': 1.9.1
+      '@noble/hashes': 1.8.0
+      '@scure/bip32': 1.7.0
+      '@scure/bip39': 1.6.0
+      abitype: 1.1.0(typescript@5.7.3)(zod@3.25.30)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
@@ -20417,7 +20553,7 @@ snapshots:
   vite-node@2.1.9(@types/node@18.19.104)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:
       cac: 6.7.14
-      debug: 4.4.1
+      debug: 4.4.3
       es-module-lexer: 1.7.0
       pathe: 1.1.2
       vite: 5.4.19(@types/node@18.19.104)(sugarss@4.0.1(postcss@8.5.3))
@@ -20473,9 +20609,9 @@ snapshots:
     dependencies:
       lib-esm: 0.4.2
 
-  vite-plugin-wasm@3.4.1(vite@5.4.19(@types/node@18.19.104)(sugarss@4.0.1(postcss@8.5.3))):
+  vite-plugin-wasm@3.4.1(vite@6.3.5(@types/node@18.19.104)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.20.3)(yaml@2.8.0)):
     dependencies:
-      vite: 5.4.19(@types/node@18.19.104)(sugarss@4.0.1(postcss@8.5.3))
+      vite: 6.3.5(@types/node@18.19.104)(jiti@1.21.7)(sugarss@4.0.1(postcss@8.5.3))(tsx@4.20.3)(yaml@2.8.0)
 
   vite@5.4.19(@types/node@18.19.104)(sugarss@4.0.1(postcss@8.5.3)):
     dependencies:

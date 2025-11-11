@@ -12,7 +12,7 @@ pub contract EmailRegistry {
     use crate::jwt::lib::{get_sub_hash, compute_aud_hash};
     use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
     use dep::aztec::{
-        macros::{functions::{initializer, internal, private, public, view}, storage::storage},
+        macros::{functions::{initializer, internal, view}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         state_vars::{Map, PublicMutable, PrivateImmutable},
         context::PrivateContext,

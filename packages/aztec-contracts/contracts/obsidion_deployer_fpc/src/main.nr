@@ -1,23 +1,17 @@
 mod public_key_note;
 use dep::aztec::macros::aztec;
 
-// This is obsidion deployer contract that has a capability to sponsor any transaction
-// Basically FPC + Account contract
-
-// VERSION=2.0.3 aztec-nargo compile
-// rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
-
 #[aztec]
 pub contract ObsidionDeployerFPC {
-
     use dep::aztec::{
         hash::compute_siloed_nullifier,
         macros::{
-            functions::{initializer, noinitcheck, private, view, utility},
+            functions::{external, initializer, noinitcheck, view},
             storage::storage,
         },
+        messages::message_delivery::MessageDelivery,
         authwit::{
-            entrypoint::{app::AppPayload, fee::FeePayload},
+            entrypoint::{app::AppPayload},
             auth::{compute_authwit_message_hash, compute_authwit_nullifier},
             account::AccountActions,
         },
@@ -26,8 +20,7 @@ pub contract ObsidionDeployerFPC {
             get_nullifier_membership_witness::get_low_nullifier_membership_witness,
             notes::{get_sender_for_tags, set_sender_for_tags},
         },
-        messages::logs::note::encode_and_encrypt_note,
-        state_vars::{Map, PrivateImmutable},
+        state_vars::{PrivateImmutable},
         context::PrivateContext,
         protocol_types::address::AztecAddress,
     };
@@ -43,19 +36,8 @@ pub contract ObsidionDeployerFPC {
     ///////  Account Contract Logic  //////
     ///////////////////////////////////////
 
-    // // Constructs the contract
-    // #[private]
-    // #[initializer]
-    // fn constructor(signing_pub_key_x: Field, signing_pub_key_y: Field) {
-    //     let this = context.this_address();
-    //     let pub_key_note = PublicKeyNote::new(signing_pub_key_x, signing_pub_key_y, this);
-    //     storage.signing_public_key.initialize(pub_key_note).emit(encode_and_encrypt_note(
-    //         &mut context,
-    //         this
-    //     ));
-    // }
-        // Constructs the contract
-    #[private]
+    // Constructs the contract
+    #[external("private")]
     #[initializer]
     fn constructor(signing_pub_key_x: Field, signing_pub_key_y: Field) {
         let this = context.this_address();
@@ -74,27 +56,30 @@ pub contract ObsidionDeployerFPC {
 
         // Safety: Comment from above applies here as well.
         unsafe { set_sender_for_tags(this) };
-        storage.signing_public_key.initialize(pub_key_note).emit(encode_and_encrypt_note(
-            &mut context,
-            this
-        ));
+        storage.signing_public_key.initialize(pub_key_note).emit(
+            this,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
+        );
         // Safety: Comment from above applies here as well.
         unsafe { set_sender_for_tags(original_sender) };
     }
 
-    // Note: If you globally change the entrypoint signature don't forget to update account_entrypoint.ts file
-    // using noinitcheck is an optimization, it reduces gates by omitting a check that the contract has been initialized
-    #[private]
-    #[noinitcheck]
-    fn entrypoint(app_payload: AppPayload, fee_payload: FeePayload, cancellable: bool) {
 
+    // @dev: If you globally change the entrypoint signature don't forget to update account_entrypoint.ts file (specifically `getEntrypointAbi()`).
+    // using noinitcheck is an optimization, it reduces gates by omitting a check that the contract has been initialized
+    #[external("private")]
+    #[noinitcheck]
+    fn entrypoint(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
+        // Safety: The sender for tags is only used to compute unconstrained shared secrets for emitting logs.
+        // Since this value is only used for unconstrained tagging and not for any constrained logic,
+        // it is safe to set from a constrained context.
         unsafe { set_sender_for_tags(context.this_address()) };
 
         let actions = AccountActions::init(&mut context, is_valid_impl);
-        actions.entrypoint(app_payload, fee_payload, cancellable);
+        actions.entrypoint(app_payload, fee_payment_method, cancellable);
     }
 
-    #[private]
+    #[external("private")]
     #[noinitcheck]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
@@ -113,8 +98,8 @@ pub contract ObsidionDeployerFPC {
     * @param message_hash The message hash of the message to check the validity
     * @return True if the message_hash can be consumed, false otherwise
     */
-    #[utility]
-    unconstrained fn lookup_validity(consumer: AztecAddress, inner_hash: Field) -> pub bool {
+    #[external("utility")]
+    unconstrained fn lookup_validity(consumer: AztecAddress, inner_hash: Field) -> bool {
         let public_key = storage.signing_public_key.view_note();
 
         let message_hash = compute_authwit_message_hash(
@@ -153,17 +138,19 @@ pub contract ObsidionDeployerFPC {
     ///////  FPC Contract Logic  //////
     ///////////////////////////////////////
 
-    #[private]
+    #[external("private")]
     fn fee_entrypoint_private(max_fee: u128, nonce: Field) {
         context.set_as_fee_payer();
+        context.end_setup();
     }
 
-    #[private]
+    #[external("private")]
     fn fee_entrypoint_public(max_fee: u128, nonce: Field) {
         context.set_as_fee_payer();
+        context.end_setup();
     }
 
-    #[private]
+    #[external("private")]
     fn get_accepted_asset() -> AztecAddress {
         context.this_address()
     }

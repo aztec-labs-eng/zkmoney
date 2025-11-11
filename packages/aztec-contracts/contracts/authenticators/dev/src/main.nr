@@ -3,7 +3,7 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract DevModule {
     use dep::aztec::{
-        macros::{functions::{private, public, view, utility}},
+        macros::{functions::{external, view}},
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{address::AztecAddress},
     };
@@ -11,55 +11,55 @@ contract DevModule {
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::constants::INSTALL_KEYS_LEN;
 
-    #[private]
+    #[external("private")]
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[DevModule] install...");
     }
 
-    #[private]
+    #[external("private")]
     fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[DevModule] reinstall...");
     }
 
-    #[private]
+    #[external("private")]
     fn uninstall() {
         debug_log("[DevModule] uninstall...");
     }
 
-    #[private]
+    #[external("private")]
     fn rotate(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
         debug_log("[DevModule] rotate...");
     }
 
-    #[private]
+    #[external("private")]
     fn validate(outer_hash: Field) -> bool {
         debug_log("[DevModule] validate...");
 
         true
     }
 
-    #[private]
+    #[external("private")]
     fn validate_stateless(outer_hash: Field) -> bool {
         debug_log("[DevModule] validate_stateless...");
 
         true
     }
 
-    #[public]
+    #[external("public")]
     #[view]
     fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
         0
     }
 
 
-    #[utility]
+    #[external("utility")]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
         true
     }
 
-    #[utility]
+    #[external("utility")]
     unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
-        debug_log("[WebAuthnModule] view_public_keys...");
+        debug_log("[DevModule] view_public_keys...");
         EcdsaPublicKeyNote::new([0; 32], [0; 32], account)
     }
 
