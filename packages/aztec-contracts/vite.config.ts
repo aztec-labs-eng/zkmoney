@@ -15,7 +15,7 @@ export default defineConfig({
     fileParallelism: false,
     server: {
       deps: {
-        inline: [/@zkpassport\/utils/, /@aztec/],
+        inline: [/@zkpassport\/utils/],
       },
     },
     // Suppress console output but keep test results visible
@@ -26,7 +26,5 @@ export default defineConfig({
       }
       return true // Allow console logs
     },
-    // Setup global Buffer for tests
-    setupFiles: ["./test/setup.ts"],
   },
 })

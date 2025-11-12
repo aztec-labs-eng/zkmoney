@@ -1,8 +1,8 @@
 import { beforeAll, it, describe, expect } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/foundation/fields"
 import { TxStatus } from "@aztec/aztec.js/tx"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -160,6 +160,7 @@ describe("E2E obsidion account setup", () => {
   })
 
   it("transact with token", async () => {
+    console.log("obsidionAccount.getAddress(): ", obsidionAccount.getAddress().toString())
     const { contract: _tokenContract } = await deployToken(
       obsidionWallet,
       obsidionAccount.getAddress(),
@@ -167,7 +168,7 @@ describe("E2E obsidion account setup", () => {
       undefined,
       "Token",
       "TKN",
-      18,
+      18n,
       {
         from: obsidionAccount.getAddress(),
         fee: { paymentMethod: feePaymentMethod },

@@ -18,13 +18,14 @@ import {
   createEthereumChain,
   ExtendedViemWalletClient,
 } from "@aztec/ethereum"
-import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
+// import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_feepayment_method.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
 import { PXE } from "@aztec/pxe/server"
 import { sendEmptyTxs } from "../utils/helper.js"
+import { AztecWallet } from "../wallet.js"
 
 const MONEYMONEY = 1000000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000000n
@@ -39,6 +40,7 @@ export const OBSIDION_DEPLOYER_SECRET_KEY =
 //all deployed on one pxe instance for now.
 
 export class FeeJuiceDeployer {
+  private wallet: AztecWallet
   private pxe: PXE
   private aztecNode: AztecNode
   private logger: Logger
@@ -53,8 +55,9 @@ export class FeeJuiceDeployer {
   private feeJuiceAmount: bigint
 
   constructor(
-    pxe: PXE,
-    aztecNode: AztecNode,
+    // pxe: PXE,
+    // aztecNode: AztecNode,
+    wallet: AztecWallet,
     l1RpcUrl: string,
     isTestnet: boolean,
     options: {
@@ -62,8 +65,9 @@ export class FeeJuiceDeployer {
       deployer?: BaseWallet
     },
   ) {
-    this.pxe = pxe
-    this.aztecNode = aztecNode
+    this.wallet = wallet
+    this.pxe = wallet.pxe
+    this.aztecNode = wallet.node
     this.logger = createLogger("FeeJuice")
     this.l1RpcUrl = l1RpcUrl
     this.chainId = isTestnet ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
@@ -77,7 +81,7 @@ export class FeeJuiceDeployer {
       this.l1RpcUrl,
       this.chainId,
       this.isTestnet,
-      this.deployer?.address.toString(),
+      // this.deployer?.address.toString(),
     )
   }
 
@@ -112,10 +116,10 @@ export class FeeJuiceDeployer {
       this.aztecNode,
     )
 
-    this.accountManager = await AccountManager.create(this.pxe, secretKey, accountContract)
+    this.accountManager = await AccountManager.create(this.wallet, secretKey, accountContract)
 
     this.logger.info("Obsidion account created:", {
-      address: this.accountManager.getAddress().toString(),
+      address: this.accountManager.address.toString(),
     })
 
     // register the contract. not sure if this is needed given deploy() below might do the same.

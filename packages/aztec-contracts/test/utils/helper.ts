@@ -25,6 +25,7 @@ dotenv.config()
 // Local imports
 const getTokenArtifact = async () => {
   if (process.env.USE_LOCAL_ARTIFACT === "true") {
+    console.log("loading artifact from local token")
     const artifactJson = await import(
       "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
     )
@@ -32,6 +33,7 @@ const getTokenArtifact = async () => {
     const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
     return artifact
   } else {
+    console.log("loading artifact from wonderland")
     const artifact = await import("@defi-wonderland/aztec-standards/current/artifacts/Token.js")
     return artifact.TokenContractArtifact
   }
@@ -175,7 +177,7 @@ export async function deployToken(
   logger: Logger | undefined,
   name: string,
   symbol: string,
-  decimals: number,
+  decimals: bigint,
   options: SendInteractionOptions,
 ) {
   console.log("deploying token contract...")
@@ -185,56 +187,57 @@ export async function deployToken(
 
   const tokenArtifact = await getTokenArtifact()
 
-  console.log("Contract.deploy()... adminAddress: ", adminAddress)
   const deployment = Contract.deploy(
     adminWallet,
     tokenArtifact,
     [name, symbol, decimals, adminAddress, adminAddress],
     "constructor_with_minter",
   )
-  const tokenInstance = await deployment.getInstance()
-  const artifact = tokenArtifact
 
-  const contract = await deployment.send(options).deployed()
+  console.log("deployment created")
+
+  let contract: TokenContract
+  try {
+    contract = (await deployment.send(options).deployed()) as TokenContract
+  } catch (err) {
+    console.error("DEPLOY SEND FAILED\n", err instanceof Error ? err.stack : err)
+    throw err
+  }
+
+  console.log("contract deployed")
 
   if (initialAdminBalance > 0n) {
+    console.log("minting tokens to private")
     // Minter is minting to herself so contract as minter is the same as contract as recipient
-    await mintTokensToPrivate(
-      contract,
-      adminWallet,
-      adminAddress,
-      adminAddress,
-      initialAdminBalance,
-      options,
-    )
+    await mintTokensToPrivate(contract, adminWallet, adminAddress, initialAdminBalance, options)
   }
 
   if (logger) {
     logger.info("L2 contract deployed")
   }
 
-  return { contract, instance: tokenInstance, artifact }
+  return { contract, instance: contract.instance, artifact: tokenArtifact }
 }
 
 export async function mintTokensToPrivate(
   token: Contract,
   minterWallet: Wallet,
-  minterAddress: AztecAddress,
   recipient: AztecAddress,
   amount: bigint,
   options: SendInteractionOptions,
 ) {
   const tokenArtifact = await getTokenArtifact()
-  const tokenAsMinter = await Contract.at(token.address, tokenArtifact, minterWallet)
+  const tokenAsMinter: TokenContract = (await Contract.at(
+    token.address,
+    tokenArtifact,
+    minterWallet,
+  )) as TokenContract
   assert(tokenAsMinter, "Token contract not found")
   if (!tokenAsMinter.methods) {
     throw new Error("Token contract methods not available")
   }
 
-  await (tokenAsMinter.methods as any)
-    .mint_to_private(minterAddress, recipient, amount)
-    .send(options)
-    .wait()
+  await (tokenAsMinter.methods as any).mint_to_private(recipient, amount).send(options).wait()
 }
 
 export function calculateTotalGates(profileResult: any): number {
