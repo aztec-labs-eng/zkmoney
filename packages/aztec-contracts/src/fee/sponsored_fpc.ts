@@ -4,6 +4,12 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contra
 import { SPONSORED_FPC_SALT } from "@aztec/constants"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { PXE } from "@aztec/pxe/server"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+
+export async function getSponsoredFeePaymentMethod(pxe: PXE) {
+  const paymentContract = await getDeployedSponsoredFPCAddress(pxe)
+  return new SponsoredFeePaymentMethod(paymentContract)
+}
 
 export async function getSponsoredFPCInstance(): Promise<ContractInstanceWithAddress> {
   return await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {

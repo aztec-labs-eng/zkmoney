@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import {
-  createFeeJuiceDeployer,
+  createFpcDeployer,
   PayToEmailService,
   TokenService,
   getPaymentOptions,
@@ -124,7 +124,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")
-          const feeJuicedeployer = await createFeeJuiceDeployer(
+          const feeJuicedeployer = await createFpcDeployer(
             pxe,
             aztecNode,
             currentNetwork.l1RpcUrl,

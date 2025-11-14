@@ -17,7 +17,7 @@ import {
   EmailRegistryService,
   DevModuleContract,
   IdentityRegistryService,
-  createFeeJuiceDeployer,
+  createFpcDeployerceDeployer,
   OBSIDION_DEPLOYER_SECRET_KEY,
   ObsidionDeployerFPCContractClass,
   TESTNET_TIMEOUT,
@@ -204,7 +204,7 @@ export async function deployContracts(
     console.log("Deploying contracts...")
 
     if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
-      const feeJuiceDeployer = await createFeeJuiceDeployer(
+      const feeJuiceDeployer = await createFpcDeployerceDeployer(
         pxe,
         aztecNode,
         l1RpcUrl,
@@ -216,7 +216,7 @@ export async function deployContracts(
       )
 
       if (!feeJuiceDeployer) {
-        throw new Error("FeeJuiceDeployer not found")
+        throw new Error("FPCDeployer not found")
       }
       const {
         obsidionDeployerFPC: _obsidionDeployerFPC,

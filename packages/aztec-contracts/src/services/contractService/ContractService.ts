@@ -12,7 +12,7 @@ import {
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
-import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/feeJuiceDeployer.js"
+import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/fpcDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
 import {
   ArtifactOptions,

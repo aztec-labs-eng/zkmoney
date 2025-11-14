@@ -1,11 +1,9 @@
-import { BaseWallet } from "@aztec/aztec.js/wallet"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { PXE } from "@aztec/pxe/server"
 import { Fr } from "@aztec/foundation/fields"
+import { AztecWallet } from "../wallet.js"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion
@@ -59,17 +57,15 @@ export const isValidBool = (response: Fr[][]): boolean => {
 let feeJuiceContract: FeeJuiceContract | undefined
 
 export const sendEmptyTx = async (
-  wallet: BaseWallet,
+  wallet: AztecWallet,
   account: BaseAccount,
-  pxe: PXE,
-  node: AztecNode,
 ): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 
-  const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+  const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   if (!feeJuiceContract) {
-    const feeJuiceAddr = (await node.getNodeInfo()).protocolContractAddresses.feeJuice
+    const feeJuiceAddr = (await wallet.node.getNodeInfo()).protocolContractAddresses.feeJuice
     feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddr, wallet)
   }
 
@@ -84,21 +80,15 @@ export const sendEmptyTx = async (
     .wait()
 }
 
-export const sendEmptyTxs = async (
-  wallet: BaseWallet,
-  account: BaseAccount,
-  pxe: PXE,
-  node: AztecNode,
-  count: number,
-) => {
+export const sendEmptyTxs = async (wallet: AztecWallet, account: BaseAccount, count: number) => {
   for (let i = 0; i < count; i++) {
-    const currentBlock = await node.getBlockNumber()
-    await sendEmptyTx(wallet, account, pxe, node)
+    const currentBlock = await wallet.node.getBlockNumber()
+    await sendEmptyTx(wallet, account)
 
     // Wait for block to increment
     while (true) {
       await new Promise((resolve) => setTimeout(resolve, 500)) // Wait 0.5 seconds
-      const newBlock = await node.getBlockNumber()
+      const newBlock = await wallet.node.getBlockNumber()
       if (newBlock > currentBlock) {
         break
       }

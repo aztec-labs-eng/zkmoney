@@ -4,7 +4,7 @@ import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
 import { FEE_MULTIPLIER } from "./utils/constants.js"
-// import { ObsidionFeeJuicePaymentMethod } from "./fee/obsidion_feepayment_method.js"
+import { ObsidionFeeJuicePaymentMethod } from "./fee/obsidion_feepayment_method.js"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 import {
   CreateObsidionAccountWalletOptions,
@@ -175,13 +175,11 @@ export class AztecWallet extends TestWallet {
     const gasSettings = GasSettings.default({
       maxFeesPerGas: (await this.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
     })
-
     // if the tx is sent by the obsidion deployer, e.g. deployment, use the fee juice payment method
     // otherwise, use the obsidion fee juice payment method
-    // const paymentMethod = !IsSentByObsidionDeployer
-    //   ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
-    //   : undefined
-    const paymentMethod = undefined
+    const paymentMethod = !IsSentByObsidionDeployer
+      ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
+      : undefined
 
     const options: SendInteractionOptions = {
       from: IsSentByObsidionDeployer ? fpcAddress : from,
