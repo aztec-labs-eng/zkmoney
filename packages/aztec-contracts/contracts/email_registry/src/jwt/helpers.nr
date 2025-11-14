@@ -1,8 +1,3 @@
-// use dep::aztec::prelude::{PrivateContext, PublicMutable};
-use dep::aztec::state_vars::{Map, PublicMutable};
-use dep::aztec::context::PrivateContext;
-use dep::aztec::protocol_types::traits::{Deserialize, FromField, Packable, Serialize, ToField};
-
 global GOOGLE_PUBLIC_KEY_LIMBS_LEN: u32 = 36;
 global EMAIL_LEN: u32 = 64;
 global E_LEN: u32 = 1;
@@ -25,7 +20,8 @@ pub fn verify_public_key(
     let public_key_limbs_and_e = public_key_limbs.concat([public_key_e]);
 
     // convert u128 array to field array
-    let mut public_key_limbs_and_e_field: [Field; GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN] = [0; GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN];
+    let mut public_key_limbs_and_e_field: [Field; GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN] =
+        [0; GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN];
     for i in 0..public_key_limbs_and_e.len() {
         public_key_limbs_and_e_field[i] = public_key_limbs_and_e[i] as Field;
     }
