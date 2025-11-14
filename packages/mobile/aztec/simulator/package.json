@@ -21,7 +21,8 @@
     "build": "pnpm run clean && tsc -b",
     "build:dev": "tsc -b --watch",
     "clean": "rm -rf ./dest tsconfig.tsbuildinfo",
-    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}"
+    "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}",
+    "build:fuzzer": "tsc scripts/fuzzing/avm_simulator_bin.ts --outDir dest/scripts/fuzzing --module commonjs --target es2022 --esModuleInterop --allowSyntheticDefaultImports --resolveJsonModule --skipLibCheck"
   },
   "inherits": [
     "../package.common.json"
@@ -64,25 +65,26 @@
     ]
   },
   "dependencies": {
-    "@aztec/constants": "2.0.3",
+    "@aztec/constants": "3.0.0-devnet.2",
     "@aztec/foundation": "workspace:*",
+    "@aztec/native": "3.0.0-devnet.2",
     "@aztec/noir-acvm_js": "workspace:*",
     "@aztec/noir-noirc_abi": "workspace:*",
-    "@aztec/noir-protocol-circuits-types": "2.0.3",
-    "@aztec/noir-types": "2.0.3",
-    "@aztec/protocol-contracts": "2.0.3",
-    "@aztec/stdlib": "2.0.3",
-    "@aztec/telemetry-client": "2.0.3",
-    "@aztec/world-state": "2.0.3",
+    "@aztec/noir-protocol-circuits-types": "3.0.0-devnet.2",
+    "@aztec/noir-types": "3.0.0-devnet.2",
+    "@aztec/protocol-contracts": "3.0.0-devnet.2",
+    "@aztec/stdlib": "3.0.0-devnet.2",
+    "@aztec/telemetry-client": "3.0.0-devnet.2",
+    "@aztec/world-state": "3.0.0-devnet.2",
     "lodash.clonedeep": "^4.5.0",
     "lodash.merge": "^4.6.2",
     "tslib": "^2.4.0"
   },
   "devDependencies": {
     "@aztec/kv-store": "workspace:*",
-    "@aztec/merkle-tree": "2.0.3",
-    "@aztec/noir-contracts.js": "2.0.3",
-    "@aztec/noir-test-contracts.js": "2.0.3",
+    "@aztec/merkle-tree": "3.0.0-devnet.2",
+    "@aztec/noir-contracts.js": "3.0.0-devnet.2",
+    "@aztec/noir-test-contracts.js": "3.0.0-devnet.2",
     "@jest/globals": "^30.0.0",
     "@types/jest": "^30.0.0",
     "@types/lodash.clonedeep": "^4.5.7",

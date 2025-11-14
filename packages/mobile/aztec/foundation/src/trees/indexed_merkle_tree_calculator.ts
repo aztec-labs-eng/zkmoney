@@ -1,10 +1,6 @@
-// import { toBigIntBE } from '@aztec/foundation/bigint-buffer';
-// import { numToUInt32BE } from '@aztec/foundation/serialize';
-// import type { IndexedTreeLeafPreimage } from '@aztec/foundation/trees';
-
-import { toBigIntBE } from '../bigint-buffer/index.js';
-import { numToUInt32BE } from '../serialize/index.js';
-import type { IndexedTreeLeafPreimage } from './indexed_tree_leaf.js';
+import { toBigIntBE } from '@aztec/foundation/bigint-buffer';
+import { numToUInt32BE } from '@aztec/foundation/serialize';
+import type { IndexedTreeLeafPreimage } from '@aztec/foundation/trees';
 
 import type { AsyncHasher } from './hasher.js';
 import { IndexedMerkleTree } from './indexed_merkle_tree.js';

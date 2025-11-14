@@ -37,7 +37,6 @@ export async function defaultFetch(
       body: jsonStringify(body),
       headers: { 'content-type': 'application/json', ...extraHeaders },
     });
-
   } catch (err) {
     const errorMessage = `Error fetching from host ${host}: ${inspect(err)}`;
     throw new Error(errorMessage);
@@ -54,7 +53,7 @@ export async function defaultFetch(
   }
 
   if (!resp.ok) {
-    const errorMessage = `Error ${resp.status} from server ${host}: ${responseJson.error?.message || JSON.stringify(responseJson)}`;
+    const errorMessage = `Error ${resp.status} from server ${host}: ${responseJson.error.message}`;
     if (noRetry || (resp.status >= 400 && resp.status < 500)) {
       throw new NoRetryError(errorMessage);
     } else {
@@ -74,7 +73,6 @@ export async function defaultFetch(
  */
 export function makeFetch(retries: number[], defaultNoRetry: boolean, log?: Logger): typeof defaultFetch {
   return async (host: string, body: unknown, extraHeaders: Record<string, string> = {}, noRetry?: boolean) => {
-   
     return await retry(
       () => defaultFetch(host, body, extraHeaders, noRetry ?? defaultNoRetry),
       `JsonRpcClient request to ${host}`,

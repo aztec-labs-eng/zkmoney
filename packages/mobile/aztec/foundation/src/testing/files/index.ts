@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 
-import { createConsoleLogger } from '../../log/console.js';
+// import { createConsoleLogger } from '../../log/console.js';
+import { createConsoleLogger } from '../../log/pino-logger.js';
 import { fileURLToPath } from '../../url/index.js';
 import { isGenerateTestDataEnabled } from '../test_data.js';
 

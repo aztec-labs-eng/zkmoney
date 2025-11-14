@@ -1,19 +1,12 @@
-
 import { BarretenbergNative } from '@aztec/bb.js';
 
 import { inspect } from 'util';
-import { Buffer } from 'buffer';
-
 
 import { toBigIntBE, toBufferBE } from '../bigint-buffer/index.js';
 import { randomBytes } from '../crypto/random/index.js';
 import { hexSchemaFor } from '../schemas/utils.js';
 import { BufferReader } from '../serialize/buffer_reader.js';
 import { TypeRegistry } from '../serialize/type_registry.js';
-
-// To this (to debug):
-import * as bbRnModule from '@aztec/bb.js';
-
 
 const ZERO_BUFFER = Buffer.alloc(32);
 
@@ -67,6 +60,8 @@ abstract class BaseField {
       this.asBigInt = BigInt(value);
       if (this.asBigInt >= this.modulus()) {
         throw new Error(`Value 0x${this.asBigInt.toString(16)} is greater or equal to field modulus.`);
+      } else if (this.asBigInt < 0n) {
+        throw new Error(`Value 0x${this.asBigInt.toString(16)} is negative.`);
       }
     } else if (value instanceof BaseField) {
       this.asBuffer = value.asBuffer;
@@ -94,10 +89,7 @@ abstract class BaseField {
 
   toBigInt(): bigint {
     if (this.asBigInt === undefined) {
-      if (!this.asBuffer) {
-        throw new Error('Field has neither asBigInt nor asBuffer set - this should not happen');
-      }
-      this.asBigInt = toBigIntBE(this.asBuffer);
+      this.asBigInt = toBigIntBE(this.asBuffer!);
       if (this.asBigInt >= this.modulus()) {
         throw new Error(`Value 0x${this.asBigInt.toString(16)} is greater or equal to field modulus.`);
       }
@@ -329,10 +321,15 @@ export class Fr extends BaseField {
    * @returns A square root of the field element (null if it does not exist).
    */
   async sqrt(): Promise<Fr | null> {
-    // console.log('[Fr.sqrt] About to call BarretenbergNative.initSingleton');
-    // console.log('[Fr.sqrt] BarretenbergNative:', typeof BarretenbergNative);
-    // console.log('[Fr.sqrt] BarretenbergNative.initSingleton:', typeof BarretenbergNative?.initSingleton);
-
+    // await BarretenbergSync.initSingleton({ wasmPath: process.env.BB_WASM_PATH });
+    // const api = BarretenbergSync.getSingleton();
+    // const response = api.bn254FrSqrt({ input: this.toBuffer() });
+    // if (!response.isSquareRoot) {
+    //   // Field element is not a quadratic residue mod p so it has no square root.
+    //   return null;
+    // }
+    // return Fr.fromBuffer(Buffer.from(response.value));
+    
     const api = await BarretenbergNative.initSingleton();
     const buf = await api.bn254FrSqrt(this.toBuffer());
     

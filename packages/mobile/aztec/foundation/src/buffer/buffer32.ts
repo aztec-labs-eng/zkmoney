@@ -1,10 +1,6 @@
-// import { randomBytes } from '@aztec/foundation/crypto';
-// import type { Fr } from '@aztec/foundation/fields';
-// import { BufferReader, deserializeBigInt, serializeBigInt } from '@aztec/foundation/serialize';
-
-import { randomBytes } from '../crypto/index.js';
-import type { Fr } from '../fields/index.js';
-import { BufferReader, deserializeBigInt, serializeBigInt } from '../serialize/index.js'; 
+import { randomBytes } from '@aztec/foundation/crypto';
+import type { Fr } from '@aztec/foundation/fields';
+import { BufferReader, deserializeBigInt, serializeBigInt } from '@aztec/foundation/serialize';
 
 import { inspect } from 'util';
 

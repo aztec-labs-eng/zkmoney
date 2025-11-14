@@ -1,62 +1,45 @@
-import { sha512 } from "@aztec/foundation/crypto"
-import { createLogger } from "@aztec/foundation/log"
-import { Timer } from "@aztec/foundation/timer"
+import { sha512 } from '@aztec/foundation/crypto';
+import { createLogger } from '@aztec/foundation/log';
+import { Timer } from '@aztec/foundation/timer';
+import type { ForeignCallHandler, ForeignCallInput, ForeignCallOutput } from '@aztec/noir-acvm_js';
 
-import type { ACIRCallback } from "../acvm/acvm.js"
-import type { ACVMWitness } from "../acvm/acvm_types.js"
-
-// Internal types for circuit recording - different from the low-level ACVM types
-type InternalForeignCallInput = { name: string; args: any[] }
-type InternalForeignCallOutput = any[]
-type InternalForeignCallHandler = (
-  name: string,
-  inputs: InternalForeignCallInput[],
-) => Promise<InternalForeignCallOutput[]>
-// Internal callback type matching our structured inputs (not the public ACVM type)
-type InternalCallback = Record<
-  string,
-  (...args: InternalForeignCallInput[]) => Promise<InternalForeignCallOutput[]>
->
+import type { ACIRCallback } from '../acvm/acvm.js';
+import type { ACVMWitness } from '../acvm/acvm_types.js';
 
 export type OracleCall = {
-  name: string
-  inputs: unknown[]
-  outputs: unknown
-  time: number
+  name: string;
+  inputs: unknown[];
+  outputs: unknown;
+  time: number;
   // Due to the recursive nature of the simulator, we might have
   // oracle calls performed after a foreign call (which is itself an oracle call)
   // We keep track of the stack depth in this variable to ensure the recorded oracle
   // calls are correctly associated with the right circuit.
   // This is only use as a debugging tool
-  stackDepth: number
-}
+  stackDepth: number;
+};
 
 export class CircuitRecording {
-  circuitName: string
-  functionName: string
-  bytecodeSHA512Hash: string
-  timestamp: number
-  inputs: Record<string, string>
-  oracleCalls: OracleCall[]
-  error?: string
-  parent?: CircuitRecording
+  circuitName: string;
+  functionName: string;
+  bytecodeSHA512Hash: string;
+  timestamp: number;
+  inputs: Record<string, string>;
+  oracleCalls: OracleCall[];
+  error?: string;
+  parent?: CircuitRecording;
 
-  constructor(
-    circuitName: string,
-    functionName: string,
-    bytecodeSHA512Hash: string,
-    inputs: Record<string, string>,
-  ) {
-    this.circuitName = circuitName
-    this.functionName = functionName
-    this.bytecodeSHA512Hash = bytecodeSHA512Hash
-    this.timestamp = Date.now()
-    this.inputs = inputs
-    this.oracleCalls = []
+  constructor(circuitName: string, functionName: string, bytecodeSHA512Hash: string, inputs: Record<string, string>) {
+    this.circuitName = circuitName;
+    this.functionName = functionName;
+    this.bytecodeSHA512Hash = bytecodeSHA512Hash;
+    this.timestamp = Date.now();
+    this.inputs = inputs;
+    this.oracleCalls = [];
   }
 
   setParent(recording?: CircuitRecording): void {
-    this.parent = recording
+    this.parent = recording;
   }
 }
 
@@ -106,12 +89,12 @@ export class CircuitRecording {
  * ```
  */
 export class CircuitRecorder {
-  protected readonly logger = createLogger("simulator:acvm:recording")
+  protected readonly logger = createLogger('simulator:acvm:recording');
 
-  protected recording?: CircuitRecording
+  protected recording?: CircuitRecording;
 
-  private stackDepth: number = 0
-  private newCircuit: boolean = true
+  private stackDepth: number = 0;
+  private newCircuit: boolean = true;
 
   protected constructor() {}
 
@@ -124,24 +107,19 @@ export class CircuitRecorder {
    * @param functionName - Name of the circuit function (defaults to 'main'). This is meaningful only for
    * contracts as protocol circuits artifacts always contain a single entrypoint function called 'main'.
    */
-  start(
-    input: ACVMWitness,
-    circuitBytecode: Buffer,
-    circuitName: string,
-    functionName: string,
-  ): Promise<void> {
-    const parentRef = this.recording
+  start(input: ACVMWitness, circuitBytecode: Buffer, circuitName: string, functionName: string): Promise<void> {
+    const parentRef = this.recording;
     if (this.newCircuit) {
       this.recording = new CircuitRecording(
         circuitName,
         functionName,
-        sha512(circuitBytecode).toString("hex"),
+        sha512(circuitBytecode).toString('hex'),
         Object.fromEntries(input),
-      )
+      );
     }
-    this.recording!.setParent(parentRef)
+    this.recording!.setParent(parentRef);
 
-    return Promise.resolve()
+    return Promise.resolve();
   }
 
   /**
@@ -149,23 +127,21 @@ export class CircuitRecorder {
    * @param callback - The original callback to wrap, either a user circuit callback or protocol circuit callback.
    * @returns A wrapped callback that records all oracle interactions.
    */
-  wrapCallback(
-    callback: ACIRCallback | InternalForeignCallHandler | undefined,
-  ): ACIRCallback | InternalForeignCallHandler | undefined {
+  wrapCallback(callback: ACIRCallback | ForeignCallHandler | undefined): ACIRCallback | ForeignCallHandler | undefined {
     if (!callback) {
-      return undefined
+      return undefined;
     }
     if (this.#isACIRCallback(callback)) {
-      return this.#wrapUserCircuitCallback(callback)
+      return this.#wrapUserCircuitCallback(callback);
     }
-    return this.#wrapProtocolCircuitCallback(callback)
+    return this.#wrapProtocolCircuitCallback(callback);
   }
 
   /**
    * Type guard to check if a callback is an ACIRCallback.
    */
-  #isACIRCallback(callback: ACIRCallback | InternalForeignCallHandler): callback is ACIRCallback {
-    return typeof callback === "object" && callback !== null && !("call" in callback)
+  #isACIRCallback(callback: ACIRCallback | ForeignCallHandler): callback is ACIRCallback {
+    return typeof callback === 'object' && callback !== null && !('call' in callback);
   }
 
   /**
@@ -174,52 +150,52 @@ export class CircuitRecorder {
    * @returns A wrapped callback that records all oracle interactions which is to be provided to the ACVM.
    */
   #wrapUserCircuitCallback(callback: ACIRCallback): ACIRCallback {
-    const recordingCallback: Record<string, any> = {}
-    const oracleMethods = Object.keys(callback)
+    const recordingCallback: ACIRCallback = {} as ACIRCallback;
+    const oracleMethods = Object.keys(callback);
 
     for (const name of oracleMethods) {
-      const fn = callback[name]
-      if (!fn || typeof fn !== "function") {
-        throw new Error(`Oracle method ${name} not found when setting up recording callback`)
+      const fn = callback[name as keyof ACIRCallback];
+      if (!fn || typeof fn !== 'function') {
+        throw new Error(`Oracle method ${name} not found when setting up recording callback`);
       }
 
-      const isExternalCall = name === "privateCallPrivateFunction"
+      const isExternalCall = (name as keyof ACIRCallback) === 'privateCallPrivateFunction';
 
-      recordingCallback[name] = (...args: any[]): any => {
-        const timer = new Timer()
+      recordingCallback[name as keyof ACIRCallback] = (...args: ForeignCallInput[]): ReturnType<typeof fn> => {
+        const timer = new Timer();
         // If we're entering another circuit via `privateCallPrivateFunction`, we increase the stack depth and set the
         // newCircuit variable to ensure we are creating a new recording object.
         if (isExternalCall) {
-          this.stackDepth++
-          this.newCircuit = true
+          this.stackDepth++;
+          this.newCircuit = true;
         }
-        const result = fn.call(callback, ...args)
+        const result = fn.call(callback, ...args);
         if (result instanceof Promise) {
-          return result.then(async (r) => {
+          return result.then(async r => {
             // Once we leave the nested circuit, we decrease the stack depth and set newCircuit to false
             // since we are going back to the "parent" circuit which can never be new
             if (isExternalCall) {
-              this.stackDepth--
-              this.newCircuit = false
-              this.recording = this.recording!.parent
+              this.stackDepth--;
+              this.newCircuit = false;
+              this.recording = this.recording!.parent;
             }
-            await this.recordCall(name, args, r, timer.ms(), this.stackDepth)
-            return r
-          })
+            await this.recordCall(name, args, r, timer.ms(), this.stackDepth);
+            return r;
+          }) as ReturnType<typeof fn>;
         }
         // Once we leave the nested circuit, we decrease the stack depth and set newCircuit to false
         // since we are going back to the "parent" circuit which can never be new
         if (isExternalCall) {
-          this.stackDepth--
-          this.newCircuit = false
-          this.recording = this.recording!.parent
+          this.stackDepth--;
+          this.newCircuit = false;
+          this.recording = this.recording!.parent;
         }
-        void this.recordCall(name, args, result, timer.ms(), this.stackDepth)
-        return result
-      }
+        void this.recordCall(name, args, result, timer.ms(), this.stackDepth);
+        return result;
+      };
     }
 
-    return recordingCallback as ACIRCallback
+    return recordingCallback;
   }
 
   /**
@@ -227,16 +203,13 @@ export class CircuitRecorder {
    * @param callback - The original oracle circuit callback.
    * @returns A wrapped handler that records all oracle interactions which is to be provided to the ACVM.
    */
-  #wrapProtocolCircuitCallback(callback: InternalForeignCallHandler): InternalForeignCallHandler {
-    return async (
-      name: string,
-      inputs: InternalForeignCallInput[],
-    ): Promise<InternalForeignCallOutput[]> => {
-      const timer = new Timer()
-      const result = await callback(name, inputs)
-      await this.recordCall(name, inputs, result, timer.ms(), 0)
-      return result
-    }
+  #wrapProtocolCircuitCallback(callback: ForeignCallHandler): ForeignCallHandler {
+    return async (name: string, inputs: ForeignCallInput[]): Promise<ForeignCallOutput[]> => {
+      const timer = new Timer();
+      const result = await callback(name, inputs);
+      await this.recordCall(name, inputs, result, timer.ms(), 0);
+      return result;
+    };
   }
 
   /**
@@ -245,35 +218,29 @@ export class CircuitRecorder {
    * @param inputs - Input arguments
    * @param outputs - Output results
    */
-  recordCall(
-    name: string,
-    inputs: unknown[],
-    outputs: unknown,
-    time: number,
-    stackDepth: number,
-  ): Promise<OracleCall> {
+  recordCall(name: string, inputs: unknown[], outputs: unknown, time: number, stackDepth: number): Promise<OracleCall> {
     const entry = {
       name,
       inputs,
       outputs,
       time,
       stackDepth,
-    }
-    this.recording!.oracleCalls.push(entry)
-    return Promise.resolve(entry)
+    };
+    this.recording!.oracleCalls.push(entry);
+    return Promise.resolve(entry);
   }
 
   /**
    * Finalizes the recording by resetting the state and returning the recording object.
    */
   finish(): Promise<CircuitRecording> {
-    const result = this.recording
+    const result = this.recording;
     // If this is the top-level circuit recording, we reset the state for the next simulator call
     if (!result!.parent) {
-      this.newCircuit = true
-      this.recording = undefined
+      this.newCircuit = true;
+      this.recording = undefined;
     }
-    return Promise.resolve(result!)
+    return Promise.resolve(result!);
   }
 
   /**
@@ -281,13 +248,13 @@ export class CircuitRecorder {
    * @param error - The error that occurred during circuit execution
    */
   finishWithError(error: unknown): Promise<CircuitRecording> {
-    const result = this.recording
+    const result = this.recording;
     // If this is the top-level circuit recording, we reset the state for the next simulator call
     if (!result!.parent) {
-      this.newCircuit = true
-      this.recording = undefined
+      this.newCircuit = true;
+      this.recording = undefined;
     }
-    result!.error = JSON.stringify(error)
-    return Promise.resolve(result!)
+    result!.error = JSON.stringify(error);
+    return Promise.resolve(result!);
   }
 }

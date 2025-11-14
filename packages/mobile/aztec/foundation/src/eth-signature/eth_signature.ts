@@ -1,8 +1,5 @@
-// import { Buffer32 } from '@aztec/foundation/buffer';
-// import { BufferReader, serializeToBuffer } from '@aztec/foundation/serialize';
-
-import { Buffer32 } from '../buffer/index.js';
-import { BufferReader, serializeToBuffer } from '../serialize/index.js';
+import { Buffer32 } from '@aztec/foundation/buffer';
+import { BufferReader, serializeToBuffer } from '@aztec/foundation/serialize';
 
 import { z } from 'zod';
 
@@ -81,7 +78,7 @@ export class Signature {
   }
 
   static random(): Signature {
-    return new Signature(Buffer32.random(), Buffer32.random(), Math.floor(Math.random() * 2));
+    return new Signature(Buffer32.random(), Buffer32.random(), 1);
   }
 
   static empty(): Signature {

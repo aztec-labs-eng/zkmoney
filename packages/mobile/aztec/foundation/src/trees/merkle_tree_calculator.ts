@@ -1,4 +1,4 @@
-import { pedersenHash, sha256Trunc } from '../crypto/index.js';
+import { pedersenHash, sha256Trunc } from '@aztec/foundation/crypto';
 
 import type { AsyncHasher } from './hasher.js';
 import { MerkleTree } from './merkle_tree.js';

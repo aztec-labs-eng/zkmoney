@@ -1,10 +1,6 @@
-// import { Buffer32 } from '@aztec/foundation/buffer';
-// import { Secp256k1Signer, recoverAddress } from '@aztec/foundation/crypto';
-// import { Fr } from '@aztec/foundation/fields';
-
-import { Buffer32 } from '../buffer/index.js';
-import { Secp256k1Signer, recoverAddress } from '../crypto/index.js';
-import { Fr } from '../fields/index.js';
+import { Buffer32 } from '@aztec/foundation/buffer';
+import { Secp256k1Signer, recoverAddress } from '@aztec/foundation/crypto';
+import { Fr } from '@aztec/foundation/fields';
 
 import { Signature } from './eth_signature.js';
 

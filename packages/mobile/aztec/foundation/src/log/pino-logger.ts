@@ -3,7 +3,9 @@
  * This avoids the complex pino type issues while building
  */
 
-export type LogLevel = 'silent' | 'fatal' | 'error' | 'warn' | 'info' | 'verbose' | 'debug' | 'trace';
+export const LogLevels = ['silent', 'fatal', 'error', 'warn', 'info', 'verbose', 'debug', 'trace'] as const;
+
+export type LogLevel = (typeof LogLevels)[number];
 
 export interface Logger {
   silent: LogFn;
@@ -15,6 +17,7 @@ export interface Logger {
   debug: LogFn;
   trace: LogFn;
   level: string;
+  isLevelEnabled(level: LogLevel): boolean;
 }
 
 // LogFn type that's compatible with both pino-style and simple console.log-style functions
@@ -113,6 +116,10 @@ class SimpleLogger implements Logger {
   verbose = ((obj: any, msg?: string, ...args: any[]) => this.log('verbose', obj, msg, ...args)) as LogFn;
   debug = ((obj: any, msg?: string, ...args: any[]) => this.log('debug', obj, msg, ...args)) as LogFn;
   trace = ((obj: any, msg?: string, ...args: any[]) => this.log('trace', obj, msg, ...args)) as LogFn;
+
+  isLevelEnabled(level: LogLevel): boolean {
+    return logLevels[level] <= this.currentLevel;
+  }
 }
 
 // Global logger instance

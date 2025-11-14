@@ -22,10 +22,10 @@
     "test:jest": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}"
   },
   "dependencies": {
-    "@aztec/ethereum": "2.0.3",
+    "@aztec/ethereum": "3.0.0-devnet.2",
     "@aztec/foundation": "workspace:*",
-    "@aztec/native": "2.0.3",
-    "@aztec/stdlib": "2.0.3",
+    "@aztec/native": "3.0.0-devnet.2",
+    "@aztec/stdlib": "3.0.0-devnet.2",
     "idb": "^8.0.0",
     "lmdb": "^3.2.0",
     "msgpackr": "^1.11.5",
