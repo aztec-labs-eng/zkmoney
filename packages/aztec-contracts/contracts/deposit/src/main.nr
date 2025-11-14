@@ -7,12 +7,14 @@ use dep::aztec::macros::aztec;
 pub contract Deposit {
     use dep::aztec::{
         context::PrivateContext,
-        macros::{functions::{internal, private, public}, storage::storage},
+        macros::{functions::external, storage::storage},
         messages::message_delivery::MessageDelivery,
         note::{note_getter::get_note, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::address::AztecAddress,
-        state_vars::{DelayedPublicMutable, PrivateImmutable, PrivateMutable},
+        state_vars::{
+            DelayedPublicMutable, PrivateImmutable, PrivateMutable, storage::HasStorageSlot,
+        },
     };
 
     use dep::token::Token;
@@ -25,19 +27,19 @@ pub contract Deposit {
         private_mutable: PrivateMutable<ValueNote, Context>,
     }
 
-    #[private]
+    #[external("private")]
     fn deposit_private(from: AztecAddress, amount: u128, nonce: Field, asset: AztecAddress) {
         Token::at(asset)
             .transfer_private_to_private(from, context.this_address(), amount, nonce)
             .call(&mut context);
     }
 
-    #[private]
+    #[external("private")]
     fn get_shared_mutable() -> Field {
         storage.shared_mutable.get_current_value()
     }
 
-    #[private]
+    #[external("private")]
     fn get_private_immutable() -> Field {
         storage.private_immutable.get_note().value()
     }
@@ -51,9 +53,9 @@ pub contract Deposit {
     //     note.value()
     // }
 
-    #[private]
+    #[external("private")]
     fn get_private_mutable_no_emit() -> Field {
-        let storage_slot = storage.private_mutable.get_note().storage_slot;
+        let storage_slot = storage.private_mutable.get_storage_slot();
         let mut (authenticator_note, note_hash_for_read_request): (RetrievedNote<ValueNote>, Field)
              = get_note(&mut context, storage_slot);
 

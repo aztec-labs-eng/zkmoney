@@ -8,18 +8,24 @@ use dep::aztec::macros::aztec;
 
 #[aztec]
 contract AccountEscrow {
-  use dep::aztec::{
-        macros::{
-            functions::{initializer, internal, noinitcheck, private, public, utility, view},
-            storage::storage,
-            events::event,
-        },
-        messages::logs::note::encode_and_encrypt_note,
+    use dep::aztec::{
         event::event_interface::EventInterface,
-        note::{lifecycle::{destroy_note_unsafe}, note_getter::get_note, retrieved_note::RetrievedNote},
+        macros::{
+            events::event,
+            functions::{external, initializer, internal, view},
+            storage::storage,
+        },
+        messages::message_delivery::MessageDelivery,
+        note::{
+            lifecycle::destroy_note_unsafe, note_getter::get_note, retrieved_note::RetrievedNote,
+        },
         oracle::debug_log::{debug_log, debug_log_format},
+        protocol_types::{
+            address::AztecAddress,
+            storage::map::derive_storage_slot_in_map,
+            traits::{FromField, Serialize, ToField},
+        },
         state_vars::{Map, PrivateMutable, PublicMutable},
-        protocol_types::{traits::{ToField, FromField, Serialize}, address::AztecAddress, storage::map::derive_storage_slot_in_map},
     };
 
     use dep::token::Token;
@@ -27,144 +33,152 @@ contract AccountEscrow {
     use crate::notes::STSNote::STSNote;
 
     use dep::email_registry::{
-      jwt::{
-      verifyJwt::{verify_jwt, JWTInput},
-      lib::{compute_aud_hash},
-      helpers::{verify_public_key, emailHashFromBytes},
-    },
-      EmailRegistry
+        EmailRegistry,
+        jwt::{
+            helpers::{emailHashFromBytes, verify_public_key},
+            lib::compute_aud_hash,
+            verifyJwt::{JWTInput, verify_jwt},
+        },
     };
 
-
-    
     #[storage]
     struct Storage<Context> {
-      sts_notes: Map<Field, PrivateMutable<STSNote, Context>, Context>,
-      timestamp: PublicMutable<u64, Context>,
+        sts_notes: Map<Field, PrivateMutable<STSNote, Context>, Context>,
+        timestamp: PublicMutable<u64, Context>,
     }
 
     //will have an admin which will be set in the constructor for now
-    #[private]
+    #[external("private")]
     #[initializer]
     fn constructor(amount: u128, emailhash: Field, token: AztecAddress) {
+        //1. the sender to the account escrow
+        let sender = context.msg_sender().unwrap();
 
-      //1. the sender to the account escrow
-      let sender = context.msg_sender();
+        //2. the notes will be encrpyted to this address
+        let this = context.this_address();
 
-      //2. the notes will be encrpyted to this address
-      let this = context.this_address();
+        //3. create the note with the emailhash and the amount that the user will deposit.
+        let sts_note = STSNote::new(emailhash, amount, token, sender, this);
 
-      //3. create the note with the emailhash and the amount that the user will deposit.
-      let sts_note = STSNote::new(emailhash, amount, token, sender, this);
+        //4. emit the note
+        storage.sts_notes.at(emailhash).initialize(sts_note).emit(
+            this,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
+        );
 
-      //4. emit the note
-      storage.sts_notes.at(emailhash).initialize(sts_note).emit(encode_and_encrypt_note(&mut context, this));
+        //5. transfer the tokens to the account escrow,
+        // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
 
-      //5. transfer the tokens to the account escrow, 
-      // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
-
-      //include a timestamp here for the deposit for refunding
-      AccountEscrow::at(context.this_address()).add_timestamp().enqueue(&mut context);
+        //include a timestamp here for the deposit for refunding
+        AccountEscrow::at(context.this_address()).add_timestamp().enqueue(&mut context);
     }
 
-
-    #[private]
+    #[external("private")]
     fn claim(jwt: JWTInput, email_registry_address: AztecAddress) {
+        //2. verify the public keys
+        verify_public_key(
+            jwt.jwk_id,
+            jwt.public_key_limbs,
+            jwt.public_key_redc_limbs,
+            jwt.public_key_e,
+        );
 
-      //2. verify the public keys
-      verify_public_key(jwt.jwk_id, jwt.public_key_limbs, jwt.public_key_redc_limbs, jwt.public_key_e);
+        //3. extract the aud hash from the jwt
+        let aud_hash = compute_aud_hash(jwt.payload_json);
 
-      //3. extract the aud hash from the jwt
-      let aud_hash = compute_aud_hash(jwt.payload_json);
+        verify_jwt(jwt);
 
-      verify_jwt(jwt);
+        let emailhash = emailHashFromBytes(jwt.email_bytes);
 
-      let emailhash = emailHashFromBytes(jwt.email_bytes);
-
-      let storage_slot = derive_storage_slot_in_map(AccountEscrow::storage_layout().sts_notes.slot, emailhash);
-      let (prev_retrieved_note, note_hash_for_read_request): (RetrievedNote<STSNote>, Field) =
+        let storage_slot =
+            derive_storage_slot_in_map(AccountEscrow::storage_layout().sts_notes.slot, emailhash);
+        let (prev_retrieved_note, note_hash_for_read_request): (RetrievedNote<STSNote>, Field) =
             get_note(&mut context, storage_slot);
-      let note = prev_retrieved_note.note;
+        let note = prev_retrieved_note.note;
 
-      let sender = context.msg_sender();
-      
-      // Get token address and amount
-      let token_address = note.token;
-      let amount = note.amount;
-      
-      // Transfer tokens to the sender
-      Token::at(token_address).transfer_private_to_private(
-          context.this_address(), 
-          sender, 
-          amount, 
-          0
-      ).call(&mut context);
+        let sender = context.msg_sender().unwrap();
 
-      //destroy the note
-      destroy_note_unsafe(&mut context, prev_retrieved_note, note_hash_for_read_request);
+        // Get token address and amount
+        let token_address = note.token;
+        let amount = note.amount;
 
-      //enqueue a public check on the aud and jwk_id, see if cheaper can do this
-      AccountEscrow::at(context.this_address()).check_aud_jwk_id(jwt.jwk_id, aud_hash, email_registry_address).enqueue(&mut context);
+        // Transfer tokens to the sender
+        Token::at(token_address)
+            .transfer_private_to_private(context.this_address(), sender, amount, 0)
+            .call(&mut context);
+
+        //destroy the note
+        destroy_note_unsafe(
+            &mut context,
+            prev_retrieved_note,
+            note_hash_for_read_request,
+        );
+
+        //enqueue a public check on the aud and jwk_id, see if cheaper can do this
+        AccountEscrow::at(context.this_address())
+            .check_aud_jwk_id(jwt.jwk_id, aud_hash, email_registry_address)
+            .enqueue(&mut context);
     }
 
     //enqueue a public check on the aud and jwk_id, see if cheaper can do this
-    #[public]
+    #[external("public")]
     #[internal]
     fn check_aud_jwk_id(jwk_id: Field, aud_hash: Field, email_registry_address: AztecAddress) {
-      let is_valid_jwk_id_and_aud = EmailRegistry::at(email_registry_address).is_aud_and_jwk_id_allowed(jwk_id, aud_hash).view(&mut context);
+        let is_valid_jwk_id_and_aud = EmailRegistry::at(email_registry_address)
+            .is_aud_and_jwk_id_allowed(jwk_id, aud_hash)
+            .view(&mut context);
 
-      assert(is_valid_jwk_id_and_aud, "invalid jwk_id or aud");
+        assert(is_valid_jwk_id_and_aud, "invalid jwk_id or aud");
     }
 
-    #[public]
+    #[external("public")]
     #[internal]
     fn add_timestamp() {
-      let timestamp = context.timestamp();
-      storage.timestamp.write(timestamp);
+        let timestamp = context.timestamp();
+        storage.timestamp.write(timestamp);
     }
 
     //logic to claim back if needed
-    #[private]
+    #[external("private")]
     fn refund_deposit(emailhash: Field) {
-      //email hash is there so if you have deposited multiple notes you can recover the ones that you want
+        //email hash is there so if you have deposited multiple notes you can recover the ones that you want
 
-      //1. the sender is the msg.sender
-      let sender = context.msg_sender();
+        //1. the sender is the msg.sender
+        let sender = context.msg_sender().unwrap();
 
-      let storage_slot = derive_storage_slot_in_map(AccountEscrow::storage_layout().sts_notes.slot, emailhash);
-      let (prev_retrieved_note, note_hash_for_read_request): (RetrievedNote<STSNote>, Field) =
+        let storage_slot =
+            derive_storage_slot_in_map(AccountEscrow::storage_layout().sts_notes.slot, emailhash);
+        let (prev_retrieved_note, note_hash_for_read_request): (RetrievedNote<STSNote>, Field) =
             get_note(&mut context, storage_slot);
 
-      let note = prev_retrieved_note.note;
+        let note = prev_retrieved_note.note;
 
-      let token_address = note.token;
-      let amount = note.amount;
-          
-      // Transfer tokens back to the sender
-      Token::at(token_address).transfer_private_to_private(
-        context.this_address(), 
-        sender,
-        amount, 
-        0
-      ).call(&mut context); 
+        let token_address = note.token;
+        let amount = note.amount;
 
-      //destroy the note
-      destroy_note_unsafe(&mut context, prev_retrieved_note, note_hash_for_read_request);
+        // Transfer tokens back to the sender
+        Token::at(token_address)
+            .transfer_private_to_private(context.this_address(), sender, amount, 0)
+            .call(&mut context);
 
-      //check the timestamp to see if the deposit is refundable
-      AccountEscrow::at(context.this_address()).check_timestamp().enqueue(&mut context);
+        //destroy the note
+        destroy_note_unsafe(
+            &mut context,
+            prev_retrieved_note,
+            note_hash_for_read_request,
+        );
+
+        //check the timestamp to see if the deposit is refundable
+        AccountEscrow::at(context.this_address()).check_timestamp().enqueue(&mut context);
     }
 
-    #[public]
+    #[external("public")]
     fn check_timestamp() {
-      let allowed_time = 100;
-      let deposit_timestamp = storage.timestamp.read();
-      let current_timestamp = context.timestamp();
+        let allowed_time = 100;
+        let deposit_timestamp = storage.timestamp.read();
+        let current_timestamp = context.timestamp();
 
-      assert(
-          current_timestamp >= deposit_timestamp + allowed_time,
-          "Refund is not allowed yet"
-      );
+        assert(current_timestamp >= deposit_timestamp + allowed_time, "Refund is not allowed yet");
     }
 
 }
