@@ -1,20 +1,21 @@
 import {
   MAX_CONTRACT_CLASS_LOGS_PER_TX,
+  MAX_ENQUEUED_CALLS_PER_TX,
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
   MAX_PRIVATE_LOGS_PER_TX,
+  MAX_PROTOCOL_CONTRACTS,
   PRIVATE_LOG_SIZE_IN_FIELDS,
-  PUBLIC_LOG_SIZE_IN_FIELDS,
-} from "@aztec/constants"
-import { EthAddress } from "@aztec/foundation/eth-address"
-import { Fr, GrumpkinScalar, Point } from "@aztec/foundation/fields"
-import { type Serializable, type Tuple, assertLength, mapTuple } from "@aztec/foundation/serialize"
-import type { MembershipWitness } from "@aztec/foundation/trees"
-import { FunctionSelector } from "@aztec/stdlib/abi"
-import type { PublicDataWrite } from "@aztec/stdlib/avm"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
+} from '@aztec/constants';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { Fr, GrumpkinScalar, Point } from '@aztec/foundation/fields';
+import { type Serializable, type Tuple, assertLength, mapTuple } from '@aztec/foundation/serialize';
+import type { MembershipWitness } from '@aztec/foundation/trees';
+import { FunctionSelector } from '@aztec/stdlib/abi';
+import type { PublicDataWrite } from '@aztec/stdlib/avm';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { Gas, GasFees, GasSettings } from '@aztec/stdlib/gas';
 import {
   ClaimedLengthArray,
   CountedLogHash,
@@ -28,37 +29,36 @@ import {
   PublicCallRequestArrayLengths,
   ScopedCountedLogHash,
   ScopedLogHash,
-} from "@aztec/stdlib/kernel"
-import { PrivateLog, PublicLog } from "@aztec/stdlib/logs"
+} from '@aztec/stdlib/kernel';
+import { PrivateLog } from '@aztec/stdlib/logs';
 import {
   CountedL2ToL1Message,
   L2ToL1Message,
   ScopedCountedL2ToL1Message,
   ScopedL2ToL1Message,
-} from "@aztec/stdlib/messaging"
+} from '@aztec/stdlib/messaging';
 import {
   AppendOnlyTreeSnapshot,
   type NullifierLeafPreimage,
-  type ProtocolContractLeafPreimage,
   type PublicDataTreeLeafPreimage,
-} from "@aztec/stdlib/trees"
+} from '@aztec/stdlib/trees';
 import {
   BlockHeader,
-  ContentCommitment,
   GlobalVariables,
   PartialStateReference,
+  PrivateTxConstantData,
+  ProtocolContracts,
   StateReference,
   TxConstantData,
   TxContext,
-} from "@aztec/stdlib/tx"
-import type { UInt64 } from "@aztec/stdlib/types"
-import type { VerificationKeyAsFields, VkData } from "@aztec/stdlib/vks"
+} from '@aztec/stdlib/tx';
+import type { UInt64 } from '@aztec/stdlib/types';
+import type { VerificationKeyAsFields, VkData } from '@aztec/stdlib/vks';
 
 import type {
   AppendOnlyTreeSnapshot as AppendOnlyTreeSnapshotNoir,
   BlockHeader as BlockHeaderNoir,
   ClaimedLengthArray as ClaimedLengthArrayNoir,
-  ContentCommitment as ContentCommitmentNoir,
   Counted,
   FixedLengthArray,
   FunctionSelector as FunctionSelectorNoir,
@@ -69,7 +69,6 @@ import type {
   EmbeddedCurveScalar as GrumpkinScalarNoir,
   L2ToL1Message as L2ToL1MessageNoir,
   LogHash as LogHashNoir,
-  Log as LogNoir,
   MembershipWitness as MembershipWitnessNoir,
   AztecAddress as NoirAztecAddress,
   EthAddress as NoirEthAddress,
@@ -78,16 +77,17 @@ import type {
   NullifierLeafPreimage as NullifierLeafPreimageNoir,
   Option as OptionalNumberNoir,
   PartialStateReference as PartialStateReferenceNoir,
+  Log as PrivateLogNoir,
   PrivateToPublicAccumulatedData as PrivateToPublicAccumulatedDataNoir,
   PrivateToPublicKernelCircuitPublicInputs as PrivateToPublicKernelCircuitPublicInputsNoir,
   PrivateToRollupAccumulatedData as PrivateToRollupAccumulatedDataNoir,
   PrivateToRollupKernelCircuitPublicInputs as PrivateToRollupKernelCircuitPublicInputsNoir,
-  ProtocolContractLeafPreimage as ProtocolContractLeafPreimageNoir,
+  PrivateTxConstantData as PrivateTxConstantDataNoir,
+  ProtocolContracts as ProtocolContractsNoir,
   PublicCallRequestArrayLengths as PublicCallRequestArrayLengthsNoir,
   PublicCallRequest as PublicCallRequestNoir,
   PublicDataTreeLeafPreimage as PublicDataTreeLeafPreimageNoir,
   PublicDataWrite as PublicDataWriteNoir,
-  PublicLog as PublicLogNoir,
   Scoped,
   StateReference as StateReferenceNoir,
   TxConstantData as TxConstantDataNoir,
@@ -95,8 +95,7 @@ import type {
   u64 as U64Noir,
   VerificationKey as VerificationKeyNoir,
   VkData as VkDataNoir,
-} from "@aztec/noir-protocol-circuits-types/types"
-// } from '../types/index.js';
+} from './types.js';
 
 /* eslint-disable camelcase */
 
@@ -106,7 +105,7 @@ import type {
  * @returns The noir field.
  */
 export function mapFieldToNoir(field: Fr): NoirField {
-  return field.toString()
+  return field.toString();
 }
 
 /**
@@ -115,7 +114,7 @@ export function mapFieldToNoir(field: Fr): NoirField {
  * @returns The fr.
  */
 export function mapFieldFromNoir(field: NoirField): Fr {
-  return Fr.fromHexString(field)
+  return Fr.fromHexString(field);
 }
 
 /**
@@ -124,7 +123,7 @@ export function mapFieldFromNoir(field: NoirField): Fr {
  * @returns The noir field.
  */
 export function mapBigIntToNoir(bigInt: bigint): NoirField {
-  return new Fr(bigInt).toString()
+  return new Fr(bigInt).toString();
 }
 
 /**
@@ -133,25 +132,25 @@ export function mapBigIntToNoir(bigInt: bigint): NoirField {
  * @returns The bigint.
  */
 export function mapBigIntFromNoir(field: NoirField): bigint {
-  return Fr.fromHexString(field).toBigInt()
+  return Fr.fromHexString(field).toBigInt();
 }
 
 /** Maps a field to a noir wrapped field type (ie any type implemented as struct with an inner Field). */
 export function mapWrappedFieldToNoir(field: Fr): { inner: NoirField } {
-  return { inner: mapFieldToNoir(field) }
+  return { inner: mapFieldToNoir(field) };
 }
 
 /** Maps a noir wrapped field type (ie any type implemented as struct with an inner Field) to a typescript field. */
 export function mapWrappedFieldFromNoir(wrappedField: { inner: NoirField }): Fr {
-  return mapFieldFromNoir(wrappedField.inner)
+  return mapFieldFromNoir(wrappedField.inner);
 }
 
 export function mapU64ToNoir(u64: UInt64): U64Noir {
-  return mapBigIntToNoir(u64)
+  return mapBigIntToNoir(u64);
 }
 
 export function mapU64FromNoir(u64: U64Noir): UInt64 {
-  return mapBigIntFromNoir(u64)
+  return mapBigIntFromNoir(u64);
 }
 
 /**
@@ -160,11 +159,11 @@ export function mapU64FromNoir(u64: U64Noir): UInt64 {
  * @returns The number
  */
 export function mapNumberFromNoir(number: NoirField): number {
-  return Number(Fr.fromHexString(number).toBigInt())
+  return Number(Fr.fromHexString(number).toBigInt());
 }
 
 export function mapNumberToNoir(number: number): NoirField {
-  return new Fr(BigInt(number)).toString()
+  return new Fr(BigInt(number)).toString();
 }
 
 /**
@@ -177,7 +176,7 @@ export function mapPointToNoir(point: Point): NoirPoint {
     x: mapFieldToNoir(point.x),
     y: mapFieldToNoir(point.y),
     is_infinite: point.isInfinite,
-  }
+  };
 }
 
 /**
@@ -186,7 +185,7 @@ export function mapPointToNoir(point: Point): NoirPoint {
  * @returns The point.
  */
 export function mapPointFromNoir(point: NoirPoint): Point {
-  return new Point(mapFieldFromNoir(point.x), mapFieldFromNoir(point.y), point.is_infinite)
+  return new Point(mapFieldFromNoir(point.x), mapFieldFromNoir(point.y), point.is_infinite);
 }
 
 /**
@@ -198,7 +197,7 @@ export function mapGrumpkinScalarToNoir(privateKey: GrumpkinScalar): GrumpkinSca
   return {
     hi: mapFieldToNoir(privateKey.hi),
     lo: mapFieldToNoir(privateKey.lo),
-  }
+  };
 }
 
 /**
@@ -207,10 +206,7 @@ export function mapGrumpkinScalarToNoir(privateKey: GrumpkinScalar): GrumpkinSca
  * @returns The GrumpkinScalar.
  */
 export function mapGrumpkinScalarFromNoir(privateKey: GrumpkinScalarNoir): GrumpkinScalar {
-  return GrumpkinScalar.fromHighLow(
-    mapFieldFromNoir(privateKey.hi),
-    mapFieldFromNoir(privateKey.lo),
-  )
+  return GrumpkinScalar.fromHighLow(mapFieldFromNoir(privateKey.hi), mapFieldFromNoir(privateKey.lo));
 }
 
 /**
@@ -221,7 +217,7 @@ export function mapGrumpkinScalarFromNoir(privateKey: GrumpkinScalarNoir): Grump
 export function mapAztecAddressToNoir(address: AztecAddress): NoirAztecAddress {
   return {
     inner: mapFieldToNoir(address.toField()),
-  }
+  };
 }
 
 /**
@@ -230,7 +226,7 @@ export function mapAztecAddressToNoir(address: AztecAddress): NoirAztecAddress {
  * @returns The aztec address.
  */
 export function mapAztecAddressFromNoir(address: NoirAztecAddress): AztecAddress {
-  return AztecAddress.fromField(mapFieldFromNoir(address.inner))
+  return AztecAddress.fromField(mapFieldFromNoir(address.inner));
 }
 
 /**
@@ -241,7 +237,7 @@ export function mapAztecAddressFromNoir(address: NoirAztecAddress): AztecAddress
 export function mapEthAddressToNoir(address: EthAddress): NoirEthAddress {
   return {
     inner: mapFieldToNoir(address.toField()),
-  }
+  };
 }
 
 /**
@@ -250,21 +246,21 @@ export function mapEthAddressToNoir(address: EthAddress): NoirEthAddress {
  * @returns The eth address.
  */
 export function mapEthAddressFromNoir(address: NoirEthAddress): EthAddress {
-  return EthAddress.fromField(mapFieldFromNoir(address.inner))
+  return EthAddress.fromField(mapFieldFromNoir(address.inner));
 }
 
 export function mapGasFromNoir(gasUsed: GasNoir): Gas {
   return Gas.from({
     daGas: mapNumberFromNoir(gasUsed.da_gas),
     l2Gas: mapNumberFromNoir(gasUsed.l2_gas),
-  })
+  });
 }
 
 export function mapGasToNoir(gasUsed: Gas): GasNoir {
   return {
     da_gas: mapNumberToNoir(gasUsed.daGas),
     l2_gas: mapNumberToNoir(gasUsed.l2Gas),
-  }
+  };
 }
 
 export function mapGasSettingsFromNoir(gasSettings: GasSettingsNoir): GasSettings {
@@ -273,7 +269,7 @@ export function mapGasSettingsFromNoir(gasSettings: GasSettingsNoir): GasSetting
     mapGasFromNoir(gasSettings.teardown_gas_limits),
     mapGasFeesFromNoir(gasSettings.max_fees_per_gas),
     mapGasFeesFromNoir(gasSettings.max_priority_fees_per_gas),
-  )
+  );
 }
 
 export function mapGasSettingsToNoir(gasSettings: GasSettings): GasSettingsNoir {
@@ -282,53 +278,32 @@ export function mapGasSettingsToNoir(gasSettings: GasSettings): GasSettingsNoir 
     teardown_gas_limits: mapGasToNoir(gasSettings.teardownGasLimits),
     max_fees_per_gas: mapGasFeesToNoir(gasSettings.maxFeesPerGas),
     max_priority_fees_per_gas: mapGasFeesToNoir(gasSettings.maxPriorityFeesPerGas),
-  }
+  };
 }
 
 export function mapGasFeesToNoir(gasFees: GasFees): GasFeesNoir {
   return {
     fee_per_da_gas: mapBigIntToNoir(gasFees.feePerDaGas),
     fee_per_l2_gas: mapBigIntToNoir(gasFees.feePerL2Gas),
-  }
+  };
 }
 
 export function mapGasFeesFromNoir(gasFees: GasFeesNoir): GasFees {
-  return new GasFees(
-    mapBigIntFromNoir(gasFees.fee_per_da_gas),
-    mapBigIntFromNoir(gasFees.fee_per_l2_gas),
-  )
+  return new GasFees(mapBigIntFromNoir(gasFees.fee_per_da_gas), mapBigIntFromNoir(gasFees.fee_per_l2_gas));
 }
 
-export function mapPrivateLogToNoir(log: PrivateLog): LogNoir<typeof PRIVATE_LOG_SIZE_IN_FIELDS> {
+export function mapPrivateLogToNoir(log: PrivateLog): PrivateLogNoir {
   return {
     fields: mapTuple(log.fields, mapFieldToNoir),
     length: mapNumberToNoir(log.emittedLength),
-  }
+  };
 }
 
-export function mapPrivateLogFromNoir(log: LogNoir<typeof PRIVATE_LOG_SIZE_IN_FIELDS>) {
+export function mapPrivateLogFromNoir(log: PrivateLogNoir) {
   return new PrivateLog(
     mapTupleFromNoir(log.fields, PRIVATE_LOG_SIZE_IN_FIELDS, mapFieldFromNoir),
     mapNumberFromNoir(log.length),
-  )
-}
-
-export function mapPublicLogToNoir(log: PublicLog): PublicLogNoir {
-  return {
-    contract_address: mapAztecAddressToNoir(log.contractAddress),
-    log: {
-      fields: mapTuple(log.fields, mapFieldToNoir),
-      length: mapNumberToNoir(log.emittedLength),
-    },
-  }
-}
-
-export function mapPublicLogFromNoir(log: PublicLogNoir) {
-  return new PublicLog(
-    mapAztecAddressFromNoir(log.contract_address),
-    mapTupleFromNoir(log.log.fields, PUBLIC_LOG_SIZE_IN_FIELDS, mapFieldFromNoir),
-    mapNumberFromNoir(log.log.length),
-  )
+  );
 }
 
 /**
@@ -344,36 +319,32 @@ export function mapTupleFromNoir<T, N extends number, M>(
   mapper: (item: T) => M,
 ): Tuple<M, N> {
   if (noirArray.length != length) {
-    throw new Error(`Expected ${length} items, got ${noirArray.length}`)
+    throw new Error(`Expected ${length} items, got ${noirArray.length}`);
   }
-  return Array.from({ length }, (_, idx) => mapper(noirArray[idx])) as Tuple<M, N>
+  return Array.from({ length }, (_, idx) => mapper(noirArray[idx])) as Tuple<M, N>;
 }
 
 export function mapTupleToNoir<T, M, N extends number>(
   tuple: Tuple<T, N>,
   mapper: (item: T) => M,
 ): FixedLengthArray<M, N> {
-  return mapTuple(tuple, mapper) as FixedLengthArray<M, N>
+  return mapTuple(tuple, mapper) as FixedLengthArray<M, N>;
 }
 
 export function mapFieldArrayToNoir<N extends number>(
   array: Fr[],
   length: N = array.length as N,
 ): FixedLengthArray<string, N> {
-  return mapTupleToNoir(assertLength(array, length), mapFieldToNoir)
+  return mapTupleToNoir(assertLength(array, length), mapFieldToNoir);
 }
 
 export function mapClaimedLengthArrayFromNoir<T extends Serializable, N extends number, S>(
   claimedLengthArray: ClaimedLengthArrayNoir<N, S>,
   mapper: (item: S) => T,
 ): ClaimedLengthArray<T, N> {
-  const array = mapTupleFromNoir(
-    claimedLengthArray.array,
-    claimedLengthArray.array.length,
-    mapper,
-  ) as Tuple<T, N>
-  const claimedLength = mapNumberFromNoir(claimedLengthArray.length)
-  return new ClaimedLengthArray(array, claimedLength)
+  const array = mapTupleFromNoir(claimedLengthArray.array, claimedLengthArray.array.length, mapper) as Tuple<T, N>;
+  const claimedLength = mapNumberFromNoir(claimedLengthArray.length);
+  return new ClaimedLengthArray(array, claimedLength);
 }
 
 export function mapClaimedLengthArrayToNoir<T extends Serializable, N extends number, S>(
@@ -383,7 +354,7 @@ export function mapClaimedLengthArrayToNoir<T extends Serializable, N extends nu
   return {
     array: mapTupleToNoir(claimedLengthArray.array, mapper),
     length: mapNumberToNoir(claimedLengthArray.claimedLength),
-  }
+  };
 }
 
 /**
@@ -391,13 +362,11 @@ export function mapClaimedLengthArrayToNoir<T extends Serializable, N extends nu
  * @param snapshot - The stdlib AOT snapshot.
  * @returns The noir AOT snapshot.
  */
-export function mapAppendOnlyTreeSnapshotFromNoir(
-  snapshot: AppendOnlyTreeSnapshotNoir,
-): AppendOnlyTreeSnapshot {
+export function mapAppendOnlyTreeSnapshotFromNoir(snapshot: AppendOnlyTreeSnapshotNoir): AppendOnlyTreeSnapshot {
   return new AppendOnlyTreeSnapshot(
     mapFieldFromNoir(snapshot.root),
     mapNumberFromNoir(snapshot.next_available_leaf_index),
-  )
+  );
 }
 
 /**
@@ -405,41 +374,11 @@ export function mapAppendOnlyTreeSnapshotFromNoir(
  * @param snapshot - The noir AOT snapshot.
  * @returns The stdlib AOT snapshot.
  */
-export function mapAppendOnlyTreeSnapshotToNoir(
-  snapshot: AppendOnlyTreeSnapshot,
-): AppendOnlyTreeSnapshotNoir {
+export function mapAppendOnlyTreeSnapshotToNoir(snapshot: AppendOnlyTreeSnapshot): AppendOnlyTreeSnapshotNoir {
   return {
     root: mapFieldToNoir(snapshot.root),
     next_available_leaf_index: mapFieldToNoir(new Fr(snapshot.nextAvailableLeafIndex)),
-  }
-}
-
-/**
- * Maps a content commitment to Noir
- *
- */
-export function mapContentCommitmentToNoir(
-  contentCommitment: ContentCommitment,
-): ContentCommitmentNoir {
-  return {
-    blobs_hash: mapFieldToNoir(contentCommitment.blobsHash),
-    in_hash: mapFieldToNoir(contentCommitment.inHash),
-    out_hash: mapFieldToNoir(contentCommitment.outHash),
-  }
-}
-
-/**
- * Maps a content commitment to Noir
- *
- */
-export function mapContentCommitmentFromNoir(
-  contentCommitment: ContentCommitmentNoir,
-): ContentCommitment {
-  return new ContentCommitment(
-    mapFieldFromNoir(contentCommitment.blobs_hash),
-    mapFieldFromNoir(contentCommitment.in_hash),
-    mapFieldFromNoir(contentCommitment.out_hash),
-  )
+  };
 }
 
 /**
@@ -447,15 +386,15 @@ export function mapContentCommitmentFromNoir(
  * @param header - The block header.
  * @returns BlockHeader.
  */
-export function mapHeaderToNoir(header: BlockHeader): BlockHeaderNoir {
+export function mapBlockHeaderToNoir(header: BlockHeader): BlockHeaderNoir {
   return {
     last_archive: mapAppendOnlyTreeSnapshotToNoir(header.lastArchive),
-    content_commitment: mapContentCommitmentToNoir(header.contentCommitment),
     state: mapStateReferenceToNoir(header.state),
+    sponge_blob_hash: mapFieldToNoir(header.spongeBlobHash),
     global_variables: mapGlobalVariablesToNoir(header.globalVariables),
     total_fees: mapFieldToNoir(header.totalFees),
     total_mana_used: mapFieldToNoir(header.totalManaUsed),
-  }
+  };
 }
 
 /**
@@ -463,26 +402,26 @@ export function mapHeaderToNoir(header: BlockHeader): BlockHeaderNoir {
  * @param header - The block header.
  * @returns BlockHeader.
  */
-export function mapHeaderFromNoir(header: BlockHeaderNoir): BlockHeader {
+export function mapBlockHeaderFromNoir(header: BlockHeaderNoir): BlockHeader {
   return new BlockHeader(
     mapAppendOnlyTreeSnapshotFromNoir(header.last_archive),
-    mapContentCommitmentFromNoir(header.content_commitment),
     mapStateReferenceFromNoir(header.state),
+    mapFieldFromNoir(header.sponge_blob_hash),
     mapGlobalVariablesFromNoir(header.global_variables),
     mapFieldFromNoir(header.total_fees),
     mapFieldFromNoir(header.total_mana_used),
-  )
+  );
 }
 
 export function mapOptionalNumberToNoir(option: OptionalNumber): OptionalNumberNoir {
   return {
     _is_some: option.isSome,
     _value: mapNumberToNoir(option.value),
-  }
+  };
 }
 
 export function mapOptionalNumberFromNoir(option: OptionalNumberNoir) {
-  return new OptionalNumber(option._is_some, mapNumberFromNoir(option._value))
+  return new OptionalNumber(option._is_some, mapNumberFromNoir(option._value));
 }
 
 /**
@@ -494,46 +433,36 @@ function mapL2ToL1MessageToNoir(message: L2ToL1Message): L2ToL1MessageNoir {
   return {
     recipient: mapEthAddressToNoir(message.recipient),
     content: mapFieldToNoir(message.content),
-  }
+  };
 }
 
 function mapL2ToL1MessageFromNoir(message: L2ToL1MessageNoir) {
-  return new L2ToL1Message(
-    mapEthAddressFromNoir(message.recipient),
-    mapFieldFromNoir(message.content),
-  )
+  return new L2ToL1Message(mapEthAddressFromNoir(message.recipient), mapFieldFromNoir(message.content));
 }
 
-export function mapCountedL2ToL1MessageToNoir(
-  message: CountedL2ToL1Message,
-): Counted<L2ToL1MessageNoir> {
+export function mapCountedL2ToL1MessageToNoir(message: CountedL2ToL1Message): Counted<L2ToL1MessageNoir> {
   return {
     inner: mapL2ToL1MessageToNoir(message.message),
     counter: mapNumberToNoir(message.counter),
-  }
+  };
 }
 
 function mapCountedL2ToL1MessageFromNoir(message: Counted<L2ToL1MessageNoir>) {
-  return new CountedL2ToL1Message(
-    mapL2ToL1MessageFromNoir(message.inner),
-    mapNumberFromNoir(message.counter),
-  )
+  return new CountedL2ToL1Message(mapL2ToL1MessageFromNoir(message.inner), mapNumberFromNoir(message.counter));
 }
 
-export function mapScopedL2ToL1MessageToNoir(
-  message: ScopedL2ToL1Message,
-): Scoped<L2ToL1MessageNoir> {
+export function mapScopedL2ToL1MessageToNoir(message: ScopedL2ToL1Message): Scoped<L2ToL1MessageNoir> {
   return {
     inner: mapL2ToL1MessageToNoir(message.message),
     contract_address: mapAztecAddressToNoir(message.contractAddress),
-  }
+  };
 }
 
 export function mapScopedL2ToL1MessageFromNoir(message: Scoped<L2ToL1MessageNoir>) {
   return new ScopedL2ToL1Message(
     mapL2ToL1MessageFromNoir(message.inner),
     mapAztecAddressFromNoir(message.contract_address),
-  )
+  );
 }
 
 export function mapScopedCountedL2ToL1MessageToNoir(
@@ -542,14 +471,14 @@ export function mapScopedCountedL2ToL1MessageToNoir(
   return {
     inner: mapCountedL2ToL1MessageToNoir(message.inner),
     contract_address: mapAztecAddressToNoir(message.contractAddress),
-  }
+  };
 }
 
 export function mapScopedCountedL2ToL1MessageFromNoir(message: Scoped<Counted<L2ToL1MessageNoir>>) {
   return new ScopedCountedL2ToL1Message(
     mapCountedL2ToL1MessageFromNoir(message.inner),
     mapAztecAddressFromNoir(message.contract_address),
-  )
+  );
 }
 
 /**
@@ -557,12 +486,10 @@ export function mapScopedCountedL2ToL1MessageFromNoir(message: Scoped<Counted<L2
  * @param functionSelector - The function selector.
  * @returns The noir function selector.
  */
-export function mapFunctionSelectorToNoir(
-  functionSelector: FunctionSelector,
-): FunctionSelectorNoir {
+export function mapFunctionSelectorToNoir(functionSelector: FunctionSelector): FunctionSelectorNoir {
   return {
     inner: mapFieldToNoir(functionSelector.toField()),
-  }
+  };
 }
 
 /**
@@ -570,10 +497,8 @@ export function mapFunctionSelectorToNoir(
  * @param functionSelector - The noir function selector.
  * @returns The function selector.
  */
-export function mapFunctionSelectorFromNoir(
-  functionSelector: FunctionSelectorNoir,
-): FunctionSelector {
-  return FunctionSelector.fromField(mapFieldFromNoir(functionSelector.inner))
+export function mapFunctionSelectorFromNoir(functionSelector: FunctionSelectorNoir): FunctionSelector {
+  return FunctionSelector.fromField(mapFieldFromNoir(functionSelector.inner));
 }
 
 export function mapPublicCallRequestFromNoir(request: PublicCallRequestNoir) {
@@ -582,7 +507,7 @@ export function mapPublicCallRequestFromNoir(request: PublicCallRequestNoir) {
     mapAztecAddressFromNoir(request.contract_address),
     request.is_static_call,
     mapFieldFromNoir(request.calldata_hash),
-  )
+  );
 }
 
 export function mapPublicCallRequestToNoir(request: PublicCallRequest): PublicCallRequestNoir {
@@ -591,7 +516,7 @@ export function mapPublicCallRequestToNoir(request: PublicCallRequest): PublicCa
     contract_address: mapAztecAddressToNoir(request.contractAddress),
     is_static_call: request.isStaticCall,
     calldata_hash: mapFieldToNoir(request.calldataHash),
-  }
+  };
 }
 
 export function mapPublicCallRequestArrayLengthsToNoir(
@@ -601,7 +526,7 @@ export function mapPublicCallRequestArrayLengthsToNoir(
     setup_calls: mapNumberToNoir(lengths.setupCalls),
     app_logic_calls: mapNumberToNoir(lengths.appLogicCalls),
     teardown_call: lengths.teardownCall,
-  }
+  };
 }
 
 export function mapVerificationKeyToNoir<N extends number>(
@@ -609,12 +534,12 @@ export function mapVerificationKeyToNoir<N extends number>(
   length: N,
 ): VerificationKeyNoir<N> {
   if (key.key.length !== length) {
-    throw new Error(`Expected ${length} fields, got ${key.key.length}`)
+    throw new Error(`Expected ${length} fields, got ${key.key.length}`);
   }
   return {
     key: key.key.map(mapFieldToNoir) as FixedLengthArray<NoirField, N>,
     hash: mapFieldToNoir(key.hash),
-  }
+  };
 }
 
 export function mapVkDataToNoir<N extends number>(vkData: VkData, length: N): VkDataNoir<N> {
@@ -622,7 +547,7 @@ export function mapVkDataToNoir<N extends number>(vkData: VkData, length: N): Vk
     vk: mapVerificationKeyToNoir<N>(vkData.vk.keyAsFields, length),
     leaf_index: mapFieldToNoir(new Fr(vkData.leafIndex)),
     sibling_path: mapTuple(vkData.siblingPath, mapFieldToNoir),
-  }
+  };
 }
 
 /**
@@ -640,7 +565,7 @@ export function mapGlobalVariablesToNoir(globalVariables: GlobalVariables): Glob
     coinbase: mapEthAddressToNoir(globalVariables.coinbase),
     fee_recipient: mapAztecAddressToNoir(globalVariables.feeRecipient),
     gas_fees: mapGasFeesToNoir(globalVariables.gasFees),
-  }
+  };
 }
 
 /**
@@ -658,7 +583,7 @@ export function mapGlobalVariablesFromNoir(globalVariables: GlobalVariablesNoir)
     mapEthAddressFromNoir(globalVariables.coinbase),
     mapAztecAddressFromNoir(globalVariables.fee_recipient),
     mapGasFeesFromNoir(globalVariables.gas_fees),
-  )
+  );
 }
 
 /**
@@ -670,7 +595,7 @@ export function mapStateReferenceToNoir(stateReference: StateReference): StateRe
   return {
     l1_to_l2_message_tree: mapAppendOnlyTreeSnapshotToNoir(stateReference.l1ToL2MessageTree),
     partial: mapPartialStateReferenceToNoir(stateReference.partial),
-  }
+  };
 }
 
 /**
@@ -682,7 +607,7 @@ export function mapStateReferenceFromNoir(stateReference: StateReferenceNoir): S
   return new StateReference(
     mapAppendOnlyTreeSnapshotFromNoir(stateReference.l1_to_l2_message_tree),
     mapPartialStateReferenceFromNoir(stateReference.partial),
-  )
+  );
 }
 
 /**
@@ -697,7 +622,7 @@ export function mapPartialStateReferenceToNoir(
     note_hash_tree: mapAppendOnlyTreeSnapshotToNoir(partialStateReference.noteHashTree),
     nullifier_tree: mapAppendOnlyTreeSnapshotToNoir(partialStateReference.nullifierTree),
     public_data_tree: mapAppendOnlyTreeSnapshotToNoir(partialStateReference.publicDataTree),
-  }
+  };
 }
 
 /**
@@ -712,7 +637,7 @@ export function mapPartialStateReferenceFromNoir(
     mapAppendOnlyTreeSnapshotFromNoir(partialStateReference.note_hash_tree),
     mapAppendOnlyTreeSnapshotFromNoir(partialStateReference.nullifier_tree),
     mapAppendOnlyTreeSnapshotFromNoir(partialStateReference.public_data_tree),
-  )
+  );
 }
 
 /**
@@ -727,49 +652,27 @@ export function mapNullifierLeafPreimageToNoir(
     nullifier: mapFieldToNoir(nullifierLeafPreimage.leaf.nullifier),
     next_nullifier: mapFieldToNoir(nullifierLeafPreimage.nextKey),
     next_index: mapNumberToNoir(Number(nullifierLeafPreimage.nextIndex)),
-  }
+  };
 }
 
 /**
  * Maps a leaf preimage of the public data tree to noir.
  */
-export function mapPublicDataTreePreimageToNoir(
-  preimage: PublicDataTreeLeafPreimage,
-): PublicDataTreeLeafPreimageNoir {
+export function mapPublicDataTreePreimageToNoir(preimage: PublicDataTreeLeafPreimage): PublicDataTreeLeafPreimageNoir {
   return {
     slot: mapFieldToNoir(preimage.leaf.slot),
     value: mapFieldToNoir(preimage.leaf.value),
     next_slot: mapFieldToNoir(preimage.nextKey),
     next_index: mapNumberToNoir(Number(preimage.nextIndex)),
-  }
+  };
 }
 
-/**
- * Maps a protocol contract leaf preimage to noir
- * @param protocolContractPreimage - The protocol contract leaf preimage.
- * @returns The noir protocol contract leaf preimage.
- * Note: the circuit does not use next_index, so it does not exist in the noir struct.
- */
-export function mapProtocolContractLeafPreimageToNoir(
-  protocolContractPreimage: ProtocolContractLeafPreimage,
-): ProtocolContractLeafPreimageNoir {
-  return {
-    address: mapFieldToNoir(protocolContractPreimage.address),
-    next_address: mapFieldToNoir(protocolContractPreimage.nextAddress),
-  }
-}
-
-export function mapMembershipWitnessToNoir<N extends number>(
-  witness: MembershipWitness<N>,
-): MembershipWitnessNoir<N> {
-  const siblingPath = mapTuple(witness.siblingPath, mapFieldToNoir) as FixedLengthArray<
-    NoirField,
-    N
-  >
+export function mapMembershipWitnessToNoir<N extends number>(witness: MembershipWitness<N>): MembershipWitnessNoir<N> {
+  const siblingPath = mapTuple(witness.siblingPath, mapFieldToNoir) as FixedLengthArray<NoirField, N>;
   return {
     leaf_index: witness.leafIndex.toString(),
     sibling_path: siblingPath,
-  }
+  };
 }
 
 /**
@@ -781,7 +684,7 @@ function mapLogHashToNoir(logHash: LogHash): LogHashNoir {
   return {
     value: mapFieldToNoir(logHash.value),
     length: mapNumberToNoir(logHash.length),
-  }
+  };
 }
 
 /**
@@ -790,21 +693,18 @@ function mapLogHashToNoir(logHash: LogHash): LogHashNoir {
  * @returns The TS log hash.
  */
 function mapLogHashFromNoir(logHash: LogHashNoir): LogHash {
-  return new LogHash(mapFieldFromNoir(logHash.value), mapNumberFromNoir(logHash.length))
+  return new LogHash(mapFieldFromNoir(logHash.value), mapNumberFromNoir(logHash.length));
 }
 
 export function mapCountedLogHashToNoir(logHash: CountedLogHash): Counted<LogHashNoir> {
   return {
     inner: mapLogHashToNoir(logHash.logHash),
     counter: mapNumberToNoir(logHash.counter),
-  }
+  };
 }
 
 export function mapCountedLogHashFromNoir(countedLogHash: Counted<LogHashNoir>): CountedLogHash {
-  return new CountedLogHash(
-    mapLogHashFromNoir(countedLogHash.inner),
-    mapNumberFromNoir(countedLogHash.counter),
-  )
+  return new CountedLogHash(mapLogHashFromNoir(countedLogHash.inner), mapNumberFromNoir(countedLogHash.counter));
 }
 
 /**
@@ -816,25 +716,21 @@ export function mapScopedLogHashToNoir(scopedLogHash: ScopedLogHash): Scoped<Log
   return {
     inner: mapLogHashToNoir(scopedLogHash.logHash),
     contract_address: mapAztecAddressToNoir(scopedLogHash.contractAddress),
-  }
+  };
 }
 
-export function mapScopedCountedLogHashToNoir(
-  logHash: ScopedCountedLogHash,
-): Scoped<Counted<LogHashNoir>> {
+export function mapScopedCountedLogHashToNoir(logHash: ScopedCountedLogHash): Scoped<Counted<LogHashNoir>> {
   return {
     inner: mapCountedLogHashToNoir(logHash.inner),
     contract_address: mapAztecAddressToNoir(logHash.contractAddress),
-  }
+  };
 }
 
-export function mapScopedCountedLogHashFromNoir(
-  scopedCountedLogHash: Scoped<Counted<LogHashNoir>>,
-) {
+export function mapScopedCountedLogHashFromNoir(scopedCountedLogHash: Scoped<Counted<LogHashNoir>>) {
   return new ScopedCountedLogHash(
     mapCountedLogHashFromNoir(scopedCountedLogHash.inner),
     mapAztecAddressFromNoir(scopedCountedLogHash.contract_address),
-  )
+  );
 }
 
 /**
@@ -846,14 +742,14 @@ export function mapScopedLogHashFromNoir(scopedLogHash: Scoped<LogHashNoir>): Sc
   return new ScopedLogHash(
     mapLogHashFromNoir(scopedLogHash.inner),
     mapAztecAddressFromNoir(scopedLogHash.contract_address),
-  )
+  );
 }
 
 export function mapPublicDataWriteToNoir(write: PublicDataWrite): PublicDataWriteNoir {
   return {
     leaf_slot: mapFieldToNoir(write.leafSlot),
     value: mapFieldToNoir(write.value),
-  }
+  };
 }
 
 /**
@@ -867,16 +763,13 @@ export function mapPrivateToRollupAccumulatedDataToNoir(
   return {
     note_hashes: mapTuple(privateToRollupAccumulatedData.noteHashes, mapFieldToNoir),
     nullifiers: mapTuple(privateToRollupAccumulatedData.nullifiers, mapFieldToNoir),
-    l2_to_l1_msgs: mapTuple(
-      privateToRollupAccumulatedData.l2ToL1Msgs,
-      mapScopedL2ToL1MessageToNoir,
-    ),
+    l2_to_l1_msgs: mapTuple(privateToRollupAccumulatedData.l2ToL1Msgs, mapScopedL2ToL1MessageToNoir),
     private_logs: mapTuple(privateToRollupAccumulatedData.privateLogs, mapPrivateLogToNoir),
     contract_class_logs_hashes: mapTuple(
       privateToRollupAccumulatedData.contractClassLogsHashes,
       mapScopedLogHashToNoir,
     ),
-  }
+  };
 }
 
 /**
@@ -888,33 +781,32 @@ export function mapPrivateToRollupAccumulatedDataFromNoir(
   privateToRollupAccumulatedData: PrivateToRollupAccumulatedDataNoir,
 ) {
   return new PrivateToRollupAccumulatedData(
-    mapTupleFromNoir(
-      privateToRollupAccumulatedData.note_hashes,
-      MAX_NOTE_HASHES_PER_TX,
-      mapFieldFromNoir,
-    ),
-    mapTupleFromNoir(
-      privateToRollupAccumulatedData.nullifiers,
-      MAX_NULLIFIERS_PER_TX,
-      mapFieldFromNoir,
-    ),
+    mapTupleFromNoir(privateToRollupAccumulatedData.note_hashes, MAX_NOTE_HASHES_PER_TX, mapFieldFromNoir),
+    mapTupleFromNoir(privateToRollupAccumulatedData.nullifiers, MAX_NULLIFIERS_PER_TX, mapFieldFromNoir),
     mapTupleFromNoir(
       privateToRollupAccumulatedData.l2_to_l1_msgs,
       MAX_L2_TO_L1_MSGS_PER_TX,
       mapScopedL2ToL1MessageFromNoir,
     ),
-    mapTupleFromNoir(
-      privateToRollupAccumulatedData.private_logs,
-      MAX_PRIVATE_LOGS_PER_TX,
-      mapPrivateLogFromNoir,
-    ),
+    mapTupleFromNoir(privateToRollupAccumulatedData.private_logs, MAX_PRIVATE_LOGS_PER_TX, mapPrivateLogFromNoir),
 
     mapTupleFromNoir(
       privateToRollupAccumulatedData.contract_class_logs_hashes,
       MAX_CONTRACT_CLASS_LOGS_PER_TX,
       mapScopedLogHashFromNoir,
     ),
-  )
+  );
+}
+
+export function mapPrivateToPublicAccumulatedDataFromNoir(data: PrivateToPublicAccumulatedDataNoir) {
+  return new PrivateToPublicAccumulatedData(
+    mapTupleFromNoir(data.note_hashes, MAX_NOTE_HASHES_PER_TX, mapFieldFromNoir),
+    mapTupleFromNoir(data.nullifiers, MAX_NULLIFIERS_PER_TX, mapFieldFromNoir),
+    mapTupleFromNoir(data.l2_to_l1_msgs, MAX_L2_TO_L1_MSGS_PER_TX, mapScopedL2ToL1MessageFromNoir),
+    mapTupleFromNoir(data.private_logs, MAX_PRIVATE_LOGS_PER_TX, mapPrivateLogFromNoir),
+    mapTupleFromNoir(data.contract_class_logs_hashes, MAX_CONTRACT_CLASS_LOGS_PER_TX, mapScopedLogHashFromNoir),
+    mapTupleFromNoir(data.public_call_requests, MAX_ENQUEUED_CALLS_PER_TX, mapPublicCallRequestFromNoir),
+  );
 }
 
 function mapPrivateToPublicAccumulatedDataToNoir(
@@ -927,7 +819,7 @@ function mapPrivateToPublicAccumulatedDataToNoir(
     private_logs: mapTuple(data.privateLogs, mapPrivateLogToNoir),
     contract_class_logs_hashes: mapTuple(data.contractClassLogsHashes, mapScopedLogHashToNoir),
     public_call_requests: mapTuple(data.publicCallRequests, mapPublicCallRequestToNoir),
-  }
+  };
 }
 
 /**
@@ -940,7 +832,7 @@ export function mapTxContextToNoir(txContext: TxContext): TxContextNoir {
     chain_id: mapFieldToNoir(txContext.chainId),
     version: mapFieldToNoir(txContext.version),
     gas_settings: mapGasSettingsToNoir(txContext.gasSettings),
-  }
+  };
 }
 
 /**
@@ -953,16 +845,55 @@ export function mapTxContextFromNoir(txContext: TxContextNoir): TxContext {
     mapFieldFromNoir(txContext.chain_id),
     mapFieldFromNoir(txContext.version),
     mapGasSettingsFromNoir(txContext.gas_settings),
-  )
+  );
+}
+
+export function mapProtocolContractsToNoir(protocolContracts: ProtocolContracts): ProtocolContractsNoir {
+  return {
+    derived_addresses: mapTuple(protocolContracts.derivedAddresses, mapAztecAddressToNoir),
+  };
+}
+
+export function mapProtocolContractsFromNoir(protocolContracts: ProtocolContractsNoir): ProtocolContracts {
+  return new ProtocolContracts(
+    mapTupleFromNoir(protocolContracts.derived_addresses, MAX_PROTOCOL_CONTRACTS, mapAztecAddressFromNoir),
+  );
+}
+
+export function mapPrivateTxConstantDataToNoir(data: PrivateTxConstantData): PrivateTxConstantDataNoir {
+  return {
+    anchor_block_header: mapBlockHeaderToNoir(data.anchorBlockHeader),
+    tx_context: mapTxContextToNoir(data.txContext),
+    vk_tree_root: mapFieldToNoir(data.vkTreeRoot),
+    protocol_contracts: mapProtocolContractsToNoir(data.protocolContracts),
+  };
+}
+
+export function mapPrivateTxConstantDataFromNoir(data: PrivateTxConstantDataNoir): PrivateTxConstantData {
+  return new PrivateTxConstantData(
+    mapBlockHeaderFromNoir(data.anchor_block_header),
+    mapTxContextFromNoir(data.tx_context),
+    mapFieldFromNoir(data.vk_tree_root),
+    mapProtocolContractsFromNoir(data.protocol_contracts),
+  );
+}
+
+export function mapTxConstantDataFromNoir(data: TxConstantDataNoir) {
+  return new TxConstantData(
+    mapBlockHeaderFromNoir(data.anchor_block_header),
+    mapTxContextFromNoir(data.tx_context),
+    mapFieldFromNoir(data.vk_tree_root),
+    mapFieldFromNoir(data.protocol_contracts_hash),
+  );
 }
 
 export function mapTxConstantDataToNoir(data: TxConstantData): TxConstantDataNoir {
   return {
-    historical_header: mapHeaderToNoir(data.historicalHeader),
+    anchor_block_header: mapBlockHeaderToNoir(data.anchorBlockHeader),
     tx_context: mapTxContextToNoir(data.txContext),
     vk_tree_root: mapFieldToNoir(data.vkTreeRoot),
-    protocol_contract_tree_root: mapFieldToNoir(data.protocolContractTreeRoot),
-  }
+    protocol_contracts_hash: mapFieldToNoir(data.protocolContractsHash),
+  };
 }
 
 export function mapPrivateToRollupKernelCircuitPublicInputsToNoir(
@@ -974,7 +905,7 @@ export function mapPrivateToRollupKernelCircuitPublicInputsToNoir(
     gas_used: mapGasToNoir(inputs.gasUsed),
     fee_payer: mapAztecAddressToNoir(inputs.feePayer),
     include_by_timestamp: mapU64ToNoir(inputs.includeByTimestamp),
-  }
+  };
 }
 
 export function mapPrivateToPublicKernelCircuitPublicInputsToNoir(
@@ -982,15 +913,11 @@ export function mapPrivateToPublicKernelCircuitPublicInputsToNoir(
 ): PrivateToPublicKernelCircuitPublicInputsNoir {
   return {
     constants: mapTxConstantDataToNoir(inputs.constants),
-    non_revertible_accumulated_data: mapPrivateToPublicAccumulatedDataToNoir(
-      inputs.nonRevertibleAccumulatedData,
-    ),
-    revertible_accumulated_data: mapPrivateToPublicAccumulatedDataToNoir(
-      inputs.revertibleAccumulatedData,
-    ),
+    non_revertible_accumulated_data: mapPrivateToPublicAccumulatedDataToNoir(inputs.nonRevertibleAccumulatedData),
+    revertible_accumulated_data: mapPrivateToPublicAccumulatedDataToNoir(inputs.revertibleAccumulatedData),
     public_teardown_call_request: mapPublicCallRequestToNoir(inputs.publicTeardownCallRequest),
     gas_used: mapGasToNoir(inputs.gasUsed),
     fee_payer: mapAztecAddressToNoir(inputs.feePayer),
     include_by_timestamp: mapU64ToNoir(inputs.includeByTimestamp),
-  }
+  };
 }

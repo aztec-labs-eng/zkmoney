@@ -1,26 +1,13 @@
-import {
-  MAX_CONTRACT_CLASS_LOGS_PER_TX,
-  MAX_ENQUEUED_CALLS_PER_TX,
-  MAX_L2_TO_L1_MSGS_PER_TX,
-  MAX_NOTE_HASHES_PER_TX,
-  MAX_NULLIFIERS_PER_TX,
-  MAX_PRIVATE_LOGS_PER_TX,
-  MEGA_VK_LENGTH_IN_FIELDS,
-  type NOTE_HASH_TREE_HEIGHT,
-  type NULLIFIER_TREE_HEIGHT,
-  UPDATES_DELAYED_PUBLIC_MUTABLE_VALUES_LEN,
-} from "@aztec/constants"
-import { Fr } from "@aztec/foundation/fields"
-import { assertLength, mapTuple } from "@aztec/foundation/serialize"
+import { MEGA_VK_LENGTH_IN_FIELDS, UPDATES_DELAYED_PUBLIC_MUTABLE_VALUES_LEN } from '@aztec/constants';
+import { Fr } from '@aztec/foundation/fields';
+import { type Bufferable, assertLength, mapTuple } from '@aztec/foundation/serialize';
 import {
   CountedPublicCallRequest,
   KeyValidationHint,
   KeyValidationRequest,
   KeyValidationRequestAndGenerator,
   NoteHash,
-  type NoteHashReadRequestHints,
   Nullifier,
-  type NullifierReadRequestHints,
   PaddedSideEffectAmounts,
   PaddedSideEffects,
   PartialPrivateTailPublicInputsForPublic,
@@ -35,11 +22,11 @@ import {
   PrivateKernelResetHints,
   PrivateKernelTailCircuitPublicInputs,
   PrivateLogData,
-  PrivateToPublicAccumulatedData,
   PrivateValidationRequests,
   type PrivateVerificationKeyHints,
   ReadRequest,
   ReadRequestAction,
+  ReadRequestResetHints,
   ScopedKeyValidationRequestAndGenerator,
   ScopedNoteHash,
   ScopedNullifier,
@@ -47,11 +34,9 @@ import {
   ScopedReadRequest,
   SettledReadHint,
   TransientDataSquashingHint,
-} from "@aztec/stdlib/kernel"
-import type { PublicKeys } from "@aztec/stdlib/keys"
-import type { NullifierLeafPreimage } from "@aztec/stdlib/trees"
-import { CallContext, FunctionData, TxConstantData, TxRequest } from "@aztec/stdlib/tx"
-
+} from '@aztec/stdlib/kernel';
+import type { PublicKeys } from '@aztec/stdlib/keys';
+import { CallContext, FunctionData, TxRequest } from '@aztec/stdlib/tx';
 import type {
   CallContext as CallContextNoir,
   Counted,
@@ -60,13 +45,9 @@ import type {
   KeyValidationHint as KeyValidationHintNoir,
   KeyValidationRequestAndGenerator as KeyValidationRequestAndGeneratorNoir,
   KeyValidationRequest as KeyValidationRequestsNoir,
+  Field as NoirField,
   NoteHashLeafPreimage as NoteHashLeafPreimageNoir,
-  NoteHash as NoteHashNoir,
-  NoteHashReadRequestHints as NoteHashReadRequestHintsNoir,
-  NoteHashSettledReadHint as NoteHashSettledReadHintNoir,
   Nullifier as NullifierNoir,
-  NullifierReadRequestHints as NullifierReadRequestHintsNoir,
-  NullifierSettledReadHint as NullifierSettledReadHintNoir,
   PaddedSideEffectAmounts as PaddedSideEffectAmountsNoir,
   PaddedSideEffects as PaddedSideEffectsNoir,
   PendingReadHint as PendingReadHintNoir,
@@ -78,7 +59,6 @@ import type {
   PrivateKernelDataWithoutPublicInputs as PrivateKernelDataWithoutPublicInputsNoir,
   PrivateKernelResetHints as PrivateKernelResetHintsNoir,
   PrivateLogData as PrivateLogDataNoir,
-  PrivateToPublicAccumulatedData as PrivateToPublicAccumulatedDataNoir,
   PrivateToPublicKernelCircuitPublicInputs as PrivateToPublicKernelCircuitPublicInputsNoir,
   PrivateToRollupKernelCircuitPublicInputs as PrivateToRollupKernelCircuitPublicInputsNoir,
   PrivateValidationRequests as PrivateValidationRequestsNoir,
@@ -86,21 +66,17 @@ import type {
   PublicCallRequest as PublicCallRequestNoir,
   PublicKeys as PublicKeysNoir,
   ReadRequestAction as ReadRequestActionNoir,
-  ReadRequest as ReadRequestNoir,
+  ReadRequestHints as ReadRequestHintsNoir,
   Scoped,
-  ScopedKeyValidationRequestAndGenerator as ScopedKeyValidationRequestAndGeneratorNoir,
-  ScopedNoteHash as ScopedNoteHashNoir,
-  ScopedNullifier as ScopedNullifierNoir,
-  ScopedReadRequest as ScopedReadRequestNoir,
+  SettledReadHint as SettledReadHintNoir,
   TransientDataSquashingHint as TransientDataSquashingHintNoir,
-  TxConstantData as TxConstantDataNoir,
   TxRequest as TxRequestNoir,
-} from "@aztec/noir-protocol-circuits-types/types"
-// } from "../types/index.js"
+} from './types.js';
 import {
   mapAztecAddressFromNoir,
   mapAztecAddressToNoir,
   mapBigIntFromNoir,
+  mapBlockHeaderToNoir,
   mapClaimedLengthArrayFromNoir,
   mapClaimedLengthArrayToNoir,
   mapCountedL2ToL1MessageToNoir,
@@ -111,8 +87,6 @@ import {
   mapFunctionSelectorToNoir,
   mapGasFromNoir,
   mapGrumpkinScalarToNoir,
-  mapHeaderFromNoir,
-  mapHeaderToNoir,
   mapMembershipWitnessToNoir,
   mapNullifierLeafPreimageToNoir,
   mapNumberFromNoir,
@@ -123,8 +97,10 @@ import {
   mapPointToNoir,
   mapPrivateLogFromNoir,
   mapPrivateLogToNoir,
+  mapPrivateToPublicAccumulatedDataFromNoir,
   mapPrivateToRollupAccumulatedDataFromNoir,
-  mapProtocolContractLeafPreimageToNoir,
+  mapPrivateTxConstantDataFromNoir,
+  mapPrivateTxConstantDataToNoir,
   mapPublicCallRequestFromNoir,
   mapPublicCallRequestToNoir,
   mapPublicDataTreePreimageToNoir,
@@ -132,17 +108,14 @@ import {
   mapScopedCountedL2ToL1MessageToNoir,
   mapScopedCountedLogHashFromNoir,
   mapScopedCountedLogHashToNoir,
-  mapScopedL2ToL1MessageFromNoir,
-  mapScopedLogHashFromNoir,
-  mapTupleFromNoir,
-  mapTxContextFromNoir,
+  mapTxConstantDataFromNoir,
   mapTxContextToNoir,
   mapU64FromNoir,
   mapU64ToNoir,
   mapVerificationKeyToNoir,
   mapVkDataToNoir,
   mapWrappedFieldToNoir,
-} from "./common.js"
+} from './common.js';
 
 /* eslint-disable camelcase */
 
@@ -155,7 +128,7 @@ export function mapFunctionDataToNoir(functionData: FunctionData): FunctionDataN
   return {
     selector: mapFunctionSelectorToNoir(functionData.selector),
     is_private: functionData.isPrivate,
-  }
+  };
 }
 
 /**
@@ -170,123 +143,115 @@ export function mapTxRequestToNoir(txRequest: TxRequest): TxRequestNoir {
     tx_context: mapTxContextToNoir(txRequest.txContext),
     function_data: mapFunctionDataToNoir(txRequest.functionData),
     salt: mapFieldToNoir(txRequest.salt),
-  }
+  };
 }
 
-function mapNoteHashToNoir(noteHash: NoteHash): NoteHashNoir {
+function mapNoteHashToNoir(noteHash: NoteHash): Counted<NoirField> {
   return {
-    value: mapFieldToNoir(noteHash.value),
+    inner: mapFieldToNoir(noteHash.value),
     counter: mapNumberToNoir(noteHash.counter),
-  }
+  };
 }
 
-function mapNoteHashFromNoir(noteHash: NoteHashNoir) {
-  return new NoteHash(mapFieldFromNoir(noteHash.value), mapNumberFromNoir(noteHash.counter))
+function mapNoteHashFromNoir(noteHash: Counted<NoirField>) {
+  return new NoteHash(mapFieldFromNoir(noteHash.inner), mapNumberFromNoir(noteHash.counter));
 }
 
-function mapScopedNoteHashToNoir(noteHash: ScopedNoteHash): ScopedNoteHashNoir {
+function mapScopedNoteHashToNoir(noteHash: ScopedNoteHash): Scoped<Counted<NoirField>> {
   return {
-    note_hash: mapNoteHashToNoir(noteHash.noteHash),
+    inner: mapNoteHashToNoir(noteHash.noteHash),
     contract_address: mapAztecAddressToNoir(noteHash.contractAddress),
-  }
+  };
 }
 
-function mapScopedNoteHashFromNoir(noteHash: ScopedNoteHashNoir) {
-  return new ScopedNoteHash(
-    mapNoteHashFromNoir(noteHash.note_hash),
-    mapAztecAddressFromNoir(noteHash.contract_address),
-  )
+function mapScopedNoteHashFromNoir(noteHash: Scoped<Counted<NoirField>>) {
+  return new ScopedNoteHash(mapNoteHashFromNoir(noteHash.inner), mapAztecAddressFromNoir(noteHash.contract_address));
 }
 
-function mapNullifierToNoir(nullifier: Nullifier): NullifierNoir {
+function mapNullifierToNoir(nullifier: Nullifier): Counted<NullifierNoir> {
   return {
-    value: mapFieldToNoir(nullifier.value),
+    inner: {
+      value: mapFieldToNoir(nullifier.value),
+      note_hash: mapFieldToNoir(nullifier.noteHash),
+    },
     counter: mapNumberToNoir(nullifier.counter),
-    note_hash: mapFieldToNoir(nullifier.noteHash),
-  }
+  };
 }
 
-function mapNullifierFromNoir(nullifier: NullifierNoir) {
+function mapNullifierFromNoir(nullifier: Counted<NullifierNoir>) {
   return new Nullifier(
-    mapFieldFromNoir(nullifier.value),
+    mapFieldFromNoir(nullifier.inner.value),
+    mapFieldFromNoir(nullifier.inner.note_hash),
     mapNumberFromNoir(nullifier.counter),
-    mapFieldFromNoir(nullifier.note_hash),
-  )
+  );
 }
 
-function mapScopedNullifierToNoir(nullifier: ScopedNullifier): ScopedNullifierNoir {
+function mapScopedNullifierToNoir(nullifier: ScopedNullifier): Scoped<Counted<NullifierNoir>> {
   return {
-    nullifier: mapNullifierToNoir(nullifier.nullifier),
+    inner: mapNullifierToNoir(nullifier.nullifier),
     contract_address: mapAztecAddressToNoir(nullifier.contractAddress),
-  }
+  };
 }
 
-function mapScopedNullifierFromNoir(nullifier: ScopedNullifierNoir) {
+function mapScopedNullifierFromNoir(nullifier: Scoped<Counted<NullifierNoir>>) {
   return new ScopedNullifier(
-    mapNullifierFromNoir(nullifier.nullifier),
+    mapNullifierFromNoir(nullifier.inner),
     mapAztecAddressFromNoir(nullifier.contract_address),
-  )
+  );
 }
 
-function mapPrivateLogDataToNoir(data: PrivateLogData): PrivateLogDataNoir {
+function mapPrivateLogDataToNoir(data: PrivateLogData): Counted<PrivateLogDataNoir> {
   return {
-    log: mapPrivateLogToNoir(data.log),
-    note_hash_counter: mapNumberToNoir(data.noteHashCounter),
+    inner: {
+      log: mapPrivateLogToNoir(data.log),
+      note_hash_counter: mapNumberToNoir(data.noteHashCounter),
+    },
     counter: mapNumberToNoir(data.counter),
-  }
+  };
 }
 
-function mapPrivateLogDataFromNoir(data: PrivateLogDataNoir) {
+function mapPrivateLogDataFromNoir(data: Counted<PrivateLogDataNoir>) {
   return new PrivateLogData(
-    mapPrivateLogFromNoir(data.log),
-    mapNumberFromNoir(data.note_hash_counter),
+    mapPrivateLogFromNoir(data.inner.log),
+    mapNumberFromNoir(data.inner.note_hash_counter),
     mapNumberFromNoir(data.counter),
-  )
+  );
 }
 
-function mapScopedPrivateLogDataToNoir(data: ScopedPrivateLogData): Scoped<PrivateLogDataNoir> {
+function mapScopedPrivateLogDataToNoir(data: ScopedPrivateLogData): Scoped<Counted<PrivateLogDataNoir>> {
   return {
     inner: mapPrivateLogDataToNoir(data.inner),
     contract_address: mapAztecAddressToNoir(data.contractAddress),
-  }
+  };
 }
 
-function mapScopedPrivateLogDataFromNoir(data: Scoped<PrivateLogDataNoir>) {
+function mapScopedPrivateLogDataFromNoir(data: Scoped<Counted<PrivateLogDataNoir>>) {
   return new ScopedPrivateLogData(
     mapPrivateLogDataFromNoir(data.inner),
     mapAztecAddressFromNoir(data.contract_address),
-  )
+  );
 }
 
-/**
- * Maps a noir ReadRequest to ReadRequest.
- * @param readRequest - The noir ReadRequest.
- * @returns The TS ReadRequest.
- */
-function mapReadRequestFromNoir(readRequest: ReadRequestNoir): ReadRequest {
-  return new ReadRequest(
-    mapFieldFromNoir(readRequest.value),
-    mapNumberFromNoir(readRequest.counter),
-  )
-}
-
-function mapScopedReadRequestToNoir(scopedReadRequest: ScopedReadRequest): ScopedReadRequestNoir {
+function mapReadRequestToNoir(readRequest: ReadRequest): Counted<NoirField> {
   return {
-    read_request: mapReadRequestToNoir(scopedReadRequest.readRequest),
-    contract_address: mapAztecAddressToNoir(scopedReadRequest.contractAddress),
-  }
+    inner: mapFieldToNoir(readRequest.value),
+    counter: mapNumberToNoir(readRequest.counter),
+  };
 }
 
-/**
- * Maps a noir ReadRequest to ReadRequest.
- * @param readRequest - The noir ReadRequest.
- * @returns The TS ReadRequest.
- */
-export function mapScopedReadRequestFromNoir(scoped: ScopedReadRequestNoir): ScopedReadRequest {
-  return new ScopedReadRequest(
-    mapReadRequestFromNoir(scoped.read_request),
-    mapAztecAddressFromNoir(scoped.contract_address),
-  )
+function mapReadRequestFromNoir(readRequest: Counted<NoirField>) {
+  return new ReadRequest(mapFieldFromNoir(readRequest.inner), mapNumberFromNoir(readRequest.counter));
+}
+
+function mapScopedReadRequestToNoir(scopedReadRequest: ScopedReadRequest): Scoped<Counted<NoirField>> {
+  return {
+    inner: mapReadRequestToNoir(scopedReadRequest.readRequest),
+    contract_address: mapAztecAddressToNoir(scopedReadRequest.contractAddress),
+  };
+}
+
+function mapScopedReadRequestFromNoir(scoped: Scoped<Counted<NoirField>>): ScopedReadRequest {
+  return new ScopedReadRequest(mapReadRequestFromNoir(scoped.inner), mapAztecAddressFromNoir(scoped.contract_address));
 }
 
 /**
@@ -294,13 +259,11 @@ export function mapScopedReadRequestFromNoir(scoped: ScopedReadRequestNoir): Sco
  * @param request - The KeyValidationRequest.
  * @returns The noir KeyValidationRequest.
  */
-export function mapKeyValidationRequestToNoir(
-  request: KeyValidationRequest,
-): KeyValidationRequestsNoir {
+export function mapKeyValidationRequestToNoir(request: KeyValidationRequest): KeyValidationRequestsNoir {
   return {
     pk_m: mapPointToNoir(request.pkM),
     sk_app: mapFieldToNoir(request.skApp),
-  }
+  };
 }
 
 export function mapKeyValidationRequestAndGeneratorToNoir(
@@ -309,7 +272,7 @@ export function mapKeyValidationRequestAndGeneratorToNoir(
   return {
     request: mapKeyValidationRequestToNoir(request.request),
     sk_app_generator: mapFieldToNoir(request.skAppGenerator),
-  }
+  };
 }
 
 /**
@@ -318,7 +281,7 @@ export function mapKeyValidationRequestAndGeneratorToNoir(
  * @returns The TS KeyValidationRequest.
  */
 function mapKeyValidationRequestFromNoir(request: KeyValidationRequestsNoir): KeyValidationRequest {
-  return new KeyValidationRequest(mapPointFromNoir(request.pk_m), mapFieldFromNoir(request.sk_app))
+  return new KeyValidationRequest(mapPointFromNoir(request.pk_m), mapFieldFromNoir(request.sk_app));
 }
 
 function mapKeyValidationRequestAndGeneratorFromNoir(
@@ -327,25 +290,25 @@ function mapKeyValidationRequestAndGeneratorFromNoir(
   return new KeyValidationRequestAndGenerator(
     mapKeyValidationRequestFromNoir(request.request),
     mapFieldFromNoir(request.sk_app_generator),
-  )
+  );
 }
 
 function mapScopedKeyValidationRequestAndGeneratorToNoir(
   request: ScopedKeyValidationRequestAndGenerator,
-): ScopedKeyValidationRequestAndGeneratorNoir {
+): Scoped<KeyValidationRequestAndGeneratorNoir> {
   return {
-    request: mapKeyValidationRequestAndGeneratorToNoir(request.request),
+    inner: mapKeyValidationRequestAndGeneratorToNoir(request.request),
     contract_address: mapAztecAddressToNoir(request.contractAddress),
-  }
+  };
 }
 
 function mapScopedKeyValidationRequestAndGeneratorFromNoir(
-  request: ScopedKeyValidationRequestAndGeneratorNoir,
+  request: Scoped<KeyValidationRequestAndGeneratorNoir>,
 ): ScopedKeyValidationRequestAndGenerator {
   return new ScopedKeyValidationRequestAndGenerator(
-    mapKeyValidationRequestAndGeneratorFromNoir(request.request),
+    mapKeyValidationRequestAndGeneratorFromNoir(request.inner),
     mapAztecAddressFromNoir(request.contract_address),
-  )
+  );
 }
 
 /**
@@ -359,7 +322,7 @@ export function mapCallContextFromNoir(callContext: CallContextNoir): CallContex
     mapAztecAddressFromNoir(callContext.contract_address),
     mapFunctionSelectorFromNoir(callContext.function_selector),
     callContext.is_static_call,
-  )
+  );
 }
 
 /**
@@ -373,7 +336,7 @@ export function mapCallContextToNoir(callContext: CallContext): CallContextNoir 
     contract_address: mapAztecAddressToNoir(callContext.contractAddress),
     function_selector: mapFunctionSelectorToNoir(callContext.functionSelector),
     is_static_call: callContext.isStaticCall,
-  }
+  };
 }
 
 function mapPrivateCallRequestFromNoir(callRequest: PrivateCallRequestNoir) {
@@ -383,7 +346,7 @@ function mapPrivateCallRequestFromNoir(callRequest: PrivateCallRequestNoir) {
     mapFieldFromNoir(callRequest.returns_hash),
     mapNumberFromNoir(callRequest.start_side_effect_counter),
     mapNumberFromNoir(callRequest.end_side_effect_counter),
-  )
+  );
 }
 
 function mapPrivateCallRequestToNoir(callRequest: PrivateCallRequest): PrivateCallRequestNoir {
@@ -393,55 +356,30 @@ function mapPrivateCallRequestToNoir(callRequest: PrivateCallRequest): PrivateCa
     returns_hash: mapFieldToNoir(callRequest.returnsHash),
     start_side_effect_counter: mapNumberToNoir(callRequest.startSideEffectCounter),
     end_side_effect_counter: mapNumberToNoir(callRequest.endSideEffectCounter),
-  }
+  };
 }
 
 function mapCountedPublicCallRequestFromNoir(request: Counted<PublicCallRequestNoir>) {
-  return new CountedPublicCallRequest(
-    mapPublicCallRequestFromNoir(request.inner),
-    mapNumberFromNoir(request.counter),
-  )
+  return new CountedPublicCallRequest(mapPublicCallRequestFromNoir(request.inner), mapNumberFromNoir(request.counter));
 }
 
-function mapCountedPublicCallRequestToNoir(
-  request: CountedPublicCallRequest,
-): Counted<PublicCallRequestNoir> {
+function mapCountedPublicCallRequestToNoir(request: CountedPublicCallRequest): Counted<PublicCallRequestNoir> {
   return {
     inner: mapPublicCallRequestToNoir(request.inner),
     counter: mapNumberToNoir(request.counter),
-  }
+  };
 }
 
-/**
- * Maps a ReadRequest to a noir ReadRequest.
- * @param readRequest - The read request.
- * @returns The noir ReadRequest.
- */
-function mapReadRequestToNoir(readRequest: ReadRequest): ReadRequestNoir {
+function mapPrivateValidationRequestsToNoir(requests: PrivateValidationRequests): PrivateValidationRequestsNoir {
   return {
-    value: mapFieldToNoir(readRequest.value),
-    counter: mapNumberToNoir(readRequest.counter),
-  }
-}
-
-function mapPrivateValidationRequestsToNoir(
-  requests: PrivateValidationRequests,
-): PrivateValidationRequestsNoir {
-  return {
-    note_hash_read_requests: mapClaimedLengthArrayToNoir(
-      requests.noteHashReadRequests,
-      mapScopedReadRequestToNoir,
-    ),
-    nullifier_read_requests: mapClaimedLengthArrayToNoir(
-      requests.nullifierReadRequests,
-      mapScopedReadRequestToNoir,
-    ),
+    note_hash_read_requests: mapClaimedLengthArrayToNoir(requests.noteHashReadRequests, mapScopedReadRequestToNoir),
+    nullifier_read_requests: mapClaimedLengthArrayToNoir(requests.nullifierReadRequests, mapScopedReadRequestToNoir),
     scoped_key_validation_requests_and_generators: mapClaimedLengthArrayToNoir(
       requests.scopedKeyValidationRequestsAndGenerators,
       mapScopedKeyValidationRequestAndGeneratorToNoir,
     ),
     split_counter: mapOptionalNumberToNoir(requests.splitCounter),
-  }
+  };
 }
 
 function mapPrivateValidationRequestsFromNoir(requests: PrivateValidationRequestsNoir) {
@@ -453,7 +391,7 @@ function mapPrivateValidationRequestsFromNoir(requests: PrivateValidationRequest
       mapScopedKeyValidationRequestAndGeneratorFromNoir,
     ),
     mapOptionalNumberFromNoir(requests.split_counter),
-  )
+  );
 }
 
 export function mapPrivateAccumulatedDataFromNoir(
@@ -462,53 +400,27 @@ export function mapPrivateAccumulatedDataFromNoir(
   return new PrivateAccumulatedData(
     mapClaimedLengthArrayFromNoir(privateAccumulatedData.note_hashes, mapScopedNoteHashFromNoir),
     mapClaimedLengthArrayFromNoir(privateAccumulatedData.nullifiers, mapScopedNullifierFromNoir),
-    mapClaimedLengthArrayFromNoir(
-      privateAccumulatedData.l2_to_l1_msgs,
-      mapScopedCountedL2ToL1MessageFromNoir,
-    ),
-    mapClaimedLengthArrayFromNoir(
-      privateAccumulatedData.private_logs,
-      mapScopedPrivateLogDataFromNoir,
-    ),
-    mapClaimedLengthArrayFromNoir(
-      privateAccumulatedData.contract_class_logs_hashes,
-      mapScopedCountedLogHashFromNoir,
-    ),
-    mapClaimedLengthArrayFromNoir(
-      privateAccumulatedData.public_call_requests,
-      mapCountedPublicCallRequestFromNoir,
-    ),
-    mapClaimedLengthArrayFromNoir(
-      privateAccumulatedData.private_call_stack,
-      mapPrivateCallRequestFromNoir,
-    ),
-  )
+    mapClaimedLengthArrayFromNoir(privateAccumulatedData.l2_to_l1_msgs, mapScopedCountedL2ToL1MessageFromNoir),
+    mapClaimedLengthArrayFromNoir(privateAccumulatedData.private_logs, mapScopedPrivateLogDataFromNoir),
+    mapClaimedLengthArrayFromNoir(privateAccumulatedData.contract_class_logs_hashes, mapScopedCountedLogHashFromNoir),
+    mapClaimedLengthArrayFromNoir(privateAccumulatedData.public_call_requests, mapCountedPublicCallRequestFromNoir),
+    mapClaimedLengthArrayFromNoir(privateAccumulatedData.private_call_stack, mapPrivateCallRequestFromNoir),
+  );
 }
 
-export function mapPrivateAccumulatedDataToNoir(
-  data: PrivateAccumulatedData,
-): PrivateAccumulatedDataNoir {
+export function mapPrivateAccumulatedDataToNoir(data: PrivateAccumulatedData): PrivateAccumulatedDataNoir {
   return {
     note_hashes: mapClaimedLengthArrayToNoir(data.noteHashes, mapScopedNoteHashToNoir),
     nullifiers: mapClaimedLengthArrayToNoir(data.nullifiers, mapScopedNullifierToNoir),
-    l2_to_l1_msgs: mapClaimedLengthArrayToNoir(
-      data.l2ToL1Msgs,
-      mapScopedCountedL2ToL1MessageToNoir,
-    ),
+    l2_to_l1_msgs: mapClaimedLengthArrayToNoir(data.l2ToL1Msgs, mapScopedCountedL2ToL1MessageToNoir),
     private_logs: mapClaimedLengthArrayToNoir(data.privateLogs, mapScopedPrivateLogDataToNoir),
     contract_class_logs_hashes: mapClaimedLengthArrayToNoir(
       data.contractClassLogsHashes,
       mapScopedCountedLogHashToNoir,
     ),
-    public_call_requests: mapClaimedLengthArrayToNoir(
-      data.publicCallRequests,
-      mapCountedPublicCallRequestToNoir,
-    ),
-    private_call_stack: mapClaimedLengthArrayToNoir(
-      data.privateCallStack,
-      mapPrivateCallRequestToNoir,
-    ),
-  }
+    public_call_requests: mapClaimedLengthArrayToNoir(data.publicCallRequests, mapCountedPublicCallRequestToNoir),
+    private_call_stack: mapClaimedLengthArrayToNoir(data.privateCallStack, mapPrivateCallRequestToNoir),
+  };
 }
 
 /**
@@ -535,14 +447,8 @@ export function mapPrivateCircuitPublicInputsToNoir(
       privateCircuitPublicInputs.keyValidationRequestsAndGenerators,
       mapKeyValidationRequestAndGeneratorToNoir,
     ),
-    note_hashes: mapClaimedLengthArrayToNoir(
-      privateCircuitPublicInputs.noteHashes,
-      mapNoteHashToNoir,
-    ),
-    nullifiers: mapClaimedLengthArrayToNoir(
-      privateCircuitPublicInputs.nullifiers,
-      mapNullifierToNoir,
-    ),
+    note_hashes: mapClaimedLengthArrayToNoir(privateCircuitPublicInputs.noteHashes, mapNoteHashToNoir),
+    nullifiers: mapClaimedLengthArrayToNoir(privateCircuitPublicInputs.nullifiers, mapNullifierToNoir),
     private_call_requests: mapClaimedLengthArrayToNoir(
       privateCircuitPublicInputs.privateCallRequests,
       mapPrivateCallRequestToNoir,
@@ -551,31 +457,21 @@ export function mapPrivateCircuitPublicInputsToNoir(
       privateCircuitPublicInputs.publicCallRequests,
       mapCountedPublicCallRequestToNoir,
     ),
-    public_teardown_call_request: mapPublicCallRequestToNoir(
-      privateCircuitPublicInputs.publicTeardownCallRequest,
-    ),
-    l2_to_l1_msgs: mapClaimedLengthArrayToNoir(
-      privateCircuitPublicInputs.l2ToL1Msgs,
-      mapCountedL2ToL1MessageToNoir,
-    ),
-    private_logs: mapClaimedLengthArrayToNoir(
-      privateCircuitPublicInputs.privateLogs,
-      mapPrivateLogDataToNoir,
-    ),
+    public_teardown_call_request: mapPublicCallRequestToNoir(privateCircuitPublicInputs.publicTeardownCallRequest),
+    l2_to_l1_msgs: mapClaimedLengthArrayToNoir(privateCircuitPublicInputs.l2ToL1Msgs, mapCountedL2ToL1MessageToNoir),
+    private_logs: mapClaimedLengthArrayToNoir(privateCircuitPublicInputs.privateLogs, mapPrivateLogDataToNoir),
     contract_class_logs_hashes: mapClaimedLengthArrayToNoir(
       privateCircuitPublicInputs.contractClassLogsHashes,
       mapCountedLogHashToNoir,
     ),
     start_side_effect_counter: mapFieldToNoir(privateCircuitPublicInputs.startSideEffectCounter),
     end_side_effect_counter: mapFieldToNoir(privateCircuitPublicInputs.endSideEffectCounter),
-    historical_header: mapHeaderToNoir(privateCircuitPublicInputs.historicalHeader),
+    anchor_block_header: mapBlockHeaderToNoir(privateCircuitPublicInputs.anchorBlockHeader),
     tx_context: mapTxContextToNoir(privateCircuitPublicInputs.txContext),
-    min_revertible_side_effect_counter: mapFieldToNoir(
-      privateCircuitPublicInputs.minRevertibleSideEffectCounter,
-    ),
+    min_revertible_side_effect_counter: mapFieldToNoir(privateCircuitPublicInputs.minRevertibleSideEffectCounter),
     is_fee_payer: privateCircuitPublicInputs.isFeePayer,
     include_by_timestamp: mapU64ToNoir(privateCircuitPublicInputs.includeByTimestamp),
-  }
+  };
 }
 
 export function mapPublicKeysToNoir(publicKeys: PublicKeys): PublicKeysNoir {
@@ -592,7 +488,7 @@ export function mapPublicKeysToNoir(publicKeys: PublicKeys): PublicKeysNoir {
     tpk_m: {
       inner: mapPointToNoir(publicKeys.masterTaggingPublicKey),
     },
-  }
+  };
 }
 
 /**
@@ -601,10 +497,7 @@ export function mapPublicKeysToNoir(publicKeys: PublicKeys): PublicKeysNoir {
  * @returns The function data.
  */
 export function mapFunctionDataFromNoir(functionData: FunctionDataNoir): FunctionData {
-  return new FunctionData(
-    mapFunctionSelectorFromNoir(functionData.selector),
-    functionData.is_private,
-  )
+  return new FunctionData(mapFunctionSelectorFromNoir(functionData.selector), functionData.is_private);
 }
 
 export function mapPrivateVerificationKeyHintsToNoir(
@@ -613,28 +506,18 @@ export function mapPrivateVerificationKeyHintsToNoir(
   const updatedClassIdDelayedPublicMutableValuesFields = assertLength(
     privateVerificationKeyHints.updatedClassIdHints.updatedClassIdValues.toFields(),
     UPDATES_DELAYED_PUBLIC_MUTABLE_VALUES_LEN,
-  )
+  );
 
   return {
     function_leaf_membership_witness: mapMembershipWitnessToNoir(
       privateVerificationKeyHints.functionLeafMembershipWitness,
     ),
-    contract_class_artifact_hash: mapFieldToNoir(
-      privateVerificationKeyHints.contractClassArtifactHash,
-    ),
+    contract_class_artifact_hash: mapFieldToNoir(privateVerificationKeyHints.contractClassArtifactHash),
     contract_class_public_bytecode_commitment: mapFieldToNoir(
       privateVerificationKeyHints.contractClassPublicBytecodeCommitment,
     ),
     public_keys: mapPublicKeysToNoir(privateVerificationKeyHints.publicKeys),
-    salted_initialization_hash: mapWrappedFieldToNoir(
-      privateVerificationKeyHints.saltedInitializationHash,
-    ),
-    protocol_contract_membership_witness: mapMembershipWitnessToNoir(
-      privateVerificationKeyHints.protocolContractMembershipWitness,
-    ),
-    protocol_contract_leaf: mapProtocolContractLeafPreimageToNoir(
-      privateVerificationKeyHints.protocolContractLeaf,
-    ),
+    salted_initialization_hash: mapWrappedFieldToNoir(privateVerificationKeyHints.saltedInitializationHash),
     updated_class_id_witness: mapMembershipWitnessToNoir(
       privateVerificationKeyHints.updatedClassIdHints.updatedClassIdWitness,
     ),
@@ -645,7 +528,7 @@ export function mapPrivateVerificationKeyHintsToNoir(
       updatedClassIdDelayedPublicMutableValuesFields,
       mapFieldToNoir,
     ),
-  }
+  };
 }
 
 /**
@@ -653,40 +536,18 @@ export function mapPrivateVerificationKeyHintsToNoir(
  * @param privateCallData - The private call data.
  * @returns The noir private call data.
  */
-export function mapPrivateCallDataToNoir(
-  privateCallData: PrivateCallData,
-): PrivateCallDataWithoutPublicInputsNoir {
+export function mapPrivateCallDataToNoir(privateCallData: PrivateCallData): PrivateCallDataWithoutPublicInputsNoir {
   return {
     vk: mapVerificationKeyToNoir(privateCallData.vk, MEGA_VK_LENGTH_IN_FIELDS),
-    verification_key_hints: mapPrivateVerificationKeyHintsToNoir(
-      privateCallData.verificationKeyHints,
-    ),
-  }
-}
-
-function mapTxConstantDataFromNoir(data: TxConstantDataNoir) {
-  return new TxConstantData(
-    mapHeaderFromNoir(data.historical_header),
-    mapTxContextFromNoir(data.tx_context),
-    mapFieldFromNoir(data.vk_tree_root),
-    mapFieldFromNoir(data.protocol_contract_tree_root),
-  )
-}
-
-function mapTxConstantDataToNoir(data: TxConstantData): TxConstantDataNoir {
-  return {
-    historical_header: mapHeaderToNoir(data.historicalHeader),
-    tx_context: mapTxContextToNoir(data.txContext),
-    vk_tree_root: mapFieldToNoir(data.vkTreeRoot),
-    protocol_contract_tree_root: mapFieldToNoir(data.protocolContractTreeRoot),
-  }
+    verification_key_hints: mapPrivateVerificationKeyHintsToNoir(privateCallData.verificationKeyHints),
+  };
 }
 
 export function mapPrivateKernelCircuitPublicInputsFromNoir(
   inputs: PrivateKernelCircuitPublicInputsNoir,
 ): PrivateKernelCircuitPublicInputs {
   return new PrivateKernelCircuitPublicInputs(
-    mapTxConstantDataFromNoir(inputs.constants),
+    mapPrivateTxConstantDataFromNoir(inputs.constants),
     mapFieldFromNoir(inputs.min_revertible_side_effect_counter),
     mapPrivateValidationRequestsFromNoir(inputs.validation_requests),
     mapPrivateAccumulatedDataFromNoir(inputs.end),
@@ -695,14 +556,14 @@ export function mapPrivateKernelCircuitPublicInputsFromNoir(
     mapU64FromNoir(inputs.include_by_timestamp),
     inputs.is_private_only,
     mapFieldFromNoir(inputs.claimed_first_nullifier),
-  )
+  );
 }
 
 export function mapPrivateKernelCircuitPublicInputsToNoir(
   inputs: PrivateKernelCircuitPublicInputs,
 ): PrivateKernelCircuitPublicInputsNoir {
   return {
-    constants: mapTxConstantDataToNoir(inputs.constants),
+    constants: mapPrivateTxConstantDataToNoir(inputs.constants),
     validation_requests: mapPrivateValidationRequestsToNoir(inputs.validationRequests),
     end: mapPrivateAccumulatedDataToNoir(inputs.end),
     min_revertible_side_effect_counter: mapFieldToNoir(inputs.minRevertibleSideEffectCounter),
@@ -711,7 +572,7 @@ export function mapPrivateKernelCircuitPublicInputsToNoir(
     include_by_timestamp: mapU64ToNoir(inputs.includeByTimestamp),
     is_private_only: inputs.isPrivateOnly,
     claimed_first_nullifier: mapFieldToNoir(inputs.claimedFirstNullifier),
-  }
+  };
 }
 
 /**
@@ -724,15 +585,13 @@ export function mapPrivateKernelDataToNoir(
 ): PrivateKernelDataWithoutPublicInputsNoir {
   return {
     vk_data: mapVkDataToNoir(privateKernelInnerData.vkData, MEGA_VK_LENGTH_IN_FIELDS),
-  }
+  };
 }
 
 export function mapPrivateKernelTailCircuitPublicInputsForRollupFromNoir(
   inputs: PrivateToRollupKernelCircuitPublicInputsNoir,
 ): PrivateKernelTailCircuitPublicInputs {
-  const forRollup = new PartialPrivateTailPublicInputsForRollup(
-    mapPrivateToRollupAccumulatedDataFromNoir(inputs.end),
-  )
+  const forRollup = new PartialPrivateTailPublicInputsForRollup(mapPrivateToRollupAccumulatedDataFromNoir(inputs.end));
   return new PrivateKernelTailCircuitPublicInputs(
     mapTxConstantDataFromNoir(inputs.constants),
     mapGasFromNoir(inputs.gas_used),
@@ -740,28 +599,7 @@ export function mapPrivateKernelTailCircuitPublicInputsForRollupFromNoir(
     mapBigIntFromNoir(inputs.include_by_timestamp),
     undefined,
     forRollup,
-  )
-}
-
-export function mapPrivateToPublicAccumulatedDataFromNoir(
-  data: PrivateToPublicAccumulatedDataNoir,
-) {
-  return new PrivateToPublicAccumulatedData(
-    mapTupleFromNoir(data.note_hashes, MAX_NOTE_HASHES_PER_TX, mapFieldFromNoir),
-    mapTupleFromNoir(data.nullifiers, MAX_NULLIFIERS_PER_TX, mapFieldFromNoir),
-    mapTupleFromNoir(data.l2_to_l1_msgs, MAX_L2_TO_L1_MSGS_PER_TX, mapScopedL2ToL1MessageFromNoir),
-    mapTupleFromNoir(data.private_logs, MAX_PRIVATE_LOGS_PER_TX, mapPrivateLogFromNoir),
-    mapTupleFromNoir(
-      data.contract_class_logs_hashes,
-      MAX_CONTRACT_CLASS_LOGS_PER_TX,
-      mapScopedLogHashFromNoir,
-    ),
-    mapTupleFromNoir(
-      data.public_call_requests,
-      MAX_ENQUEUED_CALLS_PER_TX,
-      mapPublicCallRequestFromNoir,
-    ),
-  )
+  );
 }
 
 export function mapPrivateKernelTailCircuitPublicInputsForPublicFromNoir(
@@ -771,24 +609,22 @@ export function mapPrivateKernelTailCircuitPublicInputsForPublicFromNoir(
     mapPrivateToPublicAccumulatedDataFromNoir(inputs.non_revertible_accumulated_data),
     mapPrivateToPublicAccumulatedDataFromNoir(inputs.revertible_accumulated_data),
     mapPublicCallRequestFromNoir(inputs.public_teardown_call_request),
-  )
+  );
   return new PrivateKernelTailCircuitPublicInputs(
     mapTxConstantDataFromNoir(inputs.constants),
     mapGasFromNoir(inputs.gas_used),
     mapAztecAddressFromNoir(inputs.fee_payer),
     mapBigIntFromNoir(inputs.include_by_timestamp),
     forPublic,
-  )
+  );
 }
 
-export function mapPaddedSideEffectsToNoir(
-  paddedSideEffects: PaddedSideEffects,
-): PaddedSideEffectsNoir {
+export function mapPaddedSideEffectsToNoir(paddedSideEffects: PaddedSideEffects): PaddedSideEffectsNoir {
   return {
     note_hashes: mapTuple(paddedSideEffects.noteHashes, mapFieldToNoir),
     nullifiers: mapTuple(paddedSideEffects.nullifiers, mapFieldToNoir),
     private_logs: mapTuple(paddedSideEffects.privateLogs, mapPrivateLogToNoir),
-  }
+  };
 }
 
 export function mapPaddedSideEffectAmountsToNoir(
@@ -801,88 +637,81 @@ export function mapPaddedSideEffectAmountsToNoir(
     revertible_nullifiers: mapNumberToNoir(paddedSideEffectAmounts.revertibleNullifiers),
     non_revertible_private_logs: mapNumberToNoir(paddedSideEffectAmounts.nonRevertiblePrivateLogs),
     revertible_private_logs: mapNumberToNoir(paddedSideEffectAmounts.revertiblePrivateLogs),
-  }
+  };
 }
 
-function mapTransientDataSquashingHintToNoir(
-  indexHint: TransientDataSquashingHint,
-): TransientDataSquashingHintNoir {
+function mapTransientDataSquashingHintToNoir(indexHint: TransientDataSquashingHint): TransientDataSquashingHintNoir {
   return {
     nullifier_index: mapNumberToNoir(indexHint.nullifierIndex),
     note_hash_index: mapNumberToNoir(indexHint.noteHashIndex),
-  }
+  };
 }
 
 function mapReadRequestActionToNoir(readRequestAction: ReadRequestAction): ReadRequestActionNoir {
   return {
     action: mapNumberToNoir(readRequestAction.action),
     hint_index: mapNumberToNoir(readRequestAction.hintIndex),
-  }
+  };
 }
 
 function mapPendingReadHintToNoir(hint: PendingReadHint): PendingReadHintNoir {
   return {
     read_request_index: mapNumberToNoir(hint.readRequestIndex),
     pending_value_index: mapNumberToNoir(hint.pendingValueIndex),
-  }
+  };
 }
 
 function mapNoteHashLeafPreimageToNoir(noteHashLeafValue: Fr): NoteHashLeafPreimageNoir {
   return {
     value: mapFieldToNoir(noteHashLeafValue),
-  }
+  };
 }
 
-function mapNoteHashSettledReadHintToNoir(
-  hint: SettledReadHint<typeof NOTE_HASH_TREE_HEIGHT, Fr>,
-): NoteHashSettledReadHintNoir {
+function mapSettledReadHintToNoir<TREE_HEIGHT extends number, LEAF_PREIMAGE extends Bufferable, LEAF_PREIMAGE_NOIR>(
+  hint: SettledReadHint<TREE_HEIGHT, LEAF_PREIMAGE>,
+  mapLeafPreimageToNoir: (preimage: LEAF_PREIMAGE) => LEAF_PREIMAGE_NOIR,
+): SettledReadHintNoir<LEAF_PREIMAGE_NOIR> {
   return {
     read_request_index: mapNumberToNoir(hint.readRequestIndex),
-    membership_witness: mapMembershipWitnessToNoir(hint.membershipWitness),
-    leaf_preimage: mapNoteHashLeafPreimageToNoir(hint.leafPreimage),
-  }
+    // Hard code the size to 40 because it's only used in noir for trees of height 40, so it's not generated with a generic.
+    membership_witness: mapMembershipWitnessToNoir(
+      hint.membershipWitness,
+    ) as SettledReadHintNoir<LEAF_PREIMAGE_NOIR>['membership_witness'],
+    leaf_preimage: mapLeafPreimageToNoir(hint.leafPreimage),
+  };
 }
 
-function mapNullifierSettledReadHintToNoir(
-  hint: SettledReadHint<typeof NULLIFIER_TREE_HEIGHT, NullifierLeafPreimage>,
-): NullifierSettledReadHintNoir {
+function mapReadRequestHintsToNoir<
+  READ_REQUEST_LEN extends number,
+  PENDING_READ_HINTS_LEN extends number,
+  SETTLED_READ_HINTS_LEN extends number,
+  TREE_HEIGHT extends number,
+  LEAF_PREIMAGE extends Bufferable,
+  LEAF_PREIMAGE_NOIR,
+>(
+  hints: ReadRequestResetHints<
+    READ_REQUEST_LEN,
+    PENDING_READ_HINTS_LEN,
+    SETTLED_READ_HINTS_LEN,
+    TREE_HEIGHT,
+    LEAF_PREIMAGE
+  >,
+  mapLeafPreimageToNoir: (preimage: LEAF_PREIMAGE) => LEAF_PREIMAGE_NOIR,
+): ReadRequestHintsNoir<PENDING_READ_HINTS_LEN, SETTLED_READ_HINTS_LEN, LEAF_PREIMAGE_NOIR> {
   return {
-    read_request_index: mapNumberToNoir(hint.readRequestIndex),
-    membership_witness: mapMembershipWitnessToNoir(hint.membershipWitness),
-    leaf_preimage: mapNullifierLeafPreimageToNoir(hint.leafPreimage),
-  }
-}
-
-function mapNoteHashReadRequestHintsToNoir<PENDING extends number, SETTLED extends number>(
-  hints: NoteHashReadRequestHints<PENDING, SETTLED>,
-): NoteHashReadRequestHintsNoir<PENDING, SETTLED> {
-  return {
-    read_request_actions: mapTuple(hints.readRequestActions, mapReadRequestActionToNoir),
+    read_request_actions: mapTuple(hints.readRequestActions, mapReadRequestActionToNoir) as ReadRequestHintsNoir<
+      READ_REQUEST_LEN,
+      PENDING_READ_HINTS_LEN,
+      LEAF_PREIMAGE_NOIR
+    >['read_request_actions'],
     pending_read_hints: hints.pendingReadHints.map(mapPendingReadHintToNoir) as FixedLengthArray<
       PendingReadHintNoir,
-      PENDING
+      PENDING_READ_HINTS_LEN
     >,
-    settled_read_hints: hints.settledReadHints.map(
-      mapNoteHashSettledReadHintToNoir,
-    ) as FixedLengthArray<NoteHashSettledReadHintNoir, SETTLED>,
-  }
-}
-
-function mapNullifierReadRequestHintsToNoir<PENDING extends number, SETTLED extends number>(
-  hints: NullifierReadRequestHints<PENDING, SETTLED>,
-): NullifierReadRequestHintsNoir<PENDING, SETTLED> {
-  return {
-    read_request_actions: mapTuple(hints.readRequestActions, mapReadRequestActionToNoir),
-    pending_read_hints: hints.pendingReadHints.map(mapPendingReadHintToNoir) as FixedLengthArray<
-      PendingReadHintNoir,
-      PENDING
-    >,
-    settled_read_hints: hints.settledReadHints.map((settledHint) =>
-      mapNullifierSettledReadHintToNoir(
-        settledHint as SettledReadHint<typeof NULLIFIER_TREE_HEIGHT, NullifierLeafPreimage>,
-      ),
-    ) as FixedLengthArray<NullifierSettledReadHintNoir, SETTLED>,
-  }
+    settled_read_hints: hints.settledReadHints.map(h =>
+      mapSettledReadHintToNoir(h, mapLeafPreimageToNoir),
+    ) as FixedLengthArray<SettledReadHintNoir<LEAF_PREIMAGE_NOIR>, SETTLED_READ_HINTS_LEN>,
+  };
 }
 
 /**
@@ -893,7 +722,7 @@ function mapNullifierReadRequestHintsToNoir<PENDING extends number, SETTLED exte
 export function mapKeyValidationHintToNoir(hint: KeyValidationHint): KeyValidationHintNoir {
   return {
     sk_m: mapGrumpkinScalarToNoir(hint.skM),
-  }
+  };
 }
 
 export function mapPrivateKernelResetHintsToNoir<
@@ -921,19 +750,21 @@ export function mapPrivateKernelResetHintsToNoir<
   TRANSIENT_DATA_HINTS_LEN
 > {
   return {
-    note_hash_read_request_hints: mapNoteHashReadRequestHintsToNoir(
+    note_hash_read_request_hints: mapReadRequestHintsToNoir(
       inputs.noteHashReadRequestHints,
+      mapNoteHashLeafPreimageToNoir,
     ),
-    nullifier_read_request_hints: mapNullifierReadRequestHintsToNoir(
+    nullifier_read_request_hints: mapReadRequestHintsToNoir(
       inputs.nullifierReadRequestHints,
+      mapNullifierLeafPreimageToNoir,
     ),
-    key_validation_hints: mapTuple(
-      inputs.keyValidationHints,
-      mapKeyValidationHintToNoir,
-    ) as FixedLengthArray<KeyValidationHintNoir, KEY_VALIDATION_HINTS_LEN>,
+    key_validation_hints: mapTuple(inputs.keyValidationHints, mapKeyValidationHintToNoir) as FixedLengthArray<
+      KeyValidationHintNoir,
+      KEY_VALIDATION_HINTS_LEN
+    >,
     transient_data_squashing_hints: inputs.transientDataSquashingHints.map(
       mapTransientDataSquashingHintToNoir,
     ) as FixedLengthArray<TransientDataSquashingHintNoir, TRANSIENT_DATA_HINTS_LEN>,
-    validation_requests_split_counter: mapNumberToNoir(inputs.validationRequestsSplitCounter),
-  }
+    min_revertible_side_effect_counter: mapNumberToNoir(inputs.validationRequestsSplitCounter),
+  };
 }

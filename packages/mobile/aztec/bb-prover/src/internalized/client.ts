@@ -3,11 +3,11 @@
  * Modified to use async abiEncode/abiDecode from noirc_abi_rn
  */
 
-import { MEGA_VK_LENGTH_IN_FIELDS } from "@aztec/constants"
-import { pushTestData } from "@aztec/foundation/testing"
-import type { WitnessMap } from "@aztec/noir-acvm_js"
-import { abiDecode, abiDecodeBinary, abiEncode } from "@aztec/noir-noirc_abi"
-import type { Abi, InputMap } from "@aztec/noir-types"
+import { MEGA_VK_LENGTH_IN_FIELDS } from '@aztec/constants';
+import { pushTestData } from '@aztec/foundation/testing';
+import type { WitnessMap } from '@aztec/noir-acvm_js';
+import { abiDecode, abiDecodeBinary, abiEncode } from '@aztec/noir-noirc_abi';
+import type { Abi, InputMap } from '@aztec/noir-types';
 import type {
   HidingKernelToPublicPrivateInputs,
   HidingKernelToRollupPrivateInputs,
@@ -17,7 +17,7 @@ import type {
   PrivateKernelResetCircuitPrivateInputsVariants,
   PrivateKernelTailCircuitPrivateInputs,
   PrivateKernelTailCircuitPublicInputs,
-} from "@aztec/stdlib/kernel"
+} from '@aztec/stdlib/kernel';
 
 // Import conversion functions directly from the conversion modules
 // These are not all exported through the main client entrypoint
@@ -33,14 +33,15 @@ import {
   mapPrivateKernelTailCircuitPublicInputsForPublicFromNoir,
   mapPrivateKernelTailCircuitPublicInputsForRollupFromNoir,
   mapTxRequestToNoir,
-} from "./conversion/client.js"
+} from './conversion/client.js';
 import {
   mapFieldToNoir,
   mapPrivateToPublicKernelCircuitPublicInputsToNoir,
   mapPrivateToRollupKernelCircuitPublicInputsToNoir,
+  mapProtocolContractsToNoir,
   mapU64ToNoir,
   mapVkDataToNoir,
-} from "./conversion/common.js"
+} from './conversion/common.js';
 import type {
   HidingKernelToPublicInputType,
   HidingKernelToRollupInputType,
@@ -53,13 +54,13 @@ import type {
   PrivateKernelTailReturnType,
   PrivateKernelTailToPublicInputType,
   PrivateKernelTailToPublicReturnType,
-} from "@aztec/noir-protocol-circuits-types/types"
+} from './conversion/types.js';
 
 // DecodedInputs type definition (not exported from main package)
 type DecodedInputs = {
-  return_value: any
-  inputs: Record<string, any>
-}
+  return_value: any;
+  inputs: Record<string, any>;
+};
 
 /* eslint-disable camelcase */
 
@@ -75,19 +76,17 @@ export async function convertPrivateKernelInitInputsToWitnessMapWithAbi(
   const mapped: PrivateKernelInitInputType = {
     tx_request: mapTxRequestToNoir(privateKernelInitCircuitPrivateInputs.txRequest),
     vk_tree_root: mapFieldToNoir(privateKernelInitCircuitPrivateInputs.vkTreeRoot),
-    protocol_contract_tree_root: mapFieldToNoir(
-      privateKernelInitCircuitPrivateInputs.protocolContractTreeRoot,
-    ),
+    protocol_contracts: mapProtocolContractsToNoir(privateKernelInitCircuitPrivateInputs.protocolContracts),
     private_call: mapPrivateCallDataToNoir(privateKernelInitCircuitPrivateInputs.privateCall),
     is_private_only: privateKernelInitCircuitPrivateInputs.isPrivateOnly,
     first_nullifier_hint: mapFieldToNoir(privateKernelInitCircuitPrivateInputs.firstNullifierHint),
     app_public_inputs: mapPrivateCircuitPublicInputsToNoir(
       privateKernelInitCircuitPrivateInputs.privateCall.publicInputs,
     ),
-  }
-  pushTestData("private-kernel-init", mapped)
-  const initialWitnessMap = await abiEncode(privateKernelInitAbi, mapped)
-  return initialWitnessMap
+  };
+  pushTestData('private-kernel-init', mapped);
+  const initialWitnessMap = await abiEncode(privateKernelInitAbi, mapped);
+  return initialWitnessMap;
 }
 
 /**
@@ -100,9 +99,7 @@ export async function convertPrivateKernelInnerInputsToWitnessMapWithAbi(
   privateKernelInnerAbi: Abi,
 ): Promise<WitnessMap> {
   const mapped: PrivateKernelInnerInputType = {
-    previous_kernel: mapPrivateKernelDataToNoir(
-      privateKernelInnerCircuitPrivateInputs.previousKernel,
-    ),
+    previous_kernel: mapPrivateKernelDataToNoir(privateKernelInnerCircuitPrivateInputs.previousKernel),
     previous_kernel_public_inputs: mapPrivateKernelCircuitPublicInputsToNoir(
       privateKernelInnerCircuitPrivateInputs.previousKernel.publicInputs,
     ),
@@ -110,10 +107,10 @@ export async function convertPrivateKernelInnerInputsToWitnessMapWithAbi(
     app_public_inputs: mapPrivateCircuitPublicInputsToNoir(
       privateKernelInnerCircuitPrivateInputs.privateCall.publicInputs,
     ),
-  }
-  pushTestData("private-kernel-inner", mapped)
-  const initialWitnessMap = await abiEncode(privateKernelInnerAbi, mapped)
-  return initialWitnessMap
+  };
+  pushTestData('private-kernel-inner', mapped);
+  const initialWitnessMap = await abiEncode(privateKernelInnerAbi, mapped);
+  return initialWitnessMap;
 }
 
 /**
@@ -140,19 +137,15 @@ export async function convertPrivateKernelResetInputsToWitnessMapWithAbi<
   resetAbi: Abi,
 ): Promise<WitnessMap> {
   const mapped: InputMap = {
-    previous_kernel: mapPrivateKernelDataToNoir(
-      privateKernelResetCircuitPrivateInputs.previousKernel,
-    ),
+    previous_kernel: mapPrivateKernelDataToNoir(privateKernelResetCircuitPrivateInputs.previousKernel),
     previous_kernel_public_inputs: mapPrivateKernelCircuitPublicInputsToNoir(
       privateKernelResetCircuitPrivateInputs.previousKernel.publicInputs,
     ),
-    padded_side_effects: mapPaddedSideEffectsToNoir(
-      privateKernelResetCircuitPrivateInputs.paddedSideEffects,
-    ),
+    padded_side_effects: mapPaddedSideEffectsToNoir(privateKernelResetCircuitPrivateInputs.paddedSideEffects),
     hints: mapPrivateKernelResetHintsToNoir(privateKernelResetCircuitPrivateInputs.hints),
-  }
-  const initialWitnessMap = await abiEncode(resetAbi, mapped)
-  return initialWitnessMap
+  };
+  const initialWitnessMap = await abiEncode(resetAbi, mapped);
+  return initialWitnessMap;
 }
 
 /**
@@ -165,19 +158,15 @@ export async function convertPrivateKernelTailInputsToWitnessMapWithAbi(
   privateKernelTailAbi: Abi,
 ): Promise<WitnessMap> {
   const mapped: PrivateKernelTailInputType = {
-    previous_kernel: mapPrivateKernelDataToNoir(
-      privateKernelTailCircuitPrivateInputs.previousKernel,
-    ),
+    previous_kernel: mapPrivateKernelDataToNoir(privateKernelTailCircuitPrivateInputs.previousKernel),
     previous_kernel_public_inputs: mapPrivateKernelCircuitPublicInputsToNoir(
       privateKernelTailCircuitPrivateInputs.previousKernel.publicInputs,
     ),
-    include_by_timestamp_upper_bound: mapU64ToNoir(
-      privateKernelTailCircuitPrivateInputs.includeByTimestampUpperBound,
-    ),
-  }
-  pushTestData("private-kernel-tail", mapped)
-  const initialWitnessMap = await abiEncode(privateKernelTailAbi, mapped)
-  return initialWitnessMap
+    include_by_timestamp_upper_bound: mapU64ToNoir(privateKernelTailCircuitPrivateInputs.includeByTimestampUpperBound),
+  };
+  pushTestData('private-kernel-tail', mapped);
+  const initialWitnessMap = await abiEncode(privateKernelTailAbi, mapped);
+  return initialWitnessMap;
 }
 
 /**
@@ -190,9 +179,7 @@ export async function convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi(
   privateKernelTailToPublicAbi: Abi,
 ): Promise<WitnessMap> {
   const mapped: PrivateKernelTailToPublicInputType = {
-    previous_kernel: mapPrivateKernelDataToNoir(
-      privateKernelTailToPublicCircuitPrivateInputs.previousKernel,
-    ),
+    previous_kernel: mapPrivateKernelDataToNoir(privateKernelTailToPublicCircuitPrivateInputs.previousKernel),
     previous_kernel_public_inputs: mapPrivateKernelCircuitPublicInputsToNoir(
       privateKernelTailToPublicCircuitPrivateInputs.previousKernel.publicInputs,
     ),
@@ -202,10 +189,10 @@ export async function convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi(
     include_by_timestamp_upper_bound: mapU64ToNoir(
       privateKernelTailToPublicCircuitPrivateInputs.includeByTimestampUpperBound,
     ),
-  }
-  pushTestData("private-kernel-tail-to-public", mapped)
-  const initialWitnessMap = await abiEncode(privateKernelTailToPublicAbi, mapped)
-  return initialWitnessMap
+  };
+  pushTestData('private-kernel-tail-to-public', mapped);
+  const initialWitnessMap = await abiEncode(privateKernelTailToPublicAbi, mapped);
+  return initialWitnessMap;
 }
 
 export async function convertHidingKernelToRollupInputsToWitnessMapWithAbi(
@@ -213,12 +200,10 @@ export async function convertHidingKernelToRollupInputsToWitnessMapWithAbi(
   abi: Abi,
 ): Promise<WitnessMap> {
   const mapped: HidingKernelToRollupInputType = {
-    previous_kernel_public_inputs: mapPrivateToRollupKernelCircuitPublicInputsToNoir(
-      inputs.previousKernelPublicInputs,
-    ),
+    previous_kernel_public_inputs: mapPrivateToRollupKernelCircuitPublicInputsToNoir(inputs.previousKernelPublicInputs),
     previous_kernel_vk_data: mapVkDataToNoir(inputs.previousKernelVkData, MEGA_VK_LENGTH_IN_FIELDS),
-  }
-  return await abiEncode(abi, mapped)
+  };
+  return await abiEncode(abi, mapped);
 }
 
 export async function convertHidingKernelPublicInputsToWitnessMapWithAbi(
@@ -226,12 +211,10 @@ export async function convertHidingKernelPublicInputsToWitnessMapWithAbi(
   abi: Abi,
 ): Promise<WitnessMap> {
   const mapped: HidingKernelToPublicInputType = {
-    previous_kernel_public_inputs: mapPrivateToPublicKernelCircuitPublicInputsToNoir(
-      inputs.previousKernelPublicInputs,
-    ),
+    previous_kernel_public_inputs: mapPrivateToPublicKernelCircuitPublicInputsToNoir(inputs.previousKernelPublicInputs),
     previous_kernel_vk_data: mapVkDataToNoir(inputs.previousKernelVkData, MEGA_VK_LENGTH_IN_FIELDS),
-  }
-  return await abiEncode(abi, mapped)
+  };
+  return await abiEncode(abi, mapped);
 }
 
 /**
@@ -251,20 +234,20 @@ export async function convertPrivateKernelInitOutputsFromWitnessMapWithAbi(
   // })
 
   // ⚡ OPTIMIZATION: Use binary witness path if available (saves ~130ms!)
-  let decodedInputs: DecodedInputs
+  let decodedInputs: DecodedInputs;
   if ((outputs as any).witnessBinary instanceof Uint8Array) {
     // Fast path: Use binary witness directly
-    decodedInputs = await abiDecodeBinary(privateKernelInitAbi, (outputs as any).witnessBinary)
+    decodedInputs = await abiDecodeBinary(privateKernelInitAbi, (outputs as any).witnessBinary);
   } else {
     // Legacy path: Convert WitnessMap
-    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness
-    decodedInputs = await abiDecode(privateKernelInitAbi, witnessMap)
+    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness;
+    decodedInputs = await abiDecode(privateKernelInitAbi, witnessMap);
   }
 
   // Cast the inputs as the return type
-  const returnType = decodedInputs.return_value as PrivateKernelInitReturnType
+  const returnType = decodedInputs.return_value as PrivateKernelInitReturnType;
 
-  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType)
+  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
 }
 
 /**
@@ -277,18 +260,18 @@ export async function convertPrivateKernelInnerOutputsFromWitnessMapWithAbi(
   privateKernelInnerAbi: Abi,
 ): Promise<PrivateKernelCircuitPublicInputs> {
   // ⚡ OPTIMIZATION: Use binary witness path if available (saves ~130ms!)
-  let decodedInputs: DecodedInputs
+  let decodedInputs: DecodedInputs;
   if ((outputs as any).witnessBinary instanceof Uint8Array) {
-    decodedInputs = await abiDecodeBinary(privateKernelInnerAbi, (outputs as any).witnessBinary)
+    decodedInputs = await abiDecodeBinary(privateKernelInnerAbi, (outputs as any).witnessBinary);
   } else {
-    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness
-    decodedInputs = await abiDecode(privateKernelInnerAbi, witnessMap)
+    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness;
+    decodedInputs = await abiDecode(privateKernelInnerAbi, witnessMap);
   }
 
   // Cast the inputs as the return type
-  const returnType = decodedInputs.return_value as PrivateKernelInnerReturnType
+  const returnType = decodedInputs.return_value as PrivateKernelInnerReturnType;
 
-  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType)
+  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
 }
 
 /**
@@ -301,18 +284,18 @@ export async function convertPrivateKernelResetOutputsFromWitnessMapWithAbi(
   resetAbi: Abi,
 ): Promise<PrivateKernelCircuitPublicInputs> {
   // ⚡ OPTIMIZATION: Use binary witness path if available (saves ~130ms!)
-  let decodedInputs: DecodedInputs
+  let decodedInputs: DecodedInputs;
   if ((outputs as any).witnessBinary instanceof Uint8Array) {
-    decodedInputs = await abiDecodeBinary(resetAbi, (outputs as any).witnessBinary)
+    decodedInputs = await abiDecodeBinary(resetAbi, (outputs as any).witnessBinary);
   } else {
-    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness
-    decodedInputs = await abiDecode(resetAbi, witnessMap)
+    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness;
+    decodedInputs = await abiDecode(resetAbi, witnessMap);
   }
 
   // Cast the inputs as the return type
-  const returnType = decodedInputs.return_value as PrivateKernelResetReturnType
+  const returnType = decodedInputs.return_value as PrivateKernelResetReturnType;
 
-  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType)
+  return mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
 }
 
 /**
@@ -325,18 +308,18 @@ export async function convertPrivateKernelTailOutputsFromWitnessMapWithAbi(
   privateKernelTailAbi: Abi,
 ): Promise<PrivateKernelTailCircuitPublicInputs> {
   // ⚡ OPTIMIZATION: Use binary witness path if available (saves ~130ms!)
-  let decodedInputs: DecodedInputs
+  let decodedInputs: DecodedInputs;
   if ((outputs as any).witnessBinary instanceof Uint8Array) {
-    decodedInputs = await abiDecodeBinary(privateKernelTailAbi, (outputs as any).witnessBinary)
+    decodedInputs = await abiDecodeBinary(privateKernelTailAbi, (outputs as any).witnessBinary);
   } else {
-    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness
-    decodedInputs = await abiDecode(privateKernelTailAbi, witnessMap)
+    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness;
+    decodedInputs = await abiDecode(privateKernelTailAbi, witnessMap);
   }
 
   // Cast the inputs as the return type
-  const returnType = decodedInputs.return_value as PrivateKernelTailReturnType
+  const returnType = decodedInputs.return_value as PrivateKernelTailReturnType;
 
-  return mapPrivateKernelTailCircuitPublicInputsForRollupFromNoir(returnType)
+  return mapPrivateKernelTailCircuitPublicInputsForRollupFromNoir(returnType);
 }
 
 /**
@@ -349,21 +332,18 @@ export async function convertPrivateKernelTailForPublicOutputsFromWitnessMapWith
   privateKernelTailToPublicAbi: Abi,
 ): Promise<PrivateKernelTailCircuitPublicInputs> {
   // ⚡ OPTIMIZATION: Use binary witness path if available (saves ~130ms!)
-  let decodedInputs: DecodedInputs
+  let decodedInputs: DecodedInputs;
   if ((outputs as any).witnessBinary instanceof Uint8Array) {
-    decodedInputs = await abiDecodeBinary(
-      privateKernelTailToPublicAbi,
-      (outputs as any).witnessBinary,
-    )
+    decodedInputs = await abiDecodeBinary(privateKernelTailToPublicAbi, (outputs as any).witnessBinary);
   } else {
-    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness
-    decodedInputs = await abiDecode(privateKernelTailToPublicAbi, witnessMap)
+    const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness;
+    decodedInputs = await abiDecode(privateKernelTailToPublicAbi, witnessMap);
   }
 
   // Cast the inputs as the return type
-  const returnType = decodedInputs.return_value as PrivateKernelTailToPublicReturnType
+  const returnType = decodedInputs.return_value as PrivateKernelTailToPublicReturnType;
 
-  return mapPrivateKernelTailCircuitPublicInputsForPublicFromNoir(returnType)
+  return mapPrivateKernelTailCircuitPublicInputsForPublicFromNoir(returnType);
 }
 
 /**
@@ -373,11 +353,11 @@ export async function convertPrivateKernelTailForPublicOutputsFromWitnessMapWith
 export const foreignCallHandler = async (name: string, inputs: string[][]): Promise<string[][]> => {
   // console.log("foreignCallHandler in internalized/client.ts", name)
   switch (name) {
-    case "noOp":
+    case 'noOp':
       // No operation - just return empty array
       // This is used by protocol circuits for debugging/logging purposes
-      return []
+      return [];
     default:
-      throw new Error(`Unknown foreign call in protocol circuit: ${name}`)
+      throw new Error(`Unknown foreign call in protocol circuit: ${name}`);
   }
-}
+};
