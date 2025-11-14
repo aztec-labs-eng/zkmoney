@@ -1,7 +1,7 @@
 [package]
 name = "bbrn"
 version = "2.0.3"
-authors = ["Porco", "Bartosz Nowak", "Théo Madzou"]
+authors = ["Porco"]
 license = "Apache-2.0"
 edition = "2021"
 
@@ -9,7 +9,8 @@ edition = "2021"
 crate-type = ["staticlib"]
 
 [dependencies]
-bb_rs = { git = "https://github.com/zkpassport/aztec-packages", branch = "pr/additional-bb-methods" }
+# bb_rs = { git = "https://github.com/zkpassport/aztec-packages", branch = "3.0.0-devnet.2" }
+bb_rs = { path = "../../../../../../../aztec-packages/barretenberg/bb_rs" }
 thiserror = "1.0.58"
 tracing = "0.1"
 # For native witness processing optimization
@@ -20,9 +21,9 @@ serde_bytes = "0.11"    # Efficient byte array serialization
 bincode = "1.3"         # For deserializing bundled CRS files
 
 # ACIR/ACVM deps for proper witness serialization (same as noirc_abi_rn)
-acir = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "acir" }
-acir_field = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "acir_field" }
-acvm = { git = "https://github.com/noir-lang/noir", rev = "5b65f9637e85a4177692c3190cb35ea678fb15e9", package = "acvm", features = ["bn254"] }
+acir = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "acir" }
+acir_field = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "acir_field" }
+acvm = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "acvm", features = ["bn254"] }
 
 [profile.release]
 strip = "symbols"

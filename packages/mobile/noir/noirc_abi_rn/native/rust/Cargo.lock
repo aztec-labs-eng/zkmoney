@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "acir"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "acir_field",
  "base64",
@@ -14,6 +14,9 @@ dependencies = [
  "color-eyre",
  "flate2",
  "noir_protobuf",
+ "noirc_span",
+ "num-bigint",
+ "num-traits",
  "num_enum",
  "prost",
  "prost-build",
@@ -28,8 +31,8 @@ dependencies = [
 
 [[package]]
 name = "acir_field"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "ark-bn254",
  "ark-ff",
@@ -42,14 +45,14 @@ dependencies = [
 
 [[package]]
 name = "acvm"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "acir",
  "acvm_blackbox_solver",
  "brillig_vm",
- "fxhash",
  "indexmap",
+ "rustc-hash",
  "serde",
  "thiserror",
  "tracing",
@@ -57,8 +60,8 @@ dependencies = [
 
 [[package]]
 name = "acvm_blackbox_solver"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "acir",
  "blake2",
@@ -354,8 +357,8 @@ dependencies = [
 
 [[package]]
 name = "brillig"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "acir_field",
  "serde",
@@ -363,8 +366,8 @@ dependencies = [
 
 [[package]]
 name = "brillig_vm"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "acir",
  "acvm_blackbox_solver",
@@ -400,6 +403,27 @@ name = "cfg-if"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
+
+[[package]]
+name = "codespan"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3362992a0d9f1dd7c3d0e89e0ab2bb540b7a95fea8cd798090e758fda2899b5e"
+dependencies = [
+ "codespan-reporting",
+ "serde",
+]
+
+[[package]]
+name = "codespan-reporting"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3538270d33cc669650c4b093848450d380def10c331d38c768e34cac80576e6e"
+dependencies = [
+ "serde",
+ "termcolor",
+ "unicode-width",
+]
 
 [[package]]
 name = "color-eyre"
@@ -646,15 +670,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
-name = "fxhash"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c31b6d751ae2c7f11320402d34e41349dd1016f8d5d45e48c4312bc8625af50c"
-dependencies = [
- "byteorder",
-]
-
-[[package]]
 name = "generic-array"
 version = "0.14.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -765,8 +780,8 @@ dependencies = [
 
 [[package]]
 name = "iter-extended"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 
 [[package]]
 name = "itertools"
@@ -869,8 +884,8 @@ checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
 
 [[package]]
 name = "noir_protobuf"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "color-eyre",
  "prost",
@@ -878,8 +893,8 @@ dependencies = [
 
 [[package]]
 name = "noirc_abi"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "acvm",
  "iter-extended",
@@ -916,13 +931,22 @@ dependencies = [
 
 [[package]]
 name = "noirc_printable_type"
-version = "1.0.0-beta.11"
-source = "git+https://github.com/noir-lang/noir?rev=5b65f9637e85a4177692c3190cb35ea678fb15e9#5b65f9637e85a4177692c3190cb35ea678fb15e9"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
 dependencies = [
  "acvm",
  "iter-extended",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "noirc_span"
+version = "1.0.0-beta.14"
+source = "git+https://github.com/noir-lang/noir?rev=60ccd48e18ad8ce50d5ecda9baf813b712145051#60ccd48e18ad8ce50d5ecda9baf813b712145051"
+dependencies = [
+ "codespan",
+ "serde",
 ]
 
 [[package]]
@@ -1333,6 +1357,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "56f7d92ca342cea22a06f2121d944b4fd82af56988c270852495420f961d4ace"
 
 [[package]]
+name = "rustc-hash"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357703d41365b4b27c590e3ed91eabb1b663f07c4c084095e60cbed4362dff0d"
+
+[[package]]
 name = "rustix"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1555,6 +1585,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "termcolor"
+version = "1.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
+dependencies = [
+ "winapi-util",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1745,6 +1784,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "462eeb75aeb73aea900253ce739c8e18a67423fadf006037cd3ff27e82748a06"
 
 [[package]]
+name = "unicode-width"
+version = "0.1.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7dd6e30e90baa6f72411720665d41d89b9a3d039dc45b8faea1ddd07f617f6af"
+
+[[package]]
 name = "unty"
 version = "0.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1781,6 +1826,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0562428422c63773dad2c345a1882263bbf4d65cf3f42e90921f787ef5ad58e7"
 dependencies = [
  "wit-bindgen",
+]
+
+[[package]]
+name = "winapi-util"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+dependencies = [
+ "windows-sys",
 ]
 
 [[package]]

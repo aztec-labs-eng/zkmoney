@@ -81,7 +81,6 @@ export function decodeBinaryWitnessToMap(binary: Uint8Array): Map<number, Uint8A
 }
 
 export type WitnessMap = Map<number, string>
-
 export type ForeignCallInput = string[]
 export type ForeignCallOutput = string | string[]
 

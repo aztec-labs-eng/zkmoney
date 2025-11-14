@@ -2,6 +2,15 @@
 
 set -e
 
+# # Avoid Yarn during CMake build
+# export BUILD_NODEJS=OFF
+# export BB_SKIP_NODEJS=1
+# export CMAKE_ARGS="$CMAKE_ARGS -DBUILD_NODEJS=OFF"
+
+# # Disable Yarn's immutable mode (if Yarn still executes)
+# export YARN_ENABLE_IMMUTABLE_INSTALLS=0
+# export YARN_ENABLE_GLOBAL_CACHE=0
+
 # Parse build target parameter
 BUILD_TARGET="${1:-ios}"  # Default to mac if no parameter provided
 
@@ -43,17 +52,20 @@ esac
 # Optional: Build optimizations for faster compilation
 # These are mobile-specific optimizations - change to 0 to disable
 
-# Skip VM2 (Aztec Virtual Machine) - not needed for wallet crypto
-export DISABLE_AZTEC_VM=1
+# export BUILD_NODEJS_MODULE=OFF
 
-# Skip test suite compilation - reduces compile time significantly
-export BB_DISABLE_TESTING=1
+# # Skip VM2 (Aztec Virtual Machine) - not needed for wallet crypto
+# # export DISABLE_AZTEC_VM=1
+# export AVM=OFF
 
-# VM2 is properly disabled via DISABLE_AZTEC_VM flag above
-export BB_BUILD_TARGET="barretenberg"
+# # Skip test suite compilation - reduces compile time significantly
+# export BB_DISABLE_TESTING=1
 
-# Around line 58, after BB_BUILD_TARGET
-export BB_DISABLE_WORLD_STATE=1  
+# # VM2 is properly disabled via DISABLE_AZTEC_VM flag above
+# export BB_BUILD_TARGET="barretenberg"
+
+# # Around line 58, after BB_BUILD_TARGET
+# export BB_DISABLE_WORLD_STATE=1  
 
 echo "🚀 Building BBRN (Barretenberg React Native) for $TARGET_NAME with CACHING PRIORITY..."
 
@@ -143,13 +155,13 @@ start_time=$(date +%s)
 
 # Set deployment target and build
 if [ "$BUILD_MODE" = "release" ]; then
-    eval "DISABLE_AZTEC_VM=1 BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
+    eval "BUILD_NODEJS_MODULE=OFF AVM=OFF MOBILE=ON BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --release \
         --jobs $CONSERVATIVE_JOBS"
 else
-    eval "DISABLE_AZTEC_VM=1 BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
+    eval "BUILD_NODEJS_MODULE=OFF AVM=OFF MOBILE=ON BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --jobs $CONSERVATIVE_JOBS"
