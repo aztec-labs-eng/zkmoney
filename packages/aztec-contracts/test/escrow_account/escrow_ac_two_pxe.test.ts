@@ -13,7 +13,7 @@ import {
   Fr,
   PXE,
 } from "@aztec/aztec.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { poseidon2Hash } from "@zkpassport/poseidon2"

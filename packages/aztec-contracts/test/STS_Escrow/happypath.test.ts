@@ -24,7 +24,7 @@ import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { generateJwks, generateJwt, loadKeyPairs } from "../utils/jwt.js"
 import path from "path"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import {
   EscrowForSTSContract,
   EscrowForSTSContractArtifact,

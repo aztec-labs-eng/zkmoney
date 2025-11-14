@@ -11,7 +11,7 @@ import {
   AztecNode,
   ContractArtifact,
 } from "@aztec/aztec.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   DevModuleContract,

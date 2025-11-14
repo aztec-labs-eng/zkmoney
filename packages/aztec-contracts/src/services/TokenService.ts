@@ -320,107 +320,6 @@ export class TokenService extends EventEmitter {
 
             let sendTx
 
-            // // Determine the appropriate method based on source and destination
-            // if (sourceView === Visibility.PUBLIC && destinationView === Visibility.PUBLIC) {
-            //   console.log(
-            //     "send public to public:",
-            //     userAccount.getAddress().toString(),
-            //     "tokenAddress: ",
-            //     tokenAddress.toString(),
-            //     "recipient: ",
-            //     recipient.toString(),
-            //     "amount: ",
-            //     rawAmount.toString(),
-            //     "(human readable: ",
-            //     humanReadableAmount,
-            //     ")",
-            //   )
-
-            //   sendTx = tokenInstance
-            //     .methods.transfer_public_to_public(
-            //       userAccount.getAddress(),
-            //       recipient,
-            //       rawAmount,
-            //       0, // nonce
-            //     )
-            //     .send(options)
-            // } else if (
-            //   sourceView === Visibility.PRIVATE &&
-            //   destinationView === Visibility.PRIVATE
-            // ) {
-            //   console.log(
-            //     "send private to private:",
-            //     userAccount.getAddress().toString(),
-            //     "tokenAddress: ",
-            //     tokenAddress.toString(),
-            //     "recipient: ",
-            //     recipient.toString(),
-            //     "amount: ",
-            //     rawAmount.toString(),
-            //     "(human readable: ",
-            //     humanReadableAmount,
-            //     ")",
-            //   )
-
-            //   sendTx = tokenInstance
-            //     .methods.transfer_private_to_private(
-            //       userAccount.getAddress(),
-            //       recipient,
-            //       rawAmount,
-            //       0,
-            //     )
-            //     .send(options)
-            // } else if (sourceView === Visibility.PRIVATE && destinationView === Visibility.PUBLIC) {
-            //   console.log(
-            //     "send private to public:",
-            //     userAccount.getAddress().toString(),
-            //     "tokenAddress: ",
-            //     tokenAddress.toString(),
-            //     "recipient: ",
-            //     recipient.toString(),
-            //     "amount: ",
-            //     rawAmount.toString(),
-            //     "(human readable: ",
-            //     humanReadableAmount,
-            //     ")",
-            //   )
-
-            //   sendTx = tokenInstance
-            //     .methods.transfer_private_to_public(
-            //       userAccount.getAddress(),
-            //       recipient,
-            //       rawAmount,
-            //       0, // nonce
-            //     )
-            //     .send(options)
-            // } else if (sourceView === Visibility.PUBLIC && destinationView === Visibility.PRIVATE) {
-            //   console.log(
-            //     "send public to private:",
-            //     userAccount.getAddress().toString(),
-            //     "tokenAddress: ",
-            //     tokenAddress.toString(),
-            //     "recipient: ",
-            //     recipient.toString(),
-            //     "amount: ",
-            //     rawAmount.toString(),
-            //     "(human readable: ",
-            //     humanReadableAmount,
-            //     ")",
-            //   )
-
-            //   sendTx = tokenInstance
-            //     .methods.transfer_public_to_private(
-            //       userAccount.getAddress(),
-            //       recipient,
-            //       rawAmount,
-            //       0,
-            //     )
-            //     .send(options)
-            // } else {
-            //   throw new Error("Invalid source or destination view")
-            // }
-            //
-
             // All valid pairs -> corresponding token method name
             const METHOD_BY_PAIR = {
               "public-public": "transfer_public_to_public",
@@ -574,7 +473,7 @@ export class TokenService extends EventEmitter {
     options?: SendInteractionOptions,
     useRawAmount: boolean = false,
   ) {
-    const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+    const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
     if (!tokenInstance) {
       throw new Error("Token instance not found")
     }
@@ -594,7 +493,7 @@ export class TokenService extends EventEmitter {
           try {
             this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
             const call = tokenInstance
-              .withWallet(userAccount)
+              .withWallet(this.wallet)
               .methods.mint_to_public(recipient, rawAmount)
 
             // Emit proving status
@@ -604,7 +503,7 @@ export class TokenService extends EventEmitter {
               TransactionProgress.PROVING_AND_SENDING,
             )
 
-            const txResponse = call.send(options)
+            const txResponse = call.send(options ?? { from: userAccount.getAddress() })
 
             // Get transaction hash immediately
             const txHash = (await txResponse.getTxHash()).toString()
@@ -674,7 +573,7 @@ export class TokenService extends EventEmitter {
     options?: SendInteractionOptions,
     useRawAmount: boolean = false,
   ) {
-    const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+    const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
     if (!tokenInstance) {
       throw new Error("Token instance not found")
     }
@@ -692,17 +591,13 @@ export class TokenService extends EventEmitter {
       return createAsyncTransaction(
         async () => {
           this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
-          const call = tokenInstance.methods.mint_to_private(
-            userAccount.getAddress(),
-            recipient,
-            rawAmount,
-          )
+          const call = tokenInstance.methods.mint_to_private(recipient, rawAmount)
           this.emit(
             "status",
             QueueStatus.PROVING_AND_SENDING,
             TransactionProgress.PROVING_AND_SENDING,
           )
-          const txResponse = call.send(options)
+          const txResponse = call.send(options ?? { from: userAccount.getAddress() })
           const txHash = (await txResponse.getTxHash()).toString()
           return {
             tx: txResponse,
@@ -846,7 +741,7 @@ export class TokenService extends EventEmitter {
       }
 
       // For regular AccountWallet, use contract instance
-      const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
       if (!tokenInstance) {
         throw new Error("Token instance not found")
       }
@@ -897,7 +792,7 @@ export class TokenService extends EventEmitter {
       }
 
       // For regular AccountWallet, use contract instance
-      const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
       if (!tokenInstance) {
         throw new Error("Token instance not found")
       }
@@ -942,7 +837,7 @@ export class TokenService extends EventEmitter {
         console.error("Error registering token contract:", error)
       }
       // For regular AccountWallet, use contract instance
-      const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
       if (!tokenInstance) {
         throw new Error("Token instance not found")
       }
@@ -1062,7 +957,7 @@ export class TokenService extends EventEmitter {
     userAccount: ObsidionAccountWithSecretKey | BaseAccount = this.account,
   ): Promise<bigint> {
     try {
-      const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
       if (!tokenInstance) {
         throw new Error("Token instance not found")
       }
@@ -1110,7 +1005,7 @@ export class TokenService extends EventEmitter {
     userAccount: ObsidionAccountWithSecretKey | BaseAccount = this.account,
   ): Promise<bigint> {
     try {
-      const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
       if (!tokenInstance) {
         throw new Error("Token instance not found")
       }
@@ -1120,13 +1015,18 @@ export class TokenService extends EventEmitter {
         let method = "balance_of_private"
 
         // Check if the method exists, if not try the alternate method name
-        if (!tokenInstance.methods[method]) {
-          method = "private_balance_of"
-        }
+        // if (!tokenInstance.methods[method]) {
+        //   method = "private_balance_of"
+        // }
 
-        const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate({
-          from: userAccount.getAddress(),
-        })
+        // const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate({
+        //   from: userAccount.getAddress(),
+        // })
+        const rawPrivateBalance = await tokenInstance.methods
+          .balance_of_private(userAddress)
+          .simulate({
+            from: userAccount.getAddress(),
+          })
         console.log("rawPrivateBalance in getPrivateBalance: ", rawPrivateBalance)
         return BigInt(rawPrivateBalance.toString())
       } catch (error) {

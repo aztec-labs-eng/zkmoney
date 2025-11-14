@@ -24,19 +24,19 @@ dotenv.config()
 
 // Local imports
 const getTokenArtifact = async () => {
-  if (process.env.USE_LOCAL_ARTIFACT === "true") {
-    console.log("loading artifact from local token")
-    const artifactJson = await import(
-      "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-    )
+  // if (process.env.USE_LOCAL_ARTIFACT === "true") {
+  //   console.log("loading artifact from local token")
+  //   const artifactJson = await import(
+  //     "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
+  //   )
 
-    const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-    return artifact
-  } else {
-    console.log("loading artifact from wonderland")
-    const artifact = await import("@defi-wonderland/aztec-standards/current/artifacts/Token.js")
-    return artifact.TokenContractArtifact
-  }
+  //   const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+  //   return artifact
+  // } else {
+  console.log("loading artifact from wonderland")
+  const artifact = await import("@defi-wonderland/aztec-standards/current/artifacts/Token.js")
+  return artifact.TokenContractArtifact
+  // }
 }
 
 const getDripperArtifact = async () => {

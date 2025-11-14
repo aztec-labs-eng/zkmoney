@@ -8,7 +8,7 @@ import {
   SendMethodOptions,
 } from "@aztec/aztec.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 import {

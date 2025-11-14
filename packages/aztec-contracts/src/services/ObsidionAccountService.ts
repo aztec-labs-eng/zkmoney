@@ -39,13 +39,9 @@ export type GetObsidionAccountWalletOptions = {
 
 export class ObsidionAccountService {
   private wallet: AztecWallet
-  private pxe: PXE
-  private aztecNode: AztecNode
 
-  constructor(wallet: AztecWallet, pxe: PXE, aztecNode: AztecNode) {
+  constructor(wallet: AztecWallet) {
     this.wallet = wallet
-    this.pxe = pxe
-    this.aztecNode = aztecNode
   }
 
   public async createObsidionAccountWallet(
@@ -89,7 +85,7 @@ export class ObsidionAccountService {
       new ObsidionAccount(
         authWitnessProvider,
         await accountManager.getCompleteAddress(),
-        await this.aztecNode.getNodeInfo(),
+        await this.wallet.node.getNodeInfo(),
         {
           deployPayloadPromise: this.getDeployPayloadPromise(
             accountManager,
@@ -99,7 +95,7 @@ export class ObsidionAccountService {
         },
       ),
       secretKey,
-      this.aztecNode,
+      this.wallet.node,
       await obsidionAccountContractClass.getContractArtifact(),
       SALT,
     )
@@ -127,15 +123,15 @@ export class ObsidionAccountService {
 
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
 
-    const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.aztecNode, [
+    const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.wallet.node, [
       accountManager.address.toField(),
     ])
 
     return new ObsidionAccountWithSecretKey(
       this.wallet,
-      new ObsidionAccount(authWitnessProvider, compAddress, await this.aztecNode.getNodeInfo(), {
+      new ObsidionAccount(authWitnessProvider, compAddress, await this.wallet.node.getNodeInfo(), {
         // if the contract is publicly deployed, we don't need to deploy it again
-        deployPayloadPromise: (await this.pxe.getContractMetadata(accountManager.address))
+        deployPayloadPromise: (await this.wallet.pxe.getContractMetadata(accountManager.address))
           .isContractPublished
           ? undefined
           : this.getDeployPayloadPromise(accountManager, obsidionAccountContractClass),
@@ -146,7 +142,7 @@ export class ObsidionAccountService {
           : undefined,
       }),
       secretKey,
-      this.aztecNode,
+      this.wallet.node,
       await obsidionAccountContractClass.getContractArtifact(),
       salt,
     )
@@ -175,7 +171,7 @@ export class ObsidionAccountService {
     const calls: ExecutionPayload[] = []
 
     /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
-    if ((await this.aztecNode.getChainId()) === 31337) {
+    if ((await this.wallet.node.getChainId()) === 31337) {
       const classRegister = await publishContractClass(this.wallet, artifact)
       calls.push(await classRegister.request())
     }
