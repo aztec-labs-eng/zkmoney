@@ -8,7 +8,7 @@ import {
   ContractService,
   EmailRegistryContract,
   ObsidionAccountWithSecretKey,
-  ObsiidonWallet,
+  ObsidionWallet,
   sendEmptyTxs,
   TokenService,
 } from "../../src"
@@ -54,7 +54,7 @@ export type Asset = {
 
 describe("Account Escrow Contract Happy Path", () => {
   // let pxe: PXE
-  let aztecWallet: ObsiidonWallet
+  let aztecWallet: ObsidionWallet
   let emailRegistryContract: EmailRegistryContract
   let jwt: string
   let publicKeyRegistry: PublicKeyRegistry
@@ -145,7 +145,7 @@ describe("Account Escrow Contract Happy Path", () => {
       statusCode: 200,
     })
 
-    aztecWallet = await ObsiidonWallet.create(node)
+    aztecWallet = await ObsidionWallet.create(node)
     const accountData = await getInitialTestAccountsData()
 
     senderAccount = await (

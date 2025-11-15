@@ -24,7 +24,7 @@ import {
   EcdsaKAuthenticator,
   EmailRegistryContract,
   ObsidionAccountWithSecretKey,
-  ObsiidonWallet,
+  ObsidionWallet,
 } from "../../src"
 import { JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -40,7 +40,7 @@ import { bytesToFields, encodeJwtInput } from "../../src/email/utils"
 describe("deploy email in account constructor", () => {
   // let pxe: PXE
   let node: AztecNode
-  let aztecWallet: ObsiidonWallet
+  let aztecWallet: ObsidionWallet
   let emailRegistryContract: EmailRegistryContract
   let devModuleContract: DevModuleContract
   let jwt: string
@@ -119,7 +119,7 @@ describe("deploy email in account constructor", () => {
     // pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
 
-    aztecWallet = await ObsiidonWallet.create(node)
+    aztecWallet = await ObsidionWallet.create(node)
     const accountData = await getInitialTestAccountsData()
 
     contractService = getContractService(aztecWallet)

@@ -22,7 +22,7 @@ import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { assert } from "ts-essentials"
 import {
-  ObsiidonWallet,
+  ObsidionWallet,
   ContractName,
   ContractService,
   QueueStatus,
@@ -56,7 +56,7 @@ export type PayToEmailAsset = {
 }
 
 export class PayToEmailService extends EventEmitter {
-  private aztecWallet: ObsiidonWallet
+  private aztecWallet: ObsidionWallet
   private contractService: ContractService = ContractService.getInstance()
   private sender: ObsidionAccountWithSecretKey | BaseAccount
   // private pxe: PXE
@@ -66,7 +66,7 @@ export class PayToEmailService extends EventEmitter {
   private MAX_EMAIL_LENGTH = 64
 
   constructor(
-    aztecWallet: ObsiidonWallet,
+    aztecWallet: ObsidionWallet,
     sender: ObsidionAccountWithSecretKey | BaseAccount,
     node: AztecNode,
     tokenService: TokenService,

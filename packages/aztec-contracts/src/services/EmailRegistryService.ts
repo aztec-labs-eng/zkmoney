@@ -26,7 +26,7 @@ import {
 } from "../utils/index.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { assert } from "ts-essentials"
-import { ObsiidonWallet } from "../obsidion/ObsiidonWallet.js"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
@@ -39,7 +39,7 @@ export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 let contractRegistrationInProgress = false
 export class EmailRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
-  private wallet: ObsiidonWallet
+  private wallet: ObsidionWallet
   private user: ObsidionAccountWithSecretKey | BaseAccount
   private admin: ObsidionAccountWithSecretKey | BaseAccount
   private emailRegistryStoreClient: EmailRegistryStoreClient
@@ -49,7 +49,7 @@ export class EmailRegistryService extends EventEmitter {
   private contractRegistrationPromise: Promise<void> | null = null
 
   constructor(
-    wallet: ObsiidonWallet,
+    wallet: ObsidionWallet,
     user: ObsidionAccountWithSecretKey | BaseAccount,
     admin: ObsidionAccountWithSecretKey | BaseAccount,
     backendUrl: string,
@@ -490,7 +490,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async getRegisteredAddress(
     email: string,
-    wallet: ObsiidonWallet,
+    wallet: ObsidionWallet,
     account: ObsidionAccountWithSecretKey | BaseAccount,
   ): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
@@ -561,7 +561,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async updateContractJWK_ID(
     init?: boolean,
-    wallet?: ObsiidonWallet,
+    wallet?: ObsidionWallet,
     account?: ObsidionAccountWithSecretKey,
   ) {
     const hashFields = await this.fetchGooglePublicKeys()
@@ -864,7 +864,7 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   private async _getDefaultSendOptions(
-    wallet: ObsiidonWallet,
+    wallet: ObsidionWallet,
     account: ObsidionAccountWithSecretKey | BaseAccount,
     existingOptions?: SendInteractionOptions,
   ): Promise<SendInteractionOptions> {

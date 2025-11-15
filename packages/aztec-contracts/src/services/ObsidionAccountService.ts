@@ -1,46 +1,47 @@
-import { Fr } from "@aztec/foundation/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { CompleteAddress } from "@aztec/stdlib/contract"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { DeployMethod } from "@aztec/aztec.js/contracts"
-import { publishInstance } from "@aztec/aztec.js/deployment"
-import { publishContractClass } from "@aztec/aztec.js/deployment"
-import { AccountManager } from "@aztec/aztec.js/wallet"
-import { getAccountContractAddress, type Salt } from "@aztec/aztec.js/account"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
-import {
-  ObsidionAccountContractClass,
-  ObsidionAccountWithSecretKey,
-  ObsidionAccount,
-  ObsidionAuthenticatorInterface,
-} from "../obsidion/index.js"
-import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
-import { PXE } from "@aztec/pxe/server"
+// import { Fr } from "@aztec/foundation/fields"
+// import { AztecAddress } from "@aztec/stdlib/aztec-address"
+// import { CompleteAddress } from "@aztec/stdlib/contract"
+// import { AztecNode } from "@aztec/aztec.js/node"
+// import { DeployMethod } from "@aztec/aztec.js/contracts"
+// import { publishInstance } from "@aztec/aztec.js/deployment"
+// import { publishContractClass } from "@aztec/aztec.js/deployment"
+// import { AccountManager } from "@aztec/aztec.js/wallet"
+// import { getAccountContractAddress, type Salt } from "@aztec/aztec.js/account"
+// import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+// import {
+//   ObsidionAccountContractClass,
+//   ObsidionAccountWithSecretKey,
+//   ObsidionAccount,
+//   ObsidionAuthenticatorInterface,
+//   ObsidionWallet,
+// } from "../obsidion/index.js"
+// import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
+// import { PXE } from "@aztec/pxe/server"
 
-export type CreateObsidionAccountWalletOptions = {
-  salt?: Fr
-  timeout?: number
-  updateStatus?: (status: string) => void
-}
+// export type CreateObsidionAccountWalletOptions = {
+//   salt?: Fr
+//   timeout?: number
+//   updateStatus?: (status: string) => void
+// }
 
-export type GetObsidionAccountWalletOptions = {
-  completeAddress?: CompleteAddress
-  register?: boolean
-}
+// export type GetObsidionAccountWalletOptions = {
+//   completeAddress?: CompleteAddress
+//   register?: boolean
+// }
 
-// /**
-//  * Creates an Account that relies on an ECDSA signing key for authentication.
-//  * @param pxe - An PXE server instance.
-//  * @param secretKey - Secret key used to derive all the keystore keys.
-//  * @param authWitnessProvider - Auth witness provider instance.
-//  * @param fpcAddress - Obsidian FPC address paying for the fees.
-//  * @param salt - Deployment salt. optional.
-//  */
+// // /**
+// //  * Creates an Account that relies on an ECDSA signing key for authentication.
+// //  * @param pxe - An PXE server instance.
+// //  * @param secretKey - Secret key used to derive all the keystore keys.
+// //  * @param authWitnessProvider - Auth witness provider instance.
+// //  * @param fpcAddress - Obsidian FPC address paying for the fees.
+// //  * @param salt - Deployment salt. optional.
+// //  */
 
 // export class ObsidionAccountService {
-//   private wallet: ObsiidonWallet
+//   private wallet: ObsidionWallet
 
-//   constructor(wallet: ObsiidonWallet) {
+//   constructor(wallet: ObsidionWallet) {
 //     this.wallet = wallet
 //   }
 

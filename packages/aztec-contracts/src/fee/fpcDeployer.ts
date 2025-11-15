@@ -24,7 +24,7 @@ import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
 import { getSponsoredFeePaymentMethod } from "./sponsored_fpc.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
 import { sendEmptyTxs } from "../utils/helper.js"
-import { ObsiidonWallet } from "../obsidion/ObsiidonWallet.js"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
 const MONEYMONEY = 1000000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000000n
@@ -39,7 +39,7 @@ export const OBSIDION_DEPLOYER_SECRET_KEY =
 //all deployed on one pxe instance for now.
 
 export class FpcDeployer {
-  private wallet: ObsiidonWallet
+  private wallet: ObsidionWallet
   private logger: Logger
   private accountManager: AccountManager | undefined
   private obsidionDeployerFPC: AccountWithSecretKey | null = null
@@ -52,7 +52,7 @@ export class FpcDeployer {
   private feeJuiceAmount: bigint
 
   constructor(
-    wallet: ObsiidonWallet,
+    wallet: ObsidionWallet,
     l1RpcUrl: string,
     isTestnet: boolean,
     options: {
@@ -411,7 +411,7 @@ export class FpcDeployer {
 }
 
 export async function createFpcDeployer(
-  wallet: ObsiidonWallet,
+  wallet: ObsidionWallet,
   l1RpcUrl: string,
   isTestnet: boolean,
   options: {

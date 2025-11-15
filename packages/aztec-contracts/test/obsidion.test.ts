@@ -52,7 +52,7 @@ import {
 } from "./utils/index.js"
 import { PXE } from "@aztec/pxe/server"
 import { TestWallet } from "@aztec/test-wallet/server"
-import { ObsiidonWallet } from "../src/obsidion/ObsiidonWallet.js"
+import { ObsidionWallet } from "../src/obsidion/ObsidionWallet.js"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
@@ -71,7 +71,7 @@ let secondEcdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 let secondEcdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 
-let obsidionWallet: ObsiidonWallet
+let obsidionWallet: ObsidionWallet
 let obsidionAccount: ObsidionAccountWithSecretKey
 
 let secretKey: Fr
@@ -83,7 +83,7 @@ let secondNewPubKeys: { x: bigint[]; y: bigint[] }
 beforeAll(async () => {
   node = createAztecNodeClient(SANDBOX_URL)
 
-  obsidionWallet = await ObsiidonWallet.create(node)
+  obsidionWallet = await ObsidionWallet.create(node)
   const accountData = (await getInitialTestAccountsData())[0]
   const prefundedAccount = await obsidionWallet.createSchnorrAccount(
     accountData.secret,

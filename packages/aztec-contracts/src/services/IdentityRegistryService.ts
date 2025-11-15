@@ -16,7 +16,7 @@ import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSec
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Aliased, BaseWallet } from "@aztec/aztec.js/wallet"
-import { ObsiidonWallet } from "../obsidion/ObsiidonWallet.js"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/foundation/fields"
 
@@ -51,7 +51,7 @@ let contractRegistrationInProgress = false
 
 export class IdentityRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
-  private wallet: ObsiidonWallet
+  private wallet: ObsidionWallet
   private identityRegistryAddress: AztecAddress | undefined
   private identityRegistryContract: IdentityRegistryContract | undefined
   private contractRegistrationPromise: Promise<void> | null = null
@@ -59,7 +59,7 @@ export class IdentityRegistryService extends EventEmitter {
   private deployerAccount?: Aliased<AztecAddress>
 
   constructor(
-    wallet: ObsiidonWallet,
+    wallet: ObsidionWallet,
     identityRegistryAddress?: AztecAddress,
     deployer?: BaseWallet,
   ) {
@@ -194,7 +194,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async add_zkID(
-    account: ObsiidonWallet | BaseWallet,
+    account: ObsidionWallet | BaseWallet,
     contractProofData: {
       vkey: bigint[]
       vkey_hash: bigint
@@ -275,7 +275,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async remove_zkID_with_proof(
-    account: ObsiidonWallet | BaseWallet,
+    account: ObsidionWallet | BaseWallet,
     contractProofData: {
       vkey: bigint[]
       vkey_hash: bigint
@@ -348,7 +348,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async remove_zkID_with_address(
-    account: ObsiidonWallet | BaseWallet,
+    account: ObsidionWallet | BaseWallet,
     options?: SendInteractionOptions,
   ): Promise<IdentityTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
@@ -406,7 +406,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async is_valid_zkID(
-    account: ObsiidonWallet | BaseWallet,
+    account: ObsidionWallet | BaseWallet,
     zk_id: bigint,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
@@ -436,7 +436,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async get_address_from_zkID(
-    account: ObsiidonWallet | BaseWallet,
+    account: ObsidionWallet | BaseWallet,
     zk_id: bigint,
   ): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistry()

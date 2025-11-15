@@ -25,7 +25,7 @@ import { Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
-export class ObsiidonWallet extends TestWallet {
+export class ObsidionWallet extends TestWallet {
   constructor(public pxe: PXE, public node: AztecNode) {
     super(pxe, node)
   }
@@ -34,13 +34,13 @@ export class ObsiidonWallet extends TestWallet {
     node: AztecNode,
     overridePXEConfig?: Partial<PXEConfig>,
     options: PXECreationOptions = { loggers: {} },
-  ): Promise<ObsiidonWallet> {
+  ): Promise<ObsidionWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
       ...overridePXEConfig,
     })
     const pxe = await createPXE(node, pxeConfig, options)
-    return new ObsiidonWallet(pxe, node)
+    return new ObsidionWallet(pxe, node)
   }
 
   // Todo: add create account methods

@@ -9,7 +9,7 @@ import {
 } from "../obsidion/authenticators/index.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { DevModuleContract } from "../artifacts/DevModule.js"
-import { ObsiidonWallet } from "../obsidion/index.js"
+import { ObsidionWallet } from "../obsidion/index.js"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
@@ -17,7 +17,7 @@ let contractRegistrationInProgress = false
 
 export class DevModeAuthenticatorService implements ObsidionAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
-  private wallet: ObsiidonWallet | undefined
+  private wallet: ObsidionWallet | undefined
   private deployer: BaseAccount | undefined
   private devModuleAddress: AztecAddress | undefined
   private authenticator: DevAuthenticator | undefined
@@ -25,7 +25,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
 
   constructor(
     storage: IDevModeAuthenticatorServiceStorage,
-    options: { wallet?: ObsiidonWallet; deployer?: BaseAccount },
+    options: { wallet?: ObsidionWallet; deployer?: BaseAccount },
   ) {
     this.storage = storage
     this.deployer = options.deployer
@@ -183,7 +183,7 @@ export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthentic
 
 export const createDevModeAuthenticatorService = (options: {
   browserStorage?: IDevModeAuthenticatorServiceStorage
-  wallet?: ObsiidonWallet
+  wallet?: ObsidionWallet
   deployer?: BaseAccount
 }) => {
   assert(options.wallet, "Wallet not provided")

@@ -12,7 +12,7 @@ import {
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ObsiidonWallet } from "../obsidion/index.js"
+import { ObsidionWallet } from "../obsidion/index.js"
 
 let webAuthnLoginInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
@@ -23,7 +23,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
   private webauthnModuleAddress: AztecAddress | undefined
   private authenticator: WebAuthnAuthenticator | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
-  private wallet: ObsiidonWallet | undefined
+  private wallet: ObsidionWallet | undefined
   private deployer: BaseAccount | undefined
   private webauthnAPI: IWebAuthnAPI
   private eventHandler: IEventHandler
@@ -33,7 +33,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     webauthnAPI: IWebAuthnAPI,
     eventHandler: IEventHandler,
     options: {
-      wallet?: ObsiidonWallet
+      wallet?: ObsidionWallet
       deployer?: BaseAccount
       userWallet?: BaseAccount
     },
@@ -366,7 +366,7 @@ export const createWebAuthnAuthenticatorService = (
     browserStorage?: IWebAuthnAuthenticatorServiceStorage
     webauthnAPI?: IWebAuthnAPI
   },
-  wallet?: ObsiidonWallet,
+  wallet?: ObsidionWallet,
   deployer?: BaseAccount,
 ) => {
   if (typeof window !== "undefined" && options.browserStorage && options.webauthnAPI) {

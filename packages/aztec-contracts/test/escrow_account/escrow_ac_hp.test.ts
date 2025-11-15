@@ -2,32 +2,17 @@
 //for the happy path, i will need to deploy the email registry to get the jwk_id and aud_hash in there first.
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import {
-  AccountWalletWithSecretKey,
-  AztecAddress,
-  AztecNode,
-  BatchCall,
-  createLogger,
-  createPXEClient,
-  deriveKeys,
-  Fr,
-  PXE,
-} from "@aztec/aztec.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 import {
   AccountEscrowContract,
   EmailRegistryContract,
-  PublicKeyRegistry,
-  encodeJwtInput,
-  prepareJwtFromGoogle,
-  EmailRegistryService,
   getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
   ContractService,
   TokenContract,
   DEFAULT_CONTRACTS,
+  ObsidionWallet,
 } from "../../src"
 import {
   SANDBOX_URL,
@@ -42,6 +27,10 @@ import {
   deployToken,
   getContractService,
 } from "../utils"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { PublicKeyRegistry } from "../../src/email"
+import { EmailRegistryService } from "../../src/services/EmailRegistryService"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -50,10 +39,10 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 // pnpm test test/email/emailRegistry.test.ts
 
 describe("Account Escrow Contract Happy Path", () => {
-  let pxe: PXE
+  let aztecWallet: ObsidionWallet
   let emailRegistryContract: EmailRegistryContract
-  let registryDeployer: AccountWalletWithSecretKey
-  let user: AccountWalletWithSecretKey
+  let registryDeployer: BaseAccount
+  let user: BaseAccount
   let jwt: string
   let jwt2: string
   let publicKeyRegistry: PublicKeyRegistry

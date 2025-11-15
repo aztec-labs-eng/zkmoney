@@ -4,7 +4,7 @@ import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
-import { ObsiidonWallet } from "./ObsiidonWallet.js"
+import { ObsidionWallet } from "./ObsidionWallet.js"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -19,7 +19,7 @@ import { TxReceipt, TxStatus } from "@aztec/stdlib/tx"
  */
 export class ObsidionAccountWithSecretKey extends BaseAccount {
   constructor(
-    private wallet: ObsiidonWallet,
+    private wallet: ObsidionWallet,
     account: ObsidionAccountInterface,
     private secretKey: Fr,
     private aztecNode: AztecNode,

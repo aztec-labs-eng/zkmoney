@@ -18,7 +18,7 @@ import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import {
   ContractService,
   getSponsoredFPCInstance,
-  ObsiidonWallet,
+  ObsidionWallet,
   TokenContract,
 } from "../../src/index.js"
 import { assert } from "ts-essentials"
@@ -53,7 +53,7 @@ const getDripperArtifact = async () => {
   return artifact
 }
 
-export const getContractService = (wallet: ObsiidonWallet, obsidionDeployerFPC?: AztecAddress) => {
+export const getContractService = (wallet: ObsidionWallet, obsidionDeployerFPC?: AztecAddress) => {
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
 
   const contractService = ContractService.getInstance(wallet.node, wallet.pxe, "sandbox", {
@@ -273,7 +273,7 @@ export async function expectTokenBalance(
   expect(balance).toBe(expectedBalance)
 }
 
-export const paymentOptions = async (wallet: ObsiidonWallet, account: BaseAccount) => {
+export const paymentOptions = async (wallet: ObsidionWallet, account: BaseAccount) => {
   const gasSettings = GasSettings.default({
     maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
   })

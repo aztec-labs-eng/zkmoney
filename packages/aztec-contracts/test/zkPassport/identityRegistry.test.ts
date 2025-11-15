@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { IdentityRegistryContract, ContractService, ObsiidonWallet } from "../../src/index.js"
+import { IdentityRegistryContract, ContractService, ObsidionWallet } from "../../src/index.js"
 import {
   createAztecNode,
   getContractService,
@@ -37,7 +37,7 @@ describe("ZkPassport Proof Verification", () => {
   let node: AztecNode
   // let pxe: PXE
   let identityRegistryAddress: AztecAddress
-  let aztecWallet: ObsiidonWallet
+  let aztecWallet: ObsidionWallet
   let userAccount: BaseAccount
   let userAccount2: BaseAccount
   let deployerAccount: BaseAccount
@@ -57,7 +57,7 @@ describe("ZkPassport Proof Verification", () => {
   beforeAll(async () => {
     // pxe = await createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    aztecWallet = await ObsiidonWallet.create(node)
+    aztecWallet = await ObsidionWallet.create(node)
     const accountData = await getInitialTestAccountsData()
     userAccount = await (
       await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)

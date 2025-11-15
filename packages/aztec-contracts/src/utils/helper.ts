@@ -3,7 +3,7 @@ import { TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { Fr } from "@aztec/foundation/fields"
-import { ObsiidonWallet } from "../obsidion/ObsiidonWallet.js"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion
@@ -57,7 +57,7 @@ export const isValidBool = (response: Fr[][]): boolean => {
 let feeJuiceContract: FeeJuiceContract | undefined
 
 export const sendEmptyTx = async (
-  wallet: ObsiidonWallet,
+  wallet: ObsidionWallet,
   account: BaseAccount,
 ): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
@@ -80,7 +80,7 @@ export const sendEmptyTx = async (
     .wait()
 }
 
-export const sendEmptyTxs = async (wallet: ObsiidonWallet, account: BaseAccount, count: number) => {
+export const sendEmptyTxs = async (wallet: ObsidionWallet, account: BaseAccount, count: number) => {
   for (let i = 0; i < count; i++) {
     const currentBlock = await wallet.node.getBlockNumber()
     await sendEmptyTx(wallet, account)
