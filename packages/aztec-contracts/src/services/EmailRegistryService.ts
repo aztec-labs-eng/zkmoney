@@ -215,12 +215,10 @@ export class EmailRegistryService extends EventEmitter {
               TransactionProgress.PROVING_AND_SENDING,
             )
             if (emailTxRequest) {
-              // const simulated = await this.wallet.simulateTx(emailTxRequest, true)
-              // const proven = await account.proveTx(emailTxRequest, simulated.privateExecutionResult)
-              // const sendTx = async () => account.sendTx(await proven.toTx())
-              // txResponse = new SentTx(account, sendTx)
-              // txResponse = await emailTxRequest.send(options ?? { from: account.getAddress() })
-              // txResponse = await this.emailRegistryContract?.withWallet(this.wallet)
+              const provenTx = await this.wallet.pxe.proveTx(emailTxRequest)
+              const tx = await provenTx.toTx()
+              await this.wallet.node.sendTx(tx)
+              txResponse = new SentTx(this.wallet.node, async () => tx.getTxHash())
             } else {
               const call = emailRegistry
                 .withWallet(this.wallet)
