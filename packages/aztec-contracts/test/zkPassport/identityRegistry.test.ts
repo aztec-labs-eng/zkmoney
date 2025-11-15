@@ -74,7 +74,7 @@ describe("ZkPassport Proof Verification", () => {
     contractService = getContractService(aztecWallet)
 
     //new identity registry service
-    identityRegistryService = new IdentityRegistryService(aztecWallet, undefined, aztecWallet)
+    identityRegistryService = new IdentityRegistryService(aztecWallet, undefined, deployerAccount)
 
     gasSettings = GasSettings.default({
       maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
@@ -195,11 +195,11 @@ describe("ZkPassport Proof Verification", () => {
   })
 
   it("should verify the zkPassport ID was added to the registry", async () => {
-    const zkPassportID2 = await identityRegistryService.is_valid_zkID(aztecWallet, passportId)
+    const zkPassportID2 = await identityRegistryService.is_valid_zkID(userAccount, passportId)
     console.log("zkPassportID2: ", zkPassportID2)
     expect(zkPassportID2).toEqual(true)
 
-    const addy = await identityRegistryService.get_address_from_zkID(aztecWallet, passportId)
+    const addy = await identityRegistryService.get_address_from_zkID(userAccount, passportId)
     console.log("addy: ", addy)
     expect(addy).toEqual(userAccount.getAddress())
 
@@ -236,7 +236,7 @@ describe("ZkPassport Proof Verification", () => {
 
     // await sendEmptyTxs(user, pxe, 1)
 
-    const addy = await identityRegistryService.get_address_from_zkID(aztecWallet, passportId)
+    const addy = await identityRegistryService.get_address_from_zkID(userAccount, passportId)
     console.log("addy: ", addy)
     expect(addy).toEqual(AztecAddress.ZERO)
 
@@ -244,7 +244,7 @@ describe("ZkPassport Proof Verification", () => {
     console.log("zkID: ", zkID)
     expect(zkID).toEqual(0n)
 
-    const zkPassportID = await identityRegistryService.is_valid_zkID(aztecWallet, passportId)
+    const zkPassportID = await identityRegistryService.is_valid_zkID(userAccount, passportId)
     console.log("zkPassportID: ", zkPassportID)
 
     expect(zkPassportID).toEqual(false)
