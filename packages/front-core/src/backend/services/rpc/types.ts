@@ -1,4 +1,4 @@
-import { ObsidionAccountWithSecretKey, ObsidionWallet } from "@obsidion/sdk"
+import { ObsidionAccountWithSecretKey, ObsiidonWallet } from "@obsidion/sdk"
 import { PXE } from "@aztec/pxe/server"
 import { UIManager } from "./UIManager"
 
@@ -24,6 +24,6 @@ export type ExtraSendTransactionParams = {
 
 export type ExtraSimulateTxParams = {
   account: ObsidionAccountWithSecretKey
-  obsidionWallet: ObsidionWallet
+  obsidionWallet: ObsiidonWallet
   pxe: PXE
 }

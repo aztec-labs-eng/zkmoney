@@ -379,8 +379,6 @@ export const useIdentityRegistry = () => {
         // assert(identityRegistryAddress, "Identity registry not deployed yet")
         setIsRemovingZkID(false)
 
-        // console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
-
         const removeZKID: IdentityTransactionResult =
           await identityRegistryService.remove_zkID_with_address(
             obsidionAccount,
@@ -474,8 +472,6 @@ export const useIdentityRegistry = () => {
             "Identity registry not deployed yet",
           )
         }
-
-        // console.log("Using Identity Registry at address:", identityRegistryAddress.toString())
 
         // Call the actual removal function with proof
         const removeZKID = await identityRegistryService.remove_zkID_with_proof(
