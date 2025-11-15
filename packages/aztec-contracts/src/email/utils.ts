@@ -44,10 +44,10 @@ export interface JwtInput {
   email_bytes: Uint8Array
 }
 
-export /**
+/**
  * Converts a JwtInput from utils.ts to the test's JwtInput type.
  */
-function encodeJwtInput(input: JwtInput): EncodedJwtInput {
+export function encodeJwtInput(input: JwtInput): EncodedJwtInput {
   return {
     header_and_payload: input.header_and_payload.storage.slice(0, input.header_and_payload.len),
     payload_json: input.payload_json.map(Number),

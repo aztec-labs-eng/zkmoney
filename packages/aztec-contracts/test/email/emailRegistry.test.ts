@@ -501,38 +501,38 @@ describe("EmailRegistryContract", () => {
     expect(address.toString()).toBe(deployedAddress.toString())
   })
 
-  it.skip("new account can remove the email with proof", async () => {
-    //check the email in the registry to advance the block
+  // it.skip("new account can remove the email with proof", async () => {
+  //   //check the email in the registry to advance the block
 
-    // Check the email is registered - using consistent hash calculation
-    const emailFields = bytesToFields(processedJwt.email_bytes)
-    const preEmailHash = poseidon2Hash(emailFields)
+  //   // Check the email is registered - using consistent hash calculation
+  //   const emailFields = bytesToFields(processedJwt.email_bytes)
+  //   const preEmailHash = poseidon2Hash(emailFields)
 
-    // Calculate final hash using the same subHashBigInt
-    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
+  //   // Calculate final hash using the same subHashBigInt
+  //   const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
 
-    //check first if the email is registered
-    const address = await emailRegistryContract!
-      .withWallet(aztecWallet)
-      .methods.get_associated_address(finalEmailHash)
-      .simulate({ from: new_account.getAddress() })
-    console.log("address", address.toString())
-    expect(address.toString()).toBe(deployedAddress.toString())
+  //   //check first if the email is registered
+  //   const address = await emailRegistryContract!
+  //     .withWallet(aztecWallet)
+  //     .methods.get_associated_address(finalEmailHash)
+  //     .simulate({ from: new_account.getAddress() })
+  //   console.log("address", address.toString())
+  //   expect(address.toString()).toBe(deployedAddress.toString())
 
-    const remove = await emailRegistryService.removeEmailWithProof(new_account, processedJwt)
-    await remove.txPromise
+  //   const remove = await emailRegistryService.removeEmailWithProof(new_account, processedJwt)
+  //   await remove.txPromise
 
-    //check the email is removed
-    await expect(
-      emailRegistryContract!
-        .withWallet(new_account)
-        .methods.get_associated_address(finalEmailHash)
-        .simulate({ from: new_account.getAddress() }),
-    ).rejects.toThrow()
-    console.log("email removed successfully")
+  //   //check the email is removed
+  //   await expect(
+  //     emailRegistryContract!
+  //       .withWallet(new_account)
+  //       .methods.get_associated_address(finalEmailHash)
+  //       .simulate({ from: new_account.getAddress() }),
+  //   ).rejects.toThrow()
+  //   console.log("email removed successfully")
 
-    console.log("Email removed successfully")
-  })
+  //   console.log("Email removed successfully")
+  // })
 
   // Add tests to verify Google public key management
   it("has valid Google public keys", async () => {
