@@ -10,7 +10,7 @@ import { AccountManager } from "@aztec/aztec.js/wallet"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
@@ -25,6 +25,7 @@ import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 import { createPXE, getPXEConfig, PXE } from "@aztec/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { GasSettings } from "@aztec/stdlib/gas"
 dotenv.config()
 
 // Local imports
@@ -270,4 +271,22 @@ export async function expectTokenBalance(
     .simulate({ from: owner })
   logger.info(`Account ${owner} balance: ${balance}`)
   expect(balance).toBe(expectedBalance)
+}
+
+export const paymentOptions = async (wallet: ObsiidonWallet, account: BaseAccount) => {
+  const gasSettings = GasSettings.default({
+    maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
+  })
+
+  const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
+  const options = {
+    from: account.getAddress(),
+    fee: {
+      gasSettings,
+      paymentMethod,
+    },
+  }
+
+  return { options, gasSettings, paymentMethod }
 }
