@@ -1,190 +1,207 @@
-// import { AztecAddress } from "@aztec/stdlib/aztec-address"
-// import { Fr } from "@aztec/foundation/fields"
-// import { BaseWallet } from "@aztec/aztec.js/wallet"
-// import { BaseAccount } from "@aztec/aztec.js/account"
-// import { assert } from "ts-essentials"
-// import { IDevModeAuthenticatorServiceStorage, ObsidionAuthenticatorService } from "./interfaces.js"
-// import {
-//   DevAuthenticator,
-//   ObsidionAuthenticatorInterface,
-// } from "../obsidion/authenticators/index.js"
-// import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
-// import { DevModuleContract } from "../artifacts/DevModule.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/fields"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { assert } from "ts-essentials"
+import { IDevModeAuthenticatorServiceStorage, ObsidionAuthenticatorService } from "./interfaces.js"
+import {
+  DevAuthenticator,
+  ObsidionAuthenticatorInterface,
+} from "../obsidion/authenticators/index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
+import { DevModuleContract } from "../artifacts/DevModule.js"
+import { ObsiidonWallet } from "../obsidion/index.js"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
-// let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
-// let contractRegistrationInProgress = false
+let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
+let contractRegistrationInProgress = false
 
-// export class DevModeAuthenticatorService implements ObsidionAuthenticatorService {
-//   private contractService: ContractService = ContractService.getInstance()
-//   private deployer: BaseAccount | undefined
-//   private devModuleAddress: AztecAddress | undefined
-//   private authenticator: DevAuthenticator | undefined
-//   private storage: IDevModeAuthenticatorServiceStorage
+export class DevModeAuthenticatorService implements ObsidionAuthenticatorService {
+  private contractService: ContractService = ContractService.getInstance()
+  private wallet: ObsiidonWallet | undefined
+  private deployer: BaseAccount | undefined
+  private devModuleAddress: AztecAddress | undefined
+  private authenticator: DevAuthenticator | undefined
+  private storage: IDevModeAuthenticatorServiceStorage
 
-//   constructor(storage: IDevModeAuthenticatorServiceStorage, deployer?: BaseAccount) {
-//     this.storage = storage
-//     this.deployer = deployer
+  constructor(
+    storage: IDevModeAuthenticatorServiceStorage,
+    options: { wallet?: ObsiidonWallet; deployer?: BaseAccount },
+  ) {
+    this.storage = storage
+    this.deployer = options.deployer
+    this.wallet = options.wallet
 
-//     // Try to get ContractService singleton instance
-//     try {
-//       if (!contractRegistrationInProgress) {
-//         contractRegistrationInProgress = true
-//         this.contractService
-//           .registerContractWithName(DEFAULT_CONTRACTS.devModule)
-//           .catch((error) => {
-//             console.error("Failed to register contracts during initialization:", error)
-//           })
-//       }
-//     } catch (error) {
-//       console.log("ContractService not yet initialized, will try to fetch later if needed")
-//     }
-//   }
+    // Try to get ContractService singleton instance
+    try {
+      if (!contractRegistrationInProgress) {
+        contractRegistrationInProgress = true
+        this.contractService
+          .registerContractWithName(DEFAULT_CONTRACTS.devModule)
+          .catch((error) => {
+            console.error("Failed to register contracts during initialization:", error)
+          })
+      }
+    } catch (error) {
+      console.log("ContractService not yet initialized, will try to fetch later if needed")
+    }
+  }
 
-//   // TODO: think deployment shouldn't be part of this
-//   // in sandbox, it should be deployed in initialization phrase like other contracts.
-//   // otherwise, there might be a case where this service tries to deploy new dev module on testnet.
-//   public async getModuleAddress(): Promise<AztecAddress | undefined> {
-//     if (this.devModuleAddress) {
-//       return this.devModuleAddress
-//     }
+  // TODO: think deployment shouldn't be part of this
+  // in sandbox, it should be deployed in initialization phrase like other contracts.
+  // otherwise, there might be a case where this service tries to deploy new dev module on testnet.
+  public async getModuleAddress(): Promise<AztecAddress | undefined> {
+    if (this.devModuleAddress) {
+      return this.devModuleAddress
+    }
 
-//     const storedAddress = await this.contractService.getContractAddress(DEFAULT_CONTRACTS.devModule)
-//     if (storedAddress) {
-//       this.devModuleAddress = storedAddress
-//       return storedAddress
-//     }
+    const storedAddress = await this.contractService.getContractAddress(DEFAULT_CONTRACTS.devModule)
+    if (storedAddress) {
+      this.devModuleAddress = storedAddress
+      return storedAddress
+    }
 
-//     if (deploymentInProgress) {
-//       console.log("Dev module deployment already in progress, waiting...")
-//       return deploymentInProgress
-//     }
+    if (deploymentInProgress) {
+      console.log("Dev module deployment already in progress, waiting...")
+      return deploymentInProgress
+    }
 
-//     // Start deployment and store the promise globally
-//     deploymentInProgress = this.deployModule()
+    // Start deployment and store the promise globally
+    deploymentInProgress = this.deployModule()
 
-//     try {
-//       const moduleAddress = await deploymentInProgress
-//       if (!moduleAddress) return undefined
+    try {
+      const moduleAddress = await deploymentInProgress
+      if (!moduleAddress) return undefined
 
-//       this.devModuleAddress = moduleAddress
-//       this.contractService.setContractAddress(DEFAULT_CONTRACTS.devModule, moduleAddress)
+      this.devModuleAddress = moduleAddress
+      this.contractService.setContractAddress(DEFAULT_CONTRACTS.devModule, moduleAddress)
 
-//       return moduleAddress
-//     } finally {
-//       // Clear the global deployment promise when done
-//       deploymentInProgress = null
-//     }
-//   }
+      return moduleAddress
+    } finally {
+      // Clear the global deployment promise when done
+      deploymentInProgress = null
+    }
+  }
 
-//   private async deployModule(): Promise<AztecAddress | undefined> {
-//     console.debug("deployDevModule...")
+  private async deployModule(options?: SendInteractionOptions): Promise<AztecAddress | undefined> {
+    console.debug("deployDevModule...")
 
-//     if (!this.deployer) {
-//       throw new Error("Deployer not initialized")
-//     }
+    if (!this.deployer) {
+      throw new Error("Deployer not initialized")
+    }
 
-//     try {
-//       const artifact = await this.contractService.getArtifactForContract(
-//         DEFAULT_CONTRACTS.devModule,
-//       )
-//       const options = await getPaymentOptions(this.deployer.getAddress(), true)
-//       const devModuleAddress = (
-//         await DevModuleContract.deploy(this.deployer.getAddress(), artifact).send(options).wait()
-//       ).contract.address
+    if (!this.wallet) {
+      throw new Error("Wallet not initialized")
+    }
 
-//       return devModuleAddress
-//     } catch (error) {
-//       console.error("Error deploying dev module: ", error)
-//     }
-//   }
+    try {
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.devModule,
+      )
+      options =
+        options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
+      const devModuleAddress = (
+        await DevModuleContract.deploy(this.wallet, artifact).send(options).wait()
+      ).contract.address
 
-//   public async getAuthenticator(): Promise<DevAuthenticator | undefined> {
-//     if (this.authenticator) {
-//       return this.authenticator
-//     }
+      return devModuleAddress
+    } catch (error) {
+      console.error("Error deploying dev module: ", error)
+    }
+  }
 
-//     const devModuleAddress = await this.getModuleAddress()
-//     assert(devModuleAddress, "No dev module address found")
+  public async getAuthenticator(): Promise<DevAuthenticator | undefined> {
+    if (this.authenticator) {
+      return this.authenticator
+    }
 
-//     return new DevAuthenticator(devModuleAddress, Buffer.from([]))
-//   }
+    const devModuleAddress = await this.getModuleAddress()
+    assert(devModuleAddress, "No dev module address found")
 
-//   public clearAuthenticator() {
-//     this.authenticator = undefined
-//   }
+    return new DevAuthenticator(devModuleAddress, Buffer.from([]))
+  }
 
-//   public async getSecretKey(): Promise<Fr | undefined> {
-//     const devKey = await this.storage.getDevKeyForCurrentAccount()
-//     if (!devKey) return
-//     return Fr.fromString(devKey)
-//   }
+  public clearAuthenticator() {
+    this.authenticator = undefined
+  }
 
-//   // only used in create flow
-//   public async createAuthenticator(
-//     addressIndex: string,
-//     secretKey: string,
-//   ): Promise<ObsidionAuthenticatorInterface | undefined> {
-//     const devModuleAddress = await this.getModuleAddress()
-//     assert(devModuleAddress, "No dev module address found")
+  public async getSecretKey(): Promise<Fr | undefined> {
+    const devKey = await this.storage.getDevKeyForCurrentAccount()
+    if (!devKey) return
+    return Fr.fromString(devKey)
+  }
 
-//     this.authenticator = new DevAuthenticator(devModuleAddress, Buffer.from([]))
-//     return this.authenticator
-//   }
+  // only used in create flow
+  public async createAuthenticator(
+    addressIndex: string,
+    secretKey: string,
+  ): Promise<ObsidionAuthenticatorInterface | undefined> {
+    const devModuleAddress = await this.getModuleAddress()
+    assert(devModuleAddress, "No dev module address found")
 
-//   /// only used in import flow
-//   public async recoverAuthenticator(): Promise<
-//     { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
-//   > {
-//     const devModuleAddress = await this.getModuleAddress()
-//     assert(devModuleAddress, "No dev module address found")
+    this.authenticator = new DevAuthenticator(devModuleAddress, Buffer.from([]))
+    return this.authenticator
+  }
 
-//     const devKey = await this.storage.getDevKeyForCurrentAccount()
-//     assert(devKey, "No dev key found")
+  /// only used in import flow
+  public async recoverAuthenticator(): Promise<
+    { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
+  > {
+    const devModuleAddress = await this.getModuleAddress()
+    assert(devModuleAddress, "No dev module address found")
 
-//     this.authenticator = new DevAuthenticator(devModuleAddress, Buffer.from([]))
-//     return {
-//       authenticator: this.authenticator,
-//       secretkey: devKey,
-//     }
-//   }
-// }
+    const devKey = await this.storage.getDevKeyForCurrentAccount()
+    assert(devKey, "No dev key found")
 
-// export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthenticatorServiceStorage {
-//   private devModuleAddress: AztecAddress | undefined
-//   private devKey: string | undefined
+    this.authenticator = new DevAuthenticator(devModuleAddress, Buffer.from([]))
+    return {
+      authenticator: this.authenticator,
+      secretkey: devKey,
+    }
+  }
+}
 
-//   getDevModuleAddress(): AztecAddress | undefined {
-//     return this.devModuleAddress
-//   }
+export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthenticatorServiceStorage {
+  private devModuleAddress: AztecAddress | undefined
+  private devKey: string | undefined
 
-//   setDevModuleAddress(address: AztecAddress) {
-//     this.devModuleAddress = address
-//   }
+  getDevModuleAddress(): AztecAddress | undefined {
+    return this.devModuleAddress
+  }
 
-//   async getDevKeyForCurrentAccount(): Promise<string | undefined> {
-//     return this.devKey
-//   }
+  setDevModuleAddress(address: AztecAddress) {
+    this.devModuleAddress = address
+  }
 
-//   setDevKeyForCurrentAccount(key: string) {
-//     this.devKey = key
-//   }
-// }
+  async getDevKeyForCurrentAccount(): Promise<string | undefined> {
+    return this.devKey
+  }
 
-// export const createDevModeAuthenticatorService = (options: {
-//   browserStorage?: IDevModeAuthenticatorServiceStorage
-//   deployer?: BaseWallet
-// }) => {
-//   const hasWindow = typeof window !== "undefined"
-//   if (hasWindow && options.browserStorage) {
-//     return new DevModeAuthenticatorService(options.browserStorage, options.deployer)
-//   } else if (hasWindow && !options.browserStorage) {
-//     throw new Error("DevModeAuthenticatorServiceStorageBrowser not provided")
-//   } else if (!hasWindow && options.browserStorage) {
-//     throw new Error("DevModeAuthenticatorServiceStorageBrowser can't be used in node environment")
-//   } else {
-//     return new DevModeAuthenticatorService(
-//       new DevModeAuthenticatorServiceStorageNode(),
-//       options.deployer,
-//     )
-//   }
-// }
+  setDevKeyForCurrentAccount(key: string) {
+    this.devKey = key
+  }
+}
+
+export const createDevModeAuthenticatorService = (options: {
+  browserStorage?: IDevModeAuthenticatorServiceStorage
+  wallet?: ObsiidonWallet
+  deployer?: BaseAccount
+}) => {
+  assert(options.wallet, "Wallet not provided")
+  assert(options.deployer, "Deployer not provided")
+  const hasWindow = typeof window !== "undefined"
+  if (hasWindow && options.browserStorage) {
+    return new DevModeAuthenticatorService(options.browserStorage, {
+      wallet: options.wallet,
+      deployer: options.deployer,
+    })
+  } else if (hasWindow && !options.browserStorage) {
+    throw new Error("DevModeAuthenticatorServiceStorageBrowser not provided")
+  } else if (!hasWindow && options.browserStorage) {
+    throw new Error("DevModeAuthenticatorServiceStorageBrowser can't be used in node environment")
+  } else {
+    return new DevModeAuthenticatorService(new DevModeAuthenticatorServiceStorageNode(), {
+      wallet: options.wallet,
+      deployer: options.deployer,
+    })
+  }
+}

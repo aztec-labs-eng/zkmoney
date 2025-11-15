@@ -37,7 +37,6 @@ import {
   // DepositContract,
 } from "../src/obsidion"
 import { ContractService } from "../src/services/contractService"
-import { ObsidionAccountService } from "../src/services/ObsidionAccountService.js"
 import { EcdsaK256ModuleContract, TokenContract, DepositContract } from "../src/artifacts/index.js"
 import { sendEmptyTxs } from "../src/utils/helper.js"
 import { simulatePublicCall } from "../src/utils/simulatePublic.js"
@@ -53,7 +52,7 @@ import {
 } from "./utils/index.js"
 import { PXE } from "@aztec/pxe/server"
 import { TestWallet } from "@aztec/test-wallet/server"
-import { AztecWallet } from "../src/wallet.js"
+import { ObsiidonWallet } from "../src/obsidion/ObsiidonWallet.js"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
@@ -72,9 +71,8 @@ let secondEcdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 let secondEcdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 
-let obsidionWallet: AztecWallet
+let obsidionWallet: ObsiidonWallet
 let obsidionAccount: ObsidionAccountWithSecretKey
-let obsidionAccountService: ObsidionAccountService
 
 let secretKey: Fr
 let salt: Fr
@@ -85,7 +83,7 @@ let secondNewPubKeys: { x: bigint[]; y: bigint[] }
 beforeAll(async () => {
   node = createAztecNodeClient(SANDBOX_URL)
 
-  obsidionWallet = await AztecWallet.create(node)
+  obsidionWallet = await ObsiidonWallet.create(node)
   const accountData = (await getInitialTestAccountsData())[0]
   const prefundedAccount = await obsidionWallet.createSchnorrAccount(
     accountData.secret,
@@ -103,7 +101,7 @@ beforeAll(async () => {
 
   feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
-  contractService = getContractService(pxe, node)
+  contractService = getContractService(obsidionWallet)
 
   const pre_artifact = await import(
     "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
@@ -213,7 +211,7 @@ describe("E2E obsidion account setup", () => {
     expect(balanceAfter).toBe(BigInt(10e18) - BigInt(1e18))
   })
 
-  it.skip("transact with private authwit", async () => {
+  it("transact with private authwit", async () => {
     console.log("transacting with private authwit...")
     const pre_artifact = await import(
       "../src/artifacts/target/deposit/deposit_contract-Deposit.json"
@@ -285,27 +283,27 @@ describe("E2E obsidion account setup", () => {
 
   it.skip("fail to replay the above authwit tx", async () => {})
 
-  // it("simulate public calls", async () => {
-  //   await tokenContract.methods
-  //     .mint_to_public(obsidionAccount.getAddress(), 10e18)
-  //     .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
-  //     .wait()
+  it("simulate public calls", async () => {
+    await tokenContract.methods
+      .mint_to_public(obsidionAccount.getAddress(), 10e18)
+      .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+      .wait()
 
-  //   const args = [obsidionAccount.getAddress().toField()]
-  //   const functionSignature = "balance_of_public((Field))"
+    const args = [obsidionAccount.getAddress().toField()]
+    const functionSignature = "balance_of_public((Field))"
 
-  //   const artifact = await contractService.getArtifactForContract("USDC")
-  //   const result = await simulatePublicCall(
-  //     obsidionAccount,
-  //     artifact,
-  //     functionSignature,
-  //     tokenContract.address,
-  //     args,
-  //   )
+    const artifact = await contractService.getArtifactForContract("USDC")
+    const result = await simulatePublicCall(
+      obsidionAccount,
+      artifact,
+      functionSignature,
+      tokenContract.address,
+      args,
+    )
 
-  //   console.log("result: ", BigInt(result.toString()))
-  //   expect(BigInt(result.toString())).toBe(BigInt(10e18))
-  // })
+    console.log("result: ", BigInt(result.toString()))
+    expect(BigInt(result.toString())).toBe(BigInt(10e18))
+  })
 
   it.skip("should fail to transact with not-yet-installed authenticator", async () => {
     console.log("try transacting with not-yet-installed authenticator..")

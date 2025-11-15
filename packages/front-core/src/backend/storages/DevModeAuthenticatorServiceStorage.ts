@@ -1,4 +1,4 @@
-import { AztecAddress } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { IDevModeAuthenticatorServiceStorage } from "@obsidion/sdk"
 import { AccountStorage } from "src/backend/storages"
 

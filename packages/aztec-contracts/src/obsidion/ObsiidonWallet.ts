@@ -1,24 +1,23 @@
 import { TestWallet } from "@aztec/test-wallet/server"
-import { ContractService, DEFAULT_CONTRACTS } from "./services/index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
-import { FEE_MULTIPLIER } from "./utils/constants.js"
-import { ObsidionFeeJuicePaymentMethod } from "./fee/obsidion_feepayment_method.js"
+import { FEE_MULTIPLIER } from "../utils/constants.js"
+import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 import {
   CreateObsidionAccountWalletOptions,
   GetObsidionAccountWalletOptions,
-} from "./services/ObsidionAccountService.js"
+} from "../services/ObsidionAccountService.js"
 import {
   ObsidionAccount,
   ObsidionAccountContractClass,
   ObsidionAccountWithSecretKey,
   ObsidionAuthenticatorInterface,
-} from "./obsidion/index.js"
+} from "../obsidion/index.js"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
-import { ObsidionAccountContract } from "./artifacts/ObsidionAccount.js"
-import { computePartialAddress } from "@aztec/stdlib/contract"
+import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/foundation/fields"
 import { AccountManager } from "@aztec/aztec.js/wallet"
@@ -26,7 +25,7 @@ import { Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
-export class AztecWallet extends TestWallet {
+export class ObsiidonWallet extends TestWallet {
   constructor(public pxe: PXE, public node: AztecNode) {
     super(pxe, node)
   }
@@ -35,17 +34,13 @@ export class AztecWallet extends TestWallet {
     node: AztecNode,
     overridePXEConfig?: Partial<PXEConfig>,
     options: PXECreationOptions = { loggers: {} },
-  ): Promise<AztecWallet> {
+  ): Promise<ObsiidonWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
       ...overridePXEConfig,
     })
     const pxe = await createPXE(node, pxeConfig, options)
-    return new AztecWallet(pxe, node)
-  }
-
-  static async createWithPXE(pxe: PXE, node: AztecNode): Promise<AztecWallet> {
-    return new AztecWallet(pxe, node)
+    return new ObsiidonWallet(pxe, node)
   }
 
   // Todo: add create account methods
@@ -55,11 +50,6 @@ export class AztecWallet extends TestWallet {
     authWitnessProvider: ObsidionAuthenticatorInterface,
     options?: CreateObsidionAccountWalletOptions,
   ) {
-    // const obsidionAccount = await this.obsidionAccountService.createObsidionAccountWallet(
-    //   secretKey,
-    //   authWitnessProvider,
-    //   options,
-    // )
     const { updateStatus } = options ?? {}
     updateStatus?.(`Crafting account...`)
     const SALT = options?.salt ?? (await authWitnessProvider.getSalt())
@@ -106,14 +96,16 @@ export class AztecWallet extends TestWallet {
       SALT,
     )
 
-    await this.pxe.registerAccount(
+    // await this.pxe.registerAccount(
+    //   secretKey,
+    //   await computePartialAddress(accountManager.getInstance()),
+    // )
+
+    await this.registerContract(
+      accountManager.getInstance(),
+      await obsidionAccountContractClass.getContractArtifact(),
       secretKey,
-      await computePartialAddress(accountManager.getInstance()),
     )
-    await this.registerContract({
-      instance: accountManager.getInstance(),
-      artifact: await obsidionAccountContractClass.getContractArtifact(),
-    })
 
     this.accounts.set(accountManager.address.toString(), obsidionAccount)
 

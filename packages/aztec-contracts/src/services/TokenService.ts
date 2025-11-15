@@ -19,7 +19,7 @@ import {
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
 import { DripperContract, TokenContract } from "../artifacts/index.js"
-import { AztecWallet } from "../wallet.js"
+import { ObsiidonWallet } from "../obsidion/ObsiidonWallet.js"
 
 export type Balance = {
   privateBalance: number
@@ -41,7 +41,7 @@ export class TokenService extends EventEmitter {
   private contractRegistrationPromise: Promise<PromiseSettledResult<void>[]> | null = null
 
   private constructor(
-    public wallet: AztecWallet,
+    public wallet: ObsiidonWallet,
     public account: ObsidionAccountWithSecretKey | BaseAccount,
   ) {
     super()
@@ -49,11 +49,11 @@ export class TokenService extends EventEmitter {
 
   /**
    * Static factory method to create a TokenService instance with proper async initialization
-   * @param wallet AztecWallet instance
+   * @param wallet ObsiidonWallet instance
    * @param account BaseAccount instance
    * @returns Promise<TokenService> - Fully initialized TokenService instance
    */
-  public static async create(wallet: AztecWallet, account: BaseAccount): Promise<TokenService> {
+  public static async create(wallet: ObsiidonWallet, account: BaseAccount): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
     )

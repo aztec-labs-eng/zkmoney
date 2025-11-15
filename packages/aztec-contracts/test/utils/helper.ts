@@ -15,7 +15,12 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
-import { ContractService, getSponsoredFPCInstance, TokenContract } from "../../src/index.js"
+import {
+  ContractService,
+  getSponsoredFPCInstance,
+  ObsiidonWallet,
+  TokenContract,
+} from "../../src/index.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 import { createPXE, getPXEConfig, PXE } from "@aztec/pxe/server"
@@ -47,14 +52,10 @@ const getDripperArtifact = async () => {
   return artifact
 }
 
-export const getContractService = (
-  pxe: PXE,
-  node: AztecNode,
-  obsidionDeployerFPC?: AztecAddress,
-) => {
+export const getContractService = (wallet: ObsiidonWallet, obsidionDeployerFPC?: AztecAddress) => {
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
 
-  const contractService = ContractService.getInstance(node, pxe, "sandbox", {
+  const contractService = ContractService.getInstance(wallet.node, wallet.pxe, "sandbox", {
     useHardcodedArtifact: isLocalArtifact,
     useLocalArtifactForToken: isLocalArtifact,
   })

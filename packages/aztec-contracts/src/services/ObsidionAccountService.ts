@@ -16,7 +16,6 @@ import {
 } from "../obsidion/index.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { PXE } from "@aztec/pxe/server"
-import { AztecWallet } from "../wallet.js"
 
 export type CreateObsidionAccountWalletOptions = {
   salt?: Fr
@@ -28,174 +27,175 @@ export type GetObsidionAccountWalletOptions = {
   completeAddress?: CompleteAddress
   register?: boolean
 }
-/**
- * Creates an Account that relies on an ECDSA signing key for authentication.
- * @param pxe - An PXE server instance.
- * @param secretKey - Secret key used to derive all the keystore keys.
- * @param authWitnessProvider - Auth witness provider instance.
- * @param fpcAddress - Obsidian FPC address paying for the fees.
- * @param salt - Deployment salt. optional.
- */
 
-export class ObsidionAccountService {
-  private wallet: AztecWallet
+// /**
+//  * Creates an Account that relies on an ECDSA signing key for authentication.
+//  * @param pxe - An PXE server instance.
+//  * @param secretKey - Secret key used to derive all the keystore keys.
+//  * @param authWitnessProvider - Auth witness provider instance.
+//  * @param fpcAddress - Obsidian FPC address paying for the fees.
+//  * @param salt - Deployment salt. optional.
+//  */
 
-  constructor(wallet: AztecWallet) {
-    this.wallet = wallet
-  }
+// export class ObsidionAccountService {
+//   private wallet: ObsiidonWallet
 
-  public async createObsidionAccountWallet(
-    secretKey: Fr,
-    authWitnessProvider: ObsidionAuthenticatorInterface,
-    options?: CreateObsidionAccountWalletOptions,
-  ): Promise<ObsidionAccountWithSecretKey> {
-    const { updateStatus } = options ?? {}
+//   constructor(wallet: ObsiidonWallet) {
+//     this.wallet = wallet
+//   }
 
-    updateStatus?.(`Crafting account...`)
-    const SALT = options?.salt ?? (await authWitnessProvider.getSalt())
+//   public async createObsidionAccountWallet(
+//     secretKey: Fr,
+//     authWitnessProvider: ObsidionAuthenticatorInterface,
+//     options?: CreateObsidionAccountWalletOptions,
+//   ): Promise<ObsidionAccountWithSecretKey> {
+//     const { updateStatus } = options ?? {}
 
-    console.log("Creating obsidion account with params:", {
-      secretKey: secretKey.toString(),
-      authWitnessProvider: {
-        type: authWitnessProvider.constructor.name,
-      },
-      salt: SALT?.toString(),
-    })
+//     updateStatus?.(`Crafting account...`)
+//     const SALT = options?.salt ?? (await authWitnessProvider.getSalt())
 
-    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
-      authWitnessProvider,
-    )
+//     console.log("Creating obsidion account with params:", {
+//       secretKey: secretKey.toString(),
+//       authWitnessProvider: {
+//         type: authWitnessProvider.constructor.name,
+//       },
+//       salt: SALT?.toString(),
+//     })
 
-    const accountManager = await AccountManager.create(
-      this.wallet,
-      secretKey,
-      obsidionAccountContractClass,
-      SALT,
-    )
+//     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
+//       authWitnessProvider,
+//     )
 
-    console.log("accountManager address: ", accountManager.address.toString())
+//     const accountManager = await AccountManager.create(
+//       this.wallet,
+//       secretKey,
+//       obsidionAccountContractClass,
+//       SALT,
+//     )
 
-    // Note: wonder if this registration is needed here when registerAccount is done in getDeployPayloadPromise
-    // If registerContract is also done under the hood, we can remove this
-    // await accountManager.register()
+//     console.log("accountManager address: ", accountManager.address.toString())
 
-    // Instanciate ObsidionAccountWalletWithKey
-    const obsidionAccount = new ObsidionAccountWithSecretKey(
-      this.wallet,
-      new ObsidionAccount(
-        authWitnessProvider,
-        await accountManager.getCompleteAddress(),
-        await this.wallet.node.getNodeInfo(),
-        {
-          deployPayloadPromise: this.getDeployPayloadPromise(
-            accountManager,
-            obsidionAccountContractClass,
-          ),
-          accountClassId: accountManager.getInstance().currentContractClassId,
-        },
-      ),
-      secretKey,
-      this.wallet.node,
-      await obsidionAccountContractClass.getContractArtifact(),
-      SALT,
-    )
+//     // Note: wonder if this registration is needed here when registerAccount is done in getDeployPayloadPromise
+//     // If registerContract is also done under the hood, we can remove this
+//     // await accountManager.register()
 
-    return obsidionAccount
-  }
+//     // Instanciate ObsidionAccountWalletWithKey
+//     const obsidionAccount = new ObsidionAccountWithSecretKey(
+//       this.wallet,
+//       new ObsidionAccount(
+//         authWitnessProvider,
+//         await accountManager.getCompleteAddress(),
+//         await this.wallet.node.getNodeInfo(),
+//         {
+//           deployPayloadPromise: this.getDeployPayloadPromise(
+//             accountManager,
+//             obsidionAccountContractClass,
+//           ),
+//           accountClassId: accountManager.getInstance().currentContractClassId,
+//         },
+//       ),
+//       secretKey,
+//       this.wallet.node,
+//       await obsidionAccountContractClass.getContractArtifact(),
+//       SALT,
+//     )
 
-  public async getObsidionAccountWallet(
-    secretKey: Fr,
-    authWitnessProvider: ObsidionAuthenticatorInterface,
-    salt: Salt, // now this is init arg hash but still called salt
-    options: GetObsidionAccountWalletOptions,
-  ): Promise<ObsidionAccountWithSecretKey> {
-    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
-      authWitnessProvider,
-      options.register ? secretKey : undefined,
-    )
+//     return obsidionAccount
+//   }
 
-    const accountManager = await AccountManager.create(
-      this.wallet,
-      secretKey,
-      obsidionAccountContractClass,
-      salt,
-    )
+//   public async getObsidionAccountWallet(
+//     secretKey: Fr,
+//     authWitnessProvider: ObsidionAuthenticatorInterface,
+//     salt: Salt, // now this is init arg hash but still called salt
+//     options: GetObsidionAccountWalletOptions,
+//   ): Promise<ObsidionAccountWithSecretKey> {
+//     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
+//       authWitnessProvider,
+//       options.register ? secretKey : undefined,
+//     )
 
-    const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
+//     const accountManager = await AccountManager.create(
+//       this.wallet,
+//       secretKey,
+//       obsidionAccountContractClass,
+//       salt,
+//     )
 
-    const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.wallet.node, [
-      accountManager.address.toField(),
-    ])
+//     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
 
-    return new ObsidionAccountWithSecretKey(
-      this.wallet,
-      new ObsidionAccount(authWitnessProvider, compAddress, await this.wallet.node.getNodeInfo(), {
-        // if the contract is publicly deployed, we don't need to deploy it again
-        deployPayloadPromise: (await this.wallet.pxe.getContractMetadata(accountManager.address))
-          .isContractPublished
-          ? undefined
-          : this.getDeployPayloadPromise(accountManager, obsidionAccountContractClass),
+//     const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.wallet.node, [
+//       accountManager.address.toField(),
+//     ])
 
-        /// TODO: isInitialPubkeys === true -> pass accountClassId
-        accountClassId: isInitialPubkeys
-          ? accountManager.getInstance().currentContractClassId
-          : undefined,
-      }),
-      secretKey,
-      this.wallet.node,
-      await obsidionAccountContractClass.getContractArtifact(),
-      salt,
-    )
-  }
+//     return new ObsidionAccountWithSecretKey(
+//       this.wallet,
+//       new ObsidionAccount(authWitnessProvider, compAddress, await this.wallet.node.getNodeInfo(), {
+//         // if the contract is publicly deployed, we don't need to deploy it again
+//         deployPayloadPromise: (await this.wallet.pxe.getContractMetadata(accountManager.address))
+//           .isContractPublished
+//           ? undefined
+//           : this.getDeployPayloadPromise(accountManager, obsidionAccountContractClass),
 
-  private async getDeployPayloadPromise(
-    accountManager: AccountManager,
-    accContractClass: ObsidionAccountContractClass,
-  ): Promise<ExecutionPayload> {
-    const artifact = await accContractClass.getContractArtifact()
-    const deployMethod = new DeployMethod(
-      accountManager.getInstance().publicKeys,
-      this.wallet,
-      artifact,
-      (address) => ObsidionAccountContract.at(address, artifact, this.wallet),
-    )
+//         /// TODO: isInitialPubkeys === true -> pass accountClassId
+//         accountClassId: isInitialPubkeys
+//           ? accountManager.getInstance().currentContractClassId
+//           : undefined,
+//       }),
+//       secretKey,
+//       this.wallet.node,
+//       await obsidionAccountContractClass.getContractArtifact(),
+//       salt,
+//     )
+//   }
 
-    const instance = await deployMethod.getInstance({
-      skipInitialization: true,
-      skipInstancePublication: false,
-      // class already published -> skip class publication and vice versa
-      // skipClassPublication: isContractClassPubliclyRegistered,
-      contractAddressSalt: new Fr(accountManager.salt),
-    })
+//   private async getDeployPayloadPromise(
+//     accountManager: AccountManager,
+//     accContractClass: ObsidionAccountContractClass,
+//   ): Promise<ExecutionPayload> {
+//     const artifact = await accContractClass.getContractArtifact()
+//     const deployMethod = new DeployMethod(
+//       accountManager.getInstance().publicKeys,
+//       this.wallet,
+//       artifact,
+//       (address) => ObsidionAccountContract.at(address, artifact, this.wallet),
+//     )
 
-    const calls: ExecutionPayload[] = []
+//     const instance = await deployMethod.getInstance({
+//       skipInitialization: true,
+//       skipInstancePublication: false,
+//       // class already published -> skip class publication and vice versa
+//       // skipClassPublication: isContractClassPubliclyRegistered,
+//       contractAddressSalt: new Fr(accountManager.salt),
+//     })
 
-    /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
-    if ((await this.wallet.node.getChainId()) === 31337) {
-      const classRegister = await publishContractClass(this.wallet, artifact)
-      calls.push(await classRegister.request())
-    }
+//     const calls: ExecutionPayload[] = []
 
-    const publicDeploy = await publishInstance(this.wallet, instance)
-    calls.push(await publicDeploy.request())
+//     /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
+//     if ((await this.wallet.node.getChainId()) === 31337) {
+//       const classRegister = await publishContractClass(this.wallet, artifact)
+//       calls.push(await classRegister.request())
+//     }
 
-    return mergeExecutionPayloads(calls)
-  }
+//     const publicDeploy = await publishInstance(this.wallet, instance)
+//     calls.push(await publicDeploy.request())
 
-  /**
-   * Precomputes the account address for a given secret key and salt.
-   * @param secretKey - Secret key used to derive all the keystore keys.
-   * @param authWitnessProvider - Auth witness provider instance.
-   */
-  public async precomputeAccountAddress(
-    secretKey: Fr,
-    authWitnessProvider: ObsidionAuthenticatorInterface,
-  ): Promise<AztecAddress> {
-    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
-      authWitnessProvider,
-    )
+//     return mergeExecutionPayloads(calls)
+//   }
 
-    const salt = await authWitnessProvider.getSalt()
-    return await getAccountContractAddress(obsidionAccountContractClass, secretKey, salt)
-  }
-}
+//   /**
+//    * Precomputes the account address for a given secret key and salt.
+//    * @param secretKey - Secret key used to derive all the keystore keys.
+//    * @param authWitnessProvider - Auth witness provider instance.
+//    */
+//   public async precomputeAccountAddress(
+//     secretKey: Fr,
+//     authWitnessProvider: ObsidionAuthenticatorInterface,
+//   ): Promise<AztecAddress> {
+//     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
+//       authWitnessProvider,
+//     )
+
+//     const salt = await authWitnessProvider.getSalt()
+//     return await getAccountContractAddress(obsidionAccountContractClass, secretKey, salt)
+//   }
+// }

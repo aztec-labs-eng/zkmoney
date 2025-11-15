@@ -1,39 +1,39 @@
 //deploy the webauthn module, create an account with it
 //use all of the things
 import { beforeAll, describe, expect, it } from "vitest"
-import {
-  AccountWalletWithSecretKey,
-  AuthWitness,
-  AztecAddress,
-  AztecNode,
-  createPXEClient,
-  Fr,
-  PXE,
-} from "@aztec/aztec.js"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec/foundation/fields"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import {
   ContractService,
   createWebAuthnAuthenticatorService,
   EventHandlerNode,
   IEventHandler,
-  ObsidionAccountService,
   WebAuthnAPINode,
   WebAuthnAuthenticatorService,
   padDeploymentArgs,
   sendEmptyTxs,
+  ObsiidonWallet,
+  DEFAULT_CONTRACTS,
 } from "../../src"
-import { createAztecNode, getContractService, SHARED_MUTABLE_DELAY_BLOCKS } from "../utils"
+import {
+  getContractService,
+  getSponsoredFeePaymentMethod,
+  SHARED_MUTABLE_DELAY_BLOCKS,
+} from "../utils"
+import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 
 describe("WebAuthn Authenticator", () => {
-  let pxe: PXE
-  let obsidionAccountService: ObsidionAccountService
-  let user: AccountWalletWithSecretKey
-  let deployer: AccountWalletWithSecretKey
+  let user: AccountWithSecretKey
+  let deployer: AccountWithSecretKey
   let contractService: ContractService
   let node: AztecNode
+
+  let obsidionWallet: ObsiidonWallet
   let webauthnAuthenticatorService: WebAuthnAuthenticatorService
   let authenticatorAddress: AztecAddress | undefined
-  let deployerAddress: AztecAddress
   let eventHandler: IEventHandler
 
   const SANDBOX_URL = "http://localhost:8080"
@@ -43,14 +43,18 @@ describe("WebAuthn Authenticator", () => {
     "89c01c1b70b432b53dbdc2ebf37e912dbb0642fc1895a694e908cf099e2f5a8539614680374abafff81c93a01b298f2ef30e2b569fc6b736cb354835ed28aa56"
 
   beforeAll(async () => {
-    pxe = createPXEClient(SANDBOX_URL)
-    node = await createAztecNode(SANDBOX_URL)
-    user = (await getDeployedTestAccountsWallets(pxe))[1] // TODO has to be obsidion acc
-    deployer = (await getDeployedTestAccountsWallets(pxe))[0]
-    contractService = getContractService(pxe, node, deployer.getAddress())
+    node = createAztecNodeClient(SANDBOX_URL)
 
-    obsidionAccountService = new ObsidionAccountService(pxe, node)
-    deployerAddress = deployer.getAddress()
+    obsidionWallet = await ObsiidonWallet.create(node)
+    const accountData = await getInitialTestAccountsData()
+    user = await (
+      await obsidionWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
+    ).getAccount()
+    deployer = await (
+      await obsidionWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
+    ).getAccount()
+
+    contractService = getContractService(obsidionWallet, deployer.getAddress())
 
     eventHandler = new EventHandlerNode()
 
@@ -63,8 +67,8 @@ describe("WebAuthn Authenticator", () => {
         },
         webauthnAPI: new WebAuthnAPINode(),
       },
+      obsidionWallet,
       deployer,
-      user,
     )
   })
 
@@ -85,22 +89,31 @@ describe("WebAuthn Authenticator", () => {
   })
 
   it("install the authenticator", async () => {
-    const contract = await contractService.getContract("webauthnModule", user)
+    const contract = await contractService.getContract(
+      DEFAULT_CONTRACTS.webauthnModule,
+      obsidionWallet,
+    )
     const parsedPubkey = Buffer.from(pubkey, "hex")
     const paddedPubkey = padDeploymentArgs(parsedPubkey)
     const result = await contract.methods
       .install(paddedPubkey)
       .send({
         from: user.getAddress(),
+        fee: {
+          paymentMethod: await getSponsoredFeePaymentMethod(obsidionWallet.pxe),
+        },
       })
       .wait()
     console.log("Result: ", result)
 
-    await sendEmptyTxs(user, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, SHARED_MUTABLE_DELAY_BLOCKS)
   })
 
   it("validate the signature", async () => {
-    const contract = await contractService.getContract("webauthnModule", user)
+    const contract = await contractService.getContract(
+      DEFAULT_CONTRACTS.webauthnModule,
+      obsidionWallet,
+    )
     let authWitness = await getMockAuthWitness(false, contract.address)
     const result = await contract.methods
       .validate(authWitness.requestHash)
@@ -113,7 +126,10 @@ describe("WebAuthn Authenticator", () => {
   })
 
   it("rotate the key", async () => {
-    const contract = await contractService.getContract("webauthnModule", user)
+    const contract = await contractService.getContract(
+      DEFAULT_CONTRACTS.webauthnModule,
+      obsidionWallet,
+    )
     const pubkey =
       "ef7d597214d90a1e62b6501bfd382a73346642481a7c6183b9b4e7f589e1b95d38d8e6444128a752e822a00e665c723e73ed7a77883c235a2a19ef4f4254e15d"
     const pabkeyBuffer = Buffer.from(pubkey, "hex")
@@ -135,7 +151,7 @@ describe("WebAuthn Authenticator", () => {
     let newPubkeyHex = pubKeyToHex(newPubkey)
     console.log("New pubkeyHex: ", newPubkeyHex)
 
-    await sendEmptyTxs(user, pxe, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, SHARED_MUTABLE_DELAY_BLOCKS)
 
     newPubkey = await contract.methods.view_public_keys(user.getAddress()).simulate({
       from: user.getAddress(),

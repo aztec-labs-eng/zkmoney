@@ -13,21 +13,20 @@ import {
   EcdsaK256ModuleContract,
   TokenContract,
   ContractService,
-  ObsidionAccountService,
   Token,
   TokenService,
   Visibility,
 } from "../../src/index.js"
 import { getContractService, getSponsoredFeePaymentMethod } from "../utils"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { AztecWallet } from "../../src/wallet.js"
+import { ObsiidonWallet } from "../../src/obsidion/ObsiidonWallet.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 describe("TokenService", () => {
   let node: AztecNode
-  let aztecWallet: AztecWallet
+  let aztecWallet: ObsiidonWallet
   let contractService: ContractService
   let tokenService: TokenService
   let paymentMethod: SponsoredFeePaymentMethod
@@ -49,7 +48,7 @@ describe("TokenService", () => {
   beforeAll(async () => {
     node = createAztecNodeClient(SANDBOX_URL)
 
-    aztecWallet = await AztecWallet.create(node)
+    aztecWallet = await ObsiidonWallet.create(node)
     const accountData = await getInitialTestAccountsData()
     userAccount = await (
       await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
@@ -63,7 +62,7 @@ describe("TokenService", () => {
       await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
     ).getAccount()
 
-    contractService = getContractService(aztecWallet.pxe, node)
+    contractService = getContractService(aztecWallet)
 
     //new token transaction service
     tokenService = await TokenService.create(aztecWallet, userAccount)
@@ -783,6 +782,7 @@ describe("TokenService", () => {
     let usdcContract: TokenContract
     let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
     let obsidionPaymentMethod: SponsoredFeePaymentMethod
+
     const tokenDecimalsnew = 6
 
     beforeAll(async () => {

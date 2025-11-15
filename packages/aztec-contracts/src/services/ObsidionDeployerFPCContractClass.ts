@@ -13,7 +13,7 @@ import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { ContractService, DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "../services/index.js"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/fpcDeployer.js"
-import { AztecWallet } from "../wallet.js"
+import { ObsiidonWallet } from "../obsidion/ObsiidonWallet.js"
 
 /// TODO: From next deployment, we will have constant signing keys as
 /// validation in this contract isn't actually needed anymore.
@@ -115,7 +115,7 @@ class SchnorrAuthWitnessProvider implements AuthWitnessProvider {
 // this maybe makes more sense once we wanna put more logic around this contract, .eg. fee-sponsor logic.
 
 export async function getObsidionDeployerFPCWallet(
-  wallet: AztecWallet,
+  wallet: ObsiidonWallet,
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<BaseAccount> {
@@ -140,7 +140,7 @@ export async function getObsidionDeployerFPCWallet(
 }
 
 async function _getObsidionDeployerFPCWallet(
-  wallet: AztecWallet,
+  wallet: ObsiidonWallet,
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<BaseAccount> {
