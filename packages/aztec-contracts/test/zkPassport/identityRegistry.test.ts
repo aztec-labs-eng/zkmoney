@@ -19,7 +19,7 @@ import {
 } from "../fixtures/zkPassport/zkPassportFixtures"
 import { assert } from "ts-essentials"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -38,9 +38,9 @@ describe("ZkPassport Proof Verification", () => {
   // let pxe: PXE
   let identityRegistryAddress: AztecAddress
   let aztecWallet: ObsiidonWallet
-  let userAccount: AccountWithSecretKey
-  let userAccount2: AccountWithSecretKey
-  let deployerAccount: AccountWithSecretKey
+  let userAccount: BaseAccount
+  let userAccount2: BaseAccount
+  let deployerAccount: BaseAccount
   let userContract: IdentityRegistryContract
   let passportId: bigint
   let paymentMethod: SponsoredFeePaymentMethod

@@ -33,14 +33,15 @@ import { SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/foundation/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
+import { Base } from "ox/Transaction"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 let contractRegistrationInProgress = false
 export class EmailRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private wallet: ObsiidonWallet
-  private user: ObsidionAccountWithSecretKey | AccountWithSecretKey
-  private admin: AccountWithSecretKey | ObsidionAccountWithSecretKey
+  private user: ObsidionAccountWithSecretKey | BaseAccount
+  private admin: ObsidionAccountWithSecretKey | BaseAccount
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
@@ -49,8 +50,8 @@ export class EmailRegistryService extends EventEmitter {
 
   constructor(
     wallet: ObsiidonWallet,
-    user: ObsidionAccountWithSecretKey | AccountWithSecretKey,
-    admin: AccountWithSecretKey | ObsidionAccountWithSecretKey,
+    user: ObsidionAccountWithSecretKey | BaseAccount,
+    admin: ObsidionAccountWithSecretKey | BaseAccount,
     backendUrl: string,
     googleClientId: string,
     networkId: string,
