@@ -22,6 +22,7 @@
     "@aztec/bb.js": "3.0.0-devnet.2",
     "@aztec/noir-acvm_js": "3.0.0-devnet.2",
     "@aztec/noir-noirc_abi": "3.0.0-devnet.2",
+    "@aztec/pxe": "3.0.0-devnet.2",
     "@noble/curves": "^1.7.0",
     "@obsidion/bridge": "0.10.2",
     "@obsidion/front-core": "workspace:*",

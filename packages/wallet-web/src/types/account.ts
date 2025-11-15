@@ -1,5 +1,5 @@
 import { JwtInput } from "@obsidion/sdk"
-import { AztecAddress } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 export interface EmailParams {
   emailRegistryAddr: AztecAddress

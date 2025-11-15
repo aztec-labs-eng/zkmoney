@@ -1,6 +1,6 @@
 import { TxSimulationResult } from "@aztec/stdlib/tx"
 import { EventEmitter } from "eventemitter3"
-import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
+import { ObsidionAccountWithSecretKey } from "@obsidion/sdk"
 
 export type UIState = {
   component:
@@ -12,7 +12,7 @@ export type UIState = {
     | "ConfirmAuthWit"
     | null
   params?: any // TODO: type this
-  account?: ObsidionAccountWalletWithKey
+  account?: ObsidionAccountWithSecretKey
 }
 
 export type LoadingStatus =

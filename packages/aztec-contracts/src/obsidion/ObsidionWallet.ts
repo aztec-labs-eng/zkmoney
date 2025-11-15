@@ -21,7 +21,7 @@ import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/foundation/fields"
 import { AccountManager } from "@aztec/aztec.js/wallet"
-import { Salt } from "@aztec/aztec.js/account"
+import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
@@ -41,6 +41,13 @@ export class ObsidionWallet extends TestWallet {
     })
     const pxe = await createPXE(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)
+  }
+
+  // TODO: this is a temporary
+  // Needed to add non-obsidion accounts to the wallet, e.g. obsiidon deployer fpc
+  // having separate wallets for diff types of accounts didnt work somehow.
+  async setAccounts(accounts: BaseAccount[]) {
+    this.accounts = new Map(accounts.map((account) => [account.getAddress().toString(), account]))
   }
 
   // Todo: add create account methods
@@ -136,7 +143,7 @@ export class ObsidionWallet extends TestWallet {
       accountManager.address.toField(),
     ])
 
-    return new ObsidionAccountWithSecretKey(
+    const obsidionAccount = new ObsidionAccountWithSecretKey(
       this,
       new ObsidionAccount(authWitnessProvider, compAddress, await this.aztecNode.getNodeInfo(), {
         // if the contract is publicly deployed, we don't need to deploy it again
@@ -155,6 +162,9 @@ export class ObsidionWallet extends TestWallet {
       await obsidionAccountContractClass.getContractArtifact(),
       salt,
     )
+
+    this.accounts.set(accountManager.address.toString(), obsidionAccount)
+    return obsidionAccount
   }
 
   async getDefaultPaymentOptions(from: AztecAddress, IsSentByObsidionDeployer: boolean) {

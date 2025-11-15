@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { AccountStorage, LoadAssetsOptions, useObsidionBridgeContext } from "@obsidion/front-core"
-import { ObsidionAccountWalletWithKey, TokenService } from "@obsidion/sdk"
+import { ObsidionAccountWithSecretKey, TokenService } from "@obsidion/sdk"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessage,
@@ -10,7 +10,7 @@ import {
 } from "./useBroadCastChannel"
 
 export function useCommunicator(params: {
-  account?: ObsidionAccountWalletWithKey | undefined
+  account?: ObsidionAccountWithSecretKey | undefined
   accountExists?: boolean | undefined
   tokenService?: TokenService | null
   switchAccount?: (index: number) => Promise<void>
