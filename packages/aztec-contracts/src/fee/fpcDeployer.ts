@@ -146,6 +146,8 @@ export class FpcDeployer {
         .wait({ timeout: this.isTestnet ? TESTNET_TIMEOUT : undefined })
     }
 
+    await this.wallet.setAccounts([await this.accountManager.getAccount()])
+
     return {
       account: await this.accountManager.getAccount(),
       signingKey: signinigKey.toString(),
