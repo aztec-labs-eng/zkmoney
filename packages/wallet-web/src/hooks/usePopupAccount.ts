@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
-import { CompleteAddress, createAztecNodeClient, Fr, type PXE } from "@aztec/aztec.js"
+import { PXE } from "@aztec/pxe/server"
+import { Fr } from "@aztec/aztec.js/fields"
 import {
   POPUP_MESSAGE_TYPES,
   PopupMessage,
@@ -7,14 +8,12 @@ import {
   useAuthenticator,
   useBroadCastChannel,
 } from "src/hooks"
-import {
-  ObsidionAccountService,
-  ObsidionAccountWalletWithKey,
-  ContractService,
-} from "@obsidion/sdk"
+import { ObsiidonWallet, ObsidionAccountWithSecretKey, ContractService } from "@obsidion/sdk"
 import { useAztecContext, AccountStorage, NetworkStorage } from "@obsidion/front-core"
 import { assert } from "ts-essentials"
 import { useHardcodedArtifact } from "src/utils"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { CompleteAddress } from "@aztec/aztec.js/addresses"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
@@ -61,10 +60,11 @@ export const usePopupAccount = () => {
         useLocalArtifactForToken: useHardcodedArtifact,
       })
 
+      const obsidionWallet = new ObsiidonWallet(currentPXE, aztecNode)
+
       const authenticatorService = await getAuthenticatorService(
         accountState.signKeyConfig.type,
-        currentPXE,
-        aztecNode,
+        obsidionWallet,
       )
       assert(authenticatorService, "Authenticator service not found")
 
@@ -77,10 +77,10 @@ export const usePopupAccount = () => {
       const obsidionAuthenticator = await authenticatorService.getAuthenticator()
       assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
-      const obsidionAccountService = new ObsidionAccountService(currentPXE, aztecNode)
+      // const obsidionAccountService = new ObsidionAccountService(currentPXE, aztecNode)
 
       const salt = await obsidionAuthenticator.getSalt()
-      const account = await obsidionAccountService.getObsidionAccountWallet(
+      const account = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
         obsidionAuthenticator,
         salt,
@@ -109,7 +109,7 @@ export const usePopupAccount = () => {
     // Create a timeout that will trigger after 10 seconds
     let timeoutId: NodeJS.Timeout
 
-    return new Promise<ObsidionAccountWalletWithKey>((resolve, reject) => {
+    return new Promise<ObsidionAccountWithSecretKey>((resolve, reject) => {
       try {
         console.log("Secret key found in localStorage, recovering account...")
         const account = recoverObsidionAccount(pxeInitPromise)

@@ -482,6 +482,9 @@ importers:
       '@aztec/noir-noirc_abi':
         specifier: 3.0.0-devnet.2
         version: 3.0.0-devnet.2
+      '@aztec/pxe':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.76)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7

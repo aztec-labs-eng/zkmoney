@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react"
-import { type AztecAddress } from "@aztec/aztec.js"
+import { type AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
   BalanceStorage,
@@ -34,7 +34,7 @@ export type LoadAssetsOptions = {
 let bypassLoadingCheckCounter = 0
 
 export const useAsset = (useCommunicator: UseCommunicator) => {
-  const { pxe, aztecNode } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
@@ -56,15 +56,15 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
 
   // Initialize services and load global tokens
   useEffect(() => {
-    if (!pxe || !aztecNode || !obsidionAccount) return
+    if (!obsidionWallet || !obsidionAccount) return
 
     const initializeTokenService = async () => {
       if (tokenService) {
-        if (!tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())) {
-          await tokenService.setUserWallet(obsidionAccount)
+        if (!tokenService.account.getAddress().equals(obsidionAccount.getAddress())) {
+          await tokenService.setAccount(obsidionAccount)
         }
       } else {
-        const newTokenService = TokenService.create(pxe, aztecNode, obsidionAccount)
+        const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount)
         setTokenService(newTokenService)
 
         loadAssets({
@@ -76,7 +76,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     }
 
     initializeTokenService()
-  }, [pxe, aztecNode, tokenService, obsidionAccount])
+  }, [obsidionWallet, tokenService, obsidionAccount])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -132,7 +132,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     let accountCompAddress
 
     if (_tokenService) {
-      accountCompAddress = _tokenService.userWallet.getCompleteAddress().toString()
+      accountCompAddress = _tokenService.account.getCompleteAddress().toString()
     } else if (!_tokenService && onlyLocal) {
       const accountFromStorage = await AccountStorage.get().getCurrentAccount()
       if (!accountFromStorage) {
@@ -220,11 +220,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
           return
         }
 
-        balances = await tokenService.getBalances(
-          tokens,
-          tokenService.userWallet,
-          onlyPrivateOrPublic,
-        )
+        balances = await tokenService.getBalances(tokens, tokenService.account, onlyPrivateOrPublic)
 
         if (balances === undefined) {
           console.log("No balances found from on-chain in getAssets")
