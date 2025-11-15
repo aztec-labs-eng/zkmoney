@@ -18,17 +18,6 @@
 // import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 // import { PXE } from "@aztec/pxe/server"
 
-// export type CreateObsidionAccountWalletOptions = {
-//   salt?: Fr
-//   timeout?: number
-//   updateStatus?: (status: string) => void
-// }
-
-// export type GetObsidionAccountWalletOptions = {
-//   completeAddress?: CompleteAddress
-//   register?: boolean
-// }
-
 // // /**
 // //  * Creates an Account that relies on an ECDSA signing key for authentication.
 // //  * @param pxe - An PXE server instance.

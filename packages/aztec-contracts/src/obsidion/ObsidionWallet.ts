@@ -7,10 +7,6 @@ import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 import {
-  CreateObsidionAccountWalletOptions,
-  GetObsidionAccountWalletOptions,
-} from "../services/ObsidionAccountService.js"
-import {
   ObsidionAccount,
   ObsidionAccountContractClass,
   ObsidionAccountWithSecretKey,
@@ -24,6 +20,18 @@ import { AccountManager } from "@aztec/aztec.js/wallet"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { CompleteAddress } from "@aztec/aztec.js/addresses"
+
+export type CreateObsidionAccountWalletOptions = {
+  salt?: Fr
+  timeout?: number
+  updateStatus?: (status: string) => void
+}
+
+export type GetObsidionAccountWalletOptions = {
+  completeAddress?: CompleteAddress
+  register?: boolean
+}
 
 export class ObsidionWallet extends TestWallet {
   constructor(public pxe: PXE, public node: AztecNode) {
