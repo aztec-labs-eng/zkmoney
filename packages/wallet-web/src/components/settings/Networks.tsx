@@ -8,7 +8,7 @@ export function Networks() {
     networks,
     isEditModalOpen,
     editingNetwork,
-    selectedNetwork,
+    currentNetwork,
     isSwitchingNetwork,
     sortedNetworks,
     setIsEditModalOpen,
@@ -21,10 +21,10 @@ export function Networks() {
   const [_selectedNetwork, _setSelectedNetwork] = useState<NetworkConfig | null>(null)
 
   useEffect(() => {
-    if (selectedNetwork) {
-      _setSelectedNetwork(selectedNetwork)
+    if (currentNetwork) {
+      _setSelectedNetwork(currentNetwork)
     }
-  }, [selectedNetwork])
+  }, [currentNetwork])
 
   return (
     <>

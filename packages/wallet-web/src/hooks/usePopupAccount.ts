@@ -8,7 +8,7 @@ import {
   useAuthenticator,
   useBroadCastChannel,
 } from "src/hooks"
-import { ObsiidonWallet, ObsidionAccountWithSecretKey, ContractService } from "@obsidion/sdk"
+import { ObsidionWallet, ObsidionAccountWithSecretKey, ContractService } from "@obsidion/sdk"
 import { useAztecContext, AccountStorage, NetworkStorage } from "@obsidion/front-core"
 import { assert } from "ts-essentials"
 import { useHardcodedArtifact } from "src/utils"
@@ -60,7 +60,7 @@ export const usePopupAccount = () => {
         useLocalArtifactForToken: useHardcodedArtifact,
       })
 
-      const obsidionWallet = new ObsiidonWallet(currentPXE, aztecNode)
+      const obsidionWallet = new ObsidionWallet(currentPXE, aztecNode)
 
       const authenticatorService = await getAuthenticatorService(
         accountState.signKeyConfig.type,

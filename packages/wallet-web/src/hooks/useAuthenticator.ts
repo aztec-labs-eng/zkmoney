@@ -6,7 +6,7 @@ import {
   createWebAuthnAuthenticatorService,
   createDevModeAuthenticatorService,
   AUTH_TYPE,
-  ObsiidonWallet,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import {
   useAztecContext,
@@ -103,7 +103,7 @@ export const useAuthenticator = () => {
 
   async function getAuthenticatorService(
     authType: AUTH_TYPE,
-    obsidionWallet: ObsiidonWallet,
+    obsidionWallet: ObsidionWallet,
     obsidionDeployer?: BaseAccount,
   ) {
     let service

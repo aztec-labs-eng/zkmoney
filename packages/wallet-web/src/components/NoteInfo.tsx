@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useNoteDiscovery } from "@obsidion/front-core"
+import { useAztecContext, useNoteDiscovery } from "@obsidion/front-core"
 import { useNoteVisibility } from "src/hooks"
 import { AccountsManager, AccountCreate } from "src/components"
 import { Header } from "./noteDiscovery/Header"
@@ -9,7 +9,8 @@ import { LoadingState } from "./noteDiscovery/LoadingState"
 
 export function NoteInfo() {
   const { isVisible, shouldRefetch, resetRefetchFlag } = useNoteVisibility()
-  const { notes, isLoading, error, handleRefresh, pxe, tokenService, obsidionAccount } =
+  const { pxe } = useAztecContext()
+  const { notes, isLoading, error, handleRefresh, tokenService, obsidionAccount } =
     useNoteDiscovery({
       isVisible,
       shouldRefetch,

@@ -55,13 +55,13 @@ export function Balance() {
           return
         }
 
-        if (tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())) {
+        if (tokenService.account.getAddress().equals(obsidionAccount.getAddress())) {
           loadAssets({
             skipLocal: true,
           })
         } else {
           // after switch account
-          await tokenService.setUserWallet(obsidionAccount)
+          await tokenService.setAccount(obsidionAccount)
           loadAssets({
             bypassLoadingCheck: true,
           })

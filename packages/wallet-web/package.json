@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@aztec/aztec.js": "3.0.0-devnet.2",
+    "@aztec/stdlib": "3.0.0-devnet.2",
     "@aztec/bb.js": "3.0.0-devnet.2",
     "@aztec/noir-acvm_js": "3.0.0-devnet.2",
     "@aztec/noir-noirc_abi": "3.0.0-devnet.2",

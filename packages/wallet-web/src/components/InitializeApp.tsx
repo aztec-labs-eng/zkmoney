@@ -3,7 +3,6 @@ import {
   createFpcDeployer,
   PayToEmailService,
   TokenService,
-  getPaymentOptions,
   DEFAULT_CONTRACTS,
   MYSC_CONTRACTS_DATA,
 } from "@obsidion/sdk"
@@ -24,7 +23,7 @@ import { useAuthenticator } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
-  const { obsidionWallet, networkStatus, currentNetwork } = useAztecContext()
+  const { obsidionWallet, networkStatus, currentNetwork, aztecNode } = useAztecContext()
   const { contractService, obsidionDeployer, setObsidionDeployer } = useContractServiceContext()
   const { emailRegistryService } = useEmailContext()
   const { identityRegistryService } = useIdentityContext()
@@ -252,7 +251,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeBurnerAccount = async () => {
-      if (!obsidionWallet || !contractService || !obsidionDeployer) return
+      if (!obsidionWallet || !contractService || !obsidionDeployer || !aztecNode) return
 
       try {
         const myscContractData = contractService.getMyscContractData(
@@ -266,16 +265,21 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // This is just to have the contract class initialized
 
           //need new tokenServiec for this
-          const tokenService = TokenService.create(obsidionWallet, obsidionDeployer)
+          const tokenService = await TokenService.create(obsidionWallet, obsidionDeployer)
 
           // Use PayToEmailService to deploy the escrow contract
           const payToEmailService = new PayToEmailService(
-            obsidionDeployer,
             obsidionWallet,
+            obsidionDeployer,
+            aztecNode,
             tokenService,
           )
 
-          const paymentMethod = await getPaymentOptions(obsidionDeployer.getAddress(), true)
+          // const paymentMethod = await getPaymentOptions(obsidionDeployer.getAddress(), true)
+          const paymentMethod = await obsidionWallet.getDefaultPaymentOptions(
+            obsidionDeployer.getAddress(),
+            true,
+          )
           await payToEmailService.initializeBurnerAccount(obsidionDeployer, paymentMethod)
 
           contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)

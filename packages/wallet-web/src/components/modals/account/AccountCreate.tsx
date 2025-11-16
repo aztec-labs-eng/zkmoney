@@ -5,10 +5,9 @@ import {
   AUTH_TYPE,
   ContractService,
   DEFAULT_CONTRACTS,
-  ObsidionAccountWalletWithKey,
+  ObsidionAccountWithSecretKey,
   PublicKeyRegistry,
   encodeJwtInput,
-  getPaymentOptions,
   prepareJwtFromGoogle,
 } from "@obsidion/sdk"
 import {
@@ -26,6 +25,7 @@ import { EmailParams, HashParams } from "src/types"
 // then ppl can use their yubikey or face id or something for a new obsidion account.
 
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+  const { obsidionWallet } = useAztecContext()
   const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
   const { pxe } = useAztecContext()
   const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmailContext()
@@ -176,7 +176,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       }
     }
 
-    let obsidionAccount: ObsidionAccountWalletWithKey | null = null
+    let obsidionAccount: ObsidionAccountWithSecretKey | null = null
     try {
       // 2. Create account
       obsidionAccount = await createAccount(

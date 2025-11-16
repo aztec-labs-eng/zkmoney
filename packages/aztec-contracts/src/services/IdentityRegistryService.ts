@@ -57,6 +57,8 @@ export class IdentityRegistryService extends EventEmitter {
   private contractRegistrationPromise: Promise<void> | null = null
   private deployerAccount: BaseAccount
 
+  // TODO: move the user into the constructor instead of the method inputs
+
   constructor(
     wallet: ObsidionWallet,
     deployerAccount: BaseAccount,

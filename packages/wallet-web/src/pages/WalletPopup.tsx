@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import { GlobeIcon } from "lucide-react"
-import { PXE } from "@aztec/aztec.js"
 import {
   obsidionLogoDark2,
   obsidionLogoLight2,
@@ -10,10 +9,11 @@ import {
   ConnectionStorage,
   useObsidionBridge,
 } from "@obsidion/front-core"
-import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
+import { ObsidionAccountWithSecretKey } from "@obsidion/sdk"
 import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit, WarningModal } from "src/components"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel, PopupMessage, usePopupAccount } from "src/hooks"
 import { getWalletURL, isDefined } from "src/utils"
+import { PXE } from "@aztec/pxe/server"
 
 export function WalletPopup() {
   const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = usePopupAccount()
@@ -118,7 +118,7 @@ export function WalletPopup() {
           extraParams = {
             ...extraParams,
             pxeInitPromise: pxeInitPromise as Promise<PXE>,
-            accountPromise: accountPromise as Promise<ObsidionAccountWalletWithKey>,
+            accountPromise: accountPromise as Promise<ObsidionAccountWithSecretKey>,
           }
 
           break

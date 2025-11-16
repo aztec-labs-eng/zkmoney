@@ -20,6 +20,7 @@ import {
 import { usePaymentLinkContext } from "src/contexts"
 import { SendComponent, AssetDropdown } from "."
 import { getEmailRegistryURL, GOOGLE_CLIENT_ID } from "src/utils"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 const DEBOUNCE_TIME = 750
 
@@ -432,7 +433,7 @@ export function AssetDetails() {
 
         // Regular token transfer handling (existing code)
         // Determine transaction type based on source, destination, and if it's a self-transfer
-        if (tokenService.userWallet.getAddress().toString() === recipient.value) {
+        if (tokenService.account.getAddress().toString() === recipient.value) {
           if (sourceType === Visibility.PUBLIC && destinationType === Visibility.PRIVATE) {
             transactionType = TokenActionEnum.SHIELD
           } else if (sourceType === Visibility.PRIVATE && destinationType === Visibility.PUBLIC) {

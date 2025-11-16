@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { Copy, CheckCheck, Share2, X, Loader2 } from "lucide-react"
-import { EmailPaymentTransaction, AccountStorage, AccountState } from "@obsidion/front-core"
+import { EmailPaymentTransaction, AccountStorage } from "@obsidion/front-core"
 import { copyToClipboard } from "src/utils"
 
 interface RegeneratePaymentProps {
@@ -43,7 +43,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
 
     // Save the paylink to the transaction record
     try {
-      const currentAccount: AccountState = await AccountStorage.get().getCurrentAccount()
+      const currentAccount = await AccountStorage.get().getCurrentAccount()
       if (currentAccount) {
         // Find the transaction by its unique identifiers
         const txIndex = currentAccount.transactions.findIndex(

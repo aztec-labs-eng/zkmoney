@@ -6,6 +6,7 @@ import {
   useEmailContext,
   AccountStorage,
   compAddrToAztecAddrStr,
+  useAztecContext,
 } from "@obsidion/front-core"
 import {
   AddEmail,
@@ -16,6 +17,7 @@ import {
 } from "src/components"
 
 export function Identity() {
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { emailRegistryService, getEmailForAddress } = useEmailContext()
 
@@ -97,8 +99,12 @@ export function Identity() {
       const email = await getEmailForAddress(currentAccount.address)
 
       //check if email actually exists
-      if (email && obsidionAccount) {
-        const isEmail = await emailRegistryService.getRegisteredAddress(email, obsidionAccount)
+      if (email && obsidionWallet && obsidionAccount) {
+        const isEmail = await emailRegistryService.getRegisteredAddress(
+          email,
+          obsidionWallet,
+          obsidionAccount,
+        )
         if (isEmail == obsidionAccount.getAddress().toString()) {
           setRegisteredEmail(email)
         } else {
