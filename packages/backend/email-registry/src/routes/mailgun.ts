@@ -14,7 +14,7 @@ import {
   validateContractExists,
 } from "../utils/mailHelper"
 import { logger } from "../utils/logger.js"
-import { type AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { type AztecNode, createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import { Fr } from "@aztec/foundation/fields"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import dotenv from "dotenv"

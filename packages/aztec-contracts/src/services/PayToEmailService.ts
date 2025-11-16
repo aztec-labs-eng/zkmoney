@@ -35,7 +35,7 @@ import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { BatchCall, DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxStatus } from "@aztec/stdlib/tx"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE

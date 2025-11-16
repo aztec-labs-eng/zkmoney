@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractClass.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { getSigOffset } from "./authenticators/utils.js"

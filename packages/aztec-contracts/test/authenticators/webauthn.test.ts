@@ -2,7 +2,7 @@
 //use all of the things
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecNode, createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import { Fr } from "@aztec/foundation/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import {

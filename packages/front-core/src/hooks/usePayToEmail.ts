@@ -71,7 +71,7 @@ export const usePayToEmail = () => {
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
 
-  //   const transactionService = TransactionService.getInstance()
+  const transactionService = TransactionService.getInstance()
 
   useEffect(() => {
     const initPayToEmailService = async () => {
@@ -204,23 +204,23 @@ export const usePayToEmail = () => {
 
     try {
       // Create transaction queue item - estimated 30s for full process
-      const newQueueId = await transactionService.startTrackingTx(
+      const newQueueId = await TransactionService.getInstance().startTrackingTx(
         EmailPaymentActionEnum.PAY,
         240000,
         payToEmailService,
       )
-      //       setCurrentQueueId(newQueueId)
+      setCurrentQueueId(newQueueId)
 
-      // //       const usedToken = {
-      // //         symbol: selectedAsset.symbol,
-      // //         name: selectedAsset.name,
-      // //         address: selectedAsset.address,
-      // //         logo: selectedAsset.logo,
-      // //         amount: parseFloat(amount),
-      // //         decimals: selectedAsset.decimals,
-      // //         price: selectedAsset.price || 0,
-      // //         hasUnknownAmount: false,
-      // //       }
+      const usedToken = {
+        symbol: selectedAsset.symbol,
+        name: selectedAsset.name,
+        address: selectedAsset.address,
+        logo: selectedAsset.logo,
+        amount: parseFloat(amount),
+        decimals: selectedAsset.decimals,
+        price: selectedAsset.price || 0,
+        hasUnknownAmount: false,
+      }
 
       // Check if email is registered and we should send directly
       if (isRegistered && registeredAddress) {
@@ -236,14 +236,23 @@ export const usePayToEmail = () => {
         // Get transaction hash and update the existing transaction record
         const txHash = (await result.txHash).toString()
 
-        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
-          token: { ...usedToken },
-          recipient: registeredAddress,
-          status: QueueStatus.PENDING,
-        })
+        TransactionService.getInstance().recordTransaction(
+          newQueueId,
+          txHash,
+          EmailPaymentActionEnum.PAY,
+          {
+            token: { ...usedToken },
+            recipient: registeredAddress,
+            status: QueueStatus.PENDING,
+          },
+        )
 
         const txResult = await result.txPromise
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        TransactionService.getInstance().completeTransaction(
+          newQueueId,
+          QueueStatus.SUCCESS,
+          txResult.txHash,
+        )
 
         //auto add the email to the address book
         autoAddEmailRecipient(email, registeredAddress)

@@ -3,10 +3,8 @@
 //all deployed on one pxe instance for now.
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { createLogger, Logger } from "@aztec/foundation/log"
-import { Fq } from "@aztec/foundation/fields"
 import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -25,6 +23,7 @@ import { getSponsoredFeePaymentMethod } from "./sponsored_fpc.js"
 import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
 import { sendEmptyTxs } from "../utils/helper.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { createLogger, Logger } from "@aztec/foundation/log"
 
 const MONEYMONEY = 1000000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000000n
@@ -429,19 +428,19 @@ export async function createFpcDeployer(
       console.log("sponsoredFPCContract", sponsoredFPCContract)
 
       if (!sponsoredFPCContract) {
-        console.log("Sponsored FPC contract not found, skipping...")
-        return
+        console.log("Sponsored FPC contract not found on sandbox, will create FpcDeployer anyway...")
+        // Continue to create FpcDeployer even if sponsored FPC is not found
+      } else {
+        await wallet.pxe.registerContract({
+          instance: sponsoredFPCContract,
+          artifact: (
+            await import("@aztec/noir-contracts.js/SponsoredFPC")
+          ).SponsoredFPCContractArtifact,
+        })
       }
-
-      await wallet.pxe.registerContract({
-        instance: sponsoredFPCContract,
-        artifact: (
-          await import("@aztec/noir-contracts.js/SponsoredFPC")
-        ).SponsoredFPCContractArtifact,
-      })
     } catch (error) {
       console.error("Error registering sponsored FPC contract:", error)
-      return undefined
+      // Don't return undefined - continue to create FpcDeployer
     }
   }
 

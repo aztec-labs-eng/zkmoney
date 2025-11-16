@@ -1,8 +1,8 @@
 //purpose of this class is to get all of the artifacts when they are needed within the app.
 
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { ContractBase, Contract } from "@aztec/aztec.js/contracts"
 import { BaseWallet } from "@aztec/aztec.js/wallet"
 import {

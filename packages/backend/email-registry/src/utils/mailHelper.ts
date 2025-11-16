@@ -1,4 +1,4 @@
-import { type AztecNode } from "@aztec/aztec.js/node"
+import { type AztecNode } from "@aztec/stdlib/interfaces/client"
 import {
   ALLOWED_PAYLINK_DOMAINS,
   AZTEC_ADDRESS_LENGTH,

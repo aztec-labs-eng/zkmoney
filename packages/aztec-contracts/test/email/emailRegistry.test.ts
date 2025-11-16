@@ -29,7 +29,7 @@ import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode, createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 // Set up handlers for unhandled rejections

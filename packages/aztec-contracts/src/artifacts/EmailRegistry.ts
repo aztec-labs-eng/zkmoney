@@ -26,7 +26,7 @@ import {
   type ContractStorageLayout,
   DeployMethod,
 } from "@aztec/aztec.js/contracts"
-import { Fr, Point } from "@aztec/foundation/fields"
+import { Fr, Point } from "@aztec/aztec.js/fields"
 import { type PublicKey, PublicKeys } from "@aztec/aztec.js/keys"
 import type { Wallet } from "@aztec/aztec.js/wallet"
 

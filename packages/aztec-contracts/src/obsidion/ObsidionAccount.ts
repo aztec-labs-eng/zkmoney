@@ -7,7 +7,7 @@ import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractC
 import { ObsidionAuthWitnessProvider } from "./ObsidionAuthWitnessProvider.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"

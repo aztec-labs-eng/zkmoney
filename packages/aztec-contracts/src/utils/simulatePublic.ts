@@ -3,12 +3,13 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { Fr } from "@aztec/foundation/fields"
 import { FunctionCall } from "@aztec/stdlib/abi"
 import { FunctionSelector } from "@aztec/stdlib/abi"
-import { NodeInfo } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
 import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
 import { assert } from "ts-essentials"
 import { BaseAccount } from "@aztec/aztec.js/account"
+import { NodeInfo } from "@aztec/stdlib/contract"
 
 /**
  * Extracts the method name from a function signature

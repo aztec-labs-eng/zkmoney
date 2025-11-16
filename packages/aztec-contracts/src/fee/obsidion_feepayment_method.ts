@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { FunctionSelector } from "@aztec/stdlib/abi"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"

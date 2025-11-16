@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/foundation/fields"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"

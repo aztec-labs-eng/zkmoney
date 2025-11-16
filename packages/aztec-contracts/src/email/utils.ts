@@ -5,7 +5,7 @@ import { z } from "zod"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { FieldLike } from "@aztec/aztec.js/abi"
 
 const JWT_NONCE_LEN = 64

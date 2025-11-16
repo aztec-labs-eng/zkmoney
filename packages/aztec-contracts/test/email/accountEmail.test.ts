@@ -15,7 +15,8 @@ import {
   getContractService,
   getSponsoredFeePaymentMethod,
 } from "../utils"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
+
 import {
   ContractService,
   DevAuthenticator,

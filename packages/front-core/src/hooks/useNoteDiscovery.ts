@@ -114,7 +114,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
           scopes: [obsidionAccount.getAddress()],
           contractAddress: AztecAddress.fromString(token.address),
         }
-        const _newNotes = await obsidionWallet.getNotes(filter)
+        const _newNotes = await obsidionWallet.pxe.getNotes(filter)
 
         newNotes.push(..._newNotes)
       }

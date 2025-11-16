@@ -1,12 +1,12 @@
 import { assert } from "ts-essentials"
-import { Fr } from "@aztec/foundation/fields"
 import { padWitness, Witness, AUTH_TYPE, padDeploymentArgs } from "../../utils/index.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { Ecdsa, poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
 import { getCurrentPubkeyIndex } from "./utils.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { Fr } from "@aztec/aztec.js/fields"
 
 export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
   private isInitialPubkeys: boolean | undefined = undefined

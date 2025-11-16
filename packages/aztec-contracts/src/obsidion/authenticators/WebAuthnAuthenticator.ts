@@ -1,6 +1,6 @@
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../../utils/index.js"
 import * as viem from "viem"

@@ -16,7 +16,7 @@ import { registerContracts } from "./registerContract"
 import { validateChain } from "./validateChain"
 import { registerSenders } from "./registerSenders"
 import { assert } from "ts-essentials"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { BaseWallet } from "@aztec/aztec.js/wallet"
 

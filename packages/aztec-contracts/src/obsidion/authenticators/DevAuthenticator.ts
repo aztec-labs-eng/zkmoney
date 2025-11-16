@@ -1,9 +1,9 @@
 import { assert } from "ts-essentials"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AUTH_TYPE, padWitness } from "../../utils/index.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 
 export class DevAuthenticator implements ObsidionAuthenticatorInterface {

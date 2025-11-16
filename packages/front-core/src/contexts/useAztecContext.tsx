@@ -4,9 +4,9 @@ import type { ExtendedViemWalletClient } from "@aztec/ethereum"
 import { L1_CHAIN_ID, ObsidionWallet } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
-import { getPXEConfig, PXE } from "@aztec/pxe/server"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
-import { createPXE } from "@aztec/pxe/client/lazy"
+import { getPXEConfig, PXE, createPXE } from "@aztec/pxe/client/lazy"
+
+import { AztecNode, createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
@@ -74,15 +74,16 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         throw new Error("PXE URL should be empty")
         throw new Error("PXE URL should be empty")
       } else {
-        // const config = getPXEServiceConfig()
+        // Create browser-compatible PXE using client/lazy
         const pxeConfig = Object.assign(getPXEConfig(), {
           proverEnabled: isProd,
           dataDirectory: network.name,
           l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
         })
 
-        const obsidionWallet = await ObsidionWallet.create(node, pxeConfig)
-        newPxe = obsidionWallet.pxe
+        // Use browser-compatible PXE creation instead of ObsidionWallet.create
+        newPxe = await createPXE(node, pxeConfig)
+        const obsidionWallet = new ObsidionWallet(newPxe, node)
         setObsidionWallet(obsidionWallet)
       }
 

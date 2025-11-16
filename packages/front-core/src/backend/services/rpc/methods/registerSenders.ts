@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { PXE } from "@aztec/pxe/server"
+import { PXE } from "@aztec/pxe/client/lazy"
 
 export async function registerSenders(pxe: PXE, senders: string[]) {
   console.log("registering senders...", senders)

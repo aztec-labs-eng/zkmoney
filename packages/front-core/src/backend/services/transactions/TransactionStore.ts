@@ -30,7 +30,7 @@ import {
   TRANSACTION_ACTIONS,
 } from "./constants"
 import { globalEventEmitter } from "../GlobalEventEmitter"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 
 export class TransactionStore {

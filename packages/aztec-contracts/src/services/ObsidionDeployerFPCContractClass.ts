@@ -1,19 +1,19 @@
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { CompleteAddress } from "@aztec/stdlib/contract"
-import { Schnorr } from "@aztec/foundation/crypto"
 import { Wallet } from "@aztec/aztec.js/wallet"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
 import { FunctionCall, type ContractArtifact } from "@aztec/stdlib/abi"
-import { Fr, GrumpkinScalar } from "@aztec/foundation/fields"
+import { Fr, GrumpkinScalar } from "@aztec/aztec.js/fields"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { ContractService, DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "../services/index.js"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/fpcDeployer.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { Schnorr } from "@aztec/foundation/crypto"
 
 /// TODO: From next deployment, we will have constant signing keys as
 /// validation in this contract isn't actually needed anymore.

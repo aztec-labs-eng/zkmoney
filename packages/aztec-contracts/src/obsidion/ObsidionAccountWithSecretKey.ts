@@ -6,11 +6,11 @@ import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
-import { Fr } from "@aztec/foundation/fields"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact, FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { TxReceipt, TxStatus } from "@aztec/stdlib/tx"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for

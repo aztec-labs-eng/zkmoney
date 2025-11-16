@@ -2,7 +2,7 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
 /**

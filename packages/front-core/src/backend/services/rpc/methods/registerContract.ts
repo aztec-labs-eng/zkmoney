@@ -1,7 +1,7 @@
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 // import { decodeRegisterContracts, SerializedRegisterContract } from "@nemi-fi/wallet-sdk/internal"
-import { PXE } from "@aztec/pxe/server"
+import { PXE } from "@aztec/pxe/client/lazy"
 import { computeArtifactHash, getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { assert } from "ts-essentials"
 

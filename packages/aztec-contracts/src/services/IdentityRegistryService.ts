@@ -18,7 +18,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Aliased, BaseWallet } from "@aztec/aztec.js/wallet"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 
 export interface ContractProofData {
   vkeys: {

@@ -1,4 +1,4 @@
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import { NetworkType } from "@obsidion/sdk"
 import { NETWORK_STORAGE_KEY } from "./constants"
 import { IStorageAdapter } from "./adapter"

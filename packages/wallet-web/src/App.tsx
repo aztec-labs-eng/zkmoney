@@ -19,7 +19,8 @@ import {
   TestnetResetConfirmation,
   MaintenanceModal,
 } from "./components"
-import { Main, WalletPopup } from "./pages"
+// import { Main, WalletPopup } from "./pages"
+import { Main } from "./pages"
 import {
   ENV,
   getEmailRegistryURL,
@@ -94,7 +95,7 @@ const AppInner = () => {
         resetType={contractService.resetConfirmation.type}
       />
       <Routes>
-        <Route path="/sign" element={<WalletPopup />} />
+        {/* <Route path="/sign" element={<WalletPopup />} /> */}
         <Route path="/legal" element={<Legal />} />
         <Route path="/privacy" element={<PrivacyPolicy />} />
         <Route path="/terms-of-service" element={<TermsOfService />} />

@@ -18,7 +18,7 @@ import {
   getCompressedProofFromFixture,
 } from "../fixtures/zkPassport/zkPassportFixtures"
 import { assert } from "ts-essentials"
-import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"

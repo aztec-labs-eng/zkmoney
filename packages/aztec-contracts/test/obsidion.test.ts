@@ -1,7 +1,7 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { Fr } from "@aztec/foundation/fields"
 import { TxStatus } from "@aztec/aztec.js/tx"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecNode, createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { BaseAccount } from "@aztec/aztec.js/account"

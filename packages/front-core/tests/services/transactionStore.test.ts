@@ -137,11 +137,11 @@ import {
   AccountActions,
 } from "../../src/types"
 import { QueueStatus } from "@obsidion/sdk"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { createAztecNodeClient } from "@aztec/stdlib/interfaces/client"
 import { TxStatus } from "@aztec/stdlib/tx"
 
 vi.mock("@aztec/aztec.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@aztec/aztec.js/node")>()
+  const actual = await importOriginal<typeof import("@aztec/stdlib/interfaces/client")>()
   return {
     ...actual,
     createAztecNodeClient: vi.fn(),
