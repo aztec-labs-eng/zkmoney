@@ -241,7 +241,7 @@ export function Identity() {
         </div>
 
         {/* ZK Passport Section */}
-        <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 h-auto">
+        {/* <div className="bg-white dark:bg-gray-900 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 h-auto">
           <div className="border-b border-gray-200 dark:border-gray-700 p-6 flex items-center gap-3">
             <div className="bg-purple-100 dark:bg-blue-900/40 p-2 rounded-lg">
               <IdCardIcon className="w-5 h-5 text-purple-600 dark:text-blue-400" />
@@ -252,9 +252,9 @@ export function Identity() {
                 Verify your identity privately using your passport or national ID
               </p>
             </div>
-          </div>
+          </div> */}
 
-          <div className="px-4">
+        {/* <div className="px-4">
             <ZKPassportVerification />
             <div className="px-4 pb-6 text-sm">
               <button
@@ -267,7 +267,7 @@ export function Identity() {
               </button>
             </div>
           </div>
-        </div>
+        </div> */}
       </div>
 
       {/* Modals */}
