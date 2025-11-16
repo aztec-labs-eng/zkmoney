@@ -313,7 +313,7 @@
       "artifactHash": "0x0840b36a9cf933ed7c4f260ad3760ee072fdedc3c2d07033de227613e6b5fe6b"
     }
   },
-  "3.0.0-devnet": {
+  "0.4.0": {
     "obsidionDeployerFPC": {
       "address": {
         "testnet": "0x0fab87996ff9ce58ddfb5cb4aadf8ba83edd9e78f40bcb7fe7d8943ca9bbc7dd",
