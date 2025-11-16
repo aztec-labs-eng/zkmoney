@@ -100,7 +100,7 @@ export class FpcDeployer {
   }
 
   public async createObsidionDeployerFPC() {
-    console.log("creating obsidion account...")
+    console.log("creating obsidion deployer fpc account...")
     const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
     const signinigKey = Fq.random()
 
@@ -111,7 +111,7 @@ export class FpcDeployer {
 
     this.accountManager = await AccountManager.create(this.wallet, secretKey, accountContract)
 
-    this.logger.info("Obsidion account created:", {
+    this.logger.info("Obsidion deployer fpc account created:", {
       address: this.accountManager.address.toString(),
     })
 

@@ -1,19 +1,16 @@
 import { describe, it } from "vitest"
 import { deployContracts } from "./index.js"
-import {
-  AccountManager,
-  AztecAddress,
-  createAztecNodeClient,
-  createPXEClient,
-  Fr,
-  makeFetch,
-} from "@aztec/aztec.js"
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { deriveSigningKey } from "@aztec/stdlib/keys"
 import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
 import { sepolia } from "viem/chains"
 import { privateKeyToAccount } from "viem/accounts"
 import dotenv from "dotenv"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { ObsiidonWallet } from "@obsidion/sdk"
+import { AccountManager } from "@aztec/aztec.js/wallet"
+import { Fr } from "@aztec/foundation/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 dotenv.config()
 
 // pnpm test index.test.ts
@@ -22,15 +19,14 @@ dotenv.config()
 // for the pxe running for the deployment
 
 const PXE_URL = "http://localhost:8081"
-const NODE_URL = "https://aztec-testnet-fullnode.zkv.xyz"
-const L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
+const NODE_URL = "https://devnet.aztec-labs.com"
+const L1_RPC_URL = process.env.L1_RPC_URL || "https://eth-sepolia.public.blastapi.io"
 const NETWORK_NAME = "testnet"
 
 describe("Backend", async () => {
   it("should be able to deploy contracts on testnet", async () => {
-    const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
-    const pxe = createPXEClient(PXE_URL)
-    const node = createAztecNodeClient(NODE_URL, {}, fetch)
+    const node = createAztecNodeClient(NODE_URL)
+    const obsidionWallet = await ObsiidonWallet.create(node)
 
     const privateKey = process.env.L1_PRIVATE_KEY
     if (!privateKey) {
@@ -45,51 +41,54 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.3.0", "0.3.0", {
+    await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.4.0", "0.4.0", {
       l1Clients,
       uploadArtifacts: true,
-      onlyUploadArtifacts: true,
+      onlyUploadArtifacts: false,
       includes: [
-        // "obsidionDeployerFPC",
-        // "webauthnModule",
-        // "devModule",
-        // "identityRegistry",
-        // "emailRegistry",
-        // "obsidionAccount",
-        // "accountEscrow",
+        "obsidionDeployerFPC",
+        "webauthnModule",
+        "devModule",
+        "identityRegistry",
+        "emailRegistry",
+        "obsidionAccount",
+        "accountEscrow",
       ],
-      // deployLocalTokens: true,
+      deployLocalTokens: false,
       tokenAddresses: {
-        WETH: "0x26d6674f54a2514526b930b00b1b9ad56435d77508fd7374c190dc509fe7c8a9",
-        DAI: "0x17747692669ed10664fbcc8fa2b42abdb316a68faa26847880e660e7fc8fa1bc",
-        USDC: "0x2bedb585a75c905640ba2233865e0f3c9cb92375c2851920ba03834587debeb5",
-        tokenDripper: "0x0c8912beccec01f90f1aba1fc04c8021acfc57bb311d12f06f155fcf2b6376c6",
+        WETH: "0x2925b0b7212440baaace46ab05821ed589fad263fb5ff2243dd65eaaab84ab34",
+        DAI: "0x264f3d1dbe34e6428d5e958bb379bd290548ece1a2cd0a419127f4d9a16d2917",
+        USDC: "0x1d298948a788dee4992efad5300fc9520da043d0f18e925a2e8fc2bf7b83ee99",
+        tokenDripper: "0x1dd712303e81139c9ad77f15cd3a88a87946c5f821b78350bb9238122d9fe997",
       },
     })
   })
 
   it.skip("should be able to deploy contracts with cli wallet", async () => {
-    const pxe = createPXEClient(PXE_URL)
+    const node = createAztecNodeClient(NODE_URL)
+    const obsidionWallet = await ObsiidonWallet.create(node)
 
     const deployerWallet = await AccountManager.create(
-      pxe,
+      obsidionWallet,
       Fr.fromString(cliWallet.SecretKey),
       new SchnorrAccountContract(deriveSigningKey(Fr.fromString(cliWallet.SecretKey))),
       Fr.fromString(cliWallet.Salt),
     )
-    console.log("deployerWallet Address: ", deployerWallet.getAddress().toString())
-    await pxe.registerAccount(
+    console.log("deployerWallet Address: ", deployerWallet.address.toString())
+    await obsidionWallet.pxe.registerAccount(
       Fr.fromString(cliWallet.SecretKey),
       Fr.fromString(cliWallet.PartialAddress),
     )
-    const node = createAztecNodeClient(NODE_URL)
 
     const contract = await node.getContract(AztecAddress.fromString(cliWallet.Address))
     if (!contract) {
       throw new Error("Contract not found")
     }
-    await pxe.registerContract({ instance: contract, artifact: SchnorrAccountContractArtifact })
-    await pxe.registerAccount(
+    await obsidionWallet.pxe.registerContract({
+      instance: contract,
+      artifact: SchnorrAccountContractArtifact,
+    })
+    await obsidionWallet.pxe.registerAccount(
       Fr.fromString(cliWallet.SecretKey),
       Fr.fromString(cliWallet.PartialAddress),
     )
@@ -106,8 +105,8 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0", {
-      deployerOfDeployerFPC: await deployerWallet.getWallet(),
+    await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0", {
+      deployerOfDeployerFPC: await deployerWallet.getAccount(),
       l1Clients,
       uploadArtifacts: true,
       includes: [
@@ -119,23 +118,13 @@ describe("Backend", async () => {
         "devModule",
       ],
       tokenAddresses: {
-        WETH: "0x24055f7c76f7ffe12080e127a31ee44db6db733e458d3c3812dce620099520c2",
-        DAI: "0x0e681c896f114ed3c8e31eca23b5741b8f1c48895e636b916daee0ce4f18deb2",
-        USDC: "0x0d08d064f85c5aeee7e6792d863ad6fbf4c4eae99c3d2fa784c02fbebd02dc5d",
-        tokenDripper: "0x0515cc4e5f58ebff5566873d125cd7d054976b07af1cdbb93c3217e27f7c324b",
+        WETH: "0x2925b0b7212440baaace46ab05821ed589fad263fb5ff2243dd65eaaab84ab34",
+        DAI: "0x264f3d1dbe34e6428d5e958bb379bd290548ece1a2cd0a419127f4d9a16d2917",
+        USDC: "0x1d298948a788dee4992efad5300fc9520da043d0f18e925a2e8fc2bf7b83ee99",
+        tokenDripper: "0x1dd712303e81139c9ad77f15cd3a88a87946c5f821b78350bb9238122d9fe997",
       },
     })
   })
-})
-
-it.skip("should be able to deploy contracts on local sandbox", async () => {
-  const PXE_URL = "http://localhost:8080"
-  const pxe = createPXEClient(PXE_URL)
-  const NODE_URL = "http://localhost:8080"
-  const node = createAztecNodeClient(NODE_URL)
-  const L1_RPC_URL = "http://localhost:8545"
-  const NETWORK_NAME = "sandbox"
-  await deployContracts(pxe, node, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0")
 })
 
 const cliWallet = {

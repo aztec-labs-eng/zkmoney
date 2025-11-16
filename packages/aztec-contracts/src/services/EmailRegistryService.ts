@@ -39,8 +39,8 @@ let contractRegistrationInProgress = false
 export class EmailRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private wallet: ObsiidonWallet
-  private user: ObsidionAccountWithSecretKey | AccountWithSecretKey
-  private admin: AccountWithSecretKey | ObsidionAccountWithSecretKey
+  private user: ObsidionAccountWithSecretKey | BaseAccount
+  private admin: ObsidionAccountWithSecretKey | BaseAccount
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
@@ -49,8 +49,8 @@ export class EmailRegistryService extends EventEmitter {
 
   constructor(
     wallet: ObsiidonWallet,
-    user: ObsidionAccountWithSecretKey | AccountWithSecretKey,
-    admin: AccountWithSecretKey | ObsidionAccountWithSecretKey,
+    user: ObsidionAccountWithSecretKey | BaseAccount,
+    admin: ObsidionAccountWithSecretKey | BaseAccount,
     backendUrl: string,
     googleClientId: string,
     networkId: string,
