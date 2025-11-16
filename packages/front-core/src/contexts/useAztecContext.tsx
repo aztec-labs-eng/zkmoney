@@ -72,7 +72,6 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       let newPxe: PXE | null = null
       if (network.pxeUrl !== "") {
         throw new Error("PXE URL should be empty")
-        throw new Error("PXE URL should be empty")
       } else {
         // Create browser-compatible PXE using client/lazy (imported at top)
         const pxeConfig = Object.assign(getPXEConfig(), {

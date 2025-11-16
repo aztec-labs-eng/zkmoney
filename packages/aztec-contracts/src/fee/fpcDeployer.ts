@@ -325,14 +325,14 @@ export class FpcDeployer {
         .wait({
           timeout: this.isTestnet ? TESTNET_TIMEOUT : undefined,
         })
-    } else if (this.deployer) {
+    } else if (!this.deployer) {
       console.log("claiming...")
       tx = await this.feeJuiceContract.methods
         .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
         .send({
-          from: this.deployer.getAddress(),
+          from: this.obsidionDeployerFPC.getAddress(),
           fee: {
-            paymentMethod: !this.deployer
+            paymentMethod: this.deployer
               ? undefined
               : await getSponsoredFeePaymentMethod(this.wallet.pxe),
             gasSettings: GasSettings.default({
