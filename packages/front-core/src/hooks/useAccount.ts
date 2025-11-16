@@ -11,7 +11,7 @@ import {
 import {
   TESTNET_TIMEOUT,
   ObsidionAccountWithSecretKey,
-  ObsiidonWallet,
+  ObsidionWallet,
   AUTH_TYPE,
   ObsidionAuthenticatorService,
   TokenService,
@@ -30,7 +30,7 @@ export type UseAuthenticator = () => {
   authenticatorService: ObsidionAuthenticatorService | undefined
   getAuthenticatorService: (
     authType: AUTH_TYPE,
-    obsidionWallet: ObsiidonWallet,
+    obsidionWallet: ObsidionWallet,
     obsidionDeployer?: BaseAccount,
   ) => Promise<ObsidionAuthenticatorService | undefined>
 }

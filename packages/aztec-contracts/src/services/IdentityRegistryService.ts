@@ -347,7 +347,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async remove_zkID_with_address(
-    account: ObsidionWallet | BaseWallet,
+    account: ObsidionAccountWithSecretKey | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<IdentityTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
@@ -370,7 +370,7 @@ export class IdentityRegistryService extends EventEmitter {
           )
 
           const tx = identityRegistry
-            .withWallet(account)
+            .withWallet(this.wallet)
             .methods.remove_zkID_with_address()
             .send(sendOptions)
 

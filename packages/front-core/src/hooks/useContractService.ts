@@ -10,7 +10,7 @@ import {
   DEFAULT_CONTRACTS,
   getObsidionDeployerFPCWallet,
   MYSC_CONTRACTS_DATA,
-  ObsiidonWallet,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import {
   BalanceStorage,
@@ -97,7 +97,7 @@ export const useContractService = (
     initObsidionDeployer()
   }, [obsidionWallet, contractService, versionToBump])
 
-  const getObsidionDeployer = async (obsidionWallet: ObsiidonWallet) => {
+  const getObsidionDeployer = async (obsidionWallet: ObsidionWallet) => {
     const obsidionDeployer = await getObsidionDeployerFPCWallet(obsidionWallet)
     await obsidionWallet.setAccounts([obsidionDeployer])
     setObsidionDeployer(obsidionDeployer)

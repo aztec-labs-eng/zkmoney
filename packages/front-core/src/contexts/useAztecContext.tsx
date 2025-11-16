@@ -1,7 +1,7 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 
 import type { ExtendedViemWalletClient } from "@aztec/ethereum"
-import { L1_CHAIN_ID, ObsiidonWallet } from "@obsidion/sdk"
+import { L1_CHAIN_ID, ObsidionWallet } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 import { getPXEConfig, PXE } from "@aztec/pxe/server"
@@ -9,7 +9,7 @@ import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { createPXE } from "@aztec/pxe/client/lazy"
 
 interface AztecContextProps {
-  obsidionWallet: ObsiidonWallet | undefined
+  obsidionWallet: ObsidionWallet | undefined
   pxe: PXE | null
   aztecNode: AztecNode | null
   l1Client: ExtendedViemWalletClient | null
@@ -27,7 +27,7 @@ type NetworkStatus = "stable" | "unstable"
 const AztecContext = createContext<AztecContextProps | undefined>(undefined)
 
 export const AztecProvider = ({ children }: { children: ReactNode }) => {
-  const [obsidionWallet, setObsidionWallet] = useState<ObsiidonWallet | undefined>()
+  const [obsidionWallet, setObsidionWallet] = useState<ObsidionWallet | undefined>()
   const [pxe, setPXE] = useState<PXE | null>(null)
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<ExtendedViemWalletClient | null>(null)
@@ -79,7 +79,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
           l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
         })
 
-        const obsidionWallet = await ObsiidonWallet.create(node, pxeConfig)
+        const obsidionWallet = await ObsidionWallet.create(node, pxeConfig)
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)
       }
