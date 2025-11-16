@@ -1,11 +1,9 @@
 import { useState, useEffect } from "react"
-import type { AztecAddress } from "@aztec/aztec.js"
 import {
   PayToEmailService,
   JwtInput,
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
-  getPaymentOptions,
   QueueStatus,
   Visibility,
   EmailPaymentActionEnum,
@@ -19,6 +17,7 @@ import {
 } from "src/backend"
 import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
 import { Asset, EmailPaymentTransaction } from "src/types"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -63,10 +62,10 @@ export interface EscrowData {
 }
 
 export const usePayToEmail = () => {
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { autoAddEmailRecipient, registryUrl } = useEmailContext()
-  const { pxe, aztecNode } = useAztecContext()
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -75,11 +74,16 @@ export const usePayToEmail = () => {
 
   useEffect(() => {
     const initPayToEmailService = async () => {
-      if (!pxe || !aztecNode || !tokenService) return
+      if (!obsidionWallet || !tokenService || !obsidionAccount) return
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        const service = new PayToEmailService(tokenService.userWallet, aztecNode, pxe, tokenService)
+        const service = new PayToEmailService(
+          obsidionWallet,
+          obsidionAccount,
+          obsidionWallet.node,
+          tokenService,
+        )
 
         // Set a small delay to ensure any internal setup is complete
         // This helps prevent issues with PXE contract registration
@@ -92,7 +96,7 @@ export const usePayToEmail = () => {
     }
 
     initPayToEmailService()
-  }, [pxe, aztecNode, tokenService])
+  }, [obsidionWallet, tokenService, obsidionAccount])
 
   // Helper to mark a transaction as claimed
   const markTransactionAsClaimed = async (
@@ -191,7 +195,7 @@ export const usePayToEmail = () => {
     isRegistered: boolean,
     registeredAddress?: string,
   ): Promise<EmailPaymentResult> => {
-    if (!payToEmailService || !pxe || !obsidionAccount) {
+    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -204,10 +208,7 @@ export const usePayToEmail = () => {
         240000,
         payToEmailService,
       )
-      setCurrentQueueId(newQueueId)
-
-      // Get payment options
-      const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
+      //       setCurrentQueueId(newQueueId)
 
       const usedToken = {
         symbol: selectedAsset.symbol,
@@ -228,7 +229,7 @@ export const usePayToEmail = () => {
           amount,
           selectedAsset,
           email,
-          paymentOptions,
+          await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
         )
 
         // Get transaction hash and update the existing transaction record
@@ -257,7 +258,7 @@ export const usePayToEmail = () => {
           email,
           amount,
           selectedAsset,
-          paymentOptions,
+          await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
         )
 
         // Get the initial result data
@@ -331,7 +332,7 @@ export const usePayToEmail = () => {
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
   ): Promise<EmailClaimResult> => {
-    if (!payToEmailService || !pxe || !obsidionAccount) {
+    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -346,9 +347,6 @@ export const usePayToEmail = () => {
       )
       setCurrentQueueId(claimQueueId)
 
-      // Get fee payment options
-      const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
-
       // Call the claim method via service
       const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
         escrowSecret,
@@ -358,7 +356,7 @@ export const usePayToEmail = () => {
         jwt,
         emailRegistryAddress,
         obsidionAccount,
-        paymentOptions,
+        await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
       )
       const txHash = (await result.txHash).toString()
 
@@ -407,7 +405,7 @@ export const usePayToEmail = () => {
     emailHash: string,
     tokenInfo?: any,
   ): Promise<EmailRefundResult> => {
-    if (!payToEmailService || !pxe || !obsidionAccount) {
+    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -422,16 +420,13 @@ export const usePayToEmail = () => {
       )
       setCurrentQueueId(refundQueueId)
 
-      // Get payment options
-      const paymentOptions = await getPaymentOptions(obsidionAccount.getAddress(), false)
-
       // Call refund method via the PayToEmailService
       const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
         escrowSecret,
         partialAddress,
         emailHash,
         obsidionAccount,
-        paymentOptions,
+        await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
       )
       const txHash = (await result.txHash).toString()
 

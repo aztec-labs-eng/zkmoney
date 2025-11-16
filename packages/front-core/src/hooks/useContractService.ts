@@ -1,14 +1,14 @@
 import { useState, useEffect } from "react"
 import { useAztecContext, useStorageContext } from "src/contexts"
-import { AccountWallet, AztecAddress, AztecNode, PXE } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   CONTRACT_SERVICE_VERSION,
   ContractName,
   ContractService,
   DEFAULT_CONTRACTS,
   getObsidionDeployerFPCWallet,
-  IContractServiceStorage,
   MYSC_CONTRACTS_DATA,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import {
   BalanceStorage,
@@ -19,6 +19,7 @@ import {
   NetworkStorage,
   TokenStorage,
 } from "src/backend"
+import { BaseAccount } from "@aztec/aztec.js/account"
 
 type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefined
 
@@ -30,13 +31,12 @@ interface ResetConfirmationState {
 }
 
 export const useContractService = (
-  storage: IContractServiceStorage,
   useHardcodedArtifact: boolean,
   useLocalArtifactForToken: boolean,
 ) => {
   const { storageAdapter } = useStorageContext()
-  const { pxe, currentNetwork, aztecNode } = useAztecContext()
-  const [obsidionDeployer, setObsidionDeployer] = useState<AccountWallet | undefined>(undefined)
+  const { obsidionWallet, currentNetwork } = useAztecContext()
+  const [obsidionDeployer, setObsidionDeployer] = useState<BaseAccount | undefined>(undefined)
   const [contractService, setContractService] = useState<ContractService | null>(null)
   const [versionToBump, setVersionToBump] = useState<VersionBump | undefined>(undefined)
   const [resetConfirmation, setResetConfirmation] = useState<ResetConfirmationState>({
@@ -46,20 +46,21 @@ export const useContractService = (
 
   useEffect(() => {
     const initializeContractService = async () => {
-      if (!pxe || !aztecNode || !currentNetwork || contractService) return
+      if (!obsidionWallet || !currentNetwork || contractService) return
 
       try {
         const network = await NetworkStorage.get().getNetwork()
         console.log("initializing contract service: ", network)
-
-        // Ensure storage is properly initialized for the current network
-        storage.switchNetwork(network.type as any)
-
         setContractService(
-          ContractService.getInstance(storage, aztecNode, pxe, network.type as any, {
-            useHardcodedArtifact,
-            useLocalArtifactForToken,
-          }),
+          ContractService.getInstance(
+            obsidionWallet.node,
+            obsidionWallet.pxe,
+            network.type as any,
+            {
+              useHardcodedArtifact,
+              useLocalArtifactForToken,
+            },
+          ),
         )
       } catch (err) {
         console.error("Initialization failed:", err)
@@ -67,13 +68,15 @@ export const useContractService = (
       }
     }
     initializeContractService()
-  }, [pxe, aztecNode, currentNetwork, contractService, storage])
+  }, [obsidionWallet, currentNetwork, contractService])
 
   useEffect(() => {
     const initObsidionDeployer = async () => {
-      if (!pxe || !aztecNode || !contractService || !versionToBump) return
+      if (!obsidionWallet || !contractService || !versionToBump) return
+
       // If the version isn't none, we don't need to initialize the obsidion deployer
       if (versionToBump !== "none") return
+
       const address = await contractService.getContractAddress(
         DEFAULT_CONTRACTS.obsidionDeployerFPC,
       )
@@ -82,18 +85,21 @@ export const useContractService = (
         console.log("No obsidion deployer address found, skipping...")
         return
       }
+
       try {
-        await getObsidionDeployer(pxe, aztecNode)
+        await getObsidionDeployer(obsidionWallet)
       } catch (error) {
         console.log("Error initializing obsidion deployer", error)
       }
     }
     initObsidionDeployer()
-  }, [pxe, aztecNode, contractService, versionToBump])
+  }, [obsidionWallet, contractService, versionToBump])
 
-  const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
-    const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
+  const getObsidionDeployer = async (obsidionWallet: ObsidionWallet) => {
+    const obsidionDeployer = await getObsidionDeployerFPCWallet(obsidionWallet)
+    await obsidionWallet.setAccounts([obsidionDeployer])
     setObsidionDeployer(obsidionDeployer)
+    console.log("obsidionDeployer", obsidionDeployer.getAddress().toString())
     return obsidionDeployer
   }
 
@@ -101,7 +107,7 @@ export const useContractService = (
     if (!contractService || !storageAdapter) return
 
     const detectVersionBump = async () => {
-      const currentLocalVersion = await contractService.getVersion()
+      const currentLocalVersion = contractService.getVersion()
       const versionBump = getVersionBump(currentLocalVersion, CONTRACT_SERVICE_VERSION)
       setVersionToBump(versionBump)
     }
@@ -174,7 +180,7 @@ export const useContractService = (
         const obsidionDeployerFPCSigningKey =
           contractData.signingKey?.[contractService.getActiveNetwork()]
         if (obsidionDeployerFPCSigningKey) {
-          const currentObsidionDeployerFPCSigningKey = await contractService.getMyscContractData(
+          const currentObsidionDeployerFPCSigningKey = contractService.getMyscContractData(
             MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
           )
           if (
@@ -236,30 +242,27 @@ export const useContractService = (
     let obsidionDeployedUpdated = false
     if (contractsChanged.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
       obsidionDeployedUpdated = true
-      await contractService.removeContract(DEFAULT_CONTRACTS.obsidionDeployerFPC)
-      await contractService.setMyscContractData(
-        MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-        "",
-      )
+      contractService.removeContract(DEFAULT_CONTRACTS.obsidionDeployerFPC)
+      contractService.setMyscContractData(MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey, "")
     }
 
     // email registry
     if (obsidionDeployedUpdated || contractsChanged.includes(DEFAULT_CONTRACTS.emailRegistry)) {
       await EmailStorage.get().clear()
       await LastJwkIdUpdateStorage.get().clear()
-      await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
+      contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
     }
 
     // identity registry
     if (obsidionDeployedUpdated || contractsChanged.includes(DEFAULT_CONTRACTS.identityRegistry)) {
       await IdentityStorage.get().clear()
-      await contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
+      contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
     }
 
     // email payment / account escrow
     if (contractsChanged.includes(DEFAULT_CONTRACTS.accountEscrow)) {
-      await contractService.removeContract(DEFAULT_CONTRACTS.accountEscrow)
-      await contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, false)
+      contractService.removeContract(DEFAULT_CONTRACTS.accountEscrow)
+      contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, false)
     }
 
     // token
@@ -269,13 +272,13 @@ export const useContractService = (
     ) {
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
-      await contractService.removeContract(DEFAULT_CONTRACTS.WETH)
-      await contractService.removeContract(DEFAULT_CONTRACTS.DAI)
-      await contractService.removeContract(DEFAULT_CONTRACTS.USDC)
-      await contractService.removeContract(DEFAULT_CONTRACTS.tokenDripper)
+      contractService.removeContract(DEFAULT_CONTRACTS.WETH)
+      contractService.removeContract(DEFAULT_CONTRACTS.DAI)
+      contractService.removeContract(DEFAULT_CONTRACTS.USDC)
+      contractService.removeContract(DEFAULT_CONTRACTS.tokenDripper)
     }
 
-    await contractService.setVersion(CONTRACT_SERVICE_VERSION)
+    contractService.setVersion(CONTRACT_SERVICE_VERSION)
   }
 
   return {

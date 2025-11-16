@@ -1,6 +1,6 @@
 import { useState } from "react"
-import { AztecAddress } from "@aztec/aztec.js"
-import { Visibility, getPaymentOptions, TokenService, TokenTransactionResult } from "@obsidion/sdk"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Visibility, TokenService, TokenTransactionResult } from "@obsidion/sdk"
 import { TokenStorage } from "src/backend"
 import { Token } from "src/types"
 
@@ -73,16 +73,14 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const paymentOptions = await getPaymentOptions(tokenService.userWallet.getAddress(), false)
-
       const sentTx = await tokenService.sendToken(
         token,
         AztecAddress.fromString(to),
         amount,
         sourceView as Visibility,
         destinationView as Visibility,
-        undefined,
-        paymentOptions,
+        // undefined,
+        // paymentOptions,
       )
 
       console.log("sentTx: ", sentTx)

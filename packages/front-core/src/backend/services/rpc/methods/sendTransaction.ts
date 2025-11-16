@@ -1,23 +1,28 @@
 import { z } from "zod"
-import {
-  AuthWitness,
-  AztecAddress,
-  Fr,
-  SentTx,
-  computeAuthWitMessageHash,
-  createAztecNodeClient,
-  PXE,
-} from "@aztec/aztec.js"
-import { FeeOptions } from "@aztec/entrypoints/interfaces"
+// import {
+//   AuthWitness,
+//   AztecAddress,
+//   Fr,
+//   SentTx,
+//   computeAuthWitMessageHash,
+//   createAztecNodeClient,
+//   PXE,
+// } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { PXE } from "@aztec/pxe/client/lazy"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import { ObsidionAccountWalletWithKey, getPaymentOptions, QueueStatus } from "@obsidion/sdk"
+// import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
+import { ObsidionAccountWithSecretKey, QueueStatus } from "@obsidion/sdk"
 import { AccountStorage, NetworkStorage } from "src/backend"
 import { UIManager } from "../UIManager"
 import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
 import { TransactionStatus, ContractCallTransaction } from "src/types"
 import { validateChain } from "./validateChain"
+import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
+import { Fr } from "@aztec/aztec.js/fields"
+import { FeeOptions } from "@aztec/aztec.js/wallet"
 
 export const sendTransaction = z
   .function()
@@ -88,7 +93,7 @@ export const sendTransaction = z
     ]),
     z.object({
       pxeInitPromise: z.instanceof(Promise<PXE>),
-      accountPromise: z.instanceof(Promise<ObsidionAccountWalletWithKey>),
+      accountPromise: z.instanceof(Promise<ObsidionAccountWithSecretKey>),
       uiManager: z.instanceof(UIManager),
     }),
   )
@@ -143,95 +148,91 @@ export const sendTransaction = z
 
       await uiManager.updateLoadingStatus("signing")
 
-      const authWitRequests = await Promise.all(
-        requestParam.authWitnesses.map(async (authWitness) => ({
-          caller: AztecAddress.fromString(authWitness.caller),
-          action: await decodeFunctionCall(pxe, authWitness.action),
-        })),
-      )
+      // const authWitRequests = await Promise.all(
+      //   requestParam.authWitnesses.map(async (authWitness) => ({
+      //     caller: AztecAddress.fromString(authWitness.caller),
+      //     action: await decodeFunctionCall(pxe, authWitness.action),
+      //   })),
+      // )
 
-      // approve auth witnesses
-      const requestHashes: Fr[] = []
-      for (const authWitRequest of authWitRequests) {
-        const requestHash = await computeAuthWitMessageHash(authWitRequest, {
-          chainId: account.getChainId(),
-          version: account.getVersion(),
-        })
+      // // approve auth witnesses
+      // const requestHashes: Fr[] = []
+      // for (const authWitRequest of authWitRequests) {
+      //   const requestHash = await computeAuthWitMessageHash(authWitRequest, {
+      //     chainId: account.getChainId(),
+      //     version: account.getVersion(),
+      //   })
 
-        requestHashes.push(requestHash)
-      }
+      //   requestHashes.push(requestHash)
+      // }
 
-      const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
+      // const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const options = await getPaymentOptions(account.getAddress(), false)
-      console.log("options: ", options)
+      //   const options = await getPaymentOptions(account.getAddress(), false)
+      //   console.log("options: ", options)
 
-      const payload = new ExecutionPayload(
-        calls,
-        requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
-        await decodeCapsules(requestParam.capsules ?? []),
-      )
+      //   const payload = new ExecutionPayload(
+      //     calls,
+      //     requestHashes.map((requestHash) => new AuthWitness(requestHash, [])),
+      //     await decodeCapsules(requestParam.capsules ?? []),
+      //   )
 
-      // creating authwit for the tx hash, optionally along with non-tx msg hashes
-      const txRequest = await account.createTxExecutionRequest(
-        payload,
-        options.fee as FeeOptions,
-        {},
-      )
+      //   // creating authwit for the tx hash, optionally along with non-tx msg hashes
+      //   const txRequest = await account.createTxExecutionRequest(payload, options.fee.gasSettings, {})
 
-      await uiManager.updateLoadingStatus("simulating")
+      //   await uiManager.updateLoadingStatus("simulating")
 
-      const simulatedTx = await account.simulateTx(
-        txRequest,
-        true, // simulatePublic
-      )
+      //   const simulatedTx = await account.simulateTx(
+      //     txRequest,
+      //     true, // simulatePublic
+      //   )
 
-      // This data might be useful later on for other info to display on the popup
-      // beyond just the fees
-      await uiManager.simulationCompleted(simulatedTx)
+      //   // This data might be useful later on for other info to display on the popup
+      //   // beyond just the fees
+      //   await uiManager.simulationCompleted(simulatedTx)
 
-      const daFees =
-        simulatedTx.gasUsed.totalGas.daGas *
-        (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas
-          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerDaGas)
-          : 0)
-      const l2Fees =
-        simulatedTx.gasUsed.totalGas.l2Gas *
-        (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas
-          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerL2Gas)
-          : 0)
+      //   const daFees =
+      //     simulatedTx.gasUsed.totalGas.daGas *
+      //     (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas
+      //       ? Number(options.fee.gasSettings.maxFeesPerGas.feePerDaGas)
+      //       : 0)
+      //   const l2Fees =
+      //     simulatedTx.gasUsed.totalGas.l2Gas *
+      //     (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas
+      //       ? Number(options.fee.gasSettings.maxFeesPerGas.feePerL2Gas)
+      //       : 0)
 
-      await uiManager.feesEstimated({ daFees, l2Fees })
+      //   await uiManager.feesEstimated({ daFees, l2Fees })
 
-      await uiManager.updateLoadingStatus("proving")
+      //   await uiManager.updateLoadingStatus("proving")
 
-      const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
+      //   const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
 
-      const confirmed = await uiManager.changeUIToConfirmTx({ requestParam })
-      assert(confirmed, "User rejected transaction")
+      //   const confirmed = await uiManager.changeUIToConfirmTx({ requestParam })
+      //   assert(confirmed, "User rejected transaction")
 
-      await uiManager.updateLoadingStatus("sending")
-      await new Promise((resolve) => setTimeout(resolve, 1000))
+      //   await uiManager.updateLoadingStatus("sending")
+      //   await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      const txHash = await new SentTx(pxe, async () => account.sendTx(await tx.toTx())).getTxHash()
-      const txHashStr = txHash.toString()
+      //   const txHash = await new SentTx(pxe, async () => account.sendTx(await tx.toTx())).getTxHash()
+      //   const txHashStr = txHash.toString()
 
-      console.log("txHashStr: ", txHashStr)
+      //   console.log("txHashStr: ", txHashStr)
 
-      // Add transaction to account storage
-      await Promise.all(
-        calls.map(async (call) =>
-          addTransactionToAccount(
-            txHashStr,
-            requestParam.from,
-            call.to.toString(),
-            call.name,
-            "pending",
-          ),
-        ),
-      )
+      //   // Add transaction to account storage
+      //   await Promise.all(
+      //     calls.map(async (call) =>
+      //       addTransactionToAccount(
+      //         txHashStr,
+      //         requestParam.from,
+      //         call.to.toString(),
+      //         call.name,
+      //         "pending",
+      //       ),
+      //     ),
+      //   )
 
-      return txHashStr
+      //   return txHashStr
     } catch (e) {
       console.error("Error in sendTransaction: ", e)
       throw e

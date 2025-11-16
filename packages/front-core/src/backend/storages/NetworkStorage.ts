@@ -1,4 +1,4 @@
-import { createAztecNodeClient } from "@aztec/aztec.js"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { NetworkType } from "@obsidion/sdk"
 import { NETWORK_STORAGE_KEY } from "./constants"
 import { IStorageAdapter } from "./adapter"
@@ -54,7 +54,6 @@ export class NetworkStorage {
   }
 
   private getDefaultNetworks(env: string): NetworkConfig[] {
-    console.log("getDefaultNetworks", env)
     return [
       {
         name: DEFAULT_TESTNET_NAME,
@@ -179,9 +178,9 @@ export class NetworkStorage {
           return network
         }),
       )
+
       const configs = this.createNetworkConfigsMap(networksWithIds)
       await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
-
       return configs
     }
 
@@ -231,11 +230,10 @@ export class NetworkStorage {
   }
 
   public async getNetworkId(nodeUrl: string): Promise<string> {
+    const node = createAztecNodeClient(nodeUrl)
+
     try {
-      const node = createAztecNodeClient(nodeUrl)
-
       const firstBlock = await node.getBlock(1)
-
       if (!firstBlock) {
         throw new Error("Failed to get first block")
       }
@@ -243,7 +241,7 @@ export class NetworkStorage {
       const firstBlockHash = await firstBlock.hash()
       return firstBlockHash.toString()
     } catch (error) {
-      console.error("Failed to get network id", error)
+      console.log("Failed to get network id", error)
       return ""
     }
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react"
-import { type AztecAddress } from "@aztec/aztec.js"
+import { type AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
   BalanceStorage,
@@ -34,7 +34,7 @@ export type LoadAssetsOptions = {
 let bypassLoadingCheckCounter = 0
 
 export const useAsset = (useCommunicator: UseCommunicator) => {
-  const { pxe, aztecNode } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
@@ -56,15 +56,15 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
 
   // Initialize services and load global tokens
   useEffect(() => {
-    if (!pxe || !aztecNode || !obsidionAccount) return
+    if (!obsidionWallet || !obsidionAccount) return
 
     const initializeTokenService = async () => {
       if (tokenService) {
-        if (!tokenService.userWallet.getAddress().equals(obsidionAccount.getAddress())) {
-          await tokenService.setUserWallet(obsidionAccount)
+        if (!tokenService.account.getAddress().equals(obsidionAccount.getAddress())) {
+          await tokenService.setAccount(obsidionAccount)
         }
       } else {
-        const newTokenService = TokenService.create(pxe, aztecNode, obsidionAccount)
+        const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount)
         setTokenService(newTokenService)
 
         loadAssets({
@@ -76,7 +76,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     }
 
     initializeTokenService()
-  }, [pxe, aztecNode, tokenService, obsidionAccount])
+  }, [obsidionWallet, tokenService, obsidionAccount])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -108,93 +108,86 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
   }, [tokenService])
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    console.log("skipping loadAssets for now...")
+    const { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
+      options
 
-    // let { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
-    //   options
+    const _tokenService = options.tokenService ?? tokenService
 
-    // const _tokenService = options.tokenService ?? tokenService
+    if ((!_tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
+      console.log(
+        "Skipping loadAssets...",
+        "((!_tokenService && !onlyLocal): ",
+        !_tokenService && !onlyLocal,
+        "(assetsLoading && !bypassLoadingCheck): ",
+        assetsLoading && !bypassLoadingCheck,
+      )
+      return
+    }
 
-    // if ((!_tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
-    //   console.log(
-    //     "Skipping loadAssets...",
-    //     "((!_tokenService && !onlyLocal): ",
-    //     !_tokenService && !onlyLocal,
-    //     "(assetsLoading && !bypassLoadingCheck): ",
-    //     assetsLoading && !bypassLoadingCheck,
-    //   )
-    //   return
-    // }
+    console.log("loadAssets w/ options: ", options)
+    bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
+    const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
+    setAssetsLoading(true)
 
-    // // console.log("loadAssets w/ options: ", options)
-    // bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
-    // const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
-    // setAssetsLoading(true)
+    let accountCompAddress
 
-    // let accountCompAddress
+    if (_tokenService) {
+      accountCompAddress = _tokenService.account.getCompleteAddress().toString()
+    } else if (!_tokenService && onlyLocal) {
+      const accountFromStorage = await AccountStorage.get().getCurrentAccount()
+      if (!accountFromStorage) {
+        setAssetsLoading(false)
+        return
+      }
+      accountCompAddress = accountFromStorage.completeAddress
+    } else {
+      return
+    }
 
-    // if (_tokenService) {
-    //   accountCompAddress = _tokenService.userWallet.getCompleteAddress().toString()
-    // } else if (!_tokenService && onlyLocal) {
-    //   const accountFromStorage = await AccountStorage.get().getCurrentAccount()
-    //   if (!accountFromStorage) {
-    //     setAssetsLoading(false)
-    //     return
-    //   }
-    //   accountCompAddress = accountFromStorage.completeAddress
-    // } else {
-    //   return
-    // }
+    if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
+      return
 
-    // if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
-    //   return
+    // Get all tokens, not just current account tokens
+    let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
 
-    // // Get all tokens, not just current account tokens
-    // // let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
-    // let tokensToLoad = (await TokenStorage.get().getTokens()).filter(
-    //   (token) => token.symbol !== "WETH",
-    // )
+    // if testnet, push faucet assets to tokens (avoiding duplicates)
+    if (await NetworkStorage.get().isProd()) {
+      tokensToLoad = await addFaucetAssetsOnTestnet(
+        tokensToLoad,
+        tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
+      )
+    }
 
-    // onlyPrivateOrPublic = Visibility.PRIVATE
+    // Update asset prices
+    await updateAssetPrices()
 
-    // // if testnet, push faucet assets to tokens (avoiding duplicates)
-    // if (await NetworkStorage.get().isProd()) {
-    //   tokensToLoad = await addFaucetAssetsOnTestnet(
-    //     tokensToLoad,
-    //     tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
-    //   )
-    // }
+    if (tokensToLoad.length === 0) {
+      setAssets([])
+      setAssetsLoading(false)
+      return
+    }
 
-    // // Update asset prices
-    // await updateAssetPrices()
+    if (skipLocal && !onlyLocal) {
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only on-chain
+    } else if (!skipLocal && onlyLocal) {
+      getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only local storage
+    } else if (!skipLocal && !onlyLocal) {
+      getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+    }
 
-    // if (tokensToLoad.length === 0) {
-    //   setAssets([])
-    //   setAssetsLoading(false)
-    //   return
-    // }
+    // if there is another call overriding current call, return w/o setting assetsLoading to false
+    if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
 
-    // if (skipLocal && !onlyLocal) {
-    //   await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only on-chain
-    // } else if (!skipLocal && onlyLocal) {
-    //   getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only local storage
-    // } else if (!skipLocal && !onlyLocal) {
-    //   getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService, onlyPrivateOrPublic)
-    //   await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
-    // }
+    // loadAsset w/ onlyLocal always comes w/ subsequent loadAssets for on-chain balance fetching. no need to set assetsLoading to false
+    if (onlyLocal) return
 
-    // // if there is another call overriding current call, return w/o setting assetsLoading to false
-    // if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
+    setAssetsLoading(false)
 
-    // // loadAsset w/ onlyLocal always comes w/ subsequent loadAssets for on-chain balance fetching. no need to set assetsLoading to false
-    // if (onlyLocal) return
-
-    // setAssetsLoading(false)
-
-    // // if this call is last call happening atm, reset bypassLoadingCheckCounter
-    // if (currentBypassLoadingCheckCounter === bypassLoadingCheckCounter) {
-    //   bypassLoadingCheckCounter = 0
-    // }
+    // if this call is last call happening atm, reset bypassLoadingCheckCounter
+    if (currentBypassLoadingCheckCounter === bypassLoadingCheckCounter) {
+      bypassLoadingCheckCounter = 0
+    }
   }
 
   const getAssets = async (
@@ -227,11 +220,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
           return
         }
 
-        balances = await tokenService.getBalances(
-          tokens,
-          tokenService.userWallet,
-          onlyPrivateOrPublic,
-        )
+        balances = await tokenService.getBalances(tokens, tokenService.account, onlyPrivateOrPublic)
 
         if (balances === undefined) {
           console.log("No balances found from on-chain in getAssets")
