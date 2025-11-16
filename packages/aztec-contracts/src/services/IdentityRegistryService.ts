@@ -55,12 +55,12 @@ export class IdentityRegistryService extends EventEmitter {
   private identityRegistryAddress: AztecAddress | undefined
   private identityRegistryContract: IdentityRegistryContract | undefined
   private contractRegistrationPromise: Promise<void> | null = null
-  private deployerAccount?: BaseAccount
+  private deployerAccount: BaseAccount
 
   constructor(
     wallet: ObsidionWallet,
+    deployerAccount: BaseAccount,
     identityRegistryAddress?: AztecAddress,
-    deployerAccount?: BaseAccount,
   ) {
     super()
     this.wallet = wallet
@@ -135,9 +135,6 @@ export class IdentityRegistryService extends EventEmitter {
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.identityRegistry,
       )
-      if (!this.deployerAccount) {
-        throw new Error("Deployer account not found")
-      }
       const deploy = IdentityRegistryContract.deploy(
         this.wallet,
         artifact,
@@ -412,9 +409,6 @@ export class IdentityRegistryService extends EventEmitter {
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }
-    if (!this.deployerAccount) {
-      throw new Error("Deployer account not found")
-    }
     try {
       let isValid: boolean
       if (account instanceof ObsidionAccountWithSecretKey) {
@@ -441,9 +435,6 @@ export class IdentityRegistryService extends EventEmitter {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
-    }
-    if (!this.deployerAccount) {
-      throw new Error("Deployer account not found")
     }
 
     try {
@@ -480,9 +471,6 @@ export class IdentityRegistryService extends EventEmitter {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
-    }
-    if (!this.deployerAccount) {
-      throw new Error("Deployer account not found")
     }
 
     try {
@@ -609,9 +597,6 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   private async sendOptionsAdmin(options?: SendInteractionOptions) {
-    if (!this.deployerAccount) {
-      throw new Error("Deployer account not found")
-    }
     const sendOptions: SendInteractionOptions = options ?? {
       from: this.deployerAccount.getAddress(),
       fee: {

@@ -58,10 +58,10 @@ const expectEmailRegistrationToFail = async (
   try {
     // Directly call the method but ensure we catch any errors immediately
     const result = await emailRegistryService.registerEmail(
-      account,
       input,
       preEmailHash,
       subHash,
+      account,
       options,
     )
     return { success: true, result }
@@ -379,10 +379,10 @@ describe("EmailRegistryContract", () => {
 
   it("it works", async () => {
     const result = await emailRegistryService.registerEmail(
-      deployedAccount,
       processedJwt,
       preEmailHash1,
       subHash1,
+      deployedAccount,
       {
         from: deployedAccount.getAddress(),
         fee: options.fee,
@@ -434,11 +434,11 @@ describe("EmailRegistryContract", () => {
 
     // Change the email
     const change = await emailRegistryService.changeEmail(
-      deployedAccount,
       email1,
       processedJwt3,
       preEmailHash3,
       subHash3,
+      deployedAccount,
     )
     await change.txPromise
     email2 = (await change.txPromise).email
@@ -460,7 +460,7 @@ describe("EmailRegistryContract", () => {
     )
     expect(address?.toString()).toBe(deployedAddress.toString())
 
-    const remove = await emailRegistryService.removeEmail(deployedAccount, email2)
+    const remove = await emailRegistryService.removeEmail(email2, deployedAccount)
     await remove.txPromise
 
     // Check the email is removed
@@ -477,10 +477,10 @@ describe("EmailRegistryContract", () => {
     console.log("block2", block2)
 
     const result = await emailRegistryService.registerEmail(
-      deployedAccount,
       processedJwt,
       preEmailHash1,
       subHash1,
+      deployedAccount,
     )
     await result.txPromise
     console.log("result", result)

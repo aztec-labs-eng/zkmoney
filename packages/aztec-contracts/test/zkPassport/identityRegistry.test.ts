@@ -74,7 +74,7 @@ describe("ZkPassport Proof Verification", () => {
     contractService = getContractService(aztecWallet)
 
     //new identity registry service
-    identityRegistryService = new IdentityRegistryService(aztecWallet, undefined, deployerAccount)
+    identityRegistryService = new IdentityRegistryService(aztecWallet, deployerAccount)
 
     gasSettings = GasSettings.default({
       maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),

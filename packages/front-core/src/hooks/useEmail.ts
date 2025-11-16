@@ -225,21 +225,21 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
           const txResult =
             isChangingEmail && currentEmail
               ? await emailRegistryService.changeEmail(
-                  obsidionAccount,
                   currentEmail,
                   input,
                   preEmailHash,
                   subHash,
+                  obsidionAccount,
                   await obsidionWallet?.getDefaultPaymentOptions(
                     obsidionAccount.getAddress(),
                     false,
                   ),
                 )
               : await emailRegistryService.registerEmail(
-                  obsidionAccount,
                   input,
                   preEmailHash,
                   subHash,
+                  obsidionAccount,
                   await obsidionWallet?.getDefaultPaymentOptions(
                     obsidionAccount.getAddress(),
                     false,
@@ -341,8 +341,8 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
         try {
           const txResult = await emailRegistryService.removeEmailWithProof(
-            obsidionAccount,
             input,
+            obsidionAccount,
             await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
           )
 
@@ -416,8 +416,8 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
         try {
           const txResult = await emailRegistryService.removeEmail(
-            obsidionAccount,
             email,
+            obsidionAccount,
             await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
           )
 

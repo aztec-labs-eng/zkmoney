@@ -79,12 +79,12 @@ export const useIdentityRegistry = () => {
         )
         let identityRegistryService
         if (!identityRegistryAddress) {
-          identityRegistryService = new IdentityRegistryService(obsidionWallet, undefined, admin)
+          identityRegistryService = new IdentityRegistryService(obsidionWallet, admin)
         } else {
           identityRegistryService = new IdentityRegistryService(
             obsidionWallet,
-            identityRegistryAddress,
             admin,
+            identityRegistryAddress,
           )
         }
 

@@ -55,7 +55,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
 
   it("should deploy the identity registry contract", async () => {
     // Create the IdentityRegistryService
-    identityRegistryService = new IdentityRegistryService(aztecWallet, undefined, admin)
+    identityRegistryService = new IdentityRegistryService(aztecWallet, admin)
 
     // Deploy the identity registry contract
     const deployed = await identityRegistryService.deployIdentityRegistry()

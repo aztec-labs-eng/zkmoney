@@ -1,7 +1,6 @@
 import cn from "classnames"
 import { useEffect, useState } from "react"
 import { ArrowDownIcon, ArrowUpIcon, XIcon, Shield, GlobeIcon } from "lucide-react"
-import { AztecAddress } from "@aztec/aztec.js"
 import { QueueStatus, TokenActionEnum, TokenTransactionResult, Visibility } from "@obsidion/sdk"
 import {
   useAccountContext,
@@ -41,7 +40,7 @@ type SendTokenInput = {
 export function AssetDetails() {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useAztecContext()
+  const { aztecNode } = useAztecContext()
   const { loadAssets, selectedAsset, saveSelectedAsset, assets, tokenService } = useAssetContext()
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,
@@ -375,14 +374,14 @@ export function AssetDetails() {
         // Show the payment link in a separate modal
         if (showPaymentLinkModal) {
           // // Get payment options
-          if (!pxe) {
-            setError("PXE not initialized")
+          if (!aztecNode) {
+            setError("Aztec node not initialized")
             return
           }
 
           // Note: We don't auto-add unregistered emails to the address book
           // since they don't have a real address until they claim the payment
-          const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+          const networkId = (await (await aztecNode.getBlock(1))?.hash())?.toString() || ""
 
           //send the email
           let emailSent = false

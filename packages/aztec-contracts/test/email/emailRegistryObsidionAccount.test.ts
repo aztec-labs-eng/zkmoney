@@ -61,10 +61,10 @@ const expectEmailRegistrationToFail = async (
   try {
     // Directly call the method but ensure we catch any errors immediately
     const result = await emailRegistryService.registerEmail(
-      account,
       input,
       preEmailHash,
       subHash,
+      account,
       options,
     )
     return { success: true, result }
@@ -335,10 +335,10 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
 
     // Register the email
     const resultPromise = await emailRegistryService.registerEmail(
-      obsidionAccount,
       processedJwt,
       preEmailHash1,
       subHash,
+      obsidionAccount,
       options,
     )
     const result = await resultPromise.txPromise
@@ -419,11 +419,11 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
 
     // Change the email using the contract directly
     const change = await emailRegistryService.changeEmail(
-      obsidionAccount,
       email1,
       processedJwt3,
       preEmailHash3,
       subHash3,
+      obsidionAccount,
       options,
     )
     await change.txPromise
@@ -463,7 +463,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     )
 
     // Remove the email
-    const remove = await emailRegistryService.removeEmail(obsidionAccount, email2, options)
+    const remove = await emailRegistryService.removeEmail(email2, obsidionAccount, options)
     await remove.txPromise
 
     console.log("Email removed successfully")

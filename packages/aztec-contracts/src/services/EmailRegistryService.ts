@@ -40,8 +40,8 @@ let contractRegistrationInProgress = false
 export class EmailRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private wallet: ObsidionWallet
-  private user: ObsidionAccountWithSecretKey | BaseAccount
-  private admin: ObsidionAccountWithSecretKey | BaseAccount
+  private account: ObsidionAccountWithSecretKey | BaseAccount
+  private admin: BaseAccount
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
   private emailRegistryAddress: AztecAddress | undefined
@@ -50,8 +50,8 @@ export class EmailRegistryService extends EventEmitter {
 
   constructor(
     wallet: ObsidionWallet,
-    user: ObsidionAccountWithSecretKey | BaseAccount,
-    admin: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccountWithSecretKey | BaseAccount,
+    admin: BaseAccount,
     backendUrl: string,
     googleClientId: string,
     networkId: string,
@@ -59,7 +59,7 @@ export class EmailRegistryService extends EventEmitter {
   ) {
     super()
     this.wallet = wallet
-    this.user = user
+    this.account = account
     this.admin = admin
     this.emailRegistryAddress = emailRegistryAddress
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
@@ -128,10 +128,10 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async registerEmail(
-    account: ObsidionAccountWithSecretKey | BaseAccount,
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
+    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
     options?: SendInteractionOptions,
     emailTxRequest?: TxExecutionRequest,
   ): Promise<EmailTransactionResult> {
@@ -166,9 +166,9 @@ export class EmailRegistryService extends EventEmitter {
         const args = [Fr.fromString(input.jwk_id)]
         isNowValid = await this.simulatePublicIsValidJwk(
           args,
-          account,
           this.emailRegistryAddress,
           emailRegistry.artifact,
+          account,
         )
         console.log("result", isNowValid)
       } else {
@@ -273,11 +273,11 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async changeEmail(
-    account: ObsidionAccountWithSecretKey | BaseAccount,
     currentEmail: string,
     input: JwtInput, // TODO: add type,
     preEmailHash: bigint,
     subHash: bigint,
+    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
     options?: SendInteractionOptions,
   ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
@@ -355,8 +355,8 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async removeEmail(
-    account: ObsidionAccountWithSecretKey | BaseAccount,
     email: string,
+    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
     options?: SendInteractionOptions,
   ): Promise<EmailRemoveTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
@@ -426,8 +426,8 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   public async removeEmailWithProof(
-    account: ObsidionAccountWithSecretKey | BaseAccount,
     input: JwtInput,
+    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
     options?: SendInteractionOptions,
   ): Promise<EmailRemoveTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
@@ -491,7 +491,7 @@ export class EmailRegistryService extends EventEmitter {
   public async getRegisteredAddress(
     email: string,
     wallet: ObsidionWallet,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
   ): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {
@@ -581,9 +581,9 @@ export class EmailRegistryService extends EventEmitter {
         const args = [hash]
         valid = await this.simulatePublicIsValidJwk(
           args,
-          account,
           emailRegistry.address,
           emailRegistry.artifact,
+          account,
         )
       } else {
         // Fallback to direct contract simulation if no account provided
@@ -632,7 +632,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async is_valid_jwk(
     jwkId: Fr,
-    account?: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
   ): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
     if (!emailRegistry) {
@@ -643,9 +643,9 @@ export class EmailRegistryService extends EventEmitter {
       const args = [jwkId]
       valid = await this.simulatePublicIsValidJwk(
         args,
-        account,
         emailRegistry.address,
         emailRegistry.artifact,
+        account,
       )
     } else {
       valid = await emailRegistry.methods
@@ -680,9 +680,9 @@ export class EmailRegistryService extends EventEmitter {
           const args = [Fr.fromString(storedJwkId)]
           isStillValid = await this.simulatePublicIsValidJwk(
             args,
-            account,
             emailRegistry.address,
             emailRegistry.artifact,
+            account,
           )
         } else {
           isStillValid = await emailRegistry
@@ -836,9 +836,9 @@ export class EmailRegistryService extends EventEmitter {
 
   private async simulatePublicIsValidJwk(
     args: Fr[],
-    account: ObsidionAccountWithSecretKey,
     contractAddress: AztecAddress,
     artifact: ContractArtifact,
+    account: ObsidionAccountWithSecretKey,
   ): Promise<boolean> {
     const functionSignature = "is_valid_jwk(Field)"
     const response = await simulatePublicCall(
