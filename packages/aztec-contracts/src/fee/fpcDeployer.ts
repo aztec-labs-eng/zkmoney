@@ -6,7 +6,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
 import { createLogger, Logger } from "@aztec/foundation/log"
 import { Fq, Fr } from "@aztec/aztec.js/fields"
-import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
+import { FeeJuicePaymentMethodWithClaim, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager, BaseWallet } from "@aztec/aztec.js/wallet"
@@ -20,10 +20,15 @@ import {
 import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
-import { getSponsoredFeePaymentMethod } from "./sponsored_fpc.js"
-import { getSponsoredFPCAddress } from "./sponsored_fpc.js"
+import {
+  getSponsoredFeePaymentMethod,
+  getSponsoredFPCAddress,
+  getSponsoredFPCInstance,
+} from "./sponsored_fpc.js"
 import { sendEmptyTxs } from "../utils/helper.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { PXE } from "@aztec/pxe/client/lazy"
 
 const MONEYMONEY = 1000000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000000n
@@ -127,6 +132,7 @@ export class FpcDeployer {
       console.log("deploying obsidion deployer fpc...")
       // deploy the contract
       const deployMethod = await this.accountManager.getDeployMethod()
+      console.log("deployMethod: ", deployMethod)
       await deployMethod
         .send({
           fee: {
@@ -423,21 +429,29 @@ export async function createFpcDeployer(
   if (!isTestnet) {
     try {
       const sponsoredFPCAddress = await getSponsoredFPCAddress()
+      console.log("sponsoredFPCAddress: ", sponsoredFPCAddress.toString())
+      console.log("wallet node: ", wallet.node)
 
-      const sponsoredFPCContract = await wallet.node.getContract(sponsoredFPCAddress)
-      console.log("sponsoredFPCContract", sponsoredFPCContract)
+      const feePaymentMethod = await getSponsoredFeePaymentMethod2(wallet.pxe)
+      console.log("feePaymentMethod: ", feePaymentMethod)
 
-      if (!sponsoredFPCContract) {
-        console.log("Sponsored FPC contract not found, skipping...")
-        return
-      }
+      // const contracts = await wallet.node.getL1ContractAddresses()
+      // console.log("contracts: l1111111 ", contracts)
 
-      await wallet.pxe.registerContract({
-        instance: sponsoredFPCContract,
-        artifact: (
-          await import("@aztec/noir-contracts.js/SponsoredFPC")
-        ).SponsoredFPCContractArtifact,
-      })
+      // const sponsoredFPCContract = await wallet.node.getContract(sponsoredFPCAddress)
+      // console.log("sponsoredFPCContract", sponsoredFPCContract)
+
+      // if (!sponsoredFPCContract) {
+      //   console.log("Sponsored FPC contract not found, skipping...")
+      //   return
+      // }
+
+      // await wallet.pxe.registerContract({
+      //   instance: sponsoredFPCContract,
+      //   artifact: (
+      //     await import("@aztec/noir-contracts.js/SponsoredFPC")
+      //   ).SponsoredFPCContractArtifact,
+      // })
     } catch (error) {
       console.error("Error registering sponsored FPC contract:", error)
       return undefined
@@ -445,4 +459,15 @@ export async function createFpcDeployer(
   }
 
   return new FpcDeployer(wallet, l1RpcUrl, isTestnet, options)
+}
+
+export const getSponsoredFeePaymentMethod2 = async (pxe: PXE) => {
+  const sponsoredFPCInstance = await getSponsoredFPCInstance()
+  console.log("registering sponsored fpc contract...")
+  await pxe.registerContract({
+    instance: sponsoredFPCInstance,
+    artifact: SponsoredFPCContractArtifact,
+  })
+
+  return sponsoredFPCInstance
 }

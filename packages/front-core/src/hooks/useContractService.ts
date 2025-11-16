@@ -99,6 +99,7 @@ export const useContractService = (
     const obsidionDeployer = await getObsidionDeployerFPCWallet(obsidionWallet)
     await obsidionWallet.setAccounts([obsidionDeployer])
     setObsidionDeployer(obsidionDeployer)
+    console.log("obsidionDeployer", obsidionDeployer.getAddress().toString())
     return obsidionDeployer
   }
 
