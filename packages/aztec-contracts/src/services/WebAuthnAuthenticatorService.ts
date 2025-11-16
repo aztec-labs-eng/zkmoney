@@ -245,7 +245,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
   //   async rotate(
   //     newAuthKey: WebauthnData,
   //     options?: SendInteractionOptions,
-  //     wallet?: ObsiidonWallet,
+  //     wallet?: ObsidionWallet,
   //   ) {
   //     wallet = wallet ?? this.wallet
 

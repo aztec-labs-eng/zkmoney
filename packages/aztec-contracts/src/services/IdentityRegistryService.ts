@@ -52,12 +52,12 @@ let contractRegistrationInProgress = false
 export class IdentityRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private wallet: ObsidionWallet
+  private admin: BaseAccount
   private identityRegistryAddress: AztecAddress | undefined
   private identityRegistryContract: IdentityRegistryContract | undefined
   private contractRegistrationPromise: Promise<void> | null = null
-  private admin: BaseAccount
 
-  constructor(wallet: ObsiidonWallet, admin: BaseAccount, identityRegistryAddress?: AztecAddress) {
+  constructor(wallet: ObsidionWallet, admin: BaseAccount, identityRegistryAddress?: AztecAddress) {
     super()
     this.wallet = wallet
     this.identityRegistryAddress = identityRegistryAddress

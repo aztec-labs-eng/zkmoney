@@ -14,7 +14,7 @@ import {
   ObsidionAccountContract,
   DEFAULT_CONTRACTS,
   TokenService,
-  ObsiidonWallet,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import { getObsidionDeployerFPCWallet } from "../aztec-contracts/dist/services/ObsidionDeployerFPCContractClass.js"
 import dotenv from "dotenv"
@@ -86,7 +86,7 @@ export type ContractInfoByVersion = {
 }
 
 export async function deployContracts(
-  obsidionWallet: ObsiidonWallet,
+  obsidionWallet: ObsidionWallet,
   l1RpcUrl: string,
   networkName: string,
   currentVersion: string,
@@ -675,7 +675,7 @@ export async function deployContracts(
 // Only called when obsidionDeployerFPC has already been deployed,
 // and its address is available in deployed-contracts.json
 const getDeployedObsidionDeployerFPC = async (
-  obsidionWallet: ObsiidonWallet,
+  obsidionWallet: ObsidionWallet,
   version: string,
   networkName: string,
 ): Promise<{

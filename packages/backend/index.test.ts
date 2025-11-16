@@ -7,7 +7,7 @@ import { sepolia } from "viem/chains"
 import { privateKeyToAccount } from "viem/accounts"
 import dotenv from "dotenv"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { ObsiidonWallet } from "@obsidion/sdk"
+import { ObsidionWallet } from "@obsidion/sdk"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -26,7 +26,7 @@ const NETWORK_NAME = "testnet"
 describe("Backend", async () => {
   it("should be able to deploy contracts on testnet", async () => {
     const node = createAztecNodeClient(NODE_URL)
-    const obsidionWallet = await ObsiidonWallet.create(node)
+    const obsidionWallet = await ObsidionWallet.create(node)
 
     const privateKey = process.env.L1_PRIVATE_KEY
     if (!privateKey) {
@@ -66,7 +66,7 @@ describe("Backend", async () => {
 
   it.skip("should be able to deploy contracts with cli wallet", async () => {
     const node = createAztecNodeClient(NODE_URL)
-    const obsidionWallet = await ObsiidonWallet.create(node)
+    const obsidionWallet = await ObsidionWallet.create(node)
 
     const deployerWallet = await AccountManager.create(
       obsidionWallet,
