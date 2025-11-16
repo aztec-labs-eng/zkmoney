@@ -1,27 +1,14 @@
-import {
-  AztecAddress,
-  ContractArtifact,
-  Fr,
-  FunctionCall,
-  FunctionSelector,
-  NodeInfo,
-  Tx,
-  HashedValues,
-} from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { Fr } from "@aztec/foundation/fields"
+import { FunctionCall } from "@aztec/stdlib/abi"
+import { FunctionSelector } from "@aztec/stdlib/abi"
+import { NodeInfo } from "@aztec/aztec.js/node"
 import { FunctionType } from "@aztec/stdlib/abi"
-import { BlockHeader, TxConstantData, TxContext } from "@aztec/stdlib/tx"
-import {
-  PublicCallRequest,
-  PrivateKernelTailCircuitPublicInputs,
-  PartialPrivateTailPublicInputsForPublic,
-  PrivateToPublicAccumulatedData,
-} from "@aztec/stdlib/kernel"
-import { ClientIvcProof } from "@aztec/stdlib/proofs"
-import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
-import { makeTuple } from "@aztec/foundation/array"
-import { protocolContractTreeRoot } from "@aztec/protocol-contracts"
-import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { BlockHeader } from "@aztec/stdlib/tx"
+import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
 import { assert } from "ts-essentials"
+import { BaseAccount } from "@aztec/aztec.js/account"
 
 /**
  * Extracts the method name from a function signature
@@ -36,7 +23,7 @@ export function extractMethodName(functionSignature: string): string {
 }
 
 export async function simulatePublicCall(
-  account: ObsidionAccountWalletWithKey,
+  account: ObsidionAccountWithSecretKey,
   artifact: ContractArtifact,
   functionSignature: string,
   contractAddress: AztecAddress,
@@ -53,6 +40,7 @@ export async function simulatePublicCall(
     to: contractAddress,
     selector: selector,
     type: FunctionType.PUBLIC,
+    hideMsgSender: false,
     isStatic: true,
     args: [...args],
     returnTypes: artifactDestructure.returnTypes,
@@ -65,8 +53,18 @@ export async function createTxFromPublicCalls(
   { info, blockHeader }: { info: NodeInfo; blockHeader: BlockHeader },
   calls: FunctionCall[],
 ) {
-  // All imports are now static at the top of the file for React Native compatibility
-  // Dynamic imports cause "unknown module" errors in Metro bundler
+  const { Tx, HashedValues } = await import("@aztec/stdlib/tx")
+  const { getVKTreeRoot } = await import("@aztec/noir-protocol-circuits-types/vk-tree")
+  const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
+  const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
+  const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
+  const { TxConstantData, TxContext } = await import("@aztec/stdlib/tx")
+  const { makeTuple } = await import("@aztec/foundation/array")
+  const {
+    PrivateKernelTailCircuitPublicInputs,
+    PartialPrivateTailPublicInputsForPublic,
+    PrivateToPublicAccumulatedData,
+  } = await import("@aztec/stdlib/kernel")
 
   const emptyRad = PrivateToPublicAccumulatedData.empty()
   assert(
@@ -114,9 +112,9 @@ export async function createTxFromPublicCalls(
         }),
       }),
     ),
-    // getVKTreeRoot(), // can't be Fr.zero()?
-    Fr.ZERO,
-    protocolContractTreeRoot,
+    getVKTreeRoot(), // can't be Fr.zero()?
+    // protocolContractTreeRoot,
+    Fr.zero(),
   )
 
   const privateKernelTailCircuitPublicInputs = new PrivateKernelTailCircuitPublicInputs(

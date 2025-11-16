@@ -1,20 +1,17 @@
 import {
-  Fr,
-  AuthWitness,
-  AztecAddress,
   CompleteAddress,
-  type ContractArtifact,
   ContractInstanceWithAddress,
-  deriveKeys,
-  AuthWitnessProvider,
-} from "@aztec/aztec.js"
-import {
-  ContractInstance,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { ContractService } from "../services/index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
+import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { Fr } from "@aztec/foundation/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { deriveKeys } from "@aztec/stdlib/keys"
 
 export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -49,9 +46,7 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     }
   }
 
-  private constructor(
-    private authWitnessProvider: ObsidionAuthenticatorInterface, // private emailParams?: EmailParams,
-  ) {
+  private constructor(private authWitnessProvider: ObsidionAuthenticatorInterface) {
     super()
   }
 
@@ -70,7 +65,9 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     }
 
     await this.ensureContractsRegistered()
-    this.artifact = await this.contractService.getArtifactForContract("obsidionAccount")
+    this.artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionAccount,
+    )
     return this.artifact
   }
 

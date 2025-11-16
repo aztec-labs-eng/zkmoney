@@ -593,14 +593,14 @@ describe("Contract Service Tests", () => {
 
   // Test misc contract data functionality
   it("gets and sets misc contract data", async () => {
-    const signingKey = await contractService.getMyscContractData("obsidionDeployerFPCSigningKey")
+    const signingKey = contractService.getMyscContractData("obsidionDeployerFPCSigningKey")
     console.log("Obsidion Deployer FPC Signing Key:", signingKey)
     expect(signingKey).toBeDefined()
     expect(signingKey).toBe(TESTNET_CONTRACTS.obsidionDeployerFPC.signingKey)
 
     // Test setting custom data
-    await contractService.setMyscContractData("burnerContract", true)
-    const burnerContract = await contractService.getMyscContractData("burnerContract")
+    contractService.setMyscContractData("burnerContract", true)
+    const burnerContract = contractService.getMyscContractData("burnerContract")
     expect(burnerContract).toBe(true)
   })
 

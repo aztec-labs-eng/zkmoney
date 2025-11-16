@@ -1,35 +1,19 @@
 //similar to the happypath test but using the paytoEmailService
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import {
-  AccountWalletWithSecretKey,
-  AztecAddress,
-  AztecNode,
-  createPXEClient,
-  PXE,
-  SendMethodOptions,
-} from "@aztec/aztec.js"
-import { getInitialTestAccountsWallets } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 import {
   ContractService,
-  EmailRegistryService,
-  TokenService,
-  PayToEmailService,
   EmailRegistryContract,
-  ObsidionAccountWalletWithKey,
-  getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
-  prepareJwtFromGoogle,
-  PublicKeyRegistry,
+  ObsidionAccountWithSecretKey,
+  ObsidionWallet,
   sendEmptyTxs,
+  TokenService,
 } from "../../src"
 import {
   SANDBOX_URL,
-  createAccount,
-  createAccountWithoutSecretKey,
   createAztecNode,
   generateJwks,
   loadKeyPairs,
@@ -37,7 +21,17 @@ import {
   setupFetchInterceptor,
   restoreFetch,
   getContractService,
+  getSponsoredFeePaymentMethod,
 } from "../utils"
+import { prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
+import { EmailRegistryService } from "../../src/services/EmailRegistryService"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { PayToEmailService } from "../../src/services/PayToEmailService"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 //will need to test the direct transfer using this too
 
@@ -59,7 +53,8 @@ export type Asset = {
 }
 
 describe("Account Escrow Contract Happy Path", () => {
-  let pxe: PXE
+  // let pxe: PXE
+  let aztecWallet: ObsidionWallet
   let emailRegistryContract: EmailRegistryContract
   let jwt: string
   let publicKeyRegistry: PublicKeyRegistry
@@ -68,23 +63,24 @@ describe("Account Escrow Contract Happy Path", () => {
   let processedJwt1: any
   let preEmailHash1: bigint
   let subHash1: bigint
-  let sender: ObsidionAccountWalletWithKey | AccountWalletWithSecretKey
   let token: AztecAddress
   let mint_amount: number
   let paymentMethod: SponsoredFeePaymentMethod
+  let recipientAccount: BaseAccount
   let contractService: ContractService
   let tokenService: TokenService
   let node: AztecNode
-  let deployer: AccountWalletWithSecretKey
+  let senderAccount: BaseAccount
+  let deployerAccount: BaseAccount
   let paytoEmailService: PayToEmailService
-  let options: SendMethodOptions
-  let recipient: AccountWalletWithSecretKey
+  let options: SendInteractionOptions
   let escrowSecret: string
   let escrowPartialAddress: string
   let escrowSender: string
   let escrowToken: string
   let email1: string
   let networkID: bigint
+  let gasSettings: GasSettings
 
   // The token has 9 decimals, so we need a small human-readable amount
   const sendAmount = "10" // Will be converted to full units by the service based on 9 decimals
@@ -111,7 +107,7 @@ describe("Account Escrow Contract Happy Path", () => {
     process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 
   beforeAll(async () => {
-    pxe = createPXEClient(SANDBOX_URL)
+    // pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
 
     // JWT to sign
@@ -149,73 +145,75 @@ describe("Account Escrow Contract Happy Path", () => {
       statusCode: 200,
     })
 
-    deployer = (await getInitialTestAccountsWallets(pxe))[0]
-    contractService = getContractService(pxe, node, deployer.getAddress())
+    aztecWallet = await ObsidionWallet.create(node)
+    const accountData = await getInitialTestAccountsData()
 
-    tokenService = TokenService.create(pxe, node, deployer)
+    senderAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
+    ).getAccount()
 
-    console.log("deployer address: ", deployer.getAddress().toString())
+    deployerAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
+    ).getAccount()
 
-    paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+    recipientAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
+    ).getAccount()
 
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: await pxe.getCurrentBaseFees(),
+    contractService = getContractService(aztecWallet)
+
+    gasSettings = GasSettings.default({
+      maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
     })
 
-    const { wallet: SenderWallet } = await createAccount(pxe)
-    sender = SenderWallet
-
-    const { wallet: recipientWallet } = await createAccount(pxe)
-    recipient = recipientWallet
+    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
 
     options = {
-      from: sender.getAddress(),
+      from: senderAccount.getAddress(),
       fee: {
         paymentMethod,
         gasSettings,
       },
     }
 
+    tokenService = await TokenService.create(aztecWallet, deployerAccount)
+
+    const deploytokenoptions = { ...options, from: deployerAccount.getAddress() }
+
     const tokenContract = await tokenService.deployToken(
       "USDC",
       "USDC",
       9,
-      deployer,
-      sender.getAddress(),
+      senderAccount.getAddress(),
+      deployerAccount,
+      deploytokenoptions,
     )
     token = tokenContract.address
+
+    console.log("token deployed paytoemail", token.toString())
 
     asset.address = token.toString()
 
     // Mint enough tokens for the test
     // We're using raw amount directly with useRawAmount=true
     mint_amount = Number(1000000000000000000)
-    console.log(
-      `Minting ${mint_amount} raw tokens (${
-        mint_amount / 10 ** asset.decimals
-      } human-readable tokens)`,
-    )
-    console.log(
-      `Send amount ${sendAmount} human-readable converts to ${toRawAmount(
-        sendAmount,
-        asset.decimals,
-      )} raw tokens`,
-    )
     const mint = await tokenService.mintTokensPrivate(
-      token,
+      tokenContract.address,
       mint_amount,
-      sender.getAddress(),
-      sender,
+      senderAccount.getAddress(),
+      senderAccount,
       options,
       true,
     )
     await mint.txPromise
 
-    networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
+    networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService(
-      deployer,
+      aztecWallet,
+      senderAccount,
+      deployerAccount,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
@@ -232,14 +230,14 @@ describe("Account Escrow Contract Happy Path", () => {
     processedJwt1 = processedJwt.input
     preEmailHash1 = processedJwt.emailHash
     subHash1 = processedJwt.subHash
-    const block1 = await pxe.getBlockNumber()
+    const block1 = await node.getBlockNumber()
     console.log("block1", block1)
 
     // Explicitly register JWT ID with contract to ensure it's available
-    await sendEmptyTxs(deployer, pxe, 2)
+    await sendEmptyTxs(aztecWallet, deployerAccount, 2)
 
     //check the balance of the sender
-    paytoEmailService = new PayToEmailService(sender, node, pxe, tokenService)
+    paytoEmailService = new PayToEmailService(aztecWallet, senderAccount, node, tokenService)
   })
 
   afterAll(() => {
@@ -247,13 +245,13 @@ describe("Account Escrow Contract Happy Path", () => {
   })
 
   it("just deploys escrow contract", async () => {
-    const escrowContract = await paytoEmailService.initializeBurnerAccount(deployer, options)
+    const escrowContract = await paytoEmailService.initializeBurnerAccount(deployerAccount, options)
 
     console.log("escrowContract", escrowContract)
   })
 
   it("should successfully send money to the receiver", async () => {
-    const senderBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
+    const senderBalance = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
     console.log("senderBalance", senderBalance.toString())
     expect(Number(senderBalance)).toBe(mint_amount)
   })
@@ -263,7 +261,7 @@ describe("Account Escrow Contract Happy Path", () => {
     console.log("asset", asset)
 
     // Check initial balance to ensure it's sufficient
-    const initialBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
+    const initialBalance = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
     console.log("Initial sender balance:", initialBalance.toString())
 
     // Make sure we have enough balance
@@ -274,15 +272,15 @@ describe("Account Escrow Contract Happy Path", () => {
       const mint = await tokenService.mintTokensPrivate(
         token,
         mintAmount,
-        sender.getAddress(),
-        sender,
+        senderAccount.getAddress(),
+        senderAccount,
         options,
         true,
       )
       await mint.txPromise
 
       // Verify new balance
-      const newBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
+      const newBalance = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
       console.log("New sender balance after minting:", newBalance.toString())
       expect(newBalance).toBeGreaterThan(requiredAmount)
     }
@@ -309,7 +307,7 @@ describe("Account Escrow Contract Happy Path", () => {
       })
 
       //check the balance has been reduced
-      const senderBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
+      const senderBalance = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
       console.log("senderBalance after escrow creation:", senderBalance.toString())
       expect(senderBalance).toBeLessThan(initialBalance)
     } catch (error) {
@@ -321,12 +319,14 @@ describe("Account Escrow Contract Happy Path", () => {
   //maybe add this to the email registry test instead, this is super annoying
   it.skip("user can send direct to registered email", async () => {
     //need to register recipient with email registry
-    recipient = await createAccountWithoutSecretKey(pxe)
-    const recipientAddress = recipient.getAddress().toString()
+    // recipient = await createAccountWithoutSecretKey(pxe)
+    const recipientAddress = recipientAccount.getAddress().toString()
     console.log("Recipient address:", recipientAddress)
 
     const emailRegistry2 = await new EmailRegistryService(
-      deployer,
+      aztecWallet,
+      recipientAccount,
+      deployerAccount,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
@@ -334,17 +334,20 @@ describe("Account Escrow Contract Happy Path", () => {
     )
 
     //check sender initial balance
-    const initialsenderBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
+    const initialsenderBalance = await tokenService.getPrivateBalance(
+      token,
+      senderAccount.getAddress(),
+    )
     console.log("senderBalance after escrow creation:", initialsenderBalance.toString())
 
-    await sendEmptyTxs(deployer, pxe, 1)
+    await sendEmptyTxs(aztecWallet, deployerAccount, 1)
     // Now proceed with email registration
     console.log("Registering email:", processedJwt1.email)
     const result = await emailRegistry2.registerEmail(
-      recipient,
       processedJwt1,
       preEmailHash1,
       subHash1,
+      recipientAccount,
       options,
     )
 
@@ -353,11 +356,11 @@ describe("Account Escrow Contract Happy Path", () => {
 
     expect(result).toBeDefined()
 
-    const address = await emailRegistryService.getRegisteredAddress(email1, recipient)
+    const address = await emailRegistryService.getRegisteredAddress(email1, recipientAccount)
     console.log("address", address)
     expect(address).toBe(recipientAddress)
 
-    await sendEmptyTxs(deployer, pxe, 1)
+    await sendEmptyTxs(aztecWallet, deployerAccount, 1)
     //send direct to registered email
     const send = await paytoEmailService.sendDirectToAddress(
       recipientAddress,
@@ -369,12 +372,15 @@ describe("Account Escrow Contract Happy Path", () => {
     await send.txPromise
 
     //check the balance has been reduced
-    const senderBalance = await tokenService.getPrivateBalance(token, sender.getAddress())
+    const senderBalance = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
     console.log("senderBalance after escrow creation:", senderBalance.toString())
     expect(senderBalance).toBeLessThan(initialsenderBalance)
 
     //check the balance has been increased
-    const recipientBalance = await tokenService.getPrivateBalance(token, recipient.getAddress())
+    const recipientBalance = await tokenService.getPrivateBalance(
+      token,
+      recipientAccount.getAddress(),
+    )
     console.log("recipientBalance after claim:", recipientBalance.toString())
     expect(recipientBalance).toBeGreaterThan(0)
   })
@@ -395,7 +401,7 @@ describe("Account Escrow Contract Happy Path", () => {
     }
 
     // Make sure recipient is initialized
-    if (!recipient) {
+    if (!recipientAccount) {
       console.warn("Recipient not initialized")
       return
     }
@@ -409,14 +415,17 @@ describe("Account Escrow Contract Happy Path", () => {
         escrowToken,
         processedJwt1,
         emailRegistryAddress,
-        recipient,
+        recipientAccount,
         options,
       )
       await claim.txPromise
       console.log("Payment claimed successfully")
 
       // Check the balance has been increased
-      const recipientBalance = await tokenService.getPrivateBalance(token, recipient.getAddress())
+      const recipientBalance = await tokenService.getPrivateBalance(
+        token,
+        recipientAccount.getAddress(),
+      )
       console.log("recipientBalance after claim:", recipientBalance.toString())
       expect(recipientBalance).toBeGreaterThan(0)
     } catch (error) {

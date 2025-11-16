@@ -1,52 +1,61 @@
 import { beforeAll, describe, expect, it } from "vitest"
+import { ContractService, ObsidionWallet } from "../../src"
 import {
-  AccountWalletWithSecretKey,
-  AztecAddress,
-  AztecNode,
-  createPXEClient,
-  Fr,
-  PXE,
-  SendMethodOptions,
-} from "@aztec/aztec.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
-import {
-  ContractService,
-  IdentityRegistryService,
+  createAccountWithoutSecretKey,
+  createAztecNode,
+  getContractService,
   getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
-  CompressedProofHelper,
-  SubCircuitProof,
-} from "../../src"
-import { createAccountWithoutSecretKey, createAztecNode, getContractService } from "../utils"
+} from "../utils"
 import { getCompressedProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { BaseWallet } from "@aztec/aztec.js/wallet"
+import { IdentityRegistryService } from "../../src/services/IdentityRegistryService"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { CompressedProofHelper, SubCircuitProof } from "../../src/identity"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
-  let pxe: PXE
   let identityRegistryAddress: AztecAddress
-  let user: AccountWalletWithSecretKey
-  let admin: AccountWalletWithSecretKey
+  let user: BaseAccount
+  let admin: BaseAccount
   let identityRegistryService: IdentityRegistryService
   let paymentMethod: SponsoredFeePaymentMethod
   let formattedProofs: SubCircuitProof
   let zkID: bigint
   let contractService: ContractService
   let node: AztecNode
+  let aztecWallet: ObsidionWallet
+  let user2: BaseAccount
 
   const SANDBOX_URL = "http://localhost:8080"
 
   beforeAll(async () => {
-    pxe = await createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    user = (await getDeployedTestAccountsWallets(pxe))[1]
-    admin = (await getDeployedTestAccountsWallets(pxe))[0]
-    paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+    aztecWallet = await ObsidionWallet.create(node)
+    const accountData = await getInitialTestAccountsData()
 
-    contractService = getContractService(pxe, node)
+    user = await (
+      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
+    ).getAccount()
+
+    admin = await (
+      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
+    ).getAccount()
+    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
+
+    user2 = await (
+      await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
+    ).getAccount()
+
+    contractService = getContractService(aztecWallet)
   })
 
   it("should deploy the identity registry contract", async () => {
     // Create the IdentityRegistryService
-    identityRegistryService = new IdentityRegistryService(admin)
+    identityRegistryService = new IdentityRegistryService(aztecWallet, admin)
 
     // Deploy the identity registry contract
     const deployed = await identityRegistryService.deployIdentityRegistry()
@@ -68,11 +77,9 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     // Get formatted proof data
 
     // Simulate standard options for transaction
-    const sendOptions: SendMethodOptions = {
+    const sendOptions: SendInteractionOptions = {
       from: user.getAddress(),
       fee: { paymentMethod },
-      txNonce: Fr.random(),
-      cancellable: true,
     }
 
     // Extract the zkID
@@ -89,7 +96,6 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     // Process some empty transactions to make state changes visible
     // await sendEmptyTxs(user, pxe, 4)
     //deploy token
-    const user2 = await createAccountWithoutSecretKey(pxe)
 
     // Verify the zkID was added correctly
     const isValid = await identityRegistryService.is_valid_zkID(user, zkID)
@@ -112,11 +118,9 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
 
   it("should remove a zkID from the registry using IdentityRegistryService", async () => {
     // Simulate standard options for transaction
-    const sendOptions: SendMethodOptions = {
+    const sendOptions: SendInteractionOptions = {
       from: user.getAddress(),
       fee: { paymentMethod },
-      txNonce: Fr.random(),
-      cancellable: true,
     }
 
     // First verify the zkID is still in the registry

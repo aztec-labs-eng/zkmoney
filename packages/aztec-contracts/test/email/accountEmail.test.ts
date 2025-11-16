@@ -2,35 +2,8 @@
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import path from "path"
-import {
-  AccountWalletWithSecretKey,
-  AztecAddress,
-  createPXEClient,
-  Fr,
-  PXE,
-  AztecNode,
-  ContractArtifact,
-} from "@aztec/aztec.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import {
-  DevModuleContract,
-  EcdsaK256ModuleContract,
-  EmailRegistryContract,
-  ContractService,
-  EmailRegistryService,
-  ObsidionAccountService,
-  bytesToFields,
-  PublicKeyRegistry,
-  prepareJwtFromGoogle,
-  JwtInput,
-  encodeJwtInput,
-  getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
-  DevAuthenticator,
-  EcdsaKAuthenticator,
-  ObsidionAccountWalletWithKey,
-} from "../../src"
 import {
   restoreFetch,
   loadKeyPairs,
@@ -40,13 +13,34 @@ import {
   SANDBOX_URL,
   createAztecNode,
   getContractService,
+  getSponsoredFeePaymentMethod,
 } from "../utils"
+import { AztecNode } from "@aztec/aztec.js/node"
+import {
+  ContractService,
+  DevAuthenticator,
+  DevModuleContract,
+  EcdsaK256ModuleContract,
+  EcdsaKAuthenticator,
+  EmailRegistryContract,
+  ObsidionAccountWithSecretKey,
+  ObsidionWallet,
+} from "../../src"
+import { JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
+import { EmailRegistryService } from "../../src/services/EmailRegistryService"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/fields"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { bytesToFields, encodeJwtInput } from "../../src/email/utils"
 
 //there is new version of this test coming
 
 describe("deploy email in account constructor", () => {
-  let pxe: PXE
+  // let pxe: PXE
   let node: AztecNode
+  let aztecWallet: ObsidionWallet
   let emailRegistryContract: EmailRegistryContract
   let devModuleContract: DevModuleContract
   let jwt: string
@@ -60,15 +54,17 @@ describe("deploy email in account constructor", () => {
   let subHash2: bigint
   let devSigningKey: Buffer
   let secretKey: Fr
-  let registryDeployer: AccountWalletWithSecretKey
+  let registryDeployer: AccountWithSecretKey
+  let userAccount: AccountWithSecretKey
   let deployedAddress: AztecAddress
-  let wallets: AccountWalletWithSecretKey[]
+  let wallets: ObsidionAccountWithSecretKey[]
   let paymentMethod: SponsoredFeePaymentMethod
   let emailHash1: bigint
-  let obsidionAccount: ObsidionAccountWalletWithKey
-  let obsidionAccount2: ObsidionAccountWalletWithKey
+  let obsidionAccount: ObsidionAccountWithSecretKey
+  let obsidionAccount2: ObsidionAccountWithSecretKey
   let contractService: ContractService
-  let obsidionAccountService: ObsidionAccountService
+  let deployedAccount: AccountWithSecretKey
+  // let obsidionAccountService: ObsidionAccountService
   let artifact: ContractArtifact
 
   const GOOGLE_CLIENT_ID =
@@ -120,20 +116,34 @@ describe("deploy email in account constructor", () => {
       statusCode: 200,
     })
 
-    pxe = createPXEClient(SANDBOX_URL)
+    // pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
 
-    contractService = getContractService(pxe, node)
+    aztecWallet = await ObsidionWallet.create(node)
+    const accountData = await getInitialTestAccountsData()
 
-    wallets = await getDeployedTestAccountsWallets(pxe)
-    registryDeployer = wallets[0]
+    contractService = getContractService(aztecWallet)
+
+    registryDeployer = await (
+      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
+    ).getAccount()
+
+    userAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
+    ).getAccount()
+
+    deployedAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
+    ).getAccount()
 
     console.log("registryDeployer", registryDeployer.getCompleteAddress().address)
 
-    const networkID = poseidon2Hash([BigInt(await pxe.getBlockNumber())])
+    const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService(
+      aztecWallet,
+      userAccount,
       registryDeployer,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
@@ -153,16 +163,16 @@ describe("deploy email in account constructor", () => {
     subHash = processedJwt1.subHash
     subHash2 = processedJwt2Result.subHash
 
-    deployedAddress = wallets[2].getAddress()
+    deployedAddress = deployedAccount.getAddress()
 
-    paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
 
     artifact = await contractService.getArtifactForContract("devModule")
 
-    obsidionAccountService = new ObsidionAccountService(pxe, node)
+    // obsidionAccountService = new ObsidionAccountService(pxe, node)
 
     devModuleContract = (
-      await DevModuleContract.deploy(registryDeployer, artifact)
+      await DevModuleContract.deploy(aztecWallet, artifact)
         .send({ from: registryDeployer.getAddress() })
         .wait()
     ).contract
@@ -181,10 +191,7 @@ describe("deploy email in account constructor", () => {
     secretKey = Fr.random()
 
     // instantiate and deploy ObsidionAccount contract
-    obsidionAccount = await obsidionAccountService.createObsidionAccountWallet(
-      secretKey,
-      devAuthWitnessProvider,
-    )
+    obsidionAccount = await aztecWallet.createObsidionAccount(secretKey, devAuthWitnessProvider)
 
     console.log("obsidionAccount: ", obsidionAccount.getAddress().toString())
     expect(obsidionAccount).toBeDefined()
@@ -194,7 +201,7 @@ describe("deploy email in account constructor", () => {
   it("should deploy the account and register the email in one transaction", async () => {
     // Deploy authenticator
     let ecdsaAuthenticatorContract2 = (
-      await EcdsaK256ModuleContract.deploy(registryDeployer, artifact)
+      await EcdsaK256ModuleContract.deploy(aztecWallet, artifact)
         .send({ from: registryDeployer.getAddress() })
         .wait()
     ).contract
@@ -209,7 +216,7 @@ describe("deploy email in account constructor", () => {
     let secretKey2 = Fr.random()
 
     // instantiate and deploy ObsidionAccount contract with email
-    obsidionAccount2 = await obsidionAccountService.createObsidionAccountWallet(
+    obsidionAccount2 = await aztecWallet.createObsidionAccount(
       secretKey2,
       ecdsaAuthWitnessProviderEmail,
     )
@@ -217,7 +224,7 @@ describe("deploy email in account constructor", () => {
     console.log("obsidionAccount2", obsidionAccount2.getAddress().toString())
 
     const tx = await emailRegistryContract
-      .withWallet(obsidionAccount2)
+      .withWallet(aztecWallet)
       .methods.add_email(encodeJwtInput(processedJwt))
       .send({ from: obsidionAccount2.getAddress(), fee: { paymentMethod: paymentMethod } })
       .wait()
@@ -251,7 +258,7 @@ describe("deploy email in account constructor", () => {
     const registryContract = await EmailRegistryContract.at(
       emailRegistryAddress,
       emailRegistryContract.artifact,
-      registryDeployer,
+      aztecWallet,
     )
 
     const associatedAddress = await registryContract.methods
@@ -285,7 +292,7 @@ describe("deploy email in account constructor", () => {
     console.log("Using deployed account for email change...")
 
     const tx = await emailRegistryContract
-      .withWallet(obsidionAccount2) // Use the deployed account with email
+      .withWallet(aztecWallet) // Use the deployed account with email
       .methods.change_email(emailHash1, encodeJwtInput(processedJwt2))
       .send({ from: obsidionAccount2.getAddress(), fee: { paymentMethod: paymentMethod } })
       .wait()
@@ -295,7 +302,7 @@ describe("deploy email in account constructor", () => {
 
     // Verify the email was registered correctly
     const newAddress = await emailRegistryContract
-      .withWallet(obsidionAccount2)
+      .withWallet(aztecWallet)
       .methods.get_associated_address(newEmailHash)
       .simulate({ from: obsidionAccount2.getAddress() })
 
@@ -316,7 +323,7 @@ describe("deploy email in account constructor", () => {
     console.log("Using deployed account for email removal...")
 
     const tx = await emailRegistryContract
-      .withWallet(obsidionAccount2)
+      .withWallet(aztecWallet)
       .methods.remove_email(emailHash)
       .send({ from: obsidionAccount2.getAddress(), fee: { paymentMethod: paymentMethod } })
       .wait()
@@ -327,7 +334,7 @@ describe("deploy email in account constructor", () => {
     // Check the email is removed
     await expect(async () => {
       await emailRegistryContract
-        .withWallet(obsidionAccount2)
+        .withWallet(aztecWallet)
         .methods.get_associated_address(emailHash)
         .simulate({ from: obsidionAccount2.getAddress() })
     }).rejects.toThrow("address does not exist")

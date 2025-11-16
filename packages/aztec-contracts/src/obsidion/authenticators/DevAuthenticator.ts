@@ -1,8 +1,10 @@
 import { assert } from "ts-essentials"
-import { AuthWitness, AztecAddress, AztecNode } from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
 import { AUTH_TYPE, padWitness } from "../../utils/index.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
 
 export class DevAuthenticator implements ObsidionAuthenticatorInterface {
   constructor(private address: AztecAddress, private authKey: Buffer) {}

@@ -1,6 +1,9 @@
-import { AccountWallet, Fr, PXE, TxReceipt } from "@aztec/aztec.js"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../fee/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { Fr } from "@aztec/foundation/fields"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion
@@ -53,20 +56,23 @@ export const isValidBool = (response: Fr[][]): boolean => {
 
 let feeJuiceContract: FeeJuiceContract | undefined
 
-export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxReceipt> => {
+export const sendEmptyTx = async (
+  wallet: ObsidionWallet,
+  account: BaseAccount,
+): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 
-  const paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+  const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   if (!feeJuiceContract) {
-    const feeJuiceAddr = (await pxe.getNodeInfo()).protocolContractAddresses.feeJuice
+    const feeJuiceAddr = (await wallet.node.getNodeInfo()).protocolContractAddresses.feeJuice
     feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddr, wallet)
   }
 
   return await feeJuiceContract.methods
     .check_balance(0n)
     .send({
-      from: wallet.getAddress(),
+      from: account.getAddress(),
       fee: {
         paymentMethod,
       },
@@ -74,15 +80,15 @@ export const sendEmptyTx = async (wallet: AccountWallet, pxe: PXE): Promise<TxRe
     .wait()
 }
 
-export const sendEmptyTxs = async (wallet: AccountWallet, pxe: PXE, count: number) => {
+export const sendEmptyTxs = async (wallet: ObsidionWallet, account: BaseAccount, count: number) => {
   for (let i = 0; i < count; i++) {
-    const currentBlock = await pxe.getBlockNumber()
-    await sendEmptyTx(wallet, pxe)
+    const currentBlock = await wallet.node.getBlockNumber()
+    await sendEmptyTx(wallet, account)
 
     // Wait for block to increment
     while (true) {
       await new Promise((resolve) => setTimeout(resolve, 500)) // Wait 0.5 seconds
-      const newBlock = await pxe.getBlockNumber()
+      const newBlock = await wallet.node.getBlockNumber()
       if (newBlock > currentBlock) {
         break
       }

@@ -1,5 +1,9 @@
-import { Fr, AuthWitness, AuthWitnessProvider, AztecAddress, AztecNode } from "@aztec/aztec.js"
 import { AUTH_TYPE } from "../../utils/types.js"
+import { Fr } from "@aztec/foundation/fields"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
 
 export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getAddress(): AztecAddress
