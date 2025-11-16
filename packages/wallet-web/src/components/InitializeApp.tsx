@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import {
   createFpcDeployer,
+  getExistingObsidionDeployerFPC,
   PayToEmailService,
   TokenService,
   DEFAULT_CONTRACTS,
@@ -157,6 +158,21 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           setIsObsidionDeployerInitialized(true)
         } else {
+          // FPC already exists, recreate the account from storage
+          console.log("FPC already deployed, recreating account from storage...")
+          const signingKey = contractService.getMyscContractData(
+            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+          )
+          if (!signingKey || typeof signingKey !== "string") {
+            throw new Error("FPC signing key not found in storage")
+          }
+          const account = await getExistingObsidionDeployerFPC(
+            obsidionWallet,
+            storedFpcAddress,
+            signingKey,
+          )
+          console.log("Account recreated:", account.getAddress().toString())
+          setObsidionDeployer(account)
           setIsObsidionDeployerInitialized(true)
         }
       } catch (err) {
@@ -172,6 +188,13 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeIdentityRegistry = async () => {
+      console.log(
+        "initializeIdentityRegistry",
+        contractService,
+        identityRegistryService,
+        obsidionWallet,
+        obsidionDeployer,
+      )
       if (!contractService || !identityRegistryService) return
 
       try {
@@ -214,7 +237,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeEmail = async () => {
-      if (!contractService || !emailRegistryService) return
+      console.log("initializeEmail", contractService, emailRegistryService, obsidionWallet)
+      if (!contractService || !emailRegistryService || !obsidionWallet) return
 
       try {
         const storedEmailRegistryAddress = await contractService.getContractAddress(
@@ -335,8 +359,19 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
-              obsidionDeployer.getAddress(),
+              undefined,
+              obsidionDeployer,
             )
+
+            // Log the contract class ID
+            const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
+            if (usdcAddress) {
+              const usdcInstance = await obsidionWallet.pxe.getContractInstance(usdcAddress)
+              console.log(
+                "USDC Contract Class ID:",
+                usdcInstance?.originalContractClassId.toString(),
+              )
+            }
           }
 
           if (!storedDAIAddress) {
@@ -350,8 +385,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
-              obsidionDeployer.getAddress(),
+              undefined,
+              obsidionDeployer,
             )
+
+            // Log the contract class ID
+            const daiAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.DAI)
+            if (daiAddress) {
+              const daiInstance = await obsidionWallet.pxe.getContractInstance(daiAddress)
+              console.log("DAI Contract Class ID:", daiInstance?.originalContractClassId.toString())
+            }
           }
 
           if (!storedETHAddress) {
@@ -365,8 +408,19 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
-              obsidionDeployer.getAddress(),
+              undefined,
+              obsidionDeployer,
             )
+
+            // Log the contract class ID
+            const wethAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.WETH)
+            if (wethAddress) {
+              const wethInstance = await obsidionWallet.pxe.getContractInstance(wethAddress)
+              console.log(
+                "WETH Contract Class ID:",
+                wethInstance?.originalContractClassId.toString(),
+              )
+            }
           }
 
           setIsFaucetInitialized(true)

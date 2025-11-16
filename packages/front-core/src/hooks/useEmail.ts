@@ -69,7 +69,8 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
   useEffect(() => {
     const initEmailService = async () => {
-      if (!obsidionWallet || !obsidionDeployer || !obsidionAccount) return
+      console.log("initEmailService", obsidionWallet, obsidionDeployer, obsidionAccount)
+      if (!obsidionWallet || !obsidionDeployer) return
 
       try {
         const admin = obsidionDeployer
@@ -81,10 +82,10 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
           DEFAULT_CONTRACTS.emailRegistry,
         )
         let emailRegistryService
-        if (!emailRegistryAddress) {
+        if (!emailRegistryAddress || !obsidionAccount) {
           emailRegistryService = new EmailRegistryService(
             obsidionWallet,
-            obsidionAccount,
+            admin,
             admin,
             registryUrl,
             googleClientId,
@@ -108,7 +109,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
       }
     }
     initEmailService()
-  }, [obsidionDeployer, obsidionWallet, obsidionAccount, registryUrl, googleClientId])
+  }, [obsidionDeployer, obsidionWallet, registryUrl, googleClientId])
 
   // periodical check if jwik isn't expired and update jwk if expired
   useEffect(() => {

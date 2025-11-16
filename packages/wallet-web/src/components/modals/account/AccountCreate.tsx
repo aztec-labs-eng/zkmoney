@@ -211,7 +211,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
         const sendOptions = await obsidionWallet.getDefaultPaymentOptions(
           obsidionAccount.getAddress(),
-          true,
+          false,
         )
 
         const options = {

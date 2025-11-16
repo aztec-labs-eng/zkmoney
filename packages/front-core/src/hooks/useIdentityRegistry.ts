@@ -67,7 +67,8 @@ export const useIdentityRegistry = () => {
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
-      if (!obsidionWallet || !obsidionDeployer || !obsidionAccount) return
+      console.log("initIdentityRegistryService", obsidionWallet, obsidionDeployer, obsidionAccount)
+      if (!obsidionWallet || !obsidionDeployer) return
 
       try {
         const admin = obsidionDeployer
@@ -94,7 +95,7 @@ export const useIdentityRegistry = () => {
       }
     }
     initIdentityRegistryService()
-  }, [obsidionWallet, obsidionDeployer, obsidionAccount])
+  }, [obsidionWallet, obsidionDeployer])
 
   const initZKPassport = useCallback(async () => {
     try {

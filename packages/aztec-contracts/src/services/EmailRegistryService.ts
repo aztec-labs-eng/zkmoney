@@ -199,7 +199,8 @@ export class EmailRegistryService extends EventEmitter {
       const email = await this.decodeEmail(input)
 
       // Send transaction to register email in contract
-      const sendOptions = await this._getDefaultSendOptions(this.wallet, account, options)
+      // const sendOptions = await this._getDefaultSendOptions(this.wallet, account, options)
+      const sendOptions = await this.wallet.getDefaultPaymentOptions(account.getAddress(), false)
       console.log("sendOptions", sendOptions)
 
       return createAsyncTransaction(
@@ -225,7 +226,7 @@ export class EmailRegistryService extends EventEmitter {
                 .withWallet(this.wallet)
                 .methods.add_email(encodeJwtInput(input))
 
-              txResponse = call.send({ ...sendOptions, from: account.getAddress() })
+              txResponse = call.send(sendOptions)
             }
 
             // Get transaction hash immediately

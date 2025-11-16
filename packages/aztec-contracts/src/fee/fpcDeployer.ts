@@ -484,3 +484,30 @@ export const getSponsoredFeePaymentMethod2 = async (pxe: PXE) => {
 
   return sponsoredFPCInstance
 }
+
+export const getExistingObsidionDeployerFPC = async (
+  wallet: ObsidionWallet,
+  fpcAddress: AztecAddress,
+  signingKeyStr: string,
+) => {
+  const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
+  const signingKey = Fq.fromString(signingKeyStr)
+
+  const accountContract = await ObsidionDeployerFPCContractClass.create(signingKey, wallet.node)
+
+  const accountManager = await AccountManager.create(wallet, secretKey, accountContract)
+
+  // Register the contract
+  await wallet.registerContract(
+    accountManager.getInstance(),
+    await accountContract.getContractArtifact(),
+    secretKey,
+  )
+
+  const account = await accountManager.getAccount()
+
+  // Add to wallet's internal account map
+  await wallet.setAccounts([account])
+
+  return account
+}
