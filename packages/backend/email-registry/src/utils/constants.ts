@@ -1,10 +1,11 @@
-export const AZTEC_NODE_URL = process.env.NODE_URL ?? "https://aztec-testnet-fullnode.zkv.xyz" //"http://localhost:8080"
+// export const AZTEC_NODE_URL = process.env.NODE_URL ?? "https://aztec-testnet-fullnode.zkv.xyz" //"http://localhost:8080"
+export const AZTEC_NODE_URL = "http://localhost:8080"
 
 //TODO: Make these env variables
 export const EXPECTED_ESCROW_CLASS_ID =
-  "0x0ae56f1578193307b1254f2da590fbc0070015e1260a48d713e7697ba4f44c75"
+  "0x16aea78e152bd6c9be6f6238e3afd32c1131c6be56fc6cbef58f4b30057f902e"
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x1d55895837b220a20271bba6e7f07d0edc293ecb45a1daf029d932c256cb27a9"
+  "0x0bac583dfea7a2f158eb513eecd9fbcdf54b73794dc99ec1a16e5b21557da6db"
 //TODO: make this dynamic so we do not have to update everytime
 
 // Security Configuration

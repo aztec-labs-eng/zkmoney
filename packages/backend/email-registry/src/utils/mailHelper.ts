@@ -1,4 +1,4 @@
-import { AztecAddress, type AztecNode } from "@aztec/aztec.js"
+import { type AztecNode } from "@aztec/aztec.js/node"
 import {
   ALLOWED_PAYLINK_DOMAINS,
   AZTEC_ADDRESS_LENGTH,
@@ -10,6 +10,7 @@ import {
   RATE_LIMIT_MAX_REQUESTS,
   RATE_LIMIT_WINDOW,
 } from "./constants"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 // Rate limiting store (in production, use Redis or similar)
 //TODO: Investigate whether this is the best option
