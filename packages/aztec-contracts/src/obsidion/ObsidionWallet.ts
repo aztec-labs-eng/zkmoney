@@ -5,7 +5,8 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
 import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
-import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
+import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
+import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import {
   ObsidionAccount,
   ObsidionAccountContractClass,
