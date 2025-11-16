@@ -2,7 +2,7 @@ import { createLogger, type Logger } from '@aztec/foundation/log';
 import type { CircuitSimulator } from '@aztec/simulator/client';
 import type { PrivateExecutionStep } from '@aztec/stdlib/kernel';
 import type { Fr } from '@aztec/foundation/fields';
-import { ClientIvcProof } from '@aztec/stdlib/proofs';
+import { ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
 import { Encoder } from 'msgpackr/pack';
 import { pack } from 'msgpackr';
 import { ungzip } from 'pako';
@@ -185,7 +185,9 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
    * of JavaScript overhead. All expensive operations (ungzip, hex parsing,
    * witness serialization) happen in Rust.
    */
-  public override async createClientIvcProof(executionSteps: PrivateExecutionStep[]): Promise<ClientIvcProof> {
+  public override async createClientIvcProof(
+    executionSteps: PrivateExecutionStep[],
+  ): Promise<ClientIvcProofWithPublicInputs> {
     const t0 = Date.now();
 
     // Initialize CRS if not already done
@@ -233,9 +235,10 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     );
     // console.log(`[Perf][Proof] Proof size: ${(proof.length / 1024).toFixed(2)}KB`)
 
-    return new ClientIvcProof(Buffer.from(proof));
+    return ClientIvcProofWithPublicInputs.fromBuffer(Buffer.from(proof));
   }
 
+  // ungzip is used here unlike prove method but its ok since its only for profile mode
   public override async computeGateCountForCircuit(bytecode: Buffer): Promise<number> {
     const step: RNExecutionStep = {
       functionName: 'gates',

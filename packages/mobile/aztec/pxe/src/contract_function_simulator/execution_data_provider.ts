@@ -1,33 +1,24 @@
-import type { L1_TO_L2_MSG_TREE_HEIGHT } from "@aztec/constants"
-import type { Fr, Point } from "@aztec/foundation/fields"
-import type {
-  FunctionArtifact,
-  FunctionArtifactWithContractName,
-  FunctionSelector,
-} from "@aztec/stdlib/abi"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { L2Block } from "@aztec/stdlib/block"
-import type { CompleteAddress, ContractInstance } from "@aztec/stdlib/contract"
-import type { KeyValidationRequest } from "@aztec/stdlib/kernel"
-import { IndexedTaggingSecret } from "@aztec/stdlib/logs"
-import type { NoteStatus } from "@aztec/stdlib/note"
-import {
-  type MerkleTreeId,
-  type NullifierMembershipWitness,
-  PublicDataWitness,
-} from "@aztec/stdlib/trees"
-import type { BlockHeader, NodeStats } from "@aztec/stdlib/tx"
-import type { UInt64 } from "@aztec/stdlib/types"
+import type { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
+import type { Fr, Point } from '@aztec/foundation/fields';
+import type { FunctionArtifact, FunctionArtifactWithContractName, FunctionSelector } from '@aztec/stdlib/abi';
+import type { AztecAddress } from '@aztec/stdlib/aztec-address';
+import type { L2Block } from '@aztec/stdlib/block';
+import type { CompleteAddress, ContractInstance } from '@aztec/stdlib/contract';
+import type { KeyValidationRequest } from '@aztec/stdlib/kernel';
+import type { DirectionalAppTaggingSecret } from '@aztec/stdlib/logs';
+import type { NoteStatus } from '@aztec/stdlib/note';
+import { type MerkleTreeId, type NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
+import type { BlockHeader, NodeStats } from '@aztec/stdlib/tx';
 
-import type { MessageLoadOracleInputs } from "./oracle/message_load_oracle_inputs.js"
-import type { NoteData } from "./oracle/typed_oracle.js"
+import type { NoteData } from './oracle/interfaces.js';
+import type { MessageLoadOracleInputs } from './oracle/message_load_oracle_inputs.js';
 
 /**
  * Error thrown when a contract is not found in the database.
  */
 export class ContractNotFoundError extends Error {
   constructor(contractAddress: string) {
-    super(`DB has no contract with address ${contractAddress}`)
+    super(`DB has no contract with address ${contractAddress}`);
   }
 }
 
@@ -36,7 +27,7 @@ export class ContractNotFoundError extends Error {
  */
 export class ContractClassNotFoundError extends Error {
   constructor(contractClassId: string) {
-    super(`DB has no contract class with id ${contractClassId}`)
+    super(`DB has no contract class with id ${contractClassId}`);
   }
 }
 
@@ -47,8 +38,8 @@ export type ExecutionStats = {
   /**
    * Contains an entry for each RPC call performed during the execution
    */
-  nodeRPCCalls: NodeStats
-}
+  nodeRPCCalls: NodeStats;
+};
 
 /**
  * The interface for the data layer required to perform private and utility execution.
@@ -59,7 +50,7 @@ export interface ExecutionDataProvider {
    * @param address - Address.
    * @returns A contract instance.
    */
-  getContractInstance(address: AztecAddress): Promise<ContractInstance>
+  getContractInstance(address: AztecAddress): Promise<ContractInstance>;
 
   /**
    * Retrieve the complete address associated to a given address.
@@ -67,7 +58,7 @@ export interface ExecutionDataProvider {
    * @returns A complete address associated with the input address.
    * @throws An error if the account is not registered in the database.
    */
-  getCompleteAddress(account: AztecAddress): Promise<CompleteAddress>
+  getCompleteAddress(account: AztecAddress): Promise<CompleteAddress>;
 
   /**
    * Retrieve keys associated with a specific master public key and app address.
@@ -75,7 +66,7 @@ export interface ExecutionDataProvider {
    * @returns A Promise that resolves to nullifier keys.
    * @throws If the keys are not registered in the key store.
    */
-  getKeyValidationRequest(pkMHash: Fr, contractAddress: AztecAddress): Promise<KeyValidationRequest>
+  getKeyValidationRequest(pkMHash: Fr, contractAddress: AztecAddress): Promise<KeyValidationRequest>;
 
   /**
    * Retrieves a set of notes stored in the database for a given contract address and storage slot.
@@ -93,7 +84,7 @@ export interface ExecutionDataProvider {
     storageSlot: Fr,
     status: NoteStatus,
     scopes?: AztecAddress[],
-  ): Promise<NoteData[]>
+  ): Promise<NoteData[]>;
 
   /**
    * Retrieve the artifact information of a specific function within a contract.
@@ -106,14 +97,14 @@ export interface ExecutionDataProvider {
   getFunctionArtifact(
     contractAddress: AztecAddress,
     selector: FunctionSelector,
-  ): Promise<FunctionArtifactWithContractName>
+  ): Promise<FunctionArtifactWithContractName>;
 
   /**
    * Generates a stable function name for debug purposes.
    * @param contractAddress - The contract address.
    * @param selector - The corresponding function selector.
    */
-  getDebugFunctionName(contractAddress: AztecAddress, selector: FunctionSelector): Promise<string>
+  getDebugFunctionName(contractAddress: AztecAddress, selector: FunctionSelector): Promise<string>;
 
   /**
    * Retrieves the artifact of a specified function within a given contract.
@@ -123,26 +114,21 @@ export interface ExecutionDataProvider {
    * @param functionName - The name of the function.
    * @returns The corresponding function's artifact as an object.
    */
-  getFunctionArtifactByName(
-    contractAddress: AztecAddress,
-    functionName: string,
-  ): Promise<FunctionArtifact | undefined>
+  getFunctionArtifactByName(contractAddress: AztecAddress, functionName: string): Promise<FunctionArtifact | undefined>;
 
   /**
    * Gets the index of a nullifier in the nullifier tree.
    * @param nullifier - The nullifier.
    * @returns - The index of the nullifier. Undefined if it does not exist in the tree.
    */
-  getNullifierIndex(nullifier: Fr): Promise<bigint | undefined>
+  getNullifierIndex(nullifier: Fr): Promise<bigint | undefined>;
 
   /**
    * Returns a nullifier membership witness for the given nullifier or undefined if not found.
    * REFACTOR: Same as getL1ToL2MembershipWitness, can be combined with aztec-node method that does almost the same thing.
    * @param nullifier - Nullifier we're looking for.
    */
-  getNullifierMembershipWitnessAtLatestBlock(
-    nullifier: Fr,
-  ): Promise<NullifierMembershipWitness | undefined>
+  getNullifierMembershipWitnessAtLatestBlock(nullifier: Fr): Promise<NullifierMembershipWitness | undefined>;
 
   /**
    * Fetches a message from the db, given its key.
@@ -156,14 +142,15 @@ export interface ExecutionDataProvider {
     contractAddress: AztecAddress,
     messageHash: Fr,
     secret: Fr,
-  ): Promise<MessageLoadOracleInputs<typeof L1_TO_L2_MSG_TREE_HEIGHT>>
+  ): Promise<MessageLoadOracleInputs<typeof L1_TO_L2_MSG_TREE_HEIGHT>>;
 
   /**
-   * Retrieve the latest block header synchronized by the PXE.
-   * @dev This structure is fed into the circuits simulator and is used to prove against certain historical roots.
-   * @returns The BlockHeader object.
+   * Retrieve the latest block header synchronized by the execution data provider. This block header is referred
+   * to as the anchor block header in Aztec terminology and it defines the state that is used during private function
+   * execution.
+   * @returns The anchor block header.
    */
-  getBlockHeader(): Promise<BlockHeader>
+  getAnchorBlockHeader(): Promise<BlockHeader>;
 
   /**
    * Fetches the index and sibling path of a leaf at a given block from a given tree.
@@ -172,7 +159,7 @@ export interface ExecutionDataProvider {
    * @param leafValue - The leaf value
    * @returns The index and sibling path concatenated [index, sibling_path]
    */
-  getMembershipWitness(blockNumber: number, treeId: MerkleTreeId, leafValue: Fr): Promise<Fr[]>
+  getMembershipWitness(blockNumber: number, treeId: MerkleTreeId, leafValue: Fr): Promise<Fr[]>;
 
   /**
    * Returns a nullifier membership witness for a given nullifier at a given block.
@@ -180,10 +167,7 @@ export interface ExecutionDataProvider {
    * @param nullifier - Nullifier we try to find witness for.
    * @returns The nullifier membership witness (if found).
    */
-  getNullifierMembershipWitness(
-    blockNumber: number,
-    nullifier: Fr,
-  ): Promise<NullifierMembershipWitness | undefined>
+  getNullifierMembershipWitness(blockNumber: number, nullifier: Fr): Promise<NullifierMembershipWitness | undefined>;
 
   /**
    * Returns a low nullifier membership witness for a given nullifier at a given block.
@@ -194,17 +178,14 @@ export interface ExecutionDataProvider {
    * list structure" of leaves and proving that a lower nullifier is pointing to a bigger next value than the nullifier
    * we are trying to prove non-inclusion for.
    */
-  getLowNullifierMembershipWitness(
-    blockNumber: number,
-    nullifier: Fr,
-  ): Promise<NullifierMembershipWitness | undefined>
+  getLowNullifierMembershipWitness(blockNumber: number, nullifier: Fr): Promise<NullifierMembershipWitness | undefined>;
 
   /**
    * Returns a witness for a given slot of the public data tree at a given block.
    * @param blockNumber - The block number at which to get the witness.
    * @param leafSlot - The slot of the public data in the public data tree.
    */
-  getPublicDataWitness(blockNumber: number, leafSlot: Fr): Promise<PublicDataWitness | undefined>
+  getPublicDataWitness(blockNumber: number, leafSlot: Fr): Promise<PublicDataWitness | undefined>;
 
   /**
    * Gets the storage value at the given contract storage slot.
@@ -218,70 +199,52 @@ export interface ExecutionDataProvider {
    * @returns Storage value at the given contract slot.
    * @throws If the contract is not deployed.
    */
-  getPublicStorageAt(blockNumber: number, contract: AztecAddress, slot: Fr): Promise<Fr>
+  getPublicStorageAt(blockNumber: number, contract: AztecAddress, slot: Fr): Promise<Fr>;
 
   /**
    * Fetch a block corresponding to the given block number.
    * @param blockNumber - The block number of a block to fetch.
    * @returns - The block corresponding to the given block number. Undefined if it does not exist.
    */
-  getBlock(blockNumber: number): Promise<L2Block | undefined>
+  getBlock(blockNumber: number): Promise<L2Block | undefined>;
 
   /**
    * Assert that the oracle version is compatible with the expected version.
    * @param version - The expected version.
    */
-  assertCompatibleOracleVersion(version: number): void
+  assertCompatibleOracleVersion(version: number): void;
 
   /**
-   * Fetches the latest block number synchronized by the node.
-   * @returns The block number.
-   */
-  getBlockNumber(): Promise<number>
-
-  /**
-   * Fetches the timestamp of the latest block synchronized by the node.
-   * @returns The timestamp.
-   */
-  getTimestamp(): Promise<UInt64>
-
-  /**
-   * Fetches the current chain id.
-   * @returns The chain id.
-   */
-  getChainId(): Promise<number>
-
-  /**
-   * Fetches the current chain id.
-   * @returns The chain id.
-   */
-  getVersion(): Promise<number>
-
-  /**
-   * Returns the tagging secret for a given sender and recipient pair. For this to work, the ivsk_m of the sender must be known.
-   * Includes the next index to be used used for tagging with this secret.
+   * Calculates the directional app tagging secret for a given contract, sender and recipient.
    * @param contractAddress - The contract address to silo the secret for
    * @param sender - The address sending the note
    * @param recipient - The address receiving the note
-   * @returns A tagging secret that can be used to tag notes.
+   * @returns The directional app tagging secret
    */
-  getIndexedTaggingSecretAsSender(
+  calculateDirectionalAppTaggingSecret(
     contractAddress: AztecAddress,
     sender: AztecAddress,
     recipient: AztecAddress,
-  ): Promise<IndexedTaggingSecret>
+  ): Promise<DirectionalAppTaggingSecret>;
 
   /**
-   * Increments the tagging secret for a given sender and recipient pair. For this to work, the ivsk_m of the sender must be known.
-   * @param contractAddress - The contract address to silo the secret for
-   * @param sender - The address sending the note
-   * @param recipient - The address receiving the note
+   * Updates the local index of the shared tagging secret of a (sender, recipient, contract) tuple if a log with
+   * a larger index is found from the node.
+   * @param secret - The secret that's unique for (sender, recipient, contract) tuple while the direction
+   * of sender -> recipient matters.
+   * @param contractAddress - The address of the contract that the logs are tagged for. Needs to be provided to store
+   * because the function performs second round of siloing which is necessary because kernels do it as well (they silo
+   * first field of the private log which corresponds to the tag).
    */
-  incrementAppTaggingSecretIndexAsSender(
-    contractAddress: AztecAddress,
-    sender: AztecAddress,
-    recipient: AztecAddress,
-  ): Promise<void>
+  syncTaggedLogsAsSender(secret: DirectionalAppTaggingSecret, contractAddress: AztecAddress): Promise<void>;
+
+  /**
+   * Returns the last used index when sending a log with a given secret.
+   * @param secret - The directional app tagging secret.
+   * @returns The last used index for the given directional app tagging secret, or undefined if we never sent a log
+   * from this sender to a recipient in a given contract (implicitly included in the secret).
+   */
+  getLastUsedIndexAsSender(secret: DirectionalAppTaggingSecret): Promise<number | undefined>;
 
   /**
    * Synchronizes the private logs tagged with scoped addresses and all the senders in the address book. Stores the found
@@ -295,7 +258,7 @@ export interface ExecutionDataProvider {
     contractAddress: AztecAddress,
     pendingTaggedLogArrayBaseSlot: Fr,
     scopes?: AztecAddress[],
-  ): Promise<void>
+  ): Promise<void>;
 
   /**
    * Validates all note and event validation requests enqueued via `enqueue_note_for_validation` and
@@ -311,18 +274,18 @@ export interface ExecutionDataProvider {
     contractAddress: AztecAddress,
     noteValidationRequestsArrayBaseSlot: Fr,
     eventValidationRequestsArrayBaseSlot: Fr,
-  ): Promise<void>
+  ): Promise<void>;
 
   bulkRetrieveLogs(
     contractAddress: AztecAddress,
     logRetrievalRequestsArrayBaseSlot: Fr,
     logRetrievalResponsesArrayBaseSlot: Fr,
-  ): Promise<void>
+  ): Promise<void>;
 
   /**
-   * Removes all of a contract's notes that have been nullified from the note database.
+   * Looks for nullifiers of active contract notes and marks them as nullified in the db if a nullifier is found.
    */
-  removeNullifiedNotes(contractAddress: AztecAddress): Promise<void>
+  syncNoteNullifiers(contractAddress: AztecAddress): Promise<void>;
 
   /**
    * Stores arbitrary information in a per-contract non-volatile database, which can later be retrieved with `loadCapsule`.
@@ -334,7 +297,7 @@ export interface ExecutionDataProvider {
    * to public contract storage in that it's indexed by the contract address and storage slot but instead of the global
    * network state it's backed by local PXE db.
    */
-  storeCapsule(contractAddress: AztecAddress, slot: Fr, capsule: Fr[]): Promise<void>
+  storeCapsule(contractAddress: AztecAddress, slot: Fr, capsule: Fr[]): Promise<void>;
 
   /**
    * Returns data previously stored via `storeCapsule` in the per-contract non-volatile database.
@@ -342,14 +305,14 @@ export interface ExecutionDataProvider {
    * @param slot - The slot in the database to read.
    * @returns The stored data or `null` if no data is stored under the slot.
    */
-  loadCapsule(contractAddress: AztecAddress, slot: Fr): Promise<Fr[] | null>
+  loadCapsule(contractAddress: AztecAddress, slot: Fr): Promise<Fr[] | null>;
 
   /**
    * Deletes data in the per-contract non-volatile database. Does nothing if no data was present.
    * @param contractAddress - The contract address under which the data is scoped.
    * @param slot - The slot in the database to delete.
    */
-  deleteCapsule(contractAddress: AztecAddress, slot: Fr): Promise<void>
+  deleteCapsule(contractAddress: AztecAddress, slot: Fr): Promise<void>;
 
   /**
    * Copies a number of contiguous entries in the per-contract non-volatile database. This allows for efficient data
@@ -362,12 +325,7 @@ export interface ExecutionDataProvider {
    * @param dstSlot - The first slot to copy to.
    * @param numEntries - The number of entries to copy.
    */
-  copyCapsule(
-    contractAddress: AztecAddress,
-    srcSlot: Fr,
-    dstSlot: Fr,
-    numEntries: number,
-  ): Promise<void>
+  copyCapsule(contractAddress: AztecAddress, srcSlot: Fr, dstSlot: Fr, numEntries: number): Promise<void>;
 
   /**
    * Retrieves the shared secret for a given address and ephemeral public key.
@@ -375,11 +333,11 @@ export interface ExecutionDataProvider {
    * @param ephPk - The ephemeral public key to get the secret for.
    * @returns The secret for the given address.
    */
-  getSharedSecret(address: AztecAddress, ephPk: Point): Promise<Point>
+  getSharedSecret(address: AztecAddress, ephPk: Point): Promise<Point>;
 
   /**
    * Returns the execution statistics collected during the simulator run.
    * @returns The execution statistics.
    */
-  getStats(): ExecutionStats
+  getStats(): ExecutionStats;
 }

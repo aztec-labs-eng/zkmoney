@@ -405,3 +405,11 @@ export default async function initACVM() {
   // No-op for React Native - native module is always available
   return Promise.resolve()
 }
+
+export async function executeCircuitWithReturnWitness(
+  _acir: Buffer,
+  _initialWitness: Map<number, string>,
+  _cb: (name: string, args: ForeignCallInput[]) => Promise<ForeignCallOutput[]>,
+): Promise<{ solvedWitness: Map<number, string>; returnWitness: Map<number, string> }> {
+  throw new Error("WASM ACVM not available on mobile build")
+}
