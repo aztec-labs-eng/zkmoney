@@ -1,7 +1,7 @@
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { CompleteAddress } from "@aztec/stdlib/contract"
+import { CompleteAddress, ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { Schnorr } from "@aztec/foundation/crypto"
 import { Wallet } from "@aztec/aztec.js/wallet"
 import { BaseAccount } from "@aztec/aztec.js/account"
@@ -30,12 +30,21 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   private contractRegistration: Promise<void> | null = null
   private artifact: ContractArtifact | null = null
 
-  public static async create(signingPrivateKey: GrumpkinScalar, aztecNode: AztecNode) {
+  public static async create(
+    signingPrivateKey: GrumpkinScalar,
+    aztecNode: AztecNode,
+    address?: AztecAddress,
+  ) {
     try {
       const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
-      classInstance.contractRegistration = classInstance.contractService.registerContractWithName(
-        DEFAULT_CONTRACTS.obsidionDeployerFPC,
-      )
+      if (address) {
+        classInstance.contractRegistration =
+          classInstance.contractService.registerContractWithAddress(address)
+      } else {
+        classInstance.contractRegistration = classInstance.contractService.registerContractWithName(
+          DEFAULT_CONTRACTS.obsidionDeployerFPC,
+        )
+      }
 
       classInstance.contractRegistration.catch((error) => {
         console.error("Error during ObsidionDeployerFPCContractClass initialization:", error)
@@ -162,18 +171,31 @@ async function _getObsidionDeployerFPCWallet(
     throw new Error("Address or signing private key not found")
   }
 
+  console.log(
+    "ObsidionDeployerFPCContractClass.create: ",
+    signingPrivateKey?.toString(),
+    address?.toString(),
+  )
   const obsidionDeployerService = await ObsidionDeployerFPCContractClass.create(
     signingPrivateKey,
     wallet.node,
+    address,
   )
 
   let completeAddress = (await wallet.pxe.getRegisteredAccounts()).find((completeAddress) =>
     completeAddress.address.equals(address),
   )
+  console.log("completeAddress: ", completeAddress?.toString())
   if (!completeAddress) {
-    const contractInstance = await contractService.getContractInstance(
-      DEFAULT_CONTRACTS.obsidionDeployerFPC,
-    )
+    let contractInstance: ContractInstanceWithAddress | null = null
+    if (address) {
+      console.log("getting contract instance with address: ", address.toString())
+      contractInstance = await contractService.getContractInstanceWithAddress(address)
+    } else {
+      contractInstance = await contractService.getContractInstance(
+        DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      )
+    }
     completeAddress = await CompleteAddress.fromSecretKeyAndInstance(
       Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
       contractInstance,

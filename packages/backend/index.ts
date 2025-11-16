@@ -102,7 +102,7 @@ export async function deployContracts(
     networkName as any,
     {
       useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
+      useLocalArtifactForToken: false,
     },
   )
 
@@ -175,6 +175,10 @@ export async function deployContracts(
 
       if (options.tokenAddresses) {
         const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+        console.log(
+          "computed token artifact hash: ",
+          (await computeArtifactHash(tokenArtifact)).toString(),
+        )
         await uploadArtifactsToServer(tokenArtifact)
 
         const dripperArtifact = await contractService.getArtifactForContract(
@@ -726,6 +730,7 @@ const getDeployedObsidionDeployerFPC = async (
         await ObsidionDeployerFPCContractClass.create(
           GrumpkinScalar.fromString(signingKey),
           obsidionWallet.node,
+          obsidionDeployerFPCAddress,
         ),
         contract.salt,
       )

@@ -1079,7 +1079,7 @@ export class TokenService extends EventEmitter {
 
     const tokenAddress = AztecAddress.fromString(token.address)
 
-    const dripperContract = (await this.contractService.getContract(
+    const dripperContract: DripperContract = (await this.contractService.getContract(
       DEFAULT_CONTRACTS.tokenDripper,
       this.wallet,
     )) as DripperContract

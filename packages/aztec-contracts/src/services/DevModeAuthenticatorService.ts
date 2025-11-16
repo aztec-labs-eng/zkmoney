@@ -186,8 +186,8 @@ export const createDevModeAuthenticatorService = (options: {
   wallet?: ObsidionWallet
   deployer?: BaseAccount
 }) => {
-  assert(options.wallet, "Wallet not provided")
-  assert(options.deployer, "Deployer not provided")
+  //   assert(options.wallet, "Wallet not provided")
+  //   assert(options.deployer, "Deployer not provided")
   const hasWindow = typeof window !== "undefined"
   if (hasWindow && options.browserStorage) {
     return new DevModeAuthenticatorService(options.browserStorage, {

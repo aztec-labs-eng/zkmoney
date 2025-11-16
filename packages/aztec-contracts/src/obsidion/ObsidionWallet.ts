@@ -7,6 +7,7 @@ import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
+// import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 import {
   ObsidionAccount,
   ObsidionAccountContractClass,
@@ -52,10 +53,6 @@ export class ObsidionWallet extends TestWallet {
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
     pxeConfig.proverEnabled = false
-    const configWithContracts = {
-      ...pxeConfig,
-      l1Contracts,
-    } as PXEConfig
 
     const pxe = await createPXE(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)

@@ -45,8 +45,10 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
     contract === DEFAULT_CONTRACTS.WETH
   ) {
     if (options?.useLocalArtifactForToken) {
+      console.log("using local artifact for token")
       artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
     } else {
+      console.log("using wonderland artifact for token")
       return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Token.js`))
         .TokenContractArtifact as ContractArtifact
     }

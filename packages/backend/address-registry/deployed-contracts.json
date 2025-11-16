@@ -313,7 +313,7 @@
       "artifactHash": "0x0840b36a9cf933ed7c4f260ad3760ee072fdedc3c2d07033de227613e6b5fe6b"
     }
   },
-  "3.0.0-devnet": {
+  "0.4.0": {
     "obsidionDeployerFPC": {
       "address": {
         "testnet": "0x0fab87996ff9ce58ddfb5cb4aadf8ba83edd9e78f40bcb7fe7d8943ca9bbc7dd",
@@ -355,31 +355,31 @@
     },
     "USDC": {
       "address": {
-        "testnet": "0x1d298948a788dee4992efad5300fc9520da043d0f18e925a2e8fc2bf7b83ee99",
+        "testnet": "0x0bb58a5187afd1fcb18d19b714742ef4633ffe4fa94441c8adac33e22b847238",
         "mainnet": ""
       },
-      "artifactHash": "0x05eabe48cb75d95bb658804bee6bb0a933d850f753e65a70e8c29580250c7346"
+      "artifactHash": "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9"
     },
     "DAI": {
       "address": {
-        "testnet": "0x264f3d1dbe34e6428d5e958bb379bd290548ece1a2cd0a419127f4d9a16d2917",
+        "testnet": "0x179ffabc2686693f6852eb8b0ef7a5c201759af8521e7696a8705a212b411e9c",
         "mainnet": ""
       },
-      "artifactHash": "0x05eabe48cb75d95bb658804bee6bb0a933d850f753e65a70e8c29580250c7346"
+      "artifactHash": "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9"
     },
     "WETH": {
       "address": {
-        "testnet": "0x2925b0b7212440baaace46ab05821ed589fad263fb5ff2243dd65eaaab84ab34",
+        "testnet": "0x1bdfc1af2ff5050248ef240d3ec14dacb075c5f849deb6a92b2b5dff7bb4521c",
         "mainnet": ""
       },
-      "artifactHash": "0x05eabe48cb75d95bb658804bee6bb0a933d850f753e65a70e8c29580250c7346"
+      "artifactHash": "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9"
     },
     "tokenDripper": {
       "address": {
-        "testnet": "0x1dd712303e81139c9ad77f15cd3a88a87946c5f821b78350bb9238122d9fe997",
+        "testnet": "0x28a21be40aaf16f11d9134da5905c59ff52768bfd0a6d778720044ee60defa73",
         "mainnet": ""
       },
-      "artifactHash": "0x1ded2446a45ebee14a83cd8750ae00a77bbcd1fddabe164d31e913e8bd9d00be"
+      "artifactHash": "0x04614988bf2b0bae96b761c8f6a522d7e263b9a1dbe42dd6a1498fed38f5d92d"
     },
     "obsidionAccount": {
       "artifactHash": "0x0bcfd61e23c27f966235a9eaa8425a5ace969bd951719c1230c3c165e2e6baf5"
