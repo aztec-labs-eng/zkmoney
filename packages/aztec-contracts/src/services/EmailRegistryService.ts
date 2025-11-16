@@ -490,7 +490,6 @@ export class EmailRegistryService extends EventEmitter {
 
   public async getRegisteredAddress(
     email: string,
-    wallet: ObsidionWallet,
     account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
   ): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
@@ -532,7 +531,7 @@ export class EmailRegistryService extends EventEmitter {
         associatedAddress = preassociatedAddress ? preassociatedAddress.toString() : null
       } else {
         associatedAddress = await emailRegistry
-          .withWallet(wallet)
+          .withWallet(this.wallet)
           .methods.get_associated_address(emailHash)
           .simulate({ from: this.admin.getAddress() })
       }

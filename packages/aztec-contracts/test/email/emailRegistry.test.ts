@@ -394,11 +394,7 @@ describe("EmailRegistryContract", () => {
 
     expect(result).toBeDefined()
 
-    const address = await emailRegistryService.getRegisteredAddress(
-      email1,
-      aztecWallet,
-      deployedAccount,
-    )
+    const address = await emailRegistryService.getRegisteredAddress(email1, deployedAccount)
 
     expect(address?.toString()).toBe(deployedAddress.toString())
   })
@@ -425,11 +421,7 @@ describe("EmailRegistryContract", () => {
     // First calculate the old email hash correctly using the same subHash we used for registration
     console.log("Sending empty transactions...")
 
-    const oldAddress = await emailRegistryService.getRegisteredAddress(
-      email1,
-      aztecWallet,
-      deployedAccount,
-    )
+    const oldAddress = await emailRegistryService.getRegisteredAddress(email1, deployedAccount)
     expect(oldAddress?.toString()).toBe(deployedAddress.toString())
 
     // Change the email
@@ -443,32 +435,20 @@ describe("EmailRegistryContract", () => {
     await change.txPromise
     email2 = (await change.txPromise).email
 
-    const newAddress = await emailRegistryService.getRegisteredAddress(
-      email2,
-      aztecWallet,
-      deployedAccount,
-    )
+    const newAddress = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
 
     expect(newAddress?.toString()).toBe(deployedAddress.toString())
   })
 
   it("removes the email", async () => {
-    const address = await emailRegistryService.getRegisteredAddress(
-      email2,
-      aztecWallet,
-      deployedAccount,
-    )
+    const address = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
     expect(address?.toString()).toBe(deployedAddress.toString())
 
     const remove = await emailRegistryService.removeEmail(email2, deployedAccount)
     await remove.txPromise
 
     // Check the email is removed
-    const address2 = await emailRegistryService.getRegisteredAddress(
-      email2,
-      aztecWallet,
-      deployedAccount,
-    )
+    const address2 = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
     expect(address2).toBe(null)
   })
 

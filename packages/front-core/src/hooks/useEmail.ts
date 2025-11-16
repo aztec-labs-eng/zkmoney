@@ -480,7 +480,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
   // Auto-lookup function that checks backend first, then blockchain if needed
   const autoLookupEmailAddress = useCallback(
     async (email: string): Promise<EmailLookupResult> => {
-      if (!emailRegistryService || !pxe || !obsidionAccount || !obsidionWallet) {
+      if (!emailRegistryService || !pxe || !obsidionAccount) {
         return {
           success: false,
           message: "Email registry service not available",
@@ -512,7 +512,6 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         // Only query the blockchain if the email exists in our backend
         const associatedAddress = await emailRegistryService.getRegisteredAddress(
           email,
-          obsidionWallet,
           obsidionAccount,
         )
         console.log("associatedAddress: ", associatedAddress)
@@ -608,7 +607,6 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         // Query the blockchain for the associated address
         const associatedAddress = await emailRegistryService.getRegisteredAddress(
           email,
-          obsidionWallet,
           obsidionAccount,
         )
 

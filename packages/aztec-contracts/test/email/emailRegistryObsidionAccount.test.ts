@@ -351,7 +351,6 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     // Use simulatePublicCall through the service because we're using a obsidion account
     const associatedAddress = await emailRegistryService.getRegisteredAddress(
       email1,
-      aztecWallet,
       obsidionAccount,
     )
 
@@ -408,11 +407,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     // await sendEmptyTxs(registryDeployer!, pxe, 1)
 
     // First verify the current email is registered correctly
-    const currentAddress = await emailRegistryService.getRegisteredAddress(
-      email1,
-      aztecWallet,
-      obsidionAccount,
-    )
+    const currentAddress = await emailRegistryService.getRegisteredAddress(email1, obsidionAccount)
 
     console.log("Current registered address:", currentAddress)
     expect(currentAddress).toBe(obsidionAccount.getAddress().toString())
@@ -435,7 +430,6 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     // Use simulatePublicCall to check the new email hash with obsidion account
     const associatedAddressResponse = await emailRegistryService.getRegisteredAddress(
       email2,
-      aztecWallet,
       obsidionAccount,
     )
 
@@ -456,11 +450,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
     // Verify the email is registered to the obsidion account before removing
-    const address = await emailRegistryService.getRegisteredAddress(
-      email2,
-      aztecWallet,
-      obsidionAccount,
-    )
+    const address = await emailRegistryService.getRegisteredAddress(email2, obsidionAccount)
 
     // Remove the email
     const remove = await emailRegistryService.removeEmail(email2, obsidionAccount, options)

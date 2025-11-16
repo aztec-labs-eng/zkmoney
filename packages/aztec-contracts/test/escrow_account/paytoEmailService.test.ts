@@ -344,10 +344,10 @@ describe("Account Escrow Contract Happy Path", () => {
     // Now proceed with email registration
     console.log("Registering email:", processedJwt1.email)
     const result = await emailRegistry2.registerEmail(
-      recipientAccount,
       processedJwt1,
       preEmailHash1,
       subHash1,
+      recipientAccount,
       options,
     )
 
@@ -356,11 +356,7 @@ describe("Account Escrow Contract Happy Path", () => {
 
     expect(result).toBeDefined()
 
-    const address = await emailRegistryService.getRegisteredAddress(
-      email1,
-      aztecWallet,
-      recipientAccount,
-    )
+    const address = await emailRegistryService.getRegisteredAddress(email1, recipientAccount)
     console.log("address", address)
     expect(address).toBe(recipientAddress)
 

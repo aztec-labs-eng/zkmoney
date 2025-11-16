@@ -99,12 +99,8 @@ export function Identity() {
       const email = await getEmailForAddress(currentAccount.address)
 
       //check if email actually exists
-      if (email && obsidionWallet && obsidionAccount) {
-        const isEmail = await emailRegistryService.getRegisteredAddress(
-          email,
-          obsidionWallet,
-          obsidionAccount,
-        )
+      if (email && obsidionAccount) {
+        const isEmail = await emailRegistryService.getRegisteredAddress(email, obsidionAccount)
         if (isEmail == obsidionAccount.getAddress().toString()) {
           setRegisteredEmail(email)
         } else {

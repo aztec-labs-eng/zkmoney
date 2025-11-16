@@ -83,7 +83,7 @@ export function CreateEntry(
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!emailRegistryService || !email || !pxe || !obsidionAccount || !obsidionWallet) return
+    if (!emailRegistryService || !email || !pxe || !obsidionAccount) return
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
@@ -92,7 +92,6 @@ export function CreateEntry(
     try {
       const associatedAddress = await emailRegistryService.getRegisteredAddress(
         email,
-        obsidionWallet,
         obsidionAccount,
       )
       if (associatedAddress) {
