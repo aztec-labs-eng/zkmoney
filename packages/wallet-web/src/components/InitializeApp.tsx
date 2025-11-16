@@ -55,6 +55,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const initializeAppIfTestnet = async () => {
       if (!obsidionWallet || !contractService) return
+      if (!obsidionWallet || !contractService) return
 
       try {
         if (contractService.getActiveNetwork() === NETWORK.TESTNET) {

@@ -69,6 +69,15 @@ export class ObsidionWallet extends TestWallet {
     }
   }
 
+  // TODO: this is a temporary
+  // Needed to add non-obsidion accounts to the wallet, e.g. obsiidon deployer fpc
+  // having separate wallets for diff types of accounts didnt work somehow.
+  async setAccounts(accounts: BaseAccount[]) {
+    for (const account of accounts) {
+      this.accounts.set(account.getAddress().toString(), account)
+    }
+  }
+
   // Todo: add create account methods
 
   async createObsidionAccount(

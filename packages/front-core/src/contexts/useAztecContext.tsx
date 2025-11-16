@@ -59,6 +59,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     if (!network) return
 
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
+    // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
     const isProd = network.type === NETWORK.TESTNET
     try {
@@ -70,6 +71,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
       let newPxe: PXE | null = null
       if (network.pxeUrl !== "") {
+        throw new Error("PXE URL should be empty")
         throw new Error("PXE URL should be empty")
       } else {
         // const config = getPXEServiceConfig()
@@ -88,7 +90,13 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       // const timeoutPromise = new Promise((_, reject) => {
       //   setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
       // })
+      // const timeoutPromise = new Promise((_, reject) => {
+      //   setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
+      // })
 
+      // // Race between the waitForPXE and the timeout
+      // await Promise.race([waitForPXE(newPxe), timeoutPromise])
+      // console.timeEnd("createPXEService")
       // // Race between the waitForPXE and the timeout
       // await Promise.race([waitForPXE(newPxe), timeoutPromise])
       // console.timeEnd("createPXEService")
