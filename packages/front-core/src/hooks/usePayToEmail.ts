@@ -71,7 +71,7 @@ export const usePayToEmail = () => {
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
 
-  //   const transactionService = TransactionService.getInstance()
+  const transactionService = TransactionService.getInstance()
 
   useEffect(() => {
     const initPayToEmailService = async () => {
@@ -211,16 +211,16 @@ export const usePayToEmail = () => {
       )
       //       setCurrentQueueId(newQueueId)
 
-      // //       const usedToken = {
-      // //         symbol: selectedAsset.symbol,
-      // //         name: selectedAsset.name,
-      // //         address: selectedAsset.address,
-      // //         logo: selectedAsset.logo,
-      // //         amount: parseFloat(amount),
-      // //         decimals: selectedAsset.decimals,
-      // //         price: selectedAsset.price || 0,
-      // //         hasUnknownAmount: false,
-      // //       }
+      const usedToken = {
+        symbol: selectedAsset.symbol,
+        name: selectedAsset.name,
+        address: selectedAsset.address,
+        logo: selectedAsset.logo,
+        amount: parseFloat(amount),
+        decimals: selectedAsset.decimals,
+        price: selectedAsset.price || 0,
+        hasUnknownAmount: false,
+      }
 
       // Check if email is registered and we should send directly
       if (isRegistered && registeredAddress) {
