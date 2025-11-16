@@ -45,13 +45,13 @@ export class ObsidionWallet extends TestWallet {
     options: PXECreationOptions = { loggers: {} },
   ): Promise<ObsidionWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
-      proverEnabled: overridePXEConfig?.proverEnabled ?? false,
+      proverEnabled: false,
       ...overridePXEConfig,
     })
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
-    pxeConfig.proverEnabled = true
+    pxeConfig.proverEnabled = false
     const configWithContracts = {
       ...pxeConfig,
       l1Contracts,

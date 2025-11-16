@@ -61,7 +61,8 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
-    const isProd = network.type === NETWORK.TESTNET
+    // const isProd = network.type === NETWORK.TESTNET
+    const isProd = false
     try {
       console.time("createPXEService")
 
@@ -72,11 +73,10 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       let newPxe: PXE | null = null
       if (network.pxeUrl !== "") {
         throw new Error("PXE URL should be empty")
-        throw new Error("PXE URL should be empty")
       } else {
         // Create browser-compatible PXE using client/lazy (imported at top)
         const pxeConfig = Object.assign(getPXEConfig(), {
-          proverEnabled: isProd,
+          proverEnabled: false,
           dataDirectory: network.name,
           l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
         })

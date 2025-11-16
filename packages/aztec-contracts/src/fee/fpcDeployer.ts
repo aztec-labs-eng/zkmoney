@@ -127,6 +127,10 @@ export class FpcDeployer {
     )
     console.log("registered")
 
+    // Register the account in the wallet BEFORE deploying
+    await this.wallet.setAccounts([await this.accountManager.getAccount()])
+    console.log("account added to wallet")
+
     if (!this.isTestnet || this.deployer) {
       this.logger.info("sandbox: deploying obsidion deployer fpc...")
       console.log("deploying obsidion deployer fpc...")
@@ -151,7 +155,12 @@ export class FpcDeployer {
         .wait({ timeout: this.isTestnet ? TESTNET_TIMEOUT : undefined })
     }
 
-    await this.wallet.setAccounts([await this.accountManager.getAccount()])
+    try {
+      const testAccount = await this.wallet.getAccountFromAddress(this.accountManager.address)
+      console.log("✓ Account successfully registered:", testAccount.getAddress().toString())
+    } catch (e) {
+      console.error("✗ Account registration failed:", e)
+    }
 
     return {
       account: await this.accountManager.getAccount(),
@@ -297,7 +306,7 @@ export class FpcDeployer {
 
     let tx
     if (this.isTestnet && !this.deployer) {
-      console.log("deploying account along with claim...")
+      console.log("deploying account along with claim... testnet")
       if (!this.accountManager) {
         throw new Error("Account manager not initialized")
       }
@@ -325,14 +334,18 @@ export class FpcDeployer {
         .wait({
           timeout: this.isTestnet ? TESTNET_TIMEOUT : undefined,
         })
-    } else if (this.deployer) {
+    } else if (!this.deployer) {
       console.log("claiming...")
+      console.log("obsidionDeployerFPC address: ", this.obsidionDeployerFPC.getAddress().toString())
+      console.log("claimAmount: ", claimAmount.toString())
+      console.log("claimSecret: ", claimSecret.toString())
+      console.log("messageLeafIndex: ", messageLeafIndex.toString())
       tx = await this.feeJuiceContract.methods
         .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
         .send({
-          from: this.deployer.getAddress(),
+          from: this.obsidionDeployerFPC.getAddress(),
           fee: {
-            paymentMethod: !this.deployer
+            paymentMethod: this.deployer
               ? undefined
               : await getSponsoredFeePaymentMethod(this.wallet.pxe),
             gasSettings: GasSettings.default({

@@ -52,7 +52,7 @@ export enum EmailAction {
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const useEmail = (registryUrl: string, googleClientId: string) => {
-  const { pxe, aztecNode, obsidionWallet } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { obsidionDeployer } = useContractServiceContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,
@@ -69,7 +69,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
   useEffect(() => {
     const initEmailService = async () => {
-      if (!pxe || !aztecNode || !obsidionDeployer || !obsidionWallet || !obsidionAccount) return
+      if (!obsidionWallet || !obsidionDeployer || !obsidionAccount) return
 
       try {
         const admin = obsidionDeployer
@@ -108,15 +108,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
       }
     }
     initEmailService()
-  }, [
-    pxe,
-    aztecNode,
-    obsidionDeployer,
-    obsidionWallet,
-    obsidionAccount,
-    registryUrl,
-    googleClientId,
-  ])
+  }, [obsidionDeployer, obsidionWallet, obsidionAccount, registryUrl, googleClientId])
 
   // periodical check if jwik isn't expired and update jwk if expired
   useEffect(() => {
@@ -140,12 +132,12 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
   useEffect(() => {
     const getNonce = async () => {
-      if (!aztecNode) return
-      const blockNumber = await aztecNode.getBlockNumber()
+      if (!obsidionWallet) return
+      const blockNumber = await obsidionWallet.node.getBlockNumber()
       setNonce(blockNumber.toString())
     }
     getNonce()
-  }, [aztecNode])
+  }, [obsidionWallet])
 
   // Reusable function to process Google credential
   const processGoogleCredential = useCallback(
@@ -186,7 +178,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
       isChangingEmail: boolean = false,
       currentEmail?: string,
     ) => {
-      if (!emailRegistryService || !obsidionAccount || !pxe) {
+      if (!emailRegistryService || !obsidionAccount || !obsidionWallet) {
         setError("Email registry not initialized")
         return false
       }
@@ -304,13 +296,13 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         setIsProcessing(false)
       }
     },
-    [emailRegistryService, obsidionAccount, pxe, processGoogleCredential],
+    [emailRegistryService, obsidionAccount, obsidionWallet, processGoogleCredential],
   )
 
   // Callback for handling Google login success for unlinking email
   const handleUnlinkEmailSuccess = useCallback(
     async (credentialResponse: CredentialResponse) => {
-      if (!emailRegistryService || !obsidionAccount || !pxe) {
+      if (!emailRegistryService || !obsidionAccount || !obsidionWallet) {
         setError("Email registry not initialized")
         return false
       }
@@ -389,13 +381,13 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         setIsProcessing(false)
       }
     },
-    [emailRegistryService, obsidionAccount, pxe, processGoogleCredential],
+    [emailRegistryService, obsidionAccount, obsidionWallet, processGoogleCredential],
   )
 
   // Callback for handling email removal
   const handleRemoveEmailSuccess = useCallback(
     async (email: string) => {
-      if (!emailRegistryService || !obsidionAccount || !pxe) {
+      if (!emailRegistryService || !obsidionAccount || !obsidionWallet || !obsidionWallet.pxe) {
         setError("Email registry not initialized")
         return false
       }
@@ -464,7 +456,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         setIsProcessing(false)
       }
     },
-    [emailRegistryService, obsidionAccount, pxe],
+    [emailRegistryService, obsidionAccount, obsidionWallet],
   )
 
   // Helper function to get registered email for an address
@@ -480,7 +472,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
   // Auto-lookup function that checks backend first, then blockchain if needed
   const autoLookupEmailAddress = useCallback(
     async (email: string): Promise<EmailLookupResult> => {
-      if (!emailRegistryService || !pxe || !obsidionAccount) {
+      if (!emailRegistryService || !obsidionWallet || !obsidionAccount) {
         return {
           success: false,
           message: "Email registry service not available",
@@ -526,7 +518,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
               isChecking: false,
             }
           }
-          await pxe.registerSender(aztecAddress)
+          await obsidionWallet.pxe.registerSender(aztecAddress)
 
           return {
             success: true,
@@ -559,7 +551,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         }
       }
     },
-    [emailRegistryService, pxe, obsidionAccount],
+    [emailRegistryService, obsidionWallet, obsidionAccount],
   )
 
   const autoAddEmailRecipient = async (email: string, address: string) => {
@@ -583,7 +575,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
   // Helper function for email lookup logic
   const performEmailLookup = useCallback(
     async (email: string, checkHashFirst: boolean = true): Promise<EmailLookupResult> => {
-      if (!emailRegistryService || !pxe || !obsidionAccount || !obsidionWallet) {
+      if (!emailRegistryService || !obsidionWallet || !obsidionAccount) {
         return {
           success: false,
           message: "Email registry service not available",
@@ -620,7 +612,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
               isChecking: false,
             }
           }
-          await pxe.registerSender(aztecAddress)
+          await obsidionWallet.pxe.registerSender(aztecAddress)
 
           return {
             success: true,
@@ -653,7 +645,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         }
       }
     },
-    [emailRegistryService, pxe, obsidionAccount],
+    [emailRegistryService, obsidionWallet, obsidionAccount],
   )
 
   //same as lookupemailaddress without checkEmailHash
@@ -669,7 +661,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
     async (
       email: string,
     ): Promise<{ success: boolean; address?: string; wasUpdated?: boolean }> => {
-      if (!emailRegistryService || !pxe || !obsidionAccount) {
+      if (!emailRegistryService || !obsidionWallet || !obsidionAccount) {
         return { success: false }
       }
 
@@ -760,7 +752,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         return { success: false }
       }
     },
-    [emailRegistryService, pxe, obsidionAccount, lookupEmailAdressRaw],
+    [emailRegistryService, obsidionWallet, obsidionAccount, lookupEmailAdressRaw],
   )
 
   const lookupEmailAddress = useCallback(
