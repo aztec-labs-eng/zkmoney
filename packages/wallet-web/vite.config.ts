@@ -1,69 +1,89 @@
 import path from "path"
-import { defineConfig, Plugin } from "vite"
+import fs from "fs"
+import react from "@vitejs/plugin-react-swc"
+import { defineConfig, Plugin, ResolvedConfig, loadEnv } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
 
-// const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
-//   return {
-//     ...nodePolyfills(options),
-//     resolveId(source: string) {
-//       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
-//       if (m) {
-//         return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
-//       }
-//     },
-//   }
-// }
-// const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
-//   return {
-//     ...nodePolyfills(options),
-//     resolveId(source: string) {
-//       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process|fs)$/.exec(source)
-//       if (m) {
-//         return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
-//       }
-//     },
-//   }
-// }
+// Unfortunate, but needed due to https://github.com/davidmyersdev/vite-plugin-node-polyfills/issues/81
+// Suspected to be because of the monorepo setup
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
-  const plugin = nodePolyfills(options)
   return {
-    ...plugin,
-    name: "node-polyfills-fix",
-    resolveId(source: string, importer?: string, options?: any) {
-      // Handle vite-plugin-node-polyfills shims
-      const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process|fs)$/.exec(source)
+    ...nodePolyfills(options),
+    // @ts-ignore - augmenting resolveId
+    resolveId(source: string) {
+      const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
       if (m) {
-        return `node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
+        return `./node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
       }
-
-      // Call original resolveId if it exists
-      if (plugin.resolveId && typeof plugin.resolveId === "function") {
-        return plugin.resolveId.call(this, source, importer, options)
-      }
-
-      return null
     },
-    load(id: string) {
-      // Handle the specific empty.js/promises issue
-      if (id.includes("empty.js/promises")) {
-        // Return a mock fs/promises module
-        return `
-          export const readFile = () => Promise.resolve('');
-          export const writeFile = () => Promise.resolve();
-          export const mkdir = () => Promise.resolve();
-          export const readdir = () => Promise.resolve([]);
-          export const stat = () => Promise.resolve({ isDirectory: () => false });
-          export default {};
-        `
+  }
+}
+
+/**
+ * Lightweight chunk size validator plugin
+ * Checks chunk sizes after build completes and fails if limits are exceeded
+ */
+interface ChunkSizeLimit {
+  pattern: RegExp
+  maxSizeKB: number
+  description?: string
+}
+
+const chunkSizeValidator = (limits: ChunkSizeLimit[]): Plugin => {
+  let config: ResolvedConfig
+  return {
+    name: "chunk-size-validator",
+    enforce: "post",
+    apply: "build",
+    configResolved(resolvedConfig) {
+      config = resolvedConfig
+    },
+    closeBundle() {
+      const outDir = (this as any).meta?.watchMode ? null : "dist"
+      if (!outDir) return
+      const logger = config.logger
+      const violations: string[] = []
+
+      const checkDir = (dir: string, baseDir: string = "") => {
+        const files = fs.readdirSync(dir)
+        for (const file of files) {
+          const filePath = path.join(dir, file)
+          const relativePath = path.join(baseDir, file)
+          const stat = fs.statSync(filePath)
+          if (stat.isDirectory()) {
+            checkDir(filePath, relativePath)
+          } else if (stat.isFile()) {
+            const sizeKB = stat.size / 1024
+            for (const limit of limits) {
+              if (limit.pattern.test(relativePath)) {
+                const desc = limit.description ? ` (${limit.description})` : ""
+                logger.info(
+                  `  ${relativePath}: ${sizeKB.toFixed(2)} KB / ${limit.maxSizeKB} KB${desc}`,
+                )
+                if (sizeKB > limit.maxSizeKB) {
+                  violations.push(
+                    `  ❌ ${relativePath}: ${sizeKB.toFixed(2)} KB exceeds limit of ${
+                      limit.maxSizeKB
+                    } KB${desc}`,
+                  )
+                }
+              }
+            }
+          }
+        }
       }
 
-      // Call original load if it exists
-      if (plugin.load && typeof plugin.load === "function") {
-        return plugin.load.call(this, id)
+      logger.info("\n📦 Validating chunk sizes...")
+      checkDir(path.resolve(process.cwd(), outDir))
+      if (violations.length > 0) {
+        logger.error("\n❌ Chunk size validation failed:\n")
+        violations.forEach((v) => logger.error(v))
+        logger.error("\n")
+        throw new Error("Build failed: chunk size limits exceeded")
+      } else {
+        logger.info("✅ All chunks within size limits\n")
       }
-
-      return null
     },
   }
 }
@@ -88,72 +108,58 @@ function addCorsHeaders(): Plugin {
 }
 
 export default defineConfig(() => {
+  const env = loadEnv(process.env.NODE_ENV || "development", process.cwd(), "")
   return {
+    base: "./",
+    logLevel: process.env.CI ? "error" : undefined,
+    server: {
+      headers: {
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "require-corp",
+      },
+    },
+    optimizeDeps: {
+      exclude: ["@aztec/noir-acvm_js", "@aztec/noir-noirc_abi"],
+    },
     plugins: [
-      // nodePolyfillsFix({ include: ["buffer", "path", "process", "fs"] }),
-      nodePolyfillsFix({ protocolImports: true }),
+      react({ jsxImportSource: "@emotion/react" }),
+      nodePolyfillsFix({ include: ["buffer", "path", "url"] }),
       visualizer({
         filename: "dist/stats.html",
-        open: true,
+        open: false,
         gzipSize: true,
         brotliSize: true,
       }),
       addCorsHeaders(),
-      //dynamicAppCors(),
-    ].filter(Boolean),
+      chunkSizeValidator([
+        {
+          pattern: /assets\/index-.*\.js$/,
+          maxSizeKB: 1500,
+          description: "Main entrypoint, hard limit",
+        },
+        {
+          pattern: /.*/,
+          maxSizeKB: 7000,
+          description: "Detect if json artifacts or bb.js wasm get out of control",
+        },
+      ]),
+    ],
     resolve: {
       alias: {
-        src: path.resolve(__dirname, "src"),
+        "src": path.resolve(__dirname, "src"),
+        "util/types": "util",
       },
     },
-    base: "/",
-    optimizeDeps: {
-      // Vite has issues in dev mode with .wasm and worker files
-      // https://github.com/vitejs/vite/issues/11672
-      // https://github.com/vitejs/vite/issues/15618
-      // https://github.com/vitejs/vite/issues/15618
-      // These dependencies have to also be included in devDependencies for this to work!
-      exclude: ["@aztec/bb.js", "@aztec/noir-noirc_abi", "@aztec/noir-acvm_js"],
-      include: ["pino"],
-      esbuildOptions: {
-        define: {
-          global: "globalThis",
-        },
-        plugins: [
-          {
-            name: "node-polyfills-fix",
-            setup(build) {
-              // Handle the fs/promises import that's causing issues
-              build.onResolve({ filter: /^fs\/promises$/ }, () => {
-                return {
-                  path: "fs/promises",
-                  namespace: "node-polyfill",
-                }
-              })
-
-              build.onLoad({ filter: /.*/, namespace: "node-polyfill" }, (args) => {
-                if (args.path === "fs/promises") {
-                  return {
-                    contents: `
-                      export const readFile = () => Promise.resolve('');
-                      export const writeFile = () => Promise.resolve();
-                      export const mkdir = () => Promise.resolve();
-                      export const readdir = () => Promise.resolve([]);
-                      export const stat = () => Promise.resolve({ isDirectory: () => false });
-                      export default {};
-                    `,
-                    loader: "js",
-                  }
-                }
-                return null
-              })
-            },
-          },
-        ],
-      },
+    define: {
+      "process.env": JSON.stringify({
+        LOG_LEVEL: env.LOG_LEVEL,
+      }),
     },
-    server: {
-      // port: 5173,
+    build: {
+      commonjsOptions: {
+        include: [/node_modules/],
+        transformMixedEsModules: true,
+      },
     },
   }
 })

@@ -1,5 +1,5 @@
 import { ObsidionAccountWithSecretKey, ObsidionWallet } from "@obsidion/sdk"
-import { PXE } from "@aztec/pxe/server"
+import { PXE } from "@aztec/pxe/client/lazy"
 import { UIManager } from "./UIManager"
 
 export type ExtraParams =

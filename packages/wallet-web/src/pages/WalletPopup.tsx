@@ -13,7 +13,7 @@ import { ObsidionAccountWithSecretKey } from "@obsidion/sdk"
 import { ConnectWallet, ConfirmTx, AddToken, ConfirmAuthWit, WarningModal } from "src/components"
 import { POPUP_MESSAGE_TYPES, useBroadCastChannel, PopupMessage, usePopupAccount } from "src/hooks"
 import { getWalletURL, isDefined } from "src/utils"
-import { PXE } from "@aztec/pxe/server"
+import { PXE } from "@aztec/pxe/client/lazy"
 
 export function WalletPopup() {
   const { handleGetAccount, fetchSecretKeyTimeout, pxeInitPromise } = usePopupAccount()

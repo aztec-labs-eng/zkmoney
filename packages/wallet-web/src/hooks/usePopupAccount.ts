@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { PXE } from "@aztec/pxe/server"
+import { PXE } from "@aztec/pxe/client/lazy"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   POPUP_MESSAGE_TYPES,
