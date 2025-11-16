@@ -404,7 +404,7 @@ export class ContractService {
     return this.getContractInstanceWithAddress(address)
   }
 
-  private async getContractInstanceWithAddress(
+  public async getContractInstanceWithAddress(
     address: AztecAddress,
   ): Promise<ContractInstanceWithAddress> {
     const cachedInstance = this.storage.getInstanceCache().get(address)
@@ -706,9 +706,11 @@ export class ContractService {
    * Register a contract with PXE
    */
   public async registerContractWithName(contract: ContractName): Promise<void> {
+    console.log("registerContractWithName: ", contract)
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
+      console.log("contractAddress: ", contractAddress)
       if (!contractAddress) {
         return
       }
