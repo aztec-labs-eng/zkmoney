@@ -3,10 +3,9 @@
 //all deployed on one pxe instance for now.
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
 import { createLogger, Logger } from "@aztec/foundation/log"
-import { Fq } from "@aztec/foundation/fields"
+import { Fq, Fr } from "@aztec/aztec.js/fields"
 import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
