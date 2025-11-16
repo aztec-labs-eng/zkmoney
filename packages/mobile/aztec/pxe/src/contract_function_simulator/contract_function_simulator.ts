@@ -1,18 +1,28 @@
 import {
+  AVM_EMITNOTEHASH_BASE_L2_GAS,
+  AVM_EMITNULLIFIER_BASE_L2_GAS,
+  AVM_SENDL2TOL1MSG_BASE_L2_GAS,
+  DA_BYTES_PER_FIELD,
+  DA_GAS_PER_BYTE,
+  FIXED_AVM_STARTUP_L2_GAS,
+  FIXED_DA_GAS,
+  FIXED_L2_GAS,
+  L2_GAS_PER_CONTRACT_CLASS_LOG,
+  L2_GAS_PER_PRIVATE_LOG,
   MAX_CONTRACT_CLASS_LOGS_PER_TX,
   MAX_ENQUEUED_CALLS_PER_TX,
   MAX_L2_TO_L1_MSGS_PER_TX,
   MAX_NOTE_HASHES_PER_TX,
   MAX_NULLIFIERS_PER_TX,
   MAX_PRIVATE_LOGS_PER_TX,
-} from "@aztec/constants"
-import { padArrayEnd } from "@aztec/foundation/collection"
-import { poseidon2Hash } from "@aztec/foundation/crypto"
-import { Fr } from "@aztec/foundation/fields"
-import { type Logger, createLogger } from "@aztec/foundation/log"
-import { Timer } from "@aztec/foundation/timer"
-import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
-import { protocolContractTreeRoot } from "@aztec/protocol-contracts"
+} from '@aztec/constants';
+import { arrayNonEmptyLength, padArrayEnd } from '@aztec/foundation/collection';
+import { poseidon2Hash } from '@aztec/foundation/crypto';
+import { Fr } from '@aztec/foundation/fields';
+import { type Logger, createLogger } from '@aztec/foundation/log';
+import { Timer } from '@aztec/foundation/timer';
+import { getVKTreeRoot } from '@aztec/noir-protocol-circuits-types/vk-tree';
+import { protocolContractsHash } from '@aztec/protocol-contracts';
 import {
   type CircuitSimulator,
   ExecutionError,
@@ -21,18 +31,13 @@ import {
   resolveAssertionMessageFromError,
   toACVMWitness,
   witnessMapToFields,
-} from "@aztec/simulator/client"
-import type { AbiDecoded, FunctionCall } from "@aztec/stdlib/abi"
-import { FunctionSelector, FunctionType, decodeFromAbi } from "@aztec/stdlib/abi"
-import type { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Gas } from "@aztec/stdlib/gas"
-import {
-  computeNoteHashNonce,
-  computeUniqueNoteHash,
-  siloNoteHash,
-  siloNullifier,
-} from "@aztec/stdlib/hash"
+} from '@aztec/simulator/client';
+import type { AbiDecoded, FunctionCall } from '@aztec/stdlib/abi';
+import { FunctionSelector, FunctionType, decodeFromAbi } from '@aztec/stdlib/abi';
+import type { AuthWitness } from '@aztec/stdlib/auth-witness';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import { Gas } from '@aztec/stdlib/gas';
+import { computeNoteHashNonce, computeUniqueNoteHash, siloNoteHash, siloNullifier } from '@aztec/stdlib/hash';
 import {
   PartialPrivateTailPublicInputsForPublic,
   PartialPrivateTailPublicInputsForRollup,
@@ -43,10 +48,10 @@ import {
   PrivateToRollupAccumulatedData,
   PublicCallRequest,
   ScopedLogHash,
-} from "@aztec/stdlib/kernel"
-import { PrivateLog } from "@aztec/stdlib/logs"
-import { ScopedL2ToL1Message } from "@aztec/stdlib/messaging"
-import { ClientIvcProof } from "@aztec/stdlib/proofs"
+} from '@aztec/stdlib/kernel';
+import { PrivateLog } from '@aztec/stdlib/logs';
+import { ScopedL2ToL1Message } from '@aztec/stdlib/messaging';
+import { ClientIvcProof } from '@aztec/stdlib/proofs';
 import {
   CallContext,
   HashedValues,
@@ -54,28 +59,30 @@ import {
   TxConstantData,
   TxExecutionRequest,
   collectNested,
-} from "@aztec/stdlib/tx"
+  getFinalMinRevertibleSideEffectCounter,
+} from '@aztec/stdlib/tx';
 
-import type { ContractDataProvider } from "../storage/index.js"
-import type { ExecutionDataProvider } from "./execution_data_provider.js"
-import { ExecutionNoteCache } from "./execution_note_cache.js"
-import { HashedValuesCache } from "./hashed_values_cache.js"
-import { Oracle } from "./oracle/oracle.js"
-import { executePrivateFunction, verifyCurrentClassId } from "./oracle/private_execution.js"
-import { PrivateExecutionOracle } from "./oracle/private_execution_oracle.js"
-import { UtilityExecutionOracle } from "./oracle/utility_execution_oracle.js"
+import type { ContractDataProvider } from '../storage/index.js';
+import type { ExecutionDataProvider } from './execution_data_provider.js';
+import { ExecutionNoteCache } from './execution_note_cache.js';
+import { ExecutionTaggingIndexCache } from './execution_tagging_index_cache.js';
+import { HashedValuesCache } from './hashed_values_cache.js';
+import { Oracle } from './oracle/oracle.js';
+import { executePrivateFunction, verifyCurrentClassId } from './oracle/private_execution.js';
+import { PrivateExecutionOracle } from './oracle/private_execution_oracle.js';
+import { UtilityExecutionOracle } from './oracle/utility_execution_oracle.js';
 
 /**
  * The contract function simulator.
  */
 export class ContractFunctionSimulator {
-  private log: Logger
+  private log: Logger;
 
   constructor(
     private executionDataProvider: ExecutionDataProvider,
     private simulator: CircuitSimulator,
   ) {
-    this.log = createLogger("simulator")
+    this.log = createLogger('simulator');
   }
 
   /**
@@ -98,138 +105,104 @@ export class ContractFunctionSimulator {
     senderForTags?: AztecAddress,
     scopes?: AztecAddress[],
   ): Promise<PrivateExecutionResult> {
-    const t0 = performance.now()
-    const simulatorSetupTimer = new Timer()
-    const header = await this.executionDataProvider.getBlockHeader()
+    const simulatorSetupTimer = new Timer();
+    const anchorBlockHeader = await this.executionDataProvider.getAnchorBlockHeader();
 
-    await verifyCurrentClassId(contractAddress, this.executionDataProvider)
+    await verifyCurrentClassId(contractAddress, this.executionDataProvider);
 
-    const entryPointArtifact = await this.executionDataProvider.getFunctionArtifact(
-      contractAddress,
-      selector,
-    )
+    const entryPointArtifact = await this.executionDataProvider.getFunctionArtifact(contractAddress, selector);
 
     if (entryPointArtifact.functionType !== FunctionType.PRIVATE) {
-      throw new Error(`Cannot run ${entryPointArtifact.functionType} function as private`)
+      throw new Error(`Cannot run ${entryPointArtifact.functionType} function as private`);
     }
 
     if (request.origin !== contractAddress) {
       this.log.warn(
         `Request origin does not match contract address in simulation. Request origin: ${request.origin}, contract address: ${contractAddress}`,
-      )
+      );
     }
 
     // reserve the first side effect for the tx hash (inserted by the private kernel)
-    const startSideEffectCounter = 1
+    const startSideEffectCounter = 1;
 
     const callContext = new CallContext(
       msgSender,
       contractAddress,
-      await FunctionSelector.fromNameAndParameters(
-        entryPointArtifact.name,
-        entryPointArtifact.parameters,
-      ),
+      await FunctionSelector.fromNameAndParameters(entryPointArtifact.name, entryPointArtifact.parameters),
       entryPointArtifact.isStatic,
-    )
+    );
 
-    const txRequestHash = await request.toTxRequest().hash()
-    const noteCache = new ExecutionNoteCache(txRequestHash)
+    const txRequestHash = await request.toTxRequest().hash();
+    const noteCache = new ExecutionNoteCache(txRequestHash);
+    const taggingIndexCache = new ExecutionTaggingIndexCache();
 
     const privateExecutionOracle = new PrivateExecutionOracle(
       request.firstCallArgsHash,
       request.txContext,
       callContext,
-      header,
+      anchorBlockHeader,
       request.authWitnesses,
       request.capsules,
       HashedValuesCache.create(request.argsOfCalls),
       noteCache,
+      taggingIndexCache,
       this.executionDataProvider,
-      this.simulator,
       0, // totalPublicArgsCount
       startSideEffectCounter,
       undefined, // log
       scopes,
       senderForTags,
-    )
+      this.simulator,
+    );
 
-    const setupTime = simulatorSetupTimer.ms()
-    console.log(`[Perf][Simulator] Setup: ${setupTime}ms`)
+    const setupTime = simulatorSetupTimer.ms();
 
     try {
       // Note: any nested private function calls are made recursively within this
       // function call. So this execution result is the result of executing _all_
       // private functions of this tx (the results of those executions are contained
       // within executionResult.nestedExecutionResults).
-      const t_exec_start = performance.now()
+      const t_exec_start = performance.now();
       const executionResult = await executePrivateFunction(
         this.simulator,
         privateExecutionOracle,
         entryPointArtifact,
         contractAddress,
         request.functionSelector,
-      )
-      const t_exec_end = performance.now()
-      console.log(
-        `[Perf][Simulator] executePrivateFunction: ${(t_exec_end - t_exec_start).toFixed(1)}ms`,
-      )
+      );
+      const t_exec_end = performance.now();
+      console.log(`[Perf][Simulator] executePrivateFunction: ${(t_exec_end - t_exec_start).toFixed(1)}ms`);
 
-      const simulatorTeardownTimer = new Timer()
-      const t_teardown_start = performance.now()
+      const simulatorTeardownTimer = new Timer();
+      const { usedTxRequestHashForNonces } = noteCache.finish();
+      const firstNullifierHint = usedTxRequestHashForNonces ? Fr.ZERO : noteCache.getAllNullifiers()[0];
 
-      const { usedTxRequestHashForNonces } = noteCache.finish()
-      const firstNullifierHint = usedTxRequestHashForNonces
-        ? Fr.ZERO
-        : noteCache.getAllNullifiers()[0]
-
-      const publicCallRequests = collectNested([executionResult], (r) =>
+      const publicCallRequests = collectNested([executionResult], r =>
         r.publicInputs.publicCallRequests
           .getActiveItems()
-          .map((r) => r.inner)
-          .concat(
-            r.publicInputs.publicTeardownCallRequest.isEmpty()
-              ? []
-              : [r.publicInputs.publicTeardownCallRequest],
-          ),
-      )
-
-      const t_calldata_start = performance.now()
+          .map(r => r.inner)
+          .concat(r.publicInputs.publicTeardownCallRequest.isEmpty() ? [] : [r.publicInputs.publicTeardownCallRequest]),
+      );
       const publicFunctionsCalldata = await Promise.all(
-        publicCallRequests.map(async (r) => {
-          const calldata = await privateExecutionOracle.privateLoadFromExecutionCache(
-            r.calldataHash,
-          )
-          return new HashedValues(calldata, r.calldataHash)
+        publicCallRequests.map(async r => {
+          const calldata = await privateExecutionOracle.privateLoadFromExecutionCache(r.calldataHash);
+          return new HashedValues(calldata, r.calldataHash);
         }),
-      )
-      const t_calldata_end = performance.now()
-      console.log(
-        `[Perf][Simulator] Public calldata prep: ${(t_calldata_end - t_calldata_start).toFixed(1)}ms`,
-      )
+      );
 
-      const teardownTime = simulatorTeardownTimer.ms()
-      console.log(`[Perf][Simulator] Teardown: ${teardownTime}ms`)
+      const teardownTime = simulatorTeardownTimer.ms();
 
       // Add simulator overhead to topmost call in the stack
       if (executionResult.profileResult) {
-        executionResult.profileResult.timings.witgen += setupTime + teardownTime
+        executionResult.profileResult.timings.witgen += setupTime + teardownTime;
       }
-
-      const t_total = performance.now() - t0
-      console.log(`[Perf][Simulator] TOTAL run(): ${t_total.toFixed(1)}ms`)
 
       // Not to be confused with a PrivateCallExecutionResult. This is a superset
       // of the PrivateCallExecutionResult, containing also firstNullifierHint
       // and publicFunctionsCalldata.
-      return new PrivateExecutionResult(
-        executionResult,
-        firstNullifierHint,
-        publicFunctionsCalldata,
-      )
+      return new PrivateExecutionResult(executionResult, firstNullifierHint, publicFunctionsCalldata);
     } catch (err) {
-      throw createSimulationError(
-        err instanceof Error ? err : new Error("Unknown error during private execution"),
-      )
+      throw createSimulationError(err instanceof Error ? err : new Error('Unknown error during private execution'));
     }
   }
 
@@ -242,55 +215,28 @@ export class ContractFunctionSimulator {
    * accounts if not specified.
    * @returns A decoded ABI value containing the function's return data.
    */
-  public async runUtility(
-    call: FunctionCall,
-    authwits: AuthWitness[],
-    scopes?: AztecAddress[],
-  ): Promise<AbiDecoded> {
-    await verifyCurrentClassId(call.to, this.executionDataProvider)
+  public async runUtility(call: FunctionCall, authwits: AuthWitness[], scopes?: AztecAddress[]): Promise<AbiDecoded> {
+    await verifyCurrentClassId(call.to, this.executionDataProvider);
 
-    const entryPointArtifact = await this.executionDataProvider.getFunctionArtifact(
-      call.to,
-      call.selector,
-    )
+    const entryPointArtifact = await this.executionDataProvider.getFunctionArtifact(call.to, call.selector);
 
     if (entryPointArtifact.functionType !== FunctionType.UTILITY) {
-      throw new Error(`Cannot run ${entryPointArtifact.functionType} function as utility`)
+      throw new Error(`Cannot run ${entryPointArtifact.functionType} function as utility`);
     }
 
-    const oracle = new UtilityExecutionOracle(
-      call.to,
-      authwits,
-      [],
-      this.executionDataProvider,
-      undefined,
-      scopes,
-    )
+    const oracle = new UtilityExecutionOracle(call.to, authwits, [], this.executionDataProvider, undefined, scopes);
 
     try {
       this.log.verbose(`Executing utility function ${entryPointArtifact.name}`, {
         contract: call.to,
         selector: call.selector,
-      })
+      });
 
-      const initialWitness = toACVMWitness(0, call.args)
-
-      // DEBUG: Check what toACVMWitness returns
-      console.log(`[ContractFunctionSimulator] Initial witness type check:`, {
-        isMap: initialWitness instanceof Map,
-        isArray: Array.isArray(initialWitness),
-        constructor: initialWitness?.constructor?.name,
-        size: initialWitness instanceof Map ? initialWitness.size : "NOT A MAP",
-        sampleEntries:
-          initialWitness instanceof Map
-            ? Array.from(initialWitness.entries()).slice(0, 3)
-            : "NOT A MAP",
-      })
-
+      const initialWitness = toACVMWitness(0, call.args);
       const acirExecutionResult = await this.simulator
         .executeUserCircuit(initialWitness, entryPointArtifact, new Oracle(oracle).toACIRCallback())
         .catch(async (err: Error) => {
-          err.message = await resolveAssertionMessageFromError(err, entryPointArtifact)
+          err.message = await resolveAssertionMessageFromError(err, entryPointArtifact);
           throw new ExecutionError(
             err.message,
             {
@@ -299,48 +245,30 @@ export class ContractFunctionSimulator {
             },
             extractCallStack(err, entryPointArtifact.debug),
             { cause: err },
-          )
-        })
+          );
+        });
 
-      // COMMENTED OUT NOISY LOGS
-      // console.log(`[ContractFunctionSimulator] ACIR execution result:`, {
-      //   partialWitnessSize: acirExecutionResult.partialWitness.size,
-      //   returnWitnessSize: acirExecutionResult.returnWitness.size,
-      //   returnWitnessEntries: Array.from(acirExecutionResult.returnWitness.entries()),
-      // })
-
-      const returnWitness = witnessMapToFields(acirExecutionResult.returnWitness)
-
-      // COMMENTED OUT NOISY LOG
-      // console.log(`[ContractFunctionSimulator] Return witness fields:`, {
-      //   length: returnWitness.length,
-      //   values: returnWitness.map((f) => f.toString()),
-      // })
-
-      this.log.verbose(`Utility simulation for ${call.to}.${call.selector} completed`)
-      const decoded = decodeFromAbi(entryPointArtifact.returnTypes, returnWitness)
-      console.log(`[ContractFunctionSimulator] ✅ Successfully decoded`)
-      return decoded
+      const returnWitness = witnessMapToFields(acirExecutionResult.returnWitness);
+      this.log.verbose(`Utility simulation for ${call.to}.${call.selector} completed`);
+      return decodeFromAbi(entryPointArtifact.returnTypes, returnWitness);
     } catch (err) {
-      throw createSimulationError(
-        err instanceof Error ? err : new Error("Unknown error during private execution"),
-      )
+      throw createSimulationError(err instanceof Error ? err : new Error('Unknown error during private execution'));
     }
   }
   // docs:end:execute_utility_function
 
   getStats() {
-    return this.executionDataProvider.getStats()
+    return this.executionDataProvider.getStats();
   }
 }
 
 class OrderedSideEffect<T> {
-  sideEffect: T
-  counter: number
+  sideEffect: T;
+  counter: number;
 
   constructor(sideEffect: T, counter: number) {
-    this.sideEffect = sideEffect
-    this.counter = counter
+    this.sideEffect = sideEffect;
+    this.counter = counter;
   }
 }
 
@@ -361,94 +289,79 @@ export async function generateSimulatedProvingResult(
   nonceGenerator: Fr,
   contractDataProvider: ContractDataProvider,
 ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
-  const siloedNoteHashes: OrderedSideEffect<Fr>[] = []
-  const nullifiers: OrderedSideEffect<Fr>[] = []
-  const taggedPrivateLogs: OrderedSideEffect<PrivateLog>[] = []
-  const l2ToL1Messages: OrderedSideEffect<ScopedL2ToL1Message>[] = []
-  const contractClassLogsHashes: OrderedSideEffect<ScopedLogHash>[] = []
-  const publicCallRequests: OrderedSideEffect<PublicCallRequest>[] = []
-  const executionSteps: PrivateExecutionStep[] = []
+  const siloedNoteHashes: OrderedSideEffect<Fr>[] = [];
+  const nullifiers: OrderedSideEffect<Fr>[] = [];
+  const taggedPrivateLogs: OrderedSideEffect<PrivateLog>[] = [];
+  const l2ToL1Messages: OrderedSideEffect<ScopedL2ToL1Message>[] = [];
+  const contractClassLogsHashes: OrderedSideEffect<ScopedLogHash>[] = [];
+  const publicCallRequests: OrderedSideEffect<PublicCallRequest>[] = [];
+  const executionSteps: PrivateExecutionStep[] = [];
 
-  let publicTeardownCallRequest
+  let publicTeardownCallRequest;
 
-  const executions = [privateExecutionResult.entrypoint]
+  const executions = [privateExecutionResult.entrypoint];
 
   while (executions.length !== 0) {
-    const execution = executions.shift()!
-    executions.unshift(...execution!.nestedExecutionResults)
+    const execution = executions.shift()!;
+    executions.unshift(...execution!.nestedExecutionResults);
 
-    const { contractAddress } = execution.publicInputs.callContext
+    const { contractAddress } = execution.publicInputs.callContext;
 
     const noteHashesFromExecution = await Promise.all(
       execution.publicInputs.noteHashes
         .getActiveItems()
-        .filter((noteHash) => !noteHash.isEmpty())
+        .filter(noteHash => !noteHash.isEmpty())
         .map(
-          async (noteHash) =>
-            new OrderedSideEffect(
-              await siloNoteHash(contractAddress, noteHash.value),
-              noteHash.counter,
-            ),
+          async noteHash =>
+            new OrderedSideEffect(await siloNoteHash(contractAddress, noteHash.value), noteHash.counter),
         ),
-    )
+    );
 
     const nullifiersFromExecution = await Promise.all(
       execution.publicInputs.nullifiers
         .getActiveItems()
         .map(
-          async (nullifier) =>
-            new OrderedSideEffect(
-              await siloNullifier(contractAddress, nullifier.value),
-              nullifier.counter,
-            ),
+          async nullifier =>
+            new OrderedSideEffect(await siloNullifier(contractAddress, nullifier.value), nullifier.counter),
         ),
-    )
+    );
 
     const privateLogsFromExecution = await Promise.all(
-      execution.publicInputs.privateLogs.getActiveItems().map(async (metadata) => {
-        metadata.log.fields[0] = await poseidon2Hash([contractAddress, metadata.log.fields[0]])
-        return new OrderedSideEffect(metadata.log, metadata.counter)
+      execution.publicInputs.privateLogs.getActiveItems().map(async metadata => {
+        metadata.log.fields[0] = await poseidon2Hash([contractAddress, metadata.log.fields[0]]);
+        return new OrderedSideEffect(metadata.log, metadata.counter);
       }),
-    )
+    );
 
-    siloedNoteHashes.push(...noteHashesFromExecution)
-    taggedPrivateLogs.push(...privateLogsFromExecution)
-    nullifiers.push(...nullifiersFromExecution)
+    siloedNoteHashes.push(...noteHashesFromExecution);
+    taggedPrivateLogs.push(...privateLogsFromExecution);
+    nullifiers.push(...nullifiersFromExecution);
     l2ToL1Messages.push(
       ...execution.publicInputs.l2ToL1Msgs
         .getActiveItems()
-        .map(
-          (message) =>
-            new OrderedSideEffect(message.message.scope(contractAddress), message.counter),
-        ),
-    )
+        .map(message => new OrderedSideEffect(message.message.scope(contractAddress), message.counter)),
+    );
     contractClassLogsHashes.push(
       ...execution.publicInputs.contractClassLogsHashes
         .getActiveItems()
         .map(
-          (contractClassLogHash) =>
-            new OrderedSideEffect(
-              contractClassLogHash.logHash.scope(contractAddress),
-              contractClassLogHash.counter,
-            ),
+          contractClassLogHash =>
+            new OrderedSideEffect(contractClassLogHash.logHash.scope(contractAddress), contractClassLogHash.counter),
         ),
-    )
+    );
     publicCallRequests.push(
       ...execution.publicInputs.publicCallRequests
         .getActiveItems()
-        .map((callRequest) => new OrderedSideEffect(callRequest.inner, callRequest.counter)),
-    )
+        .map(callRequest => new OrderedSideEffect(callRequest.inner, callRequest.counter)),
+    );
 
-    if (
-      publicTeardownCallRequest !== undefined &&
-      !execution.publicInputs.publicTeardownCallRequest.isEmpty()
-    ) {
-      throw new Error("Trying to set multiple teardown requests")
+    if (publicTeardownCallRequest !== undefined && !execution.publicInputs.publicTeardownCallRequest.isEmpty()) {
+      throw new Error('Trying to set multiple teardown requests');
     }
 
     publicTeardownCallRequest = execution.publicInputs.publicTeardownCallRequest.isEmpty()
       ? publicTeardownCallRequest
-      : execution.publicInputs.publicTeardownCallRequest
+      : execution.publicInputs.publicTeardownCallRequest;
 
     executionSteps.push({
       functionName: await contractDataProvider.getDebugFunctionName(
@@ -459,124 +372,181 @@ export async function generateSimulatedProvingResult(
       bytecode: execution.acir,
       vk: execution.vk,
       witness: execution.partialWitness,
-    })
+    });
   }
 
   const constantData = new TxConstantData(
-    privateExecutionResult.entrypoint.publicInputs.historicalHeader,
+    privateExecutionResult.entrypoint.publicInputs.anchorBlockHeader,
     privateExecutionResult.entrypoint.publicInputs.txContext,
     getVKTreeRoot(),
-    protocolContractTreeRoot,
-  )
+    protocolContractsHash,
+  );
 
-  const hasPublicCalls = privateExecutionResult.publicFunctionCalldata.length !== 0
-  let inputsForRollup
-  let inputsForPublic
+  const hasPublicCalls = privateExecutionResult.publicFunctionCalldata.length !== 0;
+  let inputsForRollup;
+  let inputsForPublic;
+  let gasUsed;
 
-  const sortByCounter = <T>(a: OrderedSideEffect<T>, b: OrderedSideEffect<T>) =>
-    a.counter - b.counter
-  const getEffect = <T>(orderedSideEffect: OrderedSideEffect<T>) => orderedSideEffect.sideEffect
+  const sortByCounter = <T>(a: OrderedSideEffect<T>, b: OrderedSideEffect<T>) => a.counter - b.counter;
+  const getEffect = <T>(orderedSideEffect: OrderedSideEffect<T>) => orderedSideEffect.sideEffect;
 
-  const sortedNullifiers = nullifiers.sort(sortByCounter).map(getEffect)
+  const isPrivateOnlyTx = privateExecutionResult.publicFunctionCalldata.length === 0;
+  const minRevertibleSideEffectCounter = getFinalMinRevertibleSideEffectCounter(privateExecutionResult);
 
-  // If the tx generated no nullifiers, the nonce generator (txRequest hash)
-  // is injected as the first nullifier as per protocol rules.
-  if (sortedNullifiers.length === 0) {
-    sortedNullifiers.push(nonceGenerator)
+  const [nonRevertibleNullifiers, revertibleNullifiers] = splitOrderedSideEffects(
+    nullifiers.sort(sortByCounter),
+    minRevertibleSideEffectCounter,
+  );
+  if (nonRevertibleNullifiers.length > 0 && !nonRevertibleNullifiers[0].equals(nonceGenerator)) {
+    throw new Error('The first non revertible nullifier should be equal to the nonce generator. This is a bug!');
+  } else {
+    nonRevertibleNullifiers.unshift(nonceGenerator);
   }
 
-  // Private only
-  if (privateExecutionResult.publicFunctionCalldata.length === 0) {
-    // In case the tx only contains private functions, we must make the note hashes unique by using the
+  if (isPrivateOnlyTx) {
+    // We must make the note hashes unique by using the
     // nonce generator and their index in the tx.
     const uniqueNoteHashes = await Promise.all(
       siloedNoteHashes.sort(sortByCounter).map(async (orderedSideEffect, i) => {
-        const siloedNoteHash = orderedSideEffect.sideEffect
-        const nonce = await computeNoteHashNonce(nonceGenerator, i)
-        const uniqueNoteHash = await computeUniqueNoteHash(nonce, siloedNoteHash)
-        return uniqueNoteHash
+        const siloedNoteHash = orderedSideEffect.sideEffect;
+        const nonce = await computeNoteHashNonce(nonceGenerator, i);
+        const uniqueNoteHash = await computeUniqueNoteHash(nonce, siloedNoteHash);
+        return uniqueNoteHash;
       }),
-    )
+    );
     const accumulatedDataForRollup = new PrivateToRollupAccumulatedData(
       padArrayEnd(uniqueNoteHashes, Fr.ZERO, MAX_NOTE_HASHES_PER_TX),
-      padArrayEnd(sortedNullifiers, Fr.ZERO, MAX_NULLIFIERS_PER_TX),
+      padArrayEnd(nonRevertibleNullifiers.concat(revertibleNullifiers), Fr.ZERO, MAX_NULLIFIERS_PER_TX),
       padArrayEnd(
         l2ToL1Messages.sort(sortByCounter).map(getEffect),
         ScopedL2ToL1Message.empty(),
         MAX_L2_TO_L1_MSGS_PER_TX,
       ),
-      padArrayEnd(
-        taggedPrivateLogs.sort(sortByCounter).map(getEffect),
-        PrivateLog.empty(),
-        MAX_PRIVATE_LOGS_PER_TX,
-      ),
+      padArrayEnd(taggedPrivateLogs.sort(sortByCounter).map(getEffect), PrivateLog.empty(), MAX_PRIVATE_LOGS_PER_TX),
       padArrayEnd(
         contractClassLogsHashes.sort(sortByCounter).map(getEffect),
         ScopedLogHash.empty(),
         MAX_CONTRACT_CLASS_LOGS_PER_TX,
       ),
-    )
-
-    inputsForRollup = new PartialPrivateTailPublicInputsForRollup(accumulatedDataForRollup)
+    );
+    gasUsed = meterGasUsed(accumulatedDataForRollup);
+    inputsForRollup = new PartialPrivateTailPublicInputsForRollup(accumulatedDataForRollup);
   } else {
-    const nonRevertibleData = PrivateToPublicAccumulatedData.empty()
+    const [nonRevertibleNoteHashes, revertibleNoteHashes] = splitOrderedSideEffects(
+      siloedNoteHashes.sort(sortByCounter),
+      minRevertibleSideEffectCounter,
+    );
+    const [nonRevertibleL2ToL1Messages, revertibleL2ToL1Messages] = splitOrderedSideEffects(
+      l2ToL1Messages.sort(sortByCounter),
+      minRevertibleSideEffectCounter,
+    );
+    const [nonRevertibleTaggedPrivateLogs, revertibleTaggedPrivateLogs] = splitOrderedSideEffects(
+      taggedPrivateLogs,
+      minRevertibleSideEffectCounter,
+    );
+    const [nonRevertibleContractClassLogHashes, revertibleContractClassLogHashes] = splitOrderedSideEffects(
+      contractClassLogsHashes.sort(sortByCounter),
+      minRevertibleSideEffectCounter,
+    );
+    const [nonRevertiblePublicCallRequests, revertiblePublicCallRequests] = splitOrderedSideEffects(
+      publicCallRequests.sort(sortByCounter),
+      minRevertibleSideEffectCounter,
+    );
 
-    // The nullifier array contains the nonce generator in position 0
-    // Here we remove it from the revertible data and
-    // add it as the first non-revertible nullifier (we can't have dupes!)
-    // This is because public processor will use that first non-revertible nullifier
-    // as the nonce generator for the note hashes in the revertible part of the tx.
-    const [firstNullifier] = sortedNullifiers.splice(0, 1)
-    nonRevertibleData.nullifiers[0] = firstNullifier
+    const nonRevertibleData = new PrivateToPublicAccumulatedData(
+      padArrayEnd(nonRevertibleNoteHashes, Fr.ZERO, MAX_NOTE_HASHES_PER_TX),
+      padArrayEnd(nonRevertibleNullifiers, Fr.ZERO, MAX_NULLIFIERS_PER_TX),
+      padArrayEnd(nonRevertibleL2ToL1Messages, ScopedL2ToL1Message.empty(), MAX_L2_TO_L1_MSGS_PER_TX),
+      padArrayEnd(nonRevertibleTaggedPrivateLogs, PrivateLog.empty(), MAX_PRIVATE_LOGS_PER_TX),
+      padArrayEnd(nonRevertibleContractClassLogHashes, ScopedLogHash.empty(), MAX_CONTRACT_CLASS_LOGS_PER_TX),
+      padArrayEnd(nonRevertiblePublicCallRequests, PublicCallRequest.empty(), MAX_ENQUEUED_CALLS_PER_TX),
+    );
 
     const revertibleData = new PrivateToPublicAccumulatedData(
-      padArrayEnd(
-        siloedNoteHashes.sort(sortByCounter).map(getEffect),
-        Fr.ZERO,
-        MAX_NOTE_HASHES_PER_TX,
-      ),
-      padArrayEnd(sortedNullifiers, Fr.ZERO, MAX_NULLIFIERS_PER_TX),
-      padArrayEnd(
-        l2ToL1Messages.sort(sortByCounter).map(getEffect),
-        ScopedL2ToL1Message.empty(),
-        MAX_L2_TO_L1_MSGS_PER_TX,
-      ),
-      padArrayEnd(
-        taggedPrivateLogs.sort(sortByCounter).map(getEffect),
-        PrivateLog.empty(),
-        MAX_PRIVATE_LOGS_PER_TX,
-      ),
-      padArrayEnd(
-        contractClassLogsHashes.sort(sortByCounter).map(getEffect),
-        ScopedLogHash.empty(),
-        MAX_CONTRACT_CLASS_LOGS_PER_TX,
-      ),
-      padArrayEnd(
-        publicCallRequests.sort(sortByCounter).map(getEffect),
-        PublicCallRequest.empty(),
-        MAX_ENQUEUED_CALLS_PER_TX,
-      ),
-    )
+      padArrayEnd(revertibleNoteHashes, Fr.ZERO, MAX_NOTE_HASHES_PER_TX),
+      padArrayEnd(revertibleNullifiers, Fr.ZERO, MAX_NULLIFIERS_PER_TX),
+      padArrayEnd(revertibleL2ToL1Messages, ScopedL2ToL1Message.empty(), MAX_L2_TO_L1_MSGS_PER_TX),
+      padArrayEnd(revertibleTaggedPrivateLogs, PrivateLog.empty(), MAX_PRIVATE_LOGS_PER_TX),
+      padArrayEnd(revertibleContractClassLogHashes, ScopedLogHash.empty(), MAX_CONTRACT_CLASS_LOGS_PER_TX),
+      padArrayEnd(revertiblePublicCallRequests, PublicCallRequest.empty(), MAX_ENQUEUED_CALLS_PER_TX),
+    );
+    gasUsed = meterGasUsed(revertibleData).add(meterGasUsed(nonRevertibleData));
+    if (publicTeardownCallRequest) {
+      gasUsed.add(privateExecutionResult.entrypoint.publicInputs.txContext.gasSettings.teardownGasLimits);
+    }
 
     inputsForPublic = new PartialPrivateTailPublicInputsForPublic(
       nonRevertibleData,
       revertibleData,
       publicTeardownCallRequest ?? PublicCallRequest.empty(),
-    )
+    );
   }
 
   const publicInputs = new PrivateKernelTailCircuitPublicInputs(
     constantData,
-    /*gasUsed=*/ new Gas(0, 0),
+    /*gasUsed=*/ gasUsed.add(Gas.from({ l2Gas: FIXED_L2_GAS, daGas: FIXED_DA_GAS })),
     /*feePayer=*/ AztecAddress.zero(),
     /*includeByTimestamp=*/ 0n,
     hasPublicCalls ? inputsForPublic : undefined,
     !hasPublicCalls ? inputsForRollup : undefined,
-  )
+  );
 
   return {
     publicInputs,
     clientIvcProof: ClientIvcProof.empty(),
     executionSteps: executionSteps,
+  };
+}
+
+function splitOrderedSideEffects<T>(effects: OrderedSideEffect<T>[], minRevertibleSideEffectCounter: number) {
+  const revertibleSideEffects: T[] = [];
+  const nonRevertibleSideEffects: T[] = [];
+  effects.forEach(effect => {
+    if (effect.counter < minRevertibleSideEffectCounter) {
+      nonRevertibleSideEffects.push(effect.sideEffect);
+    } else {
+      revertibleSideEffects.push(effect.sideEffect);
+    }
+  });
+  return [nonRevertibleSideEffects, revertibleSideEffects];
+}
+
+function meterGasUsed(data: PrivateToRollupAccumulatedData | PrivateToPublicAccumulatedData) {
+  let meteredDAFields = 0;
+  let meteredL2Gas = 0;
+
+  const numNoteHashes = arrayNonEmptyLength(data.noteHashes, hash => hash.isEmpty());
+  meteredDAFields += numNoteHashes;
+  meteredL2Gas += numNoteHashes * AVM_EMITNOTEHASH_BASE_L2_GAS;
+
+  const numNullifiers = arrayNonEmptyLength(data.nullifiers, nullifier => nullifier.isEmpty());
+  meteredDAFields += numNullifiers;
+  meteredL2Gas += numNullifiers * AVM_EMITNULLIFIER_BASE_L2_GAS;
+
+  const numL2toL1Messages = arrayNonEmptyLength(data.l2ToL1Msgs, msg => msg.isEmpty());
+  meteredDAFields += numL2toL1Messages;
+  meteredL2Gas += numL2toL1Messages * AVM_SENDL2TOL1MSG_BASE_L2_GAS;
+
+  const numPrivatelogs = arrayNonEmptyLength(data.privateLogs, log => log.isEmpty());
+  // Every private log emits its length as an additional field
+  meteredDAFields += data.privateLogs.reduce((acc, log) => (!log.isEmpty() ? acc + log.emittedLength + 1 : acc), 0);
+  meteredL2Gas += numPrivatelogs * L2_GAS_PER_PRIVATE_LOG;
+
+  const numContractClassLogs = arrayNonEmptyLength(data.contractClassLogsHashes, log => log.isEmpty());
+  // Every contract class log emits its length and contract address as additional fields
+  meteredDAFields += data.contractClassLogsHashes.reduce(
+    (acc, log) => (!log.isEmpty() ? acc + log.logHash.length + 2 : acc),
+    0,
+  );
+  meteredL2Gas += numContractClassLogs * L2_GAS_PER_CONTRACT_CLASS_LOG;
+
+  const meteredDAGas = meteredDAFields * DA_BYTES_PER_FIELD * DA_GAS_PER_BYTE;
+
+  if ((data as PrivateToPublicAccumulatedData).publicCallRequests) {
+    const dataForPublic = data as PrivateToPublicAccumulatedData;
+
+    const numPublicCallRequests = arrayNonEmptyLength(dataForPublic.publicCallRequests, req => req.isEmpty());
+    meteredL2Gas += numPublicCallRequests * FIXED_AVM_STARTUP_L2_GAS;
   }
+  return Gas.from({ l2Gas: meteredL2Gas, daGas: meteredDAGas });
 }

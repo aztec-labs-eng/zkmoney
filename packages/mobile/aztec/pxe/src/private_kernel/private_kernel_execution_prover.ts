@@ -1,16 +1,12 @@
-import { vkAsFieldsMegaHonk } from "@aztec/foundation/crypto"
-import { Fr } from "@aztec/foundation/fields"
-import { createLogger } from "@aztec/foundation/log"
-import { pushTestData } from "@aztec/foundation/testing"
-import { Timer } from "@aztec/foundation/timer"
-import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
-import {
-  getProtocolContractLeafAndMembershipWitness,
-  protocolContractTreeRoot,
-} from "@aztec/protocol-contracts"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { computeContractAddressFromInstance } from "@aztec/stdlib/contract"
-import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
+import { vkAsFieldsMegaHonk } from '@aztec/foundation/crypto';
+import { Fr } from '@aztec/foundation/fields';
+import { createLogger } from '@aztec/foundation/log';
+import { pushTestData } from '@aztec/foundation/testing';
+import { Timer } from '@aztec/foundation/timer';
+import { getVKTreeRoot } from '@aztec/noir-protocol-circuits-types/vk-tree';
+import { ProtocolContractsList } from '@aztec/protocol-contracts';
+import { AztecAddress } from '@aztec/stdlib/aztec-address';
+import type { PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
 import {
   HidingKernelToPublicPrivateInputs,
   HidingKernelToRollupPrivateInputs,
@@ -26,9 +22,8 @@ import {
   PrivateKernelTailCircuitPrivateInputs,
   type PrivateKernelTailCircuitPublicInputs,
   PrivateVerificationKeyHints,
-  UpdatedClassIdHints,
-} from "@aztec/stdlib/kernel"
-import { ClientIvcProof } from "@aztec/stdlib/proofs"
+} from '@aztec/stdlib/kernel';
+import { ClientIvcProof, ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
 import {
   type PrivateCallExecutionResult,
   type PrivateExecutionResult,
@@ -36,23 +31,23 @@ import {
   collectNoteHashLeafIndexMap,
   collectNoteHashNullifierCounterMap,
   getFinalMinRevertibleSideEffectCounter,
-} from "@aztec/stdlib/tx"
-import { VerificationKeyAsFields, VerificationKeyData, VkData } from "@aztec/stdlib/vks"
+} from '@aztec/stdlib/tx';
+import { VerificationKeyAsFields, VerificationKeyData, VkData } from '@aztec/stdlib/vks';
 
-import { PrivateKernelResetPrivateInputsBuilder } from "./hints/build_private_kernel_reset_private_inputs.js"
-import type { PrivateKernelOracle } from "./private_kernel_oracle.js"
+import { PrivateKernelResetPrivateInputsBuilder } from './hints/build_private_kernel_reset_private_inputs.js';
+import type { PrivateKernelOracle } from './private_kernel_oracle.js';
 
 const NULL_SIMULATE_OUTPUT: PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs> = {
   publicInputs: PrivateKernelCircuitPublicInputs.empty(),
   verificationKey: VerificationKeyData.empty(),
   outputWitness: new Map(),
   bytecode: Buffer.from([]),
-}
+};
 
 export interface PrivateKernelExecutionProverConfig {
-  simulate: boolean
-  skipFeeEnforcement: boolean
-  profileMode: "gates" | "execution-steps" | "full" | "none"
+  simulate: boolean;
+  skipFeeEnforcement: boolean;
+  profileMode: 'gates' | 'execution-steps' | 'full' | 'none';
 }
 
 /**
@@ -62,77 +57,13 @@ export interface PrivateKernelExecutionProverConfig {
  * inform state tree updates.
  */
 export class PrivateKernelExecutionProver {
-  private log = createLogger("pxe:private-kernel-execution-prover")
-  // Transaction-level cache to avoid duplicate DB reads
-  private txCache = {
-    contractArtifacts: new Map<string, any>(), // classId -> artifact
-  }
+  private log = createLogger('pxe:private-kernel-execution-prover');
 
   constructor(
     private oracle: PrivateKernelOracle,
     private proofCreator: PrivateKernelProver,
     private fakeProofs = false,
   ) {}
-
-  /**
-   * Collect all unique contract addresses from an execution result tree.
-   * This is used to prefetch UpdatedClassIdHints in parallel.
-   */
-  private collectAllContractAddresses(executionResult: PrivateExecutionResult): AztecAddress[] {
-    const addresses = new Set<string>()
-
-    const collect = (exec: PrivateCallExecutionResult) => {
-      addresses.add(exec.publicInputs.callContext.contractAddress.toString())
-      for (const nested of exec.nestedExecutionResults) {
-        collect(nested)
-      }
-    }
-
-    collect(executionResult.entrypoint)
-    return Array.from(addresses).map((addr) => AztecAddress.fromString(addr))
-  }
-
-  // /**
-  //  * Prefetch UpdatedClassIdHints for all contract addresses in parallel.
-  //  * This avoids sequential ~1.5s node queries and reduces total time from 7.5s to ~1.5s.
-  //  */
-  // private async prefetchUpdatedClassIdHints(
-  //   addresses: AztecAddress[],
-  // ): Promise<Map<string, UpdatedClassIdHints>> {
-  //   const cache = new Map<string, UpdatedClassIdHints>()
-
-  //   // Fetch all hints in parallel
-  //   const promises = addresses.map(async (address) => {
-  //     const key = address.toString()
-  //     try {
-  //       const hints = await this.oracle.getUpdatedClassIdHints(address)
-  //       cache.set(key, hints)
-  //     } catch (error) {
-  //       // eslint-disable-next-line no-console
-  //       console.error(
-  //         `[Perf][Kernel][prefetch] Failed to fetch hints for ${key.slice(0, 16)}:`,
-  //         error,
-  //       )
-  //       throw error
-  //     }
-  //   })
-
-  //   await Promise.all(promises)
-  //   return cache
-  // }
-  private prefetchUpdatedClassIdHints(
-    addresses: AztecAddress[],
-  ): Map<string, Promise<UpdatedClassIdHints>> {
-    const cache = new Map<string, Promise<UpdatedClassIdHints>>()
-
-    for (const address of addresses) {
-      const key = address.toString()
-      // Each contract gets its own Promise!
-      cache.set(key, this.oracle.getUpdatedClassIdHints(address))
-    }
-
-    return cache // ← Return immediately, no await!
-  }
 
   /**
    * Generate a proof for a given transaction request and execution result.
@@ -151,150 +82,72 @@ export class PrivateKernelExecutionProver {
     { simulate, skipFeeEnforcement, profileMode }: PrivateKernelExecutionProverConfig = {
       simulate: false,
       skipFeeEnforcement: false,
-      profileMode: "none",
+      profileMode: 'none',
     },
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
-    const t0 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel] ======== proveWithKernels START ========`)
+    const skipProofGeneration = this.fakeProofs || simulate;
+    const generateWitnesses = !skipProofGeneration || profileMode !== 'none';
 
-    // Clear transaction-level caches at start of each transaction
-    this.txCache.contractArtifacts.clear()
+    const timer = new Timer();
 
-    // OPTIMIZATION: Prefetch all UpdatedClassIdHints in parallel
-    const allContractAddresses = this.collectAllContractAddresses(executionResult)
-    const updatedClassIdHintsCache = this.prefetchUpdatedClassIdHints(allContractAddresses)
-
-    // eslint-disable-next-line no-console
-    console.log("proveWithKernels called")
-    // eslint-disable-next-line no-console
-    // console.log("simulate", simulate)
-    const skipProofGeneration = this.fakeProofs || simulate
-    // eslint-disable-next-line no-console
-    // console.log("skipProofGeneration", skipProofGeneration)
-    // eslint-disable-next-line no-console
-    // console.log("profileMode", profileMode)
-    const generateWitnesses = !skipProofGeneration || profileMode !== "none"
-    // eslint-disable-next-line no-console
-    // console.log("generateWitnesses", generateWitnesses)
-
-    const timer = new Timer()
-
-    const isPrivateOnlyTx = executionResult.publicFunctionCalldata.length === 0
+    const isPrivateOnlyTx = executionResult.publicFunctionCalldata.length === 0;
 
     // Initialize an executionStack, beginning with the PrivateCallExecutionResult
     // of the entrypoint function of the tx.
-    const executionStack = [executionResult.entrypoint]
-    let firstIteration = true
+    const executionStack = [executionResult.entrypoint];
+    let firstIteration = true;
 
-    let output = NULL_SIMULATE_OUTPUT
+    let output = NULL_SIMULATE_OUTPUT;
 
-    const executionSteps: PrivateExecutionStep[] = []
+    const executionSteps: PrivateExecutionStep[] = [];
 
-    const noteHashLeafIndexMap = collectNoteHashLeafIndexMap(executionResult)
-    const noteHashNullifierCounterMap = collectNoteHashNullifierCounterMap(executionResult)
+    const noteHashLeafIndexMap = collectNoteHashLeafIndexMap(executionResult);
+    const noteHashNullifierCounterMap = collectNoteHashNullifierCounterMap(executionResult);
     const validationRequestsSplitCounter = isPrivateOnlyTx
       ? 0
-      : getFinalMinRevertibleSideEffectCounter(executionResult)
-
-    // OPTIMIZATION: Prefetch all UpdatedClassIdHints in parallel
-    // This saves ~6 seconds by parallelizing node queries instead of sequential
-    // const prefetchStart = Date.now()
-
-    // const prefetchEnd = Date.now()
-    // eslint-disable-next-line no-console
-    // console.log(
-    //   `[Perf][Kernel][prefetch] Prefetched ${allContractAddresses.length} UpdatedClassIdHints in ${prefetchEnd - prefetchStart}ms`,
-    // )
-
-    const t1 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Kernel][prefetch] Total time for prefetching and creating private call data in ${t1 - t0}ms`,
-    )
+      : getFinalMinRevertibleSideEffectCounter(executionResult);
 
     while (executionStack.length) {
-      const loopIterationStart = Date.now()
-      // eslint-disable-next-line no-console
-      // console.log(
-      //   `[Perf][Kernel][loop] === Loop iteration start, stack size=${executionStack.length} ===`,
-      // )
-
       if (!firstIteration) {
-        const resetBlockStart = Date.now()
         let resetBuilder = new PrivateKernelResetPrivateInputsBuilder(
           output,
           executionStack,
           noteHashNullifierCounterMap,
           validationRequestsSplitCounter,
-        )
-        const resetBuilderCreated = Date.now()
-        // eslint-disable-next-line no-console
-        // console.log(
-        //   `[Perf][Kernel][loop] PrivateKernelResetPrivateInputsBuilder constructor ms=${resetBuilderCreated - resetBlockStart}`,
-        // )
-
+        );
         while (resetBuilder.needsReset()) {
-          const witgenTimer = new Timer()
-          const buildT0 = Date.now()
-          const privateInputs = await resetBuilder.build(this.oracle, noteHashLeafIndexMap)
-          const buildT1 = Date.now()
-          // eslint-disable-next-line no-console
-          console.log(`[Perf][Kernel][prep] step=resetBuilder.build ms=${buildT1 - buildT0}`)
+          const witgenTimer = new Timer();
+          const privateInputs = await resetBuilder.build(this.oracle, noteHashLeafIndexMap);
           output = generateWitnesses
             ? await this.proofCreator.generateResetOutput(privateInputs)
-            : await this.proofCreator.simulateReset(privateInputs)
+            : await this.proofCreator.simulateReset(privateInputs);
           executionSteps.push({
-            functionName: "private_kernel_reset",
+            functionName: 'private_kernel_reset',
             bytecode: output.bytecode,
             witness: output.outputWitness,
             vk: output.verificationKey.keyAsBytes,
             timings: {
               witgen: witgenTimer.ms(),
             },
-          })
+          });
           resetBuilder = new PrivateKernelResetPrivateInputsBuilder(
             output,
             executionStack,
             noteHashNullifierCounterMap,
             validationRequestsSplitCounter,
-          )
+          );
         }
-        const resetBlockEnd = Date.now()
-        // // eslint-disable-next-line no-console
-        // console.log(`[Perf][Kernel][loop] Reset block total ms=${resetBlockEnd - resetBlockStart}`)
       }
 
-      const popStart = Date.now()
-      const currentExecution = executionStack.pop()!
-      const popEnd = Date.now()
-      // // eslint-disable-next-line no-console
-      // console.log(`[Perf][Kernel][loop] executionStack.pop ms=${popEnd - popStart}`)
+      const currentExecution = executionStack.pop()!;
 
-      const pushStart = Date.now()
-      executionStack.push(...[...currentExecution.nestedExecutionResults].reverse())
-      const pushEnd = Date.now()
-      // // eslint-disable-next-line no-console
-      // console.log(
-      //   `[Perf][Kernel][loop] executionStack.push (${currentExecution.nestedExecutionResults.length} nested) ms=${pushEnd - pushStart}`,
-      // )
+      executionStack.push(...[...currentExecution.nestedExecutionResults].reverse());
 
-      const debugNameStart = Date.now()
-      // OPTIMIZATION: Skip expensive DB lookup for debug names in production
-      // This saves ~12.5 seconds per transaction!
-      // Use NODE_ENV to determine if we should fetch debug names
-      const shouldFetchDebugNames = process.env.NODE_ENV === "development"
-      const functionName = shouldFetchDebugNames
-        ? await this.oracle.getDebugFunctionName(
-            currentExecution.publicInputs.callContext.contractAddress,
-            currentExecution.publicInputs.callContext.functionSelector,
-          )
-        : `${currentExecution.publicInputs.callContext.contractAddress}:${currentExecution.publicInputs.callContext.functionSelector}`
-      const debugNameEnd = Date.now()
-      // // eslint-disable-next-line no-console
-      // console.log(`[Perf][Kernel][loop] getDebugFunctionName ms=${debugNameEnd - debugNameStart}`)
+      const functionName = await this.oracle.getDebugFunctionName(
+        currentExecution.publicInputs.callContext.contractAddress,
+        currentExecution.publicInputs.callContext.functionSelector,
+      );
 
-      const pushStepStart = Date.now()
       executionSteps.push({
         functionName: functionName!,
         bytecode: currentExecution.acir,
@@ -304,574 +157,280 @@ export class PrivateKernelExecutionProver {
           witgen: currentExecution.profileResult?.timings.witgen ?? 0,
           oracles: currentExecution.profileResult?.timings.oracles,
         },
-      })
-      const pushStepEnd = Date.now()
-      // // eslint-disable-next-line no-console
-      // console.log(`[Perf][Kernel][loop] executionSteps.push ms=${pushStepEnd - pushStepStart}`)
+      });
 
-      const prepT0 = Date.now()
-      const privateCallData = await this.createPrivateCallData(
-        currentExecution,
-        updatedClassIdHintsCache,
-      )
-      const prepT1 = Date.now()
-      // // eslint-disable-next-line no-console
-      // console.log(`[Perf][Kernel][prep] TOTAL createPrivateCallData ms=${prepT1 - prepT0}`)
-
-      const beforeKernelStart = Date.now()
-      // // eslint-disable-next-line no-console
-      // console.log(
-      //   `[Perf][Kernel][loop] Gap after createPrivateCallData ms=${beforeKernelStart - prepT1}`,
-      // )
+      const privateCallData = await this.createPrivateCallData(currentExecution);
 
       if (firstIteration) {
-        const initBlockStart = Date.now()
-        // eslint-disable-next-line no-console
-        // console.log(`[Perf][Kernel][loop] === Starting INIT kernel ===`)
-        const witgenTimer = new Timer()
+        const witgenTimer = new Timer();
 
-        const inputConstructStart = Date.now()
         const proofInput = new PrivateKernelInitCircuitPrivateInputs(
           txRequest,
           getVKTreeRoot(),
-          protocolContractTreeRoot,
+          ProtocolContractsList,
           privateCallData,
           isPrivateOnlyTx,
           executionResult.firstNullifier,
-        )
-        const inputConstructEnd = Date.now()
-        // // eslint-disable-next-line no-console
-        // console.log(
-        //   `[Perf][Kernel][loop] PrivateKernelInitCircuitPrivateInputs constructor ms=${inputConstructEnd - inputConstructStart}`,
-        // )
-
+        );
         this.log.debug(
           `Calling private kernel init with isPrivateOnly ${isPrivateOnlyTx} and firstNullifierHint ${proofInput.firstNullifierHint}`,
-        )
+        );
 
-        const pushTestStart = Date.now()
-        pushTestData("private-kernel-inputs-init", proofInput)
-        const pushTestEnd = Date.now()
-        // // eslint-disable-next-line no-console
-        // console.log(`[Perf][Kernel][loop] pushTestData ms=${pushTestEnd - pushTestStart}`)
+        pushTestData('private-kernel-inputs-init', proofInput);
 
-        const generateStart = Date.now()
         output = generateWitnesses
           ? await this.proofCreator.generateInitOutput(proofInput)
-          : await this.proofCreator.simulateInit(proofInput)
-        const generateEnd = Date.now()
-        // eslint-disable-next-line no-console
-        console.log(
-          `[Perf][Kernel][generate] Init total=${generateEnd - generateStart}ms (witness generation)`,
-        )
+          : await this.proofCreator.simulateInit(proofInput);
 
         executionSteps.push({
-          functionName: "private_kernel_init",
+          functionName: 'private_kernel_init',
           bytecode: output.bytecode,
           witness: output.outputWitness,
           vk: output.verificationKey.keyAsBytes,
           timings: {
             witgen: witgenTimer.ms(),
           },
-        })
-        const initBlockEnd = Date.now()
-        // // eslint-disable-next-line no-console
-        // console.log(`[Perf][Kernel][loop] INIT kernel total ms=${initBlockEnd - initBlockStart}`)
+        });
       } else {
-        const innerBlockStart = Date.now()
-        // eslint-disable-next-line no-console
-        // console.log(`[Perf][Kernel][loop] === Starting INNER kernel ===`)
-        const witgenTimer = new Timer()
-        const vkDataT0 = Date.now()
-        const vkData = await this.getVkData(output.verificationKey)
-        const vkDataT1 = Date.now()
-        // eslint-disable-next-line no-console
-        console.log(`[Perf][Kernel][prep] TOTAL getVkData ms=${vkDataT1 - vkDataT0}`)
+        const witgenTimer = new Timer();
+        const vkData = await this.getVkData(output.verificationKey);
+        const previousKernelData = new PrivateKernelData(output.publicInputs, vkData);
+        const proofInput = new PrivateKernelInnerCircuitPrivateInputs(previousKernelData, privateCallData);
 
-        const kernelDataStart = Date.now()
-        const previousKernelData = new PrivateKernelData(output.publicInputs, vkData)
-        const kernelDataEnd = Date.now()
-        // // eslint-disable-next-line no-console
-        // console.log(
-        //   `[Perf][Kernel][loop] PrivateKernelData constructor ms=${kernelDataEnd - kernelDataStart}`,
-        // )
-
-        const inputConstructStart = Date.now()
-        const proofInput = new PrivateKernelInnerCircuitPrivateInputs(
-          previousKernelData,
-          privateCallData,
-        )
-        const inputConstructEnd = Date.now()
-        // // eslint-disable-next-line no-console
-        // console.log(
-        //   `[Perf][Kernel][loop] PrivateKernelInnerCircuitPrivateInputs constructor ms=${inputConstructEnd - inputConstructStart}`,
-        // )
-
-        const pushTestStart = Date.now()
-        pushTestData("private-kernel-inputs-inner", proofInput)
-        const pushTestEnd = Date.now()
-        // // eslint-disable-next-line no-console
-        // console.log(`[Perf][Kernel][loop] pushTestData ms=${pushTestEnd - pushTestStart}`)
-
-        const generateStart = Date.now()
+        pushTestData('private-kernel-inputs-inner', proofInput);
         output = generateWitnesses
           ? await this.proofCreator.generateInnerOutput(proofInput)
-          : await this.proofCreator.simulateInner(proofInput)
-        const generateEnd = Date.now()
-        // eslint-disable-next-line no-console
-        // console.log(
-        //   `[Perf][Kernel][generate] Inner total=${generateEnd - generateStart}ms (witness generation)`,
-        // )
+          : await this.proofCreator.simulateInner(proofInput);
 
         executionSteps.push({
-          functionName: "private_kernel_inner",
+          functionName: 'private_kernel_inner',
           bytecode: output.bytecode,
           witness: output.outputWitness,
           vk: output.verificationKey.keyAsBytes,
           timings: {
             witgen: witgenTimer.ms(),
           },
-        })
-        const innerBlockEnd = Date.now()
-        // eslint-disable-next-line no-console
-        console.log(`[Perf][Kernel][loop] INNER kernel total ms=${innerBlockEnd - innerBlockStart}`)
+        });
       }
-      firstIteration = false
-
-      const loopIterationEnd = Date.now()
-      // eslint-disable-next-line no-console
-      console.log(
-        `[Perf][Kernel][loop] === Loop END: total=${loopIterationEnd - loopIterationStart}ms ===\n`,
-      )
+      firstIteration = false;
     }
 
-    const t2 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel] Total time for all kernel loops in ${t2 - t1}ms`)
-
-    // // Reset.
-    // const finalResetBlockStart = Date.now()
-    // // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][loop] === Starting FINAL RESET phase ===`)
-
+    // Reset.
     let resetBuilder = new PrivateKernelResetPrivateInputsBuilder(
       output,
       [],
       noteHashNullifierCounterMap,
       validationRequestsSplitCounter,
-    )
+    );
     while (resetBuilder.needsReset()) {
-      const witgenTimer = new Timer()
-      const buildT0 = Date.now()
-      const privateInputs = await resetBuilder.build(this.oracle, noteHashLeafIndexMap)
-      const buildT1 = Date.now()
-      // eslint-disable-next-line no-console
-      console.log(`[Perf][Kernel][prep] step=resetBuilder.build ms=${buildT1 - buildT0}`)
-
-      const generateStart = Date.now()
+      const witgenTimer = new Timer();
+      const privateInputs = await resetBuilder.build(this.oracle, noteHashLeafIndexMap);
       output = generateWitnesses
         ? await this.proofCreator.generateResetOutput(privateInputs)
-        : await this.proofCreator.simulateReset(privateInputs)
-      const generateEnd = Date.now()
-      // // eslint-disable-next-line no-console
-      console.log(`[Perf][Kernel][loop] generateResetOutput ms=${generateEnd - generateStart}`)
+        : await this.proofCreator.simulateReset(privateInputs);
 
       executionSteps.push({
-        functionName: "private_kernel_reset",
+        functionName: 'private_kernel_reset',
         bytecode: output.bytecode,
         witness: output.outputWitness,
         vk: output.verificationKey.keyAsBytes,
         timings: {
           witgen: witgenTimer.ms(),
         },
-      })
+      });
 
       resetBuilder = new PrivateKernelResetPrivateInputsBuilder(
         output,
         [],
         noteHashNullifierCounterMap,
         validationRequestsSplitCounter,
-      )
+      );
     }
-    // const finalResetBlockEnd = Date.now()
-    // // // eslint-disable-next-line no-console
-    // console.log(
-    //   `[Perf][Kernel][loop] FINAL RESET phase total ms=${finalResetBlockEnd - finalResetBlockStart}`,
-    // )
-
-    const t3 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel] Total time for final reset in ${t3 - t2}ms`)
 
     if (output.publicInputs.feePayer.isZero() && skipFeeEnforcement) {
       if (!skipProofGeneration) {
-        throw new Error("Fee payment must be enforced when creating real proof.")
+        throw new Error('Fee payment must be enforced when creating real proof.');
       }
-      output.publicInputs.feePayer = new AztecAddress(Fr.MAX_FIELD_VALUE)
+      output.publicInputs.feePayer = new AztecAddress(Fr.MAX_FIELD_VALUE);
     }
     // Private tail.
-    const tailBlockStart = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel][loop] === Starting TAIL phase ===`)
-
-    const tailVkDataT0 = Date.now()
-    const vkData = await this.getVkData(output.verificationKey)
-    const tailVkDataT1 = Date.now()
-    // // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] TOTAL getVkData (tail) ms=${tailVkDataT1 - tailVkDataT0}`)
-
-    const t4 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel] Total time for getVkData (tail) in ${t4 - t3}ms`)
-
-    const kernelDataStart = Date.now()
-    const previousKernelData = new PrivateKernelData(output.publicInputs, vkData)
-    const kernelDataEnd = Date.now()
-    // // eslint-disable-next-line no-console
-    // console.log(
-    //   `[Perf][Kernel][loop] PrivateKernelData constructor ms=${kernelDataEnd - kernelDataStart}`,
-    // )
+    const vkData = await this.getVkData(output.verificationKey);
+    const previousKernelData = new PrivateKernelData(output.publicInputs, vkData);
 
     this.log.debug(
       `Calling private kernel tail with hwm ${previousKernelData.publicInputs.minRevertibleSideEffectCounter}`,
-    )
+    );
 
     // TODO: Enable padding once we better understand the final amounts to pad to.
-    const paddedSideEffectAmounts = PaddedSideEffectAmounts.empty()
+    const paddedSideEffectAmounts = PaddedSideEffectAmounts.empty();
 
     // Use the aggregated includeByTimestamp set throughout the tx execution.
     // TODO: Call `computeTxIncludeByTimestamp` to round the value down and reduce precision, improving privacy.
-    const includeByTimestampUpperBound = previousKernelData.publicInputs.includeByTimestamp
-    const blockTimestamp =
-      previousKernelData.publicInputs.constants.historicalHeader.globalVariables.timestamp
-    if (includeByTimestampUpperBound <= blockTimestamp) {
+    const includeByTimestampUpperBound = previousKernelData.publicInputs.includeByTimestamp;
+    const anchorBlockTimestamp = previousKernelData.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp;
+    if (includeByTimestampUpperBound <= anchorBlockTimestamp) {
       throw new Error(
-        `Include-by timestamp must be greater than the historical block timestamp. Block timestamp: ${blockTimestamp}. Include-by timestamp: ${includeByTimestampUpperBound}.`,
-      )
+        `Include-by timestamp must be greater than the anchor block timestamp. Anchor block timestamp: ${anchorBlockTimestamp}. Include-by timestamp: ${includeByTimestampUpperBound}.`,
+      );
     }
 
-    const inputConstructStart = Date.now()
     const privateInputs = new PrivateKernelTailCircuitPrivateInputs(
       previousKernelData,
       paddedSideEffectAmounts,
       includeByTimestampUpperBound,
-    )
-    const inputConstructEnd = Date.now()
-    // // eslint-disable-next-line no-console
-    // console.log(
-    //   `[Perf][Kernel][loop] PrivateKernelTailCircuitPrivateInputs constructor ms=${inputConstructEnd - inputConstructStart}`,
-    // )
+    );
 
-    const pushTestStart = Date.now()
-    pushTestData("private-kernel-inputs-ordering", privateInputs)
-    const pushTestEnd = Date.now()
-    // // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][loop] pushTestData ms=${pushTestEnd - pushTestStart}`)
-
-    const witgenTimer = new Timer()
-    const generateStart = Date.now()
+    const witgenTimer = new Timer();
     const tailOutput = generateWitnesses
       ? await this.proofCreator.generateTailOutput(privateInputs)
-      : await this.proofCreator.simulateTail(privateInputs)
-    const generateEnd = Date.now()
-    // // eslint-disable-next-line no-console
-    // console.log(
-    //   `[Perf][Kernel][generate] Tail total=${generateEnd - generateStart}ms (witness generation)`,
-    // )
-
-    const t5 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(`[Perf][Kernel] Total time for generateTailOutput in ${t5 - t4}ms`)
+      : await this.proofCreator.simulateTail(privateInputs);
 
     executionSteps.push({
-      functionName: "private_kernel_tail",
+      functionName: 'private_kernel_tail',
       bytecode: tailOutput.bytecode,
       witness: tailOutput.outputWitness,
       vk: tailOutput.verificationKey.keyAsBytes,
       timings: {
         witgen: witgenTimer.ms(),
       },
-    })
-    const tailBlockEnd = Date.now()
-    // // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][loop] TAIL phase total ms=${tailBlockEnd - tailBlockStart}`)
+    });
 
     // Hiding circuit is only executed if we are generating witnesses.
     // For simulation, we can end with the tail, since the hiding circuit will simply return the same tail output.
     if (generateWitnesses) {
-      const hidingBlockStart = Date.now()
-      // // eslint-disable-next-line no-console
-      // console.log(`[Perf][Kernel][loop] === Starting HIDING phase ===`)
+      const previousKernelVkData = await this.getVkData(tailOutput.verificationKey);
 
-      const hidingVkDataT0 = Date.now()
-      const previousKernelVkData = await this.getVkData(tailOutput.verificationKey)
-      const hidingVkDataT1 = Date.now()
-      // eslint-disable-next-line no-console
-      console.log(
-        `[Perf][Kernel][prep] TOTAL getVkData (hiding) ms=${hidingVkDataT1 - hidingVkDataT0}`,
-      )
-
-      const witgenTimer = new Timer()
-      let hidingOutput: PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>
-      const inputConstructStart = Date.now()
+      const witgenTimer = new Timer();
+      let hidingOutput: PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>;
       if (tailOutput.publicInputs.forPublic) {
         const privateInputs = new HidingKernelToPublicPrivateInputs(
           tailOutput.publicInputs.toPrivateToPublicKernelCircuitPublicInputs(),
           previousKernelVkData,
-        )
-        const inputConstructEnd = Date.now()
-        // eslint-disable-next-line no-console
-        // console.log(
-        //   `[Perf][Kernel][loop] HidingKernelToPublicPrivateInputs constructor ms=${inputConstructEnd - inputConstructStart}`,
-        // )
-
-        const generateStart = Date.now()
-        hidingOutput = await this.proofCreator.generateHidingToPublicOutput(privateInputs)
-        const generateEnd = Date.now()
-        // eslint-disable-next-line no-console
-        console.log(
-          `[Perf][Kernel][loop] generateHidingToPublicOutput ms=${generateEnd - generateStart}`,
-        )
+        );
+        hidingOutput = await this.proofCreator.generateHidingToPublicOutput(privateInputs);
       } else {
         const privateInputs = new HidingKernelToRollupPrivateInputs(
           tailOutput.publicInputs.toPrivateToRollupKernelCircuitPublicInputs(),
           previousKernelVkData,
-        )
-        const inputConstructEnd = Date.now()
-        // eslint-disable-next-line no-console
-        // console.log(
-        //   `[Perf][Kernel][loop] HidingKernelToRollupPrivateInputs constructor ms=${inputConstructEnd - inputConstructStart}`,
-        // )
-
-        const generateStart = Date.now()
-        hidingOutput = await this.proofCreator.generateHidingToRollupOutput(privateInputs)
-        const generateEnd = Date.now()
-        // eslint-disable-next-line no-console
-        console.log(
-          `[Perf][Kernel][loop] generateHidingToRollupOutput ms=${generateEnd - generateStart}`,
-        )
+        );
+        hidingOutput = await this.proofCreator.generateHidingToRollupOutput(privateInputs);
       }
 
       executionSteps.push({
-        functionName: "hiding_kernel",
+        functionName: 'hiding_kernel',
         bytecode: hidingOutput.bytecode,
         witness: hidingOutput.outputWitness,
         vk: hidingOutput.verificationKey.keyAsBytes,
         timings: {
           witgen: witgenTimer.ms(),
         },
-      })
-      const hidingBlockEnd = Date.now()
-      // // eslint-disable-next-line no-console
-      // console.log(`[Perf][Kernel][loop] HIDING phase total ms=${hidingBlockEnd - hidingBlockStart}`)
+      });
     }
 
-    if (profileMode == "gates" || profileMode == "full") {
-      console.log("computeGateCountForCircuit loop")
+    if (profileMode == 'gates' || profileMode == 'full') {
       for (const entry of executionSteps) {
-        const gateCountTimer = new Timer()
-        const gateCount = await this.proofCreator.computeGateCountForCircuit(
-          entry.bytecode,
-          entry.functionName,
-        )
-        entry.gateCount = gateCount
-        entry.timings.gateCount = gateCountTimer.ms()
+        const gateCountTimer = new Timer();
+        const gateCount = await this.proofCreator.computeGateCountForCircuit(entry.bytecode, entry.functionName);
+        entry.gateCount = gateCount;
+        entry.timings.gateCount = gateCountTimer.ms();
       }
     }
-    if (profileMode === "gates") {
+    if (profileMode === 'gates') {
       for (const entry of executionSteps) {
         // These buffers are often a few megabytes in size - prevent accidentally serializing them if not requested.
-        entry.bytecode = Buffer.from([])
-        entry.witness = new Map()
+        entry.bytecode = Buffer.from([]);
+        entry.witness = new Map();
       }
     }
 
-    const t6 = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Kernel] Total time for generateHidingToPublicOutput/generateHidingToRollupOutput in ${t6 - t5}ms`,
-    )
-
     if (generateWitnesses) {
-      this.log.info(`Private kernel witness generation took ${timer.ms()}ms`)
-      console.log(`[Perf][Kernel] Private kernel witness generation took ${timer.ms()}ms`)
-
-      // // Log SchemaFix overhead
-      // try {
-      //   const schemaFixModule = (globalThis as any).__schemaFixModule
-      //   if (schemaFixModule?.getSchemaFixMetrics) {
-      //     const schemaMetrics = schemaFixModule.getSchemaFixMetrics()
-      //     // eslint-disable-next-line no-console
-      //     console.log(
-      //       `[Perf][SchemaFix] TOTAL overhead: ${Math.round(schemaMetrics.totalMs)}ms across ${schemaMetrics.totalCalls} calls (${schemaMetrics.cleaned} cleaned)`,
-      //     )
-      //     // eslint-disable-next-line no-console
-      //     console.log(
-      //       `[Perf][SchemaFix] Breakdown: parse=${Math.round(schemaMetrics.parseMs)}ms (${schemaMetrics.parseCalls} calls), parseAsync=${Math.round(schemaMetrics.parseAsyncMs)}ms (${schemaMetrics.parseAsyncCalls} calls)`,
-      //     )
-      //   }
-      // } catch {
-      //   // SchemaFix not available
-      // }
+      this.log.info(`Private kernel witness generation took ${timer.ms()}ms`);
     }
 
-    let clientIvcProof: ClientIvcProof
+    let clientIvcProof: ClientIvcProof;
     // TODO(#7368) how do we 'bincode' encode these inputs?
-    let provingTime
+    let provingTime;
     if (!skipProofGeneration) {
-      const provingTimer = new Timer()
-      const tProofStart = Date.now()
-      // eslint-disable-next-line no-console
-      console.log("[Perf][Kernel] === Starting PROOF GENERATION phase ===")
-      clientIvcProof = await this.proofCreator.createClientIvcProof(executionSteps)
-      provingTime = provingTimer.ms()
-      const tProofEnd = Date.now()
-      // eslint-disable-next-line no-console
-      console.log(`[Perf][Kernel] createClientIvcProof TOTAL ms=${tProofEnd - tProofStart}`)
+      const provingTimer = new Timer();
+      const proofWithPublicInputs = await this.proofCreator.createClientIvcProof(executionSteps);
+      provingTime = provingTimer.ms();
+      this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);
+      clientIvcProof = proofWithPublicInputs.removePublicInputs();
     } else {
-      // eslint-disable-next-line no-console
-      console.log("calling ClientIvcProof.random")
-      clientIvcProof = ClientIvcProof.random()
+      clientIvcProof = ClientIvcProof.random();
     }
 
-    const tTotal = Date.now()
-    // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Kernel] ======== proveWithKernels COMPLETE: TOTAL ms=${tTotal - t0} ========`,
-    )
-
-    // eslint-disable-next-line no-console
-    console.log("returning PrivateKernelExecutionProofOutput")
     return {
       publicInputs: tailOutput.publicInputs,
       executionSteps,
       clientIvcProof,
       timings: provingTime ? { proving: provingTime } : undefined,
+    };
+  }
+
+  /**
+   * Checks that the public inputs of the civc proof match the public inputs of the tail circuit.
+   * This can only mismatch if there is a circuit / noir / bb bug.
+   * @param civcProof - The civc proof with public inputs.
+   * @param tailPublicInputs - The public inputs resulting from witness generation of the tail circuit.
+   */
+  private ensurePublicInputsMatch(
+    civcProof: ClientIvcProofWithPublicInputs,
+    tailPublicInputs: PrivateKernelTailCircuitPublicInputs,
+  ) {
+    const serializedCivcProofPublicInputs = civcProof.getPublicInputs();
+    const serializedTailPublicInputs = tailPublicInputs.publicInputs().toFields();
+    if (serializedCivcProofPublicInputs.length !== serializedTailPublicInputs.length) {
+      throw new Error(
+        `Public inputs length mismatch: ${serializedCivcProofPublicInputs.length} !== ${serializedTailPublicInputs.length}`,
+      );
+    }
+    if (
+      !serializedCivcProofPublicInputs.every((input: Fr, index: number) =>
+        input.equals(serializedTailPublicInputs[index]),
+      )
+    ) {
+      throw new Error(`Public inputs mismatch between kernel and civc proof`);
     }
   }
 
   private async getVkData(verificationKey: VerificationKeyData) {
-    const t0 = Date.now()
-    const previousVkMembershipWitness = await this.oracle.getVkMembershipWitness(
-      verificationKey.keyAsFields,
-    )
-    const t1 = Date.now()
-    // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=getVkMembershipWitness ms=${t1 - t0}`)
+    const previousVkMembershipWitness = await this.oracle.getVkMembershipWitness(verificationKey.keyAsFields);
     return new VkData(
       verificationKey,
       Number(previousVkMembershipWitness.leafIndex),
       previousVkMembershipWitness.siblingPath,
-    )
+    );
   }
 
-  private async createPrivateCallData(
-    { publicInputs, vk: vkAsBuffer }: PrivateCallExecutionResult,
-    updatedClassIdHintsCache: Map<string, Promise<UpdatedClassIdHints>>,
-  ) {
-    console.log("createPrivateCallData...")
-    const { contractAddress, functionSelector } = publicInputs.callContext
+  private async createPrivateCallData({ publicInputs, vk: vkAsBuffer }: PrivateCallExecutionResult) {
+    const { contractAddress, functionSelector } = publicInputs.callContext;
 
-    const t0 = Date.now()
-    const vkAsFields = await vkAsFieldsMegaHonk(vkAsBuffer)
-    const t1 = Date.now()
-    // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=vkAsFieldsMegaHonk ms=${t1 - t0}`)
+    const vkAsFields = await vkAsFieldsMegaHonk(vkAsBuffer);
+    const vk = await VerificationKeyAsFields.fromKey(vkAsFields);
 
-    const t1b = Date.now()
-    const vk = await VerificationKeyAsFields.fromKey(vkAsFields)
-    const t1c = Date.now()
-    //eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=VerificationKeyAsFields.fromKey ms=${t1c - t1b}`)
-
-    const t2 = Date.now()
     const { currentContractClassId, publicKeys, saltedInitializationHash } =
-      await this.oracle.getContractAddressPreimage(contractAddress)
-    const t3 = Date.now()
-    //eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=getContractAddressPreimage ms=${t3 - t2}`)
-
-    const t4 = Date.now()
+      await this.oracle.getContractAddressPreimage(contractAddress);
     const functionLeafMembershipWitness = await this.oracle.getFunctionMembershipWitness(
       currentContractClassId,
       functionSelector,
-    )
+    );
 
-    const t5 = Date.now()
-    //eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=getFunctionMembershipWitness ms=${t5 - t4}`)
+    const { artifactHash: contractClassArtifactHash, publicBytecodeCommitment: contractClassPublicBytecodeCommitment } =
+      await this.oracle.getContractClassIdPreimage(currentContractClassId);
 
-    const t5b = Date.now()
-    const {
-      artifactHash: contractClassArtifactHash,
-      publicBytecodeCommitment: contractClassPublicBytecodeCommitment,
-    } = await this.oracle.getContractClassIdPreimage(currentContractClassId)
-    const t5c = Date.now()
-    //eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=getContractClassIdPreimage ms=${t5c - t5b}`)
-
-    // This will be the address computed in the kernel by the executed class. We need to provide non membership of it in the protocol contract tree.
-    // This would only be equal to contractAddress if the currentClassId is equal to the original class id (no update happened).
-    const t5d = Date.now()
-    const computedAddress = await computeContractAddressFromInstance({
-      originalContractClassId: currentContractClassId,
-      saltedInitializationHash,
-      publicKeys,
-    })
-    const t5e = Date.now()
-    // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=computeContractAddressFromInstance ms=${t5e - t5d}`)
-
-    const t6 = Date.now()
-    const { lowLeaf: protocolContractLeaf, witness: protocolContractMembershipWitness } =
-      await getProtocolContractLeafAndMembershipWitness(contractAddress, computedAddress)
-    const t7 = Date.now()
-    // eslint-disable-next-line no-console
-    // console.log(
-    //   `[Perf][Kernel][prep] step=getProtocolContractLeafAndMembershipWitness ms=${t7 - t6}`,
-    // )
-
-    const t7b = Date.now()
-    // Await only the specific contract we need (truly parallel!)
-    const updatedClassIdHintsPromise = updatedClassIdHintsCache.get(contractAddress.toString())
-    if (!updatedClassIdHintsPromise) {
-      throw new Error(
-        `UpdatedClassIdHints not found in cache for ${contractAddress.toString()}. This should have been prefetched.`,
-      )
-    }
-    const updatedClassIdHints = await updatedClassIdHintsPromise
-    const t7c = Date.now()
-    // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=getUpdatedClassIdHints (cached) ms=${t7c - t7b}`)
-
-    const t8 = Date.now()
-    const t8a = Date.now()
-    const verificationKeyHints = PrivateVerificationKeyHints.from({
-      publicKeys,
-      contractClassArtifactHash,
-      contractClassPublicBytecodeCommitment,
-      saltedInitializationHash,
-      functionLeafMembershipWitness,
-      protocolContractMembershipWitness,
-      protocolContractLeaf,
-      updatedClassIdHints,
-    })
-    const t8b = Date.now()
-    // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=PrivateVerificationKeyHints.from ms=${t8b - t8a}`)
-
-    const t8c = Date.now()
-    const privateCallData = PrivateCallData.from({
+    const updatedClassIdHints = await this.oracle.getUpdatedClassIdHints(contractAddress);
+    return PrivateCallData.from({
       publicInputs,
       vk,
-      verificationKeyHints,
-    })
-    const t9 = Date.now()
-    // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=PrivateCallData.from ms=${t9 - t8c}`)
-    // eslint-disable-next-line no-console
-    // console.log(`[Perf][Kernel][prep] step=TOTAL_object_construction ms=${t9 - t8}`)
-
-    return privateCallData
+      verificationKeyHints: PrivateVerificationKeyHints.from({
+        publicKeys,
+        contractClassArtifactHash,
+        contractClassPublicBytecodeCommitment,
+        saltedInitializationHash,
+        functionLeafMembershipWitness,
+        updatedClassIdHints,
+      }),
+    });
   }
 }

@@ -37,6 +37,9 @@ importers:
       '@aztec/noir-acvm_js':
         specifier: workspace:*
         version: link:../../noir/acvm_rn_js
+      '@aztec/noir-noir_js':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
       '@aztec/noir-noirc_abi':
         specifier: workspace:*
         version: link:../../noir/noirc_abi_rn
@@ -444,38 +447,38 @@ importers:
         specifier: workspace:*
         version: link:../bb-prover
       '@aztec/builder':
-        specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/constants':
-        specifier: 2.0.3
-        version: 2.0.3
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
       '@aztec/ethereum':
-        specifier: 2.0.3
-        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/foundation':
         specifier: workspace:*
         version: link:../foundation
       '@aztec/key-store':
-        specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/kv-store':
         specifier: workspace:*
         version: link:../kv-store
       '@aztec/noir-protocol-circuits-types':
-        specifier: 2.0.3
-        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/noir-types':
-        specifier: 2.0.3
-        version: 2.0.3
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
       '@aztec/protocol-contracts':
-        specifier: 2.0.3
-        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/simulator':
         specifier: workspace:*
         version: link:../simulator
       '@aztec/stdlib':
-        specifier: 2.0.3
-        version: 2.0.3(debug@4.4.3)(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       json-stringify-deterministic:
         specifier: 1.0.12
         version: 1.0.12
@@ -499,11 +502,11 @@ importers:
         version: 2.23.7(typescript@5.7.3)(zod@3.25.76)
     devDependencies:
       '@aztec/merkle-tree':
-        specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/noir-test-contracts.js':
-        specifier: 2.0.3
-        version: 2.0.3(typescript@5.7.3)(zod@3.25.76)
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@jest/globals':
         specifier: ^30.0.0
         version: 30.2.0
@@ -1202,8 +1205,8 @@ packages:
     resolution: {integrity: sha512-cRyjcgljsQ8ChNxufo4AdAasgS7IFzAgZw2pdkOkRyP/nXh1TyUx1QtrmgDU2R5oam+7HtUDck28gI0u2O80SA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/builder@2.0.3':
-    resolution: {integrity: sha512-sP6GTHKRburRmfq3ettRxASLjZNvHOPPbH19Mm8kt0LXx08SytZdpyCtaiJmakowYtXLhFMgKrO1QppLtUEfLg==}
+  '@aztec/builder@3.0.0-devnet.2':
+    resolution: {integrity: sha512-zSSG3nDsHAlyUI8Ct3rpWmEOjc7MGQo7MSb9znPLa8mxZoLrXA0lP6R0M1srwjdhNxgTMod+VceAXocvka+sDQ==}
     engines: {node: '>=20.10'}
     hasBin: true
 
@@ -1231,8 +1234,8 @@ packages:
     resolution: {integrity: sha512-BkY6jt10LifQkATtaeyenXBSMbVAWcH95dPaQbeQMykMlmT4c2sNISn8O69IQDY8zAoET61+ivBbT7hP108FpQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/key-store@2.0.3':
-    resolution: {integrity: sha512-SKTBm6Mhrv7NcWzPCMcs2IOKd8dkjvBk40dTY8rV+Jj9y720vCie9fdhe4u5E/1bIXq2toLuV0idUb5Y4Rp7wA==}
+  '@aztec/key-store@3.0.0-devnet.2':
+    resolution: {integrity: sha512-gCrhwzGx9/fXHRF+x/6r2BrmCMvz6QkLGeROjNu9Fr5xcLxrxIiPrqzShaHTgSBzYCBiZRbdd7VQB6GUR9e59w==}
     engines: {node: '>=20.10'}
 
   '@aztec/l1-artifacts@2.0.3':
@@ -1240,10 +1243,6 @@ packages:
 
   '@aztec/l1-artifacts@3.0.0-devnet.2':
     resolution: {integrity: sha512-F/zs3JlV6tA09OgxvrLZkphG+f+GvLPRqgPGD0JxHqYpcyHhj6oF91sCoUNmja/L1WhY9PBblI5/Sz2yftEySw==}
-
-  '@aztec/merkle-tree@2.0.3':
-    resolution: {integrity: sha512-PgND5Gysca1XcriXZpE2bBHJr8AVI/OuvYNDzGvp4rH6a6yHqpZq+U5y+6CUQJDR9cIuoEVaU1VnwMHlmaD9fQ==}
-    engines: {node: '>=20.10'}
 
   '@aztec/merkle-tree@3.0.0-devnet.2':
     resolution: {integrity: sha512-E5A5ZRKz1k/R8IG37e6o3rFHysmeC1uBg+TxYKyi07P6TgFeBTb9J+F2fCCDyPHAQSWU5yQbEbGaexVwuqzkXw==}
@@ -1269,16 +1268,15 @@ packages:
     resolution: {integrity: sha512-4H4QGvqXpyk6pV7khu88D2WDDkXUn6SxVMA6686qvJCK11I17g49f1Kg6+94XKWTAQ+BWFJgm0Ff3k7S3gppkA==}
     hasBin: true
 
+  '@aztec/noir-noir_js@3.0.0-devnet.2':
+    resolution: {integrity: sha512-pobJnsRAceSOTePUVxHCSEojjzQ7wQGlcFdSXU0onn8f2XE1M5HNYKv4kZ86O+WDgaJjBJwBBuiTvYRDxhYjTg==}
+
   '@aztec/noir-protocol-circuits-types@2.0.3':
     resolution: {integrity: sha512-E3X0NsIrTqrjqE8w10iOpMmrMruWn8OnjPJ/Y8fY45zOwvrn/vC+MeEkWuO5jLFVb225xI2k+a0EP7APiirpqg==}
     engines: {node: '>=20.10'}
 
   '@aztec/noir-protocol-circuits-types@3.0.0-devnet.2':
     resolution: {integrity: sha512-jOHgAMoOH52QDeEW8lIH+Fy9+rOf90DPNSO65DHgVt+n/VZG7ln7FxQl3lxHA2cjMv8moKD/wtTusAy77MXQuw==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/noir-test-contracts.js@2.0.3':
-    resolution: {integrity: sha512-1Qt25Su/aOqTCGVuq7JA/uc5kXPgEZo5KfVm9BXRgpM0CxvMqQS8STfho2BQ56PRp5JljsYM9Yari3iK64EeXA==}
     engines: {node: '>=20.10'}
 
   '@aztec/noir-test-contracts.js@3.0.0-devnet.2':
@@ -10681,12 +10679,13 @@ snapshots:
       '@crate-crypto/node-eth-kzg': 0.10.0
       tslib: 2.8.1
 
-  '@aztec/builder@2.0.3(typescript@5.7.3)':
+  '@aztec/builder@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/stdlib': 2.0.3(debug@4.4.3)(typescript@5.7.3)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       commander: 12.1.0
     transitivePeerDependencies:
+      - aws-crt
       - bufferutil
       - debug
       - encoding
@@ -10771,14 +10770,15 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/key-store@2.0.3(typescript@5.7.3)':
+  '@aztec/key-store@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 2.0.3
+      '@aztec/constants': 3.0.0-devnet.2
       '@aztec/foundation': link:aztec/foundation
       '@aztec/kv-store': link:aztec/kv-store
-      '@aztec/stdlib': 2.0.3(debug@4.4.3)(typescript@5.7.3)
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
+      - aws-crt
       - bufferutil
       - debug
       - encoding
@@ -10793,21 +10793,6 @@ snapshots:
   '@aztec/l1-artifacts@3.0.0-devnet.2':
     dependencies:
       tslib: 2.8.1
-
-  '@aztec/merkle-tree@2.0.3(typescript@5.7.3)':
-    dependencies:
-      '@aztec/foundation': link:aztec/foundation
-      '@aztec/kv-store': link:aztec/kv-store
-      '@aztec/stdlib': 2.0.3(debug@4.4.3)(typescript@5.7.3)
-      sha256: 0.2.0
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - bufferutil
-      - debug
-      - encoding
-      - supports-color
-      - typescript
-      - utf-8-validate
 
   '@aztec/merkle-tree@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:
@@ -10868,6 +10853,13 @@ snapshots:
       glob: 11.0.3
       ts-command-line-args: 2.5.1
 
+  '@aztec/noir-noir_js@3.0.0-devnet.2':
+    dependencies:
+      '@aztec/noir-acvm_js': link:noir/acvm_rn_js
+      '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
+      '@aztec/noir-types': 3.0.0-devnet.2
+      pako: 2.1.0
+
   '@aztec/noir-protocol-circuits-types@2.0.3(debug@4.4.3)(typescript@5.7.3)':
     dependencies:
       '@aztec/blob-lib': 2.0.3
@@ -10908,19 +10900,6 @@ snapshots:
       - supports-color
       - typescript
       - utf-8-validate
-
-  '@aztec/noir-test-contracts.js@2.0.3(typescript@5.7.3)(zod@3.25.76)':
-    dependencies:
-      '@aztec/aztec.js': 2.0.3(debug@4.4.3)(typescript@5.7.3)(zod@3.25.76)
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - bufferutil
-      - debug
-      - encoding
-      - supports-color
-      - typescript
-      - utf-8-validate
-      - zod
 
   '@aztec/noir-test-contracts.js@3.0.0-devnet.2(typescript@5.7.3)':
     dependencies:

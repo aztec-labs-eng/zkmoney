@@ -35,7 +35,7 @@ import type {
   PrivateKernelTailCircuitPublicInputs,
 } from '@aztec/stdlib/kernel';
 import type { NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
-import type { ClientIvcProof, ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
+import type { ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
 import type { CircuitSimulationStats } from '@aztec/stdlib/stats';
 import { mapProtocolArtifactNameToCircuitName } from '@aztec/noir-protocol-circuits-types/types';
 

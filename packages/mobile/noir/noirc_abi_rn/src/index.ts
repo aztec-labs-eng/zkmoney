@@ -696,23 +696,10 @@ export class Abi {
 }
 
 /**
- * InputMap class (minimal implementation)
+ * InputMap type (plain object for compatibility with WASM version)
+ * In the WASM version, this is just a plain JS object that gets deserialized
  */
-export class InputMap {
-  private data: Record<string, any> = {}
-
-  static new(): InputMap {
-    return new InputMap()
-  }
-
-  insert(key: string, value: any): void {
-    this.data[key] = value
-  }
-
-  toObject(): Record<string, any> {
-    return { ...this.data }
-  }
-}
+export type InputMap = Record<string, any>
 
 // ============================================================================
 // Additional exported functions for compatibility
