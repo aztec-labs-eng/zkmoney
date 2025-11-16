@@ -3,7 +3,7 @@ import { Fr } from "@aztec/foundation/fields"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { SPONSORED_FPC_SALT } from "@aztec/constants"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { PXE } from "@aztec/pxe/server"
+import { PXE } from "@aztec/pxe/client/lazy"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 export async function getSponsoredFeePaymentMethod(pxe: PXE) {

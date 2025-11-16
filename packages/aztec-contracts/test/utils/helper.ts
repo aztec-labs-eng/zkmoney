@@ -117,17 +117,6 @@ export const setupSandbox = async (
   return { pxe, node, feePaymentMethod }
 }
 
-export const getSponsoredFeePaymentMethod = async (pxe: PXE) => {
-  const sponsoredFPCInstance = await getSponsoredFPCInstance()
-  console.log("registering sponsored fpc contract...")
-  await pxe.registerContract({
-    instance: sponsoredFPCInstance,
-    artifact: SponsoredFPCContractArtifact,
-  })
-
-  return new SponsoredFeePaymentMethod(sponsoredFPCInstance.address)
-}
-
 export const createAztecNode = async (pxeUrl: string): Promise<AztecNode> => {
   const aztecNode = await createAztecNodeClient(pxeUrl)
   return aztecNode

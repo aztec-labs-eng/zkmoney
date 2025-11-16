@@ -1,7 +1,5 @@
 import { useState, useEffect } from "react"
 import { useAztecContext, useStorageContext } from "src/contexts"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { PXE } from "@aztec/pxe/server"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   CONTRACT_SERVICE_VERSION,
@@ -101,6 +99,7 @@ export const useContractService = (
     const obsidionDeployer = await getObsidionDeployerFPCWallet(obsidionWallet)
     await obsidionWallet.setAccounts([obsidionDeployer])
     setObsidionDeployer(obsidionDeployer)
+    console.log("obsidionDeployer", obsidionDeployer.getAddress().toString())
     return obsidionDeployer
   }
 

@@ -5,7 +5,8 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
 import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
-import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
+import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
+import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import {
   ObsidionAccount,
   ObsidionAccountContractClass,
@@ -16,7 +17,7 @@ import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/pay
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/foundation/fields"
-import { AccountManager } from "@aztec/aztec.js/wallet"
+import { AccountManager, Aliased } from "@aztec/aztec.js/wallet"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -47,6 +48,15 @@ export class ObsidionWallet extends TestWallet {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
       ...overridePXEConfig,
     })
+    const l1Contracts = await node.getL1ContractAddresses()
+    const rollupAddress = l1Contracts.rollupAddress
+    pxeConfig.dataDirectory = `pxe-${rollupAddress}`
+    pxeConfig.proverEnabled = true
+    const configWithContracts = {
+      ...pxeConfig,
+      l1Contracts,
+    } as PXEConfig
+
     const pxe = await createPXE(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)
   }
@@ -198,6 +208,19 @@ export class ObsidionWallet extends TestWallet {
       fee: { paymentMethod, gasSettings },
     }
     return options
+  }
+
+  public async getAccountFromAddress(address: AztecAddress): Promise<BaseAccount> {
+    const account = this.accounts.get(address.toString())
+    assert(account, "Account not found for address")
+    return account as BaseAccount
+  }
+
+  public async getAccounts(): Promise<Aliased<AztecAddress>[]> {
+    return Array.from(this.accounts.values()).map((account) => ({
+      alias: account.getAddress().toString(),
+      item: account.getAddress(),
+    }))
   }
 
   private async getDeployPayloadPromise(

@@ -5,6 +5,7 @@ import {
   AUTH_TYPE,
   ContractService,
   DEFAULT_CONTRACTS,
+  FEE_MULTIPLIER,
   ObsidionAccountWithSecretKey,
   PublicKeyRegistry,
   encodeJwtInput,
@@ -20,6 +21,8 @@ import {
 import { useAccountCreateModal } from "src/contexts"
 import { CopyIconButton } from "src/components"
 import { EmailParams, HashParams } from "src/types"
+import { Fr } from "@aztec/aztec.js/fields"
+import { GasSettings } from "@aztec/stdlib/gas"
 
 // TODO: add option "use existing passkey" in account create flow...?
 // then ppl can use their yubikey or face id or something for a new obsidion account.
@@ -197,7 +200,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       return
     }
 
-    if (currentEmailParams && currentHashParams && emailRegistryService) {
+    if (currentEmailParams && currentHashParams && emailRegistryService && obsidionWallet) {
       try {
         // Register email and wait for transaction hash
         setStatus("Registering email...")
@@ -206,11 +209,33 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
           throw new Error("Email registry not found")
         }
 
-        const sendOptions = await getPaymentOptions(false)
-        const emailTxRequest = await emailRegistry
-          .withWallet(obsidionAccount)
+        const sendOptions = await obsidionWallet.getDefaultPaymentOptions(
+          obsidionAccount.getAddress(),
+          true,
+        )
+
+        const options = {
+          cancellable: false,
+          txNonce: Fr.random(),
+          feePaymentMethodOptions: 0,
+        }
+
+        const executionPayload = await emailRegistry
+          .withWallet(obsidionWallet)
           .methods.add_email(encodeJwtInput(currentEmailParams.processedJwt))
-          .create(sendOptions)
+          .request(sendOptions)
+
+        const gasSettings = GasSettings.default({
+          maxFeesPerGas: (await obsidionWallet.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+        })
+
+        // Get the account and create the TxExecutionRequest
+        const account = await obsidionWallet.getAccountFromAddress(obsidionAccount.getAddress())
+        const emailTxRequest = await account.createTxExecutionRequest(
+          executionPayload,
+          gasSettings,
+          options, // DefaultAccountEntrypointOptions
+        )
 
         // Modal will be closed but the email registration will continue in the background
         registerEmailInBackground(
