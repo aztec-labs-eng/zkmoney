@@ -2,7 +2,7 @@ import { AUTH_TYPE, EMAIL_REGISTRY_URL, DEFAULT_DECIMALS, USDC_DECIMALS } from "
 import { daiLogo, ethLogo, unknownLogo, usdcLogo, walletLogo } from "src/assets"
 
 export const MNEMONIC = "test test test test test test test test test test test junk"
-export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
+export const EXPLORER_URL = "https://devnet.aztecscan.xyz/tx-effects/"
 
 // Transaction Toast Constants
 export const AUTO_COLLAPSE_TIME = 5000 // 5 seconds
