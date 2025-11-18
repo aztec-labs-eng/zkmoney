@@ -488,9 +488,13 @@ export class PrivateKernelExecutionProver {
       const proofWithPublicInputs = await this.proofCreator.createClientIvcProof(executionSteps);
       console.log('[proveWithKernels] createClientIvcProof completed');
       provingTime = provingTimer.ms();
+
+      // Validate public inputs match tail output before removing them
       this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);
+
+      // Remove public inputs to get ClientIvcProof for the return type
       clientIvcProof = proofWithPublicInputs.removePublicInputs();
-      console.log('[proveWithKernels] clientIvcProof created successfully');
+      console.log('[proveWithKernels] clientIvcProof created successfully (public inputs removed)');
     } else {
       clientIvcProof = ClientIvcProof.random();
     }

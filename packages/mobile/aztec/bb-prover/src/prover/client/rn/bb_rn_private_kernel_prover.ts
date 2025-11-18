@@ -1,9 +1,9 @@
 import { createLogger, type Logger } from '@aztec/foundation/log';
 import type { CircuitSimulator } from '@aztec/simulator/client';
 import type { PrivateExecutionStep } from '@aztec/stdlib/kernel';
-import type { Fr } from '@aztec/foundation/fields';
+import { Fr } from '@aztec/foundation/fields';
 import { ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
-import { Encoder } from 'msgpackr/pack';
+import { Encoder, Decoder } from 'msgpackr';
 import { pack } from 'msgpackr';
 import { ungzip } from 'pako';
 
@@ -216,11 +216,84 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     // PHASE 2: Native proving (ALL processing + proving happens in Rust!)
     const tProveStart = Date.now();
     // console.log(`[Perf][Proof] 🔥 Calling acirProveAztecClientV2 (EVERYTHING native!)...`)
-    const [proof] = await this.api.acirProveAztecClientV2(rawStepsMessagePack);
+    const [proofMsgpack] = await this.api.acirProveAztecClientV2(rawStepsMessagePack);
     const tProveEnd = Date.now();
     // console.log(
     //   `[Perf][Proof] ✅ acirProveAztecClientV2 (ALL native!) ms=${tProveEnd - tProveStart} (${((tProveEnd - tProveStart) / 1000).toFixed(1)}s)`,
     // )
+
+    // PHASE 3: Decode msgpack proof structure
+    const tDecodeStart = Date.now();
+    const decoder = new Decoder({ useRecords: false });
+    const proofData = decoder.decode(Buffer.from(proofMsgpack));
+
+    console.log('[createClientIvcProof] === MSGPACK STRUCTURE DEBUG ===');
+    console.log('[createClientIvcProof] proofData keys:', Object.keys(proofData));
+
+    // C++ returns structure: { mega_proof: Fr[], goblin_proof: { merge_proof, eccvm_proof, translator_proof } }
+    // Handle both camelCase and snake_case naming
+    const megaProof = proofData.megaProof || proofData.mega_proof;
+    const goblinProof = proofData.goblinProof || proofData.goblin_proof;
+
+    if (!megaProof || !goblinProof) {
+      console.error('[createClientIvcProof] proofData structure:', JSON.stringify(proofData, null, 2).slice(0, 500));
+      throw new Error('[createClientIvcProof] Invalid proof structure: missing megaProof or goblinProof');
+    }
+
+    console.log('[createClientIvcProof] megaProof length:', megaProof.length);
+    console.log('[createClientIvcProof] goblinProof keys:', Object.keys(goblinProof));
+
+    // Extract goblin proof components
+    const mergeProof = goblinProof.mergeProof || goblinProof.merge_proof;
+    const eccvmProof = goblinProof.eccvmProof || goblinProof.eccvm_proof;
+    const translatorProof = goblinProof.translatorProof || goblinProof.translator_proof;
+
+    console.log('[createClientIvcProof] mergeProof length:', mergeProof?.length);
+    console.log('[createClientIvcProof] eccvmProof keys:', Object.keys(eccvmProof || {}));
+
+    const preIpaProof = eccvmProof.preIpaProof || eccvmProof.pre_ipa_proof;
+    const ipaProof = eccvmProof.ipaProof || eccvmProof.ipa_proof;
+
+    console.log('[createClientIvcProof] eccvmProof.preIpaProof length:', preIpaProof?.length);
+    console.log('[createClientIvcProof] eccvmProof.ipaProof length:', ipaProof?.length);
+    console.log('[createClientIvcProof] translatorProof length:', translatorProof?.length);
+
+    // Flatten all proof components into a single field array
+    // This matches the barretenberg TypeScript API structure
+    const proofFields = [...megaProof, ...mergeProof, ...preIpaProof, ...ipaProof, ...translatorProof];
+
+    console.log('[createClientIvcProof] Component breakdown:');
+    console.log(`  - megaProof: ${megaProof.length} fields`);
+    console.log(`  - mergeProof: ${mergeProof.length} fields`);
+    console.log(`  - preIpaProof: ${preIpaProof.length} fields`);
+    console.log(`  - ipaProof: ${ipaProof.length} fields`);
+    console.log(`  - translatorProof: ${translatorProof.length} fields`);
+    console.log(`  - TOTAL: ${proofFields.length} fields`);
+
+    console.log(
+      `[Perf][Proof] Decoded msgpack: ${proofFields.length} field elements (${(proofMsgpack.length / 1024).toFixed(2)}KB msgpack)`,
+    );
+
+    // Convert Uint8Array fields to Fr objects
+    // Each field from msgpack is a Uint8Array of 32 bytes, we need Fr objects
+    const frFields: Fr[] = [];
+    for (let i = 0; i < proofFields.length; i++) {
+      const field = proofFields[i];
+      if (field instanceof Uint8Array) {
+        if (field.length !== 32) {
+          throw new Error(`[createClientIvcProof] Field ${i} has invalid length: ${field.length} (expected 32)`);
+        }
+        // Convert Uint8Array to Fr
+        frFields.push(Fr.fromBuffer(Buffer.from(field)));
+      } else {
+        throw new Error(`[createClientIvcProof] Field ${i} has unexpected type: ${typeof field}`);
+      }
+    }
+
+    console.log(`[createClientIvcProof] Converted ${frFields.length} Uint8Array fields to Fr objects`);
+
+    const tDecodeEnd = Date.now();
+    console.log(`[Perf][Proof] ✅ Msgpack decode & flatten: ${tDecodeEnd - tDecodeStart}ms`);
 
     const tTotal = Date.now();
     console.log(
@@ -230,11 +303,27 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     console.log(
       `[Perf][Proof] 🎉 V2 Breakdown: CRS=${tCrsEnd - tCrsStart}ms, Prepare=${
         tPrepareEnd - tPrepareStart
-      }ms, ProveAll=${tProveEnd - tProveStart}ms`,
+      }ms, ProveAll=${tProveEnd - tProveStart}ms, Decode=${tDecodeEnd - tDecodeStart}ms`,
     );
-    // console.log(`[Perf][Proof] Proof size: ${(proof.length / 1024).toFixed(2)}KB`)
 
-    return ClientIvcProofWithPublicInputs.fromBuffer(Buffer.from(proof));
+    // Construct ClientIvcProofWithPublicInputs directly with Fr array
+    // The constructor takes fieldsWithPublicInputs: Fr[]
+    // megaProof already contains public inputs at the beginning, so we pass all fields
+    console.log('[createClientIvcProof] Creating ClientIvcProofWithPublicInputs with Fr[] array...');
+    console.log(`[createClientIvcProof] Total fields: ${frFields.length}`);
+
+    try {
+      const result = new ClientIvcProofWithPublicInputs(frFields);
+      console.log('[createClientIvcProof] ✅ Successfully created ClientIvcProofWithPublicInputs');
+      console.log(`[createClientIvcProof] Public inputs count: ${result.getPublicInputs().length}`);
+      return result;
+    } catch (error) {
+      console.error('[createClientIvcProof] ❌ ERROR in ClientIvcProofWithPublicInputs constructor:');
+      console.error('[createClientIvcProof] Error message:', error instanceof Error ? error.message : error);
+      console.error('[createClientIvcProof] Error stack:', error instanceof Error ? error.stack : 'no stack');
+      console.error('[createClientIvcProof] Fields provided:', frFields.length);
+      throw error;
+    }
   }
 
   // ungzip is used here unlike prove method but its ok since its only for profile mode
