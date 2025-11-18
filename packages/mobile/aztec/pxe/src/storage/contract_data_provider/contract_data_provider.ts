@@ -37,6 +37,18 @@ export class ContractDataProvider {
   // TODO: Update it to be LRU cache so that it doesn't keep all the data all the time.
   #privateFunctionTrees: Map<string, PrivateFunctionsTree> = new Map();
 
+  /** In-memory cache for contract artifacts to avoid repeated DB reads */
+  #artifactCache: Map<string, ContractArtifact> = new Map();
+
+  /** In-memory cache for contract classes to avoid repeated computation */
+  #contractClassCache: Map<string, ContractClass> = new Map();
+
+  /** In-memory cache for contract instances to avoid repeated DB reads */
+  #contractInstanceCache: Map<string, ContractInstanceWithAddress> = new Map();
+
+  /** In-memory cache for function debug metadata to avoid repeated lookups */
+  #debugMetadataCache: Map<string, FunctionDebugMetadata> = new Map();
+
   /** Map from contract address to contract class id */
   #contractClassIdMap: Map<string, Fr> = new Map();
 
@@ -71,12 +83,13 @@ export class ContractDataProvider {
   }
 
   async addContractInstance(contract: ContractInstanceWithAddress): Promise<void> {
-    this.#contractClassIdMap.set(contract.address.toString(), contract.currentContractClassId);
+    const key = contract.address.toString();
+    this.#contractClassIdMap.set(key, contract.currentContractClassId);
 
-    await this.#contractInstances.set(
-      contract.address.toString(),
-      new SerializableContractInstance(contract).toBuffer(),
-    );
+    // Invalidate cache when adding/updating a contract instance
+    this.#contractInstanceCache.delete(key);
+
+    await this.#contractInstances.set(key, new SerializableContractInstance(contract).toBuffer());
   }
 
   // Private getters
@@ -128,20 +141,67 @@ export class ContractDataProvider {
 
   /** Returns a contract instance for a given address. Throws if not found. */
   public async getContractInstance(contractAddress: AztecAddress): Promise<ContractInstanceWithAddress | undefined> {
-    const contract = await this.#contractInstances.getAsync(contractAddress.toString());
-    return contract && SerializableContractInstance.fromBuffer(contract).withAddress(contractAddress);
+    const key = contractAddress.toString();
+
+    // Check in-memory cache first
+    if (this.#contractInstanceCache.has(key)) {
+      return this.#contractInstanceCache.get(key);
+    }
+
+    // Cache miss - read from DB
+    const contract = await this.#contractInstances.getAsync(key);
+    const instance = contract && SerializableContractInstance.fromBuffer(contract).withAddress(contractAddress);
+
+    // Store in cache for future use
+    if (instance) {
+      this.#contractInstanceCache.set(key, instance);
+    }
+
+    return instance;
   }
 
   public async getContractArtifact(contractClassId: Fr): Promise<ContractArtifact | undefined> {
-    const contract = await this.#contractArtifacts.getAsync(contractClassId.toString());
+    const key = contractClassId.toString();
+
+    // Check in-memory cache first
+    if (this.#artifactCache.has(key)) {
+      return this.#artifactCache.get(key);
+    }
+
+    // Cache miss - read from DB
+    const contract = await this.#contractArtifacts.getAsync(key);
     // TODO(@spalladino): AztecAsyncMap lies and returns Uint8Arrays instead of Buffers, hence the extra Buffer.from.
-    return contract && contractArtifactFromBuffer(Buffer.from(contract));
+    const artifact = contract && contractArtifactFromBuffer(Buffer.from(contract));
+
+    // Store in cache for future use
+    if (artifact) {
+      this.#artifactCache.set(key, artifact);
+    }
+
+    return artifact;
   }
 
   /** Returns a contract class for a given class id. Throws if not found. */
   public async getContractClass(contractClassId: Fr): Promise<ContractClass | undefined> {
+    const key = contractClassId.toString();
+
+    // Check cache first
+    if (this.#contractClassCache.has(key)) {
+      return this.#contractClassCache.get(key);
+    }
+
+    // Cache miss - compute contract class
     const artifact = await this.getContractArtifact(contractClassId);
-    return artifact && getContractClassFromArtifact(artifact);
+    if (!artifact) {
+      return undefined;
+    }
+
+    const contractClass = await getContractClassFromArtifact(artifact);
+
+    // Store in cache
+    this.#contractClassCache.set(key, contractClass);
+
+    return contractClass;
   }
 
   public async getContract(
@@ -223,9 +283,22 @@ export class ContractDataProvider {
     contractAddress: AztecAddress,
     selector: FunctionSelector,
   ): Promise<FunctionDebugMetadata | undefined> {
+    // Check cache first
+    const cacheKey = `${contractAddress.toString()}_${selector.toString()}`;
+    if (this.#debugMetadataCache.has(cacheKey)) {
+      return this.#debugMetadataCache.get(cacheKey);
+    }
+
     const artifact = await this.#getContractArtifactByAddress(contractAddress);
     const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector));
-    return fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact);
+    const result = fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact);
+
+    // Cache the result
+    if (result) {
+      this.#debugMetadataCache.set(cacheKey, result);
+    }
+
+    return result;
   }
 
   public async getPublicFunctionDebugMetadata(

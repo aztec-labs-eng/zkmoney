@@ -110,7 +110,26 @@ export class UtilityExecutionOracle implements IMiscOracle, IUtilityExecutionOra
    * @returns - The witness
    */
   public async utilityGetPublicDataWitness(blockNumber: number, leafSlot: Fr): Promise<PublicDataWitness | undefined> {
-    return await this.executionDataProvider.getPublicDataWitness(blockNumber, leafSlot);
+    const cacheKey = `${leafSlot.toString()}_${blockNumber}`;
+
+    // Check cache first
+    if (publicDataWitnessCache.has(cacheKey)) {
+      publicDataWitnessCacheHits++;
+      return publicDataWitnessCache.get(cacheKey);
+    }
+
+    // Cache miss - fetch and store
+    publicDataWitnessCacheMisses++;
+    const t0 = performance.now();
+    const witness = await this.executionDataProvider.getPublicDataWitness(blockNumber, leafSlot);
+    const t1 = performance.now();
+
+    publicDataWitnessCache.set(cacheKey, witness);
+    console.log(
+      `[Perf][Cache][utilityGetPublicDataWitness] Fetched witness in ${(t1 - t0).toFixed(1)}ms for slot ${leafSlot.toString().slice(0, 16)}...`,
+    );
+
+    return witness;
   }
 
   /**
