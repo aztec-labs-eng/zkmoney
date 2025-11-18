@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react"
-import { AccountWallet, AztecNode, PXE } from "@aztec/aztec.js"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ObsidionAuthenticatorService,
   DevModeAuthenticatorService,
   createDevModeAuthenticatorService,
   AUTH_TYPE,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import {
   useAztecContext,
@@ -16,7 +17,7 @@ import {
 } from "@obsidion/front-core"
 
 export const useAuthenticator = () => {
-  const { pxe, aztecNode, currentNetwork } = useAztecContext()
+  const { obsidionWallet, currentNetwork } = useAztecContext()
   const { contractService, obsidionDeployer, getObsidionDeployer } = useContractServiceContext()
   const [devModeAuthenticatorService, setDevModeAuthenticatorService] =
     useState<DevModeAuthenticatorService | null>(null)
@@ -35,6 +36,7 @@ export const useAuthenticator = () => {
         if (!contractService) return
       }
       const service = createDevModeAuthenticatorService({
+        wallet: obsidionWallet,
         deployer: obsidionDeployer,
         browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
       })
@@ -46,7 +48,7 @@ export const useAuthenticator = () => {
 
   useEffect(() => {
     const initAuthenticatorService = async () => {
-      if (!pxe || !aztecNode || !devModeAuthenticatorService) return
+      if (!obsidionWallet || !devModeAuthenticatorService) return
 
       if (currentNetwork?.type === NETWORK.SANDBOX) {
         if (!obsidionDeployer) return
@@ -55,13 +57,12 @@ export const useAuthenticator = () => {
       }
       const currentAccount = await AccountStorage.get().getCurrentAccount()
       if (!currentAccount) return
-      getAuthenticatorService(currentAccount.signKeyConfig.type, pxe, aztecNode, obsidionDeployer)
+      getAuthenticatorService(currentAccount.signKeyConfig.type, obsidionWallet, obsidionDeployer)
     }
     initAuthenticatorService()
   }, [
     devModeAuthenticatorService,
-    pxe,
-    aztecNode,
+    obsidionWallet,
     currentNetwork,
     obsidionDeployer,
     contractService,
@@ -69,15 +70,14 @@ export const useAuthenticator = () => {
 
   async function getAuthenticatorService(
     authType: AUTH_TYPE,
-    pxe: PXE,
-    aztecNode: AztecNode,
-    obsidionDeployer?: AccountWallet,
+    obsidionWallet: ObsidionWallet,
+    obsidionDeployer?: BaseAccount,
   ) {
     let service
 
     const network = await NetworkStorage.get().getNetwork()
     if (network?.type === NETWORK.SANDBOX && !obsidionDeployer) {
-      obsidionDeployer = await getObsidionDeployer(pxe, aztecNode)
+      obsidionDeployer = await getObsidionDeployer(obsidionWallet)
     }
 
     // Only support DEV mode for mobile
@@ -85,6 +85,7 @@ export const useAuthenticator = () => {
       service =
         devModeAuthenticatorService ??
         createDevModeAuthenticatorService({
+          wallet: obsidionWallet,
           deployer: obsidionDeployer,
           browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
         })
@@ -95,6 +96,7 @@ export const useAuthenticator = () => {
       service =
         devModeAuthenticatorService ??
         createDevModeAuthenticatorService({
+          wallet: obsidionWallet,
           deployer: obsidionDeployer,
           browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
         })

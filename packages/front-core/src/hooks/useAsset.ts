@@ -111,83 +111,85 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     const { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
       options
 
-    const _tokenService = options.tokenService ?? tokenService
+    console.log("temp skipping loadAssets")
+    return
+    // const _tokenService = options.tokenService ?? tokenService
 
-    if ((!_tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
-      console.log(
-        "Skipping loadAssets...",
-        "((!_tokenService && !onlyLocal): ",
-        !_tokenService && !onlyLocal,
-        "(assetsLoading && !bypassLoadingCheck): ",
-        assetsLoading && !bypassLoadingCheck,
-      )
-      return
-    }
+    // if ((!_tokenService && !onlyLocal) || (assetsLoading && !bypassLoadingCheck)) {
+    //   console.log(
+    //     "Skipping loadAssets...",
+    //     "((!_tokenService && !onlyLocal): ",
+    //     !_tokenService && !onlyLocal,
+    //     "(assetsLoading && !bypassLoadingCheck): ",
+    //     assetsLoading && !bypassLoadingCheck,
+    //   )
+    //   return
+    // }
 
-    console.log("loadAssets w/ options: ", options)
-    bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
-    const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
-    setAssetsLoading(true)
+    // // console.log("loadAssets w/ options: ", options)
+    // bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
+    // const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
+    // setAssetsLoading(true)
 
-    let accountCompAddress
+    // let accountCompAddress
 
-    if (_tokenService) {
-      accountCompAddress = _tokenService.account.getCompleteAddress().toString()
-    } else if (!_tokenService && onlyLocal) {
-      const accountFromStorage = await AccountStorage.get().getCurrentAccount()
-      if (!accountFromStorage) {
-        setAssetsLoading(false)
-        return
-      }
-      accountCompAddress = accountFromStorage.completeAddress
-    } else {
-      return
-    }
+    // if (_tokenService) {
+    //   accountCompAddress = _tokenService.account.getCompleteAddress().toString()
+    // } else if (!_tokenService && onlyLocal) {
+    //   const accountFromStorage = await AccountStorage.get().getCurrentAccount()
+    //   if (!accountFromStorage) {
+    //     setAssetsLoading(false)
+    //     return
+    //   }
+    //   accountCompAddress = accountFromStorage.completeAddress
+    // } else {
+    //   return
+    // }
 
-    if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
-      return
+    // if (_tokenService && !(await checkIsSameAccount(await compAddrToAztecAddr(accountCompAddress))))
+    //   return
 
-    // Get all tokens, not just current account tokens
-    let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
+    // // Get all tokens, not just current account tokens
+    // let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
 
-    // if testnet, push faucet assets to tokens (avoiding duplicates)
-    if (await NetworkStorage.get().isProd()) {
-      tokensToLoad = await addFaucetAssetsOnTestnet(
-        tokensToLoad,
-        tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
-      )
-    }
+    // // if testnet, push faucet assets to tokens (avoiding duplicates)
+    // if (await NetworkStorage.get().isProd()) {
+    //   tokensToLoad = await addFaucetAssetsOnTestnet(
+    //     tokensToLoad,
+    //     tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
+    //   )
+    // }
 
-    // Update asset prices
-    await updateAssetPrices()
+    // // Update asset prices
+    // await updateAssetPrices()
 
-    if (tokensToLoad.length === 0) {
-      setAssets([])
-      setAssetsLoading(false)
-      return
-    }
+    // if (tokensToLoad.length === 0) {
+    //   setAssets([])
+    //   setAssetsLoading(false)
+    //   return
+    // }
 
-    if (skipLocal && !onlyLocal) {
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only on-chain
-    } else if (!skipLocal && onlyLocal) {
-      getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only local storage
-    } else if (!skipLocal && !onlyLocal) {
-      getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService, onlyPrivateOrPublic)
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
-    }
+    // if (skipLocal && !onlyLocal) {
+    //   await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only on-chain
+    // } else if (!skipLocal && onlyLocal) {
+    //   getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only local storage
+    // } else if (!skipLocal && !onlyLocal) {
+    //   getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+    //   await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+    // }
 
-    // if there is another call overriding current call, return w/o setting assetsLoading to false
-    if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
+    // // if there is another call overriding current call, return w/o setting assetsLoading to false
+    // if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
 
-    // loadAsset w/ onlyLocal always comes w/ subsequent loadAssets for on-chain balance fetching. no need to set assetsLoading to false
-    if (onlyLocal) return
+    // // loadAsset w/ onlyLocal always comes w/ subsequent loadAssets for on-chain balance fetching. no need to set assetsLoading to false
+    // if (onlyLocal) return
 
-    setAssetsLoading(false)
+    // setAssetsLoading(false)
 
-    // if this call is last call happening atm, reset bypassLoadingCheckCounter
-    if (currentBypassLoadingCheckCounter === bypassLoadingCheckCounter) {
-      bypassLoadingCheckCounter = 0
-    }
+    // // if this call is last call happening atm, reset bypassLoadingCheckCounter
+    // if (currentBypassLoadingCheckCounter === bypassLoadingCheckCounter) {
+    //   bypassLoadingCheckCounter = 0
+    // }
   }
 
   const getAssets = async (

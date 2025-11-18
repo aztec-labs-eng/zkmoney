@@ -138,7 +138,7 @@ export class TokenService extends EventEmitter {
         })
         .wait({ timeout: TESTNET_TIMEOUT })
 
-      this.contractService.setContractAddress(
+      await this.contractService.setContractAddress(
         DEFAULT_CONTRACTS.tokenDripper,
         dripper.contract.address,
       )
@@ -201,7 +201,7 @@ export class TokenService extends EventEmitter {
           timeout: TESTNET_TIMEOUT,
         })
 
-      this.contractService.setContractAddress(symbol as ContractName, deploy.contract.address)
+      await this.contractService.setContractAddress(symbol as ContractName, deploy.contract.address)
 
       return deploy.contract as TokenContract
     } catch (error) {
@@ -666,7 +666,11 @@ export class TokenService extends EventEmitter {
     if (!artifact) {
       throw new Error("Artifact not found")
     }
-    return this.contractService.getContractWithArtifactAndAddress(address, this.wallet, artifact)
+    return await this.contractService.getContractWithArtifactAndAddress(
+      address,
+      this.wallet,
+      artifact,
+    )
   }
 
   public async fetchTokenInformation(token: Token | string) {

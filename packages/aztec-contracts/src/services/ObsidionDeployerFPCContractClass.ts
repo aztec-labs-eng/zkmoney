@@ -152,9 +152,9 @@ async function _getObsidionDeployerFPCWallet(
     signingPrivateKey =
       signingPrivateKey ??
       GrumpkinScalar.fromString(
-        contractService.getMyscContractData(
+        (await contractService.getMyscContractData(
           MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-        ) as string,
+        )) as string,
       )
   }
 

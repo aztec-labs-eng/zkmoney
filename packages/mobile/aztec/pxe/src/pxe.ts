@@ -373,6 +373,7 @@ export class PXE {
     privateExecutionResult: PrivateExecutionResult,
     config: PrivateKernelExecutionProverConfig,
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
+    console.log('#prove called');
     const simulationAnchorBlock = privateExecutionResult.getSimulationAnchorBlockNumber();
     const kernelOracle = new PrivateKernelOracleImpl(
       this.contractDataProvider,
@@ -712,6 +713,8 @@ export class PXE {
         const syncTime = syncTimer.ms();
         const contractFunctionSimulator = this.#getSimulatorForTx();
         privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest);
+        const t3 = Date.now();
+        console.log(`[Perf][ProveTx] 2️⃣ #executePrivate ms=${t3 - t2})`);
 
         const tProveStart = Date.now();
         const {
@@ -915,7 +918,10 @@ export class PXE {
         const skipKernels = overrides?.contracts !== undefined && Object.keys(overrides.contracts ?? {}).length > 0;
 
         // Execution of private functions only; no proving, and no kernel logic.
+        const t0 = Date.now();
         const privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest, scopes);
+        const t1 = Date.now();
+        console.log(`[Perf][SimulateTx] 1️⃣ executePrivate ms=${t1 - t0})`);
 
         let publicInputs: PrivateKernelTailCircuitPublicInputs | undefined;
         let executionSteps: PrivateExecutionStep[] = [];
@@ -941,8 +947,43 @@ export class PXE {
           }));
         }
 
+        console.log('[PXE.simulateTx] Creating PrivateSimulationResult...');
         const privateSimulationResult = new PrivateSimulationResult(privateExecutionResult, publicInputs);
+        console.log('[PXE.simulateTx] About to call toSimulatedTx()...');
+
+        // Check if publicInputs is still intact
+        try {
+          const testBuffer = publicInputs.toBuffer();
+          console.log(
+            '[PXE.simulateTx] publicInputs.toBuffer() BEFORE toSimulatedTx() - SUCCESS, length:',
+            testBuffer.length,
+          );
+        } catch (err) {
+          console.error(
+            '[PXE.simulateTx] publicInputs.toBuffer() BEFORE toSimulatedTx() - FAILED:',
+            (err as Error).message,
+          );
+          throw err;
+        }
+
         const simulatedTx = await privateSimulationResult.toSimulatedTx();
+        console.log('[PXE.simulateTx] toSimulatedTx() completed successfully');
+
+        // Check again after
+        try {
+          const testBuffer2 = publicInputs.toBuffer();
+          console.log(
+            '[PXE.simulateTx] publicInputs.toBuffer() AFTER toSimulatedTx() - SUCCESS, length:',
+            testBuffer2.length,
+          );
+        } catch (err) {
+          console.error(
+            '[PXE.simulateTx] publicInputs.toBuffer() AFTER toSimulatedTx() - FAILED:',
+            (err as Error).message,
+          );
+          throw err;
+        }
+
         let publicSimulationTime: number | undefined;
         let publicOutput: PublicSimulationOutput | undefined;
         if (simulatePublic && publicInputs.forPublic) {

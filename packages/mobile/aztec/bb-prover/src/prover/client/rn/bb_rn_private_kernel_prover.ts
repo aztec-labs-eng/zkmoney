@@ -188,13 +188,14 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
   public override async createClientIvcProof(
     executionSteps: PrivateExecutionStep[],
   ): Promise<ClientIvcProofWithPublicInputs> {
+    console.log('createClientIvcProof...');
     const t0 = Date.now();
 
     // Initialize CRS if not already done
     const tCrsStart = Date.now();
     await this.ensureCRSInitialized();
     const tCrsEnd = Date.now();
-    // console.log(`[Perf][Proof] CRS init ms=${tCrsEnd - tCrsStart} (cached=${this.crsInitialized})`)
+    console.log(`[Perf][Proof] CRS init ms=${tCrsEnd - tCrsStart} (cached=${this.crsInitialized})`);
 
     this.log.info(`Generating Client IVC proof (V2 OPTIMIZED)`);
     // console.log(
@@ -210,9 +211,7 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     const rawStepsMessagePack = prepareStepsForNativeV2(executionSteps);
 
     const tPrepareEnd = Date.now();
-    // console.log(
-    //   `[Perf][Proof] ✅ prepareStepsForNativeV2 ms=${tPrepareEnd - tPrepareStart} (vs ~4000ms in old path!)`,
-    // )
+    console.log(`[Perf][Proof] ✅ prepareStepsForNativeV2 ms=${tPrepareEnd - tPrepareStart} (vs ~4000ms in old path!)`);
 
     // PHASE 2: Native proving (ALL processing + proving happens in Rust!)
     const tProveStart = Date.now();

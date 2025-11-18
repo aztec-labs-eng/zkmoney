@@ -26,6 +26,13 @@
     }
   },
   "include": ["src"],
-  "exclude": ["node_modules", "src/**/*.test.ts"],
+  "exclude": [
+    "node_modules",
+    "src/**/*.test.ts",
+    "src/**/*tester.ts",
+    "src/**/fixtures/**",
+    "src/**/test/**",
+    "src/**/testing.ts"
+  ],
   "references": [{ "path": "../../noir/acvm_rn_js" }]
 }

@@ -84,14 +84,23 @@ config.resolver.sourceExts = [...(config.resolver.sourceExts || []), "mjs"]
 
 // Node.js polyfills
 config.resolver.extraNodeModules = {
-  assert: require.resolve("assert"),
-  util: require.resolve("util"),
-  buffer: require.resolve("buffer"),
-  process: require.resolve("process/browser"),
-  path: require.resolve("path-browserify"),
-  fs: require.resolve("./mocks/fs-mock.js"),
-  crypto: require.resolve("./mocks/crypto-mock.js"),
-  tty: require.resolve("tty-browserify"),
+  // polyfills
+  "assert": require.resolve("assert"),
+  "buffer": require.resolve("buffer"),
+  "process": require.resolve("process/browser"),
+  "path": require.resolve("path-browserify"),
+  "tty": require.resolve("tty-browserify"),
+  "os": require.resolve("os-browserify/browser"),
+
+  // mock modules
+  "fs": require.resolve("./mocks/fs-mock.js"),
+  "crypto": require.resolve("./mocks/crypto-mock.js"),
+  "util": require.resolve("./mocks/node-util-mock.js"),
+  "util/types": require.resolve("./mocks/util-types-mock.js"),
+  "node:util": require.resolve("./mocks/node-util-mock.js"),
+  "child_process": require.resolve("./mocks/child_process-empty.js"),
+  "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
+  "module": require.resolve("./mocks/module-mock.js"),
 }
 
 // Helper to create blockList regex from paths

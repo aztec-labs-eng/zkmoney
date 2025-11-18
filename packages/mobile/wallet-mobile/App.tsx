@@ -77,7 +77,6 @@ import {
 
 // Import our React Native storage provider and components
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
-import { testKVStore } from "./test-kv-store"
 
 // Import SQLite for PXE storage
 // import { open } from "@op-engineering/op-sqlite"
@@ -93,9 +92,6 @@ const asyncStorageAdapter = new AsyncStorageAdapter()
 const contractServiceStorage = new MobileContractServiceStorage("testnet")
 import { MainPage } from "./src/components"
 import { useAuthenticator, useCommunicator } from "./src/hooks"
-import { testACVM } from "./test-acvm"
-import { testSimulation } from "./test-simulation"
-import { createAztecNodeClient } from "@aztec/aztec.js"
 
 // Mock hooks for React Native (we'll implement these properly later)
 const useWindowDimensions = () => ({ width: 375, height: 812 })

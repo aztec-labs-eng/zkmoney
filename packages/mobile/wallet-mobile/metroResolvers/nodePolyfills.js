@@ -14,6 +14,14 @@ const tryResolveNodePolyfill = (moduleName) => {
     }
   }
 
+  // Handle util/types - used by @aztec/native in msgpack_channel.js
+  if (moduleName === "util/types") {
+    return {
+      filePath: path.resolve(__dirname, "../mocks/util-types-mock.js"),
+      type: "sourceFile",
+    }
+  }
+
   // if i removed svelte resolver, below error will be thrown:
   // obsidion-wallet/node_modules/.pnpm/svelte@5.43.4/node_modules/svelte/src/internal/client/reactivity/effects.js:36:8: Unable to resolve module #client/constants
   // from obsidion-wallet/node_modules/.pnpm/svelte@5.43.4/node_modules/svelte/src/internal/client/reactivity/effects.js:

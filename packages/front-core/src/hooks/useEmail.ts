@@ -69,7 +69,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
   useEffect(() => {
     const initEmailService = async () => {
-      console.log("initEmailService", obsidionWallet, obsidionDeployer, obsidionAccount)
+      // console.log("initEmailService", obsidionWallet, obsidionDeployer, obsidionAccount)
       if (!obsidionWallet || !obsidionDeployer) return
 
       try {

@@ -1,5 +1,4 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { AztecAddress, ContractArtifact, ContractInstanceWithAddress } from "@aztec/aztec.js"
 import {
   ContractName,
   IContractServiceStorage,
@@ -8,6 +7,9 @@ import {
   CONTRACT_SERVICE_VERSION,
   NetworkMap,
 } from "@obsidion/sdk"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 
 export class MobileContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()

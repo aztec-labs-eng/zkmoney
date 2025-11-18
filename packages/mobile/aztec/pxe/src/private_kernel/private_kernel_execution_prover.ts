@@ -281,11 +281,49 @@ export class PrivateKernelExecutionProver {
     );
 
     const witgenTimer = new Timer();
+    console.log('[proveWithKernels] About to call simulateTail/generateTailOutput...');
     const tailOutput = generateWitnesses
       ? await this.proofCreator.generateTailOutput(privateInputs)
       : await this.proofCreator.simulateTail(privateInputs);
+    console.log('[proveWithKernels] simulateTail/generateTailOutput completed');
 
-    executionSteps.push({
+    // Inspect tailOutput for Uint8Arrays (including class instances!)
+    const inspectTailOutput = (obj: any, path = 'tailOutput', depth = 0): void => {
+      if (depth > 10) return; // Prevent infinite recursion
+      if (obj === null || obj === undefined) return;
+      if (obj instanceof Uint8Array) {
+        console.log(`[FOUND Uint8Array in tailOutput] at ${path}: length=${obj.length}`);
+        return;
+      }
+      if (Buffer.isBuffer(obj)) {
+        console.log(`[FOUND Buffer in tailOutput] at ${path}: length=${obj.length}`);
+        return;
+      }
+      if (Array.isArray(obj)) {
+        obj.forEach((item, idx) => inspectTailOutput(item, `${path}[${idx}]`, depth + 1));
+        return;
+      }
+      // Inspect ALL objects (including class instances), but skip primitive wrappers
+      if (typeof obj === 'object' && !(obj instanceof Date) && !(obj instanceof RegExp)) {
+        for (const key in obj) {
+          try {
+            inspectTailOutput(obj[key], `${path}.${key}`, depth + 1);
+          } catch (e) {
+            // Skip properties that throw on access
+          }
+        }
+      }
+    };
+    console.log('[proveWithKernels] Inspecting tailOutput for Uint8Arrays (DEEP)...');
+    // inspectTailOutput(tailOutput);
+    console.log('[proveWithKernels] Deep inspection complete');
+
+    console.log('[proveWithKernels] NOW inspecting tailOutput.publicInputs specifically...');
+    inspectTailOutput(tailOutput.publicInputs, 'tailOutput.publicInputs');
+    console.log('[proveWithKernels] publicInputs inspection complete');
+
+    console.log('[proveWithKernels] Creating execution step for tail...');
+    const executionStep = {
       functionName: 'private_kernel_tail',
       bytecode: tailOutput.bytecode,
       witness: tailOutput.outputWitness,
@@ -293,10 +331,24 @@ export class PrivateKernelExecutionProver {
       timings: {
         witgen: witgenTimer.ms(),
       },
-    });
+    };
+    console.log('[proveWithKernels] Execution step object created, about to push...');
+    executionSteps.push(executionStep);
+    console.log('[proveWithKernels] Execution step pushed to array');
+
+    // Check if tailOutput.publicInputs is still intact
+    console.log('[proveWithKernels] Checking if tailOutput.publicInputs is still intact...');
+    try {
+      const testBuffer = tailOutput.publicInputs.toBuffer();
+      console.log('[proveWithKernels] tailOutput.publicInputs.toBuffer() SUCCEEDED, length:', testBuffer.length);
+    } catch (err) {
+      console.error('[proveWithKernels] tailOutput.publicInputs.toBuffer() FAILED:', (err as Error).message);
+      throw err;
+    }
 
     // Hiding circuit is only executed if we are generating witnesses.
     // For simulation, we can end with the tail, since the hiding circuit will simply return the same tail output.
+    console.log('generateWitnesses: ', generateWitnesses);
     if (generateWitnesses) {
       const previousKernelVkData = await this.getVkData(tailOutput.verificationKey);
 
@@ -327,6 +379,7 @@ export class PrivateKernelExecutionProver {
       });
     }
 
+    console.log('profileMode: ', profileMode);
     if (profileMode == 'gates' || profileMode == 'full') {
       for (const entry of executionSteps) {
         const gateCountTimer = new Timer();
@@ -350,15 +403,62 @@ export class PrivateKernelExecutionProver {
     let clientIvcProof: ClientIvcProof;
     // TODO(#7368) how do we 'bincode' encode these inputs?
     let provingTime;
+    console.log('skipProofGeneration: ', skipProofGeneration);
     if (!skipProofGeneration) {
+      console.log('[proveWithKernels] About to call createClientIvcProof with', executionSteps.length, 'steps');
+
+      // Inspect executionSteps before passing to createClientIvcProof
+      const inspectSteps = (obj: any, path = 'executionSteps'): void => {
+        if (obj === null || obj === undefined) return;
+        if (obj instanceof Uint8Array) {
+          // console.log(`[FOUND Uint8Array in executionSteps] at ${path}: length=${obj.length}`);
+          return;
+        }
+        if (Array.isArray(obj)) {
+          obj.forEach((item, idx) => inspectSteps(item, `${path}[${idx}]`));
+          return;
+        }
+        if (typeof obj === 'object' && obj.constructor === Object) {
+          for (const key in obj) {
+            inspectSteps(obj[key], `${path}.${key}`);
+          }
+        }
+      };
+      console.log('[proveWithKernels] Inspecting executionSteps for Uint8Arrays...');
+      inspectSteps(executionSteps);
+      console.log('[proveWithKernels] executionSteps inspection complete');
+
       const provingTimer = new Timer();
+      console.log('[proveWithKernels] Calling createClientIvcProof NOW...');
       const proofWithPublicInputs = await this.proofCreator.createClientIvcProof(executionSteps);
+      console.log('[proveWithKernels] createClientIvcProof completed');
       provingTime = provingTimer.ms();
       this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);
       clientIvcProof = proofWithPublicInputs.removePublicInputs();
+      console.log('[proveWithKernels] clientIvcProof created successfully');
     } else {
       clientIvcProof = ClientIvcProof.random();
     }
+
+    console.log('[proveWithKernels] About to return result, inspecting tailOutput.publicInputs...');
+    const inspectPublicInputs = (obj: any, path = 'publicInputs'): void => {
+      if (obj === null || obj === undefined) return;
+      if (obj instanceof Uint8Array) {
+        console.log(`[FOUND Uint8Array in RETURN publicInputs] at ${path}: length=${obj.length}`);
+        return;
+      }
+      if (Array.isArray(obj)) {
+        obj.forEach((item, idx) => inspectPublicInputs(item, `${path}[${idx}]`));
+        return;
+      }
+      if (typeof obj === 'object' && obj.constructor === Object) {
+        for (const key in obj) {
+          inspectPublicInputs(obj[key], `${path}.${key}`);
+        }
+      }
+    };
+    inspectPublicInputs(tailOutput.publicInputs);
+    console.log('[proveWithKernels] Returning result NOW');
 
     return {
       publicInputs: tailOutput.publicInputs,

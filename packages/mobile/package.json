@@ -25,5 +25,8 @@
       "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
       "@obsidion/sdk": "workspace:../obsidion/aztec-contracts-mobile"
     }
+  },
+  "dependencies": {
+    "os-browserify": "^0.3.0"
   }
-}  
+}

@@ -2,15 +2,6 @@
 
 set -e
 
-# # Avoid Yarn during CMake build
-# export BUILD_NODEJS=OFF
-# export BB_SKIP_NODEJS=1
-# export CMAKE_ARGS="$CMAKE_ARGS -DBUILD_NODEJS=OFF"
-
-# # Disable Yarn's immutable mode (if Yarn still executes)
-# export YARN_ENABLE_IMMUTABLE_INSTALLS=0
-# export YARN_ENABLE_GLOBAL_CACHE=0
-
 # Parse build target parameter
 BUILD_TARGET="${1:-ios}"  # Default to mac if no parameter provided
 
@@ -86,21 +77,23 @@ XCODE_CLANG=$(xcrun --find clang)
 XCODE_CLANGXX=$(xcrun --find clang++)
 
 if command -v sccache &> /dev/null; then
-    echo "✅ sccache detected - enabling compilation caching"
+    echo "✅ sccache detected - using target-specific cache key"
     export RUSTC_WRAPPER=sccache
     # Use the full path to Xcode's clang with sccache
     export CC="sccache $XCODE_CLANG"
     export CXX="sccache $XCODE_CLANGXX"
     
-    # Configure sccache
+    # CRITICAL: Key cache by target to prevent simulator/device object mixups
+    # sccache doesn't properly key on -mios-simulator-version-min vs -miphoneos-version-min
+    # so we manually separate caches per RUST_TARGET
+    export SCCACHE_CACHE_KEY_PREFIX="$RUST_TARGET"
     export SCCACHE_CACHE_SIZE="10G"
     export SCCACHE_DIR="$HOME/.cache/sccache"
     
     echo "📊 Current sccache stats:"
     sccache --show-stats
     
-    # Show which clang is being used
-    echo "🔧 Using Xcode clang: $XCODE_CLANG"
+    echo "🔧 Using Xcode clang with sccache (key: $RUST_TARGET): $XCODE_CLANG"
 else
     echo "❌ sccache not found - install with 'brew install sccache'"
     echo "   Using native Xcode clang without caching"
@@ -132,15 +125,24 @@ unset CXXFLAGS
 
 echo "🧹 Using conservative settings to avoid linker issues"
 
-# Add after line 126 where LDFLAGS is unset:
-unset LDFLAGS
-unset CFLAGS  
-unset CXXFLAGS
-
-# Add explicit deployment target flags for C/C++ compilation
-export CFLAGS="-mios-simulator-version-min=15.1"
-export CXXFLAGS="-mios-simulator-version-min=15.1"
-export LDFLAGS="-mios-simulator-version-min=15.1"
+# Set explicit deployment target flags for C/C++/LD per platform
+case "$BUILD_TARGET" in
+  "ios_sim")
+    export CFLAGS="-mios-simulator-version-min=$DEPLOYMENT_TARGET_VALUE"
+    export CXXFLAGS="-mios-simulator-version-min=$DEPLOYMENT_TARGET_VALUE"
+    export LDFLAGS="-mios-simulator-version-min=$DEPLOYMENT_TARGET_VALUE"
+    ;;
+  "ios")
+    export CFLAGS="-miphoneos-version-min=$DEPLOYMENT_TARGET_VALUE"
+    export CXXFLAGS="-miphoneos-version-min=$DEPLOYMENT_TARGET_VALUE"
+    export LDFLAGS="-miphoneos-version-min=$DEPLOYMENT_TARGET_VALUE"
+    ;;
+  "mac")
+    export CFLAGS="-mmacosx-version-min=$DEPLOYMENT_TARGET_VALUE"
+    export CXXFLAGS="-mmacosx-version-min=$DEPLOYMENT_TARGET_VALUE"
+    export LDFLAGS="-mmacosx-version-min=$DEPLOYMENT_TARGET_VALUE"
+    ;;
+esac
 
 # Clean everything to start fresh
 rm -f lib/libbbrn.a

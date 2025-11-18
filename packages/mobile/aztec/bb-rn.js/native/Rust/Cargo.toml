@@ -9,7 +9,7 @@ edition = "2021"
 crate-type = ["staticlib"]
 
 [dependencies]
-# bb_rs = { git = "https://github.com/zkpassport/aztec-packages", branch = "3.0.0-devnet.2" }
+# bb_rs = { git = "https://github.com/zkpassport/aztec-packages", branch = "pr/obsidion-mobile-devnet" }
 bb_rs = { path = "../../../../../../../aztec-packages/barretenberg/bb_rs" }
 thiserror = "1.0.58"
 tracing = "0.1"

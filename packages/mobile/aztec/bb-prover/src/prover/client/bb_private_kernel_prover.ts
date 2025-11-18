@@ -217,11 +217,26 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
       witnessType: outputWitness?.witness?.constructor?.name,
       witnessSize: outputWitness?.witness?.size,
       outputWitnessKeys: Object.keys(outputWitness || {}),
+      hasWitnessBinary: 'witnessBinary' in (outputWitness || {}),
+      witnessBinaryType: typeof (outputWitness as any)?.witnessBinary,
+      witnessBinaryLength: (outputWitness as any)?.witnessBinary?.length,
     });
-    const output = await convertOutputs(outputWitness.witness, compiledCircuit.abi);
+
+    console.log('[BBPrivateKernelProver] About to call convertOutputs with:', {
+      passingEntireObject: true,
+      circuitType,
+    });
+
+    // ⚡ OPTIMIZATION: Pass entire outputWitness object to enable binary path
+    // If witnessBinary is present, convertOutputs will use it directly (saves ~130ms!)
+    const output = await convertOutputs(outputWitness as any, compiledCircuit.abi);
+    console.log(`[BBPrivateKernelProver.simulateCircuitOutput] Output received, success!`);
     const t3 = Date.now();
+    console.log('1');
     const abiEncodeMs = t1 - t0;
+    console.log('2');
     const execMs = (outputWitness as any).duration ?? t2 - t1;
+    console.log('3');
     const abiDecodeMs = t3 - t2;
     this.log.info(
       `[Perf][Kernel][simulate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
@@ -242,7 +257,46 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
       outputSize: output.toBuffer().length,
     } satisfies CircuitSimulationStats);
 
-    return this.makeEmptyKernelSimulateOutput<O>(output, circuitType);
+    console.log('[BBPrivateKernelProver] About to call output.toBuffer()...');
+    try {
+      const outputBuffer = output.toBuffer();
+      console.log('[BBPrivateKernelProver] output.toBuffer() succeeded, length:', outputBuffer.length);
+    } catch (err) {
+      console.error('[BBPrivateKernelProver] output.toBuffer() FAILED:', err);
+      console.error('[BBPrivateKernelProver] Error stack:', (err as Error).stack);
+      throw err;
+    }
+
+    console.log('[BBPrivateKernelProver] About to call makeEmptyKernelSimulateOutput...');
+    const kernelOutput = await this.makeEmptyKernelSimulateOutput<O>(output, circuitType);
+    console.log('[BBPrivateKernelProver] makeEmptyKernelSimulateOutput returned');
+
+    // Deep inspection to find Uint8Arrays in the output
+    const inspectForUint8Arrays = (obj: any, path = 'kernelOutput'): void => {
+      if (obj === null || obj === undefined) return;
+
+      if (obj instanceof Uint8Array) {
+        // console.log(`[FOUND Uint8Array] at ${path}: length=${obj.length}`);
+        return;
+      }
+
+      if (Array.isArray(obj)) {
+        obj.forEach((item, idx) => inspectForUint8Arrays(item, `${path}[${idx}]`));
+        return;
+      }
+
+      if (typeof obj === 'object') {
+        for (const key in obj) {
+          inspectForUint8Arrays(obj[key], `${path}.${key}`);
+        }
+      }
+    };
+
+    console.log('[BBPrivateKernelProver] Inspecting kernelOutput for Uint8Arrays...');
+    inspectForUint8Arrays(kernelOutput);
+    console.log('[BBPrivateKernelProver] Returning kernelOutput');
+
+    return kernelOutput;
   }
 
   public async generateCircuitOutput<

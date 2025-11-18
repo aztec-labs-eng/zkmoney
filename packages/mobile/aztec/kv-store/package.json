@@ -5,8 +5,6 @@
   "main": "./dest/index.js",
   "exports": {
     ".": "./dest/interfaces/index.js",
-    "./lmdb": "./dest/lmdb/index.js",
-    "./lmdb-v2": "./dest/lmdb-v2/index.js",
     "./indexeddb": "./dest/indexeddb/index.js",
     "./sqlite": "./dest/sqlite/index.js",
     "./stores": "./dest/stores/index.js",

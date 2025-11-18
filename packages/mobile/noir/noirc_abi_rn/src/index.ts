@@ -102,6 +102,7 @@ function toArrayBuffer(data: Uint8Array): ArrayBuffer {
  * @returns Binary buffer with all witness entries
  */
 function witnessMapToBytes(witness: Map<number, string>): Uint8Array {
+  console.log("")
   const entries = Array.from(witness.entries())
   const buffer = new Uint8Array(entries.length * 36) // 4 bytes index + 32 bytes value
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
@@ -305,6 +306,7 @@ async function serializeWitnessJSI(witnessMap: WitnessMap): Promise<Uint8Array> 
  * Uses MessagePack + zero-copy ArrayBuffer to eliminate JSON overhead
  */
 async function abiEncodeJSI(abi: any, inputs: Record<string, any>): Promise<WitnessMap> {
+  console.log("abiEncodeJSI")
   if (!hasJSI || !jsi) {
     throw new Error("JSI not available")
   }
@@ -379,6 +381,7 @@ async function abiEncodeJSI(abi: any, inputs: Record<string, any>): Promise<Witn
  * This is the ultimate fast-path for protocol circuits that return binary witness.
  */
 async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<any> {
+  console.log("abiDecodeBinaryJSI")
   if (!hasJSI || !jsi) {
     throw new Error("JSI not available")
   }
@@ -426,6 +429,7 @@ async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<
     `[abiDecodeBinaryJSI] JS PERF: total=${total_ms.toFixed(1)}ms | abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms witness_encode=${witness_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms`,
   )
 
+  console.log("[abiDecodeBinaryJSI] Returning result with keys:", Object.keys(result))
   return result
 }
 
@@ -434,11 +438,14 @@ async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<
  * Uses MessagePack + zero-copy ArrayBuffer to eliminate JSON overhead
  */
 async function abiDecodeJSI(abi: any, witnessMap: WitnessMap): Promise<any> {
+  console.log("abiDecodeJSI")
   if (!hasJSI || !jsi) {
     throw new Error("JSI not available")
   }
 
+  console.log("1")
   const t_start = performance.now()
+  console.log("2")
 
   // console.log(
   //   `[abiDecodeJSI] Starting with ABI (${JSON.stringify(abi).length} bytes) and ${witnessMap.size} witness pairs`,
@@ -446,26 +453,38 @@ async function abiDecodeJSI(abi: any, witnessMap: WitnessMap): Promise<any> {
 
   // Convert WitnessMap to binary format (FAST! ~200ms instead of 7000ms for msgpack encoding)
   const t1 = performance.now()
+  console.log("3")
   const witnessBinary = witnessMapToBytes(witnessMap)
+  console.log("4")
   const witness_to_binary_ms = performance.now() - t1
 
+  console.log("5")
   // Convert ABI to binary format too!
   const t2 = performance.now()
+  console.log("6")
   const binaryAbi = convertHexStringsToBinary(abi)
+  console.log("7")
   const abi_to_binary_ms = performance.now() - t2
 
   // Encode to MessagePack (using configured encoder)
   const t3 = performance.now()
+  console.log("8")
   const abiMsgpack = encoder.encode(binaryAbi)
+  console.log("9")
   const abi_encode_ms = performance.now() - t3
 
   const t4 = performance.now()
+  console.log("10")
   const witnessMsgpack = encoder.encode(witnessBinary)
+  console.log("11")
   const witness_encode_ms = performance.now() - t4
 
   const t5 = performance.now()
+  console.log("12")
   const abiMsgpackAB = toArrayBuffer(abiMsgpack)
+  console.log("13")
   const witnessMsgpackAB = toArrayBuffer(witnessMsgpack)
+  console.log("14")
   const to_arraybuffer_ms = performance.now() - t5
 
   // console.log(
@@ -476,11 +495,14 @@ async function abiDecodeJSI(abi: any, witnessMap: WitnessMap): Promise<any> {
   const t6 = performance.now()
   const resultAB = await jsi.abiDecodeJSI(abiMsgpackAB, witnessMsgpackAB)
   const jsi_call_ms = performance.now() - t6
+  console.log("15")
   // console.log(`[abiDecodeJSI] JSI returned: ${resultAB.byteLength} bytes`)
 
   // Decode MessagePack result {inputs, return_value} (using configured decoder)
   const t7 = performance.now()
+  console.log("16")
   const result = decoder.decode(new Uint8Array(resultAB))
+  console.log("17")
   const result_decode_ms = performance.now() - t7
 
   const total_ms = performance.now() - t_start

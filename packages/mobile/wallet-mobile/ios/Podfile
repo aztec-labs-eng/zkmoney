@@ -231,7 +231,17 @@ target 'walletmobile' do
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
         config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+        # Exclude unavailable simulator arch (x86_64) since our XCFrameworks are arm64-only on sim
+        config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'x86_64'
         
+        # NEW: Disable LTO for Debug builds to match Rust libraries
+        if config.name == 'Debug'
+          config.build_settings['LLVM_LTO'] = 'NO'
+        else
+          # For Release, you could enable it: 'YES' or 'YES_THIN'
+          config.build_settings['LLVM_LTO'] = 'YES'  # Keep disabled for consistency
+        end
+
         # Only use Swift 6.0 for our custom modules (bb-rn, acvm-rn, noirc-abi-rn)
         # Use Swift 5.x for everything else to avoid concurrency errors
         if target.name == 'bb-rn' || target.name == 'acvm-rn' || target.name == 'noirc-abi-rn'
@@ -270,6 +280,8 @@ target 'walletmobile' do
       project.targets.each do |target|
         target.build_configurations.each do |config|
           config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+          # Ensure simulator uses arm64-only (avoid x86_64)
+          config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'x86_64'
         end
       end
     end

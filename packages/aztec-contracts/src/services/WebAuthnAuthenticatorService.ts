@@ -87,7 +87,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
 
       this.webauthnModuleAddress = moduleAddress
 
-      this.contractService.setContractAddress(DEFAULT_CONTRACTS.webauthnModule, moduleAddress)
+      await this.contractService.setContractAddress(DEFAULT_CONTRACTS.webauthnModule, moduleAddress)
 
       return moduleAddress
     } finally {

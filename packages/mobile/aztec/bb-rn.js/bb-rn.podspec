@@ -26,6 +26,8 @@ Pod::Spec.new do |s|
     "native/Rust/**/*",
     "native/Scripts/**/*"
   ]
+
+  s.vendored_frameworks = 'native/Frameworks/BBRN.xcframework'
   
   # Use install_modules_dependencies helper (React Native 0.71+)
   if defined?(install_modules_dependencies()) != nil
