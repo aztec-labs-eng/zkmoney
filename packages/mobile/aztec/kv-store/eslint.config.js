@@ -1,3 +1,3 @@
-import config from '@aztec/foundation/eslint';
+// import config from '@aztec/foundation/eslint';
 
-export default config;
+// export default config;
