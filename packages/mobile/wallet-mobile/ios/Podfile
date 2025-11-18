@@ -91,6 +91,13 @@ target 'walletmobile' do
   pod 'op-sqlite', :path => '../node_modules/@op-engineering/op-sqlite'
   pod 'RNFS', :path => '../node_modules/react-native-fs'
   pod 'react-native-quick-crypto', :path => '../node_modules/react-native-quick-crypto'
+  
+  # New modules added for expo-router and new UI
+  pod 'RNGestureHandler', :path => '../node_modules/react-native-gesture-handler'
+  pod 'RNScreens', :path => '../node_modules/react-native-screens'
+  pod 'react-native-safe-area-context', :path => '../node_modules/react-native-safe-area-context'
+  pod 'RNSVG', :path => '../node_modules/react-native-svg'
+  pod 'RNVectorIcons', :path => '../node_modules/react-native-vector-icons'
 
   post_install do |installer|
     react_native_post_install(

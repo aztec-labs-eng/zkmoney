@@ -1,0 +1,264 @@
+import React, { useState } from "react"
+import { View, Text, StyleSheet, Modal, Alert } from "react-native"
+import { getAlias, truncateMiddle } from "@/utils/helpers"
+import { PrimaryButton } from "@/components/ui"
+import { Token, TransactionEnum, TransactionState } from "@/utils/types"
+import { SendFlowHeader } from "./SendFlowHeader"
+import { TRUNCATE_LENGTH } from "@/utils/constants"
+import DetailsCard from "../ui/DetailsCard"
+import { SummaryHeader } from "../ui/SummaryHeader"
+import { useAccountContext, useTokenAction } from "@obsidion/front-core"
+import { AztecAddress } from "@aztec/aztec.js"
+
+interface TransactionSummaryModalProps {
+  visible: boolean
+  onClose: () => void
+  onSend: () => void
+  onBack: () => void
+  selectedToken: Token | null
+  recipientAddress: string
+  recipientName?: string
+  usdAmount: number
+  tokenAmount: number
+  standalone?: boolean
+}
+
+export const TransactionCompletionModal = ({
+  visible,
+  onClose,
+  onSend,
+  onBack,
+  selectedToken,
+  recipientAddress,
+  usdAmount,
+  tokenAmount,
+  standalone = true,
+}: TransactionSummaryModalProps) => {
+  const { obsidionAccount } = useAccountContext()
+  const { sendToken } = useTokenAction()
+  const [transactionState, setTransactionState] = useState<TransactionState>(
+    TransactionEnum.Summary,
+  )
+  const [buttonAreaHeight, setButtonAreaHeight] = useState<number | null>(null)
+
+  // TODO: Calculate real network fees
+  const networkFee = 0.15
+
+  const handleSend = async () => {
+    if (!selectedToken || !obsidionAccount) {
+      Alert.alert("Error", "Account or token not available")
+      return
+    }
+
+    setTransactionState(TransactionEnum.Sending)
+    onSend()
+
+    try {
+      // Convert string address to AztecAddress
+      const recipient = AztecAddress.fromString(recipientAddress)
+
+      // Call the real send function
+      const result = await sendToken(
+        selectedToken.address, // token contract address
+        recipient, // recipient address
+        tokenAmount, // amount in token units
+        selectedToken.symbol, // token symbol
+      )
+
+      if (result) {
+        setTransactionState(TransactionEnum.Success)
+      } else {
+        setTransactionState(TransactionEnum.Failed)
+      }
+    } catch (error) {
+      console.error("Send transaction error:", error)
+      setTransactionState(TransactionEnum.Failed)
+      Alert.alert(
+        "Error",
+        `Transaction failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+      )
+    }
+  }
+
+  const handleClose = () => {
+    setTransactionState(TransactionEnum.Summary)
+    onClose()
+  }
+
+  const getTitle = () => {
+    switch (transactionState) {
+      case TransactionEnum.Sending:
+        return "Sending..."
+      case TransactionEnum.Success:
+        return "Tokens Sent"
+      case TransactionEnum.Failed:
+        return "Transaction Failed"
+      default:
+        return "Summary"
+    }
+  }
+
+  const content = (
+    <>
+      {/* Header */}
+      <SendFlowHeader
+        onClose={handleClose}
+        onBack={transactionState === TransactionEnum.Summary ? onBack : undefined}
+        title={getTitle()}
+        backButton={transactionState === TransactionEnum.Summary}
+      />
+
+      <SummaryHeader
+        selectedToken={selectedToken}
+        usdAmount={usdAmount}
+        tokenAmount={tokenAmount}
+        state={transactionState}
+      />
+
+      <View style={styles.detailsWrapper}>
+        <DetailsCard
+          items={[
+            {
+              label: "To",
+              value: (
+                <View style={styles.detailValue}>
+                  <Text style={styles.detailBold}>{getAlias(recipientAddress, "recipient")} </Text>
+                  <Text style={styles.detailNormal}>
+                    ({truncateMiddle(recipientAddress, TRUNCATE_LENGTH)})
+                  </Text>
+                </View>
+              ),
+            },
+            {
+              label: "Network",
+              value: "Aztec Testnet",
+            },
+            {
+              label: "Network Fee",
+              value: `USD ${networkFee.toFixed(2)}`,
+            },
+          ]}
+        />
+      </View>
+
+      {/* Button */}
+      <View
+        style={[
+          styles.buttonWrapper,
+          transactionState === TransactionEnum.Sending && buttonAreaHeight !== null
+            ? { height: buttonAreaHeight }
+            : null,
+        ]}
+        onLayout={(event) => {
+          if (transactionState !== TransactionEnum.Sending) {
+            setButtonAreaHeight(event.nativeEvent.layout.height)
+          }
+        }}
+      >
+        {transactionState !== TransactionEnum.Sending ? (
+          <PrimaryButton
+            text={transactionState === TransactionEnum.Success ? "Close" : "Send"}
+            primary={true}
+            onPress={transactionState === TransactionEnum.Success ? handleClose : handleSend}
+          />
+        ) : (
+          buttonAreaHeight !== null && <View style={styles.buttonPlaceholder} />
+        )}
+      </View>
+    </>
+  )
+
+  if (standalone) {
+    return (
+      <Modal visible={visible} transparent={true} animationType="slide" onRequestClose={onClose}>
+        {content}
+      </Modal>
+    )
+  }
+
+  return content
+}
+
+const styles = StyleSheet.create({
+  detailValue: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+  },
+  detailsWrapper: {
+    paddingHorizontal: 16,
+  },
+  detailBold: {
+    fontFamily: "Inter",
+    fontSize: 16,
+    color: "#efefef",
+    fontWeight: "700",
+    lineHeight: 24,
+    letterSpacing: -0.176,
+  },
+  detailNormal: {
+    fontFamily: "Inter",
+    fontSize: 16,
+    color: "#efefef",
+    fontWeight: "400",
+    lineHeight: 24,
+    letterSpacing: -0.176,
+  },
+  detailsCard: {
+    backgroundColor: "#1c203d",
+    borderRadius: 12,
+    width: "100%",
+    shadowColor: "#111534",
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    elevation: 10,
+  },
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 32,
+  },
+  detailRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: "#111534",
+  },
+  detailLabel: {
+    fontFamily: "Inter",
+    fontWeight: "500",
+    fontSize: 16,
+    color: "#9ca3af",
+    lineHeight: 24,
+  },
+  detailValueBold: {
+    fontFamily: "Inter",
+    fontWeight: "700",
+    fontSize: 16,
+    color: "#efefef",
+    letterSpacing: -0.176,
+    lineHeight: 24,
+  },
+  recipientName: {
+    fontFamily: "Inter",
+    fontWeight: "700",
+    fontSize: 16,
+    color: "#efefef",
+  },
+  recipientAddress: {
+    fontFamily: "Inter",
+    fontWeight: "400",
+    fontSize: 16,
+    color: "#efefef",
+  },
+  buttonWrapper: {
+    paddingHorizontal: 16,
+    paddingBottom: 40,
+    paddingTop: 16,
+  },
+  buttonPlaceholder: {
+    flex: 1,
+  },
+})
