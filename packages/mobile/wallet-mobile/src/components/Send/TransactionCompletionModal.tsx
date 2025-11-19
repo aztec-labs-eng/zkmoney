@@ -73,38 +73,6 @@ export const TransactionCompletionModal = ({
         decimals: selectedToken.decimals,
       }
 
-      // Check actual private balance before sending
-      try {
-        const balances = await tokenService.getBalances([token], undefined, Visibility.PRIVATE)
-        const actualPrivateBalance = balances?.[selectedToken.address]?.privateBalance || 0
-
-        // console.log(
-        //     `[BALANCE CHECK] Private balance for ${selectedToken.symbol}: ${actualPrivateBalance} ${selectedToken.symbol}`,
-        //   )
-        //   console.log(`[BALANCE CHECK] Attempting to send: ${tokenAmount} ${selectedToken.symbol}`)
-        //   console.log(`[BALANCE CHECK] Mock balance shown in UI: ${selectedToken.balances.private}`)
-
-        if (actualPrivateBalance === 0) {
-          Alert.alert(
-            "Insufficient Balance",
-            `You don't have any ${selectedToken.symbol} in your private balance. Please use the faucet first or wait for previous transactions to sync.`,
-          )
-          setTransactionState(TransactionEnum.Summary)
-          return
-        }
-
-        if (actualPrivateBalance < tokenAmount) {
-          Alert.alert(
-            "Insufficient Balance",
-            `You only have ${actualPrivateBalance} ${selectedToken.symbol} but trying to send ${tokenAmount} ${selectedToken.symbol}`,
-          )
-          setTransactionState(TransactionEnum.Summary)
-          return
-        }
-      } catch (balanceError) {
-        console.error("[BALANCE CHECK] Failed to fetch balance:", balanceError)
-      }
-
       // Pass the decimal amount as string - TokenService will handle conversion to base units
       const amountStr = tokenAmount.toString()
       console.log(`Sending ${amountStr} ${selectedToken.symbol} to ${recipientAddress}`)
