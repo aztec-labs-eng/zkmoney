@@ -1,5 +1,15 @@
 import React, { useState } from "react"
-import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, Alert } from "react-native"
+import {
+  View,
+  Text,
+  StyleSheet,
+  Modal,
+  TouchableOpacity,
+  ScrollView,
+  Alert,
+  Keyboard,
+  TouchableWithoutFeedback,
+} from "react-native"
 import { TimeRewind, Edit } from "@/assets/images/me"
 import { PrimaryButton, AddressInput, AddressDisplay } from "@/components/ui"
 import { Contact, Token } from "@/utils/types"
@@ -93,90 +103,98 @@ export const EnterRecipientAndTokenModal = ({
   }
 
   const content = (
-    <>
-      <SendFlowHeader
-        onClose={onClose}
-        onBack={step === "recipient" ? onBack : handleBackFromAmount}
-        title={step === "recipient" ? `Send ${selectedToken?.symbol || ""} To` : "Enter Amount"}
-      />
+    <TouchableWithoutFeedback onPress={() => Keyboard.dismiss()}>
+      <>
+        <SendFlowHeader
+          onClose={onClose}
+          onBack={step === "recipient" ? onBack : handleBackFromAmount}
+          title={step === "recipient" ? `Send ${selectedToken?.symbol || ""} To` : "Enter Amount"}
+        />
 
-      {step === "recipient" ? (
-        <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-          {/* Address Input */}
-          <AddressInput
-            onChange={handleAddressChange}
-            value={recipientAddress}
-            label="To: "
-            pasteButtonText={true}
-          />
+        {step === "recipient" ? (
+          <ScrollView
+            style={styles.content}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Address Input */}
+            <AddressInput
+              onChange={handleAddressChange}
+              value={recipientAddress}
+              label="To: "
+              pasteButtonText={true}
+            />
 
-          {/* Recent Wallets - Only show when no valid address is entered */}
-          {!isValidAddress && (
-            <View style={styles.recentWalletsSection}>
-              <View style={styles.recentWalletsHeader}>
-                <TimeRewind />
-                <Text style={styles.recentWalletsTitle}>Recent Wallets</Text>
+            {/* Recent Wallets - Only show when no valid address is entered */}
+            {!isValidAddress && (
+              <View style={styles.recentWalletsSection}>
+                <View style={styles.recentWalletsHeader}>
+                  <TimeRewind />
+                  <Text style={styles.recentWalletsTitle}>Recent Wallets</Text>
+                </View>
+
+                <View style={styles.recentWalletsList}>
+                  {recentWallets.map((contact: Contact, index: number) => (
+                    <TouchableOpacity
+                      key={index}
+                      style={styles.recentWalletItem}
+                      onPress={() => handleSelectRecentWallet(contact)}
+                      activeOpacity={0.7}
+                    >
+                      <RecentContactCard contact={contact} />
+                    </TouchableOpacity>
+                  ))}
+                </View>
               </View>
+            )}
+          </ScrollView>
+        ) : (
+          <View style={styles.amountContent}>
+            <AddressDisplay
+              name={recipientName}
+              address={recipientAddress}
+              onEdit={handleEditRecipient}
+              editIcon={<Edit />}
+            />
+            <SelectAmountCard
+              selectedToken={selectedToken}
+              onAmountChange={handleAmountChange}
+              tokens={tokens}
+              onTokenChange={onTokenChange}
+              showBalance={true}
+            />
+          </View>
+        )}
 
-              <View style={styles.recentWalletsList}>
-                {recentWallets.map((contact: Contact, index: number) => (
-                  <TouchableOpacity
-                    key={index}
-                    style={styles.recentWalletItem}
-                    onPress={() => handleSelectRecentWallet(contact)}
-                    activeOpacity={0.7}
-                  >
-                    <RecentContactCard contact={contact} />
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-        </ScrollView>
-      ) : (
-        <View style={styles.amountContent}>
-          <AddressDisplay
-            name={recipientName}
-            address={recipientAddress}
-            onEdit={handleEditRecipient}
-            editIcon={<Edit />}
-          />
-          <SelectAmountCard
-            selectedToken={selectedToken}
-            onAmountChange={handleAmountChange}
-            tokens={tokens}
-            onTokenChange={onTokenChange}
-            showBalance={true}
+        {/* Next Button */}
+        <View style={styles.buttonWrapper}>
+          <PrimaryButton
+            text="Next"
+            primary={true}
+            onPress={step === "recipient" ? handleNextFromRecipient : handleNextFromAmount}
+            disabled={
+              step === "recipient" ? !recipientAddress || !isValidAddress : !isValidAmount()
+            }
+            icon={
+              <Icon
+                name="arrow-right"
+                size={24}
+                color={
+                  step === "recipient"
+                    ? !recipientAddress || !isValidAddress
+                      ? "#9CA3AF"
+                      : "white"
+                    : !isValidAmount()
+                      ? "#9CA3AF"
+                      : "white"
+                }
+              />
+            }
+            iconPosition="right"
           />
         </View>
-      )}
-
-      {/* Next Button */}
-      <View style={styles.buttonWrapper}>
-        <PrimaryButton
-          text="Next"
-          primary={true}
-          onPress={step === "recipient" ? handleNextFromRecipient : handleNextFromAmount}
-          disabled={step === "recipient" ? !recipientAddress || !isValidAddress : !isValidAmount()}
-          icon={
-            <Icon
-              name="arrow-right"
-              size={24}
-              color={
-                step === "recipient"
-                  ? !recipientAddress || !isValidAddress
-                    ? "#9CA3AF"
-                    : "white"
-                  : !isValidAmount()
-                    ? "#9CA3AF"
-                    : "white"
-              }
-            />
-          }
-          iconPosition="right"
-        />
-      </View>
-    </>
+      </>
+    </TouchableWithoutFeedback>
   )
 
   if (standalone) {

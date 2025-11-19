@@ -197,7 +197,7 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     const tCrsEnd = Date.now();
     console.log(`[Perf][Proof] CRS init ms=${tCrsEnd - tCrsStart} (cached=${this.crsInitialized})`);
 
-    this.log.info(`Generating Client IVC proof (V2 OPTIMIZED)`);
+    // this.log.info(`Generating Client IVC proof (V2 OPTIMIZED)`);
     // console.log(
     //   `[Perf][Proof] 🚀 Starting createClientIvcProof V2 with ${executionSteps.length} execution steps`,
     // )
@@ -211,7 +211,7 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     const rawStepsMessagePack = prepareStepsForNativeV2(executionSteps);
 
     const tPrepareEnd = Date.now();
-    console.log(`[Perf][Proof] ✅ prepareStepsForNativeV2 ms=${tPrepareEnd - tPrepareStart} (vs ~4000ms in old path!)`);
+    // console.log(`[Perf][Proof] ✅ prepareStepsForNativeV2 ms=${tPrepareEnd - tPrepareStart} (vs ~4000ms in old path!)`);
 
     // PHASE 2: Native proving (ALL processing + proving happens in Rust!)
     const tProveStart = Date.now();
@@ -227,8 +227,8 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     const decoder = new Decoder({ useRecords: false });
     const proofData = decoder.decode(Buffer.from(proofMsgpack));
 
-    console.log('[createClientIvcProof] === MSGPACK STRUCTURE DEBUG ===');
-    console.log('[createClientIvcProof] proofData keys:', Object.keys(proofData));
+    // console.log('[createClientIvcProof] === MSGPACK STRUCTURE DEBUG ===');
+    // console.log('[createClientIvcProof] proofData keys:', Object.keys(proofData));
 
     // C++ returns structure: { mega_proof: Fr[], goblin_proof: { merge_proof, eccvm_proof, translator_proof } }
     // Handle both camelCase and snake_case naming
@@ -240,39 +240,39 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
       throw new Error('[createClientIvcProof] Invalid proof structure: missing megaProof or goblinProof');
     }
 
-    console.log('[createClientIvcProof] megaProof length:', megaProof.length);
-    console.log('[createClientIvcProof] goblinProof keys:', Object.keys(goblinProof));
+    // console.log('[createClientIvcProof] megaProof length:', megaProof.length);
+    // console.log('[createClientIvcProof] goblinProof keys:', Object.keys(goblinProof));
 
     // Extract goblin proof components
     const mergeProof = goblinProof.mergeProof || goblinProof.merge_proof;
     const eccvmProof = goblinProof.eccvmProof || goblinProof.eccvm_proof;
     const translatorProof = goblinProof.translatorProof || goblinProof.translator_proof;
 
-    console.log('[createClientIvcProof] mergeProof length:', mergeProof?.length);
-    console.log('[createClientIvcProof] eccvmProof keys:', Object.keys(eccvmProof || {}));
+    // console.log('[createClientIvcProof] mergeProof length:', mergeProof?.length);
+    // console.log('[createClientIvcProof] eccvmProof keys:', Object.keys(eccvmProof || {}));
 
     const preIpaProof = eccvmProof.preIpaProof || eccvmProof.pre_ipa_proof;
     const ipaProof = eccvmProof.ipaProof || eccvmProof.ipa_proof;
 
-    console.log('[createClientIvcProof] eccvmProof.preIpaProof length:', preIpaProof?.length);
-    console.log('[createClientIvcProof] eccvmProof.ipaProof length:', ipaProof?.length);
-    console.log('[createClientIvcProof] translatorProof length:', translatorProof?.length);
+    // console.log('[createClientIvcProof] eccvmProof.preIpaProof length:', preIpaProof?.length);
+    // console.log('[createClientIvcProof] eccvmProof.ipaProof length:', ipaProof?.length);
+    // console.log('[createClientIvcProof] translatorProof length:', translatorProof?.length);
 
     // Flatten all proof components into a single field array
     // This matches the barretenberg TypeScript API structure
     const proofFields = [...megaProof, ...mergeProof, ...preIpaProof, ...ipaProof, ...translatorProof];
 
-    console.log('[createClientIvcProof] Component breakdown:');
-    console.log(`  - megaProof: ${megaProof.length} fields`);
-    console.log(`  - mergeProof: ${mergeProof.length} fields`);
-    console.log(`  - preIpaProof: ${preIpaProof.length} fields`);
-    console.log(`  - ipaProof: ${ipaProof.length} fields`);
-    console.log(`  - translatorProof: ${translatorProof.length} fields`);
-    console.log(`  - TOTAL: ${proofFields.length} fields`);
+    // console.log('[createClientIvcProof] Component breakdown:');
+    // console.log(`  - megaProof: ${megaProof.length} fields`);
+    // console.log(`  - mergeProof: ${mergeProof.length} fields`);
+    // console.log(`  - preIpaProof: ${preIpaProof.length} fields`);
+    // console.log(`  - ipaProof: ${ipaProof.length} fields`);
+    // console.log(`  - translatorProof: ${translatorProof.length} fields`);
+    // console.log(`  - TOTAL: ${proofFields.length} fields`);
 
-    console.log(
-      `[Perf][Proof] Decoded msgpack: ${proofFields.length} field elements (${(proofMsgpack.length / 1024).toFixed(2)}KB msgpack)`,
-    );
+    // console.log(
+    //   `[Perf][Proof] Decoded msgpack: ${proofFields.length} field elements (${(proofMsgpack.length / 1024).toFixed(2)}KB msgpack)`,
+    // );
 
     // Convert Uint8Array fields to Fr objects
     // Each field from msgpack is a Uint8Array of 32 bytes, we need Fr objects
@@ -290,10 +290,10 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
       }
     }
 
-    console.log(`[createClientIvcProof] Converted ${frFields.length} Uint8Array fields to Fr objects`);
+    // console.log(`[createClientIvcProof] Converted ${frFields.length} Uint8Array fields to Fr objects`);
 
     const tDecodeEnd = Date.now();
-    console.log(`[Perf][Proof] ✅ Msgpack decode & flatten: ${tDecodeEnd - tDecodeStart}ms`);
+    //  console.log(`[Perf][Proof] ✅ Msgpack decode & flatten: ${tDecodeEnd - tDecodeStart}ms`);
 
     const tTotal = Date.now();
     console.log(

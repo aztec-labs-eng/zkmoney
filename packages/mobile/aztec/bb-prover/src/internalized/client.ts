@@ -226,40 +226,40 @@ export async function convertPrivateKernelInitOutputsFromWitnessMapWithAbi(
   outputs: WitnessMap | { witness: WitnessMap; witnessBinary?: Uint8Array },
   privateKernelInitAbi: Abi,
 ): Promise<PrivateKernelCircuitPublicInputs> {
-  console.log('convertPrivateKernelInitOutputsFromWitnessMapWithAbi - START');
-  console.log('[convertInit] outputs type:', {
-    isMap: outputs instanceof Map,
-    isObject: typeof outputs === 'object',
-    constructor: outputs?.constructor?.name,
-    hasWitnessProp: 'witness' in (outputs || {}),
-    hasWitnessBinaryProp: 'witnessBinary' in (outputs || {}),
-    witnessBinaryType: typeof (outputs as any)?.witnessBinary,
-    witnessBinaryIsUint8Array: (outputs as any)?.witnessBinary instanceof Uint8Array,
-    outputsKeys: typeof outputs === 'object' && !(outputs instanceof Map) ? Object.keys(outputs || {}) : 'N/A',
-  });
+  // console.log('convertPrivateKernelInitOutputsFromWitnessMapWithAbi - START');
+  // console.log('[convertInit] outputs type:', {
+  //   isMap: outputs instanceof Map,
+  //   isObject: typeof outputs === 'object',
+  //   constructor: outputs?.constructor?.name,
+  //   hasWitnessProp: 'witness' in (outputs || {}),
+  //   hasWitnessBinaryProp: 'witnessBinary' in (outputs || {}),
+  //   witnessBinaryType: typeof (outputs as any)?.witnessBinary,
+  //   witnessBinaryIsUint8Array: (outputs as any)?.witnessBinary instanceof Uint8Array,
+  //   outputsKeys: typeof outputs === 'object' && !(outputs instanceof Map) ? Object.keys(outputs || {}) : 'N/A',
+  // });
 
   // ⚡ OPTIMIZATION: Use binary witness path if available (saves ~130ms!)
   let decodedInputs: DecodedInputs;
   if ((outputs as any).witnessBinary instanceof Uint8Array) {
-    console.log('[convertInit] Taking BINARY path, witnessBinary size:', (outputs as any).witnessBinary.length);
+    // console.log('[convertInit] Taking BINARY path, witnessBinary size:', (outputs as any).witnessBinary.length);
     try {
       decodedInputs = await abiDecodeBinary(privateKernelInitAbi, (outputs as any).witnessBinary);
-      console.log('[convertInit] abiDecodeBinary SUCCESS, has return_value:', !!decodedInputs?.return_value);
+      // console.log('[convertInit] abiDecodeBinary SUCCESS, has return_value:', !!decodedInputs?.return_value);
     } catch (err) {
       console.error('[convertInit] abiDecodeBinary FAILED:', err);
       throw err;
     }
   } else {
-    console.log('[convertInit] Taking LEGACY path (WitnessMap)');
+    // console.log('[convertInit] Taking LEGACY path (WitnessMap)');
     const witnessMap = outputs instanceof Map ? outputs : (outputs as any).witness;
-    console.log('[convertInit] witnessMap:', {
-      isMap: witnessMap instanceof Map,
-      size: witnessMap?.size,
-      constructor: witnessMap?.constructor?.name,
-    });
+    // console.log('[convertInit] witnessMap:', {
+    //   isMap: witnessMap instanceof Map,
+    //   size: witnessMap?.size,
+    //   constructor: witnessMap?.constructor?.name,
+    // });
     try {
       decodedInputs = await abiDecode(privateKernelInitAbi, witnessMap);
-      console.log('[convertInit] abiDecode SUCCESS, has return_value:', !!decodedInputs?.return_value);
+      // console.log('[convertInit] abiDecode SUCCESS, has return_value:', !!decodedInputs?.return_value);
     } catch (err) {
       console.error('[convertInit] abiDecode FAILED:', err);
       throw err;
@@ -276,20 +276,20 @@ export async function convertPrivateKernelInitOutputsFromWitnessMapWithAbi(
   });
 
   // Deep inspection for Uint8Array instances
-  const hasUint8Array = JSON.stringify(returnType, (key, value) => {
-    if (value instanceof Uint8Array) {
-      return `<Uint8Array[${value.length}]>`;
-    }
-    if (Buffer.isBuffer(value)) {
-      return `<Buffer[${value.length}]>`;
-    }
-    return value;
-  });
-  console.log('[convertInit] returnType serialized (checking for Uint8Array):', hasUint8Array.substring(0, 500));
+  // const hasUint8Array = JSON.stringify(returnType, (key, value) => {
+  //   if (value instanceof Uint8Array) {
+  //     return `<Uint8Array[${value.length}]>`;
+  //   }
+  //   if (Buffer.isBuffer(value)) {
+  //     return `<Buffer[${value.length}]>`;
+  //   }
+  //   return value;
+  // });
+  // console.log('[convertInit] returnType serialized (checking for Uint8Array):', hasUint8Array.substring(0, 500));
 
   try {
     const result = mapPrivateKernelCircuitPublicInputsFromNoir(returnType);
-    console.log('[convertInit] mapPrivateKernelCircuitPublicInputsFromNoir SUCCESS');
+    // console.log('[convertInit] mapPrivateKernelCircuitPublicInputsFromNoir SUCCESS');
     return result;
   } catch (err) {
     console.error('[convertInit] mapPrivateKernelCircuitPublicInputsFromNoir FAILED:', err);
@@ -358,7 +358,7 @@ export async function convertPrivateKernelTailOutputsFromWitnessMapWithAbi(
   outputs: WitnessMap | { witness: WitnessMap; witnessBinary?: Uint8Array },
   privateKernelTailAbi: Abi,
 ): Promise<PrivateKernelTailCircuitPublicInputs> {
-  console.log('convertPrivateKernelTailOutputsFromWitnessMapWithAbi');
+  // console.log('convertPrivateKernelTailOutputsFromWitnessMapWithAbi');
   // ⚡ OPTIMIZATION: Use binary witness path if available (saves ~130ms!)
   let decodedInputs: DecodedInputs;
   if ((outputs as any).witnessBinary instanceof Uint8Array) {

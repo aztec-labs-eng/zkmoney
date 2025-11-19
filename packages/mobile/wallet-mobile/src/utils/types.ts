@@ -1,5 +1,3 @@
-
-
 import { ImageSourcePropType } from "react-native"
 
 export type TransactionState = "summary" | "sending" | "success" | "failed"
@@ -76,4 +74,5 @@ export interface Token {
   balances: Balance //this is localised token balance
   fiatValue: number
   address: string
+  decimals: number
 }

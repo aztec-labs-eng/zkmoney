@@ -145,9 +145,9 @@ export class NativeACVMSimulator implements CircuitSimulator {
       `[Perf][Protocol] executeProtocolCircuit #${__protocolExecCount}: duration=${durationMs}ms, total=${__protocolExecTotalMs}ms`,
     );
     // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][Overhead] witness_convert=${witness_convert_ms.toFixed(1)}ms bytecode_decode=${bytecode_decode_ms.toFixed(1)}ms exec=${exec_ms.toFixed(1)}ms map_convert=${map_convert_ms.toFixed(1)}ms TOTAL=${total_ms.toFixed(1)}ms`,
-    );
+    // console.log(
+    //   `[Perf][Overhead] witness_convert=${witness_convert_ms.toFixed(1)}ms bytecode_decode=${bytecode_decode_ms.toFixed(1)}ms exec=${exec_ms.toFixed(1)}ms map_convert=${map_convert_ms.toFixed(1)}ms TOTAL=${total_ms.toFixed(1)}ms`,
+    // );
 
     return {
       status: 0,
@@ -173,21 +173,21 @@ export class NativeACVMSimulator implements CircuitSimulator {
     const buffer = Buffer.from(bytecodeStr, 'base64');
     const acirBytes = new Uint8Array(buffer);
     const t_bytecode_end = performance.now();
-    console.log(`[Perf][Native][${funcName}] Bytecode decode: ${(t_bytecode_end - t_bytecode_start).toFixed(1)}ms`);
+    // console.log(`[Perf][Native][${funcName}] Bytecode decode: ${(t_bytecode_end - t_bytecode_start).toFixed(1)}ms`);
 
     // TIME: Witness serialization
     const t_witness_start = performance.now();
     const witnessPairs = Array.from(input.entries());
     const t_witness_end = performance.now();
-    console.log(
-      `[Perf][Native][${funcName}] Witness Array.from: ${(t_witness_end - t_witness_start).toFixed(1)}ms (${witnessPairs.length} entries)`,
-    );
+    // console.log(
+    //   `[Perf][Native][${funcName}] Witness Array.from: ${(t_witness_end - t_witness_start).toFixed(1)}ms (${witnessPairs.length} entries)`,
+    // );
 
     // TIME: Begin execution (JSI call)
     const t_begin_start = performance.now();
     let res = await beginExecuteUserCircuit(acirBytes, witnessPairs);
     const t_begin_end = performance.now();
-    console.log(`[Perf][Native][${funcName}] beginExecuteUserCircuit: ${(t_begin_end - t_begin_start).toFixed(1)}ms`);
+    // console.log(`[Perf][Native][${funcName}] beginExecuteUserCircuit: ${(t_begin_end - t_begin_start).toFixed(1)}ms`);
 
     let oracleCallCount = 0;
     let totalOracleTime = 0;
@@ -208,33 +208,33 @@ export class NativeACVMSimulator implements CircuitSimulator {
         }
         const result = await oracleFunc(...(request.args as any));
         const t_oracle_call_end = performance.now();
-        console.log(
-          `[Perf][Native][${funcName}] Oracle ${request.name}: ${(t_oracle_call_end - t_oracle_call_start).toFixed(1)}ms`,
-        );
+        // console.log(
+        //   `[Perf][Native][${funcName}] Oracle ${request.name}: ${(t_oracle_call_end - t_oracle_call_start).toFixed(1)}ms`,
+        // );
         responses.push(...result);
       }
       const t_resp_prep_end = performance.now();
-      console.log(
-        `[Perf][Native][${funcName}] Oracle responses prep (round ${oracleCallCount}): ${(t_resp_prep_end - t_resp_prep_start).toFixed(1)}ms`,
-      );
+      // console.log(
+      //   `[Perf][Native][${funcName}] Oracle responses prep (round ${oracleCallCount}): ${(t_resp_prep_end - t_resp_prep_start).toFixed(1)}ms`,
+      // );
 
       // TIME: Resume execution (JSI call)
       const t_resume_start = performance.now();
       res = await resumeExecuteUserCircuit(res.token, responses as any);
       const t_resume_end = performance.now();
-      console.log(
-        `[Perf][Native][${funcName}] resumeExecuteUserCircuit (round ${oracleCallCount}): ${(t_resume_end - t_resume_start).toFixed(1)}ms`,
-      );
+      // console.log(
+      //   `[Perf][Native][${funcName}] resumeExecuteUserCircuit (round ${oracleCallCount}): ${(t_resume_end - t_resume_start).toFixed(1)}ms`,
+      // );
 
       const t_oracle_round_end = performance.now();
       const roundTime = t_oracle_round_end - t_oracle_round_start;
       totalOracleTime += roundTime;
-      console.log(`[Perf][Native][${funcName}] Oracle round ${oracleCallCount} total: ${roundTime.toFixed(1)}ms`);
+      // console.log(`[Perf][Native][${funcName}] Oracle round ${oracleCallCount} total: ${roundTime.toFixed(1)}ms`);
     }
 
-    console.log(
-      `[Perf][Native][${funcName}] Total oracle rounds: ${oracleCallCount}, cumulative time: ${totalOracleTime.toFixed(1)}ms`,
-    );
+    // console.log(
+    //   `[Perf][Native][${funcName}] Total oracle rounds: ${oracleCallCount}, cumulative time: ${totalOracleTime.toFixed(1)}ms`,
+    // );
 
     // TIME: Result deserialization
     const t_deser_start = performance.now();
@@ -253,7 +253,7 @@ export class NativeACVMSimulator implements CircuitSimulator {
       }),
     );
     const t_deser_end = performance.now();
-    console.log(`[Perf][Native][${funcName}] Result deserialization: ${(t_deser_end - t_deser_start).toFixed(1)}ms`);
+    // console.log(`[Perf][Native][${funcName}] Result deserialization: ${(t_deser_end - t_deser_start).toFixed(1)}ms`);
 
     const t_total = performance.now() - t0;
     console.log(`[Perf][Native][${funcName}] TOTAL executeUserCircuit: ${t_total.toFixed(1)}ms`);

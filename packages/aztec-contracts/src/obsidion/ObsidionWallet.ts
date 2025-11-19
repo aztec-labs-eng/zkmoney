@@ -181,27 +181,27 @@ export class ObsidionWallet extends TestWallet {
   }
 
   async getDefaultPaymentOptions(from: AztecAddress, IsSentByObsidionDeployer: boolean) {
-    console.log("[getDefaultPaymentOptions] Called with:", {
-      from: from.toString(),
-      IsSentByObsidionDeployer,
-    })
+    // console.log("[getDefaultPaymentOptions] Called with:", {
+    //   from: from.toString(),
+    //   IsSentByObsidionDeployer,
+    // })
 
     const contractServiceInstance = ContractService.getInstance()
     const fpcAddress = await contractServiceInstance.getContractAddress(
       DEFAULT_CONTRACTS.obsidionDeployerFPC,
     )
-    console.log("[getDefaultPaymentOptions] FPC address:", fpcAddress?.toString())
+    // console.log("[getDefaultPaymentOptions] FPC address:", fpcAddress?.toString())
     assert(fpcAddress, "FPC address not found")
 
     const baseFees = await this.node.getCurrentBaseFees()
-    console.log("[getDefaultPaymentOptions] Base fees:", baseFees.toString())
+    // console.log("[getDefaultPaymentOptions] Base fees:", baseFees.toString())
 
     const gasSettings = GasSettings.default({
       maxFeesPerGas: baseFees.mul(FEE_MULTIPLIER),
     })
-    console.log("[getDefaultPaymentOptions] Gas settings:", {
-      maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-    })
+    // console.log("[getDefaultPaymentOptions] Gas settings:", {
+    //   maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
+    // })
 
     // if the tx is sent by the obsidion deployer, e.g. deployment, use the fee juice payment method
     // otherwise, use the obsidion fee juice payment method
@@ -209,23 +209,23 @@ export class ObsidionWallet extends TestWallet {
       ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
       : undefined
 
-    console.log(
-      "[getDefaultPaymentOptions] Payment method:",
-      paymentMethod ? "ObsidionFeeJuicePaymentMethod" : "undefined",
-    )
+    // console.log(
+    //   "[getDefaultPaymentOptions] Payment method:",
+    //   paymentMethod ? "ObsidionFeeJuicePaymentMethod" : "undefined",
+    // )
 
     const finalFrom = IsSentByObsidionDeployer ? fpcAddress : from
-    console.log("[getDefaultPaymentOptions] Final from address:", finalFrom.toString())
+    // console.log("[getDefaultPaymentOptions] Final from address:", finalFrom.toString())
 
     const options: SendInteractionOptions = {
       from: finalFrom,
       fee: { paymentMethod, gasSettings },
     }
 
-    console.log("[getDefaultPaymentOptions] Returning options:", {
-      from: options.from.toString(),
-      hasPaymentMethod: !!options.fee?.paymentMethod,
-    })
+    // console.log("[getDefaultPaymentOptions] Returning options:", {
+    //   from: options.from.toString(),
+    //   hasPaymentMethod: !!options.fee?.paymentMethod,
+    // })
 
     return options
   }

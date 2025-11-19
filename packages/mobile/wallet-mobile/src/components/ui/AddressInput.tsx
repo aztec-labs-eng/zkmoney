@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react"
-import { View, Text, StyleSheet, TouchableOpacity, TextInput } from "react-native"
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, Keyboard } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { Copy, QRCode, Edit } from "@/assets/images/me"
 import { Delete } from "@/assets/images/me/Delete"
@@ -85,6 +85,9 @@ export const AddressInput = ({
           onChangeText={handleAddressChange}
           autoCapitalize="none"
           autoCorrect={false}
+          returnKeyType="done"
+          blurOnSubmit={true}
+          onSubmitEditing={() => Keyboard.dismiss()}
         />
       </View>
       {showEditButton && onEdit ? (

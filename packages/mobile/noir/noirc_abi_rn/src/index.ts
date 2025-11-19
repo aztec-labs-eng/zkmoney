@@ -306,7 +306,7 @@ async function serializeWitnessJSI(witnessMap: WitnessMap): Promise<Uint8Array> 
  * Uses MessagePack + zero-copy ArrayBuffer to eliminate JSON overhead
  */
 async function abiEncodeJSI(abi: any, inputs: Record<string, any>): Promise<WitnessMap> {
-  console.log("abiEncodeJSI")
+  // console.log("abiEncodeJSI")
   if (!hasJSI || !jsi) {
     throw new Error("JSI not available")
   }
@@ -340,15 +340,15 @@ async function abiEncodeJSI(abi: any, inputs: Record<string, any>): Promise<Witn
   const inputsMsgpackAB = toArrayBuffer(inputsMsgpack)
   const to_arraybuffer_ms = performance.now() - t5
 
-  console.log(
-    `[abiEncodeJSI] Encoded - ABI: ${abiMsgpack.length} bytes, Inputs: ${inputsMsgpack.length} bytes`,
-  )
+  // console.log(
+  //   `[abiEncodeJSI] Encoded - ABI: ${abiMsgpack.length} bytes, Inputs: ${inputsMsgpack.length} bytes`,
+  // )
 
   // Call JSI function (zero-copy!)
   const t6 = performance.now()
   const resultAB = await jsi.abiEncodeJSI(abiMsgpackAB, inputsMsgpackAB)
   const jsi_call_ms = performance.now() - t6
-  console.log(`[abiEncodeJSI] JSI returned: ${resultAB.byteLength} bytes`)
+  // console.log(`[abiEncodeJSI] JSI returned: ${resultAB.byteLength} bytes`)
 
   // Decode MessagePack result (binary witness format) - FAST!
   const t7 = performance.now()
@@ -362,9 +362,9 @@ async function abiEncodeJSI(abi: any, inputs: Record<string, any>): Promise<Witn
 
   const total_ms = performance.now() - t_start
 
-  console.log(
-    `[abiEncodeJSI] JS PERF: total=${total_ms.toFixed(1)}ms | abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms inputs_to_binary=${inputs_to_binary_ms.toFixed(1)}ms inputs_encode=${inputs_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms binary_parse=${binary_parse_ms.toFixed(1)}ms`,
-  )
+  // console.log(
+  //   `[abiEncodeJSI] JS PERF: total=${total_ms.toFixed(1)}ms | abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms inputs_to_binary=${inputs_to_binary_ms.toFixed(1)}ms inputs_encode=${inputs_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms binary_parse=${binary_parse_ms.toFixed(1)}ms`,
+  // )
 
   // console.log(
   //   `[abiEncodeJSI] Parsed ${witnessMap.size} witness entries from ${witnessBinary.length} bytes, sample:`,
@@ -381,7 +381,7 @@ async function abiEncodeJSI(abi: any, inputs: Record<string, any>): Promise<Witn
  * This is the ultimate fast-path for protocol circuits that return binary witness.
  */
 async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<any> {
-  console.log("abiDecodeBinaryJSI")
+  // console.log("abiDecodeBinaryJSI")
   if (!hasJSI || !jsi) {
     throw new Error("JSI not available")
   }
@@ -425,11 +425,11 @@ async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<
 
   const total_ms = performance.now() - t_start
 
-  console.log(
-    `[abiDecodeBinaryJSI] JS PERF: total=${total_ms.toFixed(1)}ms | abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms witness_encode=${witness_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms`,
-  )
+  // console.log(
+  //   `[abiDecodeBinaryJSI] JS PERF: total=${total_ms.toFixed(1)}ms | abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms witness_encode=${witness_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms`,
+  // )
 
-  console.log("[abiDecodeBinaryJSI] Returning result with keys:", Object.keys(result))
+  // console.log("[abiDecodeBinaryJSI] Returning result with keys:", Object.keys(result))
   return result
 }
 
@@ -438,14 +438,12 @@ async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<
  * Uses MessagePack + zero-copy ArrayBuffer to eliminate JSON overhead
  */
 async function abiDecodeJSI(abi: any, witnessMap: WitnessMap): Promise<any> {
-  console.log("abiDecodeJSI")
+  // console.log("abiDecodeJSI")
   if (!hasJSI || !jsi) {
     throw new Error("JSI not available")
   }
 
-  console.log("1")
   const t_start = performance.now()
-  console.log("2")
 
   // console.log(
   //   `[abiDecodeJSI] Starting with ABI (${JSON.stringify(abi).length} bytes) and ${witnessMap.size} witness pairs`,
@@ -453,38 +451,38 @@ async function abiDecodeJSI(abi: any, witnessMap: WitnessMap): Promise<any> {
 
   // Convert WitnessMap to binary format (FAST! ~200ms instead of 7000ms for msgpack encoding)
   const t1 = performance.now()
-  console.log("3")
+  // console.log("3")
   const witnessBinary = witnessMapToBytes(witnessMap)
-  console.log("4")
+  // console.log("4")
   const witness_to_binary_ms = performance.now() - t1
 
-  console.log("5")
+  // console.log("5")
   // Convert ABI to binary format too!
   const t2 = performance.now()
-  console.log("6")
+  // console.log("6")
   const binaryAbi = convertHexStringsToBinary(abi)
-  console.log("7")
+  // console.log("7")
   const abi_to_binary_ms = performance.now() - t2
 
   // Encode to MessagePack (using configured encoder)
   const t3 = performance.now()
-  console.log("8")
+  // console.log("8")
   const abiMsgpack = encoder.encode(binaryAbi)
-  console.log("9")
+  // console.log("9")
   const abi_encode_ms = performance.now() - t3
 
   const t4 = performance.now()
-  console.log("10")
+  // console.log("10")
   const witnessMsgpack = encoder.encode(witnessBinary)
-  console.log("11")
+  // console.log("11")
   const witness_encode_ms = performance.now() - t4
 
   const t5 = performance.now()
-  console.log("12")
+  // console.log("12")
   const abiMsgpackAB = toArrayBuffer(abiMsgpack)
-  console.log("13")
+  // console.log("13")
   const witnessMsgpackAB = toArrayBuffer(witnessMsgpack)
-  console.log("14")
+  // console.log("14")
   const to_arraybuffer_ms = performance.now() - t5
 
   // console.log(
@@ -495,23 +493,23 @@ async function abiDecodeJSI(abi: any, witnessMap: WitnessMap): Promise<any> {
   const t6 = performance.now()
   const resultAB = await jsi.abiDecodeJSI(abiMsgpackAB, witnessMsgpackAB)
   const jsi_call_ms = performance.now() - t6
-  console.log("15")
+  // console.log("15")
   // console.log(`[abiDecodeJSI] JSI returned: ${resultAB.byteLength} bytes`)
 
   // Decode MessagePack result {inputs, return_value} (using configured decoder)
   const t7 = performance.now()
-  console.log("16")
+  // console.log("16")
   const result = decoder.decode(new Uint8Array(resultAB))
-  console.log("17")
+  // console.log("17")
   const result_decode_ms = performance.now() - t7
 
   const total_ms = performance.now() - t_start
 
-  console.log(
-    `[abiDecodeJSI] JS PERF: total=${total_ms.toFixed(1)}ms | witness_to_binary=${witness_to_binary_ms.toFixed(1)}ms abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms witness_encode=${witness_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms`,
-  )
+  // console.log(
+  //   `[abiDecodeJSI] JS PERF: total=${total_ms.toFixed(1)}ms | witness_to_binary=${witness_to_binary_ms.toFixed(1)}ms abi_to_binary=${abi_to_binary_ms.toFixed(1)}ms abi_encode=${abi_encode_ms.toFixed(1)}ms witness_encode=${witness_encode_ms.toFixed(1)}ms to_ab=${to_arraybuffer_ms.toFixed(1)}ms jsi_call=${jsi_call_ms.toFixed(1)}ms result_decode=${result_decode_ms.toFixed(1)}ms`,
+  // )
 
-  console.log(`[abiDecodeJSI] Decoded result keys:`, Object.keys(result))
+  // console.log(`[abiDecodeJSI] Decoded result keys:`, Object.keys(result))
   // console.log(`[abiDecodeJSI] Result structure:`, JSON.stringify(result).substring(0, 200))
 
   return result

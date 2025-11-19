@@ -14,7 +14,7 @@ import { Encoder, Decoder, unpack } from "msgpackr" // Fast MessagePack for JSI
  * Format: 4 bytes (big-endian u32 index) + 32 bytes (field element)
  */
 function decodeBinaryWitness(binary: Uint8Array): Array<[number, string]> {
-  const t_start = performance.now()
+  // const t_start = performance.now()
   const result: Array<[number, string]> = []
   let offset = 0
 
@@ -39,10 +39,10 @@ function decodeBinaryWitness(binary: Uint8Array): Array<[number, string]> {
     result.push([index, hexValue])
   }
 
-  const duration = performance.now() - t_start
-  console.log(
-    `[decodeBinaryWitness] Decoded ${result.length} witnesses in ${duration.toFixed(1)}ms`,
-  )
+  // const duration = performance.now() - t_start
+  // console.log(
+  //   `[decodeBinaryWitness] Decoded ${result.length} witnesses in ${duration.toFixed(1)}ms`,
+  // )
 
   return result
 }
@@ -202,19 +202,19 @@ export async function beginExecuteUserCircuit(
     throw new Error("JSI not available - cannot execute circuit")
   }
 
-  console.log(
-    "[beginExecuteUserCircuit] Starting JSI call with",
-    acirBytes.length,
-    "ACIR bytes,",
-    witness.length,
-    "witness pairs",
-  )
+  // console.log(
+  //   "[beginExecuteUserCircuit] Starting JSI call with",
+  //   acirBytes.length,
+  //   "ACIR bytes,",
+  //   witness.length,
+  //   "witness pairs",
+  // )
 
   // JSI fast-path: Zero-copy ArrayBuffer + MessagePack
   const { buffer, byteOffset, byteLength } = acirBytes
   const acirAB = buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer
 
-  console.log("[beginExecuteUserCircuit] Calling jsi.beginExecuteUserCircuit...")
+  // console.log("[beginExecuteUserCircuit] Calling jsi.beginExecuteUserCircuit...")
   const resultAB = await jsi.beginExecuteUserCircuit(acirAB, witness)
 
   if (!resultAB) {
@@ -226,31 +226,31 @@ export async function beginExecuteUserCircuit(
   const result = unpack(new Uint8Array(resultAB)) as BeginOrResumeResultRust
   const unpack_ms = performance.now() - t_unpack
 
-  // DEBUG: Log what we got from Rust
-  console.log("[beginExecuteUserCircuit] Result keys:", Object.keys(result))
-  console.log("[beginExecuteUserCircuit] Result.done:", result.done)
-  if (result.done) {
-    console.log(
-      "[beginExecuteUserCircuit] Has partialWitnessBinary?",
-      "partialWitnessBinary" in result,
-    )
-    console.log("[beginExecuteUserCircuit] Has partialWitness?", "partialWitness" in result)
-    if ("partialWitnessBinary" in result) {
-      console.log(
-        "[beginExecuteUserCircuit] partialWitnessBinary size:",
-        result.partialWitnessBinary.length,
-      )
-    }
-  }
+  // // DEBUG: Log what we got from Rust
+  // // console.log("[beginExecuteUserCircuit] Result keys:", Object.keys(result))
+  // // console.log("[beginExecuteUserCircuit] Result.done:", result.done)
+  // if (result.done) {
+  //   console.log(
+  //     "[beginExecuteUserCircuit] Has partialWitnessBinary?",
+  //     "partialWitnessBinary" in result,
+  //   )
+  //   console.log("[beginExecuteUserCircuit] Has partialWitness?", "partialWitness" in result)
+  //   if ("partialWitnessBinary" in result) {
+  //     console.log(
+  //       "[beginExecuteUserCircuit] partialWitnessBinary size:",
+  //       result.partialWitnessBinary.length,
+  //     )
+  //   }
+  // }
 
   // If done, decode binary witness
   if (result.done && "partialWitnessBinary" in result) {
     const t_decode = performance.now()
     const partialWitness = decodeBinaryWitness(result.partialWitnessBinary)
     const decode_ms = performance.now() - t_decode
-    console.log(
-      `[beginExecuteUserCircuit] unpack=${unpack_ms.toFixed(1)}ms decode=${decode_ms.toFixed(1)}ms`,
-    )
+    // console.log(
+    //   `[beginExecuteUserCircuit] unpack=${unpack_ms.toFixed(1)}ms decode=${decode_ms.toFixed(1)}ms`,
+    // )
 
     // Replace binary with decoded array for backward compatibility
     return {
@@ -260,7 +260,7 @@ export async function beginExecuteUserCircuit(
     }
   }
 
-  console.log(`[beginExecuteUserCircuit] unpack=${unpack_ms.toFixed(1)}ms (pending)`)
+  // console.log(`[beginExecuteUserCircuit] unpack=${unpack_ms.toFixed(1)}ms (pending)`)
   return result as BeginOrResumeResult
 }
 

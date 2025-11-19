@@ -7,8 +7,13 @@ import { SendFlowHeader } from "./SendFlowHeader"
 import { TRUNCATE_LENGTH } from "@/utils/constants"
 import DetailsCard from "../ui/DetailsCard"
 import { SummaryHeader } from "../ui/SummaryHeader"
-import { useAccountContext, useTokenAction } from "@obsidion/front-core"
-import { AztecAddress } from "@aztec/aztec.js"
+import {
+  useAccountContext,
+  useAssetContext,
+  useTokenAction,
+  Token as TokenSDK,
+} from "@obsidion/front-core"
+import { Visibility } from "@obsidion/sdk"
 
 interface TransactionSummaryModalProps {
   visible: boolean
@@ -35,7 +40,8 @@ export const TransactionCompletionModal = ({
   standalone = true,
 }: TransactionSummaryModalProps) => {
   const { obsidionAccount } = useAccountContext()
-  const { sendToken } = useTokenAction()
+  const { tokenService } = useAssetContext()
+  const { sendToken } = useTokenAction(tokenService)
   const [transactionState, setTransactionState] = useState<TransactionState>(
     TransactionEnum.Summary,
   )
@@ -45,28 +51,77 @@ export const TransactionCompletionModal = ({
   const networkFee = 0.15
 
   const handleSend = async () => {
-    if (!selectedToken || !obsidionAccount) {
-      Alert.alert("Error", "Account or token not available")
+    console.log("handleSend")
+    if (!selectedToken || !obsidionAccount || !tokenService) {
+      Alert.alert("Error", "Account, token, or token service not available")
       return
     }
 
+    console.log("selectedToken: ", selectedToken)
+    // console.log("obsidionAccount: ", obsidionAccount)
+
     setTransactionState(TransactionEnum.Sending)
-    onSend()
 
     try {
-      // Convert string address to AztecAddress
-      const recipient = AztecAddress.fromString(recipientAddress)
+      // Construct compatible Token object for front-core
+      const token: TokenSDK = {
+        address: selectedToken.address,
+        name: selectedToken.name,
+        symbol: selectedToken.symbol,
+        decimals: selectedToken.decimals,
+      }
+
+      // Check actual private balance before sending
+      try {
+        const balances = await tokenService.getBalances([token], undefined, Visibility.PRIVATE)
+        const actualPrivateBalance = balances?.[selectedToken.address]?.privateBalance || 0
+
+        // console.log(
+        //     `[BALANCE CHECK] Private balance for ${selectedToken.symbol}: ${actualPrivateBalance} ${selectedToken.symbol}`,
+        //   )
+        //   console.log(`[BALANCE CHECK] Attempting to send: ${tokenAmount} ${selectedToken.symbol}`)
+        //   console.log(`[BALANCE CHECK] Mock balance shown in UI: ${selectedToken.balances.private}`)
+
+        if (actualPrivateBalance === 0) {
+          Alert.alert(
+            "Insufficient Balance",
+            `You don't have any ${selectedToken.symbol} in your private balance. Please use the faucet first or wait for previous transactions to sync.`,
+          )
+          setTransactionState(TransactionEnum.Summary)
+          return
+        }
+
+        if (actualPrivateBalance < tokenAmount) {
+          Alert.alert(
+            "Insufficient Balance",
+            `You only have ${actualPrivateBalance} ${selectedToken.symbol} but trying to send ${tokenAmount} ${selectedToken.symbol}`,
+          )
+          setTransactionState(TransactionEnum.Summary)
+          return
+        }
+      } catch (balanceError) {
+        console.error("[BALANCE CHECK] Failed to fetch balance:", balanceError)
+      }
+
+      // Pass the decimal amount as string - TokenService will handle conversion to base units
+      const amountStr = tokenAmount.toString()
+      console.log(`Sending ${amountStr} ${selectedToken.symbol} to ${recipientAddress}`)
 
       // Call the real send function
       const result = await sendToken(
-        selectedToken.address, // token contract address
-        recipient, // recipient address
-        tokenAmount, // amount in token units
-        selectedToken.symbol, // token symbol
+        token,
+        recipientAddress, // recipient address as string
+        amountStr, // amount as decimal string (e.g., "0.001")
+        Visibility.PRIVATE, // source view
+        Visibility.PRIVATE, // destination view
       )
 
+      console.log("result: ", result)
       if (result) {
+        // Wait for the transaction to actually complete
+        await result.txPromise
         setTransactionState(TransactionEnum.Success)
+        onSend() // Call only after successful transaction
       } else {
         setTransactionState(TransactionEnum.Failed)
       }

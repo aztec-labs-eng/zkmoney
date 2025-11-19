@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, TouchableOpacity, TextInput } from "react-native"
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, Keyboard } from "react-native"
 import { ArrowPath } from "@/assets/images/me"
 import { Token } from "@/utils/types"
 import { useState, useMemo } from "react"
@@ -144,9 +144,12 @@ export const SelectAmountCard = ({
                   ]}
                   value={usdAmount}
                   onChangeText={handleUsdChange}
-                  keyboardType="decimal-pad"
+                  keyboardType="numbers-and-punctuation"
                   placeholder="0"
                   placeholderTextColor="#9ca3af"
+                  returnKeyType="done"
+                  blurOnSubmit={true}
+                  onSubmitEditing={() => Keyboard.dismiss()}
                 />
                 <Text
                   style={[
@@ -170,9 +173,12 @@ export const SelectAmountCard = ({
                   ]}
                   value={tokenAmount}
                   onChangeText={handleTokenAmountChange}
-                  keyboardType="decimal-pad"
+                  keyboardType="numbers-and-punctuation"
                   placeholder="0"
                   placeholderTextColor="#9ca3af"
+                  returnKeyType="done"
+                  blurOnSubmit={true}
+                  onSubmitEditing={() => Keyboard.dismiss()}
                 />
                 <Text
                   style={[
