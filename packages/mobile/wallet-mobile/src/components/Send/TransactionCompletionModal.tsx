@@ -14,7 +14,8 @@ import {
   Token as TokenSDK,
 } from "@obsidion/front-core"
 import { Visibility } from "@obsidion/sdk"
-import { provingProgress, ProvingStage } from "@aztec/foundation/proving-progress"
+import { provingProgress } from "@aztec/foundation/proving-progress"
+import { ProvingProgressToast } from "../ui/ProvingProgressToast"
 
 interface TransactionSummaryModalProps {
   visible: boolean
@@ -47,65 +48,9 @@ export const TransactionCompletionModal = ({
     TransactionEnum.Summary,
   )
   const [buttonAreaHeight, setButtonAreaHeight] = useState<number | null>(null)
-  const [provingStage, setProvingStage] = useState<ProvingStage | null>(null)
-  const [stageStartTime, setStageStartTime] = useState<number | null>(null)
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
 
   // TODO: Calculate real network fees
   const networkFee = 0.15
-
-  // Listen to proving progress events
-  useEffect(() => {
-    const handleStageStart = ({ stage, startTime }: { stage: ProvingStage; startTime: number }) => {
-      console.log(`[TransactionCompletionModal] Stage started: ${stage}`)
-      setProvingStage(stage)
-      setStageStartTime(startTime)
-      setElapsedSeconds(0)
-    }
-
-    const handleStageComplete = ({ stage }: { stage: ProvingStage }) => {
-      console.log(`[TransactionCompletionModal] Stage completed: ${stage}`)
-      // Could add completion handling if needed
-    }
-
-    provingProgress.on("stage-start", handleStageStart)
-    provingProgress.on("stage-complete", handleStageComplete)
-
-    return () => {
-      provingProgress.off("stage-start", handleStageStart)
-      provingProgress.off("stage-complete", handleStageComplete)
-    }
-  }, [])
-
-  // Update elapsed time counter
-  useEffect(() => {
-    if (!stageStartTime || !provingStage) return
-
-    const interval = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - stageStartTime) / 1000)
-      setElapsedSeconds(elapsed)
-    }, 1000)
-
-    return () => clearInterval(interval)
-  }, [stageStartTime, provingStage])
-
-  // Helper to get stage display text
-  const getStageText = (stage: ProvingStage | null): string => {
-    if (!stage) return ""
-
-    switch (stage) {
-      case "simulating":
-        return `Simulating transaction... ${elapsedSeconds}s`
-      case "witness-generation":
-        return `Generating witnesses... ${elapsedSeconds}s`
-      case "proving":
-        return `Generating proof... ${elapsedSeconds}s`
-      case "mining":
-        return "Submitting to network..."
-      default:
-        return ""
-    }
-  }
 
   const handleSend = async () => {
     console.log("handleSend")
@@ -175,6 +120,10 @@ export const TransactionCompletionModal = ({
 
       console.log("result: ", result)
       if (result) {
+        // Transaction submitted, now mining
+        console.log("[TransactionCompletionModal] Emitting mining stage start")
+        provingProgress.emitStageStart("mining")
+
         // Small delay to ensure UI updates before awaiting txPromise
         await new Promise((resolve) => setTimeout(resolve, 100))
 
@@ -225,12 +174,6 @@ export const TransactionCompletionModal = ({
         title={getTitle()}
         backButton={transactionState === TransactionEnum.Summary}
       />
-
-      {/* Proving status text */}
-      {transactionState === TransactionEnum.Sending && provingStage && (
-        <Text style={styles.statusText}>{getStageText(provingStage)}</Text>
-      )}
-      {/* {<Text style={styles.statusText}>{"status..."}</Text>} */}
 
       <SummaryHeader
         selectedToken={selectedToken}
@@ -289,6 +232,9 @@ export const TransactionCompletionModal = ({
           buttonAreaHeight !== null && <View style={styles.buttonPlaceholder} />
         )}
       </View>
+
+      {/* Proving Progress Toast */}
+      {transactionState === TransactionEnum.Sending && <ProvingProgressToast />}
     </>
   )
 
@@ -304,14 +250,6 @@ export const TransactionCompletionModal = ({
 }
 
 const styles = StyleSheet.create({
-  statusText: {
-    fontFamily: "Inter",
-    fontSize: 14,
-    color: "#9ca3af",
-    textAlign: "center",
-    marginBottom: 8,
-    paddingHorizontal: 16,
-  },
   detailValue: {
     flexDirection: "row",
     alignItems: "center",

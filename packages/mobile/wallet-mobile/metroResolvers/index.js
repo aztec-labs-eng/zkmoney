@@ -75,7 +75,7 @@ const createCustomResolver = (defaultResolver) => {
       moduleName.startsWith("@react-native/") ||
       moduleName.startsWith("@react-native-community/")
     ) {
-      if (shouldLog) console.log("⏩ [ASSET DEBUG] Passing React Native module to default resolver")
+      // console.log("⏩ [ASSET DEBUG] Passing React Native module to default resolver")
       return defaultResolver(context, moduleName, platform)
     }
 

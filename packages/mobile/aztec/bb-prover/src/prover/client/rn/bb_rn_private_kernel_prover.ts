@@ -309,13 +309,13 @@ export class BBRNPrivateKernelProver extends BBPrivateKernelProver {
     // Construct ClientIvcProofWithPublicInputs directly with Fr array
     // The constructor takes fieldsWithPublicInputs: Fr[]
     // megaProof already contains public inputs at the beginning, so we pass all fields
-    console.log('[createClientIvcProof] Creating ClientIvcProofWithPublicInputs with Fr[] array...');
-    console.log(`[createClientIvcProof] Total fields: ${frFields.length}`);
+    // console.log('[createClientIvcProof] Creating ClientIvcProofWithPublicInputs with Fr[] array...');
+    // console.log(`[createClientIvcProof] Total fields: ${frFields.length}`);
 
     try {
       const result = new ClientIvcProofWithPublicInputs(frFields);
-      console.log('[createClientIvcProof] ✅ Successfully created ClientIvcProofWithPublicInputs');
-      console.log(`[createClientIvcProof] Public inputs count: ${result.getPublicInputs().length}`);
+      // console.log('[createClientIvcProof] ✅ Successfully created ClientIvcProofWithPublicInputs');
+      // console.log(`[createClientIvcProof] Public inputs count: ${result.getPublicInputs().length}`);
       return result;
     } catch (error) {
       console.error('[createClientIvcProof] ❌ ERROR in ClientIvcProofWithPublicInputs constructor:');

@@ -9,10 +9,12 @@ export interface ProvingProgressEvent {
 
 class ProvingProgressEmitter extends EventEmitter {
   emitStageStart(stage: ProvingStage) {
+    console.log(`[ProvingProgress] 🚀 EMITTING stage-start: ${stage}`)
     this.emit("stage-start", { stage, startTime: Date.now() })
   }
 
   emitStageComplete(stage: ProvingStage) {
+    console.log(`[ProvingProgress] ✅ EMITTING stage-complete: ${stage}`)
     this.emit("stage-complete", { stage })
   }
 }
