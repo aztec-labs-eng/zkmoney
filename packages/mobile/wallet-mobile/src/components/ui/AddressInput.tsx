@@ -1,11 +1,5 @@
 import React, { useState, useEffect } from "react"
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  TextInput,
-} from "react-native"
+import { View, Text, StyleSheet, TouchableOpacity, TextInput } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { Copy, QRCode, Edit } from "@/assets/images/me"
 import { Delete } from "@/assets/images/me/Delete"
@@ -83,23 +77,19 @@ export const AddressInput = ({
     <View style={styles.addressInputContainer}>
       <View style={styles.inputWrapper}>
         <Text style={styles.inputLabel}>{label}</Text>
-          <TextInput
-            style={styles.input}
-            placeholder={placeholder}
-            placeholderTextColor="#9ca3af"
-            value={address}
-            onChangeText={handleAddressChange}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+        <TextInput
+          style={styles.input}
+          placeholder={placeholder}
+          placeholderTextColor="#9ca3af"
+          value={address}
+          onChangeText={handleAddressChange}
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
       </View>
       {showEditButton && onEdit ? (
         <View style={styles.actionsWrapper}>
-          <TouchableOpacity
-            style={styles.editButton}
-            onPress={onEdit}
-            activeOpacity={0.7}
-          >
+          <TouchableOpacity style={styles.editButton} onPress={onEdit} activeOpacity={0.7}>
             <Text style={styles.editButtonText}>Edit</Text>
             <Edit />
           </TouchableOpacity>
@@ -107,20 +97,12 @@ export const AddressInput = ({
       ) : pasteButtonText ? (
         <View style={styles.actionsWrapper}>
           {address ? (
-            <TouchableOpacity
-              style={styles.clearButton}
-              onPress={handleClear}
-              activeOpacity={0.7}
-            >
+            <TouchableOpacity style={styles.clearButton} onPress={handleClear} activeOpacity={0.7}>
               <Text style={styles.clearButtonText}>Delete</Text>
               <Delete />
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity
-              style={styles.pasteButton}
-              onPress={handlePaste}
-              activeOpacity={0.7}
-            >
+            <TouchableOpacity style={styles.pasteButton} onPress={handlePaste} activeOpacity={0.7}>
               <Text style={styles.pasteButtonText}>Paste</Text>
               <Copy color="#FFFFFF" />
             </TouchableOpacity>
@@ -152,7 +134,7 @@ const styles = StyleSheet.create({
   },
   inputWrapper: {
     flexDirection: "row",
-    alignItems: "baseline",
+    alignItems: "center",
     flex: 1,
     gap: 4,
   },
@@ -171,10 +153,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: "#efefef",
     letterSpacing: -0.176,
+    lineHeight: 24,
     padding: 0,
-    paddingTop: 0,
-    paddingBottom: 4,
-    height: 24,
+    margin: 0,
   },
   actionsWrapper: {
     flexDirection: "row",

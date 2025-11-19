@@ -5,8 +5,9 @@ import { PrimaryButton, AddressInput, AddressDisplay } from "@/components/ui"
 import { Contact, Token } from "@/utils/types"
 import { SendFlowHeader } from "./SendFlowHeader"
 import { RecentContactCard } from "../ui/RecentContactCard"
-import { Feather } from "@expo/vector-icons"
+import Icon from "react-native-vector-icons/Feather"
 import { SelectAmountCard } from "../ui/SelectAmountCard"
+import { recentWallets as mockRecentWallets } from "@/utils/MockData"
 
 type SendStep = "recipient" | "amount"
 
@@ -39,8 +40,8 @@ export const EnterRecipientAndTokenModal = ({
   const [usdAmount, setUsdAmount] = useState("")
   const [tokenAmount, setTokenAmount] = useState("")
 
-  // TODO: Wire to real recent contacts from useAddressBook
-  const recentWallets: Contact[] = []
+  // Using mock data for now - TODO: Wire to real recent contacts from useAddressBook
+  const recentWallets: Contact[] = mockRecentWallets
 
   const handleAddressChange = (address: string, isValid: boolean) => {
     setRecipientAddress(address)
@@ -158,7 +159,7 @@ export const EnterRecipientAndTokenModal = ({
           onPress={step === "recipient" ? handleNextFromRecipient : handleNextFromAmount}
           disabled={step === "recipient" ? !recipientAddress || !isValidAddress : !isValidAmount()}
           icon={
-            <Feather
+            <Icon
               name="arrow-right"
               size={24}
               color={

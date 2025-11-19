@@ -11,6 +11,15 @@
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		13B07FC11A68108700A75B9A /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 13B07FB71A68108700A75B9A /* main.m */; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
+		540DD8A12ECD6E55000E2F4A /* wallet-logo-text-dark.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD89E2ECD6E55000E2F4A /* wallet-logo-text-dark.png */; };
+		540DD8A22ECD6E55000E2F4A /* adaptive-icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD8992ECD6E55000E2F4A /* adaptive-icon.png */; };
+		540DD8A32ECD6E55000E2F4A /* obsidion-logo.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD8912ECD6E55000E2F4A /* obsidion-logo.png */; };
+		540DD8A42ECD6E55000E2F4A /* favicon.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD89A2ECD6E55000E2F4A /* favicon.png */; };
+		540DD8A52ECD6E55000E2F4A /* splash-icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD89C2ECD6E55000E2F4A /* splash-icon.png */; };
+		540DD8A62ECD6E55000E2F4A /* wallet-logo-text-light.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD89F2ECD6E55000E2F4A /* wallet-logo-text-light.png */; };
+		540DD8A72ECD6E55000E2F4A /* aztec.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD8872ECD6E55000E2F4A /* aztec.png */; };
+		540DD8A82ECD6E55000E2F4A /* wallet-logo.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD89D2ECD6E55000E2F4A /* wallet-logo.png */; };
+		540DD8A92ECD6E55000E2F4A /* icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 540DD89B2ECD6E55000E2F4A /* icon.png */; };
 		543C094F2EB8A55A00039045 /* bn254.local in Resources */ = {isa = PBXBuildFile; fileRef = 543C094D2EB8A55A00039045 /* bn254.local */; };
 		543C09502EB8A55A00039045 /* grumpkin.local in Resources */ = {isa = PBXBuildFile; fileRef = 543C094E2EB8A55A00039045 /* grumpkin.local */; };
 		54FDD39F2ECAB827008B1783 /* bn254.local in Resources */ = {isa = PBXBuildFile; fileRef = 54FDD39D2ECAB827008B1783 /* bn254.local */; };
@@ -31,6 +40,32 @@
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = walletmobile/Info.plist; sourceTree = "<group>"; };
 		13B07FB71A68108700A75B9A /* main.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; name = main.m; path = walletmobile/main.m; sourceTree = "<group>"; };
 		1AB03EBB1D4D47AF8DD49FC0 /* walletmobile-Bridging-Header.h */ = {isa = PBXFileReference; explicitFileType = undefined; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.c.h; name = "walletmobile-Bridging-Header.h"; path = "walletmobile/walletmobile-Bridging-Header.h"; sourceTree = "<group>"; };
+		540DD8842ECD6E55000E2F4A /* AddTokens.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = AddTokens.tsx; sourceTree = "<group>"; };
+		540DD8852ECD6E55000E2F4A /* ArrowDown.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = ArrowDown.tsx; sourceTree = "<group>"; };
+		540DD8862ECD6E55000E2F4A /* ArrowPath.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = ArrowPath.tsx; sourceTree = "<group>"; };
+		540DD8872ECD6E55000E2F4A /* aztec.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = aztec.png; sourceTree = "<group>"; };
+		540DD8882ECD6E55000E2F4A /* Contacts.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = Contacts.tsx; sourceTree = "<group>"; };
+		540DD8892ECD6E55000E2F4A /* Copy.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = Copy.tsx; sourceTree = "<group>"; };
+		540DD88A2ECD6E55000E2F4A /* Delete.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = Delete.tsx; sourceTree = "<group>"; };
+		540DD88B2ECD6E55000E2F4A /* Edit.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = Edit.tsx; sourceTree = "<group>"; };
+		540DD88C2ECD6E55000E2F4A /* Eye.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = Eye.tsx; sourceTree = "<group>"; };
+		540DD88D2ECD6E55000E2F4A /* Globe.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = Globe.tsx; sourceTree = "<group>"; };
+		540DD88E2ECD6E55000E2F4A /* GreenComplete.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = GreenComplete.tsx; sourceTree = "<group>"; };
+		540DD88F2ECD6E55000E2F4A /* index.ts */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = index.ts; sourceTree = "<group>"; };
+		540DD8902ECD6E55000E2F4A /* InfoCircle.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = InfoCircle.tsx; sourceTree = "<group>"; };
+		540DD8912ECD6E55000E2F4A /* obsidion-logo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "obsidion-logo.png"; sourceTree = "<group>"; };
+		540DD8922ECD6E55000E2F4A /* Pencil.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = Pencil.tsx; sourceTree = "<group>"; };
+		540DD8932ECD6E55000E2F4A /* QRCode.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = QRCode.tsx; sourceTree = "<group>"; };
+		540DD8942ECD6E55000E2F4A /* RedFailed.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = RedFailed.tsx; sourceTree = "<group>"; };
+		540DD8952ECD6E55000E2F4A /* Send.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = Send.tsx; sourceTree = "<group>"; };
+		540DD8962ECD6E55000E2F4A /* TimeRewind.tsx */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.typescript; path = TimeRewind.tsx; sourceTree = "<group>"; };
+		540DD8992ECD6E55000E2F4A /* adaptive-icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "adaptive-icon.png"; sourceTree = "<group>"; };
+		540DD89A2ECD6E55000E2F4A /* favicon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = favicon.png; sourceTree = "<group>"; };
+		540DD89B2ECD6E55000E2F4A /* icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = icon.png; sourceTree = "<group>"; };
+		540DD89C2ECD6E55000E2F4A /* splash-icon.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "splash-icon.png"; sourceTree = "<group>"; };
+		540DD89D2ECD6E55000E2F4A /* wallet-logo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wallet-logo.png"; sourceTree = "<group>"; };
+		540DD89E2ECD6E55000E2F4A /* wallet-logo-text-dark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wallet-logo-text-dark.png"; sourceTree = "<group>"; };
+		540DD89F2ECD6E55000E2F4A /* wallet-logo-text-light.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "wallet-logo-text-light.png"; sourceTree = "<group>"; };
 		543C094D2EB8A55A00039045 /* bn254.local */ = {isa = PBXFileReference; lastKnownFileType = file; path = bn254.local; sourceTree = "<group>"; };
 		543C094E2EB8A55A00039045 /* grumpkin.local */ = {isa = PBXFileReference; lastKnownFileType = file; path = grumpkin.local; sourceTree = "<group>"; };
 		54FDD39D2ECAB827008B1783 /* bn254.local */ = {isa = PBXFileReference; lastKnownFileType = file; path = bn254.local; sourceTree = "<group>"; };
@@ -83,6 +118,55 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		540DD8972ECD6E55000E2F4A /* me */ = {
+			isa = PBXGroup;
+			children = (
+				540DD8842ECD6E55000E2F4A /* AddTokens.tsx */,
+				540DD8852ECD6E55000E2F4A /* ArrowDown.tsx */,
+				540DD8862ECD6E55000E2F4A /* ArrowPath.tsx */,
+				540DD8872ECD6E55000E2F4A /* aztec.png */,
+				540DD8882ECD6E55000E2F4A /* Contacts.tsx */,
+				540DD8892ECD6E55000E2F4A /* Copy.tsx */,
+				540DD88A2ECD6E55000E2F4A /* Delete.tsx */,
+				540DD88B2ECD6E55000E2F4A /* Edit.tsx */,
+				540DD88C2ECD6E55000E2F4A /* Eye.tsx */,
+				540DD88D2ECD6E55000E2F4A /* Globe.tsx */,
+				540DD88E2ECD6E55000E2F4A /* GreenComplete.tsx */,
+				540DD88F2ECD6E55000E2F4A /* index.ts */,
+				540DD8902ECD6E55000E2F4A /* InfoCircle.tsx */,
+				540DD8912ECD6E55000E2F4A /* obsidion-logo.png */,
+				540DD8922ECD6E55000E2F4A /* Pencil.tsx */,
+				540DD8932ECD6E55000E2F4A /* QRCode.tsx */,
+				540DD8942ECD6E55000E2F4A /* RedFailed.tsx */,
+				540DD8952ECD6E55000E2F4A /* Send.tsx */,
+				540DD8962ECD6E55000E2F4A /* TimeRewind.tsx */,
+			);
+			path = me;
+			sourceTree = "<group>";
+		};
+		540DD8982ECD6E55000E2F4A /* images */ = {
+			isa = PBXGroup;
+			children = (
+				540DD8972ECD6E55000E2F4A /* me */,
+			);
+			path = images;
+			sourceTree = "<group>";
+		};
+		540DD8A02ECD6E55000E2F4A /* assets */ = {
+			isa = PBXGroup;
+			children = (
+				540DD8982ECD6E55000E2F4A /* images */,
+				540DD8992ECD6E55000E2F4A /* adaptive-icon.png */,
+				540DD89A2ECD6E55000E2F4A /* favicon.png */,
+				540DD89B2ECD6E55000E2F4A /* icon.png */,
+				540DD89C2ECD6E55000E2F4A /* splash-icon.png */,
+				540DD89D2ECD6E55000E2F4A /* wallet-logo.png */,
+				540DD89E2ECD6E55000E2F4A /* wallet-logo-text-dark.png */,
+				540DD89F2ECD6E55000E2F4A /* wallet-logo-text-light.png */,
+			);
+			path = assets;
+			sourceTree = "<group>";
+		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
 			isa = PBXGroup;
 			children = (
@@ -93,6 +177,7 @@
 		83CBB9F61A601CBA00E9B192 = {
 			isa = PBXGroup;
 			children = (
+				540DD8A02ECD6E55000E2F4A /* assets */,
 				54FDD39D2ECAB827008B1783 /* bn254.local */,
 				54FDD39E2ECAB827008B1783 /* grumpkin.local */,
 				543C094D2EB8A55A00039045 /* bn254.local */,
@@ -213,6 +298,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				543C094F2EB8A55A00039045 /* bn254.local in Resources */,
+				540DD8A12ECD6E55000E2F4A /* wallet-logo-text-dark.png in Resources */,
+				540DD8A22ECD6E55000E2F4A /* adaptive-icon.png in Resources */,
+				540DD8A32ECD6E55000E2F4A /* obsidion-logo.png in Resources */,
+				540DD8A42ECD6E55000E2F4A /* favicon.png in Resources */,
+				540DD8A52ECD6E55000E2F4A /* splash-icon.png in Resources */,
+				540DD8A62ECD6E55000E2F4A /* wallet-logo-text-light.png in Resources */,
+				540DD8A72ECD6E55000E2F4A /* aztec.png in Resources */,
+				540DD8A82ECD6E55000E2F4A /* wallet-logo.png in Resources */,
+				540DD8A92ECD6E55000E2F4A /* icon.png in Resources */,
 				543C09502EB8A55A00039045 /* grumpkin.local in Resources */,
 				BB2F792D24A3F905000567C9 /* Expo.plist in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
@@ -453,14 +547,6 @@
 					"-ObjC",
 					"-lc++",
 				);
-				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
-					"$(inherited)",
-					"-force_load",
-					"\"/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/wallet-mobile/ios/../../aztec/bb-rn.js/native/Frameworks/BBRN.xcframework/ios-simulator-arm64/libBBRNLib.a\"",
-					"\"/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/wallet-mobile/ios/../../noir/acvm_rn_js/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/libacvmrn.a\"",
-					"\"/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/mobile/wallet-mobile/ios/../../noir/noirc_abi_rn/XCFrameworks/NoircAbiRN.xcframework/ios-arm64-simulator/libnoirc_abi_rn.a\"",
-					"-Wl,-commons,use_dylibs",
-				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = com.anonymous.walletmobile;
 				PRODUCT_NAME = walletmobile;
@@ -530,10 +616,7 @@
 				LIBRARY_SEARCH_PATHS = "$(SDKROOT)/usr/lib/swift\"$(inherited)\"";
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					" ",
-				);
+				OTHER_LDFLAGS = "$(inherited)  ";
 				REACT_NATIVE_PATH = "${PODS_ROOT}/../../node_modules/react-native";
 				SDKROOT = iphoneos;
 				USE_HERMES = true;
@@ -591,10 +674,7 @@
 				);
 				LIBRARY_SEARCH_PATHS = "$(SDKROOT)/usr/lib/swift\"$(inherited)\"";
 				MTL_ENABLE_DEBUG_INFO = NO;
-				OTHER_LDFLAGS = (
-					"$(inherited)",
-					" ",
-				);
+				OTHER_LDFLAGS = "$(inherited)  ";
 				"OTHER_LDFLAGS[sdk=iphoneos*]" = "";
 				REACT_NATIVE_PATH = "${PODS_ROOT}/../../node_modules/react-native";
 				SDKROOT = iphoneos;

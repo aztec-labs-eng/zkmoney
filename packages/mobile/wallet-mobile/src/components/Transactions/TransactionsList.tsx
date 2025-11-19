@@ -11,6 +11,10 @@ interface TransactionsListProps {
 const TransactionsList = ({ transactions }: TransactionsListProps) => {
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null)
 
+  if (!transactions || transactions.length === 0) {
+    return null
+  }
+
   return (
     <View style={styles.transactionsSection}>
       <Text style={styles.sectionTitle}>Transactions</Text>
@@ -40,6 +44,7 @@ const TransactionsList = ({ transactions }: TransactionsListProps) => {
 const styles = StyleSheet.create({
   transactionsSection: {
     gap: 24,
+    paddingHorizontal: 16,
     paddingBottom: 24,
   },
   sectionTitle: {

@@ -1,6 +1,6 @@
 import { View, Text, StyleSheet, TouchableOpacity, Image } from "react-native"
 import { Token } from "@/utils/types"
-import { Feather } from "@expo/vector-icons"
+import Icon from "react-native-vector-icons/Feather"
 import { resolveImageSource } from "@/utils/helpers"
 
 interface TokenSelectorProps {
@@ -16,25 +16,26 @@ interface TokenSelectorProps {
   isOpen?: boolean
 }
 
-export const TokenSelector = ({ selectedToken, onPress, showBalance = false, isOpen = false }: TokenSelectorProps) => {
+export const TokenSelector = ({
+  selectedToken,
+  onPress,
+  showBalance = false,
+  isOpen = false,
+}: TokenSelectorProps) => {
   if (!selectedToken) return null
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity
-        style={[styles.tokenHeader]}
-        onPress={onPress}
-        activeOpacity={0.7}
-      >
+      <TouchableOpacity style={[styles.tokenHeader]} onPress={onPress} activeOpacity={0.7}>
         <Image
-          source={resolveImageSource(selectedToken?.logo) ?? require("@/assets/images/me/obsidion-logo.png")}
+          source={resolveImageSource(selectedToken?.logo) ?? { uri: "obsidion-logo" }}
           style={styles.tokenIcon}
         />
         <View style={styles.tokenNameContainer}>
           <Text style={styles.tokenName}>{(selectedToken?.symbol).slice(0, 3)}</Text>
         </View>
         <View style={styles.chevronContainer}>
-          <Feather name={isOpen ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
+          <Icon name={isOpen ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
         </View>
       </TouchableOpacity>
 

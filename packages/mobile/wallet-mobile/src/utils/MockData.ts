@@ -1,4 +1,4 @@
-import { Account, Contact, Network, ObsidionWallet, Preferences, Token, Transaction } from "./types";
+import { Account, Contact, Network, ObsidionWallet, Preferences, Token, Transaction } from "./types"
 
 export const tokens: Token[] = [
   {
@@ -10,7 +10,7 @@ export const tokens: Token[] = [
       private: 0.35667,
       public: 0,
     },
-    fiatValue: 7524.00,
+    fiatValue: 7524.0,
     address: "0x0000000000000000000000000000000000000000",
   },
   {
@@ -18,11 +18,11 @@ export const tokens: Token[] = [
     symbol: "DAI",
     logo: "https://assets.coingecko.com/coins/images/9956/large/Badge_Dai.png?1696509996",
     balances: {
-      total: 2224.00,
-      private: 2224.00,
+      total: 2224.0,
+      private: 2224.0,
       public: 0,
     },
-    fiatValue: 2224.00,
+    fiatValue: 2224.0,
     address: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
   },
   {
@@ -30,21 +30,21 @@ export const tokens: Token[] = [
     symbol: "USDC",
     logo: "https://assets.coingecko.com/coins/images/6319/large/usdc.png?1696506694",
     balances: {
-      total: 10440.00,
+      total: 10440.0,
       private: 0,
-      public: 10440.00,
+      public: 10440.0,
     },
-    fiatValue: 10442.80,
+    fiatValue: 10442.8,
     address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
   },
   {
     name: "Aztec",
     symbol: "AZT",
-    logo: require("@/assets/images/me/aztec.png"),
+    logo: { uri: "aztec" },
     balances: {
-      total: 42069.00,
-      private: 42069.00,
-      public: 0.00,
+      total: 42069.0,
+      private: 42069.0,
+      public: 0.0,
     },
     fiatValue: 80000,
     address: "0x0000000000000000000000000000000000000001",
@@ -105,7 +105,7 @@ export const transactions: Transaction[] = [
   },
 ]
 
-export const preferences : Preferences = {
+export const preferences: Preferences = {
   fiatCurrency: "USD",
   fiatCurrencyIcon: "$",
   fiatCurrencyName: "United States Dollar",
@@ -113,7 +113,7 @@ export const preferences : Preferences = {
 
 export const account: Account = {
   name: "Account 1",
-  icon: require("@/assets/images/me/obsidion-logo.png"),
+  icon: { uri: "obsidion-logo" },
   address: "0x0000000000000000000000000000000000000000",
   totalBalance: {
     total: 20190.08, // this will be the sum of the token balances
@@ -132,7 +132,7 @@ export const networks: Network[] = [
   },
   {
     name: "Aztec",
-    icon: require("@/assets/images/me/aztec.png"),
+    icon: { uri: "aztec" },
     chainId: "42069",
     networkFee: 0.15,
   },
@@ -145,7 +145,3 @@ export const obsidionWallet: ObsidionWallet = {
   selectedNetwork: networks[1],
   networks: networks,
 }
-
-
-
-

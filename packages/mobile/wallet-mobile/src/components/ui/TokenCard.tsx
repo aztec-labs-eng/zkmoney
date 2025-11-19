@@ -1,14 +1,8 @@
 import { Token } from "@/utils/types"
 import React from "react"
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Image,
-} from "react-native"
+import { View, Text, StyleSheet, TouchableOpacity, Image } from "react-native"
 import { resolveImageSource } from "@/utils/helpers"
-import { Feather } from "@expo/vector-icons"
+import Icon from "react-native-vector-icons/Feather"
 
 interface TokenCardProps {
   token: Token
@@ -27,7 +21,7 @@ export const TokenCard = ({ token, onPress, noBalance = false }: TokenCardProps)
     <>
       <View style={styles.tokenLeft}>
         <Image
-          source={resolveImageSource(token.logo) ?? require("@/assets/images/me/obsidion-logo.png")}
+          source={resolveImageSource(token.logo) ?? { uri: "obsidion-logo" }}
           style={styles.tokenIcon}
         />
         <View style={styles.tokenInfo}>
@@ -36,45 +30,39 @@ export const TokenCard = ({ token, onPress, noBalance = false }: TokenCardProps)
         </View>
       </View>
       <View style={styles.tokenRight}>
-      {!noBalance ? (
-        <>
-        <Text style={styles.tokenFiatValue}>
-          $ {token.fiatValue.toLocaleString("en-US", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })} USD
-        </Text>
-        <Text style={styles.tokenBalance}>
-          {token.balances.total.toLocaleString("en-US", {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-          })}
-        </Text>
-        </>
-      ) : (
-        <Feather name="chevron-right" size={24} color="#9ca3af" />
-      )}
+        {!noBalance ? (
+          <>
+            <Text style={styles.tokenFiatValue}>
+              ${" "}
+              {token.fiatValue.toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}{" "}
+              USD
+            </Text>
+            <Text style={styles.tokenBalance}>
+              {token.balances.total.toLocaleString("en-US", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </Text>
+          </>
+        ) : (
+          <Icon name="chevron-right" size={24} color="#9ca3af" />
+        )}
       </View>
     </>
   )
 
   if (onPress) {
     return (
-      <TouchableOpacity
-        style={styles.tokenItem}
-        onPress={handlePress}
-        activeOpacity={0.7}
-      >
+      <TouchableOpacity style={styles.tokenItem} onPress={handlePress} activeOpacity={0.7}>
         {content}
       </TouchableOpacity>
     )
   }
 
-  return (
-    <View style={styles.tokenItem}>
-      {content}
-    </View>
-  )
+  return <View style={styles.tokenItem}>{content}</View>
 }
 
 const styles = StyleSheet.create({
@@ -140,4 +128,3 @@ const styles = StyleSheet.create({
     lineHeight: 16.2,
   },
 })
-

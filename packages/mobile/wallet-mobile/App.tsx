@@ -12,7 +12,6 @@ import React, { useEffect } from "react"
 import { NavigationContainer } from "@react-navigation/native"
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs"
 import { StatusBar } from "expo-status-bar"
-import { View } from "react-native"
 import { EMAIL_REGISTRY_URL } from "@obsidion/sdk"
 
 // Import front-core providers
@@ -33,6 +32,9 @@ import { useAuthenticator, useCommunicator } from "./src/hooks"
 import { HomeScreen } from "./src/screens/HomeScreen"
 import { AccountScreen } from "./src/screens/AccountScreen"
 import { ExploreScreen } from "./src/screens/ExploreScreen"
+
+// Import IconSymbol component
+import { IconSymbol } from "./src/components/ui/icon-symbol"
 
 // Create tab navigator
 const Tab = createBottomTabNavigator()
@@ -91,18 +93,14 @@ function AppInner() {
             name="Home"
             component={HomeScreen}
             options={{
-              tabBarIcon: ({ color }) => (
-                <View style={{ width: 24, height: 24, backgroundColor: color }} />
-              ),
+              tabBarIcon: ({ color }) => <IconSymbol name="house.fill" size={28} color={color} />,
             }}
           />
           <Tab.Screen
             name="Account"
             component={AccountScreen}
             options={{
-              tabBarIcon: ({ color }) => (
-                <View style={{ width: 24, height: 24, backgroundColor: color }} />
-              ),
+              tabBarIcon: ({ color }) => <IconSymbol name="person.fill" size={28} color={color} />,
             }}
           />
           <Tab.Screen
@@ -110,12 +108,12 @@ function AppInner() {
             component={ExploreScreen}
             options={{
               tabBarIcon: ({ color }) => (
-                <View style={{ width: 24, height: 24, backgroundColor: color }} />
+                <IconSymbol name="paperplane.fill" size={28} color={color} />
               ),
             }}
           />
         </Tab.Navigator>
-        <StatusBar style="auto" />
+        <StatusBar style="light" />
       </NavigationContainer>
     </ObsidionAppProvider>
   )
@@ -123,7 +121,6 @@ function AppInner() {
 
 export default function App() {
   console.log("🚀 [App.tsx] App starting...")
-
   try {
     const envValue = "production"
     const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"

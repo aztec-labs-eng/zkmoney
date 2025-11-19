@@ -231,6 +231,15 @@ target 'walletmobile' do
         contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-Wl,-commons,use_dylibs")
         
         File.write(config_path, contents)
+        
+        # Remove auto-generated library link flags that conflict with our force_load approach
+        # CocoaPods auto-adds -l"BBRNLib", -l"acvmrn", -l"noirc_abi_rn" from vendored_frameworks
+        # but we manually link them with -force_load (absolute paths), so remove the -l flags
+        contents = File.read(config_path)
+        contents = contents.gsub(/-l"BBRNLib"\s*/, '')
+        contents = contents.gsub(/-l"acvmrn"\s*/, '')
+        contents = contents.gsub(/-l"noirc_abi_rn"\s*/, '')
+        File.write(config_path, contents)
       end
     end
     
@@ -267,8 +276,8 @@ target 'walletmobile' do
         config.build_settings.delete('CXX_COMPILER_LAUNCHER')
         
         # Set C++ standard to c++20 for all targets (required by barretenberg)
-        config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++20'
-        config.build_settings['CLANG_CXX_LIBRARY'] = 'libc++'
+        # config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++20'
+        # config.build_settings['CLANG_CXX_LIBRARY'] = 'libc++'
         
         # Ensure all .mm files are compiled as Objective-C++
         config.build_settings['GCC_INPUT_FILETYPE'] = 'automatic'

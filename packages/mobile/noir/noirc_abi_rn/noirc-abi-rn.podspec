@@ -56,7 +56,7 @@ Pod::Spec.new do |s|
   
   # C++ compile flags for JSI
   s.pod_target_xcconfig = {
-    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17'
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',  # ← Change from c++17
   }
 end
 

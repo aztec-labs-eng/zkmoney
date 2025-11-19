@@ -57,11 +57,7 @@ export const HomeEmptyView = () => {
       ) : (
         <>
           <View style={styles.content}>
-            <Image
-              source={require("@/assets/images/me/obsidion-logo.png")}
-              style={styles.logo}
-              resizeMode="contain"
-            />
+            <Image source={{ uri: "wallet-logo" }} style={styles.logo} resizeMode="contain" />
             <Text style={styles.title}>Obsidion Wallet</Text>
             <InfoBanner message="Account creation is only currently available in Developer Mode." />
           </View>

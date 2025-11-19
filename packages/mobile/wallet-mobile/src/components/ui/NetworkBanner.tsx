@@ -1,28 +1,21 @@
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native"
 import { Globe } from "@/assets/images/me/Globe"
 import { ArrowDown } from "@/assets/images/me/ArrowDown"
-import { Feather } from "@expo/vector-icons"
+import Icon from "react-native-vector-icons/Feather"
 
 interface NetworkBannerProps {
   networkName: string
   onPress?: () => void
 }
 
-export const NetworkBanner = ({
-  networkName,
-  onPress,
-}: NetworkBannerProps) => {
+export const NetworkBanner = ({ networkName, onPress }: NetworkBannerProps) => {
   return (
-    <TouchableOpacity
-      style={styles.container}
-      onPress={onPress}
-      activeOpacity={0.7}
-    >
+    <TouchableOpacity style={styles.container} onPress={onPress} activeOpacity={0.7}>
       <View style={styles.leftContent}>
         <Globe />
         <Text style={styles.networkText}>Network: {networkName}</Text>
       </View>
-      <Feather name="chevron-down" size={24} color="#60A5FA" />
+      <Icon name="chevron-down" size={24} color="#60A5FA" />
     </TouchableOpacity>
   )
 }

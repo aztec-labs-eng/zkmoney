@@ -1,6 +1,6 @@
 import React from "react"
 import { TouchableOpacity, StyleSheet } from "react-native"
-import { Feather } from "@expo/vector-icons"
+import Icon from "react-native-vector-icons/Feather"
 
 interface BackButtonProps {
   onPress: () => void
@@ -8,12 +8,12 @@ interface BackButtonProps {
 }
 export const BackButton = ({ onPress, closeIcon = false }: BackButtonProps) => {
   return (
-    <TouchableOpacity
-    style={styles.backButton}
-    onPress={onPress}
-    activeOpacity={0.7}
-  >
-    {closeIcon ? <Feather name="x" size={20} color="#efefef" /> : <Feather name="chevron-left" size={20} color="#efefef" />}
+    <TouchableOpacity style={styles.backButton} onPress={onPress} activeOpacity={0.7}>
+      {closeIcon ? (
+        <Icon name="x" size={20} color="#efefef" />
+      ) : (
+        <Icon name="chevron-left" size={20} color="#efefef" />
+      )}
     </TouchableOpacity>
   )
 }

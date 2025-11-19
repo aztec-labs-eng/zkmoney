@@ -35,7 +35,7 @@ export const TokenDropdownModal = ({
               activeOpacity={0.7}
             >
               <Image
-                source={resolveImageSource(token.logo) ?? require("@/assets/images/me/obsidion-logo.png")}
+                source={resolveImageSource(token.logo) ?? { uri: "obsidion-logo" }}
                 style={styles.tokenIcon}
               />
               <Text style={styles.tokenSymbol}>{token.symbol}</Text>

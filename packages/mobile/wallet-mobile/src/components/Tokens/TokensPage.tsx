@@ -2,7 +2,7 @@ import { View, Text, Modal, StyleSheet } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { SendFlowHeader } from "../Send/SendFlowHeader"
 import { PrimaryButton, TokenCard } from "../ui"
-import { Feather } from "@expo/vector-icons"
+import Icon from "react-native-vector-icons/Feather"
 import { useState } from "react"
 import { Token } from "@/utils/types"
 import { FaucetFlowModal } from "../Faucet"
@@ -54,7 +54,7 @@ export const TokensPage = ({ visible, onClose }: TokensPageProps) => {
               text="Add Faucet Assets"
               onPress={handleAddFaucetAssets}
               primary={true}
-              icon={<Feather name="plus" size={24} color="white" />}
+              icon={<Icon name="plus" size={24} color="white" />}
               iconPosition="right"
             />
           </View>

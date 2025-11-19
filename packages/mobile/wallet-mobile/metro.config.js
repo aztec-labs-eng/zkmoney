@@ -48,12 +48,12 @@ config.transformer = {
     ...config.transformer?.minifierConfig,
     warnings: false,
   },
-  getTransformOptions: async () => ({
-    transform: {
-      experimentalImportSupport: false,
-      inlineRequires: false,
-    },
-  }),
+  // getTransformOptions: async () => ({
+  //   transform: {
+  //     experimentalImportSupport: false,
+  //     inlineRequires: false,
+  //   },
+  // }),
 }
 
 // ============================================================================

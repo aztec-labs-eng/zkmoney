@@ -1,20 +1,11 @@
 import React from "react"
-import {
-  View,
-  Image,
-  StyleSheet,
-  Dimensions,
-} from "react-native"
+import { View, Image, StyleSheet, Dimensions } from "react-native"
 
 export const Loading = () => {
   return (
     <View style={styles.container}>
       <View style={styles.content}>
-        <Image
-          source={require("@/assets/images/me/obsidion-logo.png")}
-          style={styles.logo}
-          resizeMode="contain"
-        />
+        <Image source={{ uri: "obsidion-logo" }} style={styles.logo} resizeMode="contain" />
       </View>
     </View>
   )
@@ -38,7 +29,7 @@ const styles = StyleSheet.create({
   logo: {
     width: Dimensions.get("window").width * 0.75,
     height: 185,
-    marginTop : 60,
+    marginTop: 60,
   },
 })
 

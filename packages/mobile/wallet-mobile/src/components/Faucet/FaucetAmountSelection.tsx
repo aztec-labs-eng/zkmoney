@@ -1,15 +1,11 @@
 import { Token } from "@/utils/types"
 import React, { useState } from "react"
-import {
-  View,
-  Text,
-  StyleSheet,
-} from "react-native"
+import { View, Text, StyleSheet } from "react-native"
 import { SendFlowHeader } from "../Send/SendFlowHeader"
 import { NetworkBanner } from "../ui/NetworkBanner"
 import { SelectAmountCard } from "../ui/SelectAmountCard"
 import { PrimaryButton } from "../ui"
-import { Feather } from "@expo/vector-icons"
+import Icon from "react-native-vector-icons/Feather"
 
 interface FaucetAmountSelectionProps {
   visible: boolean
@@ -38,12 +34,7 @@ export const FaucetAmountSelection = ({
 
   return (
     <>
-      <SendFlowHeader
-        onClose={onClose}
-        onBack={onBack}
-        title="Enter Amount"
-        backButton={true}
-      />
+      <SendFlowHeader onClose={onClose} onBack={onBack} title="Enter Amount" backButton={true} />
 
       {/* Content */}
       <View style={styles.content}>
@@ -64,7 +55,7 @@ export const FaucetAmountSelection = ({
           text="Next"
           primary={true}
           onPress={handleNext}
-          icon={<Feather name="arrow-right" size={24} color="white" />}
+          icon={<Icon name="arrow-right" size={24} color="white" />}
           iconPosition="right"
         />
       </View>

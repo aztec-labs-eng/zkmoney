@@ -7,7 +7,7 @@ const TransactionCard = ({ transaction }: { transaction: Transaction }) => {
     <>
       <View style={styles.transactionLeft}>
         <Image
-          source={resolveImageSource(transaction.token.logo) ?? require("@/assets/images/me/obsidion-logo.png")}
+          source={resolveImageSource(transaction.token.logo) ?? { uri: "obsidion-logo" }}
           style={styles.transactionIcon}
         />
         <View style={styles.transactionInfo}>
@@ -15,7 +15,8 @@ const TransactionCard = ({ transaction }: { transaction: Transaction }) => {
             {transaction.type === "sent" ? "Sent" : "Received"}
           </Text>
           <Text style={styles.transactionAddress}>
-            {transaction.type === "sent" ? "To" : "From"}: {truncateMiddle(transaction.token.address, 15)}
+            {transaction.type === "sent" ? "To" : "From"}:{" "}
+            {truncateMiddle(transaction.token.address, 15)}
           </Text>
         </View>
       </View>
@@ -26,7 +27,11 @@ const TransactionCard = ({ transaction }: { transaction: Transaction }) => {
             transaction.type === "received" && styles.positiveAmount,
           ]}
         >
-          {transaction.type === "sent" ? "-" : "+"}${transaction.fiatAmount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          {transaction.type === "sent" ? "-" : "+"}$
+          {transaction.fiatAmount.toLocaleString("en-US", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}
         </Text>
         <Text style={styles.transactionCrypto}>
           {transaction.amount.toFixed(3)} {transaction.token.symbol}

@@ -2,7 +2,7 @@ import { View, Text, Modal, StyleSheet, TouchableOpacity } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { SendFlowHeader } from "../Send/SendFlowHeader"
 import { PrimaryButton } from "../ui"
-import { Feather } from "@expo/vector-icons"
+import Icon from "react-native-vector-icons/Feather"
 import { useState } from "react"
 import { Contact } from "@/utils/types"
 import { RecentContactCard } from "../ui/RecentContactCard"
@@ -60,7 +60,7 @@ export const ContactsPage = ({ visible, onClose }: ContactsPageProps) => {
               text="Add New Contact"
               onPress={handleAddContact}
               primary={true}
-              icon={<Feather name="plus" size={24} color="white" />}
+              icon={<Icon name="plus" size={24} color="white" />}
               iconPosition="right"
             />
           </View>

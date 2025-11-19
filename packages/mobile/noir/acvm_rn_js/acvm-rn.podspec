@@ -52,13 +52,13 @@ Pod::Spec.new do |s|
   # Expose XCFramework headers to Swift via search paths + JSI headers
   s.xcconfig = {
     'HEADER_SEARCH_PATHS' => '"$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/Headers" "$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64/Headers"',
-    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',  # ← Change from c++17
     'CLANG_CXX_LIBRARY' => 'libc++'
   }
   
   # C++ compile flags for JSI
   s.pod_target_xcconfig = {
-    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',  # ← Change from c++17
     'CLANG_CXX_LIBRARY' => 'libc++'
   }
 end

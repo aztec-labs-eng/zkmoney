@@ -41,9 +41,9 @@ Pod::Spec.new do |s|
     s.dependency "ReactCommon/turbomodule/core"
   end
   
-  # C++17 for JSI
+  # C++20 for JSI
   s.pod_target_xcconfig = {
-    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',
     'CLANG_CXX_LIBRARY' => 'libc++',
     'HEADER_SEARCH_PATHS' => [
       '"$(PODS_TARGET_SRCROOT)/native/Frameworks/BBRN.xcframework/ios-arm64/Headers"',

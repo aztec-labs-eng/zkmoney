@@ -45,10 +45,7 @@ export const SummaryHeader = ({
       {state === TransactionEnum.Summary && (
         <View style={styles.tokenIconContainer}>
           <Image
-            source={
-              resolveImageSource(selectedToken?.logo) ??
-              require("@/assets/images/me/obsidion-logo.png")
-            }
+            source={resolveImageSource(selectedToken?.logo) ?? { uri: "obsidion-logo" }}
             style={styles.tokenIcon}
           />
         </View>
