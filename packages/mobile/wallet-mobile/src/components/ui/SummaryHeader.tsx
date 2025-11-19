@@ -71,6 +71,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 16,
     alignItems: "center",
+    paddingTop: 16,
     gap: 32,
   },
   tokenIconContainer: {

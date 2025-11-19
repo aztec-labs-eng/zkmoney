@@ -34,6 +34,7 @@ import {
 } from '@aztec/stdlib/tx';
 import { VerificationKeyAsFields, VerificationKeyData, VkData } from '@aztec/stdlib/vks';
 
+import { provingProgress } from '@aztec/foundation/proving-progress';
 import { PrivateKernelResetPrivateInputsBuilder } from './hints/build_private_kernel_reset_private_inputs.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
 
@@ -462,6 +463,9 @@ export class PrivateKernelExecutionProver {
     if (!skipProofGeneration) {
       console.log('[proveWithKernels] About to call createClientIvcProof with', executionSteps.length, 'steps');
 
+      provingProgress.emitStageComplete('witness-generation');
+      provingProgress.emitStageStart('proving');
+
       // Inspect executionSteps before passing to createClientIvcProof
       const inspectSteps = (obj: any, path = 'executionSteps'): void => {
         if (obj === null || obj === undefined) return;
@@ -488,6 +492,8 @@ export class PrivateKernelExecutionProver {
       const proofWithPublicInputs = await this.proofCreator.createClientIvcProof(executionSteps);
       // console.log('[proveWithKernels] createClientIvcProof completed');
       provingTime = provingTimer.ms();
+
+      provingProgress.emitStageComplete('proving');
 
       // Validate public inputs match tail output before removing them
       this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);

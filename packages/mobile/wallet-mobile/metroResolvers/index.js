@@ -66,21 +66,6 @@ const { tryResolveNodePolyfill } = require("./nodePolyfills")
  */
 const createCustomResolver = (defaultResolver) => {
   return (context, moduleName, platform) => {
-    // DEBUG: Log ALL asset-related module resolutions
-    const shouldLog =
-      moduleName.includes(".png") ||
-      moduleName.includes(".jpg") ||
-      moduleName.includes("assets") ||
-      moduleName.includes("wallet-logo") ||
-      moduleName.includes("obsidion-logo")
-
-    if (shouldLog) {
-      console.log("🖼️ [ASSET DEBUG] moduleName:", moduleName)
-      console.log("🖼️ [ASSET DEBUG] starts with '.':", moduleName.startsWith("."))
-      console.log("🖼️ [ASSET DEBUG] starts with '/':", moduleName.startsWith("/"))
-      console.log("🖼️ [ASSET DEBUG] originModulePath:", context.originModulePath)
-    }
-
     // CRITICAL: NEVER intercept React Native core modules
     if (
       moduleName === "react" ||
@@ -93,14 +78,6 @@ const createCustomResolver = (defaultResolver) => {
       if (shouldLog) console.log("⏩ [ASSET DEBUG] Passing React Native module to default resolver")
       return defaultResolver(context, moduleName, platform)
     }
-
-    // // CRITICAL: NEVER intercept relative/absolute paths - let Metro handle them
-    // // This includes all local file requires like require("./file") or require("../../../assets/image.png")
-    // if (moduleName.startsWith(".") || moduleName.startsWith("/")) {
-    //   if (shouldLog)
-    //     console.log("⏩ [ASSET DEBUG] Passing relative/absolute path to default resolver")
-    //   return defaultResolver(context, moduleName, platform)
-    // }
 
     // Handle @obsidion packages - redirect to source files via wrapper packages
     const obsidionPackages = {

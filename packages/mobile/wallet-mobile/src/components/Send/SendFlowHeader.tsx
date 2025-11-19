@@ -9,7 +9,13 @@ interface SendFlowHeaderProps {
   closeButton?: boolean
 }
 
-export const SendFlowHeader = ({ onClose, onBack, title, backButton = true, closeButton = true}: SendFlowHeaderProps) => {
+export const SendFlowHeader = ({
+  onClose,
+  onBack,
+  title,
+  backButton = true,
+  closeButton = true,
+}: SendFlowHeaderProps) => {
   return (
     <>
       {/* Header */}
@@ -37,8 +43,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingTop: 16,
-    paddingBottom: 16,
-    height: 70,
+    height: 60,
   },
   placeholder: {
     width: 40,

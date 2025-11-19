@@ -54,6 +54,7 @@ import {
 
 import { inspect } from 'util';
 
+import { provingProgress } from '@aztec/foundation/proving-progress';
 import type { PXEConfig } from './config/index.js';
 import {
   ContractFunctionSimulator,
@@ -712,10 +713,14 @@ export class PXE {
 
         const syncTime = syncTimer.ms();
         const contractFunctionSimulator = this.#getSimulatorForTx();
+
+        provingProgress.emitStageStart('simulating');
         privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest);
         const t3 = Date.now();
         console.log(`[Perf][ProveTx] 2️⃣ #executePrivate ms=${t3 - t2})`);
+        provingProgress.emitStageComplete('simulating');
 
+        provingProgress.emitStageStart('witness-generation');
         const tProveStart = Date.now();
         const {
           publicInputs,
@@ -769,6 +774,7 @@ export class PXE {
         } else {
           this.log.debug(`No pre tags used in the tx`);
         }
+        provingProgress.emitStageStart('mining');
 
         return txProvingResult;
       } catch (err: any) {

@@ -52,7 +52,8 @@
     "./promise": "./dest/promise/index.js",
     "./string": "./dest/string/index.js",
     "./message": "./dest/message/index.js",
-    "./number": "./dest/number/index.js"
+    "./number": "./dest/number/index.js",
+    "./proving-progress": "./dest/proving-progress/index.js"
   },
   "scripts": {
     "build": "pnpm --prefix ../bb-rn.js build && pnpm clean && npx tsc",

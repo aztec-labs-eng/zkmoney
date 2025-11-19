@@ -28,3 +28,4 @@ export * as profiler from './profiler/index.js';
 export * as config from './config/index.js';
 export * as buffer from './buffer/index.js';
 export * as ethSignature from './eth-signature/index.js';
+export * as provingProgress from './proving-progress/index.js';
