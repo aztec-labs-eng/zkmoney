@@ -20,7 +20,6 @@ import { AuthWitness, CallIntent, computeAuthWitMessageHash } from "@aztec/aztec
 import { Fr } from "@aztec/aztec.js/fields"
 import { SentTx } from "@aztec/aztec.js/contracts"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { IntentAction } from "@nemi-fi/wallet-sdk"
 
 export const sendTransaction = z
   .function()
@@ -132,9 +131,9 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("loading")
 
       const pxe = await pxeInitPromise
-      const obsidionWallet = await ObsidionWallet.createWithPXE(pxe, aztecNode)
-
       const account = await accountPromise
+      const obsidionWallet = await ObsidionWallet.createWithPXE(pxe, aztecNode)
+      await obsidionWallet.setAccounts([account])
 
       assert(
         account.getAddress().toString() === requestParam.from,
@@ -180,18 +179,26 @@ export const sendTransaction = z
         await decodeCapsules(requestParam.capsules ?? []),
       )
 
-      const gasSettings = GasSettings.default({
-        maxFeesPerGas: (await obsidionWallet.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
-      })
+      // const gasSettings = GasSettings.default({
+      //   maxFeesPerGas: (await obsidionWallet.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+      // })
 
-      const options = {
-        cancellable: false,
-        txNonce: Fr.random(),
-        feePaymentMethodOptions: 0,
-      }
+      // const options = {
+      //   cancellable: false,
+      //   txNonce: Fr.random(),
+      //   feePaymentMethodOptions: 0,
+      // }
+
+      const confirmed = await uiManager.changeUIToConfirmTx({ requestParam })
+      assert(confirmed, "User rejected transaction")
+
+      await uiManager.updateLoadingStatus("sending")
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+
+      const sentTx = await obsidionWallet.sendTx(payload, fee)
 
       // creating authwit for the tx hash, optionally along with non-tx msg hashes
-      const txRequest = await account.createTxExecutionRequest(payload, gasSettings, options)
+      // const txRequest = await account.createTxExecutionRequest(payload, gasSettings, options)
 
       // await uiManager.updateLoadingStatus("simulating")
 
@@ -217,20 +224,15 @@ export const sendTransaction = z
 
       // await uiManager.feesEstimated({ daFees, l2Fees })
 
-      await uiManager.updateLoadingStatus("proving")
+      // await uiManager.updateLoadingStatus("proving")
 
-      const provenTx = await pxe.proveTx(txRequest)
+      // const provenTx = await pxe.proveTx(txRequest)
 
-      const confirmed = await uiManager.changeUIToConfirmTx({ requestParam })
-      assert(confirmed, "User rejected transaction")
+      // const txHash = await new SentTx(aztecNode, async () =>
+      //   (await provenTx.toTx()).getTxHash(),
+      // ).getTxHash()
 
-      await uiManager.updateLoadingStatus("sending")
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-
-      const txHash = await new SentTx(aztecNode, async () =>
-        (await provenTx.toTx()).getTxHash(),
-      ).getTxHash()
-      const txHashStr = txHash.toString()
+      const txHashStr = sentTx.hash.toString()
 
       console.log("txHashStr: ", txHashStr)
 
