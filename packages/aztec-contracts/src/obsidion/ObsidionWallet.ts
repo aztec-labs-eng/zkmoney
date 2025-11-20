@@ -185,7 +185,7 @@ export class ObsidionWallet extends TestWallet {
   async getDefaultPaymentOptions(
     from: AztecAddress,
     IsSentByObsidionDeployer: boolean,
-  ): Promise<SendInteractionOptions | SendOptions> {
+  ): Promise<SendInteractionOptions> {
     const contractServiceInstance = ContractService.getInstance()
     const fpcAddress = await contractServiceInstance.getContractAddress(
       DEFAULT_CONTRACTS.obsidionDeployerFPC,

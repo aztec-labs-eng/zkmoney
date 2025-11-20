@@ -10,7 +10,7 @@ import { visualizer } from "rollup-plugin-visualizer"
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
   return {
     ...nodePolyfills(options),
-    // @ts-ignore - augmenting resolveId
+    /* @ts-ignore */
     resolveId(source: string) {
       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
       if (m) {
@@ -40,8 +40,16 @@ const chunkSizeValidator = (limits: ChunkSizeLimit[]): Plugin => {
       config = resolvedConfig
     },
     closeBundle() {
-      const outDir = (this as any).meta?.watchMode ? null : "dist"
-      if (!outDir) return
+      if ((this as any).meta?.watchMode) return
+      const outDir = config.build.outDir
+      const outPath = path.resolve(config.root || process.cwd(), outDir)
+
+      // Check if dist directory exists before scanning
+      if (!fs.existsSync(outPath)) {
+        config.logger.warn("Output directory does not exist, skipping chunk size validation")
+        return
+      }
+
       const logger = config.logger
       const violations: string[] = []
 
@@ -75,7 +83,7 @@ const chunkSizeValidator = (limits: ChunkSizeLimit[]): Plugin => {
       }
 
       logger.info("\n📦 Validating chunk sizes...")
-      checkDir(path.resolve(process.cwd(), outDir))
+      checkDir(outPath)
       if (violations.length > 0) {
         logger.error("\n❌ Chunk size validation failed:\n")
         violations.forEach((v) => logger.error(v))
@@ -92,6 +100,7 @@ function addCorsHeaders(): Plugin {
   return {
     name: "add-cors-headers",
     configureServer(server) {
+      // Use 'pre' hook to ensure headers are set before other middleware
       server.middlewares.use((req, res, next) => {
         if (req.url?.startsWith("/apps")) {
           res.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
@@ -99,6 +108,22 @@ function addCorsHeaders(): Plugin {
           // Headers needed for multithreaded WASM to work
           res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
           res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
+          res.setHeader("Cross-Origin-Resource-Policy", "same-site")
+          res.setHeader("X-Frame-Options", "DENY")
+        }
+        next()
+      })
+    },
+    configurePreviewServer(server) {
+      // Also apply headers to preview server
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.startsWith("/apps")) {
+          res.setHeader("Cross-Origin-Resource-Policy", "cross-origin")
+        } else {
+          // Headers needed for multithreaded WASM to work
+          res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
+          res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
+          res.setHeader("Cross-Origin-Resource-Policy", "same-site")
           res.setHeader("X-Frame-Options", "DENY")
         }
         next()
@@ -112,18 +137,13 @@ export default defineConfig(() => {
   return {
     base: "./",
     logLevel: process.env.CI ? "error" : undefined,
-    server: {
-      headers: {
-        "Cross-Origin-Opener-Policy": "same-origin",
-        "Cross-Origin-Embedder-Policy": "require-corp",
-      },
-    },
     optimizeDeps: {
-      exclude: ["@aztec/noir-acvm_js", "@aztec/noir-noirc_abi"],
+      include: ["pino"],
+      exclude: ["@aztec/bb.js", "@aztec/noir-acvm_js", "@aztec/noir-noirc_abi"],
     },
     plugins: [
-      react({ jsxImportSource: "@emotion/react" }),
-      nodePolyfillsFix({ include: ["buffer", "path", "url"] }),
+      react(),
+      nodePolyfillsFix({ include: ["buffer", "path", "url", "tty", "events", "net"] }),
       visualizer({
         filename: "dist/stats.html",
         open: false,
@@ -134,13 +154,13 @@ export default defineConfig(() => {
       chunkSizeValidator([
         {
           pattern: /assets\/index-.*\.js$/,
-          maxSizeKB: 1500,
-          description: "Main entrypoint, hard limit",
+          maxSizeKB: 60000,
+          description: "Main entrypoint",
         },
         {
           pattern: /.*/,
-          maxSizeKB: 7000,
-          description: "Detect if json artifacts or bb.js wasm get out of control",
+          maxSizeKB: 60000,
+          description: "General chunk size limit (Aztec SDK + WASM)",
         },
       ]),
     ],
@@ -148,6 +168,12 @@ export default defineConfig(() => {
       alias: {
         "src": path.resolve(__dirname, "src"),
         "util/types": "util",
+        "fs/promises": path.resolve(__dirname, "src/mocks/fs-promises.ts"), // l1 contract in deployment
+        "fs": path.resolve(__dirname, "src/mocks/fs-promises.ts"), // l1 contract in deployment and rollup lib
+        "module": path.resolve(__dirname, "src/mocks/module.ts"), // used for rollup lib
+        "async_hooks": path.resolve(__dirname, "src/mocks/async_hooks.ts"), // used for lmdb
+        "node:util": path.resolve(__dirname, "src/mocks/node-util.ts"), // used for inspect/format
+        "os": path.resolve(__dirname, "src/mocks/os.ts"), // used for tmpdir/platform
       },
     },
     define: {
@@ -159,6 +185,31 @@ export default defineConfig(() => {
       commonjsOptions: {
         include: [/node_modules/],
         transformMixedEsModules: true,
+      },
+      rollupOptions: {
+        // external: [
+        //   // Mark Node.js built-ins as external - they won't be bundled
+        //   "fs",
+        //   "fs/promises",
+        //   "child_process",
+        //   "net",
+        //   "tty",
+        //   "os",
+        //   "module",
+        //   "async_hooks",
+        //   "node:util",
+        // ],
+        onwarn(warning, warn) {
+          // Suppress warnings about missing exports from browser-external stubs
+          if (
+            warning.code === "MISSING_EXPORT" &&
+            warning.exporter?.includes("__vite-browser-external")
+          ) {
+            return
+          }
+          // Otherwise, use default warning behavior
+          warn(warning)
+        },
       },
     },
   }

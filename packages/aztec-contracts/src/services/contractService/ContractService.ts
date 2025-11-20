@@ -710,7 +710,7 @@ export class ContractService {
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
-      console.log("contractAddress: ", contractAddress)
+      // console.log("contractAddress: ", contractAddress)
       if (!contractAddress) {
         return
       }

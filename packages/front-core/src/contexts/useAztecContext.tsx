@@ -7,6 +7,7 @@ import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 import { PXE } from "@aztec/pxe/client/lazy"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
+import { createLogger } from "@aztec/foundation/log"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
@@ -61,8 +62,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
-    // const isProd = network.type === NETWORK.TESTNET
-    const isProd = false
+    const isProd = network.type === NETWORK.TESTNET
     try {
       console.time("createPXEService")
 
@@ -76,12 +76,23 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       } else {
         // Create browser-compatible PXE using client/lazy (imported at top)
         const pxeConfig = Object.assign(getPXEConfig(), {
+          // proverEnabled: isProd,
+
+          // temp-disable proving for now
+          // Error: Failed to verify the generated proof!
           proverEnabled: false,
           dataDirectory: network.name,
           l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
         })
 
-        const obsidionWallet = await ObsidionWallet.create(node, pxeConfig)
+        // Enable loggers to see detailed timing information
+        const obsidionWallet = await ObsidionWallet.create(node, pxeConfig, {
+          loggers: {
+            pxe: createLogger("pxe"),
+            store: createLogger("pxe:store"),
+            prover: createLogger("pxe:prover"), // This shows witness generation timing
+          },
+        })
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)
       }
