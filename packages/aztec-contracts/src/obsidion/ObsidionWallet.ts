@@ -51,13 +51,12 @@ export class ObsidionWallet extends TestWallet {
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
-    pxeConfig.proverEnabled = true
-    const configWithContracts = {
-      ...pxeConfig,
-      l1Contracts,
-    } as PXEConfig
 
     const pxe = await createPXE(node, pxeConfig, options)
+    return new ObsidionWallet(pxe, node)
+  }
+
+  static async createWithPXE(pxe: PXE, node: AztecNode): Promise<ObsidionWallet> {
     return new ObsidionWallet(pxe, node)
   }
 
@@ -211,6 +210,11 @@ export class ObsidionWallet extends TestWallet {
   }
 
   public async getAccountFromAddress(address: AztecAddress): Promise<BaseAccount> {
+    // console.log(
+    //   "accounts: ",
+    //   Array.from(this.accounts.values()).map((account) => account.getAddress().toString()),
+    // )
+    // console.log("address: ", address.toString())
     const account = this.accounts.get(address.toString())
     assert(account, "Account not found for address")
     return account as BaseAccount

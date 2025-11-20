@@ -335,7 +335,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
-              obsidionDeployer.getAddress(),
+              undefined,
+              obsidionDeployer,
             )
           }
 
@@ -350,7 +351,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
-              obsidionDeployer.getAddress(),
+              undefined,
+              obsidionDeployer,
             )
           }
 
@@ -365,7 +367,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
-              obsidionDeployer.getAddress(),
+              undefined,
+              obsidionDeployer,
             )
           }
 

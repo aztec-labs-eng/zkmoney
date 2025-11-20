@@ -127,6 +127,10 @@ export class FpcDeployer {
     )
     console.log("registered")
 
+    const account = await this.accountManager.getAccount()
+    console.log("setting account on wallet: ", account.getAddress().toString())
+    await this.wallet.setAccounts([account])
+
     if (!this.isTestnet || this.deployer) {
       this.logger.info("sandbox: deploying obsidion deployer fpc...")
       console.log("deploying obsidion deployer fpc...")
@@ -151,10 +155,8 @@ export class FpcDeployer {
         .wait({ timeout: this.isTestnet ? TESTNET_TIMEOUT : undefined })
     }
 
-    await this.wallet.setAccounts([await this.accountManager.getAccount()])
-
     return {
-      account: await this.accountManager.getAccount(),
+      account: account,
       signingKey: signinigKey.toString(),
     }
   }
