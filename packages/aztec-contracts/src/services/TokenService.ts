@@ -1079,7 +1079,7 @@ export class TokenService extends EventEmitter {
 
     const tokenAddress = AztecAddress.fromString(token.address)
 
-    const dripperContract = (await this.contractService.getContract(
+    const dripperContract: DripperContract = (await this.contractService.getContract(
       DEFAULT_CONTRACTS.tokenDripper,
       this.wallet,
     )) as DripperContract
@@ -1098,9 +1098,20 @@ export class TokenService extends EventEmitter {
         async () => {
           this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
+          //TESTING,
           const options = await this.wallet.getDefaultPaymentOptions(
             userAccount.getAddress(),
             false,
+          )
+          console.log("options in dripToken: ", options)
+          console.log("from in options: ", options.from.toString())
+          console.log("token address in dripToken: ", tokenAddress.toString())
+          console.log("raw amount in dripToken: ", rawAmount)
+          console.log(
+            "token info in dripToken: ",
+            tokenInfo.name,
+            tokenInfo.symbol,
+            tokenInfo.decimals,
           )
           this.emit(
             "status",

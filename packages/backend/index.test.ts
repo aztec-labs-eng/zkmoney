@@ -11,6 +11,7 @@ import { ObsidionWallet } from "@obsidion/sdk"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+
 dotenv.config()
 
 // pnpm test index.test.ts
@@ -43,24 +44,24 @@ describe("Backend", async () => {
 
     await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.4.0", "0.4.0", {
       l1Clients,
-      uploadArtifacts: true,
+      uploadArtifacts: false,
       onlyUploadArtifacts: false,
       includes: [
-        "obsidionDeployerFPC",
-        "webauthnModule",
-        "devModule",
-        "identityRegistry",
-        "emailRegistry",
-        "obsidionAccount",
-        "accountEscrow",
+        // "obsidionDeployerFPC",
+        // "webauthnModule",
+        // "devModule",
+        // "identityRegistry",
+        // "emailRegistry",
+        // "obsidionAccount",
+        // "accountEscrow",
       ],
-      deployLocalTokens: false,
-      tokenAddresses: {
-        WETH: "0x2925b0b7212440baaace46ab05821ed589fad263fb5ff2243dd65eaaab84ab34",
-        DAI: "0x264f3d1dbe34e6428d5e958bb379bd290548ece1a2cd0a419127f4d9a16d2917",
-        USDC: "0x1d298948a788dee4992efad5300fc9520da043d0f18e925a2e8fc2bf7b83ee99",
-        tokenDripper: "0x1dd712303e81139c9ad77f15cd3a88a87946c5f821b78350bb9238122d9fe997",
-      },
+      deployLocalTokens: true,
+      // tokenAddresses: {
+      //   WETH: "0x2925b0b7212440baaace46ab05821ed589fad263fb5ff2243dd65eaaab84ab34",
+      //   DAI: "0x264f3d1dbe34e6428d5e958bb379bd290548ece1a2cd0a419127f4d9a16d2917",
+      //   USDC: "0x1d298948a788dee4992efad5300fc9520da043d0f18e925a2e8fc2bf7b83ee99",
+      //   tokenDripper: "0x1dd712303e81139c9ad77f15cd3a88a87946c5f821b78350bb9238122d9fe997",
+      // },
     })
   })
 

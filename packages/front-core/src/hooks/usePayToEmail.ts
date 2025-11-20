@@ -66,7 +66,6 @@ export const usePayToEmail = () => {
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { autoAddEmailRecipient, registryUrl } = useEmailContext()
-  const { pxe, aztecNode } = useAztecContext()
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -75,14 +74,14 @@ export const usePayToEmail = () => {
 
   useEffect(() => {
     const initPayToEmailService = async () => {
-      if (!pxe || !aztecNode || !tokenService || !obsidionWallet || !obsidionAccount) return
+      if (!obsidionWallet || !tokenService || !obsidionAccount) return
 
       try {
         // Initialize the PayToEmailService with the user's wallet
         const service = new PayToEmailService(
           obsidionWallet,
           obsidionAccount,
-          aztecNode,
+          obsidionWallet.node,
           tokenService,
         )
 
@@ -97,7 +96,7 @@ export const usePayToEmail = () => {
     }
 
     initPayToEmailService()
-  }, [pxe, aztecNode, tokenService])
+  }, [obsidionWallet, tokenService, obsidionAccount])
 
   // Helper to mark a transaction as claimed
   const markTransactionAsClaimed = async (
@@ -196,7 +195,7 @@ export const usePayToEmail = () => {
     isRegistered: boolean,
     registeredAddress?: string,
   ): Promise<EmailPaymentResult> => {
-    if (!payToEmailService || !pxe || !obsidionAccount) {
+    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -333,7 +332,7 @@ export const usePayToEmail = () => {
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
   ): Promise<EmailClaimResult> => {
-    if (!payToEmailService || !pxe || !obsidionAccount) {
+    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -406,7 +405,7 @@ export const usePayToEmail = () => {
     emailHash: string,
     tokenInfo?: any,
   ): Promise<EmailRefundResult> => {
-    if (!payToEmailService || !pxe || !obsidionAccount) {
+    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 

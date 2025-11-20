@@ -131,6 +131,7 @@ export const useAuthenticator = () => {
       service =
         devModeAuthenticatorService ??
         createDevModeAuthenticatorService({
+          wallet: obsidionWallet,
           deployer: obsidionDeployer,
           browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
         })

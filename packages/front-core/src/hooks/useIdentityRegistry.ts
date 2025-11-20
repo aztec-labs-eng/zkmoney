@@ -31,7 +31,7 @@ export enum IDAction {
 }
 
 export const useIdentityRegistry = () => {
-  const { pxe, aztecNode, obsidionWallet } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { obsidionDeployer } = useContractServiceContext()
   const [identityRegistryService, setIdentityRegistryService] =
@@ -60,14 +60,15 @@ export const useIdentityRegistry = () => {
 
   // Check if the user already has a zkID when component loads and validate against on-chain state
   useEffect(() => {
-    if (pxe && obsidionAccount && identityRegistryService) {
+    if (obsidionWallet && obsidionAccount && identityRegistryService) {
       checkExistingZkID(obsidionAccount)
     }
-  }, [identityRegistryService, obsidionAccount, pxe])
+  }, [identityRegistryService, obsidionAccount, obsidionWallet])
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
-      if (!pxe || !aztecNode || !obsidionDeployer || !obsidionWallet) return
+      console.log("initIdentityRegistryService", obsidionWallet, obsidionDeployer, obsidionAccount)
+      if (!obsidionWallet || !obsidionDeployer) return
 
       try {
         const admin = obsidionDeployer
@@ -94,7 +95,7 @@ export const useIdentityRegistry = () => {
       }
     }
     initIdentityRegistryService()
-  }, [pxe, aztecNode, obsidionDeployer])
+  }, [obsidionWallet, obsidionDeployer])
 
   const initZKPassport = useCallback(async () => {
     try {
@@ -227,7 +228,7 @@ export const useIdentityRegistry = () => {
   const checkExistingZkID = useCallback(
     async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
       try {
-        if (!identityRegistryService || !obsidionAccount || !pxe) {
+        if (!identityRegistryService || !obsidionAccount || !obsidionWallet) {
           setZkIDAdded(false)
           return false
         }
@@ -256,7 +257,7 @@ export const useIdentityRegistry = () => {
         return false
       }
     },
-    [identityRegistryService, pxe, obsidionAccount],
+    [identityRegistryService, obsidionWallet, obsidionAccount],
     //[],
   )
 
@@ -268,14 +269,14 @@ export const useIdentityRegistry = () => {
         if (!obsidionAccount) return false
 
         setIsAddingZkID(true)
-        if (!identityRegistryService || !contractProofData || !obsidionAccount || !pxe) {
+        if (!identityRegistryService || !contractProofData || !obsidionAccount || !obsidionWallet) {
           console.error("Identity registry service or contract proof data not found")
           setError(
             "Missing required data: " +
               (!identityRegistryService ? "Identity registry service not found. " : "") +
               (!contractProofData ? "Contract proof data not found. " : "") +
               (!obsidionAccount ? "Kernel account not found. " : "") +
-              (!pxe ? "PXE not found. " : ""),
+              (!obsidionWallet ? "Obsidion wallet not found. " : ""),
           )
           setIsAddingZkID(false)
           return false
@@ -347,7 +348,7 @@ export const useIdentityRegistry = () => {
         return false
       }
     },
-    [identityRegistryService, pxe, contractProofData, verificationStatus.zkID],
+    [identityRegistryService, contractProofData, verificationStatus.zkID],
   )
 
   const removeZkIDWithAddress = useCallback(
@@ -360,7 +361,7 @@ export const useIdentityRegistry = () => {
         setIsRemovingZkID(true)
         setRemovalSuccess(false)
 
-        if (!identityRegistryService || !obsidionAccount || !pxe) {
+        if (!identityRegistryService || !obsidionAccount || !obsidionWallet) {
           console.error("Identity registry service not found")
           setError("Missing required data for removal")
           setIsRemovingZkID(false)
@@ -434,7 +435,7 @@ export const useIdentityRegistry = () => {
         return false
       }
     },
-    [identityRegistryService, pxe],
+    [identityRegistryService, obsidionWallet],
   )
 
   const removeZkIDWithProof = useCallback(
@@ -447,7 +448,7 @@ export const useIdentityRegistry = () => {
         setIsRemovingZkID(true)
         setRemovalSuccess(false)
 
-        if (!identityRegistryService || !obsidionAccount || !pxe || !contractProofData) {
+        if (!identityRegistryService || !obsidionAccount || !obsidionWallet || !contractProofData) {
           console.error("Missing required data for removal with proof")
           setError("Missing required data for removal with proof")
           setIsRemovingZkID(false)
@@ -526,7 +527,7 @@ export const useIdentityRegistry = () => {
         return false
       }
     },
-    [identityRegistryService, pxe, contractProofData, verificationStatus.zkID],
+    [identityRegistryService, obsidionWallet, contractProofData, verificationStatus.zkID],
   )
 
   // Reset error state

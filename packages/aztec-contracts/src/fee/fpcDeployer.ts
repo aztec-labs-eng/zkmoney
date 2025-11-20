@@ -299,7 +299,7 @@ export class FpcDeployer {
 
     let tx
     if (this.isTestnet && !this.deployer) {
-      console.log("deploying account along with claim...")
+      console.log("deploying account along with claim... testnet")
       if (!this.accountManager) {
         throw new Error("Account manager not initialized")
       }
@@ -329,6 +329,10 @@ export class FpcDeployer {
         })
     } else if (!this.deployer) {
       console.log("claiming...")
+      console.log("obsidionDeployerFPC address: ", this.obsidionDeployerFPC.getAddress().toString())
+      console.log("claimAmount: ", claimAmount.toString())
+      console.log("claimSecret: ", claimSecret.toString())
+      console.log("messageLeafIndex: ", messageLeafIndex.toString())
       tx = await this.feeJuiceContract.methods
         .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
         .send({
@@ -472,4 +476,31 @@ export const getSponsoredFeePaymentMethod2 = async (pxe: PXE) => {
   })
 
   return sponsoredFPCInstance
+}
+
+export const getExistingObsidionDeployerFPC = async (
+  wallet: ObsidionWallet,
+  fpcAddress: AztecAddress,
+  signingKeyStr: string,
+) => {
+  const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
+  const signingKey = Fq.fromString(signingKeyStr)
+
+  const accountContract = await ObsidionDeployerFPCContractClass.create(signingKey, wallet.node)
+
+  const accountManager = await AccountManager.create(wallet, secretKey, accountContract)
+
+  // Register the contract
+  await wallet.registerContract(
+    accountManager.getInstance(),
+    await accountContract.getContractArtifact(),
+    secretKey,
+  )
+
+  const account = await accountManager.getAccount()
+
+  // Add to wallet's internal account map
+  await wallet.setAccounts([account])
+
+  return account
 }

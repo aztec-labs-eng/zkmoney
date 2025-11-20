@@ -37,7 +37,6 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   ) {
     try {
       const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
-
       if (address) {
         classInstance.contractRegistration =
           classInstance.contractService.registerContractWithAddress(address)
