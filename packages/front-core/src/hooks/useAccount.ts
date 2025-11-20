@@ -24,6 +24,7 @@ import { LoadAssetsOptions } from "./useAsset"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
+import { PXE } from "@aztec/pxe/server"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
@@ -63,7 +64,6 @@ export const useAccount = (
   const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWithSecretKey | undefined>()
 
   // hooks
-  // const { pxe, aztecNode } = useAztecContext()
   const { obsidionWallet } = useAztecContext()
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
 
@@ -323,8 +323,7 @@ export const useAccount = (
         case "aztec_call":
           extraParams = {
             account: obsidionAccount,
-            // pxe: pxe,
-            obsidionWallet: obsidionWallet,
+            pxe: obsidionWallet?.pxe as PXE,
           } as ExtraSimulateTxParams
           break
         default:
@@ -472,6 +471,7 @@ export const useAccount = (
   }, [
     obsidionRpcService,
     obsidionAccount,
+    obsidionWallet,
     getConnectionForRequest,
     handleSendResponseToHost,
     getBridge,

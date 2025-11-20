@@ -184,7 +184,6 @@ async function _getObsidionDeployerFPCWallet(
   let completeAddress = (await wallet.pxe.getRegisteredAccounts()).find((completeAddress) =>
     completeAddress.address.equals(address),
   )
-  console.log("completeAddress: ", completeAddress?.toString())
   if (!completeAddress) {
     let contractInstance: ContractInstanceWithAddress | null = null
     if (address) {

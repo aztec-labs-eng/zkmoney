@@ -77,8 +77,6 @@ export const usePopupAccount = () => {
       const obsidionAuthenticator = await authenticatorService.getAuthenticator()
       assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
-      // const obsidionAccountService = new ObsidionAccountService(currentPXE, aztecNode)
-
       const salt = await obsidionAuthenticator.getSalt()
       const account = await obsidionWallet.getObsidionAccountWallet(
         secretKey,

@@ -1,4 +1,4 @@
-import { TestWallet } from "@aztec/test-wallet/server"
+import { ProvenTx, TestWallet } from "@aztec/test-wallet/server"
 import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -7,7 +7,6 @@ import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
-// import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 import {
   ObsidionAccount,
   ObsidionAccountContractClass,
@@ -18,11 +17,12 @@ import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/pay
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/foundation/fields"
-import { AccountManager, Aliased } from "@aztec/aztec.js/wallet"
+import { AccountManager, Aliased, SendOptions, UserFeeOptions } from "@aztec/aztec.js/wallet"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
+import { TxExecutionRequest, TxProvingResult } from "@aztec/stdlib/tx"
 
 export type CreateObsidionAccountWalletOptions = {
   salt?: Fr
@@ -46,7 +46,7 @@ export class ObsidionWallet extends TestWallet {
     options: PXECreationOptions = { loggers: {} },
   ): Promise<ObsidionWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
-      proverEnabled: false,
+      proverEnabled: overridePXEConfig?.proverEnabled ?? false,
       ...overridePXEConfig,
     })
     const l1Contracts = await node.getL1ContractAddresses()
@@ -123,11 +123,6 @@ export class ObsidionWallet extends TestWallet {
       SALT,
     )
 
-    // await this.pxe.registerAccount(
-    //   secretKey,
-    //   await computePartialAddress(accountManager.getInstance()),
-    // )
-
     await this.registerContract(
       accountManager.getInstance(),
       await obsidionAccountContractClass.getContractArtifact(),
@@ -187,62 +182,36 @@ export class ObsidionWallet extends TestWallet {
     return obsidionAccount
   }
 
-  async getDefaultPaymentOptions(from: AztecAddress, IsSentByObsidionDeployer: boolean) {
-    console.log("[getDefaultPaymentOptions] Called with:", {
-      from: from.toString(),
-      IsSentByObsidionDeployer,
-    })
-
+  async getDefaultPaymentOptions(
+    from: AztecAddress,
+    IsSentByObsidionDeployer: boolean,
+  ): Promise<SendInteractionOptions | SendOptions> {
     const contractServiceInstance = ContractService.getInstance()
     const fpcAddress = await contractServiceInstance.getContractAddress(
       DEFAULT_CONTRACTS.obsidionDeployerFPC,
     )
-    console.log("[getDefaultPaymentOptions] FPC address:", fpcAddress?.toString())
     assert(fpcAddress, "FPC address not found")
 
-    const baseFees = await this.node.getCurrentBaseFees()
-    console.log("[getDefaultPaymentOptions] Base fees:", baseFees.toString())
-
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: baseFees.mul(FEE_MULTIPLIER),
+      maxFeesPerGas: (await this.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
     })
-    console.log("[getDefaultPaymentOptions] Gas settings:", {
-      maxFeesPerGas: gasSettings.maxFeesPerGas.toString(),
-    })
-
     // if the tx is sent by the obsidion deployer, e.g. deployment, use the fee juice payment method
     // otherwise, use the obsidion fee juice payment method
     const paymentMethod = !IsSentByObsidionDeployer
       ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
       : undefined
 
-    console.log(
-      "[getDefaultPaymentOptions] Payment method:",
-      paymentMethod ? "ObsidionFeeJuicePaymentMethod" : "undefined",
-    )
-
-    const finalFrom = IsSentByObsidionDeployer ? fpcAddress : from
-    console.log("[getDefaultPaymentOptions] Final from address:", finalFrom.toString())
+    from = IsSentByObsidionDeployer ? fpcAddress : from
 
     const options: SendInteractionOptions = {
-      from: finalFrom,
+      from,
       fee: { paymentMethod, gasSettings },
     }
-
-    console.log("[getDefaultPaymentOptions] Returning options:", {
-      from: options.from.toString(),
-      hasPaymentMethod: !!options.fee?.paymentMethod,
-    })
 
     return options
   }
 
   public async getAccountFromAddress(address: AztecAddress): Promise<BaseAccount> {
-    // console.log(
-    //   "accounts: ",
-    //   Array.from(this.accounts.values()).map((account) => account.getAddress().toString()),
-    // )
-    // console.log("address: ", address.toString())
     const account = this.accounts.get(address.toString())
     assert(account, "Account not found for address")
     return account as BaseAccount

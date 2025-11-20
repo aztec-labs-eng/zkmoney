@@ -1,25 +1,19 @@
 import { z } from "zod"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { PXE } from "@aztec/pxe/client/lazy"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import {
-  FEE_MULTIPLIER,
-  ObsidionAccountWithSecretKey,
-  ObsidionWallet,
-  QueueStatus,
-} from "@obsidion/sdk"
-import { AccountStorage, NetworkStorage } from "src/backend"
-import { UIManager } from "../UIManager"
-import { registerContracts } from "./registerContract"
 import { assert } from "ts-essentials"
-import { TransactionStatus, ContractCallTransaction } from "src/types"
-import { validateChain } from "./validateChain"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AuthWitness, CallIntent, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { Fr } from "@aztec/aztec.js/fields"
-import { SentTx } from "@aztec/aztec.js/contracts"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
+import { PXE } from "@aztec/pxe/client/lazy"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
+import { ObsidionAccountWithSecretKey, ObsidionWallet, QueueStatus } from "@obsidion/sdk"
+import { AccountStorage, NetworkStorage } from "src/backend"
+import { TransactionStatus, ContractCallTransaction } from "src/types"
+import { UIManager } from "../UIManager"
+import { registerContracts } from "./registerContract"
+import { validateChain } from "./validateChain"
 
 export const sendTransaction = z
   .function()
@@ -170,8 +164,8 @@ export const sendTransaction = z
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const fee = await obsidionWallet.getDefaultPaymentOptions(account.getAddress(), false)
-      // console.log("options: ", options)
+      const sendInteractionOptions: SendInteractionOptions =
+        await obsidionWallet.getDefaultPaymentOptions(account.getAddress(), false)
 
       const payload = new ExecutionPayload(
         calls,
@@ -179,58 +173,29 @@ export const sendTransaction = z
         await decodeCapsules(requestParam.capsules ?? []),
       )
 
-      // const gasSettings = GasSettings.default({
-      //   maxFeesPerGas: (await obsidionWallet.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
-      // })
+      // Get the fee execution payload from the payment method
+      const feePaymentMethod = sendInteractionOptions.fee?.paymentMethod
+      const feeExecutionPayload = feePaymentMethod
+        ? await feePaymentMethod.getExecutionPayload()
+        : null
 
-      // const options = {
-      //   cancellable: false,
-      //   txNonce: Fr.random(),
-      //   feePaymentMethodOptions: 0,
-      // }
+      // Merge fee payload with the main payload
+      const finalPayload = feeExecutionPayload
+        ? mergeExecutionPayloads([feeExecutionPayload, payload])
+        : payload
+
+      await uiManager.updateLoadingStatus("proving")
+
+      const sentTx = await obsidionWallet.sendTx(
+        finalPayload,
+        await toSendOptions(sendInteractionOptions),
+      )
 
       const confirmed = await uiManager.changeUIToConfirmTx({ requestParam })
       assert(confirmed, "User rejected transaction")
 
       await uiManager.updateLoadingStatus("sending")
       await new Promise((resolve) => setTimeout(resolve, 1000))
-
-      const sentTx = await obsidionWallet.sendTx(payload, fee)
-
-      // creating authwit for the tx hash, optionally along with non-tx msg hashes
-      // const txRequest = await account.createTxExecutionRequest(payload, gasSettings, options)
-
-      // await uiManager.updateLoadingStatus("simulating")
-
-      // const simulatedTx = await pxe.simulateTx(
-      //   txRequest,
-      //   true, // simulatePublic
-      // )
-
-      // This data might be useful later on for other info to display on the popup
-      // beyond just the fees
-      // await uiManager.simulationCompleted(simulatedTx)
-
-      // const daFees =
-      //   simulatedTx.gasUsed.totalGas.daGas *
-      //   (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas
-      //     ? Number(options.fee.gasSettings.maxFeesPerGas.feePerDaGas)
-      //     : 0)
-      // const l2Fees =
-      //   simulatedTx.gasUsed.totalGas.l2Gas *
-      //   (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas
-      //     ? Number(options.fee.gasSettings.maxFeesPerGas.feePerL2Gas)
-      //     : 0)
-
-      // await uiManager.feesEstimated({ daFees, l2Fees })
-
-      // await uiManager.updateLoadingStatus("proving")
-
-      // const provenTx = await pxe.proveTx(txRequest)
-
-      // const txHash = await new SentTx(aztecNode, async () =>
-      //   (await provenTx.toTx()).getTxHash(),
-      // ).getTxHash()
 
       const txHashStr = sentTx.hash.toString()
 
