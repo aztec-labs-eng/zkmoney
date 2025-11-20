@@ -21,7 +21,7 @@
     "@aztec/foundation": "3.0.0-devnet.2",
     "@aztec/pxe": "3.0.0-devnet.2",
     "@aztec/stdlib": "3.0.0-devnet.2",
-    "@nemi-fi/wallet-sdk": "file:../../../wallet-sdk",
+    "@nemi-fi/wallet-sdk": "github:nemi-fi/wallet-sdk#3.0.0-devnet.2",
     "@noble/curves": "^1.7.0",
     "@obsidion/bridge": "0.10.5",
     "@obsidion/sdk": "workspace:*",

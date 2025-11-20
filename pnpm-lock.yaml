@@ -232,8 +232,8 @@ importers:
         specifier: ^7.17.2
         version: 7.17.8(@mantine/core@7.17.8(@mantine/hooks@7.17.8(react@18.3.1))(@types/react@18.3.27)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(@mantine/hooks@7.17.8(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@nemi-fi/wallet-sdk':
-        specifier: ../../../wallet-sdk
-        version: link:../../../wallet-sdk
+        specifier: github:nemi-fi/wallet-sdk#3.0.0-devnet.2
+        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21(react@18.3.1)(typescript@5.7.3)(zod@3.25.76)
       '@tabler/icons-react':
         specifier: ^3.31.0
         version: 3.35.0(react@18.3.1)
@@ -350,8 +350,8 @@ importers:
         specifier: 3.0.0-devnet.2
         version: 3.0.0-devnet.2(typescript@5.7.3)
       '@nemi-fi/wallet-sdk':
-        specifier: file:../../../wallet-sdk
-        version: file:../wallet-sdk(react@18.3.1)(typescript@5.7.3)(zod@3.25.76)
+        specifier: github:nemi-fi/wallet-sdk#3.0.0-devnet.2
+        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21(react@18.3.1)(typescript@5.7.3)(zod@3.25.76)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -501,8 +501,8 @@ importers:
         specifier: 3.0.0-devnet.2
         version: 3.0.0-devnet.2(typescript@5.7.3)
       '@nemi-fi/wallet-sdk':
-        specifier: file:../../../wallet-sdk
-        version: file:../wallet-sdk(react@18.3.1)(typescript@5.7.3)(zod@3.25.76)
+        specifier: github:nemi-fi/wallet-sdk#3.0.0-devnet.2
+        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21(react@18.3.1)(typescript@5.7.3)(zod@3.25.76)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -1758,8 +1758,9 @@ packages:
   '@napi-rs/wasm-runtime@0.2.12':
     resolution: {integrity: sha512-ZVWUcfwY4E/yPitQJl481FjFo3K22D6qF0DuFH6Y/nbnE11GY5uguDxZMGXPQ8WQ0128MXQD7TnfHyK4oWoIJQ==}
 
-  '@nemi-fi/wallet-sdk@file:../wallet-sdk':
-    resolution: {directory: ../wallet-sdk, type: directory}
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21':
+    resolution: {tarball: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21}
+    version: 3.0.0-devnet.2
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
@@ -10690,7 +10691,7 @@ snapshots:
       '@tybys/wasm-util': 0.10.1
     optional: true
 
-  '@nemi-fi/wallet-sdk@file:../wallet-sdk(react@18.3.1)(typescript@5.7.3)(zod@3.25.76)':
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21(react@18.3.1)(typescript@5.7.3)(zod@3.25.76)':
     dependencies:
       '@aztec/aztec.js': 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/constants': 3.0.0-devnet.2
