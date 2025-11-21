@@ -1,13 +1,9 @@
-import {
-  AztecAddress,
-  AztecNode,
-  FunctionCall,
-  FunctionSelector,
-  FunctionType,
-} from "@aztec/aztec.js"
 import { Fr } from "@aztec/foundation/fields"
 import { createTxFromPublicCalls } from "../../utils/simulatePublic.js"
 import { AUTH_TYPE } from "../../utils/types.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { FunctionSelector, FunctionCall, FunctionType } from "@aztec/stdlib/abi"
 
 export const getCurrentPubkeyIndex = async (
   address: AztecAddress,
@@ -21,6 +17,7 @@ export const getCurrentPubkeyIndex = async (
     address,
     selector,
     FunctionType.PUBLIC,
+    false,
     true,
     args,
     [],

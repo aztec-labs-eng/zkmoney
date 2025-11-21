@@ -13,8 +13,10 @@ export default defineConfig({
       },
     },
     fileParallelism: false,
-    deps: {
-      inline: [/@zkpassport\/utils/],
+    server: {
+      deps: {
+        inline: [/@zkpassport\/utils/],
+      },
     },
     // Suppress console output but keep test results visible
     onConsoleLog(log, type) {

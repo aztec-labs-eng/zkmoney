@@ -1,7 +1,7 @@
 import { X, Search, Shield, Info } from "lucide-react"
 import { useState, useEffect } from "react"
-import { AztecAddress } from "@aztec/aztec.js"
 import { useAccountContext, useAztecContext, useEmailContext } from "@obsidion/front-core"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 interface CreateEntryModalProps {
   opened: boolean
@@ -19,7 +19,7 @@ export function CreateEntry(
     onSave: () => {},
   },
 ) {
-  const { pxe } = useAztecContext()
+  const { pxe, obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { emailRegistryService } = useEmailContext()
 

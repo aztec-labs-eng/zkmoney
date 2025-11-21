@@ -1,19 +1,16 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
-import {
-  type AztecNode,
-  createAztecNodeClient,
-  createPXEClient,
-  makeFetch,
-  type PXE,
-  waitForPXE,
-} from "@aztec/aztec.js"
+
 import type { ExtendedViemWalletClient } from "@aztec/ethereum"
-import { createPXEService, getPXEServiceConfig } from "@aztec/pxe/client/lazy"
-import { L1_CHAIN_ID } from "@obsidion/sdk"
+import { L1_CHAIN_ID, ObsidionWallet } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
+import { PXE } from "@aztec/pxe/client/lazy"
+import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
+import { createLogger } from "@aztec/foundation/log"
 
 interface AztecContextProps {
+  obsidionWallet: ObsidionWallet | undefined
   pxe: PXE | null
   aztecNode: AztecNode | null
   l1Client: ExtendedViemWalletClient | null
@@ -31,6 +28,7 @@ type NetworkStatus = "stable" | "unstable"
 const AztecContext = createContext<AztecContextProps | undefined>(undefined)
 
 export const AztecProvider = ({ children }: { children: ReactNode }) => {
+  const [obsidionWallet, setObsidionWallet] = useState<ObsidionWallet | undefined>()
   const [pxe, setPXE] = useState<PXE | null>(null)
   const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<ExtendedViemWalletClient | null>(null)
@@ -61,36 +59,58 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     const network = currentNetwork
     if (!network) return
 
-    const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
+    // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
+    // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
     const isProd = network.type === NETWORK.TESTNET
     try {
       console.time("createPXEService")
 
-      const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
+      // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
+      const node = createAztecNodeClient(network.nodeUrl)
       setAztecNode(node)
 
       let newPxe: PXE | null = null
       if (network.pxeUrl !== "") {
-        newPxe = createPXEClient(network.pxeUrl)
+        throw new Error("PXE URL should be empty")
       } else {
-        const config = getPXEServiceConfig()
+        // Create browser-compatible PXE using client/lazy (imported at top)
+        const pxeConfig = Object.assign(getPXEConfig(), {
+          // proverEnabled: isProd,
 
-        config.dataDirectory = network.name
-        config.l1ChainId = isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL
-        config.proverEnabled = isProd
+          // temp-disable proving for now
+          // Error: Failed to verify the generated proof!
+          proverEnabled: false,
+          dataDirectory: network.name,
+          l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
+        })
 
-        newPxe = await createPXEService(node, config)
+        // Enable loggers to see detailed timing information
+        const obsidionWallet = await ObsidionWallet.create(node, pxeConfig, {
+          loggers: {
+            pxe: createLogger("pxe"),
+            store: createLogger("pxe:store"),
+            prover: createLogger("pxe:prover"), // This shows witness generation timing
+          },
+        })
+        newPxe = obsidionWallet.pxe
+        setObsidionWallet(obsidionWallet)
       }
 
       // Create a promise that rejects after 10 seconds
-      const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
-      })
+      // const timeoutPromise = new Promise((_, reject) => {
+      //   setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
+      // })
+      // const timeoutPromise = new Promise((_, reject) => {
+      //   setTimeout(() => reject(new Error("PXE connection timeout after 10 seconds")), 10000)
+      // })
 
-      // Race between the waitForPXE and the timeout
-      await Promise.race([waitForPXE(newPxe), timeoutPromise])
-      console.timeEnd("createPXEService")
+      // // Race between the waitForPXE and the timeout
+      // await Promise.race([waitForPXE(newPxe), timeoutPromise])
+      // console.timeEnd("createPXEService")
+      // // Race between the waitForPXE and the timeout
+      // await Promise.race([waitForPXE(newPxe), timeoutPromise])
+      // console.timeEnd("createPXEService")
 
       setNetworkStatus("stable")
       return newPxe
@@ -104,6 +124,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
   return (
     <AztecContext.Provider
       value={{
+        obsidionWallet,
         pxe,
         aztecNode,
         l1Client,

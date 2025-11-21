@@ -130,7 +130,6 @@ import {
   TransactionQueueManager,
   TransactionQueueItem,
 } from "../../src/backend"
-import { createAztecNodeClient, TxStatus } from "@aztec/aztec.js"
 import {
   TokenInTxService,
   TokenAction,
@@ -138,9 +137,11 @@ import {
   AccountActions,
 } from "../../src/types"
 import { QueueStatus } from "@obsidion/sdk"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { TxStatus } from "@aztec/stdlib/tx"
 
 vi.mock("@aztec/aztec.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@aztec/aztec.js")>()
+  const actual = await importOriginal<typeof import("@aztec/aztec.js/node")>()
   return {
     ...actual,
     createAztecNodeClient: vi.fn(),

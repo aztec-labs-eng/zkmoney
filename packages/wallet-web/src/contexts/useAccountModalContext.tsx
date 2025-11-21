@@ -8,7 +8,6 @@ import {
   useCallback,
 } from "react"
 import { useLocation } from "react-router-dom"
-import { TxExecutionRequest } from "@aztec/aztec.js"
 import { AccountCreate } from "src/components"
 import {
   useAccountContext,
@@ -20,16 +19,18 @@ import {
   EmailStorage,
 } from "@obsidion/front-core"
 import {
-  ObsidionAccountWalletWithKey,
+  ObsidionAccountWithSecretKey,
   JwtInput,
   EmailRegistryService,
   QueueStatus,
+  encodeJwtInput,
 } from "@obsidion/sdk"
+import { TxExecutionRequest } from "@aztec/stdlib/tx"
 
 interface AccountCreateModalContextProps {
   showAccountCreateModal: () => void
   registerEmailInBackground: (
-    obsidionAccount: ObsidionAccountWalletWithKey,
+    obsidionAccount: ObsidionAccountWithSecretKey,
     processedJwt: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
@@ -120,7 +121,7 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
 
   const registerEmailInBackground = useCallback(
     async (
-      obsidionAccount: ObsidionAccountWalletWithKey,
+      obsidionAccount: ObsidionAccountWithSecretKey,
       processedJwt: JwtInput,
       preEmailHash: bigint,
       subHash: bigint,
@@ -140,10 +141,10 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
       try {
         // Register email
         const resultPromise = await emailRegistryService.registerEmail(
-          obsidionAccount,
           processedJwt,
           preEmailHash,
           subHash,
+          obsidionAccount,
           undefined,
           emailTxRequest,
         )

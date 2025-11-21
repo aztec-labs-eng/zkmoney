@@ -1,22 +1,18 @@
 import { z } from "zod"
-import {
-  AuthWitness,
-  AztecAddress,
-  Fr,
-  SentTx,
-  computeAuthWitMessageHash,
-  createAztecNodeClient,
-  PXE,
-} from "@aztec/aztec.js"
-import { FeeOptions } from "@aztec/entrypoints/interfaces"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { assert } from "ts-essentials"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AuthWitness, CallIntent, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
+import { Fr } from "@aztec/aztec.js/fields"
+import { SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
+import { PXE } from "@aztec/pxe/client/lazy"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { decodeCapsules, decodeFunctionCall } from "@nemi-fi/wallet-sdk/internal"
-import { ObsidionAccountWalletWithKey, getPaymentOptions, QueueStatus } from "@obsidion/sdk"
+import { ObsidionAccountWithSecretKey, ObsidionWallet, QueueStatus } from "@obsidion/sdk"
 import { AccountStorage, NetworkStorage } from "src/backend"
+import { TransactionStatus, ContractCallTransaction } from "src/types"
 import { UIManager } from "../UIManager"
 import { registerContracts } from "./registerContract"
-import { assert } from "ts-essentials"
-import { TransactionStatus, ContractCallTransaction } from "src/types"
 import { validateChain } from "./validateChain"
 
 export const sendTransaction = z
@@ -88,7 +84,7 @@ export const sendTransaction = z
     ]),
     z.object({
       pxeInitPromise: z.instanceof(Promise<PXE>),
-      accountPromise: z.instanceof(Promise<ObsidionAccountWalletWithKey>),
+      accountPromise: z.instanceof(Promise<ObsidionAccountWithSecretKey>),
       uiManager: z.instanceof(UIManager),
     }),
   )
@@ -113,9 +109,10 @@ export const sendTransaction = z
       const contractsRegistered = requestParam.registerContracts.length > 0
       let registerContractPromise
 
+      const nodeUrl = (await NetworkStorage.get().getNetwork()).nodeUrl
+      const aztecNode = createAztecNodeClient(nodeUrl)
+
       if (contractsRegistered) {
-        const nodeUrl = (await NetworkStorage.get().getNetwork()).nodeUrl
-        const aztecNode = createAztecNodeClient(nodeUrl)
         registerContractPromise = registerContracts(
           aztecNode,
           pxeInitPromise,
@@ -128,8 +125,9 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("loading")
 
       const pxe = await pxeInitPromise
-
       const account = await accountPromise
+      const obsidionWallet = await ObsidionWallet.createWithPXE(pxe, aztecNode)
+      await obsidionWallet.setAccounts([account])
 
       assert(
         account.getAddress().toString() === requestParam.from,
@@ -144,10 +142,13 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("signing")
 
       const authWitRequests = await Promise.all(
-        requestParam.authWitnesses.map(async (authWitness) => ({
-          caller: AztecAddress.fromString(authWitness.caller),
-          action: await decodeFunctionCall(pxe, authWitness.action),
-        })),
+        requestParam.authWitnesses.map(
+          async (authWitness) =>
+            ({
+              caller: AztecAddress.fromString(authWitness.caller),
+              action: await decodeFunctionCall(pxe, authWitness.action),
+            } as unknown as CallIntent),
+        ),
       )
 
       // approve auth witnesses
@@ -163,8 +164,8 @@ export const sendTransaction = z
 
       const calls = await Promise.all(requestParam.calls.map((x) => decodeFunctionCall(pxe, x)))
 
-      const options = await getPaymentOptions(account.getAddress(), false)
-      console.log("options: ", options)
+      const sendInteractionOptions: SendInteractionOptions =
+        await obsidionWallet.getDefaultPaymentOptions(account.getAddress(), false)
 
       const payload = new ExecutionPayload(
         calls,
@@ -172,40 +173,23 @@ export const sendTransaction = z
         await decodeCapsules(requestParam.capsules ?? []),
       )
 
-      // creating authwit for the tx hash, optionally along with non-tx msg hashes
-      const txRequest = await account.createTxExecutionRequest(
-        payload,
-        options.fee as FeeOptions,
-        {},
-      )
+      // Get the fee execution payload from the payment method
+      const feePaymentMethod = sendInteractionOptions.fee?.paymentMethod
+      const feeExecutionPayload = feePaymentMethod
+        ? await feePaymentMethod.getExecutionPayload()
+        : null
 
-      await uiManager.updateLoadingStatus("simulating")
-
-      const simulatedTx = await account.simulateTx(
-        txRequest,
-        true, // simulatePublic
-      )
-
-      // This data might be useful later on for other info to display on the popup
-      // beyond just the fees
-      await uiManager.simulationCompleted(simulatedTx)
-
-      const daFees =
-        simulatedTx.gasUsed.totalGas.daGas *
-        (options.fee?.gasSettings?.maxFeesPerGas?.feePerDaGas
-          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerDaGas)
-          : 0)
-      const l2Fees =
-        simulatedTx.gasUsed.totalGas.l2Gas *
-        (options.fee?.gasSettings?.maxFeesPerGas?.feePerL2Gas
-          ? Number(options.fee.gasSettings.maxFeesPerGas.feePerL2Gas)
-          : 0)
-
-      await uiManager.feesEstimated({ daFees, l2Fees })
+      // Merge fee payload with the main payload
+      const finalPayload = feeExecutionPayload
+        ? mergeExecutionPayloads([feeExecutionPayload, payload])
+        : payload
 
       await uiManager.updateLoadingStatus("proving")
 
-      const tx = await account.proveTx(txRequest, simulatedTx.privateExecutionResult)
+      const sentTx = await obsidionWallet.sendTx(
+        finalPayload,
+        await toSendOptions(sendInteractionOptions),
+      )
 
       const confirmed = await uiManager.changeUIToConfirmTx({ requestParam })
       assert(confirmed, "User rejected transaction")
@@ -213,8 +197,7 @@ export const sendTransaction = z
       await uiManager.updateLoadingStatus("sending")
       await new Promise((resolve) => setTimeout(resolve, 1000))
 
-      const txHash = await new SentTx(pxe, async () => account.sendTx(await tx.toTx())).getTxHash()
-      const txHashStr = txHash.toString()
+      const txHashStr = sentTx.hash.toString()
 
       console.log("txHashStr: ", txHashStr)
 

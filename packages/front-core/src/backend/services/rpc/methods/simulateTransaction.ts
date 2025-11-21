@@ -1,28 +1,27 @@
 import { z } from "zod"
 import {
   ABIParameter,
-  createAztecNodeClient,
   decodeFromAbi,
-  FeeJuicePaymentMethod,
-  FeePaymentMethod,
-  Fr,
+  encodeArguments,
   FunctionAbi,
   FunctionCall,
   FunctionType,
-  PXE,
-  Wallet,
-} from "@aztec/aztec.js"
-import { encodeArguments, isBoundedVecStruct } from "@aztec/stdlib/abi"
+  isBoundedVecStruct,
+} from "@aztec/stdlib/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { TxSimulationResult } from "@aztec/stdlib/tx"
-import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
-import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
+import { ObsidionAccountWithSecretKey, ObsidionWallet } from "@obsidion/sdk"
 import { NetworkStorage } from "src/backend"
 import { registerContracts } from "./registerContract"
 import { validateChain } from "./validateChain"
 import { registerSenders } from "./registerSenders"
 import { assert } from "ts-essentials"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { Wallet } from "@aztec/aztec.js/wallet"
+import { decodeFunctionCall, getContractFunctionAbiFromPxe } from "@nemi-fi/wallet-sdk/internal"
+import { Fr } from "@aztec/aztec.js/fields"
+import { PXE } from "@aztec/pxe/server"
 
 export const simulateTransaction = z
   .function()
@@ -74,7 +73,7 @@ export const simulateTransaction = z
     ]),
     z.object({
       pxe: z.any(),
-      account: z.instanceof(ObsidionAccountWalletWithKey),
+      account: z.instanceof(ObsidionAccountWithSecretKey),
     }),
   )
   .implement(async ([requestParam], extraParams) => {
@@ -96,6 +95,8 @@ export const simulateTransaction = z
     try {
       const nodeUrl = (await NetworkStorage.get().getNetwork()).nodeUrl
       const aztecNode = createAztecNodeClient(nodeUrl)
+
+      const obsidionWallet = await ObsidionWallet.createWithPXE(pxe, aztecNode)
 
       const contractsRegistered = requestParam.registerContracts.length > 0
       if (contractsRegistered) {
@@ -144,7 +145,7 @@ export const simulateTransaction = z
       )
 
       const unconstrainedCalls = unconstrained.map(async ([call, index]) => {
-        const result = await simulateUtilityEncoded(pxe, account, call)
+        const result = await simulateUtilityEncoded(pxe, obsidionWallet, call)
         return [result, index] as const
       })
 
@@ -159,10 +160,16 @@ export const simulateTransaction = z
 
         const txRequest = await account.createTxExecutionRequest(
           payload,
-          await getDefaultFee(account, undefined),
-          {},
+          GasSettings.default({
+            maxFeesPerGas: (await aztecNode.getCurrentBaseFees()).mul(2n), // TODO: find a better fee strategy
+          }),
+          {
+            cancellable: false,
+            txNonce: Fr.random(),
+            feePaymentMethodOptions: 0,
+          },
         )
-        simulatedTxPromise = account.simulateTx(
+        simulatedTxPromise = pxe.simulateTx(
           txRequest,
           true, // simulatePublic
           true,
@@ -226,7 +233,6 @@ async function simulateUtilityEncoded(pxe: PXE, account: Wallet, call: FunctionC
     decodedArgs,
     call.to,
     undefined,
-    account.getAddress(),
   )
 
   const firstReturnType = call.returnTypes[0]
@@ -253,14 +259,4 @@ async function simulateUtilityEncoded(pxe: PXE, account: Wallet, call: FunctionC
     (isTuple || isVec) && Array.isArray(decodedResult) ? decodedResult : [decodedResult],
   )
   return result
-}
-
-async function getDefaultFee(account: Wallet, paymentMethod: FeePaymentMethod | undefined) {
-  paymentMethod ??= new FeeJuicePaymentMethod(account.getAddress())
-  return {
-    gasSettings: GasSettings.default({
-      maxFeesPerGas: (await account.getCurrentBaseFees()).mul(2n), // TODO: find a better fee strategy
-    }),
-    paymentMethod,
-  }
 }

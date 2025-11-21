@@ -5,7 +5,8 @@ import { z } from "zod"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
-import { FieldLike, Fr } from "@aztec/aztec.js"
+import { Fr } from "@aztec/foundation/fields"
+import { FieldLike } from "@aztec/aztec.js/abi"
 
 const JWT_NONCE_LEN = 64
 
@@ -43,10 +44,10 @@ export interface JwtInput {
   email_bytes: Uint8Array
 }
 
-export /**
+/**
  * Converts a JwtInput from utils.ts to the test's JwtInput type.
  */
-function encodeJwtInput(input: JwtInput): EncodedJwtInput {
+export function encodeJwtInput(input: JwtInput): EncodedJwtInput {
   return {
     header_and_payload: input.header_and_payload.storage.slice(0, input.header_and_payload.len),
     payload_json: input.payload_json.map(Number),

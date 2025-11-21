@@ -12,7 +12,7 @@ use dep::aztec::macros::aztec;
 contract IdentityRegistry {
     use crate::types::{HONK_IDENTIFIER, ProofInputs};
     use dep::aztec::{
-        macros::{functions::{initializer, internal, private, public, view}, storage::storage},
+        macros::{functions::{external, initializer, internal, view}, storage::storage},
         protocol_types::{
             abis::function_selector::FunctionSelector,
             address::AztecAddress,
@@ -33,13 +33,13 @@ contract IdentityRegistry {
         addressToZKPassportID: Map<AztecAddress, PublicMutable<Field, Context>, Context>,
     }
 
-    #[public]
+    #[external("public")]
     #[initializer]
     fn constructor(admin: AztecAddress) {
         storage.admin.write(admin);
     }
 
-    #[public]
+    #[external("public")]
     #[view]
     fn is_valid_zkID(zkID: Field) -> bool {
         let mut truth = false;
@@ -50,7 +50,7 @@ contract IdentityRegistry {
         truth
     }
 
-    #[public]
+    #[external("public")]
     #[view]
     fn is_valid_address(address: AztecAddress) -> bool {
         let mut truth = false;
@@ -61,19 +61,19 @@ contract IdentityRegistry {
         truth
     }
 
-    #[public]
+    #[external("public")]
     #[view]
     fn get_address_from_zkID(zkID: Field) -> AztecAddress {
         storage.zkPassportIDtoAddress.at(zkID).read()
     }
 
-    #[public]
+    #[external("public")]
     #[view]
     fn get_zkID_from_address(address: AztecAddress) -> Field {
         storage.addressToZKPassportID.at(address).read()
     }
 
-    #[private]
+    #[external("private")]
     fn verify_zkID(circuitInputs: ProofInputs, zk_id: Field, add_zkID: bool, remove_zkID: bool) {
         //will need to add root certificate registry here
 
@@ -92,7 +92,7 @@ contract IdentityRegistry {
         // );
 
         // Add the zkID to storage
-        let address = context.msg_sender();
+        let address = context.msg_sender().unwrap();
 
         if remove_zkID & !add_zkID {
             IdentityRegistry::at(context.this_address())._remove_zkID(zk_id).enqueue(&mut context);
@@ -103,7 +103,7 @@ contract IdentityRegistry {
         }
     }
 
-    #[public]
+    #[external("public")]
     #[internal]
     fn _add_zkID(zk_id: Field, address: AztecAddress) {
         //read the current zkID for the address
@@ -117,7 +117,7 @@ contract IdentityRegistry {
         storage.addressToZKPassportID.at(address).write(zk_id);
     }
 
-    #[public]
+    #[external("public")]
     #[internal]
     fn _remove_zkID(zk_id: Field) {
         let address = storage.zkPassportIDtoAddress.at(zk_id).read();
@@ -127,9 +127,9 @@ contract IdentityRegistry {
         storage.addressToZKPassportID.at(address).write(0);
     }
 
-    #[public]
+    #[external("public")]
     fn remove_zkID_with_address() {
-        let address = context.msg_sender();
+        let address = context.msg_sender().unwrap();
         let passport_id = storage.addressToZKPassportID.at(address).read();
         if passport_id != 0 {
             storage.zkPassportIDtoAddress.at(passport_id).write(ZERO_ADDRESS);

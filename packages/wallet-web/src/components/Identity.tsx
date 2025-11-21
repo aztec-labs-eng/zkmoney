@@ -6,6 +6,7 @@ import {
   useEmailContext,
   AccountStorage,
   compAddrToAztecAddrStr,
+  useAztecContext,
 } from "@obsidion/front-core"
 import {
   AddEmail,
@@ -16,6 +17,7 @@ import {
 } from "src/components"
 
 export function Identity() {
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { emailRegistryService, getEmailForAddress } = useEmailContext()
 

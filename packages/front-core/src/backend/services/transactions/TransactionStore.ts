@@ -1,5 +1,4 @@
 import { QueueStatus } from "@obsidion/sdk"
-import { createAztecNodeClient, TxHash, TxStatus } from "@aztec/aztec.js"
 import {
   Transaction,
   TokenInTxService,
@@ -31,6 +30,8 @@ import {
   TRANSACTION_ACTIONS,
 } from "./constants"
 import { globalEventEmitter } from "../GlobalEventEmitter"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 
 export class TransactionStore {
   public static async getTransactions() {

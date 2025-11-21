@@ -1,4 +1,4 @@
-import { CompleteAddress } from "@aztec/aztec.js"
+import { CompleteAddress } from "@aztec/stdlib/contract"
 
 export async function compAddrToAztecAddr(compAddr: string) {
   return (await CompleteAddress.fromString(compAddr)).address

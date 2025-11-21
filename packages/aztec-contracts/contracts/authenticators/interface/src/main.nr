@@ -2,29 +2,29 @@ use dep::aztec::macros::aztec;
 
 #[aztec]
 pub contract Authenticator {
-    use dep::aztec::macros::functions::private;
+    use dep::aztec::macros::functions::external;
     use dep::aztec::protocol_types::address::AztecAddress;
     use dep::constants::INSTALL_KEYS_LEN;
 
-    #[private]
+    #[external("private")]
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {}
 
-    #[private]
+    #[external("private")]
     fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {}
     
-    #[private]
+    #[external("private")]
     fn uninstall() {}
 
-    #[private]
+    #[external("private")]
     fn rotate(
         pub_key_x: [u8; 32],
         pub_key_y: [u8; 32]
     ) {}
 
-    #[private]
+    #[external("private")]
     fn validate(outer_hash: Field) -> bool {}
 
-    #[private]
+    #[external("private")]
     fn validate_stateless(outer_hash: Field) -> bool {}
 
 }

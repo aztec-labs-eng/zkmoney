@@ -1,5 +1,5 @@
 import { EventEmitter } from "eventemitter3" // Import EventEmitter
-import { RpcRequestMap, RpcEventsMap } from "@nemi-fi/wallet-sdk/internal"
+// import { RpcRequestMap, RpcEventsMap } from "@nemi-fi/wallet-sdk/internal"
 // import { RpcRequestMap, RpcEventsMap } from "./sdk-mock"
 import {
   UIManager,
@@ -149,7 +149,8 @@ export class ObsidionRpcService extends EventEmitter {
       simulateTransaction(requestParam as any, extraParams as ExtraSimulateTxParams),
     wallet_watchAssets: (requestParam: unknown, extraParams: ExtraParams) =>
       addToken(
-        requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>,
+        // requestParam as Parameters<RpcRequestMap["wallet_watchAssets"]>,
+        requestParam as any,
         extraParams as ExtraAddTokenParams,
       ),
   }
@@ -198,10 +199,10 @@ export class ObsidionRpcService extends EventEmitter {
       }
     },
   } satisfies {
-    [K in keyof RpcEventsMap]: (...args: RpcEventsMap[K]) => {
-      name: K
-      data: RpcEventsMap[K]
-    }
+    // [K in keyof RpcEventsMap]: (...args: RpcEventsMap[K]) => {
+    //   name: K
+    //   data: RpcEventsMap[K]
+    // }
   }
 
   /**
@@ -250,10 +251,11 @@ export function promiseWithResolvers<T>(): {
   return ret
 }
 
-type OnEventCallback = <K extends keyof RpcEventsMap = keyof RpcEventsMap>(event: {
-  name: K
-  data: RpcEventsMap[K]
-}) => void
+// type OnEventCallback = <K extends keyof RpcEventsMap = keyof RpcEventsMap>(event: {
+//   name: K
+//   data: RpcEventsMap[K]
+// }) => void
+type OnEventCallback = <K extends keyof any = keyof any>(event: { name: K; data: any[K] }) => void
 
 export type RpcRequest = Readonly<{
   id: unknown

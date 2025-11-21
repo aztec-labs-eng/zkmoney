@@ -1,13 +1,17 @@
-import {
-  type ContractInstanceWithAddress,
-  Fr,
-  type PXE,
-  getContractInstanceFromInstantiationParams,
-} from "@aztec/aztec.js"
+import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { Fr } from "@aztec/foundation/fields"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { SPONSORED_FPC_SALT } from "@aztec/constants"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { PXE } from "@aztec/pxe/client/lazy"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
-async function getSponsoredFPCInstance(): Promise<ContractInstanceWithAddress> {
+export async function getSponsoredFeePaymentMethod(pxe: PXE) {
+  const paymentContract = await getDeployedSponsoredFPCAddress(pxe)
+  return new SponsoredFeePaymentMethod(paymentContract)
+}
+
+export async function getSponsoredFPCInstance(): Promise<ContractInstanceWithAddress> {
   return await getContractInstanceFromInstantiationParams(SponsoredFPCContract.artifact, {
     salt: new Fr(SPONSORED_FPC_SALT),
   })

@@ -41,5 +41,5 @@ vi.mock("@zkpassport/sdk", () => ({
 
 // Mock buffer directory import that zkpassport is trying to do
 vi.mock("buffer/", () => ({
-  Buffer: globalThis.Buffer || {},
+  Buffer: (globalThis as any).Buffer || {},
 }))

@@ -11,12 +11,10 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core"
-import {
-  AztecAddress,
-  type ContractArtifact,
-  type ContractInstanceWithAddress,
-  readFieldCompressedString,
-} from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { type ContractArtifact } from "@aztec/aztec.js/abi"
+import { type ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
+import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { BatchCall, Contract } from "@nemi-fi/wallet-sdk/eip1193"
 import { chains, type IntentAction } from "@nemi-fi/wallet-sdk"
 import { useAccount } from "@nemi-fi/wallet-sdk/react"
@@ -29,9 +27,9 @@ import {
 
 class Token extends Contract.fromAztec(TokenContract as any) {}
 
-//const NODE_URL = "http://localhost:8080"
-const NODE_URL = "https://aztec-testnet-fullnode.zkv.xyz"
-//const WALLET_URL = "http://localhost:5173"
+// const NODE_URL = "http://localhost:8080"
+const NODE_URL = "https://devnet.aztec-labs.com"
+// const WALLET_URL = "http://localhost:5173"
 const WALLET_URL = "https://app.obsidion.xyz"
 
 const sdk = new AztecWalletSdk({
@@ -417,22 +415,28 @@ export function Example() {
         })
 
       console.log("deployTx: ", deployTx)
+      console.log("deployTx.contract.address: ", deployTx.contract?.address?.toString())
 
-      const token = await Token.at(deployTx.contract.address, account)
+      // const token = await Token.at(deployTx.contract.address, account)
+      const token = deployTx.contract
+
+      console.log("token: ", token)
 
       // example of batch tx
       const mintPrivateCall = token.methods.mint_to_private(
         account.getAddress(),
-        account.getAddress(),
         100 * 10 ** DEFAULT_DECIMALS,
       )
+      console.log("mintPrivateCall: ", mintPrivateCall)
 
       const mintPublicCall = token.methods.mint_to_public(
         account.getAddress(),
         100 * 10 ** DEFAULT_DECIMALS,
       )
+      console.log("mintPublicCall: ", mintPublicCall)
 
       const batchTx = new BatchCall(account, [mintPrivateCall, mintPublicCall])
+      console.log("batchTx: ", batchTx)
 
       const batchTxResult = await batchTx.send().wait({
         timeout: 200000,

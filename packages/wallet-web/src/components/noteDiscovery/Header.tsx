@@ -1,8 +1,8 @@
 import React from "react"
-import { ObsidionAccountWalletWithKey } from "@obsidion/sdk"
+import { ObsidionAccountWithSecretKey } from "@obsidion/sdk"
 
 interface HeaderProps {
-  obsidionAccount: ObsidionAccountWalletWithKey | undefined | null
+  obsidionAccount: ObsidionAccountWithSecretKey | undefined | null
   onSwitchAccount: () => void
 }
 

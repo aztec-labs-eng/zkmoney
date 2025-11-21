@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect } from "react"
 import { AddressBookStorage } from "src/backend"
 import { AddressEntry } from "src/types"
-import { AztecAddress } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { assert } from "ts-essentials"
 import { useEmailContext } from "src/contexts"
 
