@@ -20,8 +20,8 @@ global CHALLENGE_LEN: u32 = 43;
 contract WebauthnModule {
     use dep::aztec::{
         context::PrivateContext,
-        messages::logs::note::encode_and_encrypt_note_unconstrained,
-        macros::{functions::{private, public, view, internal, utility}, storage::storage},
+        macros::{functions::{external, view, internal}, storage::storage},
+        messages::message_delivery::MessageDelivery,
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{address::AztecAddress, traits::{ToField, FromField}},
         state_vars::{Map, PrivateMutable, DelayedPublicMutable, PrivateImmutable},
@@ -45,10 +45,10 @@ contract WebauthnModule {
         pubkey_index: Map<AztecAddress, DelayedPublicMutable<Field, SHARED_MUTABLE_DELAY, Context>, Context>,
     }
 
-    #[private]
+    #[external("private")]
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[WebAuthnModule] install...");
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("keys {}", keys);
 
         let pubkey_index = 1;
@@ -60,7 +60,8 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender),
+            sender,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
         // update the pubkey_index in the storage
@@ -69,10 +70,10 @@ contract WebauthnModule {
         debug_log("[WebAuthnModule] install done");
     }
 
-    #[private]
+    #[external("private")]
     fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[WebAuthnModule] reinstall...");
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("keys {}", keys);
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
@@ -92,7 +93,8 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender),
+            sender,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
         // update the pubkey_index in the storage
@@ -101,11 +103,11 @@ contract WebauthnModule {
         debug_log("[WebAuthnModule] reinstall done");
     }
 
-    #[private]
+    #[external("private")]
     fn uninstall() {
         debug_log("[WebAuthnModule] uninstall...");
         // Load public key from storage
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
@@ -118,11 +120,11 @@ contract WebauthnModule {
         debug_log("[WebAuthnModule] uninstall done");
     }
 
-    #[private]
+    #[external("private")]
     fn rotate(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
         debug_log("[WebAuthnModule] rotate...");
         // Load public key from storage
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let mut pubkey_index = storage.pubkey_index.at(sender).get_current_value();
@@ -134,7 +136,8 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         storage.public_keys.at(sender).at(pubkey_index).initialize(pubkey_note).emit(
-            encode_and_encrypt_note_unconstrained(&mut context, sender),
+            sender,
+            MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
         // update the pubkey_index in the storage
@@ -143,12 +146,12 @@ contract WebauthnModule {
         debug_log("[WebAuthnModule] rotate done");
     }
 
-    #[private]
+    #[external("private")]
     fn validate(outer_hash: Field) -> bool {
         debug_log("[WebAuthnModule] validate...");
 
         // Load public key from storage
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
@@ -174,11 +177,11 @@ contract WebauthnModule {
         )
     }
 
-    #[private]
+    #[external("private")]
     fn validate_stateless(outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] validate_stateless...");
         // Load public key from storage
-        let sender = context.msg_sender();
+        let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
@@ -262,27 +265,27 @@ contract WebauthnModule {
         ret 
     }
 
-    #[public]
+    #[external("public")]
     #[internal]
     fn _update_pubkey_index(account: AztecAddress, pubkey_index: Field) {
-        debug_log("[WebAuthnModule] _update_pubkey_index...");
-        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
+        // debug_log("[WebAuthnModule] _update_pubkey_index...");
+        // debug_log_format("pubkey_index: {0}", [pubkey_index.to_field()]);
         storage.pubkey_index.at(account).schedule_value_change(pubkey_index);
     }
 
-    #[public]
+    #[external("public")]
     #[view]
     fn get_current_pubkey_index(account: AztecAddress) -> pub Field {
         storage.pubkey_index.at(account).get_current_value()
     }
 
-    #[utility]
+    #[external("utility")]
     unconstrained fn is_installed(account: AztecAddress) -> pub bool {
         let index = storage.pubkey_index.at(account).get_current_value();
         (index as u32 > 0) & (index as u32 < PUBKEY_MAX_INDEX as u32)
     }
 
-    #[utility]
+    #[external("utility")]
     unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
         debug_log("[WebAuthnModule] view_public_keys...");
         let pubkey_index = storage.pubkey_index.at(account).get_current_value();

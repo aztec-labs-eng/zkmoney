@@ -19,3 +19,7 @@ packages/backend/email-registry/data/*.json
 packages/wallet-web/public/*.wasm
 
 coverage/
+
+mobile/
+
+# v.3.0.0-devnet.5

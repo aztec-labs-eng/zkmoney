@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { AccountWallet, AztecNode, CompleteAddress, Fr, PXE } from "@aztec/aztec.js"
+
 import {
   AccountStorage,
   NetworkStorage,
@@ -9,9 +9,9 @@ import {
   ObsidionRpcService,
 } from "src/backend"
 import {
-  ObsidionAccountWalletWithKey,
   TESTNET_TIMEOUT,
-  ObsidionAccountService,
+  ObsidionAccountWithSecretKey,
+  ObsidionWallet,
   AUTH_TYPE,
   ObsidionAuthenticatorService,
   TokenService,
@@ -21,20 +21,23 @@ import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { BridgeInterface } from "@obsidion/bridge"
 import { LoadAssetsOptions } from "./useAsset"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { CompleteAddress } from "@aztec/stdlib/contract"
+import { Fr } from "@aztec/aztec.js/fields"
+import { PXE } from "@aztec/pxe/server"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
   authenticatorService: ObsidionAuthenticatorService | undefined
   getAuthenticatorService: (
     authType: AUTH_TYPE,
-    pxe: PXE,
-    aztecNode: AztecNode,
-    obsidionDeployer?: AccountWallet,
+    obsidionWallet: ObsidionWallet,
+    obsidionDeployer?: BaseAccount,
   ) => Promise<ObsidionAuthenticatorService | undefined>
 }
 
 export type UseCommunicator = (params: {
-  account?: ObsidionAccountWalletWithKey | undefined
+  account?: ObsidionAccountWithSecretKey | undefined
   accountExists?: boolean | undefined
   tokenService?: TokenService | null
   switchAccount?: (index: number) => Promise<void>
@@ -58,10 +61,10 @@ export const useAccount = (
 ) => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
-  const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWalletWithKey | undefined>()
+  const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWithSecretKey | undefined>()
 
   // hooks
-  const { pxe, aztecNode } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
 
   useEffect(() => {
@@ -70,7 +73,7 @@ export const useAccount = (
       setAccountExists(accountExists)
 
       if (
-        pxe &&
+        obsidionWallet &&
         authenticatorService &&
         obsidionAccount === undefined &&
         accountExists &&
@@ -83,7 +86,7 @@ export const useAccount = (
     }
 
     _getAccountContract()
-  }, [pxe, obsidionAccount, showUnlockModal, authenticatorService])
+  }, [obsidionWallet, obsidionAccount, showUnlockModal, authenticatorService])
 
   const getAccountContract = async (authService?: ObsidionAuthenticatorService) => {
     console.log("getAccountContract...")
@@ -93,8 +96,7 @@ export const useAccount = (
 
     if (
       !isDefined(currentAccount, "currentAccount") ||
-      !isDefined(pxe, "pxe") ||
-      !isDefined(aztecNode, "aztecNode") ||
+      !isDefined(obsidionWallet, "obsidionWallet") ||
       !isDefined(authService, "authenticatorService")
     ) {
       return
@@ -108,14 +110,12 @@ export const useAccount = (
       return
     }
 
-    const obsidionAccountService = new ObsidionAccountService(pxe, aztecNode)
-
     try {
       const secretKey = await authService.getSecretKey()
       if (!isDefined(secretKey, "secretKey")) return
 
       const salt = await authenticator.getSalt()
-      const obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
+      const obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
         authenticator,
         salt,
@@ -155,13 +155,11 @@ export const useAccount = (
     console.log("currentAccount in switchAccount: ", currentAccount?.name)
 
     assert(currentAccount, "currentAccount not found")
-    assert(pxe, "pxe not found")
-    assert(aztecNode, "aztecNode not found")
+    assert(obsidionWallet, "obsidionWallet not found")
 
     const authenticatorService = await getAuthenticatorService(
       currentAccount.signKeyConfig.type,
-      pxe,
-      aztecNode,
+      obsidionWallet,
     )
 
     if (!isDefined(authenticatorService, "authenticatorService")) return
@@ -178,7 +176,7 @@ export const useAccount = (
     authType: AUTH_TYPE,
     updateStatus: (status: string) => void,
     accountName?: string,
-  ): Promise<ObsidionAccountWalletWithKey> => {
+  ): Promise<ObsidionAccountWithSecretKey> => {
     updateStatus(
       `${isImport ? "Recovering" : "Creating"} ${
         authType === AUTH_TYPE.DEV ? "signer" : "passkey"
@@ -193,14 +191,11 @@ export const useAccount = (
       accountName = latestIndex === 0 ? "Account 1" : "Account " + (latestIndex + 1)
     }
 
-    assert(pxe, "pxe not found")
-    assert(aztecNode, "aztecNode not found")
-    const authenticatorService = await getAuthenticatorService(authType, pxe, aztecNode)
+    assert(obsidionWallet, "wallet not found")
+    const authenticatorService = await getAuthenticatorService(authType, obsidionWallet)
     assert(authenticatorService, "authenticatorService not found")
 
-    const obsidionAccountService = new ObsidionAccountService(pxe, aztecNode)
-
-    let obsidionAccount: ObsidionAccountWalletWithKey
+    let obsidionAccount: ObsidionAccountWithSecretKey
     if (isImport) {
       const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
       assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
@@ -213,7 +208,7 @@ export const useAccount = (
 
       const salt = await recoveredAuthenticator.authenticator.getSalt()
 
-      obsidionAccount = await obsidionAccountService.getObsidionAccountWallet(
+      obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
         obsidionAuthenticator,
         salt, // TODO: use secret key as salt?
@@ -238,7 +233,7 @@ export const useAccount = (
         assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
         const salt = await obsidionAuthenticator.getSalt()
-        obsidionAccount = await obsidionAccountService.createObsidionAccountWallet(
+        obsidionAccount = await obsidionWallet.createObsidionAccount(
           secretKey,
           obsidionAuthenticator,
           {
@@ -261,7 +256,7 @@ export const useAccount = (
   }
 
   const storeAccount = async (
-    obsidionAccount: ObsidionAccountWalletWithKey,
+    obsidionAccount: ObsidionAccountWithSecretKey,
     accountName: string,
     salt: string,
     authType: AUTH_TYPE,
@@ -328,7 +323,7 @@ export const useAccount = (
         case "aztec_call":
           extraParams = {
             account: obsidionAccount,
-            pxe: pxe,
+            pxe: obsidionWallet?.pxe as PXE,
           } as ExtraSimulateTxParams
           break
         default:
@@ -476,6 +471,7 @@ export const useAccount = (
   }, [
     obsidionRpcService,
     obsidionAccount,
+    obsidionWallet,
     getConnectionForRequest,
     handleSendResponseToHost,
     getBridge,

@@ -1,4 +1,6 @@
-import { AztecAddress, Fr, AccountWallet } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/fields"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { assert } from "ts-essentials"
 import { IDevModeAuthenticatorServiceStorage, ObsidionAuthenticatorService } from "./interfaces.js"
 import {
@@ -7,21 +9,27 @@ import {
 } from "../obsidion/authenticators/index.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { DevModuleContract } from "../artifacts/DevModule.js"
-import { getPaymentOptions } from "../fee/getPaymentOptions.js"
+import { ObsidionWallet } from "../obsidion/index.js"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 let contractRegistrationInProgress = false
 
 export class DevModeAuthenticatorService implements ObsidionAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
-  private deployer: AccountWallet | undefined
+  private wallet: ObsidionWallet | undefined
+  private deployer: BaseAccount | undefined
   private devModuleAddress: AztecAddress | undefined
   private authenticator: DevAuthenticator | undefined
   private storage: IDevModeAuthenticatorServiceStorage
 
-  constructor(storage: IDevModeAuthenticatorServiceStorage, deployer?: AccountWallet) {
+  constructor(
+    storage: IDevModeAuthenticatorServiceStorage,
+    options: { wallet?: ObsidionWallet; deployer?: BaseAccount },
+  ) {
     this.storage = storage
-    this.deployer = deployer
+    this.deployer = options.deployer
+    this.wallet = options.wallet
 
     // Try to get ContractService singleton instance
     try {
@@ -74,20 +82,25 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     }
   }
 
-  private async deployModule(): Promise<AztecAddress | undefined> {
+  private async deployModule(options?: SendInteractionOptions): Promise<AztecAddress | undefined> {
     console.debug("deployDevModule...")
 
     if (!this.deployer) {
       throw new Error("Deployer not initialized")
     }
 
+    if (!this.wallet) {
+      throw new Error("Wallet not initialized")
+    }
+
     try {
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.devModule,
       )
-      const options = await getPaymentOptions(this.deployer.getAddress(), true)
+      options =
+        options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
       const devModuleAddress = (
-        await DevModuleContract.deploy(this.deployer, artifact).send(options).wait()
+        await DevModuleContract.deploy(this.wallet, artifact).send(options).wait()
       ).contract.address
 
       return devModuleAddress
@@ -170,19 +183,25 @@ export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthentic
 
 export const createDevModeAuthenticatorService = (options: {
   browserStorage?: IDevModeAuthenticatorServiceStorage
-  deployer?: AccountWallet
+  wallet?: ObsidionWallet
+  deployer?: BaseAccount
 }) => {
+  //   assert(options.wallet, "Wallet not provided")
+  //   assert(options.deployer, "Deployer not provided")
   const hasWindow = typeof window !== "undefined"
   if (hasWindow && options.browserStorage) {
-    return new DevModeAuthenticatorService(options.browserStorage, options.deployer)
+    return new DevModeAuthenticatorService(options.browserStorage, {
+      wallet: options.wallet,
+      deployer: options.deployer,
+    })
   } else if (hasWindow && !options.browserStorage) {
     throw new Error("DevModeAuthenticatorServiceStorageBrowser not provided")
   } else if (!hasWindow && options.browserStorage) {
     throw new Error("DevModeAuthenticatorServiceStorageBrowser can't be used in node environment")
   } else {
-    return new DevModeAuthenticatorService(
-      new DevModeAuthenticatorServiceStorageNode(),
-      options.deployer,
-    )
+    return new DevModeAuthenticatorService(new DevModeAuthenticatorServiceStorageNode(), {
+      wallet: options.wallet,
+      deployer: options.deployer,
+    })
   }
 }

@@ -8,7 +8,7 @@ import {
   loadContractArtifact,
   NoirCompiledContract,
 } from "@aztec/aztec.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { sendEmptyTx, WebauthnModuleContract } from "../src/index.js"
 import WebAuthnModuleArtifactJson from "../contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json"
 

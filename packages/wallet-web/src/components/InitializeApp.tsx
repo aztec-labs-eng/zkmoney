@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
 import {
-  createFeeJuiceDeployer,
+  createFpcDeployer,
+  getExistingObsidionDeployerFPC,
   PayToEmailService,
   TokenService,
-  getPaymentOptions,
   DEFAULT_CONTRACTS,
   MYSC_CONTRACTS_DATA,
 } from "@obsidion/sdk"
@@ -24,7 +24,7 @@ import { useAuthenticator } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
-  const { pxe, aztecNode, networkStatus, currentNetwork } = useAztecContext()
+  const { obsidionWallet, networkStatus, currentNetwork, aztecNode } = useAztecContext()
   const { contractService, obsidionDeployer, setObsidionDeployer } = useContractServiceContext()
   const { emailRegistryService } = useEmailContext()
   const { identityRegistryService } = useIdentityContext()
@@ -55,7 +55,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // Check if we're in local development
   useEffect(() => {
     const initializeAppIfTestnet = async () => {
-      if (!pxe || !aztecNode || !contractService) return
+      if (!obsidionWallet || !contractService) return
+      if (!obsidionWallet || !contractService) return
 
       try {
         if (contractService.getActiveNetwork() === NETWORK.TESTNET) {
@@ -71,7 +72,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       }
     }
     initializeAppIfTestnet()
-  }, [pxe, aztecNode, contractService])
+  }, [obsidionWallet, contractService])
 
   useEffect(() => {
     const loadPhase = async () => {
@@ -113,7 +114,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeObsidionDeployerFPC = async () => {
-      if (!pxe || !aztecNode || !contractService || !currentNetwork) return
+      if (!obsidionWallet || !contractService || !currentNetwork) return
 
       try {
         // fetch address regardless of whether we're in prod or not
@@ -124,9 +125,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
         if (!storedFpcAddress) {
           console.log("Deploying new FeeJuice contract...")
-          const feeJuicedeployer = await createFeeJuiceDeployer(
-            pxe,
-            aztecNode,
+          const feeJuicedeployer = await createFpcDeployer(
+            obsidionWallet,
             currentNetwork.l1RpcUrl,
             currentNetwork.type === NETWORK.TESTNET,
             {},
@@ -158,6 +158,21 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
           setIsObsidionDeployerInitialized(true)
         } else {
+          // FPC already exists, recreate the account from storage
+          console.log("FPC already deployed, recreating account from storage...")
+          const signingKey = contractService.getMyscContractData(
+            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+          )
+          if (!signingKey || typeof signingKey !== "string") {
+            throw new Error("FPC signing key not found in storage")
+          }
+          const account = await getExistingObsidionDeployerFPC(
+            obsidionWallet,
+            storedFpcAddress,
+            signingKey,
+          )
+          console.log("Account recreated:", account.getAddress().toString())
+          setObsidionDeployer(account)
           setIsObsidionDeployerInitialized(true)
         }
       } catch (err) {
@@ -169,10 +184,17 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isObsidionDeployerInitialized) {
       initializeObsidionDeployerFPC()
     }
-  }, [isObsidionDeployerInitialized, pxe, aztecNode, currentNetwork, contractService])
+  }, [isObsidionDeployerInitialized, obsidionWallet, currentNetwork, contractService])
 
   useEffect(() => {
     const initializeIdentityRegistry = async () => {
+      console.log(
+        "initializeIdentityRegistry",
+        contractService,
+        identityRegistryService,
+        obsidionWallet,
+        obsidionDeployer,
+      )
       if (!contractService || !identityRegistryService) return
 
       try {
@@ -215,7 +237,8 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeEmail = async () => {
-      if (!contractService || !emailRegistryService) return
+      console.log("initializeEmail", contractService, emailRegistryService, obsidionWallet)
+      if (!contractService || !emailRegistryService || !obsidionWallet) return
 
       try {
         const storedEmailRegistryAddress = await contractService.getContractAddress(
@@ -253,7 +276,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeBurnerAccount = async () => {
-      if (!pxe || !aztecNode || !contractService || !obsidionDeployer) return
+      if (!obsidionWallet || !contractService || !obsidionDeployer || !aztecNode) return
 
       try {
         const myscContractData = contractService.getMyscContractData(
@@ -267,17 +290,21 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           // This is just to have the contract class initialized
 
           //need new tokenServiec for this
-          const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployer)
+          const tokenService = await TokenService.create(obsidionWallet, obsidionDeployer)
 
           // Use PayToEmailService to deploy the escrow contract
           const payToEmailService = new PayToEmailService(
+            obsidionWallet,
             obsidionDeployer,
             aztecNode,
-            pxe,
             tokenService,
           )
 
-          const paymentMethod = await getPaymentOptions(obsidionDeployer.getAddress(), true)
+          // const paymentMethod = await getPaymentOptions(obsidionDeployer.getAddress(), true)
+          const paymentMethod = await obsidionWallet.getDefaultPaymentOptions(
+            obsidionDeployer.getAddress(),
+            true,
+          )
           await payToEmailService.initializeBurnerAccount(obsidionDeployer, paymentMethod)
 
           contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
@@ -295,11 +322,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isBurnerContractInitialized) {
       initializeBurnerAccount()
     }
-  }, [initPhase, isBurnerContractInitialized, pxe, aztecNode, contractService, obsidionDeployer])
+  }, [initPhase, isBurnerContractInitialized, obsidionWallet, contractService, obsidionDeployer])
 
   useEffect(() => {
     const initializeFaucet = async () => {
-      if (!pxe || !aztecNode || !contractService || !obsidionDeployer) return
+      if (!obsidionWallet || !contractService || !obsidionDeployer) return
 
       try {
         const storedDripperAddress = await contractService.getContractAddress(
@@ -310,7 +337,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
         const storedETHAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.WETH)
 
         if (!storedDripperAddress || !storedUSDCAddress || !storedDAIAddress || !storedETHAddress) {
-          const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployer)
+          const tokenService = await TokenService.create(obsidionWallet, obsidionDeployer)
 
           if (!storedDripperAddress) {
             // Only deploy if we're at the right phase AND contract doesn't exist
@@ -332,8 +359,19 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
+              undefined,
               obsidionDeployer,
             )
+
+            // Log the contract class ID
+            const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
+            if (usdcAddress) {
+              const usdcInstance = await obsidionWallet.pxe.getContractInstance(usdcAddress)
+              console.log(
+                "USDC Contract Class ID:",
+                usdcInstance?.originalContractClassId.toString(),
+              )
+            }
           }
 
           if (!storedDAIAddress) {
@@ -347,8 +385,16 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
+              undefined,
               obsidionDeployer,
             )
+
+            // Log the contract class ID
+            const daiAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.DAI)
+            if (daiAddress) {
+              const daiInstance = await obsidionWallet.pxe.getContractInstance(daiAddress)
+              console.log("DAI Contract Class ID:", daiInstance?.originalContractClassId.toString())
+            }
           }
 
           if (!storedETHAddress) {
@@ -362,8 +408,19 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
               token.name,
               token.symbol,
               token.decimals,
+              undefined,
               obsidionDeployer,
             )
+
+            // Log the contract class ID
+            const wethAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.WETH)
+            if (wethAddress) {
+              const wethInstance = await obsidionWallet.pxe.getContractInstance(wethAddress)
+              console.log(
+                "WETH Contract Class ID:",
+                wethInstance?.originalContractClassId.toString(),
+              )
+            }
           }
 
           setIsFaucetInitialized(true)
@@ -379,13 +436,12 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
     if (!isFaucetInitialized) {
       initializeFaucet()
     }
-  }, [pxe, aztecNode, initPhase, contractService, obsidionDeployer])
+  }, [obsidionWallet, initPhase, contractService, obsidionDeployer])
 
   useEffect(() => {
     const initializeAuthenticatorModules = async () => {
       if (
-        !pxe ||
-        !aztecNode ||
+        !obsidionWallet ||
         !contractService ||
         !obsidionDeployer ||
         !webAuthnAuthenticatorService ||
@@ -448,8 +504,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       initializeAuthenticatorModules()
     }
   }, [
-    pxe,
-    aztecNode,
+    obsidionWallet,
     initPhase,
     isFaucetInitialized,
     contractService,

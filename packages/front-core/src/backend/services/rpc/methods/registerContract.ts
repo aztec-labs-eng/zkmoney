@@ -1,6 +1,7 @@
-import { AztecAddress, AztecNode } from "@aztec/aztec.js"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { decodeRegisterContracts, SerializedRegisterContract } from "@nemi-fi/wallet-sdk/internal"
-import { PXE } from "@aztec/aztec.js"
+import { PXE } from "@aztec/pxe/client/lazy"
 import { computeArtifactHash, getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { assert } from "ts-essentials"
 
@@ -76,12 +77,12 @@ export async function registerContracts(
     const contract = contracts[i]
     const serializedContract = serialized[i]
     const computedArtifactHash = await computeArtifactHash(contract.artifact)
-    console.log("computedArtifactHash: ", computedArtifactHash.toString())
+    // console.log("computedArtifactHash: ", computedArtifactHash.toString())
 
     // If we have a URL-based artifact, validate the hash
     if (serializedContract.artifact?.type === "url" && serializedContract.artifact.url) {
       const fetchedArtifactHash = extractHashFromUrl(serializedContract.artifact.url)
-      console.log("fetchedArtifactHash: ", fetchedArtifactHash)
+      // console.log("fetchedArtifactHash: ", fetchedArtifactHash)
 
       // Handle both with and without 0x prefix for comparison
       const normalizedComputedHash = computedArtifactHash.toString().startsWith("0x")
@@ -100,10 +101,10 @@ export async function registerContracts(
 
     console.log("calling getContractClassFromArtifact...")
     const contractClass = await getContractClassFromArtifact(contract.artifact)
-    console.log("contractClass requested: ", contractClass.id.toString())
-    console.log("contractClass contract.instance: ", contract.instance)
-    console.log("contractClass fetched: ", contract.instance.currentContractClassId.toString())
-    console.log("contractClass fetched: ", contract.instance.originalContractClassId.toString())
+    // console.log("contractClass requested: ", contractClass.id.toString())
+    // console.log("contractClass contract.instance: ", contract.instance)
+    // console.log("contractClass fetched: ", contract.instance.currentContractClassId.toString())
+    // console.log("contractClass fetched: ", contract.instance.originalContractClassId.toString())
 
     // check if the give artifact corresponds to the given contract class in the instance
     assert(

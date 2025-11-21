@@ -313,79 +313,79 @@
       "artifactHash": "0x0840b36a9cf933ed7c4f260ad3760ee072fdedc3c2d07033de227613e6b5fe6b"
     }
   },
-  "0.3.1": {
+  "0.4.0": {
     "obsidionDeployerFPC": {
       "address": {
-        "testnet": "0x11e10a818df3a27bf0d44490efe0284070da8de4dbaa0a6fff5b4abc853e837f",
+        "testnet": "0x0fab87996ff9ce58ddfb5cb4aadf8ba83edd9e78f40bcb7fe7d8943ca9bbc7dd",
         "mainnet": ""
       },
-      "artifactHash": "0x24effd601215eb2a3aa94ad354ad029e113a7e30f7ae59ebc4c43bc7faec1204",
+      "artifactHash": "0x1e71c04616d83bb9d3cce871452597e79d3cd800baa17061cec4834a16cadc99",
       "signingKey": {
-        "testnet": "0x1e78609174f7a6744565658f486964f9105ad7e8c1469aa466c994b447be9675",
+        "testnet": "0x186e893f3e4408ad759cd7756d0832ca75e2bdcdbb0479a0e844e5628ae7e921",
         "mainnet": ""
       }
     },
     "webauthnModule": {
       "address": {
-        "testnet": "0x11e5a31c8b5e067d7b411e5219f8569158eb4afd454c05b0192c6dbdfddb38d9",
+        "testnet": "0x0f2c585d309e72bd8c7af81f95bb1b56584e5a9b651b2a738a3cfbd494e9425b",
         "mainnet": ""
       },
-      "artifactHash": "0x249d190fe4475713912a56400a9d58bceb49979fabe241f5db3f3d7a0e7b71f5"
+      "artifactHash": "0x10e1c1dd862953131c75627599ecbfb800d4eaf54c342700d68ae6a29fb6ed16"
     },
     "devModule": {
       "address": {
-        "testnet": "0x1e23652b0fd949760118da3a3ec2933dbb3c4bcdb44432ccd7a0749f485be72c",
+        "testnet": "0x0758f913d736025ae7ac5b83fdf6fec8a3112aea55b73f6a7ec9a6a3a918c97b",
         "mainnet": ""
       },
-      "artifactHash": "0x0487469204ad8e023ebbc847acc85c7d9986cc82f76fc1e91e4a0e7182102c27"
+      "artifactHash": "0x1a19b6fc82bdc26cbb62a64df2007905649c2848ce80a41f10ebb3c970a3cdbe"
     },
     "emailRegistry": {
       "address": {
-        "testnet": "0x18603f91e0fa0712a6e46ef0a00a972fc7ec83f13ba409488ece8dcd59f643aa",
+        "testnet": "0x3016c2b5fc792801451100ca33873a33c490886969a3f8515aa3d6dc83f9a47e",
         "mainnet": ""
       },
-      "artifactHash": "0x12a4181bdb38601df3a67c44008e3f0e3ceba26ea8c6f3b0923d6ec7d483a067"
+      "artifactHash": "0x0c744090c2beb34df36e643359a56e4e7f82028a8e4f5a514ebfde3a60021759"
     },
     "identityRegistry": {
       "address": {
-        "testnet": "0x09d969b69e3e168ef5cc18411c0b11dcc3cb0f64f4d753832418d0e20a5d1252",
+        "testnet": "0x078ff437c7e7b4d26f011599c4d3d48baef4b86fa069e95de3050622d3a276da",
         "mainnet": ""
       },
-      "artifactHash": "0x16419bb5c08453df71123b1f9be9c5376f3f04e4d0d0fa0eddad574a36b75040"
+      "artifactHash": "0x2950e6cc0069f47bec6fbb1165320202c0ea41d502e867bd3c18d6e30200a057"
     },
     "USDC": {
       "address": {
-        "testnet": "0x2bedb585a75c905640ba2233865e0f3c9cb92375c2851920ba03834587debeb5",
+        "testnet": "0x0bb58a5187afd1fcb18d19b714742ef4633ffe4fa94441c8adac33e22b847238",
         "mainnet": ""
       },
-      "artifactHash": "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2"
+      "artifactHash": "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9"
     },
     "DAI": {
       "address": {
-        "testnet": "0x17747692669ed10664fbcc8fa2b42abdb316a68faa26847880e660e7fc8fa1bc",
+        "testnet": "0x179ffabc2686693f6852eb8b0ef7a5c201759af8521e7696a8705a212b411e9c",
         "mainnet": ""
       },
-      "artifactHash": "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2"
+      "artifactHash": "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9"
     },
     "WETH": {
       "address": {
-        "testnet": "0x26d6674f54a2514526b930b00b1b9ad56435d77508fd7374c190dc509fe7c8a9",
+        "testnet": "0x1bdfc1af2ff5050248ef240d3ec14dacb075c5f849deb6a92b2b5dff7bb4521c",
         "mainnet": ""
       },
-      "artifactHash": "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2"
+      "artifactHash": "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9"
     },
     "tokenDripper": {
       "address": {
-        "testnet": "0x0c8912beccec01f90f1aba1fc04c8021acfc57bb311d12f06f155fcf2b6376c6",
+        "testnet": "0x28a21be40aaf16f11d9134da5905c59ff52768bfd0a6d778720044ee60defa73",
         "mainnet": ""
       },
-      "artifactHash": "0x29136a6bc2eb36a1eea5b41304f69e21a7136f2d15ef28ac1c2f1883e6becf23"
+      "artifactHash": "0x04614988bf2b0bae96b761c8f6a522d7e263b9a1dbe42dd6a1498fed38f5d92d"
     },
     "obsidionAccount": {
-      "artifactHash": "0x15ef4a3e56d492dd8b595e7101e3962c2ff7713eb8d2725c9658b440598a4412"
+      "artifactHash": "0x0bcfd61e23c27f966235a9eaa8425a5ace969bd951719c1230c3c165e2e6baf5"
     },
     "accountEscrow": {
-      "artifactHash": "0x0840b36a9cf933ed7c4f260ad3760ee072fdedc3c2d07033de227613e6b5fe6b"
+      "artifactHash": "0x1479cb92088e36d957a903e63190b4df481379d0ed2cb9ceeee9359132d44f46"
     }
   }
 }

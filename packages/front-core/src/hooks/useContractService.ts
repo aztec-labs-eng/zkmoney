@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react"
 import { useAztecContext, useStorageContext } from "src/contexts"
-import { AccountWallet, AztecAddress, AztecNode, PXE } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   CONTRACT_SERVICE_VERSION,
   ContractName,
@@ -8,6 +8,7 @@ import {
   DEFAULT_CONTRACTS,
   getObsidionDeployerFPCWallet,
   MYSC_CONTRACTS_DATA,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import {
   BalanceStorage,
@@ -18,6 +19,7 @@ import {
   NetworkStorage,
   TokenStorage,
 } from "src/backend"
+import { BaseAccount } from "@aztec/aztec.js/account"
 
 type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefined
 
@@ -33,8 +35,8 @@ export const useContractService = (
   useLocalArtifactForToken: boolean,
 ) => {
   const { storageAdapter } = useStorageContext()
-  const { pxe, currentNetwork, aztecNode } = useAztecContext()
-  const [obsidionDeployer, setObsidionDeployer] = useState<AccountWallet | undefined>(undefined)
+  const { obsidionWallet, currentNetwork } = useAztecContext()
+  const [obsidionDeployer, setObsidionDeployer] = useState<BaseAccount | undefined>(undefined)
   const [contractService, setContractService] = useState<ContractService | null>(null)
   const [versionToBump, setVersionToBump] = useState<VersionBump | undefined>(undefined)
   const [resetConfirmation, setResetConfirmation] = useState<ResetConfirmationState>({
@@ -44,16 +46,21 @@ export const useContractService = (
 
   useEffect(() => {
     const initializeContractService = async () => {
-      if (!pxe || !aztecNode || !currentNetwork || contractService) return
+      if (!obsidionWallet || !currentNetwork || contractService) return
 
       try {
         const network = await NetworkStorage.get().getNetwork()
         console.log("initializing contract service: ", network)
         setContractService(
-          ContractService.getInstance(aztecNode, pxe, network.type as any, {
-            useHardcodedArtifact,
-            useLocalArtifactForToken,
-          }),
+          ContractService.getInstance(
+            obsidionWallet.node,
+            obsidionWallet.pxe,
+            network.type as any,
+            {
+              useHardcodedArtifact,
+              useLocalArtifactForToken,
+            },
+          ),
         )
       } catch (err) {
         console.error("Initialization failed:", err)
@@ -61,11 +68,11 @@ export const useContractService = (
       }
     }
     initializeContractService()
-  }, [pxe, aztecNode, currentNetwork, contractService])
+  }, [obsidionWallet, currentNetwork, contractService])
 
   useEffect(() => {
     const initObsidionDeployer = async () => {
-      if (!pxe || !aztecNode || !contractService || !versionToBump) return
+      if (!obsidionWallet || !contractService || !versionToBump) return
 
       // If the version isn't none, we don't need to initialize the obsidion deployer
       if (versionToBump !== "none") return
@@ -80,17 +87,19 @@ export const useContractService = (
       }
 
       try {
-        await getObsidionDeployer(pxe, aztecNode)
+        await getObsidionDeployer(obsidionWallet)
       } catch (error) {
         console.log("Error initializing obsidion deployer", error)
       }
     }
     initObsidionDeployer()
-  }, [pxe, aztecNode, contractService, versionToBump])
+  }, [obsidionWallet, contractService, versionToBump])
 
-  const getObsidionDeployer = async (pxe: PXE, aztecNode: AztecNode) => {
-    const obsidionDeployer = await getObsidionDeployerFPCWallet(pxe, aztecNode)
+  const getObsidionDeployer = async (obsidionWallet: ObsidionWallet) => {
+    const obsidionDeployer = await getObsidionDeployerFPCWallet(obsidionWallet)
+    await obsidionWallet.setAccounts([obsidionDeployer])
     setObsidionDeployer(obsidionDeployer)
+    console.log("obsidionDeployer", obsidionDeployer.getAddress().toString())
     return obsidionDeployer
   }
 

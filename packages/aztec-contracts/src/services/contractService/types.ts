@@ -1,4 +1,6 @@
-import { AztecAddress, ContractArtifact, ContractInstanceWithAddress } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { DEFAULT_CONTRACTS_NAME } from "./constants.js"
 
 export interface MyscContractData {

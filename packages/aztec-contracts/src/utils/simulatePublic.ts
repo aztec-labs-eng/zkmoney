@@ -1,15 +1,14 @@
-import {
-  AztecAddress,
-  ContractArtifact,
-  Fr,
-  FunctionCall,
-  FunctionSelector,
-  NodeInfo,
-} from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { Fr } from "@aztec/foundation/fields"
+import { FunctionCall } from "@aztec/stdlib/abi"
+import { FunctionSelector } from "@aztec/stdlib/abi"
+import { NodeInfo } from "@aztec/aztec.js/node"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
-import { ObsidionAccountWalletWithKey } from "../obsidion/ObsidionAccountWalletWithKey.js"
+import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
 import { assert } from "ts-essentials"
+import { BaseAccount } from "@aztec/aztec.js/account"
 
 /**
  * Extracts the method name from a function signature
@@ -24,7 +23,7 @@ export function extractMethodName(functionSignature: string): string {
 }
 
 export async function simulatePublicCall(
-  account: ObsidionAccountWalletWithKey,
+  account: ObsidionAccountWithSecretKey,
   artifact: ContractArtifact,
   functionSignature: string,
   contractAddress: AztecAddress,
@@ -41,6 +40,7 @@ export async function simulatePublicCall(
     to: contractAddress,
     selector: selector,
     type: FunctionType.PUBLIC,
+    hideMsgSender: false,
     isStatic: true,
     args: [...args],
     returnTypes: artifactDestructure.returnTypes,
@@ -53,9 +53,8 @@ export async function createTxFromPublicCalls(
   { info, blockHeader }: { info: NodeInfo; blockHeader: BlockHeader },
   calls: FunctionCall[],
 ) {
-  const { Tx, AztecAddress, Fr, HashedValues } = await import("@aztec/aztec.js")
+  const { Tx, HashedValues } = await import("@aztec/stdlib/tx")
   const { getVKTreeRoot } = await import("@aztec/noir-protocol-circuits-types/vk-tree")
-  const { protocolContractTreeRoot } = await import("@aztec/protocol-contracts")
   const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
   const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
   const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
@@ -114,7 +113,8 @@ export async function createTxFromPublicCalls(
       }),
     ),
     getVKTreeRoot(), // can't be Fr.zero()?
-    protocolContractTreeRoot,
+    // protocolContractTreeRoot,
+    Fr.zero(),
   )
 
   const privateKernelTailCircuitPublicInputs = new PrivateKernelTailCircuitPublicInputs(

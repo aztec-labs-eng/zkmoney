@@ -1,6 +1,5 @@
 import { useEffect, useState, useCallback } from "react"
 import { Pencil, Plus, Search, Trash2, X, Check, Shield, Mail, User, RefreshCw } from "lucide-react"
-import { AztecAddress } from "@aztec/aztec.js"
 import {
   useAztecContext,
   useAccountContext,
@@ -14,6 +13,7 @@ import {
 import { processBatch } from "@obsidion/sdk"
 import { CreateEntry, CopyIconButton } from "src/components"
 import { assert } from "ts-essentials"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 const EMAIL_SYNC_INTERVAL = 5 * 60 * 1000 // 5 minutes in milliseconds
 const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"

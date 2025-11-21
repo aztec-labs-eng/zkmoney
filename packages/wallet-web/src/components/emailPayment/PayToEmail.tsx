@@ -38,7 +38,7 @@ export function PayToEmail() {
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(assets?.[0] || null)
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
-  const { pxe } = useAztecContext()
+  const { aztecNode } = useAztecContext()
 
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({
@@ -529,8 +529,8 @@ export function PayToEmail() {
     try {
       setEmailSending(true)
       setEmailError(null)
-      if (!pxe) return
-      const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+      if (!aztecNode) return
+      const networkId = (await (await aztecNode.getBlock(1))?.hash())?.toString() || ""
 
       const result = await sendPaylinkEmail(email, paylink, txHash, networkId)
 

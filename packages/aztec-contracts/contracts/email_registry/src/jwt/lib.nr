@@ -1,9 +1,5 @@
-// use dep::aztec::prelude::{Map, PrivateContext, PublicMutable};
-use dep::aztec::state_vars::{Map, PublicMutable};
-use dep::aztec::context::PrivateContext;
 use bignum::{params::BigNumParams, RuntimeBigNum};
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
-use dep::sha256::sha256_var;
 
 // TODO: use official noir base64 library when it supports base64url
 // mod noir_base64;
@@ -54,7 +50,10 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
     );
 
     // Verify RSA signature
-    let hash = sha256_var(header_and_payload.storage(), header_and_payload.len() as u64);
+    let hash = dep::sha256::sha256_var(
+        header_and_payload.storage(),
+        header_and_payload.len() as u64,
+    );
     let params: BigNumParams<18, 2048> = BigNumParams::new(false, pubkey_limbs, pubkey_redc_limbs);
     let signature: RBN2048 = RBN2048::from_array(params, signature);
     let result = verify_sha256_pkcs1v15(hash, signature, 65537);
@@ -158,9 +157,7 @@ pub fn get_sub_hash<let N: u32>(payload_json: [u8; N]) -> Field {
     sub_hash
 }
 
-pub fn compute_aud_hash<let N: u32>(
-    payload_json_padded: [u8; N],
-) -> Field {
+pub fn compute_aud_hash<let N: u32>(payload_json_padded: [u8; N]) -> Field {
     assert(N <= 1024, "payload_json length must be less than 1024");
     let haystack: string_search::StringBody1024 =
         string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
@@ -205,13 +202,15 @@ fn assert_payloads_match<let N: u32, let M: u32, let M2: u32>(
     payload_json_padded: [u8; M],
 ) {
     assert(M2 == nodash::div_ceil(M, 3) * 4, "payload_json_padded length mismatch");
+
+    // UNSAFE
     let from_index = unsafe {
         let dot_index = find_dot(header_and_payload.storage());
         assert(header_and_payload.storage()[dot_index] == ".".as_bytes()[0], "dot not found");
         dot_index + 1
     };
 
-    // comment out this for now until to_be_radix becomes public: https://github.com/noir-lang/noir/pull/9916 
+    // comment out this for now until to_be_radix becomes public: https://github.com/noir-lang/noir/pull/9916
     // noir team switched it up, decode is encode
     // let encoded: [u8; M2] = noir_base64::base64url_decode(payload_json_padded);
 

@@ -19,7 +19,7 @@ function deleteIndexedDB(dbName: string): Promise<void> {
 }
 
 export const nukePXE = async () => {
-  const network = await NetworkStorage.get().getNetworkSync()
+  const network = await NetworkStorage.get().getNetwork()
 
   try {
     // 1. Clear PXE data from IndexedDB

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
-import { type NodeInfo } from "@aztec/aztec.js"
 import { useAztecContext } from "@obsidion/front-core"
 import { KeyValueTable } from "./KeyValueTable"
 import { ArrayTable } from "./ArrayTable"
 import { BlockInfo } from "./BlockInfo"
+import { NodeInfo } from "@aztec/aztec.js/contracts"
 
 interface PXEInfo {
   nodeInfo: NodeInfo | null
@@ -20,7 +20,7 @@ interface PXEInfoProps {
 }
 
 export function PXEInfo({ activeSection }: PXEInfoProps) {
-  const { pxe } = useAztecContext()
+  const { pxe, aztecNode } = useAztecContext()
   const [pxeInfo, setPxeInfo] = useState<PXEInfo>({
     nodeInfo: null,
     contracts: [],
@@ -37,7 +37,7 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
   }, []) // Removed unnecessary dependency 'pxe'
 
   const fetchPXEInfo = async () => {
-    if (!pxe) {
+    if (!pxe || !aztecNode) {
       setPxeInfo((prev) => ({ ...prev, error: "PXE not initialized" }))
       setIsLoading(false)
       return
@@ -45,12 +45,12 @@ export function PXEInfo({ activeSection }: PXEInfoProps) {
 
     try {
       const [nodeInfo, contracts, accounts, senders, blockNumber, block] = await Promise.all([
-        pxe.getNodeInfo(),
+        aztecNode.getNodeInfo(),
         pxe.getContracts(),
         pxe.getRegisteredAccounts(),
         pxe.getSenders(),
-        pxe.getBlockNumber(),
-        pxe.getBlock(await pxe.getBlockNumber()),
+        aztecNode.getBlockNumber(),
+        aztecNode.getBlock(await aztecNode.getBlockNumber()),
       ])
 
       setPxeInfo({

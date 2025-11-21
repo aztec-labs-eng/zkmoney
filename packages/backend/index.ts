@@ -1,44 +1,38 @@
-import {
-  type PXE,
-  AztecAddress,
-  GrumpkinScalar,
-  AccountManager,
-  Fr,
-  createAztecNodeClient,
-  AccountWallet,
-  FeeJuicePaymentMethod,
-  deriveKeys,
-  AztecNode,
-  ContractArtifact,
-} from "@aztec/aztec.js"
 import { readFileSync, writeFileSync } from "fs"
 import {
   WebauthnModuleContract,
   EmailRegistryService,
   DevModuleContract,
   IdentityRegistryService,
-  createFeeJuiceDeployer,
+  createFpcDeployer,
   OBSIDION_DEPLOYER_SECRET_KEY,
   ObsidionDeployerFPCContractClass,
   TESTNET_TIMEOUT,
   AccountEscrowContract,
-  FEE_MULTIPLIER,
   ContractService,
   ContractName,
   ObsidionAccountContract,
   DEFAULT_CONTRACTS,
   TokenService,
+  ObsidionWallet,
 } from "@obsidion/sdk"
 import { getObsidionDeployerFPCWallet } from "../aztec-contracts/dist/services/ObsidionDeployerFPCContractClass.js"
 import dotenv from "dotenv"
 import { computeArtifactHash, computePartialAddress } from "@aztec/stdlib/contract"
 import { type ExtendedViemWalletClient } from "@aztec/ethereum"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr, GrumpkinScalar } from "@aztec/foundation/fields"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AccountManager } from "@aztec/aztec.js/wallet"
+import { deriveKeys } from "@aztec/stdlib/keys"
 dotenv.config()
 
 const artifactRegistryURL = "https://registry.obsidion.xyz/artifacts"
 
 type DeployContractOptions = {
-  deployerOfDeployerFPC?: AccountWallet
+  deployerOfDeployerFPC?: AccountWithSecretKey
   l1Clients?: ExtendedViemWalletClient
   uploadArtifacts?: boolean
   onlyUploadArtifacts?: boolean
@@ -92,24 +86,25 @@ export type ContractInfoByVersion = {
 }
 
 export async function deployContracts(
-  pxe: PXE,
-  aztecNode: AztecNode,
+  obsidionWallet: ObsidionWallet,
   l1RpcUrl: string,
   networkName: string,
   currentVersion: string,
   newVersion: string,
   options?: DeployContractOptions,
 ) {
-  const pxeInfo = await pxe.getPXEInfo()
-  console.log("PXE info:", pxeInfo)
-
-  const nodeInfo = await pxe.getNodeInfo()
+  const nodeInfo = await obsidionWallet.node.getNodeInfo()
   console.log("Node info:", nodeInfo)
 
-  const contractService = ContractService.getInstance(aztecNode, pxe, networkName as any, {
-    useHardcodedArtifact: true,
-    useLocalArtifactForToken: false,
-  })
+  const contractService = ContractService.getInstance(
+    obsidionWallet.node,
+    obsidionWallet.pxe,
+    networkName as any,
+    {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: false,
+    },
+  )
 
   // get artifacts
   const webauthnModuleArtifact = await contractService.getArtifactForContract(
@@ -177,10 +172,13 @@ export async function deployContracts(
         console.log("Uploading local dripper artifact...")
         await uploadArtifactsToServer(localDripperArtifact)
       }
-      console.log("All artifacts uploaded successfully")
 
       if (options.tokenAddresses) {
         const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+        console.log(
+          "computed token artifact hash: ",
+          (await computeArtifactHash(tokenArtifact)).toString(),
+        )
         await uploadArtifactsToServer(tokenArtifact)
 
         const dripperArtifact = await contractService.getArtifactForContract(
@@ -188,6 +186,8 @@ export async function deployContracts(
         )
         await uploadArtifactsToServer(dripperArtifact)
       }
+
+      console.log("All artifacts uploaded successfully")
 
       if (options?.onlyUploadArtifacts) {
         return
@@ -197,16 +197,15 @@ export async function deployContracts(
     }
   }
 
-  let obsidionDeployerFPC: AccountWallet
+  let obsidionDeployerFPC: BaseAccount
   let obsidionDeployerFPCSigningKey: string
 
   try {
     console.log("Deploying contracts...")
 
     if (options?.includes?.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
-      const feeJuiceDeployer = await createFeeJuiceDeployer(
-        pxe,
-        aztecNode,
+      const feeJuiceDeployer = await createFpcDeployer(
+        obsidionWallet,
         l1RpcUrl,
         networkName.includes("testnet"),
         {
@@ -216,7 +215,7 @@ export async function deployContracts(
       )
 
       if (!feeJuiceDeployer) {
-        throw new Error("FeeJuiceDeployer not found")
+        throw new Error("FPCDeployer not found")
       }
       const {
         obsidionDeployerFPC: _obsidionDeployerFPC,
@@ -228,13 +227,7 @@ export async function deployContracts(
       const {
         obsidionDeployerFPC: _obsidionDeployerFPC,
         obsidionDeployerFPCSigningKey: _obsidionDeployerFPCSigningKey,
-      } = await getDeployedObsidionDeployerFPC(
-        pxe,
-        aztecNode,
-        l1RpcUrl,
-        currentVersion,
-        networkName,
-      )
+      } = await getDeployedObsidionDeployerFPC(obsidionWallet, currentVersion, networkName)
       obsidionDeployerFPC = _obsidionDeployerFPC
       obsidionDeployerFPCSigningKey = _obsidionDeployerFPCSigningKey
 
@@ -256,12 +249,12 @@ export async function deployContracts(
   }
 
   const timeout = networkName.includes("testnet") ? TESTNET_TIMEOUT : undefined
-  const fee = {
-    paymentMethod: new FeeJuicePaymentMethod(obsidionDeployerFPC.getAddress()),
-    gasSettings: {
-      maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
-    },
-  }
+  // const fee = {
+  //   paymentMethod: new FeeJuicePaymentMethod(obsidionDeployerFPC.getAddress()),
+  //   gasSettings: {
+  //     maxFeesPerGas: (await pxe.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+  //   },
+  // }
 
   // Deploy the contract
 
@@ -270,10 +263,10 @@ export async function deployContracts(
     try {
       console.log("Deploying WebauthnModule...")
       const webauthnModule = await WebauthnModuleContract.deploy(
-        obsidionDeployerFPC,
+        obsidionWallet,
         webauthnModuleArtifact,
       )
-        .send({ from: obsidionDeployerFPC.getAddress(), fee })
+        .send({ from: obsidionDeployerFPC.getAddress() })
         .wait({
           timeout,
         })
@@ -289,8 +282,8 @@ export async function deployContracts(
   if (options?.includes?.includes(DEFAULT_CONTRACTS.devModule)) {
     try {
       console.log("Deploying DevModule...")
-      const devModule = await DevModuleContract.deploy(obsidionDeployerFPC, devModuleArtifact)
-        .send({ from: obsidionDeployerFPC.getAddress(), fee })
+      const devModule = await DevModuleContract.deploy(obsidionWallet, devModuleArtifact)
+        .send({ from: obsidionDeployerFPC.getAddress() })
         .wait({
           timeout,
         })
@@ -308,7 +301,7 @@ export async function deployContracts(
     try {
       console.log("Deploying identity registry...")
 
-      const identityRegistry = new IdentityRegistryService(obsidionDeployerFPC)
+      const identityRegistry = new IdentityRegistryService(obsidionWallet, obsidionDeployerFPC)
       const identityRegistryContract = await identityRegistry.deployIdentityRegistry()
       identityRegistryAddress = identityRegistryContract.address.toString()
       console.log("IdentityRegistryContract deployed at:", identityRegistryAddress)
@@ -327,10 +320,12 @@ export async function deployContracts(
         throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
       }
 
-      const networkId = (await (await pxe.getBlock(1))?.hash())?.toString() || ""
+      const networkId = (await (await obsidionWallet.node.getBlock(1))?.hash())?.toString() || ""
       console.log("Network ID:", networkId)
 
       const emailRegistryService = new EmailRegistryService(
+        obsidionWallet,
+        obsidionDeployerFPC,
         obsidionDeployerFPC,
         process.env.BACKEND_URL || "https://registry.obsidion.xyz/email",
         process.env.GOOGLE_CLIENT_ID,
@@ -356,7 +351,7 @@ export async function deployContracts(
 
       const escrow = AccountEscrowContract.deployWithPublicKeys(
         pubKeys,
-        obsidionDeployerFPC,
+        obsidionWallet,
         escrowArtifact,
         amount,
         emailHash,
@@ -370,10 +365,9 @@ export async function deployContracts(
       if (!partialAddress) {
         throw new Error("Partial address is undefined")
       }
-      await pxe.registerContract({ instance: instance, artifact: escrowArtifact })
-      await pxe.registerAccount(secret, partialAddress)
+      await obsidionWallet.registerContract(instance, escrowArtifact, secret)
       console.log("checking escrow send")
-      await escrow.send({ from: obsidionDeployerFPC.getAddress(), fee }).wait({
+      await escrow.send({ from: obsidionDeployerFPC.getAddress() }).wait({
         timeout,
       })
     } catch (error) {
@@ -386,11 +380,10 @@ export async function deployContracts(
     // deploy an obsidion account just for the sake of class registration
     try {
       // Publicly-register the obsidion account contract class
-      const ret = await ObsidionAccountContract.deploy(obsidionDeployerFPC, obsidionAccountArtifact)
+      const ret = await ObsidionAccountContract.deploy(obsidionWallet, obsidionAccountArtifact)
         .send({
           from: obsidionDeployerFPC.getAddress(),
           skipClassPublication: false,
-          fee,
         })
         .wait({
           timeout,
@@ -398,7 +391,7 @@ export async function deployContracts(
 
       console.log("ObsidionAccountContract deployed at:", ret.contract.address.toString())
       if (ret.contract.instance?.currentContractClassId) {
-        const contractClassMetada = await pxe.getContractClassMetadata(
+        const contractClassMetada = await obsidionWallet.pxe.getContractClassMetadata(
           ret.contract.instance.currentContractClassId,
         )
 
@@ -424,11 +417,13 @@ export async function deployContracts(
   if (options?.tokenAddresses && !options?.deployLocalTokens) {
     const { USDC, tokenDripper } = options.tokenAddresses
 
-    const tokenDripperInstance = await aztecNode.getContract(AztecAddress.fromString(tokenDripper))
+    const tokenDripperInstance = await obsidionWallet.node.getContract(
+      AztecAddress.fromString(tokenDripper),
+    )
     if (!tokenDripperInstance) {
       throw new Error("Token dripper contract not found")
     }
-    const tokenDripperClass = await aztecNode.getContractClass(
+    const tokenDripperClass = await obsidionWallet.node.getContractClass(
       tokenDripperInstance.currentContractClassId,
     )
     if (!tokenDripperClass) {
@@ -440,11 +435,13 @@ export async function deployContracts(
     }
     tokenDripperArtifactHash = dripperArtifactHash.toString()
 
-    const tokenContractInstance = await aztecNode.getContract(AztecAddress.fromString(USDC))
+    const tokenContractInstance = await obsidionWallet.node.getContract(
+      AztecAddress.fromString(USDC),
+    )
     if (!tokenContractInstance) {
       throw new Error("Token contract not found")
     }
-    const tokenClass = await aztecNode.getContractClass(
+    const tokenClass = await obsidionWallet.node.getContractClass(
       tokenContractInstance.currentContractClassId,
     )
     if (!tokenClass) {
@@ -459,7 +456,7 @@ export async function deployContracts(
     try {
       console.log("Deploying local tokens...")
 
-      const tokenService = TokenService.create(pxe, aztecNode, obsidionDeployerFPC)
+      const tokenService = await TokenService.create(obsidionWallet, obsidionDeployerFPC)
 
       const dripper = await tokenService.deployDripper(obsidionDeployerFPC)
       deployedDripperAddress = dripper.address.toString()
@@ -479,7 +476,6 @@ export async function deployContracts(
           tokens[i].name,
           tokens[i].symbol,
           tokens[i].decimals,
-          obsidionDeployerFPC,
           dripper.address,
         )
 
@@ -680,14 +676,14 @@ export async function deployContracts(
   console.log("Contract addresses written to deployed-contracts.json")
 }
 
+// Only called when obsidionDeployerFPC has already been deployed,
+// and its address is available in deployed-contracts.json
 const getDeployedObsidionDeployerFPC = async (
-  pxe: PXE,
-  aztecNode: AztecNode,
-  nodeUrl: string,
+  obsidionWallet: ObsidionWallet,
   version: string,
   networkName: string,
 ): Promise<{
-  obsidionDeployerFPC: AccountWallet
+  obsidionDeployerFPC: BaseAccount
   obsidionDeployerFPCSigningKey: string
 }> => {
   // read from deployed-contracts.json
@@ -700,14 +696,19 @@ const getDeployedObsidionDeployerFPC = async (
     contractInfo[version].obsidionDeployerFPC.address[networkName],
   )
 
-  console.log("obsidionDeployerFPCAddress", obsidionDeployerFPCAddress)
-  console.log("signingKey", signingKey)
+  console.log("obsidionDeployerFPCAddress: ", obsidionDeployerFPCAddress)
+  console.log("signingKey: ", signingKey)
   let obsidionDeployerFPC
+
+  const contract = await obsidionWallet.node.getContract(obsidionDeployerFPCAddress)
+
+  if (!contract) {
+    throw new Error("Contract not found")
+  }
 
   try {
     obsidionDeployerFPC = await getObsidionDeployerFPCWallet(
-      pxe,
-      aztecNode,
+      obsidionWallet,
       obsidionDeployerFPCAddress,
       GrumpkinScalar.fromString(signingKey),
     )
@@ -715,38 +716,44 @@ const getDeployedObsidionDeployerFPC = async (
     console.log("error: ", error)
     console.log("obsidionDeployerFPCWallet not found in pxe, so fetching from node")
     // in case pxe is no longer the instance that deployed the contract
-    const node = createAztecNodeClient(nodeUrl)
 
     console.log("obsidionDeployerFPCAddress: ", obsidionDeployerFPCAddress.toString())
-    const contract = await node.getContract(obsidionDeployerFPCAddress)
+
     console.log("contract: ", contract)
     if (!contract) {
       throw new Error("Contract not found")
     }
     obsidionDeployerFPC = await (
       await AccountManager.create(
-        pxe,
+        obsidionWallet,
         Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
         await ObsidionDeployerFPCContractClass.create(
           GrumpkinScalar.fromString(signingKey),
-          aztecNode,
+          obsidionWallet.node,
+          obsidionDeployerFPCAddress,
         ),
         contract.salt,
       )
-    ).getWallet()
+    ).getAccount()
 
-    await pxe.registerAccount(
-      Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-      await computePartialAddress(contract),
-    )
-    const obsidionDeployerFPCArtifact = await ContractService.getInstance().getArtifactForContract(
-      DEFAULT_CONTRACTS.obsidionDeployerFPC,
-    )
-    await pxe.registerContract({
-      instance: contract,
-      artifact: obsidionDeployerFPCArtifact,
-    })
+    // await pxe.registerAccount(
+    //   Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+    //   await computePartialAddress(contract),
+    // )
   }
+
+  const obsidionDeployerFPCArtifact = await ContractService.getInstance().getArtifactForContract(
+    DEFAULT_CONTRACTS.obsidionDeployerFPC,
+  )
+
+  await obsidionWallet.registerContract(
+    contract,
+    obsidionDeployerFPCArtifact,
+    Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+  )
+
+  await obsidionWallet.setAccounts([obsidionDeployerFPC])
+
   console.log("obsidionDeployerFPC", obsidionDeployerFPC.getAddress().toString())
   return {
     obsidionDeployerFPC,

@@ -1,18 +1,17 @@
+import { EntrypointInterface } from "@aztec/entrypoints/interfaces"
+import { AccountInterface } from "@aztec/aztec.js/account"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractClass.js"
 import { ObsidionAuthWitnessProvider } from "./ObsidionAuthWitnessProvider.js"
-import { AccountInterface } from "@aztec/aztec.js/account"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
 import { Fr } from "@aztec/foundation/fields"
-import {
-  AuthWitness,
-  NodeInfo,
-  CompleteAddress,
-  TxExecutionRequest,
-  AztecAddress,
-} from "@aztec/aztec.js"
-import { EntrypointInterface, FeeOptions, TxExecutionOptions } from "@aztec/entrypoints/interfaces"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
+import { TxExecutionRequest } from "@aztec/stdlib/tx"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 export interface ObsidionAccountInterface extends AccountInterface, EntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
@@ -60,11 +59,11 @@ export class ObsidionAccount implements ObsidionAccountInterface {
   }
 
   createTxExecutionRequest(
-    execution: ExecutionPayload,
-    fee: FeeOptions,
-    options: TxExecutionOptions,
+    exec: ExecutionPayload,
+    gasSettings: GasSettings,
+    options: DefaultAccountEntrypointOptions,
   ): Promise<TxExecutionRequest> {
-    return this.entrypoint.createTxExecutionRequest(execution, fee, options)
+    return this.entrypoint.createTxExecutionRequest(exec, gasSettings, options)
   }
 
   createAuthWit(messageHash: Fr): Promise<AuthWitness> {

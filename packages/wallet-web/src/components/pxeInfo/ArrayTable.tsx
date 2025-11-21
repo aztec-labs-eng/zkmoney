@@ -1,4 +1,4 @@
-import { AztecAddress } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 interface ArrayTableProps {
   data: any[]
@@ -24,7 +24,9 @@ export function ArrayTable({ data, columnName = "Item" }: ArrayTableProps) {
         <table className="w-full table-fixed">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900">
-              <th className="px-4 py-3 text-left text-sm font-medium text-gray-900 dark:text-gray-100">{columnName}</th>
+              <th className="px-4 py-3 text-left text-sm font-medium text-gray-900 dark:text-gray-100">
+                {columnName}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
@@ -41,4 +43,3 @@ export function ArrayTable({ data, columnName = "Item" }: ArrayTableProps) {
     </div>
   )
 }
-

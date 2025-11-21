@@ -1,7 +1,9 @@
 import { hexToBytes } from "viem"
 import { type SignReturnType, SignParameters } from "webauthn-p256"
 import { assert } from "ts-essentials"
-import { AccountWallet, AztecAddress, Fr, SendMethodOptions, TxStatus } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/fields"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { ObsidionAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
 import {
   WebAuthnAuthenticator,
@@ -9,8 +11,8 @@ import {
 } from "../obsidion/authenticators/index.js"
 import { WebauthnModuleContract } from "../artifacts/WebauthnModule.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import { WebauthnData } from "../obsidion/authenticators/WebAuthnAuthenticator.js"
-import { getPaymentOptions } from "../fee/getPaymentOptions.js"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { ObsidionWallet } from "../obsidion/index.js"
 
 let webAuthnLoginInProgress = false
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
@@ -21,8 +23,8 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
   private webauthnModuleAddress: AztecAddress | undefined
   private authenticator: WebAuthnAuthenticator | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
-  private deployer: AccountWallet | undefined
-  private userWallet: AccountWallet | undefined
+  private wallet: ObsidionWallet | undefined
+  private deployer: BaseAccount | undefined
   private webauthnAPI: IWebAuthnAPI
   private eventHandler: IEventHandler
 
@@ -31,16 +33,17 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     webauthnAPI: IWebAuthnAPI,
     eventHandler: IEventHandler,
     options: {
-      deployer?: AccountWallet
-      userWallet?: AccountWallet
+      wallet?: ObsidionWallet
+      deployer?: BaseAccount
+      userWallet?: BaseAccount
     },
   ) {
     this.storage = storage
     this.webauthnAPI = webauthnAPI
     this.eventHandler = eventHandler
 
+    this.wallet = options.wallet
     this.deployer = options.deployer
-    this.userWallet = options.userWallet
 
     // Try to get ContractService singleton instance
     try {
@@ -93,25 +96,25 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     }
   }
 
-  private async deployModule(): Promise<AztecAddress | undefined> {
+  private async deployModule(options?: SendInteractionOptions): Promise<AztecAddress | undefined> {
     console.debug("deployWebAuthnModule...")
 
     if (!this.deployer) {
       throw new Error("Deployer not initialized")
     }
 
-    try {
-      const artifact = await this.contractService.getArtifactForContract("webauthnModule")
-      const options = await getPaymentOptions(this.deployer.getAddress(), true)
+    if (!this.wallet) {
+      throw new Error("Wallet not initialized")
+    }
 
+    try {
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.webauthnModule,
+      )
+      options =
+        options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
       const webauthnModuleAddress = (
-        await WebauthnModuleContract.deploy(this.deployer, artifact)
-          .send({
-            ...options,
-            skipInstancePublication: false,
-            skipInitialization: false,
-          })
-          .wait()
+        await WebauthnModuleContract.deploy(this.wallet, artifact).send(options).wait()
       ).contract.address
 
       return webauthnModuleAddress
@@ -239,45 +242,45 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     }
   }
 
-  async rotate(newAuthKey: WebauthnData, options?: SendMethodOptions, wallet?: AccountWallet) {
-    wallet = wallet ?? this.userWallet
+  //   async rotate(
+  //     newAuthKey: WebauthnData,
+  //     options?: SendInteractionOptions,
+  //     wallet?: ObsidionWallet,
+  //   ) {
+  //     wallet = wallet ?? this.wallet
 
-    if (!wallet) {
-      throw new Error("User wallet not initialized")
-    }
+  //     if (!wallet) {
+  //       throw new Error("Wallet not initialized")
+  //     }
 
-    if (!this.contractService) {
-      throw new Error("ContractService not initialized")
-    }
+  //     const signingPubKeysX = Array.from(newAuthKey.publicKey.subarray(0, 32), (byte) => BigInt(byte))
+  //     const signingPubKeysY = Array.from(newAuthKey.publicKey.subarray(32, 64), (byte) =>
+  //       BigInt(byte),
+  //     )
 
-    const signingPubKeysX = Array.from(newAuthKey.publicKey.subarray(0, 32), (byte) => BigInt(byte))
-    const signingPubKeysY = Array.from(newAuthKey.publicKey.subarray(32, 64), (byte) =>
-      BigInt(byte),
-    )
+  //     try {
+  //       const webauthnModule = (await this.contractService.getContract(
+  //         "webauthnModule",
+  //         wallet,
+  //       )) as WebauthnModuleContract
 
-    try {
-      const webauthnModule = await this.contractService.getContract("webauthnModule", wallet)
+  //       if (!webauthnModule) {
+  //         throw new Error("Webauthn module contract not found")
+  //       }
 
-      if (!webauthnModule) {
-        throw new Error("Webauthn module contract not found")
-      }
+  //       const result = webauthnModule.methods.rotate(signingPubKeysX, signingPubKeysY).send(options)
+  //       const tx = await result.wait()
 
-      const module = webauthnModule as WebauthnModuleContract
-      const result = module.methods
-        .rotate(signingPubKeysX, signingPubKeysY)
-        .send({ ...options, from: wallet.getAddress() })
-      const tx = await result.wait()
-
-      console.log("Rotation tx: ", tx.txHash.toString())
-      if (tx.status === TxStatus.SUCCESS) {
-        this.authenticator?.rotate(newAuthKey)
-      } else {
-        throw new Error("Rotation failed")
-      }
-    } catch (error) {
-      console.error("Error rotating auth key: ", error)
-    }
-  }
+  //       console.log("Rotation tx: ", tx.txHash.toString())
+  //       if (tx.status === TxStatus.SUCCESS) {
+  //         this.authenticator?.rotate(newAuthKey)
+  //       } else {
+  //         throw new Error("Rotation failed")
+  //       }
+  //     } catch (error) {
+  //       console.error("Error rotating auth key: ", error)
+  //     }
+  //   }
 }
 
 function getFormattedDate(): string {
@@ -363,8 +366,8 @@ export const createWebAuthnAuthenticatorService = (
     browserStorage?: IWebAuthnAuthenticatorServiceStorage
     webauthnAPI?: IWebAuthnAPI
   },
-  deployer?: AccountWallet,
-  userWallet?: AccountWallet,
+  wallet?: ObsidionWallet,
+  deployer?: BaseAccount,
 ) => {
   if (typeof window !== "undefined" && options.browserStorage && options.webauthnAPI) {
     return new WebAuthnAuthenticatorService(
@@ -372,8 +375,8 @@ export const createWebAuthnAuthenticatorService = (
       options.webauthnAPI,
       new EventHandlerBrowser(),
       {
+        wallet,
         deployer,
-        userWallet,
       },
     )
   } else if (typeof window === "undefined" && options.webauthnData) {
@@ -382,8 +385,8 @@ export const createWebAuthnAuthenticatorService = (
       new WebAuthnAPINode(),
       new EventHandlerNode(),
       {
+        wallet,
         deployer,
-        userWallet,
       },
     )
   } else {

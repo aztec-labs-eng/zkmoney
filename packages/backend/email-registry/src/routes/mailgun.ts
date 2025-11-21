@@ -1,15 +1,7 @@
 import FormData from "form-data" // form-data v4.0.1
 import Mailgun from "mailgun.js" // mailgun.js v11.1.0
 import express, { type Router, type RequestHandler } from "express"
-import {
-  createAztecNodeClient,
-  deriveKeys,
-  Fr,
-  TxHash,
-  TxStatus,
-  type AztecNode,
-} from "@aztec/aztec.js"
-import { computeAddress } from "@aztec/stdlib/keys"
+import { computeAddress, deriveKeys } from "@aztec/stdlib/keys"
 import EscrowStore from "../escrowStore"
 import { AZTEC_NODE_URL, EXPECTED_ESCROW_CLASS_ID } from "../utils/constants"
 import {
@@ -22,7 +14,9 @@ import {
   validateContractExists,
 } from "../utils/mailHelper"
 import { logger } from "../utils/logger.js"
-
+import { type AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec/foundation/fields"
+import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -165,11 +159,14 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     logger.log("Sender contract validated:", paylinkParams.sender)
     logger.log("Token contract validated:", paylinkParams.token)
 
+    const secretFr = Fr.fromString(paylinkParams.secret)
+    const partialFr = Fr.fromString(paylinkParams.partial)
+
     // Derive keys and compute address with error handling
     let escrowPublicKeys, escrowAddress
     try {
-      escrowPublicKeys = (await deriveKeys(Fr.fromString(paylinkParams.secret))).publicKeys
-      escrowAddress = await computeAddress(escrowPublicKeys, Fr.fromString(paylinkParams.partial))
+      escrowPublicKeys = (await deriveKeys(secretFr)).publicKeys
+      escrowAddress = await computeAddress(escrowPublicKeys, partialFr)
     } catch (error) {
       console.error("Failed to derive keys or compute address:", error)
       res.status(400).json({ error: "Invalid secret or partial parameters" })
@@ -256,9 +253,9 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
         from: "Obsidion Wallet <postmaster@mg.obsidion.xyz>",
         to: [sanitizedEmail],
         subject: "Obsidion Paylink",
-        text: `Hello! 
-              You have a new paylink! 
-              ${paylink} 
+        text: `Hello!
+              You have a new paylink!
+              ${paylink}
               Someone has sent you an asset to your email address. Please claim this in the obsidion wallet app!`,
         html: `<!DOCTYPE html>
                <html>
@@ -271,7 +268,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
                  <h2 style="color: #333;">Hello!</h2>
                  <p style="color: #666; line-height: 1.6;">You have a new paylink!</p>
                  <div style="text-align: center; margin: 30px 0;">
-                   <a href="${paylink}" 
+                   <a href="${paylink}"
                       style="display: inline-block; background-color: #007bff; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;"
                       target="_blank">
                      Click here to open your Obsidion paylink

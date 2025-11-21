@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from "react"
-import { AztecAddress, UniqueNote } from "@aztec/aztec.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { UniqueNote } from "@aztec/stdlib/note"
 import { NotesFilter } from "@aztec/stdlib/note"
 import {
   useAssetContext,
@@ -24,7 +25,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
   } = options
   const { assets, loadAssets, tokenService } = useAssetContext()
   const { obsidionAccount, switchAccount } = useAccountContext()
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { showNotes } = useUIConfigContext()
 
   const [notes, setNotes] = useState<NoteStore[]>([])
@@ -96,7 +97,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
   }, [])
 
   const fetchNotes = useCallback(async () => {
-    if (!obsidionAccount || !pxe || !showNotes || !tokenService || !assets) {
+    if (!obsidionAccount || !obsidionWallet || !showNotes || !tokenService || !assets) {
       return
     }
 
@@ -109,10 +110,11 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
       let newNotes: UniqueNote[] = []
       for (const token of tokens) {
         const filter: NotesFilter = {
-          recipient: obsidionAccount.getAddress(),
+          // recipient: obsidionAccount.getAddress(),
+          scopes: [obsidionAccount.getAddress()],
           contractAddress: AztecAddress.fromString(token.address),
         }
-        const _newNotes = await pxe.getNotes(filter)
+        const _newNotes = await obsidionWallet.getNotes(filter)
 
         newNotes.push(..._newNotes)
       }
@@ -125,7 +127,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
       const noteRecords = await Promise.all(
         newNotes.map(async (note: UniqueNote) => {
           try {
-            const blockNumber = await pxe.getBlockNumber()
+            const blockNumber = await obsidionWallet.node.getBlockNumber()
             const noteRecord = {
               owner: obsidionAccount.getAddress().toString(),
               note: {
@@ -196,7 +198,7 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
     } finally {
       setIsLoading(false)
     }
-  }, [showNotes, tokenService, assets, loadAssets, linkNoteWithAsset])
+  }, [showNotes, tokenService, obsidionWallet, assets, loadAssets, linkNoteWithAsset])
 
   useEffect(() => {
     const loadInitialAssets = async () => {
@@ -257,7 +259,6 @@ export const useNoteDiscovery = (options: UseNoteDiscoveryOptions = {}) => {
     error,
     handleRefresh,
     handleSwitchAccount,
-    pxe,
     tokenService,
     obsidionAccount,
   }

@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { TxStatus, Fr, TxHash } from "@aztec/aztec.js"
 import EscrowStore from "../../escrowStore"
 import router from "../mailgun"
 import { clearRateLimitStore } from "../../utils/mailHelper"
@@ -870,7 +869,7 @@ describe("Mailgun Route Additional Security Tests", () => {
       const responses = await Promise.all(promises)
 
       // One should succeed, one should fail
-      const statuses = responses.map((r) => r.status)
+      const statuses = responses.map((r: any) => r.status)
       expect(statuses).toContain(200)
       expect(statuses).toContain(400)
     })

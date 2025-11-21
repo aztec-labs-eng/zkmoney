@@ -1,22 +1,18 @@
 //purpose of this class is to get all of the artifacts when they are needed within the app.
 
-import {
-  AztecNode,
-  Fr,
-  PXE,
-  AztecAddress,
-  ContractBase,
-  AccountWallet,
-  Contract,
-} from "@aztec/aztec.js"
+import { Fr } from "@aztec/foundation/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { ContractBase, Contract } from "@aztec/aztec.js/contracts"
+import { BaseWallet } from "@aztec/aztec.js/wallet"
 import {
   CompleteAddress,
   computePartialAddress,
+  ContractClassMetadata,
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
-import { ContractClassMetadata } from "@aztec/stdlib/interfaces/client"
-import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/feeJuiceDeployer.js"
+import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/fpcDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
 import {
   ArtifactOptions,
@@ -34,6 +30,7 @@ import {
 } from "./constants.js"
 import { BrowserContractServiceStorage, NodeContractServiceStorage } from "./storage.js"
 import { getHardcodedArtifact } from "./utils.js"
+import { type PXE } from "@aztec/pxe/server"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
 
@@ -369,7 +366,7 @@ export class ContractService {
   /**
    * Get a contract instance for a specific contract by name
    */
-  public async getContract(contract: ContractName, account: AccountWallet): Promise<ContractBase> {
+  public async getContract(contract: ContractName, account: BaseWallet): Promise<ContractBase> {
     try {
       // Get the contract address
       const contractAddress = await this.getContractAddress(contract)
@@ -391,7 +388,7 @@ export class ContractService {
 
   public async getContractWithArtifactAndAddress(
     contractAddress: AztecAddress,
-    account: AccountWallet,
+    account: BaseWallet,
     artifact: ContractArtifact,
   ): Promise<any> {
     return (await Contract.at(contractAddress, artifact, account)) as unknown as ContractBase
@@ -407,7 +404,7 @@ export class ContractService {
     return this.getContractInstanceWithAddress(address)
   }
 
-  private async getContractInstanceWithAddress(
+  public async getContractInstanceWithAddress(
     address: AztecAddress,
   ): Promise<ContractInstanceWithAddress> {
     const cachedInstance = this.storage.getInstanceCache().get(address)
@@ -516,6 +513,7 @@ export class ContractService {
 
     // if useHardcodedArtifact is true, load the artifact from the local path
     if (this.artifactOptions.useHardcodedArtifact) {
+      console.log("using hardcoded artifact for contract", contract)
       const artifact = await getHardcodedArtifact(contract, this.artifactOptions)
       if (!artifact) {
         throw new Error(`No hardcoded artifact found for contract ${contract}`)
@@ -708,9 +706,11 @@ export class ContractService {
    * Register a contract with PXE
    */
   public async registerContractWithName(contract: ContractName): Promise<void> {
+    console.log("registerContractWithName: ", contract)
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
+      // console.log("contractAddress: ", contractAddress)
       if (!contractAddress) {
         return
       }

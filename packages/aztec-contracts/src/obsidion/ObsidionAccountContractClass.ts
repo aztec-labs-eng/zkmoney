@@ -1,17 +1,17 @@
 import {
-  Fr,
-  AuthWitness,
-  AztecAddress,
   CompleteAddress,
-  type ContractArtifact,
   ContractInstanceWithAddress,
-  deriveKeys,
-  AuthWitnessProvider,
-} from "@aztec/aztec.js"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
+import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { Fr } from "@aztec/foundation/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { deriveKeys } from "@aztec/stdlib/keys"
 
 export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvider {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>

@@ -1,49 +1,44 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import {
-  AccountWalletWithSecretKey,
-  AztecAddress,
-  AztecNode,
-  createPXEClient,
-  loadContractArtifact,
-  NoirCompiledContract,
-  PXE,
-  readFieldCompressedString,
-  SendMethodOptions,
-  Fr,
-} from "@aztec/aztec.js"
+import { Fr } from "@aztec/foundation/fields"
+import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { formatUnits, parseUnits } from "viem"
 import {
   EcdsaKAuthenticator,
-  ObsidionAccountWalletWithKey,
+  ObsidionAccountWithSecretKey,
   EcdsaK256ModuleContract,
   TokenContract,
   ContractService,
-  ObsidionAccountService,
   Token,
   TokenService,
-  getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
   Visibility,
 } from "../../src/index.js"
-import { getContractService, createAztecNode } from "../utils"
+import { getContractService, getSponsoredFeePaymentMethod } from "../utils"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { readFieldCompressedString } from "@aztec/aztec.js/utils"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 describe("TokenService", () => {
-  let pxe: PXE
   let node: AztecNode
+  let aztecWallet: ObsidionWallet
   let contractService: ContractService
   let tokenService: TokenService
   let paymentMethod: SponsoredFeePaymentMethod
 
-  let userWallet: AccountWalletWithSecretKey
-  let deployerWallet: AccountWalletWithSecretKey
-  let recipientWallet: AccountWalletWithSecretKey
+  let userAccount: AccountWithSecretKey
+  let deployerAccount: AccountWithSecretKey
+  let recipientAccount: AccountWithSecretKey
 
   let tokenContract: TokenContract
   let token: Token
   let tokenDecimals: number
-  let options: SendMethodOptions
+  let options: SendInteractionOptions
 
   const SANDBOX_URL = "http://localhost:8080"
   const mintAmount = "1000"
@@ -51,25 +46,35 @@ describe("TokenService", () => {
   const mediumTransferAmount = "50"
 
   beforeAll(async () => {
-    pxe = createPXEClient(SANDBOX_URL)
-    node = await createAztecNode(SANDBOX_URL)
-    contractService = getContractService(pxe, node)
+    node = createAztecNodeClient(SANDBOX_URL)
 
-    userWallet = (await getDeployedTestAccountsWallets(pxe))[0]
-    deployerWallet = (await getDeployedTestAccountsWallets(pxe))[1]
-    // Use the third wallet as recipient
-    recipientWallet = (await getDeployedTestAccountsWallets(pxe))[2]
+    aztecWallet = await ObsidionWallet.create(node)
+    const accountData = await getInitialTestAccountsData()
+    userAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
+    ).getAccount()
+
+    deployerAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
+    ).getAccount()
+
+    recipientAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
+    ).getAccount()
+
+    contractService = getContractService(aztecWallet)
 
     //new token transaction service
-    tokenService = TokenService.create(pxe, node, deployerWallet)
+    tokenService = await TokenService.create(aztecWallet, userAccount)
 
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: await pxe.getCurrentBaseFees(),
+      maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
     })
-    paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+
+    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
 
     options = {
-      from: deployerWallet.getAddress(),
+      from: deployerAccount.getAddress(),
       fee: {
         gasSettings,
         paymentMethod,
@@ -83,8 +88,8 @@ describe("TokenService", () => {
       "Dai Stablecoin",
       "DAI",
       decimals,
-      deployerWallet,
-      deployerWallet.getAddress(),
+      deployerAccount.getAddress(),
+      deployerAccount,
       options,
     )
     tokenContract = deployed
@@ -99,11 +104,11 @@ describe("TokenService", () => {
   it("should get token information", async () => {
     //for baseline, lets query directly from the contract
     const pretokenName = await tokenContract.methods.name().simulate({
-      from: deployerWallet.getAddress(),
+      from: deployerAccount.getAddress(),
     })
     const tokenName = readFieldCompressedString(pretokenName)
     const pretokenSymbol = await tokenContract.methods.symbol().simulate({
-      from: deployerWallet.getAddress(),
+      from: deployerAccount.getAddress(),
     })
     const tokenSymbol = readFieldCompressedString(pretokenSymbol)
 
@@ -133,8 +138,8 @@ describe("TokenService", () => {
     const minted = await tokenService.mintTokensPublic(
       tokenContract.address,
       mintAmount,
-      deployerWallet.getAddress(),
-      deployerWallet,
+      deployerAccount.getAddress(),
+      deployerAccount,
       options,
     )
 
@@ -149,8 +154,8 @@ describe("TokenService", () => {
     const mintedPrivate = await tokenService.mintTokensPrivate(
       tokenContract.address,
       mintAmount,
-      deployerWallet.getAddress(),
-      deployerWallet,
+      deployerAccount.getAddress(),
+      deployerAccount,
       options,
     )
     await mintedPrivate.txPromise
@@ -161,8 +166,8 @@ describe("TokenService", () => {
 
     // Verify the balance after minting using raw contract calls
     const balance_public = await tokenContract.methods
-      .balance_of_public(deployerWallet.getAddress())
-      .simulate({ from: deployerWallet.getAddress() })
+      .balance_of_public(deployerAccount.getAddress())
+      .simulate({ from: deployerAccount.getAddress() })
     console.log("Raw balance after minting: ", balance_public.toString())
     console.log("Human readable balance: ", formatUnits(balance_public, tokenDecimals))
 
@@ -170,8 +175,8 @@ describe("TokenService", () => {
     expect(balance_public.toString()).toBe(rawMintAmount.toString())
 
     const balance_private = await tokenContract.methods
-      .balance_of_private(deployerWallet.getAddress())
-      .simulate({ from: deployerWallet.getAddress() })
+      .balance_of_private(deployerAccount.getAddress())
+      .simulate({ from: deployerAccount.getAddress() })
     console.log("Private balance after minting: ", balance_private.toString())
     console.log("Human readable private balance: ", formatUnits(balance_private, tokenDecimals))
     expect(balance_private.toString()).toBe(rawMintAmount.toString())
@@ -181,7 +186,7 @@ describe("TokenService", () => {
     // Test public balance
     const publicBalance = await tokenService.getPublicBalance(
       tokenContract.address,
-      deployerWallet.getAddress(),
+      deployerAccount.getAddress(),
     )
     const formattedPublicBalance = await tokenService.formatAmount(
       publicBalance,
@@ -195,7 +200,7 @@ describe("TokenService", () => {
     // Test private balance
     const privateBalance = await tokenService.getPrivateBalance(
       tokenContract.address,
-      deployerWallet.getAddress(),
+      deployerAccount.getAddress(),
     )
     const formattedPrivateBalance = await tokenService.formatAmount(
       privateBalance,
@@ -209,7 +214,7 @@ describe("TokenService", () => {
     // Test getting both balances
     const bothBalances = await tokenService.getBalancesForAddress(
       tokenContract.address,
-      deployerWallet.getAddress(),
+      deployerAccount.getAddress(),
     )
     const formattedPublic = await tokenService.formatAmount(
       bothBalances.publicBalance,
@@ -238,7 +243,7 @@ describe("TokenService", () => {
   describe("Token transfers", () => {
     // Helper function to verify transfers with exact amounts
     async function verifyTransfer(
-      fromWallet: AccountWalletWithSecretKey,
+      fromWallet: AccountWithSecretKey,
       to: AztecAddress,
       token: Token,
       amount: string,
@@ -336,8 +341,8 @@ describe("TokenService", () => {
     it("should transfer exact amounts from public to public", async () => {
       // Test small amount
       await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
+        deployerAccount,
+        recipientAccount.getAddress(),
         token,
         smallTransferAmount,
         Visibility.PUBLIC,
@@ -346,8 +351,8 @@ describe("TokenService", () => {
 
       // Test medium amount
       await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
+        deployerAccount,
+        recipientAccount.getAddress(),
         token,
         mediumTransferAmount,
         Visibility.PUBLIC,
@@ -359,8 +364,8 @@ describe("TokenService", () => {
     it("should transfer exact amounts from private to private", async () => {
       // Test small amount
       await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
+        deployerAccount,
+        recipientAccount.getAddress(),
         token,
         smallTransferAmount,
         Visibility.PRIVATE,
@@ -369,8 +374,8 @@ describe("TokenService", () => {
 
       // Test medium amount
       await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
+        deployerAccount,
+        recipientAccount.getAddress(),
         token,
         mediumTransferAmount,
         Visibility.PRIVATE,
@@ -382,8 +387,8 @@ describe("TokenService", () => {
     it("should transfer exact amounts between public and private views", async () => {
       // Public to private
       await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
+        deployerAccount,
+        recipientAccount.getAddress(),
         token,
         smallTransferAmount,
         Visibility.PUBLIC,
@@ -392,8 +397,8 @@ describe("TokenService", () => {
 
       // Private to public
       await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
+        deployerAccount,
+        recipientAccount.getAddress(),
         token,
         smallTransferAmount,
         Visibility.PRIVATE,
@@ -407,8 +412,8 @@ describe("TokenService", () => {
 
       // First transfer from deployer to recipient (public)
       await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
+        deployerAccount,
+        recipientAccount.getAddress(),
         token,
         amount,
         Visibility.PUBLIC,
@@ -417,8 +422,8 @@ describe("TokenService", () => {
 
       // Then transfer back from recipient to deployer (public)
       await verifyTransfer(
-        recipientWallet,
-        deployerWallet.getAddress(),
+        recipientAccount,
+        deployerAccount.getAddress(),
         token,
         amount,
         Visibility.PUBLIC,
@@ -427,8 +432,8 @@ describe("TokenService", () => {
 
       // Repeat for private balances
       await verifyTransfer(
-        deployerWallet,
-        recipientWallet.getAddress(),
+        deployerAccount,
+        recipientAccount.getAddress(),
         token,
         amount,
         Visibility.PRIVATE,
@@ -436,8 +441,8 @@ describe("TokenService", () => {
       )
 
       await verifyTransfer(
-        recipientWallet,
-        deployerWallet.getAddress(),
+        recipientAccount,
+        deployerAccount.getAddress(),
         token,
         amount,
         Visibility.PRIVATE,
@@ -447,7 +452,7 @@ describe("TokenService", () => {
 
     // Test transfer to self
     it("should correctly handle transfers to self", async () => {
-      const sender = deployerWallet
+      const sender = deployerAccount
       const recipient = sender.getAddress()
       const amount = smallTransferAmount
 
@@ -484,7 +489,7 @@ describe("TokenService", () => {
         amount,
         Visibility.PUBLIC,
         Visibility.PRIVATE,
-        undefined,
+        sender,
         options,
       )
 
@@ -529,8 +534,8 @@ describe("TokenService", () => {
     })
 
     it("cannot send 0 amount", async () => {
-      const sender = deployerWallet
-      const recipient = recipientWallet.getAddress()
+      const sender = deployerAccount
+      const recipient = recipientAccount.getAddress()
 
       await expect(
         tokenService.sendToken(
@@ -539,15 +544,15 @@ describe("TokenService", () => {
           "0",
           Visibility.PUBLIC,
           Visibility.PUBLIC,
-          undefined,
+          sender,
           options,
         ),
       ).rejects.toThrow("Send amount must be greater than zero")
     })
 
     it("should fail when trying to send more than available balance", async () => {
-      const sender = deployerWallet
-      const recipient = recipientWallet.getAddress()
+      const sender = deployerAccount
+      const recipient = recipientAccount.getAddress()
 
       // Get current balance
       const currentBalance = await tokenService.getPublicBalance(
@@ -572,7 +577,7 @@ describe("TokenService", () => {
             excessiveAmount,
             Visibility.PUBLIC,
             Visibility.PUBLIC,
-            undefined,
+            sender,
             options,
           )
 
@@ -598,7 +603,7 @@ describe("TokenService", () => {
   describe("Additional coverage tests", () => {
     it("should handle error when getting balances for invalid token", async () => {
       // Create a new TokenService without initializing contractService
-      const tempService = TokenService.create(pxe, node, userWallet)
+      const tempService = await TokenService.create(aztecWallet, userAccount)
 
       // Test error handling in getBalances
       const nonExistentAddress = await AztecAddress.random()
@@ -612,7 +617,7 @@ describe("TokenService", () => {
               decimals: 18,
             },
           ],
-          deployerWallet,
+          deployerAccount,
         )
         // We should not reach here
         expect(true).toBe(false)
@@ -623,7 +628,7 @@ describe("TokenService", () => {
 
     it("should set contract service", async () => {
       // Create a new service without contractService)
-      const tempService = TokenService.create(pxe, node, userWallet)
+      const tempService = await TokenService.create(aztecWallet, userAccount)
 
       // Now try to use a method that requires contractService
       const tokenInfo = await tempService.fetchTokenInformation(tokenContract.address.toString())
@@ -682,14 +687,14 @@ describe("TokenService", () => {
       // Get current balance first
       const initialBalance = await tokenService.getPublicBalance(
         tokenContract.address,
-        deployerWallet.getAddress(),
+        deployerAccount.getAddress(),
       )
 
       // Use a small raw amount (e.g., 10 raw units, which is much less than 1 token with 9 decimals)
       const rawAmount = 10n
 
       // Get the recipient address first to handle the Promise<AztecAddress> issue
-      const recipientAddress = recipientWallet.getAddress()
+      const recipientAddress = recipientAccount.getAddress()
 
       // Send using raw amount
       const result = await tokenService.sendToken(
@@ -698,7 +703,7 @@ describe("TokenService", () => {
         rawAmount.toString(),
         Visibility.PUBLIC,
         Visibility.PUBLIC,
-        undefined,
+        deployerAccount,
         options,
         true, // use raw amount
       )
@@ -708,7 +713,7 @@ describe("TokenService", () => {
       // Check that the raw amount was sent
       const finalBalance = await tokenService.getPublicBalance(
         tokenContract.address,
-        deployerWallet.getAddress(),
+        deployerAccount.getAddress(),
       )
 
       expect(initialBalance - finalBalance).toBe(rawAmount)
@@ -720,15 +725,15 @@ describe("TokenService", () => {
 
       const initialBalance = await tokenService.getPublicBalance(
         tokenContract.address,
-        deployerWallet.getAddress(),
+        deployerAccount.getAddress(),
       )
 
       // Mint using raw amount
       const result = await tokenService.mintTokensPublic(
         tokenContract.address,
         rawAmount.toString(),
-        deployerWallet.getAddress(),
-        deployerWallet,
+        deployerAccount.getAddress(),
+        deployerAccount,
         options,
         true, // use raw amount
       )
@@ -738,7 +743,7 @@ describe("TokenService", () => {
       // Check that the raw amount was minted
       const finalBalance = await tokenService.getPublicBalance(
         tokenContract.address,
-        deployerWallet.getAddress(),
+        deployerAccount.getAddress(),
       )
 
       expect(finalBalance - initialBalance).toBe(rawAmount)
@@ -746,15 +751,15 @@ describe("TokenService", () => {
       // Test mintTokensPrivate with raw amount
       const initialPrivateBalance = await tokenService.getPrivateBalance(
         tokenContract.address,
-        deployerWallet.getAddress(),
+        deployerAccount.getAddress(),
       )
 
       // Mint using raw amount
       const privateResult = await tokenService.mintTokensPrivate(
         tokenContract.address,
         rawAmount.toString(),
-        deployerWallet.getAddress(),
-        deployerWallet,
+        deployerAccount.getAddress(),
+        deployerAccount,
         options,
         true, // use raw amount
       )
@@ -764,25 +769,25 @@ describe("TokenService", () => {
       // Check that the raw amount was minted
       const finalPrivateBalance = await tokenService.getPrivateBalance(
         tokenContract.address,
-        deployerWallet.getAddress(),
+        deployerAccount.getAddress(),
       )
 
       expect(finalPrivateBalance - initialPrivateBalance).toBe(rawAmount)
     })
   })
 
-  describe("ObsidionAccountWalletWithKey tests", () => {
-    let obsidionAccount: ObsidionAccountWalletWithKey
+  describe("ObsidionAccountWithSecretKey tests", () => {
+    let obsidionAccount: ObsidionAccountWithSecretKey
     let obsidionAccountTokenService: TokenService
     let usdcContract: TokenContract
     let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
     let obsidionPaymentMethod: SponsoredFeePaymentMethod
-    let obsidionAccountService: ObsidionAccountService
+
     const tokenDecimalsnew = 6
 
     beforeAll(async () => {
       // Get the payment method for obsidion tests
-      obsidionPaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+      obsidionPaymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
 
       const preartifact = await import(
         "../../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
@@ -791,9 +796,9 @@ describe("TokenService", () => {
 
       // Deploy the authenticator contract first
       ecdsaAuthenticatorContract = (
-        await EcdsaK256ModuleContract.deploy(deployerWallet, artifact)
+        await EcdsaK256ModuleContract.deploy(aztecWallet, artifact)
           .send({
-            from: deployerWallet.getAddress(),
+            from: deployerAccount.getAddress(),
             fee: { paymentMethod: obsidionPaymentMethod },
           })
           .wait()
@@ -813,15 +818,18 @@ describe("TokenService", () => {
       // Create a random secret key and salt
       const secretKey = Fr.random()
 
+      const salt = await ecdsaAuthWitnessProvider.getSalt()
+
       // Create the obsidion account wallet
-      obsidionAccountService = new ObsidionAccountService(pxe, node)
-      obsidionAccount = await obsidionAccountService.createObsidionAccountWallet(
+      // obsidionAccountService = new ObsidionAccountService(aztecWallet)
+      obsidionAccount = await aztecWallet.createObsidionAccount(
         secretKey,
         ecdsaAuthWitnessProvider,
+        { salt },
       )
 
       const gasSettings = GasSettings.default({
-        maxFeesPerGas: await pxe.getCurrentBaseFees(),
+        maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
       })
       options = {
         from: obsidionAccount.getAddress(),
@@ -834,15 +842,15 @@ describe("TokenService", () => {
       console.log("Obsidion Account: ", obsidionAccount.getAddress().toString())
 
       // Create a token transaction service using the obsidion account
-      obsidionAccountTokenService = TokenService.create(pxe, node, obsidionAccount)
+      obsidionAccountTokenService = await TokenService.create(aztecWallet, obsidionAccount)
 
       // Deploy a token contract using the obsidion account for testing
       usdcContract = (await tokenService.deployToken(
         "USDC Coin",
         "USDC",
         tokenDecimalsnew,
-        obsidionAccount,
         obsidionAccount.getAddress(),
+        obsidionAccount,
         options,
       )) as TokenContract
 
@@ -857,7 +865,7 @@ describe("TokenService", () => {
 
       // Mint some tokens to the obsidion account
       await usdcContract
-        .withWallet(obsidionAccount)
+        .withWallet(aztecWallet)
         .methods.mint_to_public(
           obsidionAccount.getAddress(),
           parseUnits(mintAmount, tokenDecimalsnew),
@@ -866,7 +874,7 @@ describe("TokenService", () => {
         .wait()
     })
 
-    it("should fetch token information with ObsidionAccountWalletWithKey", async () => {
+    it("should fetch token information with ObsidionAccountWithSecretKey", async () => {
       // Test getting token information with the obsidion account
       const tokenInfo = await obsidionAccountTokenService.fetchTokenInformation(
         usdcContract.address.toString(),
@@ -879,7 +887,7 @@ describe("TokenService", () => {
       expect(tokenInfo.decimals).toBe(tokenDecimalsnew)
     })
 
-    it("should get balance with ObsidionAccountWalletWithKey", async () => {
+    it("should get balance with ObsidionAccountWithSecretKey", async () => {
       // Test getting public balance with the obsidion account
       const publicBalance = await obsidionAccountTokenService.getPublicBalance(
         usdcContract.address,
@@ -895,10 +903,10 @@ describe("TokenService", () => {
       expect(formattedBalance).toBe(mintAmount)
     })
 
-    it("should send tokens with ObsidionAccountWalletWithKey", async () => {
+    it("should send tokens with ObsidionAccountWithSecretKey", async () => {
       // Test sending tokens from the obsidion account
       const sendAmount = "10"
-      const recipientAddress = recipientWallet.getAddress()
+      const recipientAddress = recipientAccount.getAddress()
 
       // Get initial balances
       const initialSenderBalance = await obsidionAccountTokenService.getPublicBalance(
@@ -918,7 +926,7 @@ describe("TokenService", () => {
         sendAmount,
         Visibility.PUBLIC,
         Visibility.PUBLIC,
-        undefined,
+        obsidionAccount,
         options,
       )
 
@@ -979,7 +987,7 @@ describe("TokenService", () => {
       )
     })
 
-    it("should mint tokens with ObsidionAccountWalletWithKey", async () => {
+    it("should mint tokens with ObsidionAccountWithSecretKey", async () => {
       // Test minting tokens with the obsidion account
       const mintAmount = "50"
 
@@ -1031,7 +1039,7 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinal)).toBeCloseTo(parseFloat(expectedBalance), 5)
     })
 
-    it("should mint tokens to private balance with ObsidionAccountWalletWithKey", async () => {
+    it("should mint tokens to private balance with ObsidionAccountWithSecretKey", async () => {
       // Test minting tokens to private balance with the obsidion account
       const mintAmount = "75"
 
@@ -1083,10 +1091,10 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinal)).toBeCloseTo(parseFloat(expectedBalance), 5)
     })
 
-    it("should send tokens privately with ObsidionAccountWalletWithKey", async () => {
+    it("should send tokens privately with ObsidionAccountWithSecretKey", async () => {
       // Test sending tokens privately from the obsidion account
       const sendAmount = "15"
-      const recipientAddress = recipientWallet.getAddress()
+      const recipientAddress = recipientAccount.getAddress()
 
       // Get initial balances
       const initialSenderBalance = await obsidionAccountTokenService.getPrivateBalance(
@@ -1106,7 +1114,7 @@ describe("TokenService", () => {
         sendAmount,
         Visibility.PRIVATE,
         Visibility.PRIVATE,
-        undefined,
+        obsidionAccount,
         options,
       )
 
@@ -1167,7 +1175,7 @@ describe("TokenService", () => {
       )
     })
 
-    it("should transfer between private and public balances with ObsidionAccountWalletWithKey", async () => {
+    it("should transfer between private and public balances with ObsidionAccountWithSecretKey", async () => {
       // Test transferring between own private and public balances
       const transferAmount = "10"
 
@@ -1200,7 +1208,7 @@ describe("TokenService", () => {
         transferAmount,
         Visibility.PRIVATE,
         Visibility.PUBLIC,
-        undefined,
+        obsidionAccount,
         options,
       )
 
@@ -1246,7 +1254,7 @@ describe("TokenService", () => {
         transferAmount,
         Visibility.PUBLIC,
         Visibility.PRIVATE,
-        undefined,
+        obsidionAccount,
         options,
       )
 
@@ -1289,7 +1297,7 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinalPrivate)).toBeCloseTo(parseFloat(formattedInitialPrivate), 5)
     })
 
-    it("should get both public and private balances with ObsidionAccountWalletWithKey", async () => {
+    it("should get both public and private balances with ObsidionAccountWithSecretKey", async () => {
       // Test getting both balances at once
       const bothBalances = await obsidionAccountTokenService.getBalancesForAddress(
         usdcContract.address,

@@ -1,25 +1,16 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import {
-  AccountWalletWithSecretKey,
-  AztecNode,
-  Contract,
-  ContractArtifact,
-  createPXEClient,
-  PXE,
-  SendMethodOptions,
-} from "@aztec/aztec.js"
-import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Dripper"
-import {
-  TokenContract,
-  TokenContractArtifact,
-} from "@defi-wonderland/aztec-standards/current/artifacts/artifacts/Token"
-import {
-  getSponsoredFeePaymentMethod,
-  SponsoredFeePaymentMethod,
-} from "../../src/fee/sponsored_feepayment_method"
-import { createAztecNode } from "../utils"
+import { createAztecNode, getSponsoredFeePaymentMethod } from "../utils"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { ObsidionWallet, TokenContract } from "../../src"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/Dripper"
+import { TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/Token"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 //command to start a pxe that is connected to testnet node
 // aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-alpha-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io
@@ -30,14 +21,14 @@ import { createAztecNode } from "../utils"
 //THIS JUST TESTS OUR USDC CONTRACT ARTIFACT WILL NEED TO ADD MORE TESTS FOR THE OTHER ONES
 
 describe("Dripper", () => {
-  let pxe: PXE
   let node: AztecNode
-  let userWallet: AccountWalletWithSecretKey
-  let deployerWallet: AccountWalletWithSecretKey
-  let recipientWallet: AccountWalletWithSecretKey
+  let aztecWallet: ObsidionWallet
+  let userAccount: BaseAccount
+  let deployerAccount: BaseAccount
+  let recipientAccount: BaseAccount
   let tokenContract: TokenContract
   let paymentMethod: SponsoredFeePaymentMethod
-  let options: SendMethodOptions
+  let options: SendInteractionOptions
   let artifact: ContractArtifact
   let tokenDecimals: number
   const SANDBOX_URL = "http://localhost:8080"
@@ -48,44 +39,52 @@ describe("Dripper", () => {
   const smallTransferAmount = "25"
   const mediumTransferAmount = "50"
   let dripperContract: DripperContract
+  let dripperAddress: AztecAddress
 
   const amount = 100n
 
   beforeAll(async () => {
-    pxe = await createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    userWallet = (await getDeployedTestAccountsWallets(pxe))[0]
-    deployerWallet = (await getDeployedTestAccountsWallets(pxe))[1]
-    // Use the third wallet as recipient
-    recipientWallet = (await getDeployedTestAccountsWallets(pxe))[2]
+    aztecWallet = await ObsidionWallet.create(node)
+    const accountData = await getInitialTestAccountsData()
+    userAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
+    ).getAccount()
 
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: await pxe.getCurrentBaseFees(),
-    })
-    paymentMethod = await getSponsoredFeePaymentMethod(pxe)
+    deployerAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
+    ).getAccount()
+
+    recipientAccount = await (
+      await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
+    ).getAccount()
+
+    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
 
     options = {
-      from: deployerWallet.getAddress(),
+      from: deployerAccount.getAddress(),
       fee: {
-        gasSettings,
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
+        }),
         paymentMethod,
       },
     }
   })
 
   it("should deploy dripper", async () => {
-    const deployed = await DripperContract.deploy(deployerWallet).send(options).deployed()
+    const deployed = await DripperContract.deploy(aztecWallet).send(options).deployed()
     dripperContract = deployed
-    const dripperAddress = dripperContract.address
+    dripperAddress = deployed.address
     console.log("dripperAddress: ", dripperAddress)
     expect(dripperAddress).toBeDefined()
   })
 
   it("should deploy a token", async () => {
     const deployed = await Contract.deploy(
-      deployerWallet,
+      aztecWallet,
       TokenContractArtifact,
-      ["Test Token", "TST", 9, dripperContract.address, deployerWallet.getAddress()],
+      ["Test Token", "TST", 9, dripperAddress, deployerAccount.getAddress()],
       "constructor_with_minter",
     )
       .send(options)
@@ -97,37 +96,33 @@ describe("Dripper", () => {
   })
 
   it("should drip to public", async () => {
-    options.from = recipientWallet.getAddress()
+    options.from = recipientAccount.getAddress()
 
-    const dripTx = await dripperContract
-      .withWallet(recipientWallet)
-      .methods.drip_to_public(tokenContract.address, amount)
-      .send(options)
+    const dripTx = await dripperContract.methods
+      .drip_to_public(tokenContract.address, amount)
+      .send({ ...options, from: recipientAccount.getAddress() })
       .wait()
     expect(dripTx.status).toBe("success")
 
     //get the balance of the recipient
-    const balance = await tokenContract
-      .withWallet(recipientWallet)
-      .methods.balance_of_public(recipientWallet.getAddress())
-      .simulate({ from: recipientWallet.getAddress() })
+    const balance = await tokenContract.methods
+      .balance_of_public(recipientAccount.getAddress())
+      .simulate({ from: recipientAccount.getAddress() })
     console.log("balance: ", balance)
     expect(balance).toBe(amount)
   })
 
   it("should drip to private", async () => {
-    const dripTx = await dripperContract
-      .withWallet(recipientWallet)
-      .methods.drip_to_private(tokenContract.address, amount)
-      .send({ from: recipientWallet.getAddress() })
+    const dripTx = await dripperContract.methods
+      .drip_to_private(tokenContract.address, amount)
+      .send({ ...options, from: recipientAccount.getAddress() })
       .wait()
     expect(dripTx.status).toBe("success")
 
     //get the balance of the recipient
-    const balance = await tokenContract
-      .withWallet(recipientWallet)
-      .methods.balance_of_private(recipientWallet.getAddress())
-      .simulate({ from: recipientWallet.getAddress() })
+    const balance = await tokenContract.methods
+      .balance_of_private(recipientAccount.getAddress())
+      .simulate({ from: recipientAccount.getAddress() })
     console.log("balance: ", balance)
     expect(balance).toBe(amount)
   })
