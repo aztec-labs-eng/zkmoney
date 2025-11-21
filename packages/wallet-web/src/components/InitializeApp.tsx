@@ -298,7 +298,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const payToEmailService = new PayToEmailService(
             obsidionWallet,
             obsidionDeployer,
-            obsidionWallet.aztecNode,
+            obsidionWallet.node,
             tokenService,
           )
 

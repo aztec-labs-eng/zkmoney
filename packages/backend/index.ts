@@ -21,12 +21,13 @@ import dotenv from "dotenv"
 import { computeArtifactHash, computePartialAddress } from "@aztec/stdlib/contract"
 import { type ExtendedViemWalletClient } from "@aztec/ethereum"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { ContractArtifact } from "@aztec/stdlib/abi"
+import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr, GrumpkinScalar } from "@aztec/foundation/fields"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { deriveKeys } from "@aztec/stdlib/keys"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
 dotenv.config()
 
 const artifactRegistryURL = "https://registry.obsidion.xyz/artifacts"
@@ -101,8 +102,8 @@ export async function deployContracts(
     obsidionWallet.pxe,
     networkName as any,
     {
-      useHardcodedArtifact: true,
-      useLocalArtifactForToken: false,
+      useHardcodedArtifact: process.env.USE_HARDCODED_ARTIFACT === "true",
+      useLocalArtifactForToken: process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true",
     },
   )
 
@@ -325,7 +326,6 @@ export async function deployContracts(
 
       const emailRegistryService = new EmailRegistryService(
         obsidionWallet,
-        obsidionDeployerFPC,
         obsidionDeployerFPC,
         process.env.BACKEND_URL || "https://registry.obsidion.xyz/email",
         process.env.GOOGLE_CLIENT_ID,
@@ -716,10 +716,6 @@ const getDeployedObsidionDeployerFPC = async (
     console.log("error: ", error)
     console.log("obsidionDeployerFPCWallet not found in pxe, so fetching from node")
     // in case pxe is no longer the instance that deployed the contract
-
-    console.log("obsidionDeployerFPCAddress: ", obsidionDeployerFPCAddress.toString())
-
-    console.log("contract: ", contract)
     if (!contract) {
       throw new Error("Contract not found")
     }
@@ -735,11 +731,6 @@ const getDeployedObsidionDeployerFPC = async (
         contract.salt,
       )
     ).getAccount()
-
-    // await pxe.registerAccount(
-    //   Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-    //   await computePartialAddress(contract),
-    // )
   }
 
   const obsidionDeployerFPCArtifact = await ContractService.getInstance().getArtifactForContract(
