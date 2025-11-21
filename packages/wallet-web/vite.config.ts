@@ -30,7 +30,6 @@ interface ChunkSizeLimit {
   maxSizeKB: number
   description?: string
 }
-
 const chunkSizeValidator = (limits: ChunkSizeLimit[]): Plugin => {
   let config: ResolvedConfig
   return {
@@ -93,13 +92,6 @@ const chunkSizeValidator = (limits: ChunkSizeLimit[]): Plugin => {
       } else {
         logger.info("✅ All chunks within size limits\n")
       }
-
-      // Call original resolveId if it exists
-      if (plugin.resolveId && typeof plugin.resolveId === "function") {
-        return plugin.resolveId.call(this, source, importer, options)
-      }
-
-      return null
     },
     load(id: string) {
       // Handle the specific empty.js/promises issue
@@ -115,16 +107,10 @@ const chunkSizeValidator = (limits: ChunkSizeLimit[]): Plugin => {
         `
       }
 
-      // Call original load if it exists
-      if (plugin.load && typeof plugin.load === "function") {
-        return plugin.load.call(this, id)
-      }
-
       return null
     },
   }
 }
-
 function addCorsHeaders(): Plugin {
   return {
     name: "add-cors-headers",

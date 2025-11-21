@@ -299,14 +299,6 @@ export class IdentityRegistryService extends EventEmitter {
             public_inputs: contractProofData.public_inputs,
           }
 
-          // removes the unused committed inputs
-          const newContractProofData = {
-            vkey: contractProofData.vkey,
-            vkey_hash: contractProofData.vkey_hash,
-            proof: contractProofData.proof,
-            public_inputs: contractProofData.public_inputs,
-          }
-
           this.emit(
             "status",
             QueueStatus.PROVING_AND_SENDING,
