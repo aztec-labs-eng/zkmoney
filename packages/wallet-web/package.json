@@ -10,6 +10,7 @@
     "dev": "pnpm build:sdk && pnpm build:core && vite --force",
     "dev:skip-build": "vite",
     "build": "rm -rf dist && pnpm lint:check && pnpm build:sdk && pnpm build:core && NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "build:dep": "pnpm build:sdk && pnpm build:core",
     "build:sdk": "pnpm --prefix ../aztec-contracts build",
     "build:core": "pnpm --prefix ../front-core build",
     "build:backend": "pnpm --prefix ../backend build",

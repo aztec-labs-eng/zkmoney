@@ -24,7 +24,7 @@ import { useAuthenticator } from "src/hooks"
 
 function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // hooks
-  const { obsidionWallet, networkStatus, currentNetwork, aztecNode } = useAztecContext()
+  const { obsidionWallet, networkStatus, currentNetwork } = useAztecContext()
   const { contractService, obsidionDeployer, setObsidionDeployer } = useContractServiceContext()
   const { emailRegistryService } = useEmailContext()
   const { identityRegistryService } = useIdentityContext()
@@ -55,7 +55,6 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   // Check if we're in local development
   useEffect(() => {
     const initializeAppIfTestnet = async () => {
-      if (!obsidionWallet || !contractService) return
       if (!obsidionWallet || !contractService) return
 
       try {
@@ -115,6 +114,9 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const initializeObsidionDeployerFPC = async () => {
       if (!obsidionWallet || !contractService || !currentNetwork) return
+
+      // ugly but...
+      if (currentNetwork.type === NETWORK.TESTNET) return
 
       try {
         // fetch address regardless of whether we're in prod or not
@@ -276,7 +278,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initializeBurnerAccount = async () => {
-      if (!obsidionWallet || !contractService || !obsidionDeployer || !aztecNode) return
+      if (!obsidionWallet || !contractService || !obsidionDeployer) return
 
       try {
         const myscContractData = contractService.getMyscContractData(
@@ -296,7 +298,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const payToEmailService = new PayToEmailService(
             obsidionWallet,
             obsidionDeployer,
-            aztecNode,
+            obsidionWallet.aztecNode,
             tokenService,
           )
 

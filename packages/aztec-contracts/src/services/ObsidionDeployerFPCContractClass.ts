@@ -19,6 +19,7 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
 // Cache for the single admin wallet creation promise
 let obsidionDeployerFPCWalletCreationPromise: Promise<BaseAccount> | null = null
+let obsidionDeployerFPCAccount: BaseAccount | null = null
 
 /**
  * Account contract that authenticates transactions using Schnorr signatures
@@ -127,6 +128,10 @@ export async function getObsidionDeployerFPCWallet(
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<BaseAccount> {
+  if (obsidionDeployerFPCAccount) {
+    return obsidionDeployerFPCAccount
+  }
+
   // If there's already a pending request, return it
   if (obsidionDeployerFPCWalletCreationPromise) {
     return obsidionDeployerFPCWalletCreationPromise
@@ -190,6 +195,7 @@ async function _getObsidionDeployerFPCWallet(
       console.log("getting contract instance with address: ", address.toString())
       contractInstance = await contractService.getContractInstanceWithAddress(address)
     } else {
+      console.log("getContractInstance...")
       contractInstance = await contractService.getContractInstance(
         DEFAULT_CONTRACTS.obsidionDeployerFPC,
       )
@@ -200,8 +206,14 @@ async function _getObsidionDeployerFPCWallet(
     )
   }
 
+  console.log(
+    "obsidionDeployerFPC completeAddress: ",
+    completeAddress.toString().slice(0, 6) + "..." + " " + completeAddress.toString().slice(-6),
+  )
+
   const nodeInfo = await wallet.getChainInfo()
   const accInterface = obsidionDeployerService.getInterface(completeAddress, nodeInfo)
 
-  return new BaseAccount(accInterface)
+  obsidionDeployerFPCAccount = new BaseAccount(accInterface)
+  return obsidionDeployerFPCAccount
 }

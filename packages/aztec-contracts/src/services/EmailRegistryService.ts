@@ -40,7 +40,6 @@ let contractRegistrationInProgress = false
 export class EmailRegistryService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private wallet: ObsidionWallet
-  private account: ObsidionAccountWithSecretKey | BaseAccount
   private admin: BaseAccount
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
@@ -50,7 +49,6 @@ export class EmailRegistryService extends EventEmitter {
 
   constructor(
     wallet: ObsidionWallet,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
     admin: BaseAccount,
     backendUrl: string,
     googleClientId: string,
@@ -59,7 +57,6 @@ export class EmailRegistryService extends EventEmitter {
   ) {
     super()
     this.wallet = wallet
-    this.account = account
     this.admin = admin
     this.emailRegistryAddress = emailRegistryAddress
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
@@ -131,7 +128,7 @@ export class EmailRegistryService extends EventEmitter {
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
-    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    account: ObsidionAccountWithSecretKey | BaseAccount,
     options?: SendInteractionOptions,
     emailTxRequest?: TxExecutionRequest,
   ): Promise<EmailTransactionResult> {
@@ -278,7 +275,7 @@ export class EmailRegistryService extends EventEmitter {
     input: JwtInput, // TODO: add type,
     preEmailHash: bigint,
     subHash: bigint,
-    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    account: ObsidionAccountWithSecretKey | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
@@ -357,7 +354,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async removeEmail(
     email: string,
-    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    account: ObsidionAccountWithSecretKey | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<EmailRemoveTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
@@ -428,7 +425,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async removeEmailWithProof(
     input: JwtInput,
-    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    account: ObsidionAccountWithSecretKey | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<EmailRemoveTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
@@ -491,7 +488,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async getRegisteredAddress(
     email: string,
-    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    account: ObsidionAccountWithSecretKey | BaseAccount,
   ): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {
@@ -632,7 +629,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async is_valid_jwk(
     jwkId: Fr,
-    account: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    account: ObsidionAccountWithSecretKey | BaseAccount,
   ): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
     if (!emailRegistry) {
