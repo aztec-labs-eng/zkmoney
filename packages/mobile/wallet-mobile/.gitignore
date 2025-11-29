@@ -40,3 +40,6 @@ foundation/dest
 # CRS files (downloaded via script, not committed - see ../scripts/download-crs.sh)
 ios/bn254.local
 ios/grumpkin.local
+
+# Build artifacts
+build/

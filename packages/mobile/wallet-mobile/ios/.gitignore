@@ -20,7 +20,11 @@ DerivedData
 *.hmap
 *.ipa
 *.xcuserstate
+
+# Workspace user data (add to existing)
+*.xcworkspace/xcuserdata/
 project.xcworkspace
+
 .xcode.env.local
 
 # Bundle artifacts

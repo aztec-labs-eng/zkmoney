@@ -275,10 +275,6 @@ target 'walletmobile' do
         config.build_settings.delete('C_COMPILER_LAUNCHER')
         config.build_settings.delete('CXX_COMPILER_LAUNCHER')
         
-        # Set C++ standard to c++20 for all targets (required by barretenberg)
-        # config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++20'
-        # config.build_settings['CLANG_CXX_LIBRARY'] = 'libc++'
-        
         # Ensure all .mm files are compiled as Objective-C++
         config.build_settings['GCC_INPUT_FILETYPE'] = 'automatic'
         
