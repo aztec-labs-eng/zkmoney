@@ -110,19 +110,15 @@ export const ObsidionAppProvider = ({
   if (!contractService) return null
 
   return (
-    //  <GoogleOAuthProvider clientId={googleClientId}>
-    // <ObsidionBridgeProvider isPopup={false}>
     <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
       <AssetProvider useCommunicator={useCommunicator}>
         <UserPreferencesProvider>
           <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
-            {/* <IdentityProvider>{children}</IdentityProvider> */}
-            {children}
+            <IdentityProvider>{children}</IdentityProvider>
+            {/* {children} */}
           </EmailProvider>
         </UserPreferencesProvider>
       </AssetProvider>
     </AccountProvider>
-    // </ObsidionBridgeProvider>
-    // </GoogleOAuthProvider>
   )
 }

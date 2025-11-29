@@ -1,4 +1,6 @@
-import { AztecAddress, ContractArtifact, ContractInstanceWithAddress } from "@aztec/aztec.js"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import {
   CONTRACT_SERVICE_VERSION,
   ContractName,

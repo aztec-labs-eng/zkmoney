@@ -1,6 +1,5 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom"
 import { useEffect } from "react"
-import { GoogleOAuthProvider } from "@react-oauth/google"
 import Plausible from "plausible-tracker"
 import {
   ObsidionAppProvider,
@@ -24,17 +23,14 @@ import {
 import { Main, WalletPopup } from "./pages"
 import {
   ENV,
-  UNDER_MAINTENANCE,
   getEmailRegistryURL,
   GOOGLE_CLIENT_ID,
   useHardcodedArtifact,
   useLocalArtifactForToken,
+  UNDER_MAINTENANCE,
 } from "./utils"
-import { WebStorageAdapter } from "./backend"
-import { BrowserContractServiceStorage } from "./backend/BrowserContractServiceStorage"
-
-const storageAdapter = new WebStorageAdapter()
-const contractServiceStorage = new BrowserContractServiceStorage()
+import { BrowserContractServiceStorage, WebStorageAdapter } from "./backend"
+import { GoogleOAuthProvider } from "@react-oauth/google"
 
 const App = () => {
   useEffect(() => {
@@ -58,8 +54,8 @@ const App = () => {
       {!UNDER_MAINTENANCE && (
         <ObsidionCoreProvider
           env={ENV}
-          storageAdapter={storageAdapter}
-          contractServiceStorage={contractServiceStorage}
+          storageAdapter={new WebStorageAdapter()}
+          contractServiceStorage={new BrowserContractServiceStorage("testnet")}
           useHardcodedArtifact={useHardcodedArtifact}
           useLocalArtifactForToken={useLocalArtifactForToken}
           useWindowDimensions={useWindowDimensions}
@@ -111,9 +107,6 @@ const AppInner = () => {
           <Route
             path="*"
             element={
-              // temp place GoogleOAuthProvider here instead of front-core
-              // cuz GoogleOAuthProvider is not supported in mobile
-
               <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
                 <ObsidionBridgeProvider isPopup={false}>
                   <ObsidionAppProvider
