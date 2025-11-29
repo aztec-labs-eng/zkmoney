@@ -1,8 +1,19 @@
 // Fallback for using MaterialIcons on Android and web.
 
 import Icon from "react-native-vector-icons/MaterialIcons"
-import { SymbolWeight, SymbolViewProps } from "expo-symbols"
 import { OpaqueColorValue, type StyleProp, type TextStyle } from "react-native"
+
+// Define types locally (expo-symbols not needed for Material Icons fallback)
+type SymbolWeight =
+  | "thin"
+  | "light"
+  | "regular"
+  | "medium"
+  | "semibold"
+  | "bold"
+  | "heavy"
+  | "black"
+type SymbolViewProps = { name: string }
 
 type IconMapping = Record<SymbolViewProps["name"], string>
 type IconSymbolName = keyof typeof MAPPING
@@ -37,5 +48,5 @@ export function IconSymbol({
   style?: StyleProp<TextStyle>
   weight?: SymbolWeight
 }) {
-  return <Icon color={color} size={size} name={MAPPING[name]} style={style} />
+  return <Icon color={color} size={size} name={MAPPING[name]} style={style as any} />
 }

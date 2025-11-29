@@ -87,7 +87,7 @@ target 'walletmobile' do
   pod 'react-native-netinfo', :path => '../node_modules/@react-native-community/netinfo'
   pod 'RNReanimated', :path => '../node_modules/react-native-reanimated'
   pod 'react-native-get-random-values', :path => '../node_modules/react-native-get-random-values'
-  pod 'react-native-worklets-core', :path => '../node_modules/react-native-worklets-core'
+  # pod 'react-native-worklets-core', :path => '../node_modules/react-native-worklets-core'
   pod 'op-sqlite', :path => '../node_modules/@op-engineering/op-sqlite'
   pod 'RNFS', :path => '../node_modules/react-native-fs'
   pod 'react-native-quick-crypto', :path => '../node_modules/react-native-quick-crypto'

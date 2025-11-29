@@ -17,13 +17,6 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.anonymous.walletmobile"
     },
-    "android": {
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      },
-      "package": "com.anonymous.walletmobile"
-    },
     "web": {
       "favicon": "./assets/favicon.png"
     },

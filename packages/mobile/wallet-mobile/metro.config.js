@@ -84,6 +84,7 @@ config.resolver.extraNodeModules = {
   "process": require.resolve("process/browser"),
   "path": require.resolve("path-browserify"),
   "tty": require.resolve("tty-browserify"),
+  // this is needed for lmdb-v2 in kv-store. cuz its not used, this can be empty module until kv-store is nuked.
   "os": require.resolve("os-browserify/browser"),
 
   // mock modules

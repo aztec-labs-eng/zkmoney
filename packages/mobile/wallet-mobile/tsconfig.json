@@ -23,25 +23,6 @@
       "@/constants/*": ["./src/constants/*"]
     }
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    "app.d.ts",
-    "nativewind-env.d.ts",
-    "assets/*",
-    "assets/**/*",
-    "assets/**/*.png",
-    "assets/**/*.jpg",
-    "assets/**/*.jpeg",
-    "assets/**/*.gif",
-    "assets/**/*.webp",
-    "assets/**/*.svg",
-    "assets/**/*.ttf",
-    "assets/**/*.otf",
-    "assets/**/*.woff",
-    "assets/**/*.woff2",
-    "assets/**/*.eot"
-  ],
   "exclude": ["node_modules"],
   "extends": "expo/tsconfig.base"
 }

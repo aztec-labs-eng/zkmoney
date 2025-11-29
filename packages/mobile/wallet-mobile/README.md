@@ -36,8 +36,6 @@ This mobile app serves as a testing ground for:
 
 4. **Run on device/simulator**:
    - iOS: `pnpm ios` or scan QR code with Expo Go
-   - Android: `pnpm android` or scan QR code with Expo Go
-   - Web: `pnpm web`
 
 ## Architecture
 
@@ -96,20 +94,3 @@ This mobile app serves as a testing ground for:
 3. Test token operations and balance management
 4. Implement proper error handling and loading states
 5. Add native modules when needed (WebAuthn, secure storage, etc.)
-
----
-
-manually imported due to dep loading issue
-
-    "@noble/ciphers": "^2.0.1",
-    "@noble/hashes": "^2.0.1",
-    "@noble/secp256k1": "^3.0.0",
-    "@peculiar/asn1-ecc": "^2.5.0",
-    "@peculiar/asn1-schema": "^2.5.0",
-    "@peculiar/asn1-x509": "^2.5.0",
-    "@zk-kit/utils": "^1.4.1",
-    "base64-js": "^1.5.1",
-    "date-fns": "^4.1.0",
-    "debug": "^4.4.3",
-    "ieee754": "^1.2.1",
-    "invariant": "^2.2.4",

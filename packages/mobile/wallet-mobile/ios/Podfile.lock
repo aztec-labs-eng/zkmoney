@@ -55,7 +55,7 @@ PODS:
     - ExpoModulesCore
   - Expo (51.0.39):
     - ExpoModulesCore
-  - ExpoAsset (12.0.10):
+  - ExpoAsset (10.0.10):
     - ExpoModulesCore
   - ExpoClipboard (6.0.3):
     - ExpoModulesCore
@@ -63,20 +63,9 @@ PODS:
     - ExpoModulesCore
   - ExpoFont (12.0.10):
     - ExpoModulesCore
-  - ExpoHaptics (13.0.1):
-    - ExpoModulesCore
-  - ExpoImage (1.12.15):
-    - ExpoModulesCore
-    - libavif/libdav1d
-    - SDWebImage (~> 5.19.1)
-    - SDWebImageAVIFCoder (~> 0.11.0)
-    - SDWebImageSVGCoder (~> 1.7.0)
-    - SDWebImageWebPCoder (~> 0.14.6)
   - ExpoKeepAwake (13.0.2):
     - ExpoModulesCore
   - ExpoLinearGradient (13.0.2):
-    - ExpoModulesCore
-  - ExpoLinking (7.0.5):
     - ExpoModulesCore
   - ExpoModulesCore (1.12.26):
     - DoubleConversion
@@ -101,8 +90,6 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - ExpoSystemUI (4.0.9):
-    - ExpoModulesCore
   - ExpoWebBrowser (14.0.2):
     - ExpoModulesCore
   - EXSplashScreen (0.27.7):
@@ -164,23 +151,6 @@ PODS:
   - hermes-engine (0.74.5):
     - hermes-engine/Pre-built (= 0.74.5)
   - hermes-engine/Pre-built (0.74.5)
-  - libavif/core (0.11.1)
-  - libavif/libdav1d (0.11.1):
-    - libavif/core
-    - libdav1d (>= 0.6.0)
-  - libdav1d (1.2.0)
-  - libwebp (1.5.0):
-    - libwebp/demux (= 1.5.0)
-    - libwebp/mux (= 1.5.0)
-    - libwebp/sharpyuv (= 1.5.0)
-    - libwebp/webp (= 1.5.0)
-  - libwebp/demux (1.5.0):
-    - libwebp/webp
-  - libwebp/mux (1.5.0):
-    - libwebp/demux
-  - libwebp/sharpyuv (1.5.0)
-  - libwebp/webp (1.5.0):
-    - libwebp/sharpyuv
   - noirc-abi-rn (0.1.0):
     - DoubleConversion
     - glog
@@ -1250,27 +1220,6 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - react-native-worklets-core (1.6.2):
-    - DoubleConversion
-    - glog
-    - hermes-engine
-    - RCT-Folly (= 2024.01.01.00)
-    - RCTRequired
-    - RCTTypeSafety
-    - React-Codegen
-    - React-Core
-    - React-debug
-    - React-Fabric
-    - React-featureflags
-    - React-graphics
-    - React-ImageManager
-    - React-NativeModulesApple
-    - React-RCTFabric
-    - React-rendererdebug
-    - React-utils
-    - ReactCommon/turbomodule/bridging
-    - ReactCommon/turbomodule/core
-    - Yoga
   - React-nativeconfig (0.74.5)
   - React-NativeModulesApple (0.74.5):
     - glog
@@ -1674,17 +1623,6 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - Yoga
-  - SDWebImage (5.19.7):
-    - SDWebImage/Core (= 5.19.7)
-  - SDWebImage/Core (5.19.7)
-  - SDWebImageAVIFCoder (0.11.1):
-    - libavif/core (>= 0.11.0)
-    - SDWebImage (~> 5.10)
-  - SDWebImageSVGCoder (1.7.0):
-    - SDWebImage/Core (~> 5.6)
-  - SDWebImageWebPCoder (0.14.6):
-    - libwebp (~> 1.0)
-    - SDWebImage/Core (~> 5.17)
   - SocketRocket (0.7.0)
   - "sqlite3 (3.45.3+1)":
     - "sqlite3/common (= 3.45.3+1)"
@@ -1701,17 +1639,13 @@ DEPENDENCIES:
   - "EXJSONUtils (from `../../node_modules/.pnpm/expo-json-utils@0.13.1/node_modules/expo-json-utils/ios`)"
   - "EXManifests (from `../../node_modules/.pnpm/expo-manifests@0.14.3_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7._xx6dnyujjgo6gsn3s576gl3qci/node_modules/expo-manifests/ios`)"
   - "Expo (from `../../node_modules/.pnpm/expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28.5__react-native@0.7_svfh7fcpcs6veay2kjxcztukuu/node_modules/expo`)"
-  - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@12.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._fwktpceunzpkmydbd4sp2bnjqu/node_modules/expo-asset/ios`)"
+  - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@10.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._bqz24nt6qsaua4ge26gubd5lje/node_modules/expo-asset/ios`)"
   - "ExpoClipboard (from `../../node_modules/.pnpm/expo-clipboard@6.0.3_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.2_xrxpfhqu7tgbu2te5a4k5ujnc4/node_modules/expo-clipboard/ios`)"
   - "ExpoFileSystem (from `../../node_modules/.pnpm/expo-file-system@17.0.1_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@_fgw2fywtydi73dj46cj6rdu2ra/node_modules/expo-file-system/ios`)"
   - "ExpoFont (from `../../node_modules/.pnpm/expo-font@12.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28.5_z3wdtvwtmnn2fn2yskgnhujemy/node_modules/expo-font/ios`)"
-  - "ExpoHaptics (from `../../node_modules/.pnpm/expo-haptics@13.0.1_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28_mcw5mj2vqvg2n5vnqzknvknpfu/node_modules/expo-haptics/ios`)"
-  - "ExpoImage (from `../../node_modules/.pnpm/expo-image@1.12.15_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._xuuwqfuxqazfpeewlxdddqiaau/node_modules/expo-image/ios`)"
   - "ExpoKeepAwake (from `../../node_modules/.pnpm/expo-keep-awake@13.0.2_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7_x26l5czmc657awl46bwq6yuvpm/node_modules/expo-keep-awake/ios`)"
   - "ExpoLinearGradient (from `../../node_modules/.pnpm/expo-linear-gradient@13.0.2_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+c_gzdjjhvqhytgmpdpgmpq43wrai/node_modules/expo-linear-gradient/ios`)"
-  - "ExpoLinking (from `../../node_modules/.pnpm/expo-linking@7.0.5_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._mdwy57yoerkhvostnyjgyg24my/node_modules/expo-linking/ios`)"
   - "ExpoModulesCore (from `../../node_modules/.pnpm/expo-modules-core@1.12.26/node_modules/expo-modules-core`)"
-  - "ExpoSystemUI (from `../../node_modules/.pnpm/expo-system-ui@4.0.9_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.2_hlxcqjzsbo2z36w56ehv6eqt4e/node_modules/expo-system-ui/ios`)"
   - "ExpoWebBrowser (from `../../node_modules/.pnpm/expo-web-browser@14.0.2_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@_zkdvfufsjegagj5f6zdnaalzcq/node_modules/expo-web-browser/ios`)"
   - "EXSplashScreen (from `../../node_modules/.pnpm/expo-splash-screen@0.27.7_expo-modules-autolinking@1.11.3_expo@51.0.39_@babel+core@7.28.5_@ba_j4aamfuzsnvmvtehej56c7ck7u/node_modules/expo-splash-screen/ios`)"
   - "EXStructuredHeaders (from `../../node_modules/.pnpm/expo-structured-headers@3.8.0/node_modules/expo-structured-headers/ios`)"
@@ -1753,7 +1687,6 @@ DEPENDENCIES:
   - "react-native-netinfo (from `../node_modules/@react-native-community/netinfo`)"
   - react-native-quick-crypto (from `../node_modules/react-native-quick-crypto`)
   - react-native-safe-area-context (from `../node_modules/react-native-safe-area-context`)
-  - react-native-worklets-core (from `../node_modules/react-native-worklets-core`)
   - React-nativeconfig (from `../node_modules/react-native/ReactCommon`)
   - React-NativeModulesApple (from `../node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios`)
   - React-perflogger (from `../node_modules/react-native/ReactCommon/reactperflogger`)
@@ -1788,15 +1721,8 @@ DEPENDENCIES:
 
 SPEC REPOS:
   trunk:
-    - libavif
-    - libdav1d
-    - libwebp
     - OpenSSL-Universal
     - ReachabilitySwift
-    - SDWebImage
-    - SDWebImageAVIFCoder
-    - SDWebImageSVGCoder
-    - SDWebImageWebPCoder
     - SocketRocket
     - sqlite3
 
@@ -1820,27 +1746,19 @@ EXTERNAL SOURCES:
   Expo:
     :path: "../../node_modules/.pnpm/expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28.5__react-native@0.7_svfh7fcpcs6veay2kjxcztukuu/node_modules/expo"
   ExpoAsset:
-    :path: "../../node_modules/.pnpm/expo-asset@12.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._fwktpceunzpkmydbd4sp2bnjqu/node_modules/expo-asset/ios"
+    :path: "../../node_modules/.pnpm/expo-asset@10.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._bqz24nt6qsaua4ge26gubd5lje/node_modules/expo-asset/ios"
   ExpoClipboard:
     :path: "../../node_modules/.pnpm/expo-clipboard@6.0.3_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.2_xrxpfhqu7tgbu2te5a4k5ujnc4/node_modules/expo-clipboard/ios"
   ExpoFileSystem:
     :path: "../../node_modules/.pnpm/expo-file-system@17.0.1_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@_fgw2fywtydi73dj46cj6rdu2ra/node_modules/expo-file-system/ios"
   ExpoFont:
     :path: "../../node_modules/.pnpm/expo-font@12.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28.5_z3wdtvwtmnn2fn2yskgnhujemy/node_modules/expo-font/ios"
-  ExpoHaptics:
-    :path: "../../node_modules/.pnpm/expo-haptics@13.0.1_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28_mcw5mj2vqvg2n5vnqzknvknpfu/node_modules/expo-haptics/ios"
-  ExpoImage:
-    :path: "../../node_modules/.pnpm/expo-image@1.12.15_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._xuuwqfuxqazfpeewlxdddqiaau/node_modules/expo-image/ios"
   ExpoKeepAwake:
     :path: "../../node_modules/.pnpm/expo-keep-awake@13.0.2_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7_x26l5czmc657awl46bwq6yuvpm/node_modules/expo-keep-awake/ios"
   ExpoLinearGradient:
     :path: "../../node_modules/.pnpm/expo-linear-gradient@13.0.2_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+c_gzdjjhvqhytgmpdpgmpq43wrai/node_modules/expo-linear-gradient/ios"
-  ExpoLinking:
-    :path: "../../node_modules/.pnpm/expo-linking@7.0.5_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._mdwy57yoerkhvostnyjgyg24my/node_modules/expo-linking/ios"
   ExpoModulesCore:
     :path: "../../node_modules/.pnpm/expo-modules-core@1.12.26/node_modules/expo-modules-core"
-  ExpoSystemUI:
-    :path: "../../node_modules/.pnpm/expo-system-ui@4.0.9_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.2_hlxcqjzsbo2z36w56ehv6eqt4e/node_modules/expo-system-ui/ios"
   ExpoWebBrowser:
     :path: "../../node_modules/.pnpm/expo-web-browser@14.0.2_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@_zkdvfufsjegagj5f6zdnaalzcq/node_modules/expo-web-browser/ios"
   EXSplashScreen:
@@ -1920,8 +1838,6 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native-quick-crypto"
   react-native-safe-area-context:
     :path: "../node_modules/react-native-safe-area-context"
-  react-native-worklets-core:
-    :path: "../node_modules/react-native-worklets-core"
   React-nativeconfig:
     :path: "../node_modules/react-native/ReactCommon"
   React-NativeModulesApple:
@@ -1995,17 +1911,13 @@ SPEC CHECKSUMS:
   EXJSONUtils: 30c17fd9cc364d722c0946a550dfbf1be92ef6a4
   EXManifests: ebb7f551c340c0d06f3ecd9ae662e418bf68417c
   Expo: ed0a748eb6be0efd2c3df7f6de3f3158a14464c9
-  ExpoAsset: d839c8eae8124470332408427327e8f88beb2dfd
+  ExpoAsset: 286fee7ba711ce66bf20b315e68106b13b8629fc
   ExpoClipboard: 243e22ff4161bbffcd3d2db469ae860ddc1156be
   ExpoFileSystem: 2988caaf68b7cb706e36d382829d99811d9d76a5
   ExpoFont: 38dddf823e32740c2a9f37c926a33aeca736b5c4
-  ExpoHaptics: 9f47be324f691b6291c17c216189ab832d1a4d69
-  ExpoImage: c2cc25b50fc9e8f49bc6ce0405cf6a61e584d090
   ExpoKeepAwake: dd02e65d49f1cfd9194640028ae2857e536eb1c9
   ExpoLinearGradient: 4c44b3803b441724874b232e6520b51ca6a50db1
-  ExpoLinking: 8d12bee174ba0cdf31239706578e29e74a417402
   ExpoModulesCore: f680aa88662248011bc8149abebff87c8907509a
-  ExpoSystemUI: b82a45cf0f6a4fa18d07c46deba8725dd27688b4
   ExpoWebBrowser: a212e6b480d8857d3e441fba51e0c968333803b3
   EXSplashScreen: 3bc01f8acf71e1956d8cfab35a1bc185d1f53413
   EXStructuredHeaders: cb8d1f698e144f4c5547b4c4963e1552f5d2b457
@@ -2015,9 +1927,6 @@ SPEC CHECKSUMS:
   fmt: 4c2741a687cc09f0634a2e2c72a838b99f1ff120
   glog: fdfdfe5479092de0c4bdbebedd9056951f092c4f
   hermes-engine: 8c1577f3fdb849cbe7729c2e7b5abc4b845e88f8
-  libavif: 84bbb62fb232c3018d6f1bab79beea87e35de7b7
-  libdav1d: 23581a4d8ec811ff171ed5e2e05cd27bad64c39f
-  libwebp: 02b23773aedb6ff1fd38cec7a77b81414c6842a8
   noirc-abi-rn: 8c8f6a85ebb429bf9a7e53a6f0146a4bffe18511
   op-sqlite: 1bd5163741adc98c32bd2063d5f328838996cec3
   OpenSSL-Universal: 6082b0bf950e5636fe0d78def171184e2b3899c2
@@ -2050,7 +1959,6 @@ SPEC CHECKSUMS:
   react-native-netinfo: cec9c4e86083cb5b6aba0e0711f563e2fbbff187
   react-native-quick-crypto: 32d60d62dbb8469370d746ab622f9404bc7dffa9
   react-native-safe-area-context: 40152ab788eaf1d1185891c1b43424ce66f10985
-  react-native-worklets-core: 455524042a55e44efca383c8c5b583bf319c27b2
   React-nativeconfig: ba9a2e54e2f0882cf7882698825052793ed4c851
   React-NativeModulesApple: 84aaad2b0e546d7b839837ca537f6e72804a4cad
   React-perflogger: ed4e0c65781521e0424f2e5e40b40cc7879d737e
@@ -2081,14 +1989,10 @@ SPEC CHECKSUMS:
   RNScreens: 1590d16a14367dca37e3d30308d73344a5987266
   RNSVG: 59effd3aa757aeb21dc73052388efb4e6f86bab6
   RNVectorIcons: c2a2239d9cb1534191828235d774209a86d038f6
-  SDWebImage: 8a6b7b160b4d710e2a22b6900e25301075c34cb3
-  SDWebImageAVIFCoder: afe194a084e851f70228e4be35ef651df0fc5c57
-  SDWebImageSVGCoder: 15a300a97ec1c8ac958f009c02220ac0402e936c
-  SDWebImageWebPCoder: e38c0a70396191361d60c092933e22c20d5b1380
   SocketRocket: abac6f5de4d4d62d24e11868d7a2f427e0ef940d
   sqlite3: 02d1f07eaaa01f80a1c16b4b31dfcbb3345ee01a
   Yoga: 950bbfd7e6f04790fdb51149ed51df41f329fcc8
 
-PODFILE CHECKSUM: ad8b75df9721499ac590d04cdaf39e3b8fe378db
+PODFILE CHECKSUM: e342bed9df04168c5f697375d80dda36695411b4
 
 COCOAPODS: 1.16.2
