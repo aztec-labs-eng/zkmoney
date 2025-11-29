@@ -7,6 +7,7 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   getObsidionDeployerFPCWallet,
+  IContractServiceStorage,
   MYSC_CONTRACTS_DATA,
   ObsidionWallet,
 } from "@obsidion/sdk"
@@ -31,6 +32,7 @@ interface ResetConfirmationState {
 }
 
 export const useContractService = (
+  storage: IContractServiceStorage,
   useHardcodedArtifact: boolean,
   useLocalArtifactForToken: boolean,
 ) => {
@@ -53,6 +55,7 @@ export const useContractService = (
         console.log("initializing contract service: ", network)
         setContractService(
           ContractService.getInstance(
+            storage,
             obsidionWallet.node,
             obsidionWallet.pxe,
             network.type as any,
@@ -107,7 +110,7 @@ export const useContractService = (
     if (!contractService || !storageAdapter) return
 
     const detectVersionBump = async () => {
-      const currentLocalVersion = contractService.getVersion()
+      const currentLocalVersion = await contractService.getVersion()
       const versionBump = getVersionBump(currentLocalVersion, CONTRACT_SERVICE_VERSION)
       setVersionToBump(versionBump)
     }
@@ -180,7 +183,7 @@ export const useContractService = (
         const obsidionDeployerFPCSigningKey =
           contractData.signingKey?.[contractService.getActiveNetwork()]
         if (obsidionDeployerFPCSigningKey) {
-          const currentObsidionDeployerFPCSigningKey = contractService.getMyscContractData(
+          const currentObsidionDeployerFPCSigningKey = await contractService.getMyscContractData(
             MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
           )
           if (
@@ -242,27 +245,30 @@ export const useContractService = (
     let obsidionDeployedUpdated = false
     if (contractsChanged.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
       obsidionDeployedUpdated = true
-      contractService.removeContract(DEFAULT_CONTRACTS.obsidionDeployerFPC)
-      contractService.setMyscContractData(MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey, "")
+      await await contractService.removeContract(DEFAULT_CONTRACTS.obsidionDeployerFPC)
+      await contractService.setMyscContractData(
+        MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+        "",
+      )
     }
 
     // email registry
     if (obsidionDeployedUpdated || contractsChanged.includes(DEFAULT_CONTRACTS.emailRegistry)) {
       await EmailStorage.get().clear()
       await LastJwkIdUpdateStorage.get().clear()
-      contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
+      await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
     }
 
     // identity registry
     if (obsidionDeployedUpdated || contractsChanged.includes(DEFAULT_CONTRACTS.identityRegistry)) {
       await IdentityStorage.get().clear()
-      contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
+      await contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
     }
 
     // email payment / account escrow
     if (contractsChanged.includes(DEFAULT_CONTRACTS.accountEscrow)) {
-      contractService.removeContract(DEFAULT_CONTRACTS.accountEscrow)
-      contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, false)
+      await contractService.removeContract(DEFAULT_CONTRACTS.accountEscrow)
+      await contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, false)
     }
 
     // token
@@ -272,13 +278,13 @@ export const useContractService = (
     ) {
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
-      contractService.removeContract(DEFAULT_CONTRACTS.WETH)
-      contractService.removeContract(DEFAULT_CONTRACTS.DAI)
-      contractService.removeContract(DEFAULT_CONTRACTS.USDC)
-      contractService.removeContract(DEFAULT_CONTRACTS.tokenDripper)
+      await contractService.removeContract(DEFAULT_CONTRACTS.WETH)
+      await contractService.removeContract(DEFAULT_CONTRACTS.DAI)
+      await contractService.removeContract(DEFAULT_CONTRACTS.USDC)
+      await contractService.removeContract(DEFAULT_CONTRACTS.tokenDripper)
     }
 
-    contractService.setVersion(CONTRACT_SERVICE_VERSION)
+    await contractService.setVersion(CONTRACT_SERVICE_VERSION)
   }
 
   return {

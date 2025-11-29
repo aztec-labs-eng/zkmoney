@@ -142,11 +142,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
             await feeJuicedeployer.setup()
 
-          contractService.setContractAddress(
+          await contractService.setContractAddress(
             DEFAULT_CONTRACTS.obsidionDeployerFPC,
             obsidionDeployerFPC.getAddress(),
           )
-          contractService.setMyscContractData(
+          await contractService.setMyscContractData(
             MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
             obsidionDeployerFPCSigningKey,
           )
@@ -281,7 +281,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!obsidionWallet || !contractService || !obsidionDeployer) return
 
       try {
-        const myscContractData = contractService.getMyscContractData(
+        const myscContractData = await contractService.getMyscContractData(
           MYSC_CONTRACTS_DATA.burnerContract,
         )
 
@@ -309,7 +309,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           )
           await payToEmailService.initializeBurnerAccount(obsidionDeployer, paymentMethod)
 
-          contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
+          await contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
           setIsBurnerContractInitialized(true)
         } else {
           // Contract already exists, mark as initialized

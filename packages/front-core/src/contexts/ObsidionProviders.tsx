@@ -1,5 +1,4 @@
 import { ReactNode } from "react"
-import { GoogleOAuthProvider } from "@react-oauth/google"
 import {
   UIConfigProvider,
   UseWindowDimensions,
@@ -11,8 +10,11 @@ import {
   UserPreferencesProvider,
   EmailProvider,
   IdentityProvider,
+  useContractServiceContext,
   ObsidionBridgeProvider,
 } from "./"
+import { IStorageAdapter } from "src/backend"
+import { IContractServiceStorage } from "@obsidion/sdk"
 import { UseAuthenticator, UseCommunicator } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
@@ -25,6 +27,8 @@ import { StorageProvider, useStorageContext } from "./useStorageContext"
 export const ObsidionCoreProvider = ({
   children,
   env,
+  storageAdapter,
+  contractServiceStorage,
   useHardcodedArtifact,
   useLocalArtifactForToken,
   useWindowDimensions,
@@ -32,6 +36,8 @@ export const ObsidionCoreProvider = ({
 }: {
   children: ReactNode
   env: string
+  storageAdapter: IStorageAdapter
+  contractServiceStorage: IContractServiceStorage
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
   useWindowDimensions: UseWindowDimensions
@@ -39,8 +45,9 @@ export const ObsidionCoreProvider = ({
 }) => {
   return (
     <UIConfigProvider useWindowDimensions={useWindowDimensions} useThemeSystem={useThemeSystem}>
-      <StorageProvider env={env}>
+      <StorageProvider env={env} storageAdapter={storageAdapter}>
         <ObsidionCoreProviderInner
+          contractServiceStorage={contractServiceStorage}
           useHardcodedArtifact={useHardcodedArtifact}
           useLocalArtifactForToken={useLocalArtifactForToken}
         >
@@ -53,10 +60,12 @@ export const ObsidionCoreProvider = ({
 
 const ObsidionCoreProviderInner = ({
   children,
+  contractServiceStorage,
   useHardcodedArtifact,
   useLocalArtifactForToken,
 }: {
   children: ReactNode
+  contractServiceStorage: IContractServiceStorage
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
 }) => {
@@ -65,6 +74,7 @@ const ObsidionCoreProviderInner = ({
   return (
     <AztecProvider>
       <ContractServiceProvider
+        storage={contractServiceStorage}
         useHardcodedArtifact={useHardcodedArtifact}
         useLocalArtifactForToken={useLocalArtifactForToken}
       >
@@ -96,19 +106,23 @@ export const ObsidionAppProvider = ({
   useAuthenticator: UseAuthenticator
   useCommunicator: UseCommunicator
 }) => {
+  const { contractService } = useContractServiceContext()
+  if (!contractService) return null
+
   return (
-    <GoogleOAuthProvider clientId={googleClientId}>
-      <ObsidionBridgeProvider isPopup={false}>
-        <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
-          <AssetProvider useCommunicator={useCommunicator}>
-            <UserPreferencesProvider>
-              <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
-                <IdentityProvider>{children}</IdentityProvider>
-              </EmailProvider>
-            </UserPreferencesProvider>
-          </AssetProvider>
-        </AccountProvider>
-      </ObsidionBridgeProvider>
-    </GoogleOAuthProvider>
+    //  <GoogleOAuthProvider clientId={googleClientId}>
+    // <ObsidionBridgeProvider isPopup={false}>
+    <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
+      <AssetProvider useCommunicator={useCommunicator}>
+        <UserPreferencesProvider>
+          <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
+            {/* <IdentityProvider>{children}</IdentityProvider> */}
+            {children}
+          </EmailProvider>
+        </UserPreferencesProvider>
+      </AssetProvider>
+    </AccountProvider>
+    // </ObsidionBridgeProvider>
+    // </GoogleOAuthProvider>
   )
 }

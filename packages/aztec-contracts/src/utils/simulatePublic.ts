@@ -8,7 +8,20 @@ import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
 import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
 import { assert } from "ts-essentials"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { PrivateToPublicAccumulatedData } from "@aztec/stdlib/kernel"
+import { HashedValues } from "@aztec/stdlib/tx"
+import { makeTuple } from "@aztec/foundation/array"
+import { PublicCallRequest } from "@aztec/stdlib/kernel"
+import { PartialPrivateTailPublicInputsForPublic } from "@aztec/stdlib/kernel"
+import { TxConstantData } from "@aztec/stdlib/tx"
+import { TxContext } from "@aztec/stdlib/tx"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { GasFees } from "@aztec/stdlib/gas"
+import { Gas } from "@aztec/stdlib/gas"
+import { Tx } from "@aztec/stdlib/tx"
+import { ClientIvcProof } from "@aztec/stdlib/proofs"
+import { PrivateKernelTailCircuitPublicInputs } from "@aztec/stdlib/kernel"
+import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
 
 /**
  * Extracts the method name from a function signature
@@ -53,19 +66,6 @@ export async function createTxFromPublicCalls(
   { info, blockHeader }: { info: NodeInfo; blockHeader: BlockHeader },
   calls: FunctionCall[],
 ) {
-  const { Tx, HashedValues } = await import("@aztec/stdlib/tx")
-  const { getVKTreeRoot } = await import("@aztec/noir-protocol-circuits-types/vk-tree")
-  const { PublicCallRequest } = await import("@aztec/stdlib/kernel")
-  const { ClientIvcProof } = await import("@aztec/stdlib/proofs")
-  const { Gas, GasFees, GasSettings } = await import("@aztec/stdlib/gas")
-  const { TxConstantData, TxContext } = await import("@aztec/stdlib/tx")
-  const { makeTuple } = await import("@aztec/foundation/array")
-  const {
-    PrivateKernelTailCircuitPublicInputs,
-    PartialPrivateTailPublicInputsForPublic,
-    PrivateToPublicAccumulatedData,
-  } = await import("@aztec/stdlib/kernel")
-
   const emptyRad = PrivateToPublicAccumulatedData.empty()
   assert(
     calls.length <= emptyRad.publicCallRequests.length,
@@ -113,7 +113,6 @@ export async function createTxFromPublicCalls(
       }),
     ),
     getVKTreeRoot(), // can't be Fr.zero()?
-    // protocolContractTreeRoot,
     Fr.zero(),
   )
 

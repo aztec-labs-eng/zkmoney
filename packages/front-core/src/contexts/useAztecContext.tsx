@@ -57,18 +57,22 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     if (pxe) return // Already initialized
 
     const network = currentNetwork
+    console.log("network", network)
     if (!network) return
+    console.log("network found")
 
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
     const isProd = network.type === NETWORK.TESTNET
+    console.log("isProd", isProd)
     try {
-      console.time("createPXEService")
+      // console.time("createPXEService")
 
       // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
       const node = createAztecNodeClient(network.nodeUrl)
       setAztecNode(node)
+      console.log("node created")
 
       let newPxe: PXE | null = null
       if (network.pxeUrl !== "") {
@@ -76,8 +80,6 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       } else {
         // Create browser-compatible PXE using client/lazy (imported at top)
         const pxeConfig = Object.assign(getPXEConfig(), {
-          // proverEnabled: isProd,
-
           // temp-disable proving for now
           // Error: Failed to verify the generated proof!
           proverEnabled: false,
@@ -115,9 +117,25 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       setNetworkStatus("stable")
       return newPxe
     } catch (error) {
-      console.error("Error initializing PXE", error)
+      // console.error("Error initializing PXE", error)
+      // setNetworkStatus("unstable")
+      // throw error // Propagate the error so callers know initialization failed
+      console.error("Error initializing PXE")
+      console.error("Error type:", error?.constructor?.name)
+
+      // Log all enumerable properties of the error
+      if (error && typeof error === "object") {
+        console.error(
+          "Error properties:",
+          JSON.stringify(error, Object.getOwnPropertyNames(error), 2),
+        )
+      }
+
+      // Also log the raw error
+      console.error("Raw error:", error)
+
       setNetworkStatus("unstable")
-      throw error // Propagate the error so callers know initialization failed
+      throw error
     }
   }
 

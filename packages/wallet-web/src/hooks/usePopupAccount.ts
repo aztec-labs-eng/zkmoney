@@ -31,7 +31,7 @@ export const usePopupAccount = () => {
   // Start PXE initialization as soon as component mounts
   useEffect(() => {
     if (!pxe && !pxeInitPromise && currentNetwork) {
-      console.time("initPopup")
+      // console.time("initPopup")
       const promise = initializePXE()
       setPxeInitPromise(promise)
     }

@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "wallet-mobile",
+    "slug": "wallet-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "walletmobile",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.anonymous.walletmobile"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "ENV": "production",
+      "USE_HARDCODED_ARTIFACT": "false",
+      "USE_LOCAL_ARTIFACT_FOR_TOKEN": "false",
+      "STORE_SECRET_KEY_TO_LOCAL_STORAGE": "false",
+      "PXE_URL": "http://localhost:8080"
+    }
+  }
+}

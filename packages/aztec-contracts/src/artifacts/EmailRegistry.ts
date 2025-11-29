@@ -95,7 +95,7 @@ export class EmailRegistryContract extends ContractBase {
       opts.wallet,
       opts.artifact,
       (address, w) => EmailRegistryContract.at(address, opts.artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
   }

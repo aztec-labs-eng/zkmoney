@@ -52,7 +52,6 @@ export class ObsidionWallet extends TestWallet {
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
-
     const pxe = await createPXE(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)
   }

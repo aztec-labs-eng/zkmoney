@@ -1,2 +1,7 @@
 packages:
-  - packages/*
+  - packages/aztec-contracts
+  - packages/example-app
+  - packages/front-core
+  - packages/backend
+  - packages/wallet-web
+  # Mobile packages are managed by nested monorepo at packages/mobile/

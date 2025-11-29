@@ -1,0 +1,39 @@
+{
+  "name": "@aztec/noir-noirc_abi",
+  "version": "0.1.0",
+  "description": "React Native native module exposing Noir ABI functions for mobile.",
+  "type": "module",
+  "main": "./dest/index.js",
+  "types": "./dest/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dest/index.d.ts",
+      "default": "./dest/index.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dest tsconfig.tsbuildinfo && tsc",
+    "build:ios": "sh ./Scripts/build-noirc-abi-dev-cache.sh ios",
+    "build:ios:sim": "sh ./Scripts/build-noirc-abi-dev-cache.sh ios_sim",
+    "build:mac": "sh ./Scripts/build-noirc-abi-dev-cache.sh mac",
+    "build:native": "sh ./Scripts/build-noirc-abi-dev-cache.sh ios_sim && sh ./Scripts/build-noirc-abi-dev-cache.sh ios",
+    "clean": "rm -rf dest tsconfig.tsbuildinfo XCFrameworks",
+    "test": "echo 'No tests yet'"
+  },
+  "peerDependencies": {
+    "react": "^18",
+    "react-native": "^0.74"
+  },
+  "dependencies": {
+    "msgpackr": "^1.11.5",
+    "tslib": "^2.4.0"
+  },
+  "devDependencies": {
+    "react-native": "0.74.5", 
+    "react": "18.2.0",
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}
+
+

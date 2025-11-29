@@ -10,7 +10,6 @@ import {
   NetworkStorage,
   TokenStorage,
   UserPreferencesStorage,
-  WebStorageAdapter,
   SelectedAssetStorage,
   TxServiceStorage,
   UIConfigStorage,
@@ -19,30 +18,30 @@ import {
   TokenPriceStorage,
 } from "src/backend"
 
-export const useStorage = (env: string) => {
+export const useStorage = (env: string, _storageAdapter: IStorageAdapter) => {
   const [storageAdapter, setStorageAdapter] = useState<IStorageAdapter | null>(null)
   useEffect(() => {
     const initStorage = async () => {
+      console.log("initStorage...")
+      console.log("env", env)
       if (storageAdapter || !env) return
 
-      // make this conditional on env, e.g. mobile -> MobileStorageAdapter, web -> WebStorageAdapter
-      const webStorage = new WebStorageAdapter()
-      UIConfigStorage.get(webStorage)
-      NetworkStorage.get(webStorage, env)
-      AccountStorage.get(webStorage)
-      BalanceStorage.get(webStorage)
-      EmailStorage.get(webStorage)
-      TokenStorage.get(webStorage)
-      AddressBookStorage.get(webStorage)
-      ConnectionStorage.get(webStorage)
-      IdentityStorage.get(webStorage)
-      UserPreferencesStorage.get(webStorage)
-      LastJwkIdUpdateStorage.get(webStorage)
-      TxServiceStorage.get(webStorage)
-      SelectedAssetStorage.get(webStorage)
-      SecretKeyStorage.get(webStorage)
-      TokenPriceStorage.get(webStorage)
-      setStorageAdapter(webStorage)
+      UIConfigStorage.get(_storageAdapter)
+      NetworkStorage.get(_storageAdapter, env)
+      AccountStorage.get(_storageAdapter)
+      BalanceStorage.get(_storageAdapter)
+      EmailStorage.get(_storageAdapter)
+      TokenStorage.get(_storageAdapter)
+      AddressBookStorage.get(_storageAdapter)
+      ConnectionStorage.get(_storageAdapter)
+      IdentityStorage.get(_storageAdapter)
+      UserPreferencesStorage.get(_storageAdapter)
+      LastJwkIdUpdateStorage.get(_storageAdapter)
+      TxServiceStorage.get(_storageAdapter)
+      SelectedAssetStorage.get(_storageAdapter)
+      SecretKeyStorage.get(_storageAdapter)
+      TokenPriceStorage.get(_storageAdapter)
+      setStorageAdapter(_storageAdapter)
     }
     initStorage()
   }, [storageAdapter])

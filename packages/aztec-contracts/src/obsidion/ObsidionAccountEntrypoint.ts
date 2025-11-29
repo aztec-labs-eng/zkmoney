@@ -57,9 +57,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     // Global tx options
     const { cancellable, txNonce, feePaymentMethodOptions } = options
-    console.log("cancellable: ", cancellable)
-    console.log("txNonce: ", txNonce)
-    console.log("feePaymentMethodOptions: ", feePaymentMethodOptions)
 
     // Encode the calls for the app
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
@@ -95,8 +92,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
           ...Array(4 - intentHashes.length).fill(Fr.ONE),
         ]),
       )
-
-      console.log("capsules: ", capsules.length)
 
       payloadHash = await poseidon2HashWithSeparator(
         [appEncodedCallsHash, ...intentHashes],

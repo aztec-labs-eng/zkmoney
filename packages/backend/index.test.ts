@@ -11,7 +11,6 @@ import { ObsidionWallet } from "@obsidion/sdk"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-
 dotenv.config()
 
 // pnpm test index.test.ts
@@ -47,13 +46,13 @@ describe("Backend", async () => {
       uploadArtifacts: false,
       onlyUploadArtifacts: false,
       includes: [
-        // "obsidionDeployerFPC",
-        // "webauthnModule",
-        // "devModule",
-        // "identityRegistry",
-        // "emailRegistry",
-        // "obsidionAccount",
-        // "accountEscrow",
+        "obsidionDeployerFPC",
+        "webauthnModule",
+        "devModule",
+        "identityRegistry",
+        "emailRegistry",
+        "obsidionAccount",
+        "accountEscrow",
       ],
       deployLocalTokens: true,
       // tokenAddresses: {

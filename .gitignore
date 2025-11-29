@@ -4,6 +4,7 @@ trash
 output.json
 note.md
 dist
+dest
 .env
 *storybook.log
 *storybook-static
@@ -20,6 +21,4 @@ packages/wallet-web/public/*.wasm
 
 coverage/
 
-mobile/
-
-# v.3.0.0-devnet.5
+tsconfig.tsbuildinfo
