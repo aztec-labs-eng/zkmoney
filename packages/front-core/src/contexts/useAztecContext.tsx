@@ -8,18 +8,19 @@ import { PXE } from "@aztec/pxe/client/lazy"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createLogger } from "@aztec/foundation/log"
+import { isBrowserEnvironment } from "src/utils"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
-  pxe: PXE | null
-  aztecNode: AztecNode | null
+  // pxe: PXE | null
+  // aztecNode: AztecNode | null
   l1Client: ExtendedViemWalletClient | null
   networkStatus: NetworkStatus | null
   currentNetwork: NetworkConfig | null
   setCurrentNetwork: (network: NetworkConfig) => void
   networks: NetworkConfig[]
   setNetworks: (networks: NetworkConfig[]) => void
-  setPXE: (pxe: PXE | null) => void
+  // setPXE: (pxe: PXE | null) => void
   initializePXE: () => Promise<PXE | undefined>
 }
 
@@ -29,8 +30,8 @@ const AztecContext = createContext<AztecContextProps | undefined>(undefined)
 
 export const AztecProvider = ({ children }: { children: ReactNode }) => {
   const [obsidionWallet, setObsidionWallet] = useState<ObsidionWallet | undefined>()
-  const [pxe, setPXE] = useState<PXE | null>(null)
-  const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
+  // const [pxe, setPXE] = useState<PXE | null>(null)
+  // const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
   const [l1Client, setL1Client] = useState<ExtendedViemWalletClient | null>(null)
   const [networkStatus, setNetworkStatus] = useState<NetworkStatus | null>(null)
 
@@ -54,7 +55,9 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
   // Create a separate function to initialize PXE that can be called directly
   const initializePXE = async () => {
-    if (pxe) return // Already initialized
+    // if (pxe) return // Already initialized
+
+    if (obsidionWallet) return // Already initialized
 
     const network = currentNetwork
     console.log("network", network)
@@ -71,7 +74,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
       // const node = createAztecNodeClient(network.nodeUrl, {}, fetch)
       const node = createAztecNodeClient(network.nodeUrl)
-      setAztecNode(node)
+      // setAztecNode(node)
       console.log("node created")
 
       let newPxe: PXE | null = null
@@ -79,10 +82,12 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         throw new Error("PXE URL should be empty")
       } else {
         // Create browser-compatible PXE using client/lazy (imported at top)
+        // Workaround: Browser environments have proving issues, so we disable it
+        // Mobile environments work fine, so we enable proving in production
+        const proverEnabled = isBrowserEnvironment() ? false : isProd
+
         const pxeConfig = Object.assign(getPXEConfig(), {
-          // temp-disable proving for now
-          // Error: Failed to verify the generated proof!
-          proverEnabled: false,
+          proverEnabled,
           dataDirectory: network.name,
           l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
         })
@@ -92,7 +97,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
           loggers: {
             pxe: createLogger("pxe"),
             store: createLogger("pxe:store"),
-            prover: createLogger("pxe:prover"), // This shows witness generation timing
+            prover: createLogger("pxe:prover"), // This shows witness generation timing *somehow it doesnt work now
           },
         })
         newPxe = obsidionWallet.pxe
@@ -143,15 +148,15 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
     <AztecContext.Provider
       value={{
         obsidionWallet,
-        pxe,
-        aztecNode,
+        // pxe,
+        // aztecNode,
         l1Client,
         networkStatus,
         currentNetwork,
         setCurrentNetwork,
         networks,
         setNetworks,
-        setPXE,
+        // setPXE,
         initializePXE,
       }}
     >

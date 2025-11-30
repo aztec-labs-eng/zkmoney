@@ -21,7 +21,7 @@ const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 export function AddressBook() {
   // hooks
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { getEmailForAddress, lookupEmailAddress, lookupEmailAdressRaw } = useEmailContext()
   const { checkOtherUserZkID } = useIdentityContext()
   const { addContact, getContacts, removeContact } = useAddressBook()
@@ -332,10 +332,10 @@ export function AddressBook() {
     }
 
     // Run sync when dependencies change, but respect time throttling
-    if (pxe) {
+    if (obsidionWallet) {
       performAutomaticSync()
     }
-  }, [pxe, updateZKPassportStatus, updateEmailEntries])
+  }, [obsidionWallet, updateZKPassportStatus, updateEmailEntries])
 
   const handleCreateEntry = async (
     name: string,
@@ -381,7 +381,7 @@ export function AddressBook() {
   }
 
   const handleModifyEntry = async (index: number) => {
-    if (editingIndex === null || !pxe) return
+    if (editingIndex === null || !obsidionWallet) return
 
     const updatedEntry: AddressEntry = {
       name: editedName.trim(),

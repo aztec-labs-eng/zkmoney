@@ -18,6 +18,7 @@ import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import {
   ContractService,
   getSponsoredFPCInstance,
+  IContractServiceStorage,
   ObsidionWallet,
   TokenContract,
 } from "../../src/index.js"
@@ -53,10 +54,14 @@ const getDripperArtifact = async () => {
   return artifact
 }
 
-export const getContractService = (wallet: ObsidionWallet, obsidionDeployerFPC?: AztecAddress) => {
+export const getContractService = (
+  storage: IContractServiceStorage,
+  wallet: ObsidionWallet,
+  obsidionDeployerFPC?: AztecAddress,
+) => {
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
 
-  const contractService = ContractService.getInstance(wallet.node, wallet.pxe, "sandbox", {
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
     useHardcodedArtifact: isLocalArtifact,
     useLocalArtifactForToken: isLocalArtifact,
   })

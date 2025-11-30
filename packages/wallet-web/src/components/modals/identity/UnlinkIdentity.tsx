@@ -15,7 +15,7 @@ interface UnlinkIdentityProps {
 
 export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [identityUnlinked, setIdentityUnlinked] = useState(false)
   const [showQRCode, setShowQRCode] = useState(false)
@@ -67,7 +67,7 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
   }
 
   const handleUnlinkIdentity = async () => {
-    if (!identityRegistryService || !obsidionAccount || !pxe) {
+    if (!identityRegistryService || !obsidionAccount || !obsidionWallet) {
       return
     }
 

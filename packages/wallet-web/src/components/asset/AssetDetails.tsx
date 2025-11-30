@@ -41,7 +41,8 @@ type SendTokenInput = {
 export function AssetDetails() {
   const { selectedAction, updateSelectedAction } = useUIConfigContext()
   const { obsidionAccount } = useAccountContext()
-  const { aztecNode } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
+  const aztecNode = obsidionWallet?.node
   const { loadAssets, selectedAsset, saveSelectedAsset, assets, tokenService } = useAssetContext()
   const { sendTxHash, isLoading, error, setError, setSendTxHash, sendToken } = useTokenAction(
     tokenService ?? null,

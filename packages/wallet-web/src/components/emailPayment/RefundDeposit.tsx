@@ -31,7 +31,7 @@ export function RefundDeposit({
   onCancel,
 }: RefundDepositProps) {
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { payToEmailService, isProcessing, refundPayment, markTransactionAsClaimed } =
     usePayToEmail()
 
@@ -41,7 +41,7 @@ export function RefundDeposit({
   const handleRefundDeposit = async () => {
     console.log("[RefundDeposit] Refund button clicked")
 
-    if (!obsidionAccount || !pxe) {
+    if (!obsidionAccount || !obsidionWallet) {
       const errorMsg = "Wallet not connected. Please connect your wallet and try again."
       console.error(`[RefundDeposit] ${errorMsg}`)
       setError(errorMsg)

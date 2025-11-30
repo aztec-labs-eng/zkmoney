@@ -30,7 +30,6 @@ import { GasSettings } from "@aztec/stdlib/gas"
 export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { obsidionWallet } = useAztecContext()
   const { createAccount, accountExists, setObsidionAccount } = useAccountContext()
-  const { pxe } = useAztecContext()
   const { emailRegistryService, nonce, decodeEmail, autoLookupEmailAddress } = useEmailContext()
   const { registerEmailInBackground } = useAccountCreateModal()
 
@@ -283,7 +282,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
   }
 
   const handleGoogleSuccess = async (credentialResponse: any) => {
-    if (!pxe || !emailRegistryService) {
+    if (!obsidionWallet || !emailRegistryService) {
       setError("Email registry not initialized")
       return
     }
@@ -584,7 +583,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
 
             {/* Create Account Button */}
             <button
-              disabled={!pxe}
+              disabled={!obsidionWallet}
               onClick={() => {
                 if (isImportAccount) {
                   handleImportAccount()
@@ -594,7 +593,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
               }}
               className="w-full px-4 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 dark:bg-blue-600 dark:hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center mt-6"
             >
-              {(isLoading && status) || !pxe ? (
+              {(isLoading && status) || !obsidionWallet ? (
                 <>
                   <Loader2 className="w-5 h-5 mr-2 animate-spin" />
                   {status}

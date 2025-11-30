@@ -55,7 +55,7 @@ PODS:
     - ExpoModulesCore
   - Expo (51.0.39):
     - ExpoModulesCore
-  - ExpoAsset (10.0.10):
+  - ExpoAsset (12.0.10):
     - ExpoModulesCore
   - ExpoClipboard (6.0.3):
     - ExpoModulesCore
@@ -1639,7 +1639,7 @@ DEPENDENCIES:
   - "EXJSONUtils (from `../../node_modules/.pnpm/expo-json-utils@0.13.1/node_modules/expo-json-utils/ios`)"
   - "EXManifests (from `../../node_modules/.pnpm/expo-manifests@0.14.3_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7._xx6dnyujjgo6gsn3s576gl3qci/node_modules/expo-manifests/ios`)"
   - "Expo (from `../../node_modules/.pnpm/expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28.5__react-native@0.7_svfh7fcpcs6veay2kjxcztukuu/node_modules/expo`)"
-  - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@10.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._bqz24nt6qsaua4ge26gubd5lje/node_modules/expo-asset/ios`)"
+  - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@12.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._fwktpceunzpkmydbd4sp2bnjqu/node_modules/expo-asset/ios`)"
   - "ExpoClipboard (from `../../node_modules/.pnpm/expo-clipboard@6.0.3_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.2_xrxpfhqu7tgbu2te5a4k5ujnc4/node_modules/expo-clipboard/ios`)"
   - "ExpoFileSystem (from `../../node_modules/.pnpm/expo-file-system@17.0.1_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@_fgw2fywtydi73dj46cj6rdu2ra/node_modules/expo-file-system/ios`)"
   - "ExpoFont (from `../../node_modules/.pnpm/expo-font@12.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28.5_z3wdtvwtmnn2fn2yskgnhujemy/node_modules/expo-font/ios`)"
@@ -1746,7 +1746,7 @@ EXTERNAL SOURCES:
   Expo:
     :path: "../../node_modules/.pnpm/expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28.5__react-native@0.7_svfh7fcpcs6veay2kjxcztukuu/node_modules/expo"
   ExpoAsset:
-    :path: "../../node_modules/.pnpm/expo-asset@10.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._bqz24nt6qsaua4ge26gubd5lje/node_modules/expo-asset/ios"
+    :path: "../../node_modules/.pnpm/expo-asset@12.0.10_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.28._fwktpceunzpkmydbd4sp2bnjqu/node_modules/expo-asset/ios"
   ExpoClipboard:
     :path: "../../node_modules/.pnpm/expo-clipboard@6.0.3_expo@51.0.39_@babel+core@7.28.5_@babel+preset-env@7.28.5_@babel+core@7.2_xrxpfhqu7tgbu2te5a4k5ujnc4/node_modules/expo-clipboard/ios"
   ExpoFileSystem:
@@ -1911,7 +1911,7 @@ SPEC CHECKSUMS:
   EXJSONUtils: 30c17fd9cc364d722c0946a550dfbf1be92ef6a4
   EXManifests: ebb7f551c340c0d06f3ecd9ae662e418bf68417c
   Expo: ed0a748eb6be0efd2c3df7f6de3f3158a14464c9
-  ExpoAsset: 286fee7ba711ce66bf20b315e68106b13b8629fc
+  ExpoAsset: d839c8eae8124470332408427327e8f88beb2dfd
   ExpoClipboard: 243e22ff4161bbffcd3d2db469ae860ddc1156be
   ExpoFileSystem: 2988caaf68b7cb706e36d382829d99811d9d76a5
   ExpoFont: 38dddf823e32740c2a9f37c926a33aeca736b5c4

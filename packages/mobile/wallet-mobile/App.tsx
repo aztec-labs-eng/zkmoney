@@ -50,17 +50,19 @@ const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
 // Inner component that initializes PXE
 function AppInner() {
   const { storageAdapter } = useStorageContext()
-  const { currentNetwork, initializePXE, setPXE } = useAztecContext()
+  // const { currentNetwork, initializePXE, setPXE } = useAztecContext()
+  const { currentNetwork, initializePXE } = useAztecContext()
 
   useEffect(() => {
     const initPXE = async () => {
       if (currentNetwork !== null) {
         console.log("🔧 [App.tsx] Initializing PXE...")
-        const pxe = await initializePXE()
-        if (pxe) {
-          setPXE(pxe)
-          console.log("✅ [App.tsx] PXE initialized")
-        }
+        await initializePXE()
+        // const pxe = await initializePXE()
+        // if (pxe) {
+        //   setPXE(pxe)
+        //   console.log("✅ [App.tsx] PXE initialized")
+        // }
       }
     }
     initPXE()

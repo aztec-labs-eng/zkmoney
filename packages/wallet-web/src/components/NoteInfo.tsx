@@ -9,7 +9,7 @@ import { LoadingState } from "./noteDiscovery/LoadingState"
 
 export function NoteInfo() {
   const { isVisible, shouldRefetch, resetRefetchFlag } = useNoteVisibility()
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { notes, isLoading, error, handleRefresh, tokenService, obsidionAccount } =
     useNoteDiscovery({
       isVisible,
@@ -20,8 +20,8 @@ export function NoteInfo() {
   const [accountSwitchModalOpen, setAccountSwitchModalOpen] = useState<boolean>(false)
   const [accountCreateModalOpen, setAccountCreateModalOpen] = useState(false)
 
-  if (!pxe) {
-    return <LoadingState message="Loading PXE service..." />
+  if (!obsidionWallet) {
+    return <LoadingState message="Loading wallet..." />
   }
 
   if (!tokenService) {

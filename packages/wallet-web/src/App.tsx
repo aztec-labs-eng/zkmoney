@@ -74,16 +74,18 @@ export default App
 const AppInner = () => {
   const { storageAdapter } = useStorageContext()
   const contractService = useContractServiceContext()
-  const { currentNetwork, initializePXE, setPXE } = useAztecContext()
+  // const { currentNetwork, initializePXE, setPXE } = useAztecContext()
+  const { currentNetwork, initializePXE } = useAztecContext()
 
   useEffect(() => {
     const initPXE = async () => {
       const isPopup = window.location.pathname.includes("sign")
       if (!isPopup && currentNetwork !== null) {
-        const pxe = await initializePXE()
-        if (pxe) {
-          setPXE(pxe)
-        }
+        await initializePXE()
+        // const pxe = await initializePXE()
+        // if (pxe) {
+        //   setPXE(pxe)
+        // }
       }
     }
     initPXE()

@@ -22,3 +22,10 @@ packages/wallet-web/public/*.wasm
 coverage/
 
 tsconfig.tsbuildinfo
+
+# Editor temporary files
+*.swp
+*.swo
+*~
+.*.swp
+.*.swo

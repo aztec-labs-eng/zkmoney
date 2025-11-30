@@ -4,14 +4,13 @@ import react from "@vitejs/plugin-react-swc"
 import { defineConfig, Plugin, ResolvedConfig, loadEnv } from "vite"
 import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
 import { visualizer } from "rollup-plugin-visualizer"
+import checker from "vite-plugin-checker"
 
 // Unfortunate, but needed due to https://github.com/davidmyersdev/vite-plugin-node-polyfills/issues/81
 // Suspected to be because of the monorepo setup
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
-  const plugin = nodePolyfills(options)
   return {
     ...nodePolyfills(options),
-    /* @ts-ignore */
     resolveId(source: string) {
       const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
       if (m) {
@@ -158,6 +157,12 @@ export default defineConfig(() => {
     },
     plugins: [
       react(),
+      checker({
+        typescript: true, // Enable TypeScript checking
+        overlay: {
+          initialIsOpen: false, // Don't show overlay on startup
+        },
+      }),
       nodePolyfillsFix({ include: ["buffer", "path", "url", "tty", "events", "net"] }),
       visualizer({
         filename: "dist/stats.html",
@@ -202,18 +207,6 @@ export default defineConfig(() => {
         transformMixedEsModules: true,
       },
       rollupOptions: {
-        // external: [
-        //   // Mark Node.js built-ins as external - they won't be bundled
-        //   "fs",
-        //   "fs/promises",
-        //   "child_process",
-        //   "net",
-        //   "tty",
-        //   "os",
-        //   "module",
-        //   "async_hooks",
-        //   "node:util",
-        // ],
         onwarn(warning, warn) {
           // Suppress warnings about missing exports from browser-external stubs
           if (

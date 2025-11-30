@@ -14,6 +14,7 @@ import { assert } from "ts-essentials"
 import { useHardcodedArtifact } from "src/utils"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
+import { BrowserContractServiceStorage } from "src/backend"
 
 // TODO: when VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE = true and user tiggers popup
 // even though the main site is not opened, the secret key should be restored calling webauthn.
@@ -22,7 +23,8 @@ import { CompleteAddress } from "@aztec/aztec.js/addresses"
 let handleGetAccountInProgress = false
 
 export const usePopupAccount = () => {
-  const { pxe, initializePXE, currentNetwork } = useAztecContext()
+  // const { pxe, initializePXE, currentNetwork } = useAztecContext()
+  const { obsidionWallet, initializePXE, currentNetwork } = useAztecContext()
   const { channelRef, sendMessage, validateEvent } = useBroadCastChannel()
   const { getAuthenticatorService } = useAuthenticator()
   const [fetchSecretKeyTimeout, setFetchSecretKeyTimeout] = useState<boolean>(false)
@@ -30,12 +32,12 @@ export const usePopupAccount = () => {
 
   // Start PXE initialization as soon as component mounts
   useEffect(() => {
-    if (!pxe && !pxeInitPromise && currentNetwork) {
+    if (!obsidionWallet && !pxeInitPromise && currentNetwork) {
       // console.time("initPopup")
       const promise = initializePXE()
       setPxeInitPromise(promise)
     }
-  }, [pxe, pxeInitPromise, initializePXE, currentNetwork])
+  }, [obsidionWallet, pxeInitPromise, initializePXE, currentNetwork])
 
   const recoverObsidionAccount = async (
     pxeInitPromise: Promise<PXE | undefined>,
@@ -54,8 +56,10 @@ export const usePopupAccount = () => {
       const network = await NetworkStorage.get().getNetwork()
       const aztecNode = createAztecNodeClient(network.nodeUrl)
 
+      const storage = new BrowserContractServiceStorage(network.type)
+
       console.log("isHardcodedArtifact: ", useHardcodedArtifact)
-      ContractService.getInstance(aztecNode, currentPXE, network.type as any, {
+      ContractService.getInstance(storage, aztecNode, currentPXE, network.type as any, {
         useHardcodedArtifact: useHardcodedArtifact,
         useLocalArtifactForToken: useHardcodedArtifact,
       })
