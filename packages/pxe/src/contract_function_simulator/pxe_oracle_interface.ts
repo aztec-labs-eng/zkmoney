@@ -569,22 +569,17 @@ export class PXEOracleInterface implements ExecutionDataProvider {
           contractAddress,
         });
 
+        // Collect all logs for batched storage (Phase 2 optimization)
+        const allLogsToStore: TxScopedL2Log[] = [];
+
         for (let logIndex = 0; logIndex < logsByTags.length; logIndex++) {
           const logsByTag = logsByTags[logIndex];
           if (logsByTag.length > 0) {
             // We filter out the logs that are newer than the anchor block number of the tx currently being constructed
             const filteredLogsByBlockNumber = logsByTag.filter(l => l.blockNumber <= maxBlockNumber);
 
-            // We store the logs in capsules (to later be obtained in Noir)
-            const t_store_logs_start = Date.now();
-            await this.#storePendingTaggedLogs(
-              contractAddress,
-              pendingTaggedLogArrayBaseSlot,
-              recipient,
-              filteredLogsByBlockNumber,
-            );
-            const t_store_logs_end = Date.now();
-            totalStoreLogsTime += t_store_logs_end - t_store_logs_start;
+            // Collect logs for batched storage
+            allLogsToStore.push(...filteredLogsByBlockNumber);
 
             // We retrieve the pre tag corresponding to the log as I need that to evaluate whether
             // a new largest index have been found.
@@ -609,6 +604,19 @@ export class PXEOracleInterface implements ExecutionDataProvider {
               );
             }
           }
+        }
+
+        // Store all logs in ONE batched call (instead of sequential per-log calls)
+        if (allLogsToStore.length > 0) {
+          const t_store_logs_start = Date.now();
+          await this.#storePendingTaggedLogs(contractAddress, pendingTaggedLogArrayBaseSlot, recipient, allLogsToStore);
+          const t_store_logs_end = Date.now();
+          totalStoreLogsTime += t_store_logs_end - t_store_logs_start;
+          console.log(
+            `[Perf][syncTaggedLogs] ✅ BATCHED storePendingTaggedLogs: ${t_store_logs_end - t_store_logs_start}ms (${
+              allLogsToStore.length
+            } logs in one call)`,
+          );
         }
 
         // Now based on the new largest indexes we found, we will construct a new secrets and windows set to fetch logs
