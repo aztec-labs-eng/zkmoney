@@ -40,12 +40,29 @@ export class ContractDataProvider {
   /** Map from contract address to contract class id */
   #contractClassIdMap: Map<string, Fr> = new Map();
 
+  /**
+   * In-memory cache for contract artifacts (per-transaction).
+   * Cleared at the start of each transaction to avoid memory bloat.
+   * Artifacts can be 2-6MB each, so we don't want persistent caching.
+   */
+  #artifactCache: Map<string, ContractArtifact> = new Map();
+
   #contractArtifacts: AztecAsyncMap<string, Buffer>;
   #contractInstances: AztecAsyncMap<string, Buffer>;
 
   constructor(store: AztecAsyncKVStore) {
     this.#contractArtifacts = store.openMap('contract_artifacts');
     this.#contractInstances = store.openMap('contracts_instances');
+  }
+
+  /**
+   * Clear the artifact cache at the start of each transaction.
+   * IMPORTANT: Artifacts can be 2-6MB each, so we clear per-tx to avoid memory bloat.
+   */
+  public clearTransactionCache(): void {
+    const cacheSize = this.#artifactCache.size;
+    this.#artifactCache.clear();
+    console.log(`[Cache][ContractDataProvider] 🧹 Cleared artifact cache (${cacheSize} entries)`);
   }
 
   // Setters
@@ -152,24 +169,45 @@ export class ContractDataProvider {
   }
 
   public async getContractArtifact(contractClassId: Fr): Promise<ContractArtifact | undefined> {
-    const t_start = Date.now();
     const classIdStr = contractClassId.toString();
 
+    // Check in-memory cache first
+    if (this.#artifactCache.has(classIdStr)) {
+      console.log(`[Perf][ContractDataProvider][getContractArtifact] ✅ HIT: ${classIdStr.slice(0, 10)}...`);
+      return this.#artifactCache.get(classIdStr);
+    }
+
+    // Cache miss - fetch from IndexedDB
     console.log(
-      `[Perf][ContractDataProvider][getContractArtifact] Fetching artifact for classId=${classIdStr.slice(0, 10)}...`,
+      `[Perf][ContractDataProvider][getContractArtifact] ❌ MISS: Fetching artifact for classId=${classIdStr.slice(
+        0,
+        10,
+      )}...`,
     );
 
+    const t_start = Date.now();
     const contract = await this.#contractArtifacts.getAsync(classIdStr);
     // TODO(@spalladino): AztecAsyncMap lies and returns Uint8Arrays instead of Buffers, hence the extra Buffer.from.
     const artifact = contract && contractArtifactFromBuffer(Buffer.from(contract));
-
     const t_end = Date.now();
-    const contractName = artifact?.name || 'unknown';
-    console.log(
-      `[Perf][ContractDataProvider][getContractArtifact] ${contractName} (classId=${classIdStr.slice(0, 10)}...): ${
-        t_end - t_start
-      }ms`,
-    );
+
+    // Store in cache for rest of transaction
+    if (artifact) {
+      this.#artifactCache.set(classIdStr, artifact);
+      const contractName = artifact.name;
+      console.log(
+        `[Perf][ContractDataProvider][getContractArtifact] ${contractName} (classId=${classIdStr.slice(0, 10)}...): ${
+          t_end - t_start
+        }ms`,
+      );
+    } else {
+      console.log(
+        `[Perf][ContractDataProvider][getContractArtifact] Artifact not found for classId=${classIdStr.slice(
+          0,
+          10,
+        )}...: ${t_end - t_start}ms`,
+      );
+    }
 
     return artifact;
   }
