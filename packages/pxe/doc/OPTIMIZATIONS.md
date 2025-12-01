@@ -34,6 +34,32 @@ Complete implementation details for all PXE optimizations identified through per
 
 ---
 
+## 🔧 Implementation Note
+
+**Phase 1 and Phase 4** both use a **type-safe `clearTransactionCache()`** method added to the `ExecutionDataProvider` interface. This ensures:
+
+✅ **Type safety** - No ugly `(provider as any).clearTransactionCache()` type assertions  
+✅ **Single call site** - All cache clearing happens in `PXE.#executePrivate()` (transaction lifecycle owner)  
+✅ **Consistent pattern** - Both `publicStorageCache` (Phase 1) and `artifactCache` (Phase 4) follow the same approach
+
+```typescript
+// In execution_data_provider.ts (interface)
+export interface ExecutionDataProvider {
+  clearTransactionCache(): void;
+  // ... other methods ...
+}
+
+// In pxe.ts (wiring)
+async #executePrivate(contractFunctionSimulator: ContractFunctionSimulator, /*...*/) {
+  // Clear both caches at transaction start (type-safe!)
+  this.contractDataProvider.clearTransactionCache();                    // Phase 4
+  contractFunctionSimulator.executionDataProvider.clearTransactionCache(); // Phase 1
+  // ...
+}
+```
+
+---
+
 ## Phase 1: Parallelize + Cache getPublicStorageAt 🔥 [HIGHEST PRIORITY]
 
 ### The Problem
@@ -60,13 +86,14 @@ Complete implementation details for all PXE optimizations identified through per
 
 ### Implementation Summary
 
-The implementation involves 5 file changes:
+The implementation involves 6 file changes:
 
 1. Modify `DelayedPublicMutableValues.readFromTree()` to use `Promise.all` (upstream change)
-2. Add `publicStorageCache` and `clearTransactionCache()` to `PXEOracleInterface`
-3. Add `executionDataProvider` parameter to `PrivateKernelOracleImpl` constructor
-4. Wire up shared `executionDataProvider` in `PXE.#prove()`
-5. Call `clearTransactionCache()` at start of `ContractFunctionSimulator.run()`
+2. Add `clearTransactionCache()` method to `ExecutionDataProvider` interface
+3. Add `publicStorageCache` and implement `clearTransactionCache()` in `PXEOracleInterface`
+4. Add `executionDataProvider` parameter to `PrivateKernelOracleImpl` constructor
+5. Wire up shared `executionDataProvider` in `PXE.#prove()`
+6. Call `clearTransactionCache()` at start of `PXE.#executePrivate()` (type-safe, no assertions needed!)
 
 **[📖 See GET_PUBLIC_STORAGE_AT.md for complete implementation details, code snippets, architecture diagrams, and technical deep dive.](./GET_PUBLIC_STORAGE_AT.md)**
 
@@ -432,11 +459,17 @@ Clear the cache at the start of each transaction execution:
 ```typescript
 // File: packages/pxe/src/pxe.ts
 
-async #executePrivate(/*...*/) {
-  // Clear artifact cache at transaction start
+async #executePrivate(
+  contractFunctionSimulator: ContractFunctionSimulator,
+  txRequest: TxExecutionRequest,
+  scopes?: AztecAddress[],
+) {
+  // Clear both caches at transaction start
+  // Phase 4: artifact cache
   this.contractDataProvider.clearTransactionCache();
 
-  const simulator = this.#getSimulatorForTx();
+  // Phase 1: executionDataProvider cache (type-safe now!)
+  contractFunctionSimulator.executionDataProvider.clearTransactionCache();
 
   // ... rest of method ...
 }
@@ -444,10 +477,10 @@ async #executePrivate(/*...*/) {
 
 **Why this is cleaner:**
 
-- No type assertions needed - `clearTransactionCache()` is a public method
-- PXE already has direct access to `contractDataProvider`
-- Cleared once per transaction at the right place (before simulation starts)
-- Mirrors where we clear `publicStorageCache` (in the data provider layer)
+- ✅ **Type-safe:** `clearTransactionCache()` is now part of the `ExecutionDataProvider` interface
+- ✅ **No type assertions:** No ugly `(this.executionDataProvider as any)` needed
+- ✅ **Single location:** All cache clearing happens in one place (PXE owns transaction lifecycle)
+- ✅ **Consistent pattern:** Both artifact cache and storage cache cleared at transaction start
 
 **Why per-transaction caching:**
 
@@ -685,9 +718,30 @@ async getCached(key: string, fetcher: () => Promise<T>): Promise<T> {
 }
 
 // Clear at transaction start
-clearCache() {
+// ✅ TIP: Add clearTransactionCache() to your interface for type safety!
+public clearTransactionCache(): void {
   this.cache.clear();
 }
+```
+
+**Example: Adding to interface for type safety**
+
+```typescript
+// In execution_data_provider.ts
+export interface ExecutionDataProvider {
+  /**
+   * Clear the transaction cache.
+   * Called at the start of each transaction to ensure fresh state.
+   */
+  clearTransactionCache(): void;
+
+  // ... other methods ...
+}
+
+// Now you can call it without type assertions:
+executionDataProvider.clearTransactionCache(); // ✅ Type-safe!
+// Instead of:
+(executionDataProvider as any).clearTransactionCache(); // ❌ Ugly, not type-safe
 ```
 
 ### Avoiding Race Conditions

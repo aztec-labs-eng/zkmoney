@@ -220,6 +220,9 @@ export class ContractDataProvider {
     const t_artifact_start = Date.now();
     const artifact = await this.getContractArtifact(contractClassId);
     const t_artifact_end = Date.now();
+    // console.log(
+    //   `[Perf][ContractDataProvider][getContractClass] getContractArtifact: ${t_artifact_end - t_artifact_start}ms`,
+    // );
     const contractName = artifact?.name || 'unknown';
 
     if (!artifact) {
@@ -234,14 +237,20 @@ export class ContractDataProvider {
     const t_from_artifact_end = Date.now();
 
     const t_total_end = Date.now();
-    console.log(
-      `[Perf][ContractDataProvider][getContractClass] ${contractName}: TOTAL=${
-        t_total_end - t_total_start
-      }ms (getArtifact=${t_artifact_end - t_artifact_start}ms, fromArtifact=${
-        t_from_artifact_end - t_from_artifact_start
-      }ms)`,
-    );
+    // console.log(
+    //   `[Perf][ContractDataProvider][getContractClass] ${contractName}: TOTAL=${
+    //     t_total_end - t_total_start
+    //   }ms (getArtifact=${t_artifact_end - t_artifact_start}ms, fromArtifact=${
+    //     t_from_artifact_end - t_from_artifact_start
+    //   }ms)`,
+    // );
 
+    // const t_before_return = Date.now();
+    // console.log(
+    //   `[Perf][ContractDataProvider][getContractClass] About to return (${
+    //     t_before_return - t_total_start
+    //   }ms since start)`,
+    // );
     return result;
   }
 

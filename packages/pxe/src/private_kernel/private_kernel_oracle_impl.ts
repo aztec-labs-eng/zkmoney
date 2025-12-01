@@ -56,8 +56,10 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
     );
 
     const t_get_class_start = Date.now();
+    console.log(`[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] About to call getContractClass...`);
     const contractClass = await this.contractDataProvider.getContractClass(contractClassId);
     const t_get_class_end = Date.now();
+    console.log(`[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] Returned from getContractClass`);
     console.log(
       `[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] getContractClass: ${
         t_get_class_end - t_get_class_start

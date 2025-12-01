@@ -284,8 +284,12 @@ export class PXE {
   ): Promise<PrivateExecutionResult> {
     const { origin: contractAddress, functionSelector } = txRequest;
 
-    // Clear artifact cache at transaction start (Phase 4 optimization)
+    // Clear both caches at transaction start
+    // Phase 4: artifact cache
     this.contractDataProvider.clearTransactionCache();
+
+    // Phase 1: executionDataProvider cache
+    contractFunctionSimulator.executionDataProvider.clearTransactionCache();
 
     try {
       const result = await contractFunctionSimulator.run(

@@ -4,6 +4,37 @@
 
 ---
 
+## ✨ Type-Safe Implementation Note
+
+This optimization adds **`clearTransactionCache()`** to the **`ExecutionDataProvider` interface** for type safety:
+
+```typescript
+// In execution_data_provider.ts
+export interface ExecutionDataProvider {
+  clearTransactionCache(): void;
+  // ... other methods ...
+}
+```
+
+**Benefits:**
+
+- ✅ **Type-safe**: No ugly `(provider as any).clearTransactionCache()` type assertions
+- ✅ **Single call site**: All cache clearing in `PXE.#executePrivate()` (transaction lifecycle owner)
+- ✅ **Consistent pattern**: Shared approach with Phase 4 (artifact caching)
+
+**Wiring:**
+
+```typescript
+// In pxe.ts
+async #executePrivate(contractFunctionSimulator: ContractFunctionSimulator, /*...*/) {
+  // Clear executionDataProvider cache (type-safe!)
+  contractFunctionSimulator.executionDataProvider.clearTransactionCache();
+  // ...
+}
+```
+
+---
+
 ## 📊 Impact Analysis
 
 ### Current State: 24 Sequential Calls = 7,200ms
@@ -316,11 +347,12 @@ PXE.proveTx()
 │  └─ publicStorageCache: Map<string, Promise<Fr>>
 │
 ├─ #executePrivate (Simulation)
+│  │
+│  ├─ 1. clearTransactionCache()  ← Clear cache at start (type-safe!)
+│  │
 │  └─ ContractFunctionSimulator.run()
 │     │
-│     ├─ 1. clearTransactionCache()  ← Clear cache at start
-│     │
-│     └─ 2. verifyCurrentClassId() × 4 contracts (sequential)
+│     └─ verifyCurrentClassId() × 4 contracts (sequential)
 │        └─ readFromTree → Promise.all([...])  ← Parallel per contract!
 │           ├─ getPublicStorageAt(slot+0) → Cache MISS → Fetch → Cache ✅
 │           ├─ getPublicStorageAt(slot+1) → Cache MISS → Fetch → Cache ✅
@@ -377,7 +409,31 @@ static async readFromTree(delayedPublicMutableSlot: Fr, readStorage: (storageSlo
 
 ---
 
-### Step 2: Add Cache to `PXEOracleInterface`
+### Step 2: Add `clearTransactionCache()` to `ExecutionDataProvider` Interface
+
+**File:** `packages/pxe/src/contract_function_simulator/execution_data_provider.ts`
+
+```typescript
+export interface ExecutionDataProvider {
+  /**
+   * Clear the transaction cache.
+   * Called at the start of each transaction to ensure fresh state.
+   */
+  clearTransactionCache(): void;
+
+  // ... existing methods ...
+}
+```
+
+**Why this matters:**
+
+- ✅ **Type safety:** No need for `(provider as any).clearTransactionCache()` assertions
+- ✅ **Interface contract:** All implementations must provide this method
+- ✅ **Better tooling:** IDEs can autocomplete and type-check the method
+
+---
+
+### Step 3: Implement Cache in `PXEOracleInterface`
 
 **File:** `packages/pxe/src/contract_function_simulator/pxe_oracle_interface.ts`
 
@@ -433,7 +489,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
 
 ---
 
-### Step 3: Wire `PrivateKernelOracleImpl` to Use Cache
+### Step 4: Wire `PrivateKernelOracleImpl` to Use Cache
 
 **File:** `packages/pxe/src/private_kernel/private_kernel_oracle_impl.ts`
 
@@ -613,21 +669,22 @@ TOTAL: 1,200ms
 - [ ] **Upstream (`@aztec/stdlib`):**
   - [ ] Modify `DelayedPublicMutableValues.readFromTree` to use `Promise.all`
 - [ ] **PXE (`packages/pxe`):**
+  - [ ] ✅ **Add `clearTransactionCache()` to `ExecutionDataProvider` interface** (type-safe!)
   - [ ] Add `publicStorageCache: Map<string, Promise<Fr>>` to `PXEOracleInterface`
-  - [ ] Add `clearTransactionCache()` method to `PXEOracleInterface`
+  - [ ] Implement `clearTransactionCache()` method in `PXEOracleInterface`
   - [ ] Modify `getPublicStorageAt` to check cache first, then fetch and cache
   - [ ] Add `executionDataProvider` parameter to `PrivateKernelOracleImpl` constructor
   - [ ] Update `getUpdatedClassIdHints` to use `executionDataProvider` instead of direct `node` calls
   - [ ] Wire up `executionDataProvider` in `PXE.#prove()` method
-  - [ ] Call `clearTransactionCache()` at start of `ContractFunctionSimulator.run()`
+  - [ ] Call `clearTransactionCache()` at start of `PXE.#executePrivate()`
 
 ### Files to Modify:
 
 1. `node_modules/@aztec/stdlib/src/delayed_public_mutable/delayed_public_mutable_values.ts` (upstream)
-2. `packages/pxe/src/contract_function_simulator/pxe_oracle_interface.ts`
-3. `packages/pxe/src/private_kernel/private_kernel_oracle_impl.ts`
-4. `packages/pxe/src/pxe.ts`
-5. `packages/pxe/src/contract_function_simulator/contract_function_simulator.ts`
+2. `packages/pxe/src/contract_function_simulator/execution_data_provider.ts` ← **NEW: Add interface method**
+3. `packages/pxe/src/contract_function_simulator/pxe_oracle_interface.ts`
+4. `packages/pxe/src/private_kernel/private_kernel_oracle_impl.ts`
+5. `packages/pxe/src/pxe.ts`
 
 ---
 
@@ -787,7 +844,7 @@ The `readFromTree` fix needs to go into `@aztec/stdlib` (upstream dependency). Y
 The cache lives for **one transaction only**:
 
 - Created fresh in `#getSimulatorForTx()` per transaction
-- Cleared at start of `ContractFunctionSimulator.run()`
+- Cleared at start of `PXE.#executePrivate()` (type-safe via interface!)
 - Used during simulation and witness gen
 - Discarded after transaction completes
 
@@ -801,7 +858,7 @@ Since PXE uses `SerialQueue` (line 217 in pxe.ts), transactions are processed **
 
 ### Previous Approach (Abandoned)
 
-Our initial plan was to **pre-fetch all 24 `getPublicStorageAt` calls upfront** at the beginning of `ContractFunctionSimulator.run()`:
+Our initial plan was to **pre-fetch all 24 `getPublicStorageAt` calls upfront** at the beginning of `PXE.#executePrivate()`:
 
 1. Extract all target contract addresses from `TxExecutionRequest`
 2. Compute all storage slots (4 contracts × 3 slots = 12 unique slots)

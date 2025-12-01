@@ -85,17 +85,6 @@ export async function executePrivateFunction(
   }
   const wasmTime = duration - oracleTime;
   console.log(`[Perf][ExecutePrivate][${functionName}] TOTAL: ${duration}ms`);
-  console.log(
-    `[Perf][ExecutePrivate][${functionName}] ├─ Pure WASM: ${wasmTime}ms (${((wasmTime / duration) * 100).toFixed(
-      1,
-    )}%)`,
-  );
-  console.log(
-    `[Perf][ExecutePrivate][${functionName}] └─ Oracle callbacks: ${oracleTime.toFixed(1)}ms (${(
-      (oracleTime / duration) *
-      100
-    ).toFixed(1)}%)`,
-  );
 
   const t_postprocess_start = Date.now();
 

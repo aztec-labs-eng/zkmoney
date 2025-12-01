@@ -103,12 +103,6 @@ export class ContractFunctionSimulator {
     scopes?: AztecAddress[],
   ): Promise<PrivateExecutionResult> {
     console.log(`ContractFunctionSimulator run`);
-
-    // Clear transaction cache at the start of each transaction
-    if (typeof (this.executionDataProvider as any).clearTransactionCache === 'function') {
-      (this.executionDataProvider as any).clearTransactionCache();
-    }
-
     const simulatorSetupTimer = new Timer();
 
     const t0 = Date.now();
