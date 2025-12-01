@@ -17,6 +17,8 @@ import { UpdatedClassIdHints } from '@aztec/stdlib/kernel';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 import type { VerificationKeyAsFields } from '@aztec/stdlib/vks';
 
+import { readDelayedPublicMutableValuesParallel } from '../contract_function_simulator/oracle/private_execution.js';
+import type { ExecutionDataProvider } from '../contract_function_simulator/execution_data_provider.js';
 import type { ContractDataProvider } from '../storage/index.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
 
@@ -31,6 +33,7 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
     private contractDataProvider: ContractDataProvider,
     private keyStore: KeyStore,
     private node: AztecNode,
+    private executionDataProvider: ExecutionDataProvider,
     private blockNumber: L2BlockNumber = 'latest',
     private log = createLogger('pxe:kernel_oracle'),
   ) {}
@@ -141,6 +144,11 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
     const t_total_start = Date.now();
     console.log(`\n[Perf][getUpdatedClassIdHints] ======== Starting for: ${contractAddress} ========`);
     console.log(`[StorageContext] 🔧 PHASE: getUpdatedClassIdHints (WITNESS GENERATION)`);
+    console.log(
+      `[Cache][DEBUG] 🔧 WITNESS_GEN | Using executionDataProvider instance: ${
+        (this.executionDataProvider as any).instanceId || 'NO_INSTANCE_ID'
+      } | blockNumber=${this.blockNumber}`,
+    );
 
     const t_get_slots_start = Date.now();
     const { delayedPublicMutableSlot, delayedPublicMutableHashSlot } =
@@ -173,33 +181,24 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
     }
 
     const t_read_tree_start = Date.now();
-    const readStorage = async (storageSlot: Fr) => {
-      console.log(
-        `[StorageRead][WITNESS_GEN] contract=${ProtocolContractAddress.ContractInstanceRegistry.toString().slice(
-          0,
-          10,
-        )}... slot=${storageSlot.toString().slice(0, 10)}... (calling node)`,
-      );
-      const value = await this.node.getPublicStorageAt(
-        this.blockNumber,
+    // Use executionDataProvider (with cache) instead of direct node calls
+    // This enables cache hits from simulation phase!
+    const readStorage = (storageSlot: Fr) =>
+      this.executionDataProvider.getPublicStorageAt(
+        this.blockNumber as number, // blockNumber is always a number in practice when called from PXE
         ProtocolContractAddress.ContractInstanceRegistry,
         storageSlot,
       );
-      console.log(
-        `[StorageRead][WITNESS_GEN] contract=${ProtocolContractAddress.ContractInstanceRegistry.toString().slice(
-          0,
-          10,
-        )}... slot=${storageSlot.toString().slice(0, 10)}... value=${value.toString().slice(0, 10)}...`,
-      );
-      return value;
-    };
-    const delayedPublicMutableValues = await DelayedPublicMutableValues.readFromTree(
+    // Use parallel version for 3x speedup + cache hits
+    const delayedPublicMutableValues = await readDelayedPublicMutableValuesParallel(
       delayedPublicMutableSlot,
       readStorage,
     );
     const t_read_tree_end = Date.now();
     console.log(
-      `[Perf][getUpdatedClassIdHints] readFromTree (3× getPublicStorageAt): ${t_read_tree_end - t_read_tree_start}ms`,
+      `[Perf][getUpdatedClassIdHints] readFromTree (3× getPublicStorageAt PARALLEL + CACHED): ${
+        t_read_tree_end - t_read_tree_start
+      }ms`,
     );
 
     const t_construct_start = Date.now();

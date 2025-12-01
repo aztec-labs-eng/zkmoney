@@ -78,7 +78,7 @@ import { UtilityExecutionOracle } from './oracle/utility_execution_oracle.js';
 export class ContractFunctionSimulator {
   private log: Logger;
 
-  constructor(private executionDataProvider: ExecutionDataProvider, private simulator: CircuitSimulator) {
+  constructor(public executionDataProvider: ExecutionDataProvider, private simulator: CircuitSimulator) {
     this.log = createLogger('simulator');
   }
 
@@ -103,6 +103,12 @@ export class ContractFunctionSimulator {
     scopes?: AztecAddress[],
   ): Promise<PrivateExecutionResult> {
     console.log(`ContractFunctionSimulator run`);
+
+    // Clear transaction cache at the start of each transaction
+    if (typeof (this.executionDataProvider as any).clearTransactionCache === 'function') {
+      (this.executionDataProvider as any).clearTransactionCache();
+    }
+
     const simulatorSetupTimer = new Timer();
 
     const t0 = Date.now();

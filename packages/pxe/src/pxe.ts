@@ -59,6 +59,7 @@ import {
   ContractFunctionSimulator,
   generateSimulatedProvingResult,
 } from './contract_function_simulator/contract_function_simulator.js';
+import type { ExecutionDataProvider } from './contract_function_simulator/execution_data_provider.js';
 import { readCurrentClassId } from './contract_function_simulator/oracle/private_execution.js';
 import { ProxiedContractDataProviderFactory } from './contract_function_simulator/proxied_contract_data_source.js';
 import { ProxiedNodeFactory } from './contract_function_simulator/proxied_node.js';
@@ -372,12 +373,27 @@ export class PXE {
     proofCreator: PrivateKernelProver,
     privateExecutionResult: PrivateExecutionResult,
     config: PrivateKernelExecutionProverConfig,
+    executionDataProviderFromSimulation?: ExecutionDataProvider,
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
     const simulationAnchorBlock = privateExecutionResult.getSimulationAnchorBlockNumber();
+
+    // Use the executionDataProvider from simulation if provided (with cache!), otherwise create new one
+    const executionDataProvider =
+      executionDataProviderFromSimulation || this.#getSimulatorForTx().executionDataProvider;
+
+    console.log(
+      `[Cache][DEBUG] 🔧 #prove() | ${
+        executionDataProviderFromSimulation ? 'REUSING' : 'CREATING NEW'
+      } executionDataProvider instance: ${
+        (executionDataProvider as any).instanceId || 'NO_INSTANCE_ID'
+      } | blockNumber=${simulationAnchorBlock}`,
+    );
+
     const kernelOracle = new PrivateKernelOracleImpl(
       this.contractDataProvider,
       this.keyStore,
       this.node,
+      executionDataProvider, // ← Pass the same instance with cache!
       simulationAnchorBlock,
     );
     const kernelTraceProver = new PrivateKernelExecutionProver(kernelOracle, proofCreator, !this.proverEnabled);
@@ -721,11 +737,17 @@ export class PXE {
           clientIvcProof,
           executionSteps,
           timings: { proving } = {},
-        } = await this.#prove(txRequest, this.proofCreator, privateExecutionResult, {
-          simulate: false,
-          skipFeeEnforcement: false,
-          profileMode: 'none',
-        });
+        } = await this.#prove(
+          txRequest,
+          this.proofCreator,
+          privateExecutionResult,
+          {
+            simulate: false,
+            skipFeeEnforcement: false,
+            profileMode: 'none',
+          },
+          contractFunctionSimulator.executionDataProvider, // ← Pass the cached instance!
+        );
 
         const tProveEnd = Date.now();
         console.log(
@@ -825,6 +847,7 @@ export class PXE {
             skipFeeEnforcement: false,
             profileMode,
           },
+          contractFunctionSimulator.executionDataProvider, // ← Pass the cached instance!
         );
 
         const totalTime = totalTimer.ms();
@@ -939,11 +962,17 @@ export class PXE {
           ));
         } else {
           // Kernel logic, plus proving of all private functions and kernels.
-          ({ publicInputs, executionSteps } = await this.#prove(txRequest, this.proofCreator, privateExecutionResult, {
-            simulate: true,
-            skipFeeEnforcement,
-            profileMode: 'none',
-          }));
+          ({ publicInputs, executionSteps } = await this.#prove(
+            txRequest,
+            this.proofCreator,
+            privateExecutionResult,
+            {
+              simulate: true,
+              skipFeeEnforcement,
+              profileMode: 'none',
+            },
+            contractFunctionSimulator.executionDataProvider, // ← Pass the cached instance!
+          ));
         }
 
         const privateSimulationResult = new PrivateSimulationResult(privateExecutionResult, publicInputs);

@@ -59,6 +59,12 @@ import type { ProxiedNode } from './proxied_node.js';
  * A data layer that provides and stores information needed for simulating/proving a transaction.
  */
 export class PXEOracleInterface implements ExecutionDataProvider {
+  /** Per-transaction cache for getPublicStorageAt calls to avoid duplicate network requests */
+  private publicStorageCache: Map<string, Promise<Fr>> = new Map();
+
+  /** Instance ID for debugging cache issues */
+  private instanceId = `PXEOracle-${Math.random().toString(36).substr(2, 9)}`;
+
   constructor(
     private aztecNode: AztecNode | ProxiedNode,
     private keyStore: KeyStore,
@@ -70,7 +76,22 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     private addressDataProvider: AddressDataProvider,
     private privateEventDataProvider: PrivateEventDataProvider,
     private log = createLogger('pxe:pxe_oracle_interface'),
-  ) {}
+  ) {
+    console.log(`[Cache][DEBUG] 🆕 Created new PXEOracleInterface instance: ${this.instanceId}`);
+  }
+
+  /**
+   * Clear the public storage cache at the start of each transaction.
+   * This ensures clean state per transaction and prevents stale data.
+   */
+  public clearTransactionCache(): void {
+    const cacheSize = this.publicStorageCache.size;
+    this.publicStorageCache.clear();
+    console.log(
+      `[Cache][DEBUG] 🧹 clearTransactionCache() called on ${this.instanceId} (cleared ${cacheSize} entries)`,
+    );
+    console.trace('[Cache][DEBUG] Stack trace for clearTransactionCache()');
+  }
 
   getKeyValidationRequest(pkMHash: Fr, contractAddress: AztecAddress): Promise<KeyValidationRequest> {
     return this.keyStore.getKeyValidationRequest(pkMHash, contractAddress);
@@ -253,8 +274,28 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     if (blockNumber > header.globalVariables.blockNumber) {
       throw new Error(`Block number ${blockNumber} is higher than current block ${header.globalVariables.blockNumber}`);
     }
+
+    // Check cache first
+    const cacheKey = `${blockNumber}:${contract.toString()}:${slot.toString()}`;
+    console.log(
+      `[Cache][DEBUG] getPublicStorageAt() on ${this.instanceId} | blockNum=${blockNumber} | slot=${slot
+        .toString()
+        .slice(0, 10)}... | cacheKey=${cacheKey.slice(0, 50)}... | cacheSize=${this.publicStorageCache.size}`,
+    );
+
+    if (this.publicStorageCache.has(cacheKey)) {
+      console.log(`[Cache] ✅ HIT: slot=${slot.toString().slice(0, 10)}... on ${this.instanceId}`);
+      return await this.publicStorageCache.get(cacheKey)!;
+    }
+
+    // Cache miss - fetch and cache the PROMISE (not the value!)
+    console.log(`[Cache] ❌ MISS: slot=${slot.toString().slice(0, 10)}... (fetching from node) on ${this.instanceId}`);
     const t0 = Date.now();
-    const result = await this.aztecNode.getPublicStorageAt(blockNumber, contract, slot);
+    const promise = this.aztecNode.getPublicStorageAt(blockNumber, contract, slot);
+    this.publicStorageCache.set(cacheKey, promise); // Cache the promise!
+    console.log(`[Cache][DEBUG] Stored in cache. New cacheSize=${this.publicStorageCache.size}`);
+
+    const result = await promise;
     const t1 = Date.now();
     console.log(`[Perf][Oracle][Node] getPublicStorageAt: ${t1 - t0}ms`);
     console.log(
