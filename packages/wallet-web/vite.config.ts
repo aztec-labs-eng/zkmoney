@@ -163,7 +163,7 @@ export default defineConfig(() => {
           initialIsOpen: false, // Don't show overlay on startup
         },
       }),
-      nodePolyfillsFix({ include: ["buffer", "path", "url", "tty", "events", "net"] }),
+      nodePolyfillsFix({ include: ["buffer", "path", "url", "tty", "events", "net", "util"] }),
       visualizer({
         filename: "dist/stats.html",
         open: false,
