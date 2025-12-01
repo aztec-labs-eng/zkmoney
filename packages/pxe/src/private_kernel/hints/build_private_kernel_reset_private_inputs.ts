@@ -195,39 +195,31 @@ export class PrivateKernelResetPrivateInputsBuilder {
     const paddedSideEffects = PaddedSideEffects.empty();
 
     const t_hints_start = Date.now();
-    console.log(`[Perf][ResetBuilder] Starting hint generation...`);
+    console.log(`[Perf][ResetBuilder] Starting PARALLEL hint generation...`);
 
-    console.log(`[Perf][ResetBuilder] ├─ buildNoteHashReadRequestHints: starting...`);
-    const t1 = Date.now();
-    const noteHashHints = await buildNoteHashReadRequestHintsFromResetActions(
-      oracle,
-      this.previousKernel.validationRequests.noteHashReadRequests,
-      this.previousKernel.end.noteHashes,
-      this.noteHashResetActions,
-      noteHashLeafIndexMap,
-    );
-    console.log(`[Perf][ResetBuilder] ├─ buildNoteHashReadRequestHints: ${Date.now() - t1}ms`);
-
-    console.log(`[Perf][ResetBuilder] ├─ buildNullifierReadRequestHints: starting...`);
-    const t2 = Date.now();
-    const nullifierHints = await buildNullifierReadRequestHintsFromResetActions(
-      { getNullifierMembershipWitness: getNullifierMembershipWitnessResolver(oracle) },
-      this.previousKernel.validationRequests.nullifierReadRequests,
-      this.nullifierResetActions,
-    );
-    console.log(`[Perf][ResetBuilder] ├─ buildNullifierReadRequestHints: ${Date.now() - t2}ms`);
-
-    console.log(`[Perf][ResetBuilder] └─ getMasterSecretKeysAndAppKeyGenerators: starting...`);
-    const t3 = Date.now();
-    const keys = await getMasterSecretKeysAndAppKeyGenerators(
-      this.previousKernel.validationRequests.scopedKeyValidationRequestsAndGenerators,
-      dimensions.KEY_VALIDATION,
-      oracle,
-    );
-    console.log(`[Perf][ResetBuilder] └─ getMasterSecretKeysAndAppKeyGenerators: ${Date.now() - t3}ms`);
+    // ✅ PHASE 3: Parallelize hint generation with Promise.all
+    const [noteHashHints, nullifierHints, keys] = await Promise.all([
+      buildNoteHashReadRequestHintsFromResetActions(
+        oracle,
+        this.previousKernel.validationRequests.noteHashReadRequests,
+        this.previousKernel.end.noteHashes,
+        this.noteHashResetActions,
+        noteHashLeafIndexMap,
+      ),
+      buildNullifierReadRequestHintsFromResetActions(
+        { getNullifierMembershipWitness: getNullifierMembershipWitnessResolver(oracle) },
+        this.previousKernel.validationRequests.nullifierReadRequests,
+        this.nullifierResetActions,
+      ),
+      getMasterSecretKeysAndAppKeyGenerators(
+        this.previousKernel.validationRequests.scopedKeyValidationRequestsAndGenerators,
+        dimensions.KEY_VALIDATION,
+        oracle,
+      ),
+    ]);
 
     const t_hints_end = Date.now();
-    console.log(`[Perf][ResetBuilder] All hints generation (sequential): ${t_hints_end - t_hints_start}ms`);
+    console.log(`[Perf][ResetBuilder] ✅ All hints generation (PARALLEL): ${t_hints_end - t_hints_start}ms`);
 
     const result = new PrivateKernelResetCircuitPrivateInputs(
       previousKernelData,
