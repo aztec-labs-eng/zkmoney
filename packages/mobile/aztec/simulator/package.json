@@ -80,7 +80,7 @@
     "tslib": "^2.4.0"
   },
   "devDependencies": {
-    "@aztec/kv-store": "workspace:*",
+    "@aztec/kv-store": "3.0.0-devnet.2",
     "@aztec/merkle-tree": "3.0.0-devnet.2",
     "@aztec/noir-contracts.js": "3.0.0-devnet.2",
     "@aztec/noir-test-contracts.js": "3.0.0-devnet.2",

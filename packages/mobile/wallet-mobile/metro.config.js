@@ -85,7 +85,7 @@ config.resolver.extraNodeModules = {
   "path": require.resolve("path-browserify"),
   "tty": require.resolve("tty-browserify"),
   // this is needed for lmdb-v2 in kv-store. cuz its not used, this can be empty module until kv-store is nuked.
-  "os": require.resolve("os-browserify/browser"),
+  // "os": require.resolve("os-browserify/browser"),
 
   // mock modules
   "fs": require.resolve("./mocks/fs-mock.js"),
@@ -97,9 +97,8 @@ config.resolver.extraNodeModules = {
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),
 
-  // Mock WASM provers - we inject our own native prover via @obsidion/aztec-react-native-prover
-  // "@aztec/bb-prover/client/wasm/lazy": require.resolve("./mocks/bb-prover-mock.js"),
-  // "@aztec/bb-prover/client/wasm/bundle": require.resolve("./mocks/bb-prover-mock.js"),
+  // Mock IndexedDB store - we use @obsidion/aztec-sqlite-store instead
+  "@aztec/kv-store/indexeddb": require.resolve("./mocks/kv-store-mock.js"),
 }
 
 // Helper to create blockList regex from paths
@@ -133,7 +132,6 @@ config.resolver.blockList = exclusionList([
     "../aztec/foundation",
     "../aztec/pxe",
     "../aztec/simulator",
-    "../aztec/kv-store",
     "../noir/acvm_rn_js",
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",
@@ -167,7 +165,6 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
  *   "@aztec/foundation": "workspace:*",
  *   "@aztec/pxe": "workspace:*",
  *   "@aztec/simulator": "workspace:*",
- *   "@aztec/kv-store": "workspace:*",
  *   "@aztec/noir-acvm_js": "workspace:*",
  *   "@aztec/noir-noirc_abi": "workspace:*",
  *   "@aztec/bb.js": "workspace:*",
@@ -175,8 +172,9 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
  *   "@obsidion/sdk-mobile": "workspace:*"
  * }
  *
- * NOTE: @aztec/bb-prover is NOT overridden - we mock it and inject
- * @obsidion/aztec-react-native-prover via PXECreationOptions.prover
+ * NOTE: @aztec/bb-prover and @aztec/kv-store are NOT overridden.
+ * - @aztec/bb-prover: We mock WASM provers and inject @obsidion/aztec-react-native-prover
+ * - @aztec/kv-store: We mock IndexedDB and use @obsidion/aztec-sqlite-store
  *
  * This forces ALL packages (including deep dependencies like @aztec/stdlib)
  * to use local workspace versions. Benefits:
@@ -219,13 +217,13 @@ config.watchFolders = [
   path.resolve(__dirname, "../aztec/bb-rn.js"),
   path.resolve(__dirname, "../aztec/pxe"),
   path.resolve(__dirname, "../aztec/simulator"),
-  path.resolve(__dirname, "../aztec/kv-store"),
   path.resolve(__dirname, "../noir/acvm_rn_js"),
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/aztec-contracts-mobile"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
+  path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../aztec-contracts"),

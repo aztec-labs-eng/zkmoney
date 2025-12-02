@@ -12,7 +12,6 @@
  *         "@aztec/foundation": "workspace:*",
  *         "@aztec/pxe": "workspace:*",
  *         "@aztec/simulator": "workspace:*",
- *         "@aztec/kv-store": "workspace:*",
  *         "@aztec/noir-acvm_js": "workspace:*",
  *         "@aztec/noir-noirc_abi": "workspace:*",
  *         "@aztec/bb.js": "workspace:*",
@@ -110,8 +109,8 @@ const createCustomResolver = (defaultResolver) => {
       "@aztec/foundation",
       "@aztec/pxe",
       "@aztec/simulator",
-      "@aztec/kv-store",
-      // "@aztec/bb-prover",
+      // NOTE: @aztec/kv-store and @aztec/bb-prover are NOT forked.
+      // We use @obsidion/aztec-sqlite-store and @obsidion/aztec-react-native-prover instead.
     ]
     for (const pkg of workspacePackages) {
       if (moduleName.startsWith(pkg + "/")) {

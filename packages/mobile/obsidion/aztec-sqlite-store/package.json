@@ -1,0 +1,30 @@
+{
+  "name": "@obsidion/aztec-sqlite-store",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dest/index.js",
+  "exports": {
+    ".": "./dest/index.js"
+  },
+  "scripts": {
+    "build": "pnpm run clean && tsc -b",
+    "build:dev": "tsc -b --watch",
+    "clean": "rm -rf ./dest tsconfig.tsbuildinfo"
+  },
+  "dependencies": {
+    "@aztec/foundation": "workspace:*",
+    "@op-engineering/op-sqlite": "^10.1.0",
+    "msgpackr": "^1.11.5",
+    "ohash": "^2.0.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  },
+  "files": [
+    "dest",
+    "src",
+    "!*.test.*"
+  ]
+}
+

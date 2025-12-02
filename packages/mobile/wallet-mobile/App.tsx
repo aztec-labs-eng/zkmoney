@@ -22,9 +22,11 @@ import {
   useStorageContext,
 } from "@obsidion/front-core"
 
-// Import React Native native prover
+// Import React Native native prover and SQLite store
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { NativeACVMSimulator } from "@aztec/simulator/client"
+import { createStore } from "@obsidion/aztec-sqlite-store"
+import { createLogger } from "@aztec/foundation/log"
 
 // Import storage adapters
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
@@ -60,12 +62,22 @@ function AppInner() {
   useEffect(() => {
     const initPXE = async () => {
       if (currentNetwork !== null) {
-        console.log("🔧 [App.tsx] Initializing PXE with native prover...")
+        console.log("🔧 [App.tsx] Initializing PXE with native prover and SQLite store...")
+
         // Create React Native native prover for efficient proof generation
         const simulator = new NativeACVMSimulator()
         const prover = new BBRNPrivateKernelProver(simulator)
-        await initializePXE(prover)
-        console.log("✅ [App.tsx] PXE initialized with native prover")
+
+        // Create SQLite store for React Native (replaces IndexedDB which doesn't exist in RN)
+        const storeLogger = createLogger("pxe:store:sqlite")
+        const store = await createStore(
+          "pxe_data",
+          { dataDirectory: currentNetwork.name },
+          storeLogger,
+        )
+
+        await initializePXE(prover, store)
+        console.log("✅ [App.tsx] PXE initialized with native prover and SQLite store")
       }
     }
     initPXE()

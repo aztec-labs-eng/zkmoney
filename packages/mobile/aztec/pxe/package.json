@@ -68,7 +68,7 @@
     "@aztec/ethereum": "3.0.0-devnet.2",
     "@aztec/foundation": "workspace:*",
     "@aztec/key-store": "3.0.0-devnet.2",
-    "@aztec/kv-store": "workspace:*",
+    "@aztec/kv-store": "3.0.0-devnet.2",
     "@aztec/noir-protocol-circuits-types": "3.0.0-devnet.2",
     "@aztec/noir-types": "3.0.0-devnet.2",
     "@aztec/protocol-contracts": "3.0.0-devnet.2",
