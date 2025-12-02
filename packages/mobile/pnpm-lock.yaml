@@ -16,11 +16,7 @@ overrides:
 
 importers:
 
-  .:
-    dependencies:
-      os-browserify:
-        specifier: ^0.3.0
-        version: 0.3.0
+  .: {}
 
   aztec/bb-rn.js:
     dependencies:
@@ -6586,9 +6582,6 @@ packages:
 
   ordered-binary@1.6.0:
     resolution: {integrity: sha512-IQh2aMfMIDbPjI/8a3Edr+PiOpcsB7yo8NdW7aHWVaoR/pcDldunMvnnwbk/auPGqmKeAdxtZl7MHX/QmPwhvQ==}
-
-  os-browserify@0.3.0:
-    resolution: {integrity: sha512-gjcpUc3clBf9+210TRaDWbf+rZZZEshZ+DlXMRCeAjp0xhTrnQsKHypIy1J3d5hKdUzj69t708EHtU8P6bUn0A==}
 
   os-homedir@1.0.2:
     resolution: {integrity: sha512-B5JU3cabzk8c67mRRd3ECmROafjYMXbuzlwtqdM8IbS8ktlTix8aFGb2bAGKrSRIlnfKwovGUUr72JUPyOb6kQ==}
@@ -16463,8 +16456,6 @@ snapshots:
       wcwidth: 1.0.1
 
   ordered-binary@1.6.0: {}
-
-  os-browserify@0.3.0: {}
 
   os-homedir@1.0.2: {}
 
