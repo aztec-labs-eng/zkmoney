@@ -148,7 +148,7 @@ export class EmailRegistryService extends EventEmitter {
       await this.updateContractJWK_ID(
         false,
         this.wallet,
-        account instanceof ObsidionAccountWithSecretKey ? account : undefined,
+        // account instanceof ObsidionAccountWithSecretKey ? account : undefined,
       )
 
       console.log("JWK IDs updated, retrying validation...")
