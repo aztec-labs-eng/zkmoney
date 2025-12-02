@@ -14,7 +14,6 @@
     "@aztec/foundation": "workspace:*",
     "@aztec/simulator": "workspace:*",
     "@aztec/kv-store": "workspace:*",
-    "@aztec/bb-prover": "workspace:*",
     "@aztec/bb.js": "workspace:*",
     "@obsidion/front-core-impl": "link:../../../front-core",
     "ts-node": "^10.9.1",

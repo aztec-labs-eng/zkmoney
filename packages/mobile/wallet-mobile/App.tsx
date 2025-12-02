@@ -22,6 +22,10 @@ import {
   useStorageContext,
 } from "@obsidion/front-core"
 
+// Import React Native native prover
+import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
+import { NativeACVMSimulator } from "@aztec/simulator/client"
+
 // Import storage adapters
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
 
@@ -56,13 +60,12 @@ function AppInner() {
   useEffect(() => {
     const initPXE = async () => {
       if (currentNetwork !== null) {
-        console.log("🔧 [App.tsx] Initializing PXE...")
-        await initializePXE()
-        // const pxe = await initializePXE()
-        // if (pxe) {
-        //   setPXE(pxe)
-        //   console.log("✅ [App.tsx] PXE initialized")
-        // }
+        console.log("🔧 [App.tsx] Initializing PXE with native prover...")
+        // Create React Native native prover for efficient proof generation
+        const simulator = new NativeACVMSimulator()
+        const prover = new BBRNPrivateKernelProver(simulator)
+        await initializePXE(prover)
+        console.log("✅ [App.tsx] PXE initialized with native prover")
       }
     }
     initPXE()

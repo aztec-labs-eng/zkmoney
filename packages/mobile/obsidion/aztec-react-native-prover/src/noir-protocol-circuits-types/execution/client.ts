@@ -33,7 +33,7 @@ import {
   mapPrivateKernelTailCircuitPublicInputsForPublicFromNoir,
   mapPrivateKernelTailCircuitPublicInputsForRollupFromNoir,
   mapTxRequestToNoir,
-} from './conversion/client.js';
+} from '../conversion/client.js';
 import {
   mapFieldToNoir,
   mapPrivateToPublicKernelCircuitPublicInputsToNoir,
@@ -41,7 +41,7 @@ import {
   mapProtocolContractsToNoir,
   mapU64ToNoir,
   mapVkDataToNoir,
-} from './conversion/common.js';
+} from '../conversion/common.js';
 import type {
   HidingKernelToPublicInputType,
   HidingKernelToRollupInputType,
@@ -54,7 +54,7 @@ import type {
   PrivateKernelTailReturnType,
   PrivateKernelTailToPublicInputType,
   PrivateKernelTailToPublicReturnType,
-} from './conversion/types.js';
+} from '../conversion/types.js';
 
 // DecodedInputs type definition (not exported from main package)
 type DecodedInputs = {

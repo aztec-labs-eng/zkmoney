@@ -3,10 +3,10 @@ packages:
   - aztec/bb-rn.js
   - aztec/simulator
   - aztec/kv-store
-  - aztec/bb-prover
   - aztec/pxe
   - noir/acvm_rn_js
   - noir/noirc_abi_rn
   - obsidion/front-core-mobile
   - obsidion/aztec-contracts-mobile
+  - obsidion/aztec-react-native-prover
   - wallet-mobile

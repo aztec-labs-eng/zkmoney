@@ -22,6 +22,6 @@
     "outDir": "dest"
   },
   "include": ["src"],
-  "exclude": ["node_modules", "src/**/*.test.ts", "src/**/*tester.ts"],
+  "exclude": ["node_modules"],
   "references": []
 }

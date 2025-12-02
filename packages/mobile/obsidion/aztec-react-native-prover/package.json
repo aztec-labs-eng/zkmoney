@@ -1,0 +1,37 @@
+{
+  "name": "@obsidion/aztec-react-native-prover",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dest/index.js",
+  "exports": {
+    ".": "./dest/index.js"
+  },
+  "private": true,
+  "license": "(MIT-0 OR Apache-2.0)",
+  "description": "React Native native prover for Aztec Protocol using Barretenberg native bindings",
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "rm -rf ./dest"
+  },
+  "dependencies": {
+    "@aztec/bb.js": "workspace:*",
+    "@aztec/blob-lib": "3.0.0-devnet.2",
+    "@aztec/constants": "3.0.0-devnet.2",
+    "@aztec/foundation": "workspace:*",
+    "@aztec/noir-acvm_js": "workspace:*",
+    "@aztec/noir-noirc_abi": "workspace:*",
+    "@aztec/noir-noir_js": "3.0.0-devnet.2",
+    "@aztec/noir-protocol-circuits-types": "3.0.0-devnet.2",
+    "@aztec/noir-types": "3.0.0-devnet.2",
+    "@aztec/simulator": "workspace:*",
+    "@aztec/stdlib": "3.0.0-devnet.2",
+    "msgpackr": "^1.10.2",
+    "pako": "^2.1.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.17",
+    "typescript": "^5.3.3"
+  }
+}
+

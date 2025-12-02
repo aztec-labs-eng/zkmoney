@@ -1,4 +1,3 @@
-import { BBRNPrivateKernelProver } from '@aztec/bb-prover/client/rn';
 import { randomBytes } from '@aztec/foundation/crypto';
 import { createLogger } from '@aztec/foundation/log';
 import { createStore } from '@aztec/kv-store/sqlite';
@@ -59,11 +58,16 @@ export async function createPXE(
   const store = options.store ?? (await createStore('pxe_data', configWithContracts, storeLogger));
 
   const simulator = new NativeACVMSimulator();
-  const proverLogger = loggers.prover
-    ? loggers.prover
-    : createLogger('pxe:bb:wasm:bundle' + (logSuffix ? `:${logSuffix}` : ''));
 
-  const prover = options.prover ?? new BBRNPrivateKernelProver(simulator, proverLogger);
+  // Prover must be injected via options for mobile environment
+  // Use @obsidion/aztec-react-native-prover and pass BBRNPrivateKernelProver
+  if (!options.prover) {
+    throw new Error(
+      'prover must be provided via options for mobile environment. ' +
+        'Use @obsidion/aztec-react-native-prover and pass BBRNPrivateKernelProver in options.prover',
+    );
+  }
+  const prover = options.prover;
 
   // const protocolContractsProvider = new LazyProtocolContractsProvider();
   const protocolContractsProvider = new StaticProtocolContractsProvider();

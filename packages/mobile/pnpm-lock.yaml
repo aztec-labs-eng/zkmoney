@@ -9,7 +9,6 @@ overrides:
   '@aztec/pxe': workspace:*
   '@aztec/simulator': workspace:*
   '@aztec/kv-store': workspace:*
-  '@aztec/bb-prover': workspace:*
   '@aztec/noir-acvm_js': workspace:*
   '@aztec/noir-noirc_abi': workspace:*
   '@aztec/bb.js': workspace:*
@@ -23,109 +22,6 @@ importers:
       os-browserify:
         specifier: ^0.3.0
         version: 0.3.0
-
-  aztec/bb-prover:
-    dependencies:
-      '@aztec/bb.js':
-        specifier: workspace:*
-        version: link:../bb-rn.js
-      '@aztec/blob-lib':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2
-      '@aztec/constants':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2
-      '@aztec/foundation':
-        specifier: workspace:*
-        version: link:../foundation
-      '@aztec/noir-acvm_js':
-        specifier: workspace:*
-        version: link:../../noir/acvm_rn_js
-      '@aztec/noir-noir_js':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2
-      '@aztec/noir-noirc_abi':
-        specifier: workspace:*
-        version: link:../../noir/noirc_abi_rn
-      '@aztec/noir-protocol-circuits-types':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2(typescript@5.7.3)
-      '@aztec/noir-types':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2
-      '@aztec/simulator':
-        specifier: workspace:*
-        version: link:../simulator
-      '@aztec/stdlib':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2(typescript@5.7.3)
-      '@aztec/telemetry-client':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2(typescript@5.7.3)(zod@3.25.76)
-      '@aztec/world-state':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2(typescript@5.7.3)
-      commander:
-        specifier: ^12.1.0
-        version: 12.1.0
-      msgpackr:
-        specifier: ^1.10.2
-        version: 1.11.5
-      pako:
-        specifier: ^2.1.0
-        version: 2.1.0
-      source-map-support:
-        specifier: ^0.5.21
-        version: 0.5.21
-      tslib:
-        specifier: ^2.4.0
-        version: 2.8.1
-      zod:
-        specifier: ^3.23.8
-        version: 3.25.76
-    devDependencies:
-      '@aztec/ethereum':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2(typescript@5.7.3)
-      '@aztec/kv-store':
-        specifier: workspace:*
-        version: link:../kv-store
-      '@aztec/noir-contracts.js':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2(typescript@5.7.3)
-      '@aztec/noir-test-contracts.js':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2(typescript@5.7.3)
-      '@aztec/protocol-contracts':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2(typescript@5.7.3)
-      '@jest/globals':
-        specifier: ^30.0.0
-        version: 30.2.0
-      '@types/jest':
-        specifier: ^30.0.0
-        version: 30.0.0
-      '@types/node':
-        specifier: ^22.15.17
-        version: 22.19.0
-      '@types/source-map-support':
-        specifier: ^0.5.10
-        version: 0.5.10
-      jest:
-        specifier: ^30.0.0
-        version: 30.2.0(@types/node@22.19.0)(ts-node@10.9.2(@swc/core@1.15.0)(@types/node@22.19.0)(typescript@5.7.3))
-      jest-mock-extended:
-        specifier: ^4.0.0
-        version: 4.0.0(@jest/globals@30.2.0)(jest@30.2.0(@types/node@22.19.0)(ts-node@10.9.2(@swc/core@1.15.0)(@types/node@22.19.0)(typescript@5.7.3)))(typescript@5.7.3)
-      ts-node:
-        specifier: ^10.9.1
-        version: 10.9.2(@swc/core@1.15.0)(@types/node@22.19.0)(typescript@5.7.3)
-      typescript:
-        specifier: ^5.3.3
-        version: 5.7.3
-      viem:
-        specifier: npm:@spalladino/viem@2.38.2-eip7594.0
-        version: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.76)'
 
   aztec/bb-rn.js:
     dependencies:
@@ -304,7 +200,7 @@ importers:
         version: 10.1.8(eslint@9.39.1(jiti@1.21.7))
       eslint-plugin-import:
         specifier: ^2.31.0
-        version: 2.32.0(@typescript-eslint/parser@8.46.3(eslint@9.39.1(jiti@1.21.7))(typescript@5.7.3))(eslint@9.39.1(jiti@1.21.7))
+        version: 2.32.0(eslint@9.39.1(jiti@1.21.7))
       eslint-plugin-jsdoc:
         specifier: ^50.6.14
         version: 50.8.0(eslint@9.39.1(jiti@1.21.7))
@@ -448,8 +344,8 @@ importers:
   aztec/pxe:
     dependencies:
       '@aztec/bb-prover':
-        specifier: workspace:*
-        version: link:../bb-prover
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)(zod@4.1.12)
       '@aztec/constants':
         specifier: 3.0.0-devnet.2
         version: 3.0.0-devnet.2
@@ -670,9 +566,6 @@ importers:
 
   obsidion/aztec-contracts-mobile:
     dependencies:
-      '@aztec/bb-prover':
-        specifier: workspace:*
-        version: link:../../aztec/bb-prover
       '@aztec/bb.js':
         specifier: workspace:*
         version: link:../../aztec/bb-rn.js
@@ -698,11 +591,60 @@ importers:
         specifier: ^5.3.3
         version: 5.7.3
 
+  obsidion/aztec-react-native-prover:
+    dependencies:
+      '@aztec/bb.js':
+        specifier: workspace:*
+        version: link:../../aztec/bb-rn.js
+      '@aztec/blob-lib':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
+      '@aztec/constants':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
+      '@aztec/foundation':
+        specifier: workspace:*
+        version: link:../../aztec/foundation
+      '@aztec/noir-acvm_js':
+        specifier: workspace:*
+        version: link:../../noir/acvm_rn_js
+      '@aztec/noir-noir_js':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
+      '@aztec/noir-noirc_abi':
+        specifier: workspace:*
+        version: link:../../noir/noirc_abi_rn
+      '@aztec/noir-protocol-circuits-types':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/noir-types':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2
+      '@aztec/simulator':
+        specifier: workspace:*
+        version: link:../../aztec/simulator
+      '@aztec/stdlib':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
+      msgpackr:
+        specifier: ^1.10.2
+        version: 1.11.5
+      pako:
+        specifier: ^2.1.0
+        version: 2.1.0
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.19.0
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
   obsidion/front-core-mobile:
     dependencies:
-      '@aztec/bb-prover':
-        specifier: workspace:*
-        version: link:../../aztec/bb-prover
       '@aztec/bb.js':
         specifier: workspace:*
         version: link:../../aztec/bb-rn.js
@@ -733,9 +675,6 @@ importers:
       '@aztec/aztec.js':
         specifier: 3.0.0-devnet.2
         version: 3.0.0-devnet.2(typescript@5.7.3)
-      '@aztec/bb-prover':
-        specifier: workspace:*
-        version: link:../aztec/bb-prover
       '@aztec/bb.js':
         specifier: workspace:*
         version: link:../aztec/bb-rn.js
@@ -766,6 +705,9 @@ importers:
       '@expo/metro-runtime':
         specifier: ~3.2.0
         version: 3.2.3(react-native@0.74.5(@babel/core@7.28.5)(@babel/preset-env@7.28.5(@babel/core@7.28.5))(@types/react@18.3.26)(react@18.2.0))
+      '@obsidion/aztec-react-native-prover':
+        specifier: workspace:*
+        version: link:../obsidion/aztec-react-native-prover
       '@obsidion/front-core':
         specifier: workspace:../obsidion/front-core-mobile
         version: link:../obsidion/front-core-mobile
@@ -1084,6 +1026,11 @@ packages:
   '@aztec/aztec.js@3.0.0-devnet.2':
     resolution: {integrity: sha512-3suXrSKeZUq9rMWgyYLxOUDKwxcbcnX1PX82dBRqlsAagThwHi3NPD+9QiEO/7vU2G27oQzrb6YRmARnVqL6aQ==}
     engines: {node: '>=20.10'}
+
+  '@aztec/bb-prover@3.0.0-devnet.2':
+    resolution: {integrity: sha512-b/uNARAQcrOFH3WGbdQB5+zZyu3rA5uX61L2Au//GAu2pLPAq9BjJfHPhDXrNmV5q8vk0RiMX0jR+ITw73jfww==}
+    engines: {node: '>=20.10'}
+    hasBin: true
 
   '@aztec/blob-lib@3.0.0-devnet.2':
     resolution: {integrity: sha512-cRyjcgljsQ8ChNxufo4AdAasgS7IFzAgZw2pdkOkRyP/nXh1TyUx1QtrmgDU2R5oam+7HtUDck28gI0u2O80SA==}
@@ -3292,6 +3239,7 @@ packages:
   '@smithy/core@3.18.3':
     resolution: {integrity: sha512-qqpNskkbHOSfrbFbjhYj5o8VMXO26fvN1K/+HbCzUNlTuxgNcPRouUDNm+7D6CkN244WG7aK533Ne18UtJEgAA==}
     engines: {node: '>=18.0.0'}
+    deprecated: Please upgrade your lockfile to use the latest 3.x version of @smithy/core for various fixes, see https://github.com/smithy-lang/smithy-typescript/blob/main/packages/core/CHANGELOG.md
 
   '@smithy/credential-provider-imds@4.2.5':
     resolution: {integrity: sha512-BZwotjoZWn9+36nimwm/OLIcVe+KYRwzMjfhd4QT7QxPm9WY0HiOV8t/Wlh+HVUif0SBVV7ksq8//hPaBC/okQ==}
@@ -9918,6 +9866,32 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec/bb-prover@3.0.0-devnet.2(typescript@5.7.3)(zod@4.1.12)':
+    dependencies:
+      '@aztec/bb.js': link:aztec/bb-rn.js
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/foundation': link:aztec/foundation
+      '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
+      '@aztec/noir-protocol-circuits-types': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/noir-types': 3.0.0-devnet.2
+      '@aztec/simulator': link:aztec/simulator
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/telemetry-client': 3.0.0-devnet.2(typescript@5.7.3)(zod@4.1.12)
+      '@aztec/world-state': 3.0.0-devnet.2(typescript@5.7.3)
+      commander: 12.1.0
+      pako: 2.1.0
+      source-map-support: 0.5.21
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - aws-crt
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
   '@aztec/blob-lib@3.0.0-devnet.2':
     dependencies:
       '@aztec/constants': 3.0.0-devnet.2
@@ -15650,17 +15624,16 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-module-utils@2.12.1(@typescript-eslint/parser@8.46.3(eslint@9.39.1(jiti@1.21.7))(typescript@5.7.3))(eslint-import-resolver-node@0.3.9)(eslint@9.39.1(jiti@1.21.7)):
+  eslint-module-utils@2.12.1(eslint-import-resolver-node@0.3.9)(eslint@9.39.1(jiti@1.21.7)):
     dependencies:
       debug: 3.2.7
     optionalDependencies:
-      '@typescript-eslint/parser': 8.46.3(eslint@9.39.1(jiti@1.21.7))(typescript@5.7.3)
       eslint: 9.39.1(jiti@1.21.7)
       eslint-import-resolver-node: 0.3.9
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.46.3(eslint@9.39.1(jiti@1.21.7))(typescript@5.7.3))(eslint@9.39.1(jiti@1.21.7)):
+  eslint-plugin-import@2.32.0(eslint@9.39.1(jiti@1.21.7)):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.1.9
@@ -15671,7 +15644,7 @@ snapshots:
       doctrine: 2.1.0
       eslint: 9.39.1(jiti@1.21.7)
       eslint-import-resolver-node: 0.3.9
-      eslint-module-utils: 2.12.1(@typescript-eslint/parser@8.46.3(eslint@9.39.1(jiti@1.21.7))(typescript@5.7.3))(eslint-import-resolver-node@0.3.9)(eslint@9.39.1(jiti@1.21.7))
+      eslint-module-utils: 2.12.1(eslint-import-resolver-node@0.3.9)(eslint@9.39.1(jiti@1.21.7))
       hasown: 2.0.2
       is-core-module: 2.16.1
       is-glob: 4.0.3
@@ -15682,8 +15655,6 @@ snapshots:
       semver: 6.3.1
       string.prototype.trimend: 1.0.9
       tsconfig-paths: 3.15.0
-    optionalDependencies:
-      '@typescript-eslint/parser': 8.46.3(eslint@9.39.1(jiti@1.21.7))(typescript@5.7.3)
     transitivePeerDependencies:
       - eslint-import-resolver-typescript
       - eslint-import-resolver-webpack

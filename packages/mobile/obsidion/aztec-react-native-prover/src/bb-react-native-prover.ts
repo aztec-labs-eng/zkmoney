@@ -1,8 +1,41 @@
-import { createLogger } from '@aztec/foundation/log';
+import { createLogger, type Logger } from '@aztec/foundation/log';
+import type { CircuitSimulator } from '@aztec/simulator/client';
+import type {
+  HidingKernelToPublicPrivateInputs,
+  HidingKernelToRollupPrivateInputs,
+  PrivateExecutionStep,
+  PrivateKernelCircuitPublicInputs,
+  PrivateKernelInitCircuitPrivateInputs,
+  PrivateKernelInnerCircuitPrivateInputs,
+  PrivateKernelResetCircuitPrivateInputs,
+  PrivateKernelSimulateOutput,
+  PrivateKernelTailCircuitPrivateInputs,
+  PrivateKernelTailCircuitPublicInputs,
+} from '@aztec/stdlib/kernel';
+import type { PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
+import { ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
+import { Encoder } from 'msgpackr';
+import { ungzip } from 'pako';
+
+import { BundleArtifactProvider } from '@aztec/noir-protocol-circuits-types/client/bundle';
 import {
   getPrivateKernelResetArtifactName,
   updateResetCircuitSampleInputs,
 } from '@aztec/noir-protocol-circuits-types/client';
+
+// Import from bb-rn.js
+import { BarretenbergApiNative, Crs, GrumpkinCrs, type ProgressCallback } from '@aztec/bb.js';
+import {
+  mapProtocolArtifactNameToCircuitName,
+  type ArtifactProvider,
+  type ClientProtocolArtifact,
+} from '@aztec/noir-protocol-circuits-types/types';
+
+import type { Abi, WitnessMap } from '@aztec/noir-types';
+import type { NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
+import type { CircuitSimulationStats } from '@aztec/stdlib/stats';
+
+// Import internalized conversion functions (async, optimized for RN)
 import {
   convertHidingKernelPublicInputsToWitnessMapWithAbi,
   convertHidingKernelToRollupInputsToWitnessMapWithAbi,
@@ -16,35 +49,30 @@ import {
   convertPrivateKernelTailInputsToWitnessMapWithAbi,
   convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
   convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
-  foreignCallHandler,
-} from '../../internalized/client.js';
-import type { ArtifactProvider, ClientProtocolArtifact } from '@aztec/noir-protocol-circuits-types/types';
-import type { Abi, WitnessMap } from '@aztec/noir-types';
-import type { CircuitSimulator } from '@aztec/simulator/client';
-import type { PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
-import type {
-  HidingKernelToPublicPrivateInputs,
-  HidingKernelToRollupPrivateInputs,
-  PrivateExecutionStep,
-  PrivateKernelCircuitPublicInputs,
-  PrivateKernelInitCircuitPrivateInputs,
-  PrivateKernelInnerCircuitPrivateInputs,
-  PrivateKernelResetCircuitPrivateInputs,
-  PrivateKernelSimulateOutput,
-  PrivateKernelTailCircuitPrivateInputs,
-  PrivateKernelTailCircuitPublicInputs,
-} from '@aztec/stdlib/kernel';
-import type { NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
-import type { ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
-import type { CircuitSimulationStats } from '@aztec/stdlib/stats';
-import { mapProtocolArtifactNameToCircuitName } from '@aztec/noir-protocol-circuits-types/types';
+} from './noir-protocol-circuits-types/execution/client.js';
+import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array, parseClientIvcProof } from './utils.js';
 
-export abstract class BBPrivateKernelProver implements PrivateKernelProver {
+/**
+ * React Native Private Kernel Prover
+ *
+ * Implements PrivateKernelProver directly using native Barretenberg bindings
+ * via bb-rn.js for efficient proof generation on mobile devices.
+ */
+export class BBRNPrivateKernelProver implements PrivateKernelProver {
+  private api = new BarretenbergApiNative();
+  private crsInitialized = false;
+  protected artifactProvider: ArtifactProvider;
+
   constructor(
-    protected artifactProvider: ArtifactProvider,
     protected simulator: CircuitSimulator,
-    protected log = createLogger('bb-prover'),
-  ) {}
+    protected log: Logger = createLogger('bb-prover:rn'),
+  ) {
+    this.artifactProvider = new BundleArtifactProvider();
+  }
+
+  // ============================================================================
+  // PrivateKernelProver Interface Implementation
+  // ============================================================================
 
   public async generateInitOutput(
     inputs: PrivateKernelInitCircuitPrivateInputs,
@@ -176,6 +204,11 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
       convertPrivateKernelTailForPublicOutputsFromWitnessMapWithAbi,
     );
   }
+
+  // ============================================================================
+  // Circuit Execution Methods
+  // ============================================================================
+
   public async simulateCircuitOutput<
     I extends { toBuffer: () => Buffer },
     O extends PrivateKernelCircuitPublicInputs | PrivateKernelTailCircuitPublicInputs,
@@ -200,55 +233,18 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
         throw err;
       });
     const t2 = Date.now();
-    // this.log.info(`[BBPrivateKernelProver.simulateCircuitOutput] Received outputWitness:`, {
-    //   hasOutputWitness: !!outputWitness,
-    //   outputWitnessType: outputWitness?.constructor?.name,
-    //   hasWitnessProperty: "witness" in (outputWitness || {}),
-    //   witnessValue: outputWitness?.witness,
-    //   witnessType: outputWitness?.witness?.constructor?.name,
-    //   witnessSize: outputWitness?.witness?.size,
-    //   outputWitnessKeys: Object.keys(outputWitness || {}),
-    // })
-    console.log(`[BBPrivateKernelProver.simulateCircuitOutput] Received outputWitness:`, {
-      hasOutputWitness: !!outputWitness,
-      outputWitnessType: outputWitness?.constructor?.name,
-      hasWitnessProperty: 'witness' in (outputWitness || {}),
-      witnessValue: outputWitness?.witness,
-      witnessType: outputWitness?.witness?.constructor?.name,
-      witnessSize: outputWitness?.witness?.size,
-      outputWitnessKeys: Object.keys(outputWitness || {}),
-      hasWitnessBinary: 'witnessBinary' in (outputWitness || {}),
-      witnessBinaryType: typeof (outputWitness as any)?.witnessBinary,
-      witnessBinaryLength: (outputWitness as any)?.witnessBinary?.length,
-    });
 
-    console.log('[BBPrivateKernelProver] About to call convertOutputs with:', {
-      passingEntireObject: true,
-      circuitType,
-    });
-
-    // ⚡ OPTIMIZATION: Pass entire outputWitness object to enable binary path
-    // If witnessBinary is present, convertOutputs will use it directly (saves ~130ms!)
+    // Pass entire outputWitness object to enable binary path if available
     const output = await convertOutputs(outputWitness as any, compiledCircuit.abi);
-    console.log(`[BBPrivateKernelProver.simulateCircuitOutput] Output received, success!`);
     const t3 = Date.now();
-    console.log('1');
+
     const abiEncodeMs = t1 - t0;
-    console.log('2');
     const execMs = (outputWitness as any).duration ?? t2 - t1;
-    console.log('3');
     const abiDecodeMs = t3 - t2;
     this.log.info(
       `[Perf][Kernel][simulate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
     );
 
-    // this.log.debug(`Simulated ${circuitType}`, {
-    //   eventName: "circuit-simulation",
-    //   circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
-    //   duration: outputWitness.duration,
-    //   inputSize: inputs.toBuffer().length,
-    //   outputSize: output.toBuffer().length,
-    // } satisfies CircuitSimulationStats)
     console.log(`Simulated ${circuitType}`, {
       eventName: 'circuit-simulation',
       circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
@@ -257,46 +253,7 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
       outputSize: output.toBuffer().length,
     } satisfies CircuitSimulationStats);
 
-    console.log('[BBPrivateKernelProver] About to call output.toBuffer()...');
-    try {
-      const outputBuffer = output.toBuffer();
-      console.log('[BBPrivateKernelProver] output.toBuffer() succeeded, length:', outputBuffer.length);
-    } catch (err) {
-      console.error('[BBPrivateKernelProver] output.toBuffer() FAILED:', err);
-      console.error('[BBPrivateKernelProver] Error stack:', (err as Error).stack);
-      throw err;
-    }
-
-    console.log('[BBPrivateKernelProver] About to call makeEmptyKernelSimulateOutput...');
-    const kernelOutput = await this.makeEmptyKernelSimulateOutput<O>(output, circuitType);
-    console.log('[BBPrivateKernelProver] makeEmptyKernelSimulateOutput returned');
-
-    // Deep inspection to find Uint8Arrays in the output
-    const inspectForUint8Arrays = (obj: any, path = 'kernelOutput'): void => {
-      if (obj === null || obj === undefined) return;
-
-      if (obj instanceof Uint8Array) {
-        // console.log(`[FOUND Uint8Array] at ${path}: length=${obj.length}`);
-        return;
-      }
-
-      if (Array.isArray(obj)) {
-        obj.forEach((item, idx) => inspectForUint8Arrays(item, `${path}[${idx}]`));
-        return;
-      }
-
-      if (typeof obj === 'object') {
-        for (const key in obj) {
-          inspectForUint8Arrays(obj[key], `${path}.${key}`);
-        }
-      }
-    };
-
-    console.log('[BBPrivateKernelProver] Inspecting kernelOutput for Uint8Arrays...');
-    inspectForUint8Arrays(kernelOutput);
-    console.log('[BBPrivateKernelProver] Returning kernelOutput');
-
-    return kernelOutput;
+    return await this.makeEmptyKernelSimulateOutput<O>(output, circuitType);
   }
 
   public async generateCircuitOutput<
@@ -316,8 +273,7 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
     const t1 = Date.now();
     const outputWitness = await this.simulator.executeProtocolCircuit(witnessMap, compiledCircuit, foreignCallHandler);
     const t2 = Date.now();
-    // ⚡ OPTIMIZATION: Pass entire outputWitness object to enable binary path
-    // If witnessBinary is present, convertOutputs will use it directly (saves ~130ms!)
+    // Pass entire outputWitness object to enable binary path if available
     const output = await convertOutputs(outputWitness as any, compiledCircuit.abi);
     const t3 = Date.now();
     const abiEncodeMs = t1 - t0;
@@ -326,21 +282,6 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
     this.log.info(
       `[Perf][Kernel][generate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
     );
-
-    // this.log.debug(`Generated witness for ${circuitType}`, {
-    //   eventName: "circuit-witness-generation",
-    //   circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
-    //   duration: outputWitness.duration,
-    //   inputSize: inputs.toBuffer().length,
-    //   outputSize: output.toBuffer().length,
-    // } satisfies CircuitWitnessGenerationStats)
-    // console.log(`Generated witness for ${circuitType}`, {
-    //   eventName: "circuit-witness-generation",
-    //   circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
-    //   duration: outputWitness.duration,
-    //   inputSize: inputs.toBuffer().length,
-    //   outputSize: output.toBuffer().length,
-    // } satisfies CircuitWitnessGenerationStats)
 
     const verificationKey = await this.artifactProvider.getCircuitVkByName(circuitType);
     const bytecode = Buffer.from(compiledCircuit.bytecode, 'base64');
@@ -366,11 +307,88 @@ export abstract class BBPrivateKernelProver implements PrivateKernelProver {
     return kernelProofOutput;
   }
 
-  public createClientIvcProof(_executionSteps: PrivateExecutionStep[]): Promise<ClientIvcProofWithPublicInputs> {
-    throw new Error('Not implemented');
+  // ============================================================================
+  // CRS Initialization
+  // ============================================================================
+
+  private async ensureCRSInitialized(onProgress?: ProgressCallback): Promise<void> {
+    if (this.crsInitialized) {
+      return;
+    }
+
+    this.log.info('Initializing CRS for proving');
+
+    try {
+      const srsSize = 2 ** 20;
+      const grumpkinSize = 2 ** 16 + 1;
+
+      const crs = await Crs.new(srsSize, onProgress, this.api);
+      if (crs.getG1Data().length > 0) {
+        console.log(`[BBRNPrivateKernelProver] Initializing BN254 SRS in native library...`);
+        await this.api.srsInitSrs(crs.getG1Data(), srsSize, crs.getG2Data());
+      }
+
+      const grumpkinCrs = await GrumpkinCrs.new(grumpkinSize, onProgress, this.api);
+      if (grumpkinCrs.getG1Data().length > 0) {
+        console.log(`[BBRNPrivateKernelProver] Initializing Grumpkin SRS in native library...`);
+        await this.api.srsInitGrumpkinSrs(grumpkinCrs.getG1Data(), grumpkinSize);
+      }
+
+      this.crsInitialized = true;
+      this.log.info('CRS initialization complete');
+    } catch (error) {
+      console.error(`[BBRNPrivateKernelProver] CRS initialization failed:`, error);
+      this.log.error(`CRS initialization failed: ${error}`);
+      throw new Error(`Failed to initialize CRS: ${error}`);
+    }
   }
 
-  public computeGateCountForCircuit(_bytecode: Buffer, _circuitName: string): Promise<number> {
-    throw new Error('Not implemented');
+  // ============================================================================
+  // Client IVC Proof Generation
+  // ============================================================================
+
+  public async createClientIvcProof(executionSteps: PrivateExecutionStep[]): Promise<ClientIvcProofWithPublicInputs> {
+    const t0 = Date.now();
+
+    await this.ensureCRSInitialized();
+    const tCrs = Date.now();
+
+    const rawStepsMessagePack = prepareStepsForNative(executionSteps);
+    const tPrepare = Date.now();
+
+    const [proofMsgpack] = await this.api.acirProveAztecClientV2(rawStepsMessagePack);
+    const tProve = Date.now();
+
+    const frFields = parseClientIvcProof(proofMsgpack);
+    const tParse = Date.now();
+
+    console.log(
+      `[Perf][Proof] createClientIvcProof: total=${tParse - t0}ms (crs=${tCrs - t0}, prep=${tPrepare - tCrs}, prove=${tProve - tPrepare}, parse=${tParse - tProve})`,
+    );
+
+    // SHOULD OPTIMIZE:
+    // total: 11.2 secs
+    // inner proving in rs_acir_prove_aztec_client: 10.2 secs
+    // diff: 1 secs
+    // breakdown:
+    // - ensure CRS initialized: 0.2 secs
+    // - prepare steps for native: 0.3 secs
+    // - call native prover: bridge / in-rust overhead: 0.5 secs
+
+    return new ClientIvcProofWithPublicInputs(frFields);
+  }
+
+  public async computeGateCountForCircuit(bytecode: Buffer): Promise<number> {
+    const packedSteps = new Encoder({ useRecords: false }).pack([
+      {
+        functionName: 'gates',
+        bytecode: ungzip(bytecode),
+        witness: new Uint8Array(),
+        vk: new Uint8Array(),
+      },
+    ]);
+    const countsBuf = await this.api.acirGatesAztecClient(packedSteps);
+    const counts = parseBigEndianU32Array(countsBuf);
+    return counts[0] ?? 0;
   }
 }

@@ -63,7 +63,7 @@
     ]
   },
   "dependencies": {
-    "@aztec/bb-prover": "workspace:*",
+    "@aztec/bb-prover":"3.0.0-devnet.2",
     "@aztec/constants": "3.0.0-devnet.2",
     "@aztec/ethereum": "3.0.0-devnet.2",
     "@aztec/foundation": "workspace:*",

@@ -9,6 +9,7 @@ import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createLogger } from "@aztec/foundation/log"
 import { isBrowserEnvironment } from "src/utils"
+import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
@@ -21,7 +22,7 @@ interface AztecContextProps {
   networks: NetworkConfig[]
   setNetworks: (networks: NetworkConfig[]) => void
   // setPXE: (pxe: PXE | null) => void
-  initializePXE: () => Promise<PXE | undefined>
+  initializePXE: (prover?: PrivateKernelProver) => Promise<PXE | undefined>
 }
 
 type NetworkStatus = "stable" | "unstable"
@@ -54,7 +55,8 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   // Create a separate function to initialize PXE that can be called directly
-  const initializePXE = async () => {
+  // For mobile, pass a PrivateKernelProver (e.g., BBRNPrivateKernelProver from @obsidion/aztec-react-native-prover)
+  const initializePXE = async (customProver?: PrivateKernelProver) => {
     // if (pxe) return // Already initialized
 
     if (obsidionWallet) return // Already initialized
@@ -93,12 +95,14 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         })
 
         // Enable loggers to see detailed timing information
+        // For mobile: customProver should be BBRNPrivateKernelProver from @obsidion/aztec-react-native-prover
         const obsidionWallet = await ObsidionWallet.create(node, pxeConfig, {
           loggers: {
             pxe: createLogger("pxe"),
             store: createLogger("pxe:store"),
             prover: createLogger("pxe:prover"), // This shows witness generation timing *somehow it doesnt work now
           },
+          prover: customProver,
         })
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)
