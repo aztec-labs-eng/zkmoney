@@ -98,8 +98,8 @@ config.resolver.extraNodeModules = {
   "module": require.resolve("./mocks/module-mock.js"),
 
   // Mock WASM provers - we inject our own native prover via @obsidion/aztec-react-native-prover
-  "@aztec/bb-prover/client/wasm/lazy": require.resolve("./mocks/bb-prover-mock.js"),
-  "@aztec/bb-prover/client/wasm/bundle": require.resolve("./mocks/bb-prover-mock.js"),
+  // "@aztec/bb-prover/client/wasm/lazy": require.resolve("./mocks/bb-prover-mock.js"),
+  // "@aztec/bb-prover/client/wasm/bundle": require.resolve("./mocks/bb-prover-mock.js"),
 }
 
 // Helper to create blockList regex from paths

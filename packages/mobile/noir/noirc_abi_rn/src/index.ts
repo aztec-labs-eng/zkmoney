@@ -282,20 +282,23 @@ async function serializeWitnessJSI(witnessMap: WitnessMap): Promise<Uint8Array> 
     throw new Error("JSI not available")
   }
 
-  console.log(`[serializeWitnessJSI] Starting with ${witnessMap.size} witness pairs`)
+  // console.log(`[serializeWitnessJSI] Starting with ${witnessMap.size} witness pairs`)
 
   // Convert WitnessMap to array of pairs [[index, hex], ...]
   const witnessPairs = Array.from(witnessMap.entries())
-  console.log(`[serializeWitnessJSI] Sample pairs:`, witnessPairs.slice(0, 2))
+  // console.log(`[serializeWitnessJSI] Sample pairs:`, witnessPairs.slice(0, 2))
 
   // Encode to MessagePack (using configured encoder)
   const witnessMsgpack = encoder.encode(witnessPairs)
   const witnessMsgpackAB = toArrayBuffer(witnessMsgpack)
-  console.log(`[serializeWitnessJSI] Encoded to MessagePack: ${witnessMsgpack.length} bytes`)
+  // console.log(`[serializeWitnessJSI] Encoded to MessagePack: ${witnessMsgpack.length} bytes`)
 
   // Call JSI function (zero-copy!)
+  const t6 = performance.now()
   const resultAB = await jsi.serializeWitnessJSI(witnessMsgpackAB)
-  console.log(`[serializeWitnessJSI] JSI returned: ${resultAB.byteLength} bytes`)
+  const jsi_call_ms = performance.now() - t6
+  // console.log("[serializeWitnessJSI] jsi_call_ms:", jsi_call_ms, jsi_call_ms < 5 ? "🟢" : "🔴")
+  // console.log(`[serializeWitnessJSI] JSI returned: ${resultAB.byteLength} bytes`)
 
   // Return as Uint8Array
   return new Uint8Array(resultAB)
@@ -348,6 +351,7 @@ async function abiEncodeJSI(abi: any, inputs: Record<string, any>): Promise<Witn
   const t6 = performance.now()
   const resultAB = await jsi.abiEncodeJSI(abiMsgpackAB, inputsMsgpackAB)
   const jsi_call_ms = performance.now() - t6
+  // console.log("[abiEncodeJSI] jsi_call_ms:", jsi_call_ms, jsi_call_ms < 5 ? "🟢" : "🔴")
   // console.log(`[abiEncodeJSI] JSI returned: ${resultAB.byteLength} bytes`)
 
   // Decode MessagePack result (binary witness format) - FAST!
@@ -416,6 +420,7 @@ async function abiDecodeBinaryJSI(abi: any, witnessBinary: Uint8Array): Promise<
   const t5 = performance.now()
   const resultAB = await jsi.abiDecodeJSI(abiMsgpackAB, witnessMsgpackAB)
   const jsi_call_ms = performance.now() - t5
+  // console.log("[abiDecodeBinaryJSI] jsi_call_ms:", jsi_call_ms, jsi_call_ms < 5 ? "🟢" : "🔴")
   // console.log(`[abiDecodeBinaryJSI] JSI returned: ${resultAB.byteLength} bytes`)
 
   // Decode MessagePack result {inputs, return_value} (using configured decoder)
@@ -493,6 +498,7 @@ async function abiDecodeJSI(abi: any, witnessMap: WitnessMap): Promise<any> {
   const t6 = performance.now()
   const resultAB = await jsi.abiDecodeJSI(abiMsgpackAB, witnessMsgpackAB)
   const jsi_call_ms = performance.now() - t6
+  // console.log("[abiDecodeJSI] jsi_call_ms:", jsi_call_ms, jsi_call_ms < 5 ? "🟢" : "🔴")
   // console.log("15")
   // console.log(`[abiDecodeJSI] JSI returned: ${resultAB.byteLength} bytes`)
 

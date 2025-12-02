@@ -13,7 +13,6 @@
  *         "@aztec/pxe": "workspace:*",
  *         "@aztec/simulator": "workspace:*",
  *         "@aztec/kv-store": "workspace:*",
- *         "@aztec/bb-prover": "workspace:*",
  *         "@aztec/noir-acvm_js": "workspace:*",
  *         "@aztec/noir-noirc_abi": "workspace:*",
  *         "@aztec/bb.js": "workspace:*",
@@ -112,7 +111,7 @@ const createCustomResolver = (defaultResolver) => {
       "@aztec/pxe",
       "@aztec/simulator",
       "@aztec/kv-store",
-      "@aztec/bb-prover",
+      // "@aztec/bb-prover",
     ]
     for (const pkg of workspacePackages) {
       if (moduleName.startsWith(pkg + "/")) {
