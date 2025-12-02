@@ -1,5 +1,4 @@
 import { Fr } from '@aztec/foundation/fields';
-import { perfLog } from '../../utils/perf_logger.js';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { Note } from '@aztec/stdlib/note';
 

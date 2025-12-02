@@ -1,5 +1,4 @@
 import type { Oracle } from './oracle.js';
-import { perfLog } from '../../utils/perf_logger.js';
 
 export * from './oracle.js';
 export * from './interfaces.js';
