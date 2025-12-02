@@ -9,7 +9,7 @@
     "lint:check": "eslint src",
     "dev": "pnpm build:pxe && pnpm build:sdk && pnpm build:core && vite --force",
     "dev:skip-build": "vite",
-    "build": "rm -rf dist && pnpm lint:check && pnpm build:sdk && pnpm build:core && NODE_OPTIONS=--max-old-space-size=8192 vite build",
+    "build": "rm -rf dist && pnpm lint:check && pnpm build:pxe && pnpm build:sdk && pnpm build:core && NODE_OPTIONS=--max-old-space-size=8192 vite build",
     "build:dep": "pnpm build:pxe && pnpm build:sdk && pnpm build:core",
     "build:sdk": "pnpm --prefix ../aztec-contracts build",
     "build:pxe": "pnpm --prefix ../pxe build",

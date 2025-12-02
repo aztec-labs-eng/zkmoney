@@ -742,7 +742,7 @@ export class ContractService {
         )
 
         // if instance and artifact are present, we can skip registration unless it's obsidion deployer fpc
-        if (classMetadata.artifact && !isObsidionDeployerFPC) {
+        if (classMetadata && classMetadata.artifact && !isObsidionDeployerFPC) {
           console.log(
             `Contract ${
               contractName ?? contractAddress.toString().slice(0, 6) + "..."
@@ -843,7 +843,7 @@ export class ContractService {
     try {
       // Check if the account is already registered
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
-      if (registeredAccounts.some((acc) => acc.address.equals(address))) {
+      if (registeredAccounts.some((acc: CompleteAddress) => acc.address.equals(address))) {
         console.log(`Account ObsidionDeployerFPC is already registered`)
         return
       }
@@ -889,7 +889,7 @@ export class ContractService {
       }
 
       const registeredAccounts = await this.pxe.getRegisteredAccounts()
-      if (!registeredAccounts.some((acc) => acc.address.equals(address))) {
+      if (!registeredAccounts.some((acc: CompleteAddress) => acc.address.equals(address))) {
         // Register the account with the private key
         const partialAddress = await computePartialAddress(instance)
         const compAddress = await CompleteAddress.fromSecretKeyAndPartialAddress(
