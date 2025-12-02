@@ -409,7 +409,10 @@ export class PayToEmailService extends EventEmitter {
           // Register account and sender with PXE
           const escrowAddress = await this.getEscrowContractData(secret, sender, paddy, artifact)
 
-          this.contractService.setContractAddress(DEFAULT_CONTRACTS.accountEscrow, escrowAddress)
+          await this.contractService.setContractAddress(
+            DEFAULT_CONTRACTS.accountEscrow,
+            escrowAddress,
+          )
 
           await this.tokenService.fetchTokenInformation(tokenAddressStr)
 

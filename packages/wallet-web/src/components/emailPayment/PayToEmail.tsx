@@ -38,7 +38,8 @@ export function PayToEmail() {
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(assets?.[0] || null)
   const [isFaucetModalOpen, setIsFaucetModalOpen] = useState(false)
   const [isFaucetLoading, setIsFaucetLoading] = useState(false)
-  const { aztecNode } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
+  const aztecNode = obsidionWallet?.node
 
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({

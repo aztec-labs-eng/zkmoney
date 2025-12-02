@@ -142,11 +142,11 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           const { feeJuiceContract, obsidionDeployerFPC, obsidionDeployerFPCSigningKey } =
             await feeJuicedeployer.setup()
 
-          contractService.setContractAddress(
+          await contractService.setContractAddress(
             DEFAULT_CONTRACTS.obsidionDeployerFPC,
             obsidionDeployerFPC.getAddress(),
           )
-          contractService.setMyscContractData(
+          await contractService.setMyscContractData(
             MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
             obsidionDeployerFPCSigningKey,
           )
@@ -189,52 +189,53 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   }, [isObsidionDeployerInitialized, obsidionWallet, currentNetwork, contractService])
 
   useEffect(() => {
-    const initializeIdentityRegistry = async () => {
-      console.log(
-        "initializeIdentityRegistry",
-        contractService,
-        identityRegistryService,
-        obsidionWallet,
-        obsidionDeployer,
-      )
-      if (!contractService || !identityRegistryService) return
+    // const initializeIdentityRegistry = async () => {
+    //   console.log(
+    //     "initializeIdentityRegistry",
+    //     contractService,
+    //     identityRegistryService,
+    //     obsidionWallet,
+    //     obsidionDeployer,
+    //   )
+    //   if (!contractService || !identityRegistryService) return
 
-      try {
-        const storedIdentityRegistryAddress = await contractService.getContractAddress(
-          DEFAULT_CONTRACTS.identityRegistry,
-        )
+    //   try {
+    //     const storedIdentityRegistryAddress = await contractService.getContractAddress(
+    //       DEFAULT_CONTRACTS.identityRegistry,
+    //     )
 
-        if (!storedIdentityRegistryAddress) {
-          // Only deploy if we're at the right phase AND contract doesn't exist
-          if (initPhase < 2) return
+    //     if (!storedIdentityRegistryAddress) {
+    //       // Only deploy if we're at the right phase AND contract doesn't exist
+    //       if (initPhase < 2) return
 
-          console.log("Deploying new Identity Registry contract...")
+    //       console.log("Deploying new Identity Registry contract...")
 
-          const identityRegistry = await identityRegistryService.deployIdentityRegistry()
+    //       const identityRegistry = await identityRegistryService.deployIdentityRegistry()
 
-          // Save the newly deployed address to storage
-          const identityRegistryAddress = identityRegistry.address.toString()
-          console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
-          contractService.setContractAddress(
-            DEFAULT_CONTRACTS.identityRegistry,
-            identityRegistry.address,
-          )
-          console.log("Identity Registry address saved to storage successfully")
+    //       // Save the newly deployed address to storage
+    //       const identityRegistryAddress = identityRegistry.address.toString()
+    //       console.log("Identity Registry deployment complete. Address:", identityRegistryAddress)
+    //       contractService.setContractAddress(
+    //         DEFAULT_CONTRACTS.identityRegistry,
+    //         identityRegistry.address,
+    //       )
+    //       console.log("Identity Registry address saved to storage successfully")
 
-          setIsIdentityRegistryInitialized(true)
-        } else {
-          // Contract already exists, mark as initialized
-          setIsIdentityRegistryInitialized(true)
-        }
-      } catch (err) {
-        console.error("Identity Registry initialization failed:", err)
-        setError(err instanceof Error ? err.message : "Failed to initialize app")
-      }
-    }
+    //       setIsIdentityRegistryInitialized(true)
+    //     } else {
+    //       // Contract already exists, mark as initialized
+    //       setIsIdentityRegistryInitialized(true)
+    //     }
+    //   } catch (err) {
+    //     console.error("Identity Registry initialization failed:", err)
+    //     setError(err instanceof Error ? err.message : "Failed to initialize app")
+    //   }
+    // }
 
-    if (!isIdentityRegistryInitialized) {
-      initializeIdentityRegistry()
-    }
+    // if (!isIdentityRegistryInitialized) {
+    //   initializeIdentityRegistry()
+    // }
+    setIsIdentityRegistryInitialized(true)
   }, [initPhase, isIdentityRegistryInitialized, identityRegistryService, contractService])
 
   useEffect(() => {
@@ -281,7 +282,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
       if (!obsidionWallet || !contractService || !obsidionDeployer) return
 
       try {
-        const myscContractData = contractService.getMyscContractData(
+        const myscContractData = await contractService.getMyscContractData(
           MYSC_CONTRACTS_DATA.burnerContract,
         )
 
@@ -309,7 +310,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
           )
           await payToEmailService.initializeBurnerAccount(obsidionDeployer, paymentMethod)
 
-          contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
+          await contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
           setIsBurnerContractInitialized(true)
         } else {
           // Contract already exists, mark as initialized

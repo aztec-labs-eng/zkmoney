@@ -5,6 +5,7 @@ import { SPONSORED_FPC_SALT } from "@aztec/constants"
 import { SponsoredFPCContract } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { PXE } from "@aztec/pxe/client/lazy"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 export async function getSponsoredFeePaymentMethod(pxe: PXE) {
   const paymentContract = await getDeployedSponsoredFPCAddress(pxe)
@@ -24,7 +25,7 @@ export async function getSponsoredFPCAddress() {
 export async function getDeployedSponsoredFPCAddress(pxe: PXE) {
   const fpc = await getSponsoredFPCAddress()
   const contracts = await pxe.getContracts()
-  if (!contracts.find((c) => c.equals(fpc))) {
+  if (!contracts.find((c: AztecAddress) => c.equals(fpc))) {
     throw new Error("SponsoredFPC not deployed.")
   }
   return fpc

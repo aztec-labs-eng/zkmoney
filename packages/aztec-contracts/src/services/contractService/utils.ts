@@ -48,7 +48,6 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
       console.log("using local artifact for token")
       artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
     } else {
-      console.log("using wonderland artifact for token")
       return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Token.js`))
         .TokenContractArtifact as ContractArtifact
     }
@@ -71,5 +70,7 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
 }
 
 const dynamicImport = async (path: string) => {
-  return await import(/* @vite-ignore */ path)
+  // return await import(/* @vite-ignore */ path)
+  // return await import(path)
+  return {} as NoirCompiledContract
 }

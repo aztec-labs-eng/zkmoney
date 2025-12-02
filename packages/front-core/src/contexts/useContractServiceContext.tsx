@@ -1,6 +1,7 @@
 import { createContext, useContext, ReactNode } from "react"
 import { assert } from "ts-essentials"
 import { useContractService } from "src/hooks"
+import { IContractServiceStorage } from "@obsidion/sdk"
 
 type ContractServiceContextProps = ReturnType<typeof useContractService>
 
@@ -9,14 +10,20 @@ ContractServiceContext.displayName = "ContractServiceContext"
 
 export const ContractServiceProvider = ({
   children,
+  storage,
   useHardcodedArtifact,
   useLocalArtifactForToken,
 }: {
   children: ReactNode
+  storage: IContractServiceStorage
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
 }) => {
-  const contractService = useContractService(useHardcodedArtifact, useLocalArtifactForToken)
+  const contractService = useContractService(
+    storage,
+    useHardcodedArtifact,
+    useLocalArtifactForToken,
+  )
 
   return (
     <ContractServiceContext.Provider value={contractService}>

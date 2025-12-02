@@ -22,10 +22,6 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
   ) {}
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
-    console.log(
-      "[ObsidionFeeJuicePaymentMethod] getExecutionPayload called, sender:",
-      this.sender.toString(),
-    )
     return new ExecutionPayload(
       [
         {
@@ -49,10 +45,6 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
   }
 
   getFeePayer(): Promise<AztecAddress> {
-    console.log(
-      "[ObsidionFeeJuicePaymentMethod] getFeePayer called, returning:",
-      this.sender.toString(),
-    )
     return Promise.resolve(this.sender)
   }
 

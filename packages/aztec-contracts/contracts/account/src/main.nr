@@ -68,6 +68,7 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
 
         unsafe { set_sender_for_tags(context.this_address()) };
+
         let actions = AccountActions::init(&mut context, is_valid_impl);
 
         // 1. compute meta_payloads_hash

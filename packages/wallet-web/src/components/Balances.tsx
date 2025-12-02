@@ -30,7 +30,7 @@ import { useCopyText } from "src/hooks"
 const ITEMS_PER_PAGE = 10
 
 export function Balance() {
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { assets, loadAssets, assetsLoading, saveSelectedAsset, tokenService } = useAssetContext()
   const { updateSelectedAction } = useUIConfigContext()
@@ -163,7 +163,7 @@ export function Balance() {
 
   return (
     <>
-      {pxe && (obsidionAccount || tokenService || assets) ? (
+      {obsidionWallet && (obsidionAccount || tokenService || assets) ? (
         <>
           <div className="px-6 py-4">
             <div className="flex justify-between items-center mb-1">

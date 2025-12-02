@@ -81,7 +81,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
           DEFAULT_CONTRACTS.emailRegistry,
         )
         let emailRegistryService
-        if (!emailRegistryAddress) {
+        if (!emailRegistryAddress || !obsidionAccount) {
           emailRegistryService = new EmailRegistryService(
             obsidionWallet,
             admin,

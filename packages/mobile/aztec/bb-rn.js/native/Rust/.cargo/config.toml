@@ -1,0 +1,18 @@
+[build]
+jobs = 16  # Adjust based on your CPU cores
+
+[profile.dev]
+opt-level = 1        # Light optimization for debug builds
+debug = 1           # Some debug info but faster compile
+incremental = true  # Enable incremental compilation
+codegen-units = 16  # More parallel code generation
+
+[profile.dev.build-override]
+opt-level = 3       # Optimize build scripts fully
+codegen-units = 1
+
+[net]
+git-fetch-with-cli = true
+
+[registries.crates-io]
+protocol = "sparse"  # Faster crate downloads
