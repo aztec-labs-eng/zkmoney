@@ -1,4 +1,5 @@
 import { Aes128 } from '@aztec/foundation/crypto';
+import { perfLog } from '../../utils/perf_logger.js';
 import { Fr, Point } from '@aztec/foundation/fields';
 import { LogLevels, applyStringFormatting, createLogger } from '@aztec/foundation/log';
 import type { AuthWitness } from '@aztec/stdlib/auth-witness';
@@ -277,14 +278,14 @@ export class UtilityExecutionOracle implements IMiscOracle, IUtilityExecutionOra
     const t_sync_nullifiers_end = Date.now();
 
     const t_end = Date.now();
-    console.log(`[Perf][OracleCallback][utilityFetchTaggedLogs] TOTAL: ${t_end - t_start}ms`);
-    console.log(
+    perfLog.log(`[Perf][OracleCallback][utilityFetchTaggedLogs] TOTAL: ${t_end - t_start}ms`);
+    perfLog.log(
       `[Perf][OracleCallback][utilityFetchTaggedLogs] ├─ syncTaggedLogs: ${t_sync_logs_end - t_sync_logs_start}ms (${(
         ((t_sync_logs_end - t_sync_logs_start) / (t_end - t_start)) *
         100
       ).toFixed(1)}%)`,
     );
-    console.log(
+    perfLog.log(
       `[Perf][OracleCallback][utilityFetchTaggedLogs] └─ syncNoteNullifiers: ${
         t_sync_nullifiers_end - t_sync_nullifiers_start
       }ms (${(((t_sync_nullifiers_end - t_sync_nullifiers_start) / (t_end - t_start)) * 100).toFixed(1)}%)`,
@@ -308,7 +309,7 @@ export class UtilityExecutionOracle implements IMiscOracle, IUtilityExecutionOra
       eventValidationRequestsArrayBaseSlot,
     );
     const t_end = Date.now();
-    console.log(`[Perf][OracleCallback][utilityValidateEnqueuedNotesAndEvents]: ${t_end - t_start}ms`);
+    perfLog.log(`[Perf][OracleCallback][utilityValidateEnqueuedNotesAndEvents]: ${t_end - t_start}ms`);
   }
 
   public async utilityBulkRetrieveLogs(

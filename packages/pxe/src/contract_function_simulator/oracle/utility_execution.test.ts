@@ -1,4 +1,5 @@
 import { Fr } from '@aztec/foundation/fields';
+import { perfLog } from '../../utils/perf_logger.js';
 import { StatefulTestContractArtifact } from '@aztec/noir-test-contracts.js/StatefulTest';
 import { WASMSimulator } from '@aztec/simulator/client';
 import { FunctionCall, FunctionSelector, FunctionType, encodeArguments } from '@aztec/stdlib/abi';

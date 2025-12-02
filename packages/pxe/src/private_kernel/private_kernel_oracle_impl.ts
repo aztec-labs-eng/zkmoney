@@ -21,6 +21,7 @@ import { readDelayedPublicMutableValuesParallel } from '../contract_function_sim
 import type { ExecutionDataProvider } from '../contract_function_simulator/execution_data_provider.js';
 import type { ContractDataProvider } from '../storage/index.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
+import { perfLog } from "../utils/perf_logger.js";
 
 // TODO: Block number should not be "latest".
 // It should be fixed at the time the proof is being simulated. I.e., it should be the same as the value defined in the constant data.
@@ -51,16 +52,16 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
 
   public async getContractClassIdPreimage(contractClassId: Fr) {
     const t_total_start = Date.now();
-    console.log(
+    perfLog.log(
       `\n[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] ======== Starting for classId: ${contractClassId} ========`,
     );
 
     const t_get_class_start = Date.now();
-    console.log(`[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] About to call getContractClass...`);
+    perfLog.log(`[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] About to call getContractClass...`);
     const contractClass = await this.contractDataProvider.getContractClass(contractClassId);
     const t_get_class_end = Date.now();
-    console.log(`[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] Returned from getContractClass`);
-    console.log(
+    perfLog.log(`[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] Returned from getContractClass`);
+    perfLog.log(
       `[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] getContractClass: ${
         t_get_class_end - t_get_class_start
       }ms`,
@@ -73,14 +74,14 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
     const t_compute_start = Date.now();
     const result = computeContractClassIdPreimage(contractClass);
     const t_compute_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] computeContractClassIdPreimage: ${
         t_compute_end - t_compute_start
       }ms`,
     );
 
     const t_total_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][PrivateKernelOracleImpl][getContractClassIdPreimage] TOTAL: ${t_total_end - t_total_start}ms\n`,
     );
 
@@ -89,7 +90,7 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
 
   public async getFunctionMembershipWitness(contractClassId: Fr, selector: FunctionSelector) {
     const t_total_start = Date.now();
-    console.log(
+    perfLog.log(
       `\n[Perf][PrivateKernelOracleImpl][getFunctionMembershipWitness] ======== Starting for classId: ${contractClassId} ========`,
     );
 
@@ -101,7 +102,7 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
     }
 
     const t_total_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][PrivateKernelOracleImpl][getFunctionMembershipWitness] TOTAL: ${t_total_end - t_total_start}ms\n`,
     );
 
@@ -144,9 +145,9 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
 
   public async getUpdatedClassIdHints(contractAddress: AztecAddress): Promise<UpdatedClassIdHints> {
     const t_total_start = Date.now();
-    console.log(`\n[Perf][getUpdatedClassIdHints] ======== Starting for: ${contractAddress} ========`);
-    console.log(`[StorageContext] 🔧 PHASE: getUpdatedClassIdHints (WITNESS GENERATION)`);
-    console.log(
+    perfLog.log(`\n[Perf][getUpdatedClassIdHints] ======== Starting for: ${contractAddress} ========`);
+    perfLog.log(`[StorageContext] 🔧 PHASE: getUpdatedClassIdHints (WITNESS GENERATION)`);
+    perfLog.log(
       `[Cache][DEBUG] 🔧 WITNESS_GEN | Using executionDataProvider instance: ${
         (this.executionDataProvider as any).instanceId || 'NO_INSTANCE_ID'
       } | blockNumber=${this.blockNumber}`,
@@ -156,8 +157,8 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
     const { delayedPublicMutableSlot, delayedPublicMutableHashSlot } =
       await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(contractAddress);
     const t_get_slots_end = Date.now();
-    console.log(`[Perf][getUpdatedClassIdHints] getContractUpdateSlots: ${t_get_slots_end - t_get_slots_start}ms`);
-    console.log(
+    perfLog.log(`[Perf][getUpdatedClassIdHints] getContractUpdateSlots: ${t_get_slots_end - t_get_slots_start}ms`);
+    perfLog.log(
       `[StorageSlots] Base slot for contract ${contractAddress.toString().slice(0, 10)}...: ${delayedPublicMutableSlot
         .toString()
         .slice(0, 10)}...`,
@@ -169,14 +170,14 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
       delayedPublicMutableHashSlot,
     );
     const t_compute_slot_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][getUpdatedClassIdHints] computePublicDataTreeLeafSlot: ${t_compute_slot_end - t_compute_slot_start}ms`,
     );
 
     const t_witness_start = Date.now();
     const updatedClassIdWitness = await this.node.getPublicDataWitness(this.blockNumber, hashLeafSlot);
     const t_witness_end = Date.now();
-    console.log(`[Perf][getUpdatedClassIdHints] getPublicDataWitness (Node RPC): ${t_witness_end - t_witness_start}ms`);
+    perfLog.log(`[Perf][getUpdatedClassIdHints] getPublicDataWitness (Node RPC): ${t_witness_end - t_witness_start}ms`);
 
     if (!updatedClassIdWitness) {
       throw new Error(`No public data tree witness found for ${hashLeafSlot}`);
@@ -197,7 +198,7 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
       readStorage,
     );
     const t_read_tree_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][getUpdatedClassIdHints] readFromTree (3× getPublicStorageAt PARALLEL + CACHED): ${
         t_read_tree_end - t_read_tree_start
       }ms`,
@@ -214,10 +215,10 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
       delayedPublicMutableValues,
     );
     const t_construct_end = Date.now();
-    console.log(`[Perf][getUpdatedClassIdHints] construct result: ${t_construct_end - t_construct_start}ms`);
+    perfLog.log(`[Perf][getUpdatedClassIdHints] construct result: ${t_construct_end - t_construct_start}ms`);
 
     const t_total_end = Date.now();
-    console.log(`[Perf][getUpdatedClassIdHints] TOTAL: ${t_total_end - t_total_start}ms\n`);
+    perfLog.log(`[Perf][getUpdatedClassIdHints] TOTAL: ${t_total_end - t_total_start}ms\n`);
 
     return result;
   }

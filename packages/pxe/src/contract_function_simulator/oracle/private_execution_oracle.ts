@@ -1,4 +1,5 @@
 import { MAX_FR_CALLDATA_TO_ALL_ENQUEUED_CALLS, PRIVATE_CONTEXT_INPUTS_LENGTH } from '@aztec/constants';
+import { perfLog } from '../../utils/perf_logger.js';
 import { Fr } from '@aztec/foundation/fields';
 import { createLogger } from '@aztec/foundation/log';
 import { Timer } from '@aztec/foundation/timer';
@@ -472,8 +473,8 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
     sideEffectCounter: number,
     isStaticCall: boolean,
   ) {
-    console.log(``);
-    console.log(`privateCallPrivateFunction: `, functionSelector.toString());
+    perfLog.log(``);
+    perfLog.log(`privateCallPrivateFunction: `, functionSelector.toString());
     const t_total_start = Date.now();
 
     if (!this.simulator) {
@@ -554,19 +555,19 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
 
     // Get function name for logging
     const functionName = await this.executionDataProvider.getDebugFunctionName(targetContractAddress, functionSelector);
-    console.log(`[Perf][privateCallPrivateFunction][${functionName}] TOTAL: ${t_total_end - t_total_start}ms`);
-    console.log(
+    perfLog.log(`[Perf][privateCallPrivateFunction][${functionName}] TOTAL: ${t_total_end - t_total_start}ms`);
+    perfLog.log(
       `[Perf][privateCallPrivateFunction][${functionName}] ├─ verifyCurrentClassId: ${t_verify_end - t_verify_start}ms`,
     );
-    console.log(
+    perfLog.log(
       `[Perf][privateCallPrivateFunction][${functionName}] ├─ getFunctionArtifact: ${
         t_artifact_end - t_artifact_start
       }ms`,
     );
-    console.log(
+    perfLog.log(
       `[Perf][privateCallPrivateFunction][${functionName}] ├─ deriveCallContext: ${t_derive_end - t_derive_start}ms`,
     );
-    console.log(
+    perfLog.log(
       `[Perf][privateCallPrivateFunction][${functionName}] └─ executePrivateFunction (nested): ${
         t_execute_end - t_execute_start
       }ms`,

@@ -1,4 +1,5 @@
 import { Fr, Point } from '@aztec/foundation/fields';
+import { perfLog } from '../../utils/perf_logger.js';
 import {
   type ACIRCallback,
   type ACVMField,

@@ -1,4 +1,5 @@
 import { FUNCTION_TREE_HEIGHT } from '@aztec/constants';
+import { perfLog } from '../../utils/perf_logger.js';
 import { Fr } from '@aztec/foundation/fields';
 import { assertLength } from '@aztec/foundation/serialize';
 import { MembershipWitness, type MerkleTree } from '@aztec/foundation/trees';
@@ -48,14 +49,14 @@ export class PrivateFunctionsTree {
       throw new Error(`Private function with selector ${selector.toString()} not found in contract class.`);
     }
     const t_find_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][PrivateFunctionsTree][getFunctionMembershipWitness] find function: ${t_find_end - t_find_start}ms`,
     );
 
     const t_leaf_start = Date.now();
     const leaf = await computePrivateFunctionLeaf(fn);
     const t_leaf_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][PrivateFunctionsTree][getFunctionMembershipWitness] computePrivateFunctionLeaf: ${
         t_leaf_end - t_leaf_start
       }ms`,
@@ -64,7 +65,7 @@ export class PrivateFunctionsTree {
     const t_get_tree_start = Date.now();
     const tree = await this.getTree();
     const t_get_tree_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][PrivateFunctionsTree][getFunctionMembershipWitness] getTree: ${t_get_tree_end - t_get_tree_start}ms`,
     );
 
@@ -72,7 +73,7 @@ export class PrivateFunctionsTree {
     const index = tree.getIndex(leaf);
     const path = tree.getSiblingPath(index);
     const t_index_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][PrivateFunctionsTree][getFunctionMembershipWitness] getIndex + getSiblingPath: ${
         t_index_end - t_index_start
       }ms`,
@@ -85,7 +86,7 @@ export class PrivateFunctionsTree {
       assertLength(path.map(Fr.fromBuffer), FUNCTION_TREE_HEIGHT),
     );
     const t_construct_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][PrivateFunctionsTree][getFunctionMembershipWitness] construct MembershipWitness: ${
         t_construct_end - t_construct_start
       }ms`,
@@ -99,11 +100,11 @@ export class PrivateFunctionsTree {
       const t_compute_start = Date.now();
       this.tree = await computePrivateFunctionsTree(this.privateFunctions);
       const t_compute_end = Date.now();
-      console.log(
+      perfLog.log(
         `[Perf][PrivateFunctionsTree][getTree] computePrivateFunctionsTree: ${t_compute_end - t_compute_start}ms`,
       );
     } else {
-      console.log(`[Perf][PrivateFunctionsTree][getTree] Cache hit: 0ms`);
+      perfLog.log(`[Perf][PrivateFunctionsTree][getTree] Cache hit: 0ms`);
     }
     return this.tree;
   }

@@ -7,6 +7,7 @@ import {
   MAX_PRIVATE_LOGS_PER_TX,
   NULLIFIER_TREE_HEIGHT,
 } from '@aztec/constants';
+import { perfLog } from '../../utils/perf_logger.js';
 import { makeTuple } from '@aztec/foundation/array';
 import { padArrayEnd } from '@aztec/foundation/collection';
 import type { Fr } from '@aztec/foundation/fields';
@@ -161,14 +162,14 @@ export class PrivateKernelResetPrivateInputsBuilder {
       allowRemainder,
     );
     const t_dim_end = Date.now();
-    console.log(`[Perf][ResetBuilder] findPrivateKernelResetDimensions: ${t_dim_end - t_dim_start}ms`);
+    perfLog.log(`[Perf][ResetBuilder] findPrivateKernelResetDimensions: ${t_dim_end - t_dim_start}ms`);
 
     const t_vk_start = Date.now();
     const previousVkMembershipWitness = await oracle.getVkMembershipWitness(
       this.previousKernelOutput.verificationKey.keyAsFields,
     );
     const t_vk_end = Date.now();
-    console.log(`[Perf][ResetBuilder] getVkMembershipWitness: ${t_vk_end - t_vk_start}ms`);
+    perfLog.log(`[Perf][ResetBuilder] getVkMembershipWitness: ${t_vk_end - t_vk_start}ms`);
 
     const vkData = new VkData(
       this.previousKernelOutput.verificationKey,
@@ -189,13 +190,13 @@ export class PrivateKernelResetPrivateInputsBuilder {
       dimensions.NULLIFIER_SETTLED_READ,
     );
     const t_reduce_end = Date.now();
-    console.log(`[Perf][ResetBuilder] reduceReadRequestActions: ${t_reduce_end - t_reduce_start}ms`);
+    perfLog.log(`[Perf][ResetBuilder] reduceReadRequestActions: ${t_reduce_end - t_reduce_start}ms`);
 
     // TODO: Enable padding when we have a better idea what are the final amounts we should pad to.
     const paddedSideEffects = PaddedSideEffects.empty();
 
     const t_hints_start = Date.now();
-    console.log(`[Perf][ResetBuilder] Starting PARALLEL hint generation...`);
+    perfLog.log(`[Perf][ResetBuilder] Starting PARALLEL hint generation...`);
 
     // ✅ PHASE 3: Parallelize hint generation with Promise.all
     const [noteHashHints, nullifierHints, keys] = await Promise.all([
@@ -219,7 +220,7 @@ export class PrivateKernelResetPrivateInputsBuilder {
     ]);
 
     const t_hints_end = Date.now();
-    console.log(`[Perf][ResetBuilder] ✅ All hints generation (PARALLEL): ${t_hints_end - t_hints_start}ms`);
+    perfLog.log(`[Perf][ResetBuilder] ✅ All hints generation (PARALLEL): ${t_hints_end - t_hints_start}ms`);
 
     const result = new PrivateKernelResetCircuitPrivateInputs(
       previousKernelData,

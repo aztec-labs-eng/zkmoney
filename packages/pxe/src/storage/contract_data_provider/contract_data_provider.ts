@@ -24,6 +24,7 @@ import {
 } from '@aztec/stdlib/contract';
 
 import { PrivateFunctionsTree } from './private_functions_tree.js';
+import { perfLog } from '../../utils/perf_logger.js';
 
 /**
  * ContractDataProvider serves as a data manager and retriever for Aztec.nr contracts.
@@ -62,7 +63,7 @@ export class ContractDataProvider {
   public clearTransactionCache(): void {
     const cacheSize = this.#artifactCache.size;
     this.#artifactCache.clear();
-    console.log(`[Cache][ContractDataProvider] 🧹 Cleared artifact cache (${cacheSize} entries)`);
+    perfLog.log(`[Cache][ContractDataProvider] 🧹 Cleared artifact cache (${cacheSize} entries)`);
   }
 
   // Setters
@@ -124,7 +125,7 @@ export class ContractDataProvider {
       const t_artifact_start = Date.now();
       const artifact = await this.getContractArtifact(classId);
       const t_artifact_end = Date.now();
-      console.log(
+      perfLog.log(
         `[Perf][ContractDataProvider][#getPrivateFunctionTreeForClassId] getContractArtifact (DB): ${
           t_artifact_end - t_artifact_start
         }ms`,
@@ -137,7 +138,7 @@ export class ContractDataProvider {
       const t_create_start = Date.now();
       const tree = await PrivateFunctionsTree.create(artifact);
       const t_create_end = Date.now();
-      console.log(
+      perfLog.log(
         `[Perf][ContractDataProvider][#getPrivateFunctionTreeForClassId] PrivateFunctionsTree.create: ${
           t_create_end - t_create_start
         }ms`,
@@ -145,7 +146,7 @@ export class ContractDataProvider {
 
       this.#privateFunctionTrees.set(classId.toString(), tree);
     } else {
-      console.log(`[Perf][ContractDataProvider][#getPrivateFunctionTreeForClassId] Cache hit: 0ms`);
+      perfLog.log(`[Perf][ContractDataProvider][#getPrivateFunctionTreeForClassId] Cache hit: 0ms`);
     }
     return this.#privateFunctionTrees.get(classId.toString())!;
   }
@@ -173,12 +174,12 @@ export class ContractDataProvider {
 
     // Check in-memory cache first
     if (this.#artifactCache.has(classIdStr)) {
-      console.log(`[Perf][ContractDataProvider][getContractArtifact] ✅ HIT: ${classIdStr.slice(0, 10)}...`);
+      perfLog.log(`[Perf][ContractDataProvider][getContractArtifact] ✅ HIT: ${classIdStr.slice(0, 10)}...`);
       return this.#artifactCache.get(classIdStr);
     }
 
     // Cache miss - fetch from IndexedDB
-    console.log(
+    perfLog.log(
       `[Perf][ContractDataProvider][getContractArtifact] ❌ MISS: Fetching artifact for classId=${classIdStr.slice(
         0,
         10,
@@ -195,13 +196,13 @@ export class ContractDataProvider {
     if (artifact) {
       this.#artifactCache.set(classIdStr, artifact);
       const contractName = artifact.name;
-      console.log(
+      perfLog.log(
         `[Perf][ContractDataProvider][getContractArtifact] ${contractName} (classId=${classIdStr.slice(0, 10)}...): ${
           t_end - t_start
         }ms`,
       );
     } else {
-      console.log(
+      perfLog.log(
         `[Perf][ContractDataProvider][getContractArtifact] Artifact not found for classId=${classIdStr.slice(
           0,
           10,
@@ -220,13 +221,13 @@ export class ContractDataProvider {
     const t_artifact_start = Date.now();
     const artifact = await this.getContractArtifact(contractClassId);
     const t_artifact_end = Date.now();
-    // console.log(
+    // perfLog.log(
     //   `[Perf][ContractDataProvider][getContractClass] getContractArtifact: ${t_artifact_end - t_artifact_start}ms`,
     // );
     const contractName = artifact?.name || 'unknown';
 
     if (!artifact) {
-      console.log(
+      perfLog.log(
         `[Perf][ContractDataProvider][getContractClass] Artifact not found for classId=${classIdStr.slice(0, 10)}...`,
       );
       return undefined;
@@ -237,7 +238,7 @@ export class ContractDataProvider {
     const t_from_artifact_end = Date.now();
 
     const t_total_end = Date.now();
-    // console.log(
+    // perfLog.log(
     //   `[Perf][ContractDataProvider][getContractClass] ${contractName}: TOTAL=${
     //     t_total_end - t_total_start
     //   }ms (getArtifact=${t_artifact_end - t_artifact_start}ms, fromArtifact=${
@@ -246,7 +247,7 @@ export class ContractDataProvider {
     // );
 
     // const t_before_return = Date.now();
-    // console.log(
+    // perfLog.log(
     //   `[Perf][ContractDataProvider][getContractClass] About to return (${
     //     t_before_return - t_total_start
     //   }ms since start)`,
@@ -364,7 +365,7 @@ export class ContractDataProvider {
     const t_get_tree_start = Date.now();
     const tree = await this.#getPrivateFunctionTreeForClassId(contractClassId);
     const t_get_tree_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][ContractDataProvider][getFunctionMembershipWitness] getPrivateFunctionTreeForClassId: ${
         t_get_tree_end - t_get_tree_start
       }ms`,
@@ -373,14 +374,14 @@ export class ContractDataProvider {
     const t_witness_start = Date.now();
     const result = tree && (await tree.getFunctionMembershipWitness(selector));
     const t_witness_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][ContractDataProvider][getFunctionMembershipWitness] tree.getFunctionMembershipWitness: ${
         t_witness_end - t_witness_start
       }ms`,
     );
 
     const t_total_end = Date.now();
-    console.log(`[Perf][ContractDataProvider][getFunctionMembershipWitness] TOTAL: ${t_total_end - t_total_start}ms`);
+    perfLog.log(`[Perf][ContractDataProvider][getFunctionMembershipWitness] TOTAL: ${t_total_end - t_total_start}ms`);
 
     return result;
   }

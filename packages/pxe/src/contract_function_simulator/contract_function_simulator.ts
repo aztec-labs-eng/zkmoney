@@ -71,6 +71,7 @@ import { Oracle } from './oracle/oracle.js';
 import { executePrivateFunction, verifyCurrentClassId } from './oracle/private_execution.js';
 import { PrivateExecutionOracle } from './oracle/private_execution_oracle.js';
 import { UtilityExecutionOracle } from './oracle/utility_execution_oracle.js';
+import { perfLog } from "../utils/perf_logger.js";
 
 /**
  * The contract function simulator.
@@ -102,23 +103,23 @@ export class ContractFunctionSimulator {
     senderForTags?: AztecAddress,
     scopes?: AztecAddress[],
   ): Promise<PrivateExecutionResult> {
-    console.log(`ContractFunctionSimulator run`);
+    perfLog.log(`ContractFunctionSimulator run`);
     const simulatorSetupTimer = new Timer();
 
     const t0 = Date.now();
     const anchorBlockHeader = await this.executionDataProvider.getAnchorBlockHeader();
     const t1 = Date.now();
-    console.log(`[Perf][Simulator] getAnchorBlockHeader: ${t1 - t0}ms`);
+    perfLog.log(`[Perf][Simulator] getAnchorBlockHeader: ${t1 - t0}ms`);
 
     const t2 = Date.now();
     await verifyCurrentClassId(contractAddress, this.executionDataProvider);
     const t3 = Date.now();
-    console.log(`[Perf][Simulator] verifyCurrentClassId: ${t3 - t2}ms`);
+    perfLog.log(`[Perf][Simulator] verifyCurrentClassId: ${t3 - t2}ms`);
 
     const t4 = Date.now();
     const entryPointArtifact = await this.executionDataProvider.getFunctionArtifact(contractAddress, selector);
     const t5 = Date.now();
-    console.log(`[Perf][Simulator] getFunctionArtifact: ${t5 - t4}ms`);
+    perfLog.log(`[Perf][Simulator] getFunctionArtifact: ${t5 - t4}ms`);
 
     if (entryPointArtifact.functionType !== FunctionType.PRIVATE) {
       throw new Error(`Cannot run ${entryPointArtifact.functionType} function as private`);
@@ -164,7 +165,7 @@ export class ContractFunctionSimulator {
     );
 
     const setupTime = simulatorSetupTimer.ms();
-    console.log(`[Perf][Simulator] Setup time: ${setupTime}ms`);
+    perfLog.log(`[Perf][Simulator] Setup time: ${setupTime}ms`);
 
     try {
       // Note: any nested private function calls are made recursively within this
@@ -180,7 +181,7 @@ export class ContractFunctionSimulator {
         request.functionSelector,
       );
       const t_exec_end = Date.now();
-      console.log(`[Perf][Simulator] executePrivateFunction: ${t_exec_end - t_exec_start}ms`);
+      perfLog.log(`[Perf][Simulator] executePrivateFunction: ${t_exec_end - t_exec_start}ms`);
 
       const simulatorTeardownTimer = new Timer();
       const { usedTxRequestHashForNonces } = noteCache.finish();
@@ -200,7 +201,7 @@ export class ContractFunctionSimulator {
       );
 
       const teardownTime = simulatorTeardownTimer.ms();
-      console.log(`[Perf][Simulator] Teardown time: ${teardownTime}ms`);
+      perfLog.log(`[Perf][Simulator] Teardown time: ${teardownTime}ms`);
 
       // Add simulator overhead to topmost call in the stack
       if (executionResult.profileResult) {

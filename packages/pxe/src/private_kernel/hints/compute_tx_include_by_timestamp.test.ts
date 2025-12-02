@@ -1,4 +1,5 @@
 import { MAX_INCLUDE_BY_TIMESTAMP_DURATION } from '@aztec/constants';
+import { perfLog } from '../../utils/perf_logger.js';
 import { PrivateKernelCircuitPublicInputs } from '@aztec/stdlib/kernel';
 
 import { computeTxIncludeByTimestamp } from './compute_tx_include_by_timestamp.js';

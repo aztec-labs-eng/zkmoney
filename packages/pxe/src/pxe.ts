@@ -55,6 +55,7 @@ import {
 import { inspect } from 'util';
 
 import type { PXEConfig } from './config/index.js';
+import { perfLog } from './utils/perf_logger.js';
 import {
   ContractFunctionSimulator,
   generateSimulatedProvingResult,
@@ -102,7 +103,7 @@ export class PXE {
     private log: Logger,
     private jobQueue: SerialQueue,
   ) {
-    console.log('forked: pxe.constructor');
+    perfLog.log('forked: pxe.constructor');
   }
 
   /**
@@ -121,7 +122,7 @@ export class PXE {
     config: PXEConfig,
     loggerOrSuffix?: string | Logger,
   ) {
-    console.log('forked: pxe.create');
+    perfLog.log('forked: pxe.create');
     const log =
       !loggerOrSuffix || typeof loggerOrSuffix === 'string'
         ? createLogger(loggerOrSuffix ? `pxe:service:${loggerOrSuffix}` : `pxe:service`)
@@ -388,7 +389,7 @@ export class PXE {
     const executionDataProvider =
       executionDataProviderFromSimulation || this.#getSimulatorForTx().executionDataProvider;
 
-    console.log(
+    perfLog.cache(
       `[Cache][DEBUG] 🔧 #prove() | ${
         executionDataProviderFromSimulation ? 'REUSING' : 'CREATING NEW'
       } executionDataProvider instance: ${
@@ -730,14 +731,15 @@ export class PXE {
         const t1 = Date.now();
         await this.synchronizer.sync();
         const t2 = Date.now();
-        console.log(`[Perf][ProveTx] 1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`);
+        perfLog.log(`[Perf][ProveTx] 1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`);
 
         const syncTime = syncTimer.ms();
         const contractFunctionSimulator = this.#getSimulatorForTx();
 
         privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest);
         const t3 = Date.now();
-        console.log(`[Perf][ProveTx] 2️⃣ #executePrivate ms=${t3 - t2})`);
+        perfLog.log(`[Perf][ProveTx] 2️⃣ #executePrivate ms=${t3 - t2})`);
+        console.log(`#executePrivate ms=${t3 - t2}`);
         const tProveStart = Date.now();
         const {
           publicInputs,
@@ -757,7 +759,7 @@ export class PXE {
         );
 
         const tProveEnd = Date.now();
-        console.log(
+        perfLog.log(
           `[Perf][ProveTx] 3️⃣ #prove (total) ms=${tProveEnd - tProveStart} (${(
             ((tProveEnd - tProveStart) / (tProveEnd - t0)) *
             100
@@ -767,6 +769,7 @@ export class PXE {
         const totalTime = totalTimer.ms();
         const tTotal = Date.now();
 
+        // perfLog.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`);
         console.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`);
 
         const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } }) => ({

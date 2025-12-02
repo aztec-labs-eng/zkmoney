@@ -1,4 +1,5 @@
 import {
+import { perfLog } from '../../utils/perf_logger.js';
   GeneratorIndex,
   L1_TO_L2_MSG_TREE_HEIGHT,
   NOTE_HASH_TREE_HEIGHT,

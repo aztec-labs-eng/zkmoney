@@ -54,6 +54,7 @@ import { LogRetrievalRequest } from './noir-structs/log_retrieval_request.js';
 import { LogRetrievalResponse } from './noir-structs/log_retrieval_response.js';
 import { NoteValidationRequest } from './noir-structs/note_validation_request.js';
 import type { ProxiedNode } from './proxied_node.js';
+import { perfLog } from '../utils/perf_logger.js';
 
 /**
  * A data layer that provides and stores information needed for simulating/proving a transaction.
@@ -77,7 +78,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     private privateEventDataProvider: PrivateEventDataProvider,
     private log = createLogger('pxe:pxe_oracle_interface'),
   ) {
-    console.log(`[Cache][DEBUG] 🆕 Created new PXEOracleInterface instance: ${this.instanceId}`);
+    perfLog.cache(`[Cache][DEBUG] 🆕 Created new PXEOracleInterface instance: ${this.instanceId}`);
   }
 
   /**
@@ -87,10 +88,10 @@ export class PXEOracleInterface implements ExecutionDataProvider {
   public clearTransactionCache(): void {
     const cacheSize = this.publicStorageCache.size;
     this.publicStorageCache.clear();
-    console.log(
+    perfLog.cache(
       `[Cache][DEBUG] 🧹 clearTransactionCache() called on ${this.instanceId} (cleared ${cacheSize} entries)`,
     );
-    console.trace('[Cache][DEBUG] Stack trace for clearTransactionCache()');
+    perfLog.cache('[Cache][DEBUG] Stack trace for clearTransactionCache()');
   }
 
   getKeyValidationRequest(pkMHash: Fr, contractAddress: AztecAddress): Promise<KeyValidationRequest> {
@@ -194,7 +195,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     const t0 = Date.now();
     const [leafIndex] = await this.aztecNode.findLeavesIndexes(blockNumber, treeId, [leafValue]);
     const t1 = Date.now();
-    console.log(`[Perf][Oracle][Node] findLeavesIndexes (${MerkleTreeId[treeId]}): ${t1 - t0}ms`);
+    perfLog.oracle(`[Perf][Oracle][Node] findLeavesIndexes (${MerkleTreeId[treeId]}): ${t1 - t0}ms`);
     return leafIndex?.data;
   }
 
@@ -226,7 +227,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
         throw new Error('Not implemented');
     }
     const t1 = Date.now();
-    console.log(`[Perf][Oracle][Node] getMembershipWitness (${MerkleTreeId[treeId]}): ${t1 - t0}ms`);
+    perfLog.oracle(`[Perf][Oracle][Node] getMembershipWitness (${MerkleTreeId[treeId]}): ${t1 - t0}ms`);
     return result;
   }
 
@@ -277,28 +278,30 @@ export class PXEOracleInterface implements ExecutionDataProvider {
 
     // Check cache first
     const cacheKey = `${blockNumber}:${contract.toString()}:${slot.toString()}`;
-    console.log(
+    perfLog.cache(
       `[Cache][DEBUG] getPublicStorageAt() on ${this.instanceId} | blockNum=${blockNumber} | slot=${slot
         .toString()
         .slice(0, 10)}... | cacheKey=${cacheKey.slice(0, 50)}... | cacheSize=${this.publicStorageCache.size}`,
     );
 
     if (this.publicStorageCache.has(cacheKey)) {
-      console.log(`[Cache] ✅ HIT: slot=${slot.toString().slice(0, 10)}... on ${this.instanceId}`);
+      perfLog.cache(`[Cache] ✅ HIT: slot=${slot.toString().slice(0, 10)}... on ${this.instanceId}`);
       return await this.publicStorageCache.get(cacheKey)!;
     }
 
     // Cache miss - fetch and cache the PROMISE (not the value!)
-    console.log(`[Cache] ❌ MISS: slot=${slot.toString().slice(0, 10)}... (fetching from node) on ${this.instanceId}`);
+    perfLog.cache(
+      `[Cache] ❌ MISS: slot=${slot.toString().slice(0, 10)}... (fetching from node) on ${this.instanceId}`,
+    );
     const t0 = Date.now();
     const promise = this.aztecNode.getPublicStorageAt(blockNumber, contract, slot);
     this.publicStorageCache.set(cacheKey, promise); // Cache the promise!
-    console.log(`[Cache][DEBUG] Stored in cache. New cacheSize=${this.publicStorageCache.size}`);
+    perfLog.cache(`[Cache][DEBUG] Stored in cache. New cacheSize=${this.publicStorageCache.size}`);
 
     const result = await promise;
     const t1 = Date.now();
-    console.log(`[Perf][Oracle][Node] getPublicStorageAt: ${t1 - t0}ms`);
-    console.log(
+    perfLog.oracle(`[Perf][Oracle][Node] getPublicStorageAt: ${t1 - t0}ms`);
+    perfLog.storage(
       `[StorageRead][SIMULATION] contract=${contract.toString().slice(0, 10)}... slot=${slot
         .toString()
         .slice(0, 10)}... value=${result.toString().slice(0, 10)}...`,
@@ -493,7 +496,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     const recipients = scopes ? scopes : await this.keyStore.getAccounts();
     const contractName = await this.contractDataProvider.getDebugContractName(contractAddress);
     const t_setup_end = Date.now();
-    console.log(`[Perf][syncTaggedLogs] Setup (recipients): ${t_setup_end - t_setup_start}ms`);
+    perfLog.oracle(`[Perf][syncTaggedLogs] Setup (recipients): ${t_setup_end - t_setup_start}ms`);
 
     let totalGetSecretsTime = 0;
     let totalComputeTagsTime = 0;
@@ -612,7 +615,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
           await this.#storePendingTaggedLogs(contractAddress, pendingTaggedLogArrayBaseSlot, recipient, allLogsToStore);
           const t_store_logs_end = Date.now();
           totalStoreLogsTime += t_store_logs_end - t_store_logs_start;
-          console.log(
+          perfLog.oracle(
             `[Perf][syncTaggedLogs] ✅ BATCHED storePendingTaggedLogs: ${t_store_logs_end - t_store_logs_start}ms (${
               allLogsToStore.length
             } logs in one call)`,
@@ -663,13 +666,13 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     }
 
     const t_total_end = Date.now();
-    console.log(`[Perf][syncTaggedLogs] TOTAL: ${t_total_end - t_total_start}ms`);
-    console.log(`[Perf][syncTaggedLogs] ├─ Setup: ${t_setup_end - t_setup_start}ms`);
-    console.log(`[Perf][syncTaggedLogs] ├─ Get secrets: ${totalGetSecretsTime}ms`);
-    console.log(`[Perf][syncTaggedLogs] ├─ Compute tags: ${totalComputeTagsTime}ms`);
-    console.log(`[Perf][syncTaggedLogs] ├─ Fetch logs (Node RPC): ${totalFetchLogsTime}ms`);
-    console.log(`[Perf][syncTaggedLogs] ├─ Store logs (DB): ${totalStoreLogsTime}ms`);
-    console.log(`[Perf][syncTaggedLogs] └─ Store indexes (DB): ${totalStoreIndexesTime}ms`);
+    perfLog.oracle(`[Perf][syncTaggedLogs] TOTAL: ${t_total_end - t_total_start}ms`);
+    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Setup: ${t_setup_end - t_setup_start}ms`);
+    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Get secrets: ${totalGetSecretsTime}ms`);
+    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Compute tags: ${totalComputeTagsTime}ms`);
+    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Fetch logs (Node RPC): ${totalFetchLogsTime}ms`);
+    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Store logs (DB): ${totalStoreLogsTime}ms`);
+    perfLog.oracle(`[Perf][syncTaggedLogs] └─ Store indexes (DB): ${totalStoreIndexesTime}ms`);
   }
 
   async #storePendingTaggedLogs(
@@ -709,12 +712,12 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     );
     const t_append_end = Date.now();
 
-    console.log(
+    perfLog.oracle(
       `[Perf][storePendingTaggedLogs] getTxEffect (Node RPC): ${t_get_tx_effects_end - t_get_tx_effects_start}ms (${
         privateLogs.length
       } logs)`,
     );
-    console.log(`[Perf][storePendingTaggedLogs] appendToCapsuleArray (DB): ${t_append_end - t_append_start}ms`);
+    perfLog.storage(`[Perf][storePendingTaggedLogs] appendToCapsuleArray (DB): ${t_append_end - t_append_start}ms`);
 
     return result;
   }
@@ -1036,7 +1039,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     const t_setup_end = Date.now();
 
     if (contractNotes.length === 0) {
-      console.log(`[Perf][syncNoteNullifiers] No notes to check`);
+      perfLog.oracle(`[Perf][syncNoteNullifiers] No notes to check`);
       return;
     }
 
@@ -1086,15 +1089,15 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     });
 
     const t_total_end = Date.now();
-    console.log(`[Perf][syncNoteNullifiers] TOTAL: ${t_total_end - t_total_start}ms`);
-    console.log(`[Perf][syncNoteNullifiers] ├─ Setup (get notes): ${t_setup_end - t_setup_start}ms`);
-    console.log(`[Perf][syncNoteNullifiers] ├─ Batch preparation: ${t_batch_end - t_batch_start}ms`);
-    console.log(
+    perfLog.oracle(`[Perf][syncNoteNullifiers] TOTAL: ${t_total_end - t_total_start}ms`);
+    perfLog.oracle(`[Perf][syncNoteNullifiers] ├─ Setup (get notes): ${t_setup_end - t_setup_start}ms`);
+    perfLog.oracle(`[Perf][syncNoteNullifiers] ├─ Batch preparation: ${t_batch_end - t_batch_start}ms`);
+    perfLog.oracle(
       `[Perf][syncNoteNullifiers] ├─ findLeavesIndexes (Node RPC): ${t_find_indexes_end - t_find_indexes_start}ms (${
         nullifierBatches.length
       } batches, ${nullifiersToCheck.length} nullifiers)`,
     );
-    console.log(
+    perfLog.oracle(
       `[Perf][syncNoteNullifiers] └─ Apply nullifiers (DB): ${t_apply_end - t_apply_start}ms (${
         foundNullifiers.length
       } found)`,

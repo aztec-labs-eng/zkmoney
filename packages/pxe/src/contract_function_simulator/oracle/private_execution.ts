@@ -1,4 +1,5 @@
 import { PRIVATE_CIRCUIT_PUBLIC_INPUTS_LENGTH, PRIVATE_CONTEXT_INPUTS_LENGTH } from '@aztec/constants';
+import { perfLog } from '../../utils/perf_logger.js';
 import { Fr } from '@aztec/foundation/fields';
 import { createLogger } from '@aztec/foundation/log';
 import { Timer } from '@aztec/foundation/timer';
@@ -52,7 +53,7 @@ export async function executePrivateFunction(
 ): Promise<PrivateCallExecutionResult> {
   const functionName = await privateExecutionOracle.getDebugFunctionName();
   log.verbose(`Executing private function ${functionName}`, { contract: contractAddress });
-  console.log(`Executing private function ${functionName}`);
+  perfLog.log(`Executing private function ${functionName}`);
   const initialWitness = privateExecutionOracle.getInitialWitness(artifact);
   const acvmCallback = new Oracle(privateExecutionOracle);
   const timer = new Timer();
@@ -84,7 +85,7 @@ export async function executePrivateFunction(
     );
   }
   const wasmTime = duration - oracleTime;
-  console.log(`[Perf][ExecutePrivate][${functionName}] TOTAL: ${duration}ms`);
+  perfLog.log(`[Perf][ExecutePrivate][${functionName}] TOTAL: ${duration}ms`);
 
   const t_postprocess_start = Date.now();
 
@@ -92,7 +93,7 @@ export async function executePrivateFunction(
   const partialWitness = acirExecutionResult.partialWitness;
   const publicInputs = extractPrivateCircuitPublicInputs(artifact, partialWitness);
   const t_extract_end = Date.now();
-  // console.log(
+  // perfLog.log(
   //   `[Perf][ExecutePrivate][${functionName}] extractPrivateCircuitPublicInputs: ${t_extract_end - t_extract_start}ms`,
   // );
 
@@ -100,7 +101,7 @@ export async function executePrivateFunction(
   const t_witness_start = Date.now();
   const initialWitnessSize = witnessMapToFields(initialWitness).length * Fr.SIZE_IN_BYTES;
   const t_witness_end = Date.now();
-  // console.log(`[Perf][ExecutePrivate][${functionName}] witnessMapToFields: ${t_witness_end - t_witness_start}ms`);
+  // perfLog.log(`[Perf][ExecutePrivate][${functionName}] witnessMapToFields: ${t_witness_end - t_witness_start}ms`);
 
   log.debug(`Ran external function ${contractAddress.toString()}:${functionSelector}`, {
     circuitName: 'app-circuit',
@@ -114,12 +115,12 @@ export async function executePrivateFunction(
   const t_logs_start = Date.now();
   const contractClassLogs = privateExecutionOracle.getContractClassLogs();
   const t_logs_end = Date.now();
-  // console.log(`[Perf][ExecutePrivate][${functionName}] getContractClassLogs: ${t_logs_end - t_logs_start}ms`);
+  // perfLog.log(`[Perf][ExecutePrivate][${functionName}] getContractClassLogs: ${t_logs_end - t_logs_start}ms`);
 
   const t_cache_start = Date.now();
   const rawReturnValues = await privateExecutionOracle.privateLoadFromExecutionCache(publicInputs.returnsHash);
   const t_cache_end = Date.now();
-  // console.log(
+  // perfLog.log(
   //   `[Perf][ExecutePrivate][${functionName}] privateLoadFromExecutionCache: ${t_cache_end - t_cache_start}ms`,
   // );
 
@@ -131,7 +132,7 @@ export async function executePrivateFunction(
   const preTags = privateExecutionOracle.getUsedPreTags();
   const nestedExecutionResults = privateExecutionOracle.getNestedExecutionResults();
   const t_gather_end = Date.now();
-  // console.log(`[Perf][ExecutePrivate][${functionName}] gather oracle results: ${t_gather_end - t_gather_start}ms`);
+  // perfLog.log(`[Perf][ExecutePrivate][${functionName}] gather oracle results: ${t_gather_end - t_gather_start}ms`);
 
   const t_subtract_start = Date.now();
   let timerSubtractionList = nestedExecutionResults;
@@ -143,10 +144,10 @@ export async function executePrivateFunction(
     timerSubtractionList = timerSubtractionList.flatMap(nested => nested.nestedExecutionResults ?? []);
   }
   const t_subtract_end = Date.now();
-  // console.log(`[Perf][ExecutePrivate][${functionName}] time subtraction calc: ${t_subtract_end - t_subtract_start}ms`);
+  // perfLog.log(`[Perf][ExecutePrivate][${functionName}] time subtraction calc: ${t_subtract_end - t_subtract_start}ms`);
 
   const t_postprocess_end = Date.now();
-  // console.log(
+  // perfLog.log(
   //   `[Perf][ExecutePrivate][${functionName}] TOTAL post-processing: ${t_postprocess_end - t_postprocess_start}ms`,
   // );
 
@@ -240,8 +241,8 @@ export async function readCurrentClassId(
   const t_get_slots_start = Date.now();
   const { delayedPublicMutableSlot } = await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(contractAddress);
   const t_get_slots_end = Date.now();
-  console.log(`[Perf][readCurrentClassId] getContractUpdateSlots: ${t_get_slots_end - t_get_slots_start}ms`);
-  console.log(
+  perfLog.log(`[Perf][readCurrentClassId] getContractUpdateSlots: ${t_get_slots_end - t_get_slots_start}ms`);
+  perfLog.log(
     `[StorageSlots] Base slot for contract ${contractAddress.toString().slice(0, 10)}...: ${delayedPublicMutableSlot
       .toString()
       .slice(0, 10)}...`,
@@ -253,7 +254,7 @@ export async function readCurrentClassId(
     executionDataProvider.getPublicStorageAt(blockNumber, ProtocolContractAddress.ContractInstanceRegistry, slot),
   );
   const t_read_tree_end = Date.now();
-  console.log(
+  perfLog.log(
     `[Perf][readCurrentClassId] readFromTree (3× getPublicStorageAt PARALLEL): ${
       t_read_tree_end - t_read_tree_start
     }ms`,
@@ -265,7 +266,7 @@ export async function readCurrentClassId(
     currentClassId = instance.originalContractClassId;
   }
   const t_get_current_end = Date.now();
-  console.log(`[Perf][readCurrentClassId] getCurrentAt + fallback: ${t_get_current_end - t_get_current_start}ms`);
+  perfLog.log(`[Perf][readCurrentClassId] getCurrentAt + fallback: ${t_get_current_end - t_get_current_start}ms`);
 
   return currentClassId;
 }
@@ -284,9 +285,9 @@ export async function verifyCurrentClassId(
   header?: BlockHeader,
 ) {
   const t_total_start = Date.now();
-  console.log(`\n[Perf][verifyCurrentClassId] ======== Verifying: ${contractAddress} ========`);
-  console.log(`[StorageContext] 🔍 PHASE: verifyCurrentClassId (SIMULATION)`);
-  console.log(
+  perfLog.log(`\n[Perf][verifyCurrentClassId] ======== Verifying: ${contractAddress} ========`);
+  perfLog.log(`[StorageContext] 🔍 PHASE: verifyCurrentClassId (SIMULATION)`);
+  perfLog.log(
     `[Cache][DEBUG] 🔍 SIMULATION | Using executionDataProvider instance: ${
       (executionDataProvider as any).instanceId || 'NO_INSTANCE_ID'
     }`,
@@ -295,12 +296,12 @@ export async function verifyCurrentClassId(
   const t_header_start = Date.now();
   header = header ?? (await executionDataProvider.getAnchorBlockHeader());
   const t_header_end = Date.now();
-  console.log(`[Perf][verifyCurrentClassId] getAnchorBlockHeader: ${t_header_end - t_header_start}ms`);
+  perfLog.log(`[Perf][verifyCurrentClassId] getAnchorBlockHeader: ${t_header_end - t_header_start}ms`);
 
   const t_instance_start = Date.now();
   const instance = await executionDataProvider.getContractInstance(contractAddress);
   const t_instance_end = Date.now();
-  console.log(`[Perf][verifyCurrentClassId] getContractInstance: ${t_instance_end - t_instance_start}ms`);
+  perfLog.log(`[Perf][verifyCurrentClassId] getContractInstance: ${t_instance_end - t_instance_start}ms`);
 
   const t_read_start = Date.now();
   const currentClassId = await readCurrentClassId(
@@ -311,7 +312,7 @@ export async function verifyCurrentClassId(
     header.globalVariables.timestamp,
   );
   const t_read_end = Date.now();
-  console.log(`[Perf][verifyCurrentClassId] readCurrentClassId: ${t_read_end - t_read_start}ms`);
+  perfLog.log(`[Perf][verifyCurrentClassId] readCurrentClassId: ${t_read_end - t_read_start}ms`);
 
   const t_compare_start = Date.now();
   if (!instance.currentContractClassId.equals(currentClassId)) {
@@ -320,8 +321,8 @@ export async function verifyCurrentClassId(
     );
   }
   const t_compare_end = Date.now();
-  console.log(`[Perf][verifyCurrentClassId] class ID comparison: ${t_compare_end - t_compare_start}ms`);
+  perfLog.log(`[Perf][verifyCurrentClassId] class ID comparison: ${t_compare_end - t_compare_start}ms`);
 
   const t_total_end = Date.now();
-  console.log(`[Perf][verifyCurrentClassId] TOTAL: ${t_total_end - t_total_start}ms\n`);
+  perfLog.log(`[Perf][verifyCurrentClassId] TOTAL: ${t_total_end - t_total_start}ms\n`);
 }

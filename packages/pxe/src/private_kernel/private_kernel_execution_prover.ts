@@ -36,6 +36,7 @@ import { VerificationKeyAsFields, VerificationKeyData, VkData } from '@aztec/std
 
 import { PrivateKernelResetPrivateInputsBuilder } from './hints/build_private_kernel_reset_private_inputs.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
+import { perfLog } from '../utils/perf_logger.js';
 
 const NULL_SIMULATE_OUTPUT: PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs> = {
   publicInputs: PrivateKernelCircuitPublicInputs.empty(),
@@ -86,7 +87,7 @@ export class PrivateKernelExecutionProver {
     },
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
     const t0 = Date.now();
-    console.log(`[Perf][Kernel] ======== proveWithKernels START ========`);
+    perfLog.log(`[Perf][Kernel] ======== proveWithKernels START ========`);
 
     const skipProofGeneration = this.fakeProofs || simulate;
     const generateWitnesses = !skipProofGeneration || profileMode !== 'none';
@@ -165,7 +166,7 @@ export class PrivateKernelExecutionProver {
       const t_callData_start = Date.now();
       const privateCallData = await this.createPrivateCallData(currentExecution);
       const t_callData_end = Date.now();
-      console.log(`[Perf][Kernel] createPrivateCallData: ${t_callData_end - t_callData_start}ms`);
+      perfLog.log(`[Perf][Kernel] createPrivateCallData: ${t_callData_end - t_callData_start}ms`);
 
       if (firstIteration) {
         const witgenTimer = new Timer();
@@ -189,7 +190,7 @@ export class PrivateKernelExecutionProver {
           ? await this.proofCreator.generateInitOutput(proofInput)
           : await this.proofCreator.simulateInit(proofInput);
         const t_init_end = Date.now();
-        console.log(`[Perf][Kernel] generateInitOutput: ${t_init_end - t_init_start}ms`);
+        perfLog.log(`[Perf][Kernel] generateInitOutput: ${t_init_end - t_init_start}ms`);
 
         executionSteps.push({
           functionName: 'private_kernel_init',
@@ -212,7 +213,7 @@ export class PrivateKernelExecutionProver {
           ? await this.proofCreator.generateInnerOutput(proofInput)
           : await this.proofCreator.simulateInner(proofInput);
         const t_inner_end = Date.now();
-        console.log(`[Perf][Kernel] generateInnerOutput: ${t_inner_end - t_inner_start}ms`);
+        perfLog.log(`[Perf][Kernel] generateInnerOutput: ${t_inner_end - t_inner_start}ms`);
 
         executionSteps.push({
           functionName: 'private_kernel_inner',
@@ -239,14 +240,14 @@ export class PrivateKernelExecutionProver {
       const t_reset_build_start = Date.now();
       const privateInputs = await resetBuilder.build(this.oracle, noteHashLeafIndexMap);
       const t_reset_build_end = Date.now();
-      console.log(`[Perf][Kernel] resetBuilder.build: ${t_reset_build_end - t_reset_build_start}ms`);
+      perfLog.log(`[Perf][Kernel] resetBuilder.build: ${t_reset_build_end - t_reset_build_start}ms`);
 
       const t_reset_start = Date.now();
       output = generateWitnesses
         ? await this.proofCreator.generateResetOutput(privateInputs)
         : await this.proofCreator.simulateReset(privateInputs);
       const t_reset_end = Date.now();
-      console.log(`[Perf][Kernel] generateResetOutput: ${t_reset_end - t_reset_start}ms`);
+      perfLog.log(`[Perf][Kernel] generateResetOutput: ${t_reset_end - t_reset_start}ms`);
 
       executionSteps.push({
         functionName: 'private_kernel_reset',
@@ -305,7 +306,7 @@ export class PrivateKernelExecutionProver {
       ? await this.proofCreator.generateTailOutput(privateInputs)
       : await this.proofCreator.simulateTail(privateInputs);
     const t_tail_end = Date.now();
-    console.log(`[Perf][Kernel] generateTailOutput: ${t_tail_end - t_tail_start}ms`);
+    perfLog.log(`[Perf][Kernel] generateTailOutput: ${t_tail_end - t_tail_start}ms`);
 
     executionSteps.push({
       functionName: 'private_kernel_tail',
@@ -339,7 +340,7 @@ export class PrivateKernelExecutionProver {
         hidingOutput = await this.proofCreator.generateHidingToRollupOutput(privateInputs);
       }
       const t_hiding_end = Date.now();
-      console.log(`[Perf][Kernel] generateHidingOutput: ${t_hiding_end - t_hiding_start}ms`);
+      perfLog.log(`[Perf][Kernel] generateHidingOutput: ${t_hiding_end - t_hiding_start}ms`);
 
       executionSteps.push({
         functionName: 'hiding_kernel',
@@ -368,8 +369,7 @@ export class PrivateKernelExecutionProver {
       }
     }
 
-    console.log('generateWitnesses: ', generateWitnesses);
-    console.log(`Private kernel witness generation took ${timer.ms()}ms`);
+    console.log(`Private kernel witness generation took ms=${Math.round(timer.ms())}`);
     if (generateWitnesses) {
       this.log.info(`Private kernel witness generation took ${timer.ms()}ms`);
     }
@@ -381,6 +381,7 @@ export class PrivateKernelExecutionProver {
       const provingTimer = new Timer();
       const proofWithPublicInputs = await this.proofCreator.createClientIvcProof(executionSteps);
       provingTime = provingTimer.ms();
+      console.log(`provingTime: ${provingTime} ms`);
       this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);
       clientIvcProof = proofWithPublicInputs.removePublicInputs();
     } else {
@@ -437,13 +438,13 @@ export class PrivateKernelExecutionProver {
     const vkAsFields = await vkAsFieldsMegaHonk(vkAsBuffer);
     const vk = await VerificationKeyAsFields.fromKey(vkAsFields);
     const t_vk_end = Date.now();
-    // console.log(`[Perf][Kernel][createPrivateCallData] VK processing: ${t_vk_end - t_vk_start}ms`);
+    // perfLog.log(`[Perf][Kernel][createPrivateCallData] VK processing: ${t_vk_end - t_vk_start}ms`);
 
     const t_addr_start = Date.now();
     const { currentContractClassId, publicKeys, saltedInitializationHash } =
       await this.oracle.getContractAddressPreimage(contractAddress);
     const t_addr_end = Date.now();
-    // console.log(`[Perf][Kernel][createPrivateCallData] getContractAddressPreimage: ${t_addr_end - t_addr_start}ms`);
+    // perfLog.log(`[Perf][Kernel][createPrivateCallData] getContractAddressPreimage: ${t_addr_end - t_addr_start}ms`);
 
     const t_fn_start = Date.now();
     const functionLeafMembershipWitness = await this.oracle.getFunctionMembershipWitness(
@@ -451,18 +452,18 @@ export class PrivateKernelExecutionProver {
       functionSelector,
     );
     const t_fn_end = Date.now();
-    console.log(`[Perf][Kernel][createPrivateCallData] getFunctionMembershipWitness: ${t_fn_end - t_fn_start}ms`);
+    perfLog.log(`[Perf][Kernel][createPrivateCallData] getFunctionMembershipWitness: ${t_fn_end - t_fn_start}ms`);
 
     const t_class_start = Date.now();
     const { artifactHash: contractClassArtifactHash, publicBytecodeCommitment: contractClassPublicBytecodeCommitment } =
       await this.oracle.getContractClassIdPreimage(currentContractClassId);
     const t_class_end = Date.now();
-    console.log(`[Perf][Kernel][createPrivateCallData] getContractClassIdPreimage: ${t_class_end - t_class_start}ms`);
+    perfLog.log(`[Perf][Kernel][createPrivateCallData] getContractClassIdPreimage: ${t_class_end - t_class_start}ms`);
 
     const t_hints_start = Date.now();
     const updatedClassIdHints = await this.oracle.getUpdatedClassIdHints(contractAddress);
     const t_hints_end = Date.now();
-    console.log(
+    perfLog.log(
       `[Perf][Kernel][createPrivateCallData] getUpdatedClassIdHints (Node RPC): ${t_hints_end - t_hints_start}ms`,
     );
 
