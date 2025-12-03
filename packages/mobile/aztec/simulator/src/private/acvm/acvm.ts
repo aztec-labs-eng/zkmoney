@@ -11,26 +11,10 @@ import type { NoirCallStack } from '@aztec/stdlib/errors';
 import { resolveOpcodeLocations, traverseCauseChain } from '../../common/errors.js';
 import type { ACVMWitness } from './acvm_types.js';
 
-// // Public ACVM types - matches upstream @noir-lang/acvm_js signature
-// export type ForeignCallInput = string[];
-// export type ForeignCallOutput = string[];
-
 /**
- * The callback interface for the ACIR - uses public ACVM types.
+ * The callback interface for the ACIR.
  */
 export type ACIRCallback = Record<string, (...args: ForeignCallInput[]) => Promise<ForeignCallOutput[]>>;
-
-// Internal stub types for WASM (not used in mobile)
-// type InternalForeignCallInput = { name: string; args: any[] };
-// type InternalForeignCallOutput = any[];
-// type ExecutionError = Error & { callStack?: any; brilligFunctionId?: number };
-// async function executeCircuitWithReturnWitness(
-//   _acir: Buffer,
-//   _initialWitness: Map<number, string>,
-//   _cb: (name: string, args: InternalForeignCallInput[]) => Promise<InternalForeignCallOutput[]>,
-// ): Promise<{ solvedWitness: Map<number, string>; returnWitness: Map<number, string> }> {
-//   throw new Error('WASM ACVM not available on mobile build');
-// }
 
 export type ACIRCallbackStats = { times: number[] };
 
@@ -75,6 +59,7 @@ export async function acvm(
         }
 
         return oracleFunction.call(callback, ...(args as any));
+        // return oracleFunction.call(callback, ...args);
       } catch (err) {
         let typedError: Error;
         if (err instanceof Error) {
@@ -99,10 +84,7 @@ export async function acvm(
     throw err;
   });
 
-  return {
-    partialWitness: solvedAndReturnWitness.solvedWitness,
-    returnWitness: solvedAndReturnWitness.returnWitness,
-  };
+  return { partialWitness: solvedAndReturnWitness.solvedWitness, returnWitness: solvedAndReturnWitness.returnWitness };
 }
 
 /**

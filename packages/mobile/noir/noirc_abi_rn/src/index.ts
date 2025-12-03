@@ -265,7 +265,7 @@ export async function serializeWitness(witnessMap: WitnessMap): Promise<Uint8Arr
  * @param payload - The raw assertion payload
  * @returns Decoded error message
  */
-export async function abiDecodeError(_abi: any, payload: RawAssertionPayload): Promise<string> {
+export function abiDecodeError(_abi: any, payload: RawAssertionPayload): string {
   // Note: abiDecodeError is rarely used in production and wasn't migrated to JSI
   // Return a basic error message with the selector
   return `Error (selector: ${payload.selector})`

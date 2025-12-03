@@ -80,12 +80,12 @@ export function getContractFunctionAbi(
   );
 }
 
-export async function resolveContractAssertionMessage(
+export function resolveContractAssertionMessage(
   functionName: string,
   revertReason: AvmRevertReason,
   output: Fr[],
   contractArtifact: ContractArtifact,
-): Promise<string | undefined> {
+): string | undefined {
   traverseCauseChain(revertReason, cause => {
     revertReason = cause as AvmRevertReason;
   });
@@ -95,7 +95,7 @@ export async function resolveContractAssertionMessage(
     return undefined;
   }
 
-  return await resolveAssertionMessageFromRevertData(output, functionArtifact);
+  return resolveAssertionMessageFromRevertData(output, functionArtifact);
 }
 
 /**

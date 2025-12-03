@@ -1,7 +1,7 @@
 import type { Fr } from '@aztec/foundation/fields';
 import { jsonStringify } from '@aztec/foundation/json-rpc';
-import { abiDecodeError } from '@aztec/noir-noirc_abi';
 import type { RawAssertionPayload } from '@aztec/noir-acvm_js';
+import { abiDecodeError } from '@aztec/noir-noirc_abi';
 import type {
   BrilligFunctionId,
   DebugFileMap,
@@ -79,9 +79,7 @@ export function createSimulationError(error: Error, revertData?: Fr[]): Simulati
     }
   });
 
-  return new SimulationError(rootCause.message, aztecCallStack, revertData, noirCallStack, {
-    cause: rootCause,
-  });
+  return new SimulationError(rootCause.message, aztecCallStack, revertData, noirCallStack, { cause: rootCause });
 }
 
 /**
@@ -182,11 +180,8 @@ function extractBrilligLocation(opcodeLocation: string): string | undefined {
   return undefined;
 }
 
-export async function resolveAssertionMessage(
-  errorPayload: RawAssertionPayload,
-  abi: FunctionAbi,
-): Promise<string | undefined> {
-  const decoded = await abiDecodeError(
+export function resolveAssertionMessage(errorPayload: RawAssertionPayload, abi: FunctionAbi): string | undefined {
+  const decoded = abiDecodeError(
     { parameters: [], error_types: abi.errorTypes, return_type: null }, // eslint-disable-line camelcase
     errorPayload,
   );
@@ -198,17 +193,14 @@ export async function resolveAssertionMessage(
   }
 }
 
-export async function resolveAssertionMessageFromRevertData(
-  revertData: Fr[],
-  abi: FunctionAbi,
-): Promise<string | undefined> {
+export function resolveAssertionMessageFromRevertData(revertData: Fr[], abi: FunctionAbi): string | undefined {
   if (revertData.length == 0) {
     return undefined;
   }
 
   const [errorSelector, ...errorData] = revertData;
 
-  return await resolveAssertionMessage(
+  return resolveAssertionMessage(
     {
       selector: errorSelector.toBigInt().toString(),
       data: errorData.map(f => f.toString()),
@@ -217,9 +209,9 @@ export async function resolveAssertionMessageFromRevertData(
   );
 }
 
-export async function resolveAssertionMessageFromError(err: Error, abi: FunctionAbi): Promise<string> {
+export function resolveAssertionMessageFromError(err: Error, abi: FunctionAbi): string {
   if (typeof err === 'object' && err !== null && 'rawAssertionPayload' in err && err.rawAssertionPayload) {
-    return `Assertion failed: ${await resolveAssertionMessage(err.rawAssertionPayload as RawAssertionPayload, abi)}`;
+    return `Assertion failed: ${resolveAssertionMessage(err.rawAssertionPayload as RawAssertionPayload, abi)}`;
   } else {
     return err.message;
   }

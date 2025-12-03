@@ -97,7 +97,7 @@ export class AvmSimulationTester extends BaseAvmSimulationTester {
     if (result.reverted) {
       this.logger.error(`Error in ${fnName}:`);
       this.logger.error(
-        await resolveContractAssertionMessage(fnName, result.revertReason!, result.output, contractArtifact)!,
+        resolveContractAssertionMessage(fnName, result.revertReason!, result.output, contractArtifact)!,
       );
     } else {
       this.logger.info(`Simulation of function ${fnName} succeeded!`);
