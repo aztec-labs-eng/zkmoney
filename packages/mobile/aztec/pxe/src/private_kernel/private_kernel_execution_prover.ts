@@ -34,9 +34,10 @@ import {
 } from '@aztec/stdlib/tx';
 import { VerificationKeyAsFields, VerificationKeyData, VkData } from '@aztec/stdlib/vks';
 
-import { provingProgress } from '@aztec/foundation/proving-progress';
 import { PrivateKernelResetPrivateInputsBuilder } from './hints/build_private_kernel_reset_private_inputs.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
+import { perfLog } from '../utils/perf_logger.js';
+import { provingProgress } from '@aztec/foundation/proving-progress';
 
 const NULL_SIMULATE_OUTPUT: PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs> = {
   publicInputs: PrivateKernelCircuitPublicInputs.empty(),
@@ -59,51 +60,12 @@ export interface PrivateKernelExecutionProverConfig {
  */
 export class PrivateKernelExecutionProver {
   private log = createLogger('pxe:private-kernel-execution-prover');
-  // Transaction-level cache to avoid duplicate DB reads
-  private txCache = {
-    contractArtifacts: new Map<string, any>(), // classId -> artifact
-  };
 
   constructor(
     private oracle: PrivateKernelOracle,
     private proofCreator: PrivateKernelProver,
     private fakeProofs = false,
   ) {}
-
-  /**
-   * Collect all unique contract addresses from an execution result tree.
-   * This is used to prefetch UpdatedClassIdHints in parallel.
-   */
-  private collectAllContractAddresses(executionResult: PrivateExecutionResult): AztecAddress[] {
-    const addresses = new Set<string>();
-
-    const collect = (exec: PrivateCallExecutionResult) => {
-      addresses.add(exec.publicInputs.callContext.contractAddress.toString());
-      for (const nested of exec.nestedExecutionResults) {
-        collect(nested);
-      }
-    };
-
-    collect(executionResult.entrypoint);
-    return Array.from(addresses).map(addr => AztecAddress.fromString(addr));
-  }
-
-  /**
-   * Prefetch UpdatedClassIdHints for all contract addresses in parallel.
-   * Returns a map of promises that can be awaited when needed.
-   * This avoids sequential ~1.5s node queries and reduces total time significantly.
-   */
-  private prefetchUpdatedClassIdHints(addresses: AztecAddress[]): Map<string, Promise<any>> {
-    const cache = new Map<string, Promise<any>>();
-
-    for (const address of addresses) {
-      const key = address.toString();
-      // Each contract gets its own Promise!
-      cache.set(key, this.oracle.getUpdatedClassIdHints(address));
-    }
-
-    return cache; // ← Return immediately, no await!
-  }
 
   /**
    * Generate a proof for a given transaction request and execution result.
@@ -126,10 +88,7 @@ export class PrivateKernelExecutionProver {
     },
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
     const t0 = Date.now();
-    console.log(`[Perf][Kernel] ======== proveWithKernels START ========`);
-
-    // Clear transaction-level caches at start of each transaction
-    this.txCache.contractArtifacts.clear();
+    perfLog.log(`[Perf][Kernel] ======== proveWithKernels START ========`);
 
     const skipProofGeneration = this.fakeProofs || simulate;
     const generateWitnesses = !skipProofGeneration || profileMode !== 'none';
@@ -137,11 +96,6 @@ export class PrivateKernelExecutionProver {
     const timer = new Timer();
 
     const isPrivateOnlyTx = executionResult.publicFunctionCalldata.length === 0;
-
-    // OPTIMIZATION: Prefetch all UpdatedClassIdHints in parallel
-    const allContractAddresses = this.collectAllContractAddresses(executionResult);
-    const updatedClassIdHintsCache = this.prefetchUpdatedClassIdHints(allContractAddresses);
-    // console.log(`[Perf][Kernel] Prefetching UpdatedClassIdHints for ${allContractAddresses.length} contracts`);
 
     // Initialize an executionStack, beginning with the PrivateCallExecutionResult
     // of the entrypoint function of the tx.
@@ -194,15 +148,10 @@ export class PrivateKernelExecutionProver {
 
       executionStack.push(...[...currentExecution.nestedExecutionResults].reverse());
 
-      // OPTIMIZATION: Skip expensive DB lookup for debug names in production
-      // This saves ~12.5 seconds per transaction!
-      const shouldFetchDebugNames = process.env.NODE_ENV === 'development';
-      const functionName = shouldFetchDebugNames
-        ? await this.oracle.getDebugFunctionName(
-            currentExecution.publicInputs.callContext.contractAddress,
-            currentExecution.publicInputs.callContext.functionSelector,
-          )
-        : `${currentExecution.publicInputs.callContext.contractAddress}:${currentExecution.publicInputs.callContext.functionSelector}`;
+      const functionName = await this.oracle.getDebugFunctionName(
+        currentExecution.publicInputs.callContext.contractAddress,
+        currentExecution.publicInputs.callContext.functionSelector,
+      );
 
       executionSteps.push({
         functionName: functionName!,
@@ -215,7 +164,10 @@ export class PrivateKernelExecutionProver {
         },
       });
 
-      const privateCallData = await this.createPrivateCallData(currentExecution, updatedClassIdHintsCache);
+      const t_callData_start = Date.now();
+      const privateCallData = await this.createPrivateCallData(currentExecution);
+      const t_callData_end = Date.now();
+      perfLog.log(`[Perf][Kernel] createPrivateCallData: ${t_callData_end - t_callData_start}ms`);
 
       if (firstIteration) {
         const witgenTimer = new Timer();
@@ -234,9 +186,12 @@ export class PrivateKernelExecutionProver {
 
         pushTestData('private-kernel-inputs-init', proofInput);
 
+        const t_init_start = Date.now();
         output = generateWitnesses
           ? await this.proofCreator.generateInitOutput(proofInput)
           : await this.proofCreator.simulateInit(proofInput);
+        const t_init_end = Date.now();
+        perfLog.log(`[Perf][Kernel] generateInitOutput: ${t_init_end - t_init_start}ms`);
 
         executionSteps.push({
           functionName: 'private_kernel_init',
@@ -254,9 +209,12 @@ export class PrivateKernelExecutionProver {
         const proofInput = new PrivateKernelInnerCircuitPrivateInputs(previousKernelData, privateCallData);
 
         pushTestData('private-kernel-inputs-inner', proofInput);
+        const t_inner_start = Date.now();
         output = generateWitnesses
           ? await this.proofCreator.generateInnerOutput(proofInput)
           : await this.proofCreator.simulateInner(proofInput);
+        const t_inner_end = Date.now();
+        perfLog.log(`[Perf][Kernel] generateInnerOutput: ${t_inner_end - t_inner_start}ms`);
 
         executionSteps.push({
           functionName: 'private_kernel_inner',
@@ -280,10 +238,17 @@ export class PrivateKernelExecutionProver {
     );
     while (resetBuilder.needsReset()) {
       const witgenTimer = new Timer();
+      const t_reset_build_start = Date.now();
       const privateInputs = await resetBuilder.build(this.oracle, noteHashLeafIndexMap);
+      const t_reset_build_end = Date.now();
+      perfLog.log(`[Perf][Kernel] resetBuilder.build: ${t_reset_build_end - t_reset_build_start}ms`);
+
+      const t_reset_start = Date.now();
       output = generateWitnesses
         ? await this.proofCreator.generateResetOutput(privateInputs)
         : await this.proofCreator.simulateReset(privateInputs);
+      const t_reset_end = Date.now();
+      perfLog.log(`[Perf][Kernel] generateResetOutput: ${t_reset_end - t_reset_start}ms`);
 
       executionSteps.push({
         functionName: 'private_kernel_reset',
@@ -337,49 +302,14 @@ export class PrivateKernelExecutionProver {
     );
 
     const witgenTimer = new Timer();
-    // console.log('[proveWithKernels] About to call simulateTail/generateTailOutput...');
+    const t_tail_start = Date.now();
     const tailOutput = generateWitnesses
       ? await this.proofCreator.generateTailOutput(privateInputs)
       : await this.proofCreator.simulateTail(privateInputs);
-    // console.log('[proveWithKernels] simulateTail/generateTailOutput completed');
+    const t_tail_end = Date.now();
+    perfLog.log(`[Perf][Kernel] generateTailOutput: ${t_tail_end - t_tail_start}ms`);
 
-    // Inspect tailOutput for Uint8Arrays (including class instances!)
-    const inspectTailOutput = (obj: any, path = 'tailOutput', depth = 0): void => {
-      if (depth > 10) return; // Prevent infinite recursion
-      if (obj === null || obj === undefined) return;
-      if (obj instanceof Uint8Array) {
-        console.log(`[FOUND Uint8Array in tailOutput] at ${path}: length=${obj.length}`);
-        return;
-      }
-      if (Buffer.isBuffer(obj)) {
-        console.log(`[FOUND Buffer in tailOutput] at ${path}: length=${obj.length}`);
-        return;
-      }
-      if (Array.isArray(obj)) {
-        obj.forEach((item, idx) => inspectTailOutput(item, `${path}[${idx}]`, depth + 1));
-        return;
-      }
-      // Inspect ALL objects (including class instances), but skip primitive wrappers
-      if (typeof obj === 'object' && !(obj instanceof Date) && !(obj instanceof RegExp)) {
-        for (const key in obj) {
-          try {
-            inspectTailOutput(obj[key], `${path}.${key}`, depth + 1);
-          } catch (e) {
-            // Skip properties that throw on access
-          }
-        }
-      }
-    };
-    // console.log('[proveWithKernels] Inspecting tailOutput for Uint8Arrays (DEEP)...');
-    // // inspectTailOutput(tailOutput);
-    // console.log('[proveWithKernels] Deep inspection complete');
-
-    // console.log('[proveWithKernels] NOW inspecting tailOutput.publicInputs specifically...');
-    // // inspectTailOutput(tailOutput.publicInputs, 'tailOutput.publicInputs');
-    // console.log('[proveWithKernels] publicInputs inspection complete');
-
-    // console.log('[proveWithKernels] Creating execution step for tail...');
-    const executionStep = {
+    executionSteps.push({
       functionName: 'private_kernel_tail',
       bytecode: tailOutput.bytecode,
       witness: tailOutput.outputWitness,
@@ -387,29 +317,16 @@ export class PrivateKernelExecutionProver {
       timings: {
         witgen: witgenTimer.ms(),
       },
-    };
-    // console.log('[proveWithKernels] Execution step object created, about to push...');
-    executionSteps.push(executionStep);
-    // console.log('[proveWithKernels] Execution step pushed to array');
-
-    // // Check if tailOutput.publicInputs is still intact
-    // console.log('[proveWithKernels] Checking if tailOutput.publicInputs is still intact...');
-    // try {
-    //   const testBuffer = tailOutput.publicInputs.toBuffer();
-    //   console.log('[proveWithKernels] tailOutput.publicInputs.toBuffer() SUCCEEDED, length:', testBuffer.length);
-    // } catch (err) {
-    //   console.error('[proveWithKernels] tailOutput.publicInputs.toBuffer() FAILED:', (err as Error).message);
-    //   throw err;
-    // }
+    });
 
     // Hiding circuit is only executed if we are generating witnesses.
     // For simulation, we can end with the tail, since the hiding circuit will simply return the same tail output.
-    // console.log('generateWitnesses: ', generateWitnesses);
     if (generateWitnesses) {
       const previousKernelVkData = await this.getVkData(tailOutput.verificationKey);
 
       const witgenTimer = new Timer();
       let hidingOutput: PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>;
+      const t_hiding_start = Date.now();
       if (tailOutput.publicInputs.forPublic) {
         const privateInputs = new HidingKernelToPublicPrivateInputs(
           tailOutput.publicInputs.toPrivateToPublicKernelCircuitPublicInputs(),
@@ -423,6 +340,8 @@ export class PrivateKernelExecutionProver {
         );
         hidingOutput = await this.proofCreator.generateHidingToRollupOutput(privateInputs);
       }
+      const t_hiding_end = Date.now();
+      perfLog.log(`[Perf][Kernel] generateHidingOutput: ${t_hiding_end - t_hiding_start}ms`);
 
       executionSteps.push({
         functionName: 'hiding_kernel',
@@ -435,7 +354,6 @@ export class PrivateKernelExecutionProver {
       });
     }
 
-    console.log('profileMode: ', profileMode);
     if (profileMode == 'gates' || profileMode == 'full') {
       for (const entry of executionSteps) {
         const gateCountTimer = new Timer();
@@ -452,6 +370,7 @@ export class PrivateKernelExecutionProver {
       }
     }
 
+    console.log(`Private kernel witness generation took ms=${Math.round(timer.ms())}`);
     if (generateWitnesses) {
       this.log.info(`Private kernel witness generation took ${timer.ms()}ms`);
     }
@@ -459,54 +378,20 @@ export class PrivateKernelExecutionProver {
     let clientIvcProof: ClientIvcProof;
     // TODO(#7368) how do we 'bincode' encode these inputs?
     let provingTime;
-    console.log('skipProofGeneration: ', skipProofGeneration);
     if (!skipProofGeneration) {
-      // console.log('[proveWithKernels] About to call createClientIvcProof with', executionSteps.length, 'steps');
-
       provingProgress.emitStageComplete('witness-generation');
       provingProgress.emitStageStart('proving');
 
-      // Inspect executionSteps before passing to createClientIvcProof
-      const inspectSteps = (obj: any, path = 'executionSteps'): void => {
-        if (obj === null || obj === undefined) return;
-        if (obj instanceof Uint8Array) {
-          // console.log(`[FOUND Uint8Array in executionSteps] at ${path}: length=${obj.length}`);
-          return;
-        }
-        if (Array.isArray(obj)) {
-          obj.forEach((item, idx) => inspectSteps(item, `${path}[${idx}]`));
-          return;
-        }
-        if (typeof obj === 'object' && obj.constructor === Object) {
-          for (const key in obj) {
-            inspectSteps(obj[key], `${path}.${key}`);
-          }
-        }
-      };
-      // console.log('[proveWithKernels] Inspecting executionSteps for Uint8Arrays...');
-      // inspectSteps(executionSteps);
-      // console.log('[proveWithKernels] executionSteps inspection complete');
-
       const provingTimer = new Timer();
-      // console.log('[proveWithKernels] Calling createClientIvcProof NOW...');
       const proofWithPublicInputs = await this.proofCreator.createClientIvcProof(executionSteps);
-      // console.log('[proveWithKernels] createClientIvcProof completed');
       provingTime = provingTimer.ms();
-
+      console.log(`provingTime: ${provingTime} ms`);
       provingProgress.emitStageComplete('proving');
-
-      // Validate public inputs match tail output before removing them
       this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);
-
-      // Remove public inputs to get ClientIvcProof for the return type
       clientIvcProof = proofWithPublicInputs.removePublicInputs();
-      // console.log('[proveWithKernels] clientIvcProof created successfully (public inputs removed)');
     } else {
       clientIvcProof = ClientIvcProof.random();
     }
-
-    const tTotal = Date.now();
-    console.log(`[Perf][Kernel] ======== proveWithKernels COMPLETE: TOTAL ms=${tTotal - t0} ========`);
 
     return {
       publicInputs: tailOutput.publicInputs,
@@ -551,33 +436,41 @@ export class PrivateKernelExecutionProver {
     );
   }
 
-  private async createPrivateCallData(
-    { publicInputs, vk: vkAsBuffer }: PrivateCallExecutionResult,
-    updatedClassIdHintsCache: Map<string, Promise<any>>,
-  ) {
+  private async createPrivateCallData({ publicInputs, vk: vkAsBuffer }: PrivateCallExecutionResult) {
     const { contractAddress, functionSelector } = publicInputs.callContext;
 
+    const t_vk_start = Date.now();
     const vkAsFields = await vkAsFieldsMegaHonk(vkAsBuffer);
     const vk = await VerificationKeyAsFields.fromKey(vkAsFields);
+    const t_vk_end = Date.now();
+    // perfLog.log(`[Perf][Kernel][createPrivateCallData] VK processing: ${t_vk_end - t_vk_start}ms`);
 
+    const t_addr_start = Date.now();
     const { currentContractClassId, publicKeys, saltedInitializationHash } =
       await this.oracle.getContractAddressPreimage(contractAddress);
+    const t_addr_end = Date.now();
+    // perfLog.log(`[Perf][Kernel][createPrivateCallData] getContractAddressPreimage: ${t_addr_end - t_addr_start}ms`);
+
+    const t_fn_start = Date.now();
     const functionLeafMembershipWitness = await this.oracle.getFunctionMembershipWitness(
       currentContractClassId,
       functionSelector,
     );
+    const t_fn_end = Date.now();
+    perfLog.log(`[Perf][Kernel][createPrivateCallData] getFunctionMembershipWitness: ${t_fn_end - t_fn_start}ms`);
 
+    const t_class_start = Date.now();
     const { artifactHash: contractClassArtifactHash, publicBytecodeCommitment: contractClassPublicBytecodeCommitment } =
       await this.oracle.getContractClassIdPreimage(currentContractClassId);
+    const t_class_end = Date.now();
+    perfLog.log(`[Perf][Kernel][createPrivateCallData] getContractClassIdPreimage: ${t_class_end - t_class_start}ms`);
 
-    // Await only the specific contract we need (truly parallel!)
-    const updatedClassIdHintsPromise = updatedClassIdHintsCache.get(contractAddress.toString());
-    if (!updatedClassIdHintsPromise) {
-      throw new Error(
-        `UpdatedClassIdHints not found in cache for ${contractAddress.toString()}. This should have been prefetched.`,
-      );
-    }
-    const updatedClassIdHints = await updatedClassIdHintsPromise;
+    const t_hints_start = Date.now();
+    const updatedClassIdHints = await this.oracle.getUpdatedClassIdHints(contractAddress);
+    const t_hints_end = Date.now();
+    perfLog.log(
+      `[Perf][Kernel][createPrivateCallData] getUpdatedClassIdHints (Node RPC): ${t_hints_end - t_hints_start}ms`,
+    );
 
     return PrivateCallData.from({
       publicInputs,

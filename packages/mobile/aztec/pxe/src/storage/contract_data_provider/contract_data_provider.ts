@@ -24,6 +24,7 @@ import {
 } from '@aztec/stdlib/contract';
 
 import { PrivateFunctionsTree } from './private_functions_tree.js';
+import { perfLog } from '../../utils/perf_logger.js';
 
 /**
  * ContractDataProvider serves as a data manager and retriever for Aztec.nr contracts.
@@ -37,20 +38,15 @@ export class ContractDataProvider {
   // TODO: Update it to be LRU cache so that it doesn't keep all the data all the time.
   #privateFunctionTrees: Map<string, PrivateFunctionsTree> = new Map();
 
-  /** In-memory cache for contract artifacts to avoid repeated DB reads */
-  #artifactCache: Map<string, ContractArtifact> = new Map();
-
-  /** In-memory cache for contract classes to avoid repeated computation */
-  #contractClassCache: Map<string, ContractClass> = new Map();
-
-  /** In-memory cache for contract instances to avoid repeated DB reads */
-  #contractInstanceCache: Map<string, ContractInstanceWithAddress> = new Map();
-
-  /** In-memory cache for function debug metadata to avoid repeated lookups */
-  #debugMetadataCache: Map<string, FunctionDebugMetadata> = new Map();
-
   /** Map from contract address to contract class id */
   #contractClassIdMap: Map<string, Fr> = new Map();
+
+  /**
+   * In-memory cache for contract artifacts (per-transaction).
+   * Cleared at the start of each transaction to avoid memory bloat.
+   * Artifacts can be 2-6MB each, so we don't want persistent caching.
+   */
+  #artifactCache: Map<string, ContractArtifact> = new Map();
 
   #contractArtifacts: AztecAsyncMap<string, Buffer>;
   #contractInstances: AztecAsyncMap<string, Buffer>;
@@ -58,6 +54,16 @@ export class ContractDataProvider {
   constructor(store: AztecAsyncKVStore) {
     this.#contractArtifacts = store.openMap('contract_artifacts');
     this.#contractInstances = store.openMap('contracts_instances');
+  }
+
+  /**
+   * Clear the artifact cache at the start of each transaction.
+   * IMPORTANT: Artifacts can be 2-6MB each, so we clear per-tx to avoid memory bloat.
+   */
+  public clearTransactionCache(): void {
+    const cacheSize = this.#artifactCache.size;
+    this.#artifactCache.clear();
+    perfLog.log(`[Cache][ContractDataProvider] 🧹 Cleared artifact cache (${cacheSize} entries)`);
   }
 
   // Setters
@@ -83,13 +89,12 @@ export class ContractDataProvider {
   }
 
   async addContractInstance(contract: ContractInstanceWithAddress): Promise<void> {
-    const key = contract.address.toString();
-    this.#contractClassIdMap.set(key, contract.currentContractClassId);
+    this.#contractClassIdMap.set(contract.address.toString(), contract.currentContractClassId);
 
-    // Invalidate cache when adding/updating a contract instance
-    this.#contractInstanceCache.delete(key);
-
-    await this.#contractInstances.set(key, new SerializableContractInstance(contract).toBuffer());
+    await this.#contractInstances.set(
+      contract.address.toString(),
+      new SerializableContractInstance(contract).toBuffer(),
+    );
   }
 
   // Private getters
@@ -117,12 +122,31 @@ export class ContractDataProvider {
    */
   async #getPrivateFunctionTreeForClassId(classId: Fr): Promise<PrivateFunctionsTree | undefined> {
     if (!this.#privateFunctionTrees.has(classId.toString())) {
+      const t_artifact_start = Date.now();
       const artifact = await this.getContractArtifact(classId);
+      const t_artifact_end = Date.now();
+      perfLog.log(
+        `[Perf][ContractDataProvider][#getPrivateFunctionTreeForClassId] getContractArtifact (DB): ${
+          t_artifact_end - t_artifact_start
+        }ms`,
+      );
+
       if (!artifact) {
         return;
       }
+
+      const t_create_start = Date.now();
       const tree = await PrivateFunctionsTree.create(artifact);
+      const t_create_end = Date.now();
+      perfLog.log(
+        `[Perf][ContractDataProvider][#getPrivateFunctionTreeForClassId] PrivateFunctionsTree.create: ${
+          t_create_end - t_create_start
+        }ms`,
+      );
+
       this.#privateFunctionTrees.set(classId.toString(), tree);
+    } else {
+      perfLog.log(`[Perf][ContractDataProvider][#getPrivateFunctionTreeForClassId] Cache hit: 0ms`);
     }
     return this.#privateFunctionTrees.get(classId.toString())!;
   }
@@ -141,41 +165,49 @@ export class ContractDataProvider {
 
   /** Returns a contract instance for a given address. Throws if not found. */
   public async getContractInstance(contractAddress: AztecAddress): Promise<ContractInstanceWithAddress | undefined> {
-    const key = contractAddress.toString();
-
-    // Check in-memory cache first
-    if (this.#contractInstanceCache.has(key)) {
-      return this.#contractInstanceCache.get(key);
-    }
-
-    // Cache miss - read from DB
-    const contract = await this.#contractInstances.getAsync(key);
-    const instance = contract && SerializableContractInstance.fromBuffer(contract).withAddress(contractAddress);
-
-    // Store in cache for future use
-    if (instance) {
-      this.#contractInstanceCache.set(key, instance);
-    }
-
-    return instance;
+    const contract = await this.#contractInstances.getAsync(contractAddress.toString());
+    return contract && SerializableContractInstance.fromBuffer(contract).withAddress(contractAddress);
   }
 
   public async getContractArtifact(contractClassId: Fr): Promise<ContractArtifact | undefined> {
-    const key = contractClassId.toString();
+    const classIdStr = contractClassId.toString();
 
     // Check in-memory cache first
-    if (this.#artifactCache.has(key)) {
-      return this.#artifactCache.get(key);
+    if (this.#artifactCache.has(classIdStr)) {
+      perfLog.log(`[Perf][ContractDataProvider][getContractArtifact] ✅ HIT: ${classIdStr.slice(0, 10)}...`);
+      return this.#artifactCache.get(classIdStr);
     }
 
-    // Cache miss - read from DB
-    const contract = await this.#contractArtifacts.getAsync(key);
+    // Cache miss - fetch from IndexedDB
+    perfLog.log(
+      `[Perf][ContractDataProvider][getContractArtifact] ❌ MISS: Fetching artifact for classId=${classIdStr.slice(
+        0,
+        10,
+      )}...`,
+    );
+
+    const t_start = Date.now();
+    const contract = await this.#contractArtifacts.getAsync(classIdStr);
     // TODO(@spalladino): AztecAsyncMap lies and returns Uint8Arrays instead of Buffers, hence the extra Buffer.from.
     const artifact = contract && contractArtifactFromBuffer(Buffer.from(contract));
+    const t_end = Date.now();
 
-    // Store in cache for future use
+    // Store in cache for rest of transaction
     if (artifact) {
-      this.#artifactCache.set(key, artifact);
+      this.#artifactCache.set(classIdStr, artifact);
+      const contractName = artifact.name;
+      perfLog.log(
+        `[Perf][ContractDataProvider][getContractArtifact] ${contractName} (classId=${classIdStr.slice(0, 10)}...): ${
+          t_end - t_start
+        }ms`,
+      );
+    } else {
+      perfLog.log(
+        `[Perf][ContractDataProvider][getContractArtifact] Artifact not found for classId=${classIdStr.slice(
+          0,
+          10,
+        )}...: ${t_end - t_start}ms`,
+      );
     }
 
     return artifact;
@@ -183,25 +215,44 @@ export class ContractDataProvider {
 
   /** Returns a contract class for a given class id. Throws if not found. */
   public async getContractClass(contractClassId: Fr): Promise<ContractClass | undefined> {
-    const key = contractClassId.toString();
+    const t_total_start = Date.now();
+    const classIdStr = contractClassId.toString();
 
-    // Check cache first
-    if (this.#contractClassCache.has(key)) {
-      return this.#contractClassCache.get(key);
-    }
-
-    // Cache miss - compute contract class
+    const t_artifact_start = Date.now();
     const artifact = await this.getContractArtifact(contractClassId);
+    const t_artifact_end = Date.now();
+    // perfLog.log(
+    //   `[Perf][ContractDataProvider][getContractClass] getContractArtifact: ${t_artifact_end - t_artifact_start}ms`,
+    // );
+    const contractName = artifact?.name || 'unknown';
+
     if (!artifact) {
+      perfLog.log(
+        `[Perf][ContractDataProvider][getContractClass] Artifact not found for classId=${classIdStr.slice(0, 10)}...`,
+      );
       return undefined;
     }
 
-    const contractClass = await getContractClassFromArtifact(artifact);
+    const t_from_artifact_start = Date.now();
+    const result = getContractClassFromArtifact(artifact);
+    const t_from_artifact_end = Date.now();
 
-    // Store in cache
-    this.#contractClassCache.set(key, contractClass);
+    const t_total_end = Date.now();
+    // perfLog.log(
+    //   `[Perf][ContractDataProvider][getContractClass] ${contractName}: TOTAL=${
+    //     t_total_end - t_total_start
+    //   }ms (getArtifact=${t_artifact_end - t_artifact_start}ms, fromArtifact=${
+    //     t_from_artifact_end - t_from_artifact_start
+    //   }ms)`,
+    // );
 
-    return contractClass;
+    // const t_before_return = Date.now();
+    // perfLog.log(
+    //   `[Perf][ContractDataProvider][getContractClass] About to return (${
+    //     t_before_return - t_total_start
+    //   }ms since start)`,
+    // );
+    return result;
   }
 
   public async getContract(
@@ -283,22 +334,9 @@ export class ContractDataProvider {
     contractAddress: AztecAddress,
     selector: FunctionSelector,
   ): Promise<FunctionDebugMetadata | undefined> {
-    // Check cache first
-    const cacheKey = `${contractAddress.toString()}_${selector.toString()}`;
-    if (this.#debugMetadataCache.has(cacheKey)) {
-      return this.#debugMetadataCache.get(cacheKey);
-    }
-
     const artifact = await this.#getContractArtifactByAddress(contractAddress);
     const fnArtifact = artifact && (await this.#findFunctionArtifactBySelector(artifact, selector));
-    const result = fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact);
-
-    // Cache the result
-    if (result) {
-      this.#debugMetadataCache.set(cacheKey, result);
-    }
-
-    return result;
+    return fnArtifact && getFunctionDebugMetadata(artifact, fnArtifact);
   }
 
   public async getPublicFunctionDebugMetadata(
@@ -322,8 +360,30 @@ export class ContractDataProvider {
     contractClassId: Fr,
     selector: FunctionSelector,
   ): Promise<MembershipWitness<typeof FUNCTION_TREE_HEIGHT> | undefined> {
+    const t_total_start = Date.now();
+
+    const t_get_tree_start = Date.now();
     const tree = await this.#getPrivateFunctionTreeForClassId(contractClassId);
-    return tree?.getFunctionMembershipWitness(selector);
+    const t_get_tree_end = Date.now();
+    perfLog.log(
+      `[Perf][ContractDataProvider][getFunctionMembershipWitness] getPrivateFunctionTreeForClassId: ${
+        t_get_tree_end - t_get_tree_start
+      }ms`,
+    );
+
+    const t_witness_start = Date.now();
+    const result = tree && (await tree.getFunctionMembershipWitness(selector));
+    const t_witness_end = Date.now();
+    perfLog.log(
+      `[Perf][ContractDataProvider][getFunctionMembershipWitness] tree.getFunctionMembershipWitness: ${
+        t_witness_end - t_witness_start
+      }ms`,
+    );
+
+    const t_total_end = Date.now();
+    perfLog.log(`[Perf][ContractDataProvider][getFunctionMembershipWitness] TOTAL: ${t_total_end - t_total_start}ms`);
+
+    return result;
   }
 
   public async getDebugContractName(contractAddress: AztecAddress) {

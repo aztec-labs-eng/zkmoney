@@ -71,6 +71,7 @@ import { Oracle } from './oracle/oracle.js';
 import { executePrivateFunction, verifyCurrentClassId } from './oracle/private_execution.js';
 import { PrivateExecutionOracle } from './oracle/private_execution_oracle.js';
 import { UtilityExecutionOracle } from './oracle/utility_execution_oracle.js';
+import { perfLog } from "../utils/perf_logger.js";
 
 /**
  * The contract function simulator.
@@ -78,10 +79,7 @@ import { UtilityExecutionOracle } from './oracle/utility_execution_oracle.js';
 export class ContractFunctionSimulator {
   private log: Logger;
 
-  constructor(
-    private executionDataProvider: ExecutionDataProvider,
-    private simulator: CircuitSimulator,
-  ) {
+  constructor(public executionDataProvider: ExecutionDataProvider, private simulator: CircuitSimulator) {
     this.log = createLogger('simulator');
   }
 
@@ -105,12 +103,23 @@ export class ContractFunctionSimulator {
     senderForTags?: AztecAddress,
     scopes?: AztecAddress[],
   ): Promise<PrivateExecutionResult> {
+    perfLog.log(`ContractFunctionSimulator run`);
     const simulatorSetupTimer = new Timer();
+
+    const t0 = Date.now();
     const anchorBlockHeader = await this.executionDataProvider.getAnchorBlockHeader();
+    const t1 = Date.now();
+    perfLog.log(`[Perf][Simulator] getAnchorBlockHeader: ${t1 - t0}ms`);
 
+    const t2 = Date.now();
     await verifyCurrentClassId(contractAddress, this.executionDataProvider);
+    const t3 = Date.now();
+    perfLog.log(`[Perf][Simulator] verifyCurrentClassId: ${t3 - t2}ms`);
 
+    const t4 = Date.now();
     const entryPointArtifact = await this.executionDataProvider.getFunctionArtifact(contractAddress, selector);
+    const t5 = Date.now();
+    perfLog.log(`[Perf][Simulator] getFunctionArtifact: ${t5 - t4}ms`);
 
     if (entryPointArtifact.functionType !== FunctionType.PRIVATE) {
       throw new Error(`Cannot run ${entryPointArtifact.functionType} function as private`);
@@ -156,13 +165,14 @@ export class ContractFunctionSimulator {
     );
 
     const setupTime = simulatorSetupTimer.ms();
+    perfLog.log(`[Perf][Simulator] Setup time: ${setupTime}ms`);
 
     try {
       // Note: any nested private function calls are made recursively within this
       // function call. So this execution result is the result of executing _all_
       // private functions of this tx (the results of those executions are contained
       // within executionResult.nestedExecutionResults).
-      const t_exec_start = performance.now();
+      const t_exec_start = Date.now();
       const executionResult = await executePrivateFunction(
         this.simulator,
         privateExecutionOracle,
@@ -170,8 +180,8 @@ export class ContractFunctionSimulator {
         contractAddress,
         request.functionSelector,
       );
-      const t_exec_end = performance.now();
-      console.log(`[Perf][Simulator] executePrivateFunction: ${(t_exec_end - t_exec_start).toFixed(1)}ms`);
+      const t_exec_end = Date.now();
+      perfLog.log(`[Perf][Simulator] executePrivateFunction: ${t_exec_end - t_exec_start}ms`);
 
       const simulatorTeardownTimer = new Timer();
       const { usedTxRequestHashForNonces } = noteCache.finish();
@@ -191,6 +201,7 @@ export class ContractFunctionSimulator {
       );
 
       const teardownTime = simulatorTeardownTimer.ms();
+      perfLog.log(`[Perf][Simulator] Teardown time: ${teardownTime}ms`);
 
       // Add simulator overhead to topmost call in the stack
       if (executionResult.profileResult) {
@@ -235,8 +246,8 @@ export class ContractFunctionSimulator {
       const initialWitness = toACVMWitness(0, call.args);
       const acirExecutionResult = await this.simulator
         .executeUserCircuit(initialWitness, entryPointArtifact, new Oracle(oracle).toACIRCallback())
-        .catch(async (err: Error) => {
-          err.message = await resolveAssertionMessageFromError(err, entryPointArtifact);
+        .catch((err: Error) => {
+          err.message = resolveAssertionMessageFromError(err, entryPointArtifact);
           throw new ExecutionError(
             err.message,
             {

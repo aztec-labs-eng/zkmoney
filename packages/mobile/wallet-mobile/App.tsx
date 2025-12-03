@@ -24,7 +24,7 @@ import {
 
 // Import React Native native prover and SQLite store
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { NativeACVMSimulator } from "@aztec/simulator/client"
+import { ACVMRNSimulator } from "@aztec/simulator/client"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 
@@ -65,7 +65,7 @@ function AppInner() {
         console.log("🔧 [App.tsx] Initializing PXE with native prover and SQLite store...")
 
         // Create React Native native prover for efficient proof generation
-        const simulator = new NativeACVMSimulator()
+        const simulator = new ACVMRNSimulator()
         const prover = new BBRNPrivateKernelProver(simulator)
 
         // Create SQLite store for React Native (replaces IndexedDB which doesn't exist in RN)
