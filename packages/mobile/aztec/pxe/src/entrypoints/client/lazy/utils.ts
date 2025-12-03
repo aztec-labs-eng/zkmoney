@@ -3,7 +3,7 @@ import { randomBytes } from '@aztec/foundation/crypto';
 import { createLogger } from '@aztec/foundation/log';
 import { createStore } from '@aztec/kv-store/indexeddb';
 import { BundledProtocolContractsProvider } from '@aztec/protocol-contracts/providers/bundle';
-import { NativeACVMSimulator } from '@aztec/simulator/client';
+import { ACVMRNSimulator } from '@aztec/simulator/client';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import type { PXEConfig } from '../../../config/index.js';
@@ -43,7 +43,7 @@ export async function createPXE(
 
   const store = options.store ?? (await createStore('pxe_data', configWithContracts, storeLogger));
 
-  const simulator = new NativeACVMSimulator();
+  const simulator = new ACVMRNSimulator();
 
   const proverLogger = loggers.prover
     ? loggers.prover

@@ -58,8 +58,7 @@ export async function acvm(
           throw new Error(`Oracle callback ${name} not found`);
         }
 
-        return oracleFunction.call(callback, ...(args as any));
-        // return oracleFunction.call(callback, ...args);
+        return oracleFunction.call(callback, ...args);
       } catch (err) {
         let typedError: Error;
         if (err instanceof Error) {

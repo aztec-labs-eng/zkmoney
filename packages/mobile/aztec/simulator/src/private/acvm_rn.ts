@@ -15,7 +15,7 @@ import type { CircuitSimulator } from '../private/circuit_simulator.js';
 let __protocolExecCount = 0;
 let __protocolExecTotalMs = 0;
 
-export class NativeACVMSimulator implements CircuitSimulator {
+export class ACVMRNSimulator implements CircuitSimulator {
   private bytecodeCache = new Map<string, Uint8Array>();
 
   async executeProtocolCircuit(
