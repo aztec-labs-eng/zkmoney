@@ -8,7 +8,7 @@
 @interface BBRN : NSObject
 @end
 
-@interface ACVMNativeJSI : NSObject
+@interface ACVMRN : NSObject
 @end
 
 @interface NoircAbiNativeJSI : NSObject

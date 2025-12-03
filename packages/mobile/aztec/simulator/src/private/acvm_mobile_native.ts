@@ -4,7 +4,7 @@ import { Fr } from '@aztec/foundation/fields';
 import {
   type ForeignCallHandler,
   beginExecuteUserCircuit,
-  executeProtocolCircuitBinary,
+  executeProtocolCircuit,
   resumeExecuteUserCircuit,
   type ForeignCallOutput,
 } from '@aztec/noir-acvm_js';
@@ -80,7 +80,7 @@ export class NativeACVMSimulator implements CircuitSimulator {
 
     // Step 3: Execute protocol circuit via BINARY JSI path (NO HEX DECODING! ~1.5s saved)
     const t_exec = performance.now();
-    const res = await executeProtocolCircuitBinary(acirBytes, witnessArray);
+    const res = await executeProtocolCircuit(acirBytes, witnessArray);
     const exec_ms = performance.now() - t_exec;
 
     if ((res as any).error) {

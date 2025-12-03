@@ -1902,7 +1902,7 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
-  acvm-rn: 29e004b9e604ea1afe086e544fc84220d7ed9610
+  acvm-rn: 2e2e9659795a090d1c7e49eb1763c223f34530a7
   bb-rn: a100930e54631eec35085ec624530b815d95fee1
   boost: d3f49c53809116a5d38da093a8aa78bf551aed09
   DoubleConversion: 76ab83afb40bddeeee456813d9c04f67f78771b5

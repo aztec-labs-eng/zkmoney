@@ -8,7 +8,7 @@ Pod::Spec.new do |s|
   s.name         = 'acvm-rn'
   s.version      = '0.1.0'
   s.summary      = 'ACVM for React Native (iOS)'
-  s.description  = 'iOS bridge exposing Noir ACVM via C ABI and Swift.'
+  s.description  = 'React Native JSI bindings for Noir ACVM (iOS only)'
   s.homepage     = "https://github.com/obsidionlabs/obsidion-wallet"
   s.license      = package["license"]
   s.authors      = { "Obsidion" => "dev@obsidion.xyz" }
@@ -16,8 +16,7 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
   s.source_files = [
-    'ios/ACVMNative.{h,m,mm,swift}',
-    'ios/ACVMNativeJSI.{h,mm}'  # JSI bridge for zero-copy
+    'ios/ACVMRN.{h,mm}'
   ]
   s.requires_arc = true
 
@@ -32,9 +31,6 @@ Pod::Spec.new do |s|
     s.dependency "React-Core"
   end
 
-  # Swift version
-  s.swift_version = "6.0"
-
   # iOS deployment target
   s.ios.deployment_target = "15.1"
 
@@ -47,18 +43,18 @@ Pod::Spec.new do |s|
   s.preserve_paths = 'XCFrameworks/ACVMRN.xcframework/**/*'
   
   # Public header for umbrella import
-  s.public_header_files = 'ios/ACVMNative.h'
+  s.public_header_files = 'ios/ACVMRN.h'
   
-  # Expose XCFramework headers to Swift via search paths + JSI headers
+  # Expose XCFramework headers via search paths + JSI headers
   s.xcconfig = {
     'HEADER_SEARCH_PATHS' => '"$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64-simulator/Headers" "$(PODS_TARGET_SRCROOT)/XCFrameworks/ACVMRN.xcframework/ios-arm64/Headers"',
-    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',  # ← Change from c++17
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',
     'CLANG_CXX_LIBRARY' => 'libc++'
   }
   
   # C++ compile flags for JSI
   s.pod_target_xcconfig = {
-    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',  # ← Change from c++17
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++20',
     'CLANG_CXX_LIBRARY' => 'libc++'
   }
 end
