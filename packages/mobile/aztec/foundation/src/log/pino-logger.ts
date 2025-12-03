@@ -122,9 +122,6 @@ class SimpleLogger implements Logger {
   }
 }
 
-// Global logger instance
-let globalLogger: Logger | null = null;
-
 export function createLogger(name?: string): Logger {
   return new SimpleLogger(name);
 }

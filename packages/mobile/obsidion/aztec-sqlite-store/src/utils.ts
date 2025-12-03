@@ -13,23 +13,23 @@
 export function ensureBuffers(value: any): any {
   // Convert Uint8Array to Buffer (but skip if already a Buffer)
   if (value instanceof Uint8Array && !Buffer.isBuffer(value)) {
-    return Buffer.from(value)
+    return Buffer.from(value);
   }
 
   // Recursively process arrays
   if (Array.isArray(value)) {
-    return value.map(ensureBuffers)
+    return value.map(ensureBuffers);
   }
 
   // Recursively process plain objects
-  if (value && typeof value === "object" && value.constructor === Object) {
-    const result: any = {}
+  if (value && typeof value === 'object' && value.constructor === Object) {
+    const result: any = {};
     for (const [key, val] of Object.entries(value)) {
-      result[key] = ensureBuffers(val)
+      result[key] = ensureBuffers(val);
     }
-    return result
+    return result;
   }
 
   // Return primitives and other types as-is
-  return value
+  return value;
 }
