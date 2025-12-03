@@ -72,7 +72,7 @@ RCT_EXPORT_MODULE(BBNativeJSI)
     // NSLog(@"[BBNativeJSI]    Runtime available: %@", cxxBridge.runtime ? @"YES" : @"NO");
   }
   
-  NSLog(@"[BBNativeJSI] ✅ Bridge stored in _bridge");
+//   NSLog(@"[BBNativeJSI] ✅ Bridge stored in _bridge");
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
@@ -139,7 +139,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                 throw jsi::JSError(rt, "acirProveAztecClient: expected ArrayBuffer");
             }
             
-            NSLog(@"[BBNativeJSI] 🔵 acirProveAztecClient called from JS");
+            // NSLog(@"[BBNativeJSI] 🔵 acirProveAztecClient called from JS");
             
             // Get ArrayBuffer from JS (zero-copy read!)
             auto arrayBuffer = args[0].asObject(rt).getArrayBuffer(rt);
@@ -202,7 +202,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         }
                         
                         NSLog(@"[BBNativeJSI] ✅ Native proving complete in %.2f seconds", t1 - t0);
-                        NSLog(@"[BBNativeJSI] 🔵 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
+                        // NSLog(@"[BBNativeJSI] 🔵 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
                         
                         // Copy results before invoking JS (avoid lifetime issues)
                         std::vector<uint8_t> proofCopy(proof_ptr, proof_ptr + proof_len);
@@ -212,7 +212,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         bb_free_buffer(proof_ptr, proof_len);
                         bb_free_buffer(vk_ptr, vk_len);
                         
-                        NSLog(@"[BBNativeJSI] 🔵 Copied results, invoking JS callback...");
+                        // NSLog(@"[BBNativeJSI] 🔵 Copied results, invoking JS callback...");
                         
                         // Invoke resolve on JS thread
                         callInvoker->invokeAsync([resolve, runtimePtr, proofCopy = std::move(proofCopy), vkCopy = std::move(vkCopy)]() {
@@ -227,7 +227,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             memcpy(vkBuffer->data(), vkCopy.data(), vkCopy.size());
                             jsi::Object vkAB = jsi::ArrayBuffer(rt, vkBuffer);
                             
-                            NSLog(@"[BBNativeJSI] ✅ Returning results to JS");
+                            // NSLog(@"[BBNativeJSI] ✅ Returning results to JS");
                             
                             // Return [proofAB, vkAB]
                             jsi::Array result(rt, 2);
@@ -244,17 +244,17 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
         }
     );
     
-    // Install acirProveAztecClientV2 JSI function (OPTIMIZED - Native witness processing!)
+    // Install acirProveAztecClient JSI function (OPTIMIZED - Native witness processing!)
     auto acirProveV2 = jsi::Function::createFromHostFunction(
         runtime,
-        jsi::PropNameID::forAscii(runtime, "acirProveAztecClientV2"),
+        jsi::PropNameID::forAscii(runtime, "acirProveAztecClient"),
         1, // argc
         [callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
             if (count < 1 || !args[0].isObject()) {
-                throw jsi::JSError(rt, "acirProveAztecClientV2: expected ArrayBuffer");
+                throw jsi::JSError(rt, "acirProveAztecClient: expected ArrayBuffer");
             }
             
-            NSLog(@"[BBNativeJSI] 🚀 acirProveAztecClientV2 called from JS (OPTIMIZED PATH!)");
+            // NSLog(@"[BBNativeJSI] 🚀 acirProveAztecClient called from JS (OPTIMIZED PATH!)");
             
             // Get ArrayBuffer from JS (zero-copy read!)
             auto arrayBuffer = args[0].asObject(rt).getArrayBuffer(rt);
@@ -296,7 +296,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         size_t vk_len = 0;
                         
                         CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
-                        bool success = bb_acir_prove_aztec_client_v2(
+                        bool success = bb_acir_prove_aztec_client(
                             inputCopy.data(), inputCopy.size(),
                             &proof_ptr, &proof_len,
                             &vk_ptr, &vk_len
@@ -304,14 +304,14 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         CFAbsoluteTime t1 = CFAbsoluteTimeGetCurrent();
                         
                         if (!success) {
-                            NSLog(@"[BBNativeJSI] ❌ bb_acir_prove_aztec_client_v2 failed");
+                            NSLog(@"[BBNativeJSI] ❌ bb_acir_prove_aztec_client failed");
                             
                             // Invoke reject on JS thread
                             callInvoker->invokeAsync([reject, runtimePtr]() {
                                 jsi::Runtime& rt = *runtimePtr;
                                 reject->asObject(rt).asFunction(rt).call(
                                     rt,
-                                    jsi::String::createFromAscii(rt, "bb_acir_prove_aztec_client_v2 failed")
+                                    jsi::String::createFromAscii(rt, "bb_acir_prove_aztec_client failed")
                                 );
                             });
                             return;
@@ -2051,7 +2051,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     
     // Proving & SRS (7)
     bbnative.setProperty(runtime, "acirProveAztecClient", std::move(acirProve));
-    bbnative.setProperty(runtime, "acirProveAztecClientV2", std::move(acirProveV2));
+    bbnative.setProperty(runtime, "acirProveAztecClient", std::move(acirProveV2));
     bbnative.setProperty(runtime, "srsInitSrs", std::move(srsInitSrs));
     bbnative.setProperty(runtime, "srsInitGrumpkinSrs", std::move(srsInitGrumpkinSrs));
     bbnative.setProperty(runtime, "srsInitSrsFromBundle", std::move(srsInitSrsFromBundle));
@@ -2108,14 +2108,14 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     
     runtime.global().setProperty(runtime, "__bbnative", std::move(bbnative));
     
-    NSLog(@"[BBNativeJSI] ✅ JSI bindings installed on globalThis.__bbnative (all async with Promise)");
-    NSLog(@"[BBNativeJSI] ✅ Installed 36 methods:");
-    NSLog(@"[BBNativeJSI]    - Proving & SRS (7) - includes OPTIMIZED V2 + BUNDLE loading!");
-    NSLog(@"[BBNativeJSI]    - Pedersen (4), Poseidon2 (3), Blake2s (2)");
-    NSLog(@"[BBNativeJSI]    - AES (2), BN254 (1)");
-    NSLog(@"[BBNativeJSI]    - Grumpkin ECC (5), ECDSA (4)");
-    NSLog(@"[BBNativeJSI]    - Schnorr (3), Secp256k1 ECC (3)");
-    NSLog(@"[BBNativeJSI]    - VK Serialization (1)");
+    // NSLog(@"[BBNativeJSI] ✅ JSI bindings installed on globalThis.__bbnative (all async with Promise)");
+    // NSLog(@"[BBNativeJSI] ✅ Installed 36 methods:");
+    // NSLog(@"[BBNativeJSI]    - Proving & SRS (7) - includes OPTIMIZED V2 + BUNDLE loading!");
+    // NSLog(@"[BBNativeJSI]    - Pedersen (4), Poseidon2 (3), Blake2s (2)");
+    // NSLog(@"[BBNativeJSI]    - AES (2), BN254 (1)");
+    // NSLog(@"[BBNativeJSI]    - Grumpkin ECC (5), ECDSA (4)");
+    // NSLog(@"[BBNativeJSI]    - Schnorr (3), Secp256k1 ECC (3)");
+    // NSLog(@"[BBNativeJSI]    - VK Serialization (1)");
 }
 
 @end

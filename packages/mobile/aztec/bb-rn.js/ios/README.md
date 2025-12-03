@@ -1,176 +1,136 @@
-# BBNative - React Native Bridge for BBSwift
+# BBNativeJSI - React Native JSI Bridge for Barretenberg
 
-This directory contains the iOS native module that bridges React Native JavaScript to the BBSwift
-cryptographic library.
+This directory contains the iOS native module that bridges React Native JavaScript to the Barretenberg cryptographic library using JSI (JavaScript Interface) for zero-copy ArrayBuffer operations.
 
 ## Architecture
 
 ```
-JavaScript (bb-rn.js)
-    ↓ (React Native Bridge)
-BBNative (Swift/Objective-C)
-    ↓ (Swift Package Manager)
-BBSwift (Swift)
-    ↓ (FFI)
-bb_rs (Rust)
-    ↓ (C++ Bindings)
-Barretenberg (C++)
+JavaScript (React Native)
+    ↓ JSI (zero-copy ArrayBuffers)
+Objective-C++ (BBNativeJSI.mm)
+    ↓ C ABI (extern "C" functions)
+Rust (libbbrn.a via BBRN.xcframework)
+    ↓ FFI
+C++ Barretenberg (bb-rs)
 ```
 
 ## Files
 
-- **BBNative.m** - Objective-C bridge file that exports the module to React Native
-- **BBNative.swift** - Swift implementation that calls BBSwift functions
-- **bb-rn.podspec** - CocoaPods specification for iOS integration
+- **BBNativeJSI.h** - Header declaring the JSI module interface
+- **BBNativeJSI.mm** - Objective-C++ implementation with JSI bindings and C FFI calls
+- **bbrn.h** - C header for Rust FFI functions (in `native/Rust/include/`)
 
-## Features
+## Key Features
 
-### ✅ Implemented Improvements
+### ✅ Zero-Copy JSI Bridge
 
-1. **Async-first API** - All operations run on background threads to keep UI responsive
-2. **Zero-copy transfers** - Uses `Data` directly for efficient memory usage
-3. **Function registry** - Validates function calls and argument counts
-4. **Progress callbacks** - Support for long-running operations like ZK proving
-5. **Sync interface** - Available for very fast operations (use sparingly)
+- Direct ArrayBuffer access from JavaScript to native (no serialization)
+- All cryptographic operations run on background threads via GCD
+- Promises for async operations, keeping UI responsive
+
+### ✅ Native Rust Implementation
+
+- All heavy computation happens in Rust via `libbbrn.a`
+- Bundled as `BBRN.xcframework` for iOS (arm64 + simulator)
+- Optimized witness processing in native code (V2 API)
+
+### ✅ Bundle-First SRS Loading
+
+- CRS files can be bundled with the app (`bn254.local`, `grumpkin.local`)
+- Eliminates 4.5+ seconds of network download on first run
+- Falls back to network download if bundles not found
 
 ## Usage
 
-### In JavaScript
+### JavaScript
 
 ```typescript
-import { BarretenbergNative } from "bb-rn.js"
+import { BarretenbergApiNative } from '@aztec/bb.js';
 
-const api = await BarretenbergNative.initSingleton()
+const api = new BarretenbergApiNative();
 
-// Async operations (recommended)
-const hash = await api.pedersenHash(inputs, hashIndex)
+// Hash operations (async via JSI)
+const hash = await api.poseidon2Hash(inputs);
 
-// With progress callback (for proving)
-const proof = await api.acirProveUltraHonk(circuit, witness, (progress) => {
-  console.log(`Proving: ${Math.round(progress * 100)}%`)
-})
+// Optimized proving with native witness processing
+const [proof, vk] = await api.acirProveAztecClient(rawStepsMsgpack);
 ```
 
-### Setup for Bare Expo
+### JSI Global Object
 
-After ejecting to bare Expo:
+The module installs bindings on `globalThis.__bbnative`:
 
-1. **Add BBSwift dependency to Xcode:**
-   - Open `ios/YourApp.xcworkspace` in Xcode
-   - File → Add Package Dependencies
-   - Add local package: `../../../packages/mobile/bb-swift`
-   - Set environment variable: `BBSWIFT_USE_LOCAL_BUILD=1`
+```javascript
+const bbnative = globalThis.__bbnative;
 
-2. **Install CocoaPods:**
+// Direct JSI calls (zero-copy ArrayBuffer)
+const result = await bbnative.poseidon2Hash(inputArrayBuffer);
+```
 
-   ```bash
-   cd ios
-   pod install
-   ```
+## Supported Functions (36 total)
 
-3. **Build and run:**
-   ```bash
-   npx expo run:ios
-   ```
+### Proving & SRS (7)
 
-## Function Registry
+- `acirProveAztecClient` - Optimized with native witness processing
+- `srsInitSrs` / `srsInitGrumpkinSrs` - Initialize from ArrayBuffer
+- `srsInitSrsFromBundle` / `srsInitGrumpkinSrsFromBundle` - Initialize from bundled files
+- `acirGatesAztecClient` - Gate counting
 
-The bridge validates all function calls against a registry. Supported functions:
+### VK Serialization (1)
 
-### Pedersen Functions
+- `acirVkAsFieldsMegaHonk`
 
-- `pedersen_commit(inputs, hashIndex)`
-- `pedersen_hash(inputs, hashIndex)`
-- `pedersen_hashes(inputs, hashIndex)`
-- `pedersen_hash_buffer(buffer, hashIndex)`
+### Hash Functions (9)
 
-### Poseidon2 Functions
+- Pedersen: `pedersenCommit`, `pedersenHash`, `pedersenHashes`, `pedersenHashBuffer`
+- Poseidon2: `poseidon2Hash`, `poseidon2Hashes`, `poseidon2Permutation`
+- Blake2s: `blake2s`, `blake2sToField`
 
-- `poseidon2_hash(inputs)`
-- `poseidon2_hashes(inputs)`
-- `poseidon2_permutation(inputs)`
+### Encryption (2)
 
-### Blake2s Functions
+- `aesEncryptBufferCbc`, `aesDecryptBufferCbc`
 
-- `blake2s(data)`
-- `blake2s_to_field_(data)`
+### ECC Operations (13)
 
-### AES Functions
+- BN254: `bn254FrSqrt`
+- Grumpkin: `eccGrumpkinMul`, `eccGrumpkinAdd`, `eccGrumpkinBatchMul`, `eccGrumpkinGetRandomScalarModCircuitModulus`, `eccGrumpkinReduce512BufferModCircuitModulus`
+- Secp256k1: `eccSecp256k1Mul`, `eccSecp256k1GetRandomScalarModCircuitModulus`, `eccSecp256k1Reduce512BufferModCircuitModulus`
 
-- `aes_encrypt_buffer_cbc(input, iv, key, length)`
-- `aes_decrypt_buffer_cbc(input, iv, key, length)`
+### Signatures (7)
 
-### ECDSA Functions (secp256k1 & secp256r1)
+- ECDSA: `ecdsaComputePublicKey`, `ecdsaConstructSignature`, `ecdsaRecoverPublicKeyFromSignature`, `ecdsaVerifySignature`
+- Schnorr: `schnorrComputePublicKey`, `schnorrConstructSignature`, `schnorrVerifySignature`
 
-- `ecdsa_compute_public_key(privateKey)`
-- `ecdsa_construct_signature(message, privateKey)`
-- `ecdsa_verify_signature(message, pubKey, sigR, sigS, sigV)`
-- (And R1 variants: `ecdsa_r1_*`)
+## Building Native Code
 
-### Grumpkin Functions
+```bash
+cd native
+./Scripts/build.sh ios      # Build for device (arm64)
+./Scripts/build.sh ios_sim  # Build for simulator (arm64)
+```
 
-- `grumpkin_mul(point, scalar)`
-- `grumpkin_add(pointA, pointB)`
-- `grumpkin_batch_mul(points, scalar, numPoints)`
-
-### Schnorr Functions
-
-- `schnorr_compute_public_key(privateKey)`
-- `schnorr_construct_signature(message, privateKey)`
-- `schnorr_verify_signature(message, pubKey, sigS, sigE)`
-
-### ACIR Functions
-
-- `acir_prove_ultra_honk(circuit, witness)` - With progress support
-- `acir_verify_ultra_honk(proof, vk)`
-- `acir_vk_as_fields_mega_honk(vk)`
-- (And other Honk variants)
-
-## Error Handling
-
-The bridge provides detailed error messages:
-
-- `INVALID_FUNCTION` - Function not found in registry
-- `INVALID_ARGS` - Wrong number of arguments
-- `INVALID_PROGRESS` - Function doesn't support progress callbacks
-- `BB_ERROR` - BBSwift execution error with details
+This produces `BBRN.xcframework` containing the static library.
 
 ## Performance Notes
 
-- **Async operations**: Run on `DispatchQueue.global(qos: .userInitiated)`
-- **Sync operations**: Block JavaScript thread - use only for < 1-2ms operations
-- **Progress callbacks**: Periodic updates during long operations
-- **Zero-copy**: Data passed as `Uint8Array` → Swift `Data` without copying
-
-## Development
-
-To modify the bridge:
-
-1. Edit `BBNative.swift` to add/modify function mappings
-2. Update function registry with metadata
-3. Rebuild the React Native app
-4. No need to rebuild bb-swift unless changing Swift API
+- **Zero-copy**: ArrayBuffers passed directly to native code
+- **Async by default**: All operations return Promises
+- **Background execution**: Heavy computation via `dispatch_async`
+- **V2 API**: Native witness processing saves ~4 seconds per proof
 
 ## Debugging
 
-Enable verbose logging:
+Check JSI installation:
 
-```swift
-// In BBNative.swift, add to executeFunction:
-print("🔍 Calling \(name) with \(args.count) args")
+```javascript
+console.log('JSI available:', !!globalThis.__bbnative);
+console.log('Methods:', Object.keys(globalThis.__bbnative));
 ```
 
-Check module loading in JavaScript:
+Native logs appear in Xcode console with `[BBNativeJSI]` prefix.
 
-```typescript
-import { NativeModules } from "react-native"
-console.log("BBNative available:", !!NativeModules.BBNative)
-```
+## Platform Support
 
-## Future Enhancements
-
-- [ ] JSI implementation for even better performance
-- [ ] Real-time progress tracking for proving functions
-- [ ] Cancellation support for long operations
-- [ ] Memory pooling for frequent allocations
-- [ ] Android support via JNI bridge to bb_rs
+- ✅ iOS (arm64) - Device
+- ✅ iOS Simulator (arm64) - Apple Silicon Macs
+- ❌ Android - Not yet supported

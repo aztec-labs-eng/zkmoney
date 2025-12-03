@@ -14,45 +14,7 @@ extern "C" {
 // ============================================================================
 
 /**
- * Prove Aztec Client IVC circuit
- * 
- * @param ivc_inputs_ptr Pointer to MessagePack-encoded IVC inputs
- * @param ivc_inputs_len Length of IVC inputs buffer
- * @param proof_out Output pointer for proof buffer (caller must free with bb_free_buffer)
- * @param proof_len_out Output pointer for proof length
- * @param vk_out Output pointer for verification key buffer (caller must free with bb_free_buffer)
- * @param vk_len_out Output pointer for verification key length
- * @return true on success, false on error
- * 
- * Example:
- *   uint8_t* proof_ptr = NULL;
- *   size_t proof_len = 0;
- *   uint8_t* vk_ptr = NULL;
- *   size_t vk_len = 0;
- *   
- *   bool success = bb_acir_prove_aztec_client(
- *       input_data, input_len,
- *       &proof_ptr, &proof_len,
- *       &vk_ptr, &vk_len
- *   );
- *   
- *   if (success) {
- *       // Use proof_ptr and vk_ptr
- *       bb_free_buffer(proof_ptr, proof_len);
- *       bb_free_buffer(vk_ptr, vk_len);
- *   }
- */
-bool bb_acir_prove_aztec_client(
-    const uint8_t* ivc_inputs_ptr,
-    size_t ivc_inputs_len,
-    uint8_t** proof_out,
-    size_t* proof_len_out,
-    uint8_t** vk_out,
-    size_t* vk_len_out
-);
-
-/**
- * OPTIMIZED Prove Aztec Client IVC circuit (V2 - Native witness processing)
+ * OPTIMIZED Prove Aztec Client IVC circuit ( Native witness processing)
  * 
  * This version eliminates ~4 seconds of JavaScript overhead by performing all
  * witness processing natively:
@@ -77,7 +39,7 @@ bool bb_acir_prove_aztec_client(
  *   uint8_t* vk_ptr = NULL;
  *   size_t vk_len = 0;
  *   
- *   bool success = bb_acir_prove_aztec_client_v2(
+ *   bool success = bb_acir_prove_aztec_client(
  *       raw_steps_data, raw_steps_len,
  *       &proof_ptr, &proof_len,
  *       &vk_ptr, &vk_len
@@ -89,7 +51,7 @@ bool bb_acir_prove_aztec_client(
  *       bb_free_buffer(vk_ptr, vk_len);
  *   }
  */
-bool bb_acir_prove_aztec_client_v2(
+bool bb_acir_prove_aztec_client(
     const uint8_t* raw_steps_ptr,
     size_t raw_steps_len,
     uint8_t** proof_out,

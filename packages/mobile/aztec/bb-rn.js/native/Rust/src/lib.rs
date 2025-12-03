@@ -15,6 +15,9 @@
 //! C++ Barretenberg
 //! ```
 
+use std::os::raw::c_uchar;
+use std::slice;
+
 use bb_rs::barretenberg_api::{
     acir::{
         acir_vk_as_fields_mega_honk,
@@ -484,66 +487,7 @@ pub fn ecc_secp256k1_reduce512_buffer_mod_circuit_modulus_swift(input: &[u8]) ->
 // C ABI for JSI (zero-copy bridge from ObjC++)
 // ============================================================================
 
-use std::os::raw::c_uchar;
-use std::slice;
-
-/// C ABI wrapper for acir_prove_aztec_client (for JSI)
-/// Returns true on success, false on error
-/// Caller must free proof_out and vk_out using bb_free_buffer
-#[no_mangle]
-pub extern "C" fn bb_acir_prove_aztec_client(
-    ivc_inputs_ptr: *const c_uchar,
-    ivc_inputs_len: usize,
-    proof_out: *mut *mut c_uchar,
-    proof_len_out: *mut usize,
-    vk_out: *mut *mut c_uchar,
-    vk_len_out: *mut usize,
-) -> bool {
-    // Validate pointers
-    if ivc_inputs_ptr.is_null() || proof_out.is_null() || vk_out.is_null() 
-        || proof_len_out.is_null() || vk_len_out.is_null() {
-        eprintln!("[bb_acir_prove_aztec_client] ERROR: Null pointer passed");
-        return false;
-    }
-    
-    println!("[bb_acir_prove_aztec_client] Called with {} bytes", ivc_inputs_len);
-    
-    // Create slice from raw pointer (zero-copy!)
-    let ivc_inputs = unsafe { slice::from_raw_parts(ivc_inputs_ptr, ivc_inputs_len) };
-    
-    // Call the underlying bb_rs function
-    let result = std::panic::catch_unwind(|| {
-        unsafe { rs_acir_prove_aztec_client(ivc_inputs) }
-    });
-    
-    match result {
-        Ok((proof, vk)) => {
-            println!("[bb_acir_prove_aztec_client] Success! Proof: {} bytes, VK: {} bytes", proof.len(), vk.len());
-            
-            // Allocate and return proof
-            let proof_box = proof.into_boxed_slice();
-            unsafe {
-                *proof_len_out = proof_box.len();
-                *proof_out = Box::into_raw(proof_box) as *mut c_uchar;
-            }
-            
-            // Allocate and return vk
-            let vk_box = vk.into_boxed_slice();
-            unsafe {
-                *vk_len_out = vk_box.len();
-                *vk_out = Box::into_raw(vk_box) as *mut c_uchar;
-            }
-            
-            true
-        }
-        Err(e) => {
-            eprintln!("[bb_acir_prove_aztec_client] ERROR: bb_rs panicked: {:?}", e);
-            false
-        }
-    }
-}
-
-/// C ABI wrapper for OPTIMIZED acir_prove_aztec_client_v2 (for JSI)
+/// C ABI wrapper for OPTIMIZED acir_prove_aztec_client (for JSI)
 /// 
 /// This version performs all witness processing natively, eliminating ~4 seconds of JS overhead:
 /// - Native gzip decompression (10-30x faster)
@@ -554,7 +498,7 @@ pub extern "C" fn bb_acir_prove_aztec_client(
 /// Returns true on success, false on error
 /// Caller must free proof_out and vk_out using bb_free_buffer
 #[no_mangle]
-pub extern "C" fn bb_acir_prove_aztec_client_v2(
+pub extern "C" fn bb_acir_prove_aztec_client(
     raw_steps_ptr: *const c_uchar,
     raw_steps_len: usize,
     proof_out: *mut *mut c_uchar,
@@ -565,14 +509,14 @@ pub extern "C" fn bb_acir_prove_aztec_client_v2(
     // Validate pointers
     if raw_steps_ptr.is_null() || proof_out.is_null() || vk_out.is_null() 
         || proof_len_out.is_null() || vk_len_out.is_null() {
-        eprintln!("[bb_acir_prove_aztec_client_v2] ERROR: Null pointer passed");
+        eprintln!("[bb_acir_prove_aztec_client] ERROR: Null pointer passed");
         return false;
     }
     
-    println!(
-        "[bb_acir_prove_aztec_client_v2] 🚀 Called with {} bytes (OPTIMIZED PATH!)",
-        raw_steps_len
-    );
+    // println!(
+    //     "[bb_acir_prove_aztec_client] 🚀 Called with {} bytes (OPTIMIZED PATH!)",
+    //     raw_steps_len
+    // );
     
     // Create slice from raw pointer (zero-copy!)
     let raw_steps_msgpack = unsafe { slice::from_raw_parts(raw_steps_ptr, raw_steps_len) };
@@ -585,7 +529,7 @@ pub extern "C" fn bb_acir_prove_aztec_client_v2(
     match result {
         Ok(Ok((proof, vk))) => {
             // println!(
-            //     "[bb_acir_prove_aztec_client_v2] ✅ Success! Proof: {} bytes, VK: {} bytes",
+            //     "[bb_acir_prove_aztec_client] ✅ Success! Proof: {} bytes, VK: {} bytes",
             //     proof.len(),
             //     vk.len()
             // );
@@ -607,17 +551,17 @@ pub extern "C" fn bb_acir_prove_aztec_client_v2(
             true
         }
         Ok(Err(e)) => {
-            eprintln!("[bb_acir_prove_aztec_client_v2] ERROR: Processing failed: {}", e);
+            eprintln!("[bb_acir_prove_aztec_client] ERROR: Processing failed: {}", e);
             false
         }
         Err(e) => {
-            eprintln!("[bb_acir_prove_aztec_client_v2] ERROR: Panic: {:?}", e);
+            eprintln!("[bb_acir_prove_aztec_client] ERROR: Panic: {:?}", e);
             false
         }
     }
 }
 
-/// Free buffers allocated by bb_acir_prove_aztec_client (and v2)
+/// Free buffers allocated by bb_acir_prove_aztec_client
 #[no_mangle]
 pub extern "C" fn bb_free_buffer(ptr: *mut c_uchar, len: usize) {
     if !ptr.is_null() && len > 0 {

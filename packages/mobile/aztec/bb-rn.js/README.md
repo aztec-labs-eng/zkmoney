@@ -70,49 +70,49 @@ pod install
 ### Basic Example
 
 ```typescript
-import { BarretenbergApiNative } from "bb-rn.js"
+import { BarretenbergApiNative } from 'bb-rn.js';
 
 // Initialize the API
-const api = await BarretenbergApiNative.initSingleton()
+const api = await BarretenbergApiNative.initSingleton();
 
 // Blake2s hashing
-const data = new Uint8Array([1, 2, 3, 4, 5])
-const hash = await api.blake2s(data)
+const data = new Uint8Array([1, 2, 3, 4, 5]);
+const hash = await api.blake2s(data);
 
 // Pedersen hash
-const inputs = new Uint8Array(64) // 2 field elements
-const pedersenHash = await api.pedersenHash(inputs, 0)
+const inputs = new Uint8Array(64); // 2 field elements
+const pedersenHash = await api.pedersenHash(inputs, 0);
 
 // ECDSA operations
-const privateKey = new Uint8Array(32).fill(1)
-const publicKey = await api.ecdsaComputePublicKey(privateKey)
-const message = new Uint8Array([1, 2, 3])
-const signature = await api.ecdsaConstructSignature(message, privateKey)
+const privateKey = new Uint8Array(32).fill(1);
+const publicKey = await api.ecdsaComputePublicKey(privateKey);
+const message = new Uint8Array([1, 2, 3]);
+const signature = await api.ecdsaConstructSignature(message, privateKey);
 ```
 
 ### Advanced: Aztec Client IVC Proving
 
 ```typescript
-import { BarretenbergApiNative } from "bb-rn.js"
+import { BarretenbergApiNative } from 'bb-rn.js';
 
-const api = await BarretenbergApiNative.initSingleton()
+const api = await BarretenbergApiNative.initSingleton();
 
 // Prepare execution steps with compressed bytecode
 const executionSteps = [
   {
-    functionName: "transfer",
+    functionName: 'transfer',
     bytecodeGzipped: compressedBytecode, // gzipped ACIR
     witnessMapArray: witnessData, // binary witness values
     vk: verificationKey,
   },
   // ... more steps
-]
+];
 
 // Prove (native witness processing - 4+ seconds faster!)
-const { proof, vk } = await api.acirProveAztecClientV2(executionSteps)
+const { proof, vk } = await api.acirProveAztecClient(executionSteps);
 
 // Verify
-const isValid = await api.acirVerifyAztecClient(proof, vk)
+const isValid = await api.acirVerifyAztecClient(proof, vk);
 ```
 
 ## Native Library
@@ -173,9 +173,9 @@ See `native/Scripts/build-dev-cache.sh` for build options and optimizations.
 
 ## Performance Optimizations
 
-### Native Witness Processing (V2 API)
+### Native Witness Processing (API)
 
-The V2 API (`acirProveAztecClientV2`) performs witness processing natively, providing significant
+The API (`acirProveAztecClient`) performs witness processing natively, providing significant
 speedups:
 
 - **Native gzip decompression**: 10-30x faster than JavaScript
@@ -189,16 +189,15 @@ All cryptographic functions use JSI ArrayBuffers for zero-copy data transfer:
 
 ```typescript
 // Create ArrayBuffer directly (zero-copy)
-const buffer = new Uint8Array(1024)
-const result = await api.someFunction(buffer) // No serialization!
+const buffer = new Uint8Array(1024);
+const result = await api.someFunction(buffer); // No serialization!
 ```
 
 ## Supported Cryptographic Functions
 
 ### ACIR (Aztec Circuits)
 
-- `acirProveAztecClient` - Prove Aztec Client IVC circuit
-- `acirProveAztecClientV2` - Optimized version with native witness processing
+- `acirProveAztecClient` - Optimized version with native witness processing
 - `acirVerifyAztecClient` - Verify Aztec Client IVC proof
 - `acirGatesAztecClient` - Get circuit gate count
 - `acirVkAsFieldsMegaHonk` - Convert verification key to fields
@@ -266,10 +265,10 @@ All functions return Promises that reject on error:
 
 ```typescript
 try {
-  const result = await api.someFunction(input)
+  const result = await api.someFunction(input);
   // Use result
 } catch (error) {
-  console.error("Operation failed:", error)
+  console.error('Operation failed:', error);
 }
 ```
 

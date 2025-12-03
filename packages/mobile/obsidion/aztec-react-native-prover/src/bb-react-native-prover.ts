@@ -356,7 +356,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const rawStepsMessagePack = prepareStepsForNative(executionSteps);
     const tPrepare = Date.now();
 
-    const [proofMsgpack] = await this.api.acirProveAztecClientV2(rawStepsMessagePack);
+    const [proofMsgpack] = await this.api.acirProveAztecClient(rawStepsMessagePack);
     const tProve = Date.now();
 
     const frFields = parseClientIvcProof(proofMsgpack);
