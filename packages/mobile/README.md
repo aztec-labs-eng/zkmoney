@@ -190,7 +190,7 @@ Replace browser/Node.js dependencies with React Native equivalents:
   ```
   JavaScript (React Native)
     ↓ JSI (zero-copy ArrayBuffers)
-  Objective-C++ (BBNativeJSI.mm)
+  Objective-C++ (BBRN.mm)
     ↓ C ABI (bbrn.h)
   Rust (libbbrn.a - native static library)
     ↓ FFI

@@ -13,8 +13,8 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
   s.source_files = [
-    "ios/BBNativeJSI.h",
-    "ios/BBNativeJSI.mm"
+    "ios/BBRN.h",
+    "ios/BBRN.mm"
   ]
   
   s.requires_arc = true

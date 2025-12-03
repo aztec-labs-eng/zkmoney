@@ -322,17 +322,13 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
       const srsSize = 2 ** 20;
       const grumpkinSize = 2 ** 16 + 1;
 
-      const crs = await Crs.new(srsSize, onProgress, this.api);
-      if (crs.getG1Data().length > 0) {
-        console.log(`[BBRNPrivateKernelProver] Initializing BN254 SRS in native library...`);
-        await this.api.srsInitSrs(crs.getG1Data(), srsSize, crs.getG2Data());
-      }
+      // Crs.new() handles bundle loading internally and calls srsInitSrs
+      await Crs.new(srsSize, onProgress, this.api);
+      // console.log(`[BBRNPrivateKernelProver] BN254 SRS initialized`);
 
-      const grumpkinCrs = await GrumpkinCrs.new(grumpkinSize, onProgress, this.api);
-      if (grumpkinCrs.getG1Data().length > 0) {
-        console.log(`[BBRNPrivateKernelProver] Initializing Grumpkin SRS in native library...`);
-        await this.api.srsInitGrumpkinSrs(grumpkinCrs.getG1Data(), grumpkinSize);
-      }
+      // GrumpkinCrs.new() handles bundle loading internally and calls srsInitGrumpkinSrs
+      await GrumpkinCrs.new(grumpkinSize, onProgress, this.api);
+      // console.log(`[BBRNPrivateKernelProver] Grumpkin SRS initialized`);
 
       this.crsInitialized = true;
       this.log.info('CRS initialization complete');
@@ -342,7 +338,6 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
       throw new Error(`Failed to initialize CRS: ${error}`);
     }
   }
-
   // ============================================================================
   // Client IVC Proof Generation
   // ============================================================================

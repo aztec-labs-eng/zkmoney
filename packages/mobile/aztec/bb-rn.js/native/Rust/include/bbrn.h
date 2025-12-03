@@ -100,49 +100,27 @@ bool bb_acir_vk_as_fields_mega_honk(
 // ============================================================================
 
 /**
- * Initialize BN254 SRS (Common Reference String)
- */
-bool bb_srs_init_srs(
-    const uint8_t* points_ptr,
-    size_t points_len,
-    uint32_t num_points,
-    const uint8_t* g2_point_ptr,
-    size_t g2_point_len
-);
-
-/**
- * Initialize Grumpkin SRS
- */
-bool bb_srs_init_grumpkin_srs(
-    const uint8_t* points_ptr,
-    size_t points_len,
-    uint32_t num_points
-);
-
-/**
- * Initialize BN254 SRS from bundled .local file (FAST - no network!)
+ * Initialize BN254 SRS from bundled .local file
  * Loads from app bundle, deserializes bincode format, and initializes SRS.
- * This eliminates 4.5+ seconds of network download time.
  * 
  * @param path Path to bn254.local file in app bundle
  * @param num_points Number of SRS points to use
  * @return true on success, false on error
  */
-bool bb_srs_init_srs_from_bundle(
+bool bb_srs_init_srs(
     const char* path,
     uint32_t num_points
 );
 
 /**
- * Initialize Grumpkin SRS from bundled .local file (FAST - no network!)
+ * Initialize Grumpkin SRS from bundled .local file
  * Loads from app bundle, deserializes bincode format, and initializes SRS.
- * This eliminates network download time.
  * 
  * @param path Path to grumpkin.local file in app bundle
  * @param num_points Number of SRS points to use
  * @return true on success, false on error
  */
-bool bb_srs_init_grumpkin_srs_from_bundle(
+bool bb_srs_init_grumpkin_srs(
     const char* path,
     uint32_t num_points
 );

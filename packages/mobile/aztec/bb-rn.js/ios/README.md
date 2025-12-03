@@ -1,4 +1,4 @@
-# BBNativeJSI - React Native JSI Bridge for Barretenberg
+# BBRN - React Native JSI Bridge for Barretenberg
 
 This directory contains the iOS native module that bridges React Native JavaScript to the Barretenberg cryptographic library using JSI (JavaScript Interface) for zero-copy ArrayBuffer operations.
 
@@ -7,7 +7,7 @@ This directory contains the iOS native module that bridges React Native JavaScri
 ```
 JavaScript (React Native)
     ↓ JSI (zero-copy ArrayBuffers)
-Objective-C++ (BBNativeJSI.mm)
+Objective-C++ (BBRN.mm)
     ↓ C ABI (extern "C" functions)
 Rust (libbbrn.a via BBRN.xcframework)
     ↓ FFI
@@ -16,8 +16,8 @@ C++ Barretenberg (bb-rs)
 
 ## Files
 
-- **BBNativeJSI.h** - Header declaring the JSI module interface
-- **BBNativeJSI.mm** - Objective-C++ implementation with JSI bindings and C FFI calls
+- **BBRN.h** - Header declaring the JSI module interface
+- **BBRN.mm** - Objective-C++ implementation with JSI bindings and C FFI calls
 - **bbrn.h** - C header for Rust FFI functions (in `native/Rust/include/`)
 
 ## Key Features
@@ -67,13 +67,12 @@ const bbnative = globalThis.__bbnative;
 const result = await bbnative.poseidon2Hash(inputArrayBuffer);
 ```
 
-## Supported Functions (36 total)
+## Supported Functions (34 total)
 
-### Proving & SRS (7)
+### Proving & SRS (5)
 
 - `acirProveAztecClient` - Optimized with native witness processing
-- `srsInitSrs` / `srsInitGrumpkinSrs` - Initialize from ArrayBuffer
-- `srsInitSrsFromBundle` / `srsInitGrumpkinSrsFromBundle` - Initialize from bundled files
+- `srsInitSrs` / `srsInitGrumpkinSrs` - Initialize from bundled .local files
 - `acirGatesAztecClient` - Gate counting
 
 ### VK Serialization (1)
@@ -127,7 +126,7 @@ console.log('JSI available:', !!globalThis.__bbnative);
 console.log('Methods:', Object.keys(globalThis.__bbnative));
 ```
 
-Native logs appear in Xcode console with `[BBNativeJSI]` prefix.
+Native logs appear in Xcode console with `[BBRN]` prefix.
 
 ## Platform Support
 

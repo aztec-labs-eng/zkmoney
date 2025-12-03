@@ -482,9 +482,6 @@ importers:
       '@aztec/bb.js':
         specifier: workspace:*
         version: link:../../aztec/bb-rn.js
-      '@aztec/blob-lib':
-        specifier: 3.0.0-devnet.2
-        version: 3.0.0-devnet.2
       '@aztec/constants':
         specifier: 3.0.0-devnet.2
         version: 3.0.0-devnet.2

@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@aztec/bb.js": "workspace:*",
-    "@aztec/blob-lib": "3.0.0-devnet.2",
     "@aztec/constants": "3.0.0-devnet.2",
     "@aztec/foundation": "workspace:*",
     "@aztec/noir-acvm_js": "workspace:*",

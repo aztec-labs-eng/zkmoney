@@ -3,12 +3,12 @@ import { NativeModules } from 'react-native';
 
 // Initialize JSI module
 try {
-  const BBNativeJSI = NativeModules.BBNativeJSI;
-  if (BBNativeJSI) {
-    BBNativeJSI.install();
-    // console.log('[native.ts] ✅ BBNativeJSI installed');
+  const BBRN = NativeModules.BBRN;
+  if (BBRN) {
+    BBRN.install();
+    // console.log('[native.ts] ✅ BBRN installed');
   } else {
-    console.error('[native.ts] ❌ BBNativeJSI not found!');
+    console.error('[native.ts] ❌ BBRN not found!');
   }
 } catch (error) {
   console.error('[native.ts] ❌ Error during JSI initialization:', error);
@@ -20,7 +20,7 @@ try {
 
 // JSI bridge reference (zero-copy ArrayBuffer bridge)
 const jsi = (globalThis as any).__bbnative;
-console.log('[native.ts]    JSI bridge available:', jsi ? '✅ YES' : '❌ NO');
+// console.log('[native.ts]    JSI bridge available:', jsi ? '✅ YES' : '❌ NO');
 
 export class BarretenbergApiNative {
   async pedersenCommit(inputsBuffer: Fr[], ctxIndex: number): Promise<Point> {
@@ -309,62 +309,28 @@ export class BarretenbergApiNative {
     return new Uint8Array(resultAB);
   }
 
-  async srsInitSrs(pointsBuf: Uint8Array, numPoints: number, g2PointBuf: Uint8Array): Promise<void> {
-    // console.log(
-    //   `[BarretenbergApiNative][Perf][SRS] srsInitSrs args: g1=${(pointsBuf.length / 1024 / 1024).toFixed(2)}MB g2=${g2PointBuf.length}B numPoints=${numPoints}`,
-    // );
-    const tStart = Date.now();
-
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = pointsBuf;
-    const pointsAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = g2PointBuf;
-    const g2PointAB = buf2.slice(off2, off2 + len2);
-
-    jsi.srsInitSrs(pointsAB, numPoints, g2PointAB);
-
-    const tEnd = Date.now();
-    // console.log(`[BarretenbergApiNative][Perf][SRS] srsInitSrs total=${tEnd - tStart}ms`);
-  }
-
-  async srsInitGrumpkinSrs(pointsBuf: Uint8Array, numPoints: number): Promise<void> {
-    // console.log(
-    //   `[BarretenbergApiNative][Perf][SRS] srsInitGrumpkinSrs args: g1=${(pointsBuf.length / 1024 / 1024).toFixed(2)}MB numPoints=${numPoints}`,
-    // );
-    const tStart = Date.now();
-
-    const { buffer, byteOffset, byteLength } = pointsBuf;
-    const pointsAB = buffer.slice(byteOffset, byteOffset + byteLength);
-
-    jsi.srsInitGrumpkinSrs(pointsAB, numPoints);
-
-    const tEnd = Date.now();
-    // console.log(`[BarretenbergApiNative][Perf][SRS] srsInitGrumpkinSrs total=${tEnd - tStart}ms`);
-  }
-
   /**
-   * Initialize BN254 SRS from bundled .local file (FAST - no network!)
-   * This eliminates 4.5+ seconds of network download on first run
+   * Initialize BN254 SRS from bundled .local file
    * @param bundlePath - Path to bn254.local in app bundle
    * @param numPoints - Number of points to use
    */
-  async srsInitSrsFromBundle(bundlePath: string, numPoints: number): Promise<void> {
+  async srsInitSrs(bundlePath: string, numPoints: number): Promise<void> {
     const tStart = Date.now();
-    jsi.srsInitSrsFromBundle(bundlePath, numPoints);
+    jsi.srsInitSrs(bundlePath, numPoints);
     const tEnd = Date.now();
-    // console.log(`[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrsFromBundle total=${tEnd - tStart}ms`);
+    // console.log(`[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrs total=${tEnd - tStart}ms`);
   }
 
   /**
-   * Initialize Grumpkin SRS from bundled .local file (FAST - no network!)
-   * This eliminates network download time
+   * Initialize Grumpkin SRS from bundled .local file
    * @param bundlePath - Path to grumpkin.local in app bundle
    * @param numPoints - Number of points to use
    */
-  async srsInitGrumpkinSrsFromBundle(bundlePath: string, numPoints: number): Promise<void> {
+  async srsInitGrumpkinSrs(bundlePath: string, numPoints: number): Promise<void> {
     const tStart = Date.now();
-    jsi.srsInitGrumpkinSrsFromBundle(bundlePath, numPoints);
+    jsi.srsInitGrumpkinSrs(bundlePath, numPoints);
     const tEnd = Date.now();
-    // console.log(`[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrsFromBundle total=${tEnd - tStart}ms`);
+    // console.log(`[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrs total=${tEnd - tStart}ms`);
   }
 
   /**

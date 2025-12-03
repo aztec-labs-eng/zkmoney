@@ -1,4 +1,4 @@
-#import "BBNativeJSI.h"
+#import "BBRN.h"
 #import <React/RCTBridge+Private.h>
 #import <React/RCTUtils.h>
 #import <ReactCommon/RCTTurboModule.h>
@@ -7,7 +7,7 @@
 #import <vector>
 
 extern "C" {
-#import "bbrn.h"
+#include "../native/Rust/include/bbrn.h"
 }
 
 using namespace facebook;
@@ -36,98 +36,98 @@ private:
     size_t size_;
 };
 
-@interface BBNativeJSI ()
+@interface BBRN ()
 @end
 
-@implementation BBNativeJSI
+@implementation BBRN
 
 @synthesize bridge=_bridge;
 
-RCT_EXPORT_MODULE(BBNativeJSI)
+RCT_EXPORT_MODULE(BBRN)
 
 + (BOOL)requiresMainQueueSetup {
-//   NSLog(@"[BBNativeJSI] 📋 requiresMainQueueSetup called, returning YES");
+//   NSLog(@"[BBRN] 📋 requiresMainQueueSetup called, returning YES");
   return YES;
 }
 
 - (instancetype)init {
-//   NSLog(@"[BBNativeJSI] 🎯 init called - module instance being created");
+//   NSLog(@"[BBRN] 🎯 init called - module instance being created");
   if (self = [super init]) {
-    // NSLog(@"[BBNativeJSI] ✅ Module instance created successfully");
+    // NSLog(@"[BBRN] ✅ Module instance created successfully");
   }
   return self;
 }
 
 - (void)setBridge:(RCTBridge *)bridge {
-//   NSLog(@"[BBNativeJSI] 🌉 setBridge: called");
-//   NSLog(@"[BBNativeJSI]    Bridge pointer: %p", bridge);
-//   NSLog(@"[BBNativeJSI]    Bridge class: %@", [bridge class]);
-//   NSLog(@"[BBNativeJSI]    Is RCTCxxBridge: %@", [bridge isKindOfClass:[RCTCxxBridge class]] ? @"YES" : @"NO");
+//   NSLog(@"[BBRN] 🌉 setBridge: called");
+//   NSLog(@"[BBRN]    Bridge pointer: %p", bridge);
+//   NSLog(@"[BBRN]    Bridge class: %@", [bridge class]);
+//   NSLog(@"[BBRN]    Is RCTCxxBridge: %@", [bridge isKindOfClass:[RCTCxxBridge class]] ? @"YES" : @"NO");
   
   _bridge = bridge;
   
   if ([bridge isKindOfClass:[RCTCxxBridge class]]) {
     RCTCxxBridge *cxxBridge = (RCTCxxBridge *)bridge;
-    // NSLog(@"[BBNativeJSI]    Runtime pointer: %p", cxxBridge.runtime);
-    // NSLog(@"[BBNativeJSI]    Runtime available: %@", cxxBridge.runtime ? @"YES" : @"NO");
+    // NSLog(@"[BBRN]    Runtime pointer: %p", cxxBridge.runtime);
+    // NSLog(@"[BBRN]    Runtime available: %@", cxxBridge.runtime ? @"YES" : @"NO");
   }
   
-//   NSLog(@"[BBNativeJSI] ✅ Bridge stored in _bridge");
+//   NSLog(@"[BBRN] ✅ Bridge stored in _bridge");
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
-//   NSLog(@"[BBNativeJSI] 🚀 install() called from JavaScript (BLOCKING SYNCHRONOUS)");
-//   NSLog(@"[BBNativeJSI]    Thread: %@", [NSThread currentThread]);
-//   NSLog(@"[BBNativeJSI]    Is main thread: %@", [NSThread isMainThread] ? @"YES" : @"NO");
-//   NSLog(@"[BBNativeJSI]    _bridge pointer: %p", _bridge);
-//   NSLog(@"[BBNativeJSI]    _bridge is nil: %@", _bridge == nil ? @"YES" : @"NO");
+//   NSLog(@"[BBRN] 🚀 install() called from JavaScript (BLOCKING SYNCHRONOUS)");
+//   NSLog(@"[BBRN]    Thread: %@", [NSThread currentThread]);
+//   NSLog(@"[BBRN]    Is main thread: %@", [NSThread isMainThread] ? @"YES" : @"NO");
+//   NSLog(@"[BBRN]    _bridge pointer: %p", _bridge);
+//   NSLog(@"[BBRN]    _bridge is nil: %@", _bridge == nil ? @"YES" : @"NO");
   
   if (_bridge) {
-    // NSLog(@"[BBNativeJSI]    _bridge class: %@", [_bridge class]);
+    // NSLog(@"[BBRN]    _bridge class: %@", [_bridge class]);
   }
   
   RCTCxxBridge* cxxBridge = (RCTCxxBridge*)_bridge;
   if (cxxBridge == nil) {
-    // NSLog(@"[BBNativeJSI] ❌ Bridge is nil - cannot install JSI");
-    // NSLog(@"[BBNativeJSI]    This usually means:");
-    // NSLog(@"[BBNativeJSI]    1. setBridge: was never called (Bridgeless mode?)");
-    // NSLog(@"[BBNativeJSI]    2. Module was created but not properly initialized");
+    // NSLog(@"[BBRN] ❌ Bridge is nil - cannot install JSI");
+    // NSLog(@"[BBRN]    This usually means:");
+    // NSLog(@"[BBRN]    1. setBridge: was never called (Bridgeless mode?)");
+    // NSLog(@"[BBRN]    2. Module was created but not properly initialized");
     return @false;
   }
 
-//   NSLog(@"[BBNativeJSI] ✅ Bridge is available, checking runtime...");
-//   NSLog(@"[BBNativeJSI]    cxxBridge pointer: %p", cxxBridge);
-//   NSLog(@"[BBNativeJSI]    cxxBridge.runtime pointer: %p", cxxBridge.runtime);
+//   NSLog(@"[BBRN] ✅ Bridge is available, checking runtime...");
+//   NSLog(@"[BBRN]    cxxBridge pointer: %p", cxxBridge);
+//   NSLog(@"[BBRN]    cxxBridge.runtime pointer: %p", cxxBridge.runtime);
 
   using namespace facebook;
 
   auto jsiRuntime = (jsi::Runtime*)cxxBridge.runtime;
   if (jsiRuntime == nil) {
-    // NSLog(@"[BBNativeJSI] ❌ Runtime is nil - JSI not ready yet");
-    // NSLog(@"[BBNativeJSI]    This usually means:");
-    // NSLog(@"[BBNativeJSI]    1. JavaScript engine hasn't initialized yet");
-    // NSLog(@"[BBNativeJSI]    2. install() was called too early");
+    // NSLog(@"[BBRN] ❌ Runtime is nil - JSI not ready yet");
+    // NSLog(@"[BBRN]    This usually means:");
+    // NSLog(@"[BBRN]    1. JavaScript engine hasn't initialized yet");
+    // NSLog(@"[BBRN]    2. install() was called too early");
     return @false;
   }
   
-//   NSLog(@"[BBNativeJSI] ✅ Runtime is available!");
-//   NSLog(@"[BBNativeJSI]    jsiRuntime pointer: %p", jsiRuntime);
+//   NSLog(@"[BBRN] ✅ Runtime is available!");
+//   NSLog(@"[BBRN]    jsiRuntime pointer: %p", jsiRuntime);
   
   auto& runtime = *jsiRuntime;
   auto callInvoker = _bridge.jsCallInvoker;
   
-//   NSLog(@"[BBNativeJSI]    callInvoker available: %@", callInvoker ? @"YES" : @"NO");
-//   NSLog(@"[BBNativeJSI] 📦 Calling installJSIBindings...");
+//   NSLog(@"[BBRN]    callInvoker available: %@", callInvoker ? @"YES" : @"NO");
+//   NSLog(@"[BBRN] 📦 Calling installJSIBindings...");
 
   [self installJSIBindings:runtime withCallInvoker:callInvoker];
 
-//   NSLog(@"[BBNativeJSI] ✅ Successfully installed JSI bindings on globalThis.__bbnative!");
-//   NSLog(@"[BBNativeJSI] 🎉 JSI is ready for zero-copy ArrayBuffer operations");
+//   NSLog(@"[BBRN] ✅ Successfully installed JSI bindings on globalThis.__bbnative!");
+//   NSLog(@"[BBRN] 🎉 JSI is ready for zero-copy ArrayBuffer operations");
   return @true;
 }
 
 - (void)installJSIBindings:(jsi::Runtime&)runtime withCallInvoker:(std::shared_ptr<facebook::react::CallInvoker>)callInvoker {
-    // NSLog(@"[BBNativeJSI] 📦 Installing JSI bindings on globalThis.__bbnative");
+    // NSLog(@"[BBRN] 📦 Installing JSI bindings on globalThis.__bbnative");
     
     // Install acirProveAztecClient JSI function (returns Promise)
     auto acirProve = jsi::Function::createFromHostFunction(
@@ -139,18 +139,18 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                 throw jsi::JSError(rt, "acirProveAztecClient: expected ArrayBuffer");
             }
             
-            // NSLog(@"[BBNativeJSI] 🔵 acirProveAztecClient called from JS");
+            // NSLog(@"[BBRN] 🔵 acirProveAztecClient called from JS");
             
             // Get ArrayBuffer from JS (zero-copy read!)
             auto arrayBuffer = args[0].asObject(rt).getArrayBuffer(rt);
             const uint8_t* data = arrayBuffer.data(rt);
             size_t len = arrayBuffer.size(rt);
             
-            // NSLog(@"[BBNativeJSI] 🔵 Input: %zu bytes", len);
+            // NSLog(@"[BBRN] 🔵 Input: %zu bytes", len);
             
             // Copy input data (needed because we're going async)
             std::vector<uint8_t> inputCopy(data, data + len);
-            // NSLog(@"[BBNativeJSI] 🔵 Copied input to background thread");
+            // NSLog(@"[BBRN] 🔵 Copied input to background thread");
             
             // Create a Promise
             auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
@@ -172,7 +172,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                     
                     // Run proving on background thread (don't block UI!)
                     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-                        NSLog(@"[BBNativeJSI] 🔵 Starting proof on background thread...");
+                        NSLog(@"[BBRN] 🔵 Starting proof on background thread...");
                         
                         uint8_t* proof_ptr = nullptr;
                         size_t proof_len = 0;
@@ -188,7 +188,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         CFAbsoluteTime t1 = CFAbsoluteTimeGetCurrent();
                         
                         if (!success) {
-                            NSLog(@"[BBNativeJSI] ❌ bb_acir_prove_aztec_client failed");
+                            NSLog(@"[BBRN] ❌ bb_acir_prove_aztec_client failed");
                             
                             // Invoke reject on JS thread
                             callInvoker->invokeAsync([reject, runtimePtr]() {
@@ -201,8 +201,8 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             return;
                         }
                         
-                        NSLog(@"[BBNativeJSI] ✅ Native proving complete in %.2f seconds", t1 - t0);
-                        // NSLog(@"[BBNativeJSI] 🔵 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
+                        NSLog(@"[BBRN] ✅ Native proving complete in %.2f seconds", t1 - t0);
+                        // NSLog(@"[BBRN] 🔵 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
                         
                         // Copy results before invoking JS (avoid lifetime issues)
                         std::vector<uint8_t> proofCopy(proof_ptr, proof_ptr + proof_len);
@@ -212,7 +212,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         bb_free_buffer(proof_ptr, proof_len);
                         bb_free_buffer(vk_ptr, vk_len);
                         
-                        // NSLog(@"[BBNativeJSI] 🔵 Copied results, invoking JS callback...");
+                        // NSLog(@"[BBRN] 🔵 Copied results, invoking JS callback...");
                         
                         // Invoke resolve on JS thread
                         callInvoker->invokeAsync([resolve, runtimePtr, proofCopy = std::move(proofCopy), vkCopy = std::move(vkCopy)]() {
@@ -227,7 +227,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             memcpy(vkBuffer->data(), vkCopy.data(), vkCopy.size());
                             jsi::Object vkAB = jsi::ArrayBuffer(rt, vkBuffer);
                             
-                            // NSLog(@"[BBNativeJSI] ✅ Returning results to JS");
+                            // NSLog(@"[BBRN] ✅ Returning results to JS");
                             
                             // Return [proofAB, vkAB]
                             jsi::Array result(rt, 2);
@@ -254,18 +254,18 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                 throw jsi::JSError(rt, "acirProveAztecClient: expected ArrayBuffer");
             }
             
-            // NSLog(@"[BBNativeJSI] 🚀 acirProveAztecClient called from JS (OPTIMIZED PATH!)");
+            // NSLog(@"[BBRN] 🚀 acirProveAztecClient called from JS (OPTIMIZED PATH!)");
             
             // Get ArrayBuffer from JS (zero-copy read!)
             auto arrayBuffer = args[0].asObject(rt).getArrayBuffer(rt);
             const uint8_t* data = arrayBuffer.data(rt);
             size_t len = arrayBuffer.size(rt);
             
-            // NSLog(@"[BBNativeJSI] 🚀 Input: %zu bytes (raw steps)", len);
+            // NSLog(@"[BBRN] 🚀 Input: %zu bytes (raw steps)", len);
             
             // Copy input data (needed because we're going async)
             std::vector<uint8_t> inputCopy(data, data + len);
-            // NSLog(@"[BBNativeJSI] 🚀 Copied input to background thread");
+            // NSLog(@"[BBRN] 🚀 Copied input to background thread");
             
             // Create a Promise
             auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
@@ -287,8 +287,8 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                     
                     // Run proving on background thread (don't block UI!)
                     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-                        // NSLog(@"[BBNativeJSI] 🚀 Starting OPTIMIZED proof on background thread...");
-                        // NSLog(@"[BBNativeJSI] 🚀 This version does ungzip + witness serialization natively!");
+                        // NSLog(@"[BBRN] 🚀 Starting OPTIMIZED proof on background thread...");
+                        // NSLog(@"[BBRN] 🚀 This version does ungzip + witness serialization natively!");
                         
                         uint8_t* proof_ptr = nullptr;
                         size_t proof_len = 0;
@@ -304,7 +304,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         CFAbsoluteTime t1 = CFAbsoluteTimeGetCurrent();
                         
                         if (!success) {
-                            NSLog(@"[BBNativeJSI] ❌ bb_acir_prove_aztec_client failed");
+                            NSLog(@"[BBRN] ❌ bb_acir_prove_aztec_client failed");
                             
                             // Invoke reject on JS thread
                             callInvoker->invokeAsync([reject, runtimePtr]() {
@@ -317,8 +317,8 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             return;
                         }
                         
-                        // NSLog(@"[BBNativeJSI] ✅ Native OPTIMIZED proving complete in %.2f seconds (saved ~4s!)", t1 - t0);
-                        // NSLog(@"[BBNativeJSI] 🚀 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
+                        // NSLog(@"[BBRN] ✅ Native OPTIMIZED proving complete in %.2f seconds (saved ~4s!)", t1 - t0);
+                        // NSLog(@"[BBRN] 🚀 Proof: %zu bytes, VK: %zu bytes", proof_len, vk_len);
                         
                         // Copy results before invoking JS (avoid lifetime issues)
                         std::vector<uint8_t> proofCopy(proof_ptr, proof_ptr + proof_len);
@@ -328,7 +328,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                         bb_free_buffer(proof_ptr, proof_len);
                         bb_free_buffer(vk_ptr, vk_len);
                         
-                        // NSLog(@"[BBNativeJSI] 🚀 Copied results, invoking JS callback...");
+                        // NSLog(@"[BBRN] 🚀 Copied results, invoking JS callback...");
                         
                         // Invoke resolve on JS thread
                         callInvoker->invokeAsync([resolve, runtimePtr, proofCopy = std::move(proofCopy), vkCopy = std::move(vkCopy)]() {
@@ -343,7 +343,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                             memcpy(vkBuffer->data(), vkCopy.data(), vkCopy.size());
                             jsi::Object vkAB = jsi::ArrayBuffer(rt, vkBuffer);
                             
-                            // NSLog(@"[BBNativeJSI] ✅ Returning OPTIMIZED results to JS");
+                            // NSLog(@"[BBRN] ✅ Returning OPTIMIZED results to JS");
                             
                             // Return [proofAB, vkAB]
                             jsi::Array result(rt, 2);
@@ -367,21 +367,16 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     auto srsInitSrs = jsi::Function::createFromHostFunction(
         runtime,
         jsi::PropNameID::forAscii(runtime, "srsInitSrs"),
-        3, // argc: points, numPoints, g2Point
+        2, // argc: path (string), numPoints (number)
         [](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
-            if (count < 3 || !args[0].isObject() || !args[2].isObject()) {
-                throw jsi::JSError(rt, "srsInitSrs: expected (ArrayBuffer, number, ArrayBuffer)");
+            if (count < 2 || !args[0].isString()) {
+                throw jsi::JSError(rt, "srsInitSrs: expected (string path, number)");
             }
             
-            auto pointsAB = args[0].asObject(rt).getArrayBuffer(rt);
+            std::string path = args[0].asString(rt).utf8(rt);
             uint32_t numPoints = (uint32_t)args[1].asNumber();
-            auto g2PointAB = args[2].asObject(rt).getArrayBuffer(rt);
             
-            bool success = bb_srs_init_srs(
-                pointsAB.data(rt), pointsAB.size(rt),
-                numPoints,
-                g2PointAB.data(rt), g2PointAB.size(rt)
-            );
+            bool success = bb_srs_init_srs(path.c_str(), numPoints);
             
             if (!success) {
                 throw jsi::JSError(rt, "bb_srs_init_srs failed");
@@ -394,67 +389,19 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     auto srsInitGrumpkinSrs = jsi::Function::createFromHostFunction(
         runtime,
         jsi::PropNameID::forAscii(runtime, "srsInitGrumpkinSrs"),
-        2, // argc: points, numPoints
+        2, // argc: path (string), numPoints (number)
         [](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
-            if (count < 2 || !args[0].isObject()) {
-                throw jsi::JSError(rt, "srsInitGrumpkinSrs: expected (ArrayBuffer, number)");
+            if (count < 2 || !args[0].isString()) {
+                throw jsi::JSError(rt, "srsInitGrumpkinSrs: expected (string path, number)");
             }
             
-            auto pointsAB = args[0].asObject(rt).getArrayBuffer(rt);
+            std::string path = args[0].asString(rt).utf8(rt);
             uint32_t numPoints = (uint32_t)args[1].asNumber();
             
-            bool success = bb_srs_init_grumpkin_srs(
-                pointsAB.data(rt), pointsAB.size(rt),
-                numPoints
-            );
+            bool success = bb_srs_init_grumpkin_srs(path.c_str(), numPoints);
             
             if (!success) {
                 throw jsi::JSError(rt, "bb_srs_init_grumpkin_srs failed");
-            }
-            
-            return jsi::Value::undefined();
-        }
-    );
-    
-    // Bundle loading functions (load from .local files - FAST!)
-    auto srsInitSrsFromBundle = jsi::Function::createFromHostFunction(
-        runtime,
-        jsi::PropNameID::forAscii(runtime, "srsInitSrsFromBundle"),
-        2, // argc: path (string), numPoints (number)
-        [](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
-            if (count < 2 || !args[0].isString()) {
-                throw jsi::JSError(rt, "srsInitSrsFromBundle: expected (string path, number)");
-            }
-            
-            std::string path = args[0].asString(rt).utf8(rt);
-            uint32_t numPoints = (uint32_t)args[1].asNumber();
-            
-            bool success = bb_srs_init_srs_from_bundle(path.c_str(), numPoints);
-            
-            if (!success) {
-                throw jsi::JSError(rt, "bb_srs_init_srs_from_bundle failed");
-            }
-            
-            return jsi::Value::undefined();
-        }
-    );
-    
-    auto srsInitGrumpkinSrsFromBundle = jsi::Function::createFromHostFunction(
-        runtime,
-        jsi::PropNameID::forAscii(runtime, "srsInitGrumpkinSrsFromBundle"),
-        2, // argc: path (string), numPoints (number)
-        [](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
-            if (count < 2 || !args[0].isString()) {
-                throw jsi::JSError(rt, "srsInitGrumpkinSrsFromBundle: expected (string path, number)");
-            }
-            
-            std::string path = args[0].asString(rt).utf8(rt);
-            uint32_t numPoints = (uint32_t)args[1].asNumber();
-            
-            bool success = bb_srs_init_grumpkin_srs_from_bundle(path.c_str(), numPoints);
-            
-            if (!success) {
-                throw jsi::JSError(rt, "bb_srs_init_grumpkin_srs_from_bundle failed");
             }
             
             return jsi::Value::undefined();
@@ -2054,8 +2001,6 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     bbnative.setProperty(runtime, "acirProveAztecClient", std::move(acirProveV2));
     bbnative.setProperty(runtime, "srsInitSrs", std::move(srsInitSrs));
     bbnative.setProperty(runtime, "srsInitGrumpkinSrs", std::move(srsInitGrumpkinSrs));
-    bbnative.setProperty(runtime, "srsInitSrsFromBundle", std::move(srsInitSrsFromBundle));
-    bbnative.setProperty(runtime, "srsInitGrumpkinSrsFromBundle", std::move(srsInitGrumpkinSrsFromBundle));
     bbnative.setProperty(runtime, "acirGatesAztecClient", std::move(acirGatesAztecClient));
     
     // VK Serialization (1)
@@ -2108,14 +2053,14 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     
     runtime.global().setProperty(runtime, "__bbnative", std::move(bbnative));
     
-    // NSLog(@"[BBNativeJSI] ✅ JSI bindings installed on globalThis.__bbnative (all async with Promise)");
-    // NSLog(@"[BBNativeJSI] ✅ Installed 36 methods:");
-    // NSLog(@"[BBNativeJSI]    - Proving & SRS (7) - includes OPTIMIZED V2 + BUNDLE loading!");
-    // NSLog(@"[BBNativeJSI]    - Pedersen (4), Poseidon2 (3), Blake2s (2)");
-    // NSLog(@"[BBNativeJSI]    - AES (2), BN254 (1)");
-    // NSLog(@"[BBNativeJSI]    - Grumpkin ECC (5), ECDSA (4)");
-    // NSLog(@"[BBNativeJSI]    - Schnorr (3), Secp256k1 ECC (3)");
-    // NSLog(@"[BBNativeJSI]    - VK Serialization (1)");
+    // NSLog(@"[BBRN] ✅ JSI bindings installed on globalThis.__bbnative (all async with Promise)");
+    // NSLog(@"[BBRN] ✅ Installed 36 methods:");
+    // NSLog(@"[BBRN]    - Proving & SRS (7) - includes OPTIMIZED V2 + BUNDLE loading!");
+    // NSLog(@"[BBRN]    - Pedersen (4), Poseidon2 (3), Blake2s (2)");
+    // NSLog(@"[BBRN]    - AES (2), BN254 (1)");
+    // NSLog(@"[BBRN]    - Grumpkin ECC (5), ECDSA (4)");
+    // NSLog(@"[BBRN]    - Schnorr (3), Secp256k1 ECC (3)");
+    // NSLog(@"[BBRN]    - VK Serialization (1)");
 }
 
 @end

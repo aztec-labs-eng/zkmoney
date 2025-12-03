@@ -26,7 +26,7 @@ zero-copy data transfers.
 ```
 JavaScript (React Native)
     ↓ JSI (zero-copy)
-Objective-C++ (BBNativeJSI.mm)
+Objective-C++ (BBRN.mm)
     ↓ C ABI (bbrn.h)
 Rust (libbbrn.a)
     ↓ FFI
@@ -125,8 +125,8 @@ operations.
 ```
 bb-rn.js/
 ├── ios/
-│   ├── BBNativeJSI.h          # JSI interface header
-│   └── BBNativeJSI.mm         # JSI implementation (Objective-C++)
+│   ├── BBRN.h          # JSI interface header
+│   └── BBRN.mm         # JSI implementation (Objective-C++)
 ├── native/                     # Embedded native library
 │   ├── Rust/                  # Rust source code
 │   │   ├── src/

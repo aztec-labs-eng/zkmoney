@@ -363,9 +363,9 @@ This implementation exactly follows the `bb-rn` JSI pattern:
 
 | Feature           | bb-rn                 | acvm_rn_js            |
 | ----------------- | --------------------- | --------------------- |
-| JSI Module        | BBNativeJSI           | ACVMNativeJSI         |
+| JSI Module        | BBRN                  | ACVMNativeJSI         |
 | Global Object     | \_\_bbnative          | \_\_acvmnative        |
-| C++ Bridge        | BBNativeJSI.mm        | ACVMNativeJSI.mm      |
+| C++ Bridge        | BBRN.mm               | ACVMNativeJSI.mm      |
 | Zero-copy         | ArrayBuffer           | ArrayBuffer           |
 | Async Pattern     | Promise + CallInvoker | Promise + CallInvoker |
 | Background Thread | dispatch_async        | dispatch_async        |
