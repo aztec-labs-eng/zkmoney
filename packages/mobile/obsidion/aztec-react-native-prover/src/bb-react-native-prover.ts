@@ -279,9 +279,9 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const abiEncodeMs = t1 - t0;
     const execMs = (outputWitness as any).duration ?? t2 - t1;
     const abiDecodeMs = t3 - t2;
-    this.log.info(
-      `[Perf][Kernel][generate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
-    );
+    // console.log(
+    //   `[Perf][Kernel][generate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
+    // );
 
     const verificationKey = await this.artifactProvider.getCircuitVkByName(circuitType);
     const bytecode = Buffer.from(compiledCircuit.bytecode, 'base64');
@@ -316,7 +316,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
       return;
     }
 
-    this.log.info('Initializing CRS for proving');
+    // this.log.info('Initializing CRS for proving');
 
     try {
       const srsSize = 2 ** 20;
@@ -331,7 +331,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
       // console.log(`[BBRNPrivateKernelProver] Grumpkin SRS initialized`);
 
       this.crsInitialized = true;
-      this.log.info('CRS initialization complete');
+      // this.log.info('CRS initialization complete');
     } catch (error) {
       console.error(`[BBRNPrivateKernelProver] CRS initialization failed:`, error);
       this.log.error(`CRS initialization failed: ${error}`);

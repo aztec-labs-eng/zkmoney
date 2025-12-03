@@ -23,7 +23,7 @@ export class NativeACVMSimulator implements CircuitSimulator {
     artifact: NoirCompiledCircuitWithName,
     callback: ForeignCallHandler | undefined,
   ) {
-    console.log('executeProtocolCircuit...');
+    // console.log('executeProtocolCircuit...');
     const t_total_start = performance.now();
 
     if (callback) {

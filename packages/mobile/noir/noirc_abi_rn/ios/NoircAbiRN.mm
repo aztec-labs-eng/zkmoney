@@ -1,4 +1,4 @@
-#import "NoircAbiNativeJSI.h"
+#import "NoircAbiRN.h"
 #import <React/RCTBridge+Private.h>
 #import <React/RCTUtils.h>
 #import <ReactCommon/RCTTurboModule.h>
@@ -7,7 +7,7 @@
 #import <vector>
 
 extern "C" {
-#import "noircabirn.h"
+#include "../native/rust/include/noircabirn.h"
 }
 
 using namespace facebook;
@@ -32,11 +32,11 @@ public:
     }
 };
 
-@implementation NoircAbiNativeJSI
+@implementation NoircAbiRN
 
 @synthesize bridge=_bridge;
 
-RCT_EXPORT_MODULE(NoircAbiNativeJSI)
+RCT_EXPORT_MODULE(NoircAbiRN)
 
 + (BOOL)requiresMainQueueSetup {
     return YES;
@@ -47,16 +47,14 @@ RCT_EXPORT_MODULE(NoircAbiNativeJSI)
 }
 
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
-    // NSLog(@"[NoircAbiNativeJSI] 🚀 install() called from JavaScript");
-    
     RCTCxxBridge* cxxBridge = (RCTCxxBridge*)_bridge;
     if (cxxBridge == nil) {
-        NSLog(@"[NoircAbiNativeJSI] ❌ ERROR: cxxBridge is nil!");
+        NSLog(@"[NoircAbiRN] ❌ ERROR: cxxBridge is nil!");
         return @false;
     }
     
     if (cxxBridge.runtime == nil) {
-        NSLog(@"[NoircAbiNativeJSI] ❌ ERROR: runtime is nil!");
+        NSLog(@"[NoircAbiRN] ❌ ERROR: runtime is nil!");
         return @false;
     }
     
@@ -64,17 +62,13 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     auto& runtime = *jsiRuntime;
     auto callInvoker = _bridge.jsCallInvoker;
     
-    // NSLog(@"[NoircAbiNativeJSI] 🔧 Installing JSI bindings...");
     [self installJSIBindings:runtime withCallInvoker:callInvoker];
-    // NSLog(@"[NoircAbiNativeJSI] ✅ install() complete");
     
     return @true;
 }
 
 - (void)installJSIBindings:(jsi::Runtime&)runtime 
            withCallInvoker:(std::shared_ptr<facebook::react::CallInvoker>)callInvoker {
-    
-    // NSLog(@"[NoircAbiNativeJSI] 📦 Creating JSI functions...");
     
     // ========================================================================
     // serializeWitnessJSI function
@@ -325,11 +319,6 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     noircabinative.setProperty(runtime, "abiDecodeJSI", std::move(abiDecodeJSI));
     
     runtime.global().setProperty(runtime, "__noircabinative", std::move(noircabinative));
-    
-    // NSLog(@"[NoircAbiNativeJSI] ✅ Installed 3 JSI methods on globalThis.__noircabinative:");
-    // NSLog(@"[NoircAbiNativeJSI]    - serializeWitnessJSI");
-    // NSLog(@"[NoircAbiNativeJSI]    - abiEncodeJSI");
-    // NSLog(@"[NoircAbiNativeJSI]    - abiDecodeJSI");
 }
 
 @end

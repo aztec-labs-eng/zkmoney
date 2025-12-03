@@ -1927,7 +1927,7 @@ SPEC CHECKSUMS:
   fmt: 4c2741a687cc09f0634a2e2c72a838b99f1ff120
   glog: fdfdfe5479092de0c4bdbebedd9056951f092c4f
   hermes-engine: 8c1577f3fdb849cbe7729c2e7b5abc4b845e88f8
-  noirc-abi-rn: 8c8f6a85ebb429bf9a7e53a6f0146a4bffe18511
+  noirc-abi-rn: c223ea952c6453206834bc43e9e7dce8916e8fa4
   op-sqlite: 1bd5163741adc98c32bd2063d5f328838996cec3
   OpenSSL-Universal: 6082b0bf950e5636fe0d78def171184e2b3899c2
   RCT-Folly: 5dc73daec3476616d19e8a53f0156176f7b55461

@@ -76,32 +76,32 @@ export function AccountScreen() {
     }
   }
 
-  // Load assets on mount
-  useEffect(() => {
-    const loadInitialAssets = async () => {
-      const weth = ASSET_CONSTANTS.WETH
-      const wethAddr = await ContractService.getInstance().getContractAddress("WETH")
+  // // Load assets on mount
+  // useEffect(() => {
+  //   const loadInitialAssets = async () => {
+  //     const weth = ASSET_CONSTANTS.WETH
+  //     const wethAddr = await ContractService.getInstance().getContractAddress("WETH")
 
-      if (wethAddr) {
-        await loadAssets({
-          bypassLoadingCheck: true,
-          onlyPrivateOrPublic: Visibility.PRIVATE,
-          tokensToUpdateBalance: [
-            {
-              address: wethAddr.toString(),
-              symbol: weth.symbol,
-              decimals: weth.decimals,
-              name: weth.name,
-            },
-          ],
-        })
-      }
-    }
+  //     if (wethAddr) {
+  //       await loadAssets({
+  //         bypassLoadingCheck: true,
+  //         onlyPrivateOrPublic: Visibility.PRIVATE,
+  //         tokensToUpdateBalance: [
+  //           {
+  //             address: wethAddr.toString(),
+  //             symbol: weth.symbol,
+  //             decimals: weth.decimals,
+  //             name: weth.name,
+  //           },
+  //         ],
+  //       })
+  //     }
+  //   }
 
-    if (obsidionAccount) {
-      loadInitialAssets()
-    }
-  }, [obsidionAccount])
+  //   if (obsidionAccount) {
+  //     loadInitialAssets()
+  //   }
+  // }, [obsidionAccount])
 
   if (!obsidionAccount) {
     return (

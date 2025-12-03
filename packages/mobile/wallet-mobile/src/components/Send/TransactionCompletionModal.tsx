@@ -86,7 +86,7 @@ export const TransactionCompletionModal = ({
         Visibility.PRIVATE, // destination view
       )
 
-      console.log("result: ", result)
+      // console.log("result: ", result)
       if (result) {
         // Transaction submitted, now mining
         console.log("[TransactionCompletionModal] Emitting mining stage start")

@@ -84,8 +84,8 @@ config.resolver.extraNodeModules = {
   "process": require.resolve("process/browser"),
   "path": require.resolve("path-browserify"),
   "tty": require.resolve("tty-browserify"),
-  // this is needed for lmdb-v2 in kv-store. cuz its not used, this can be empty module until kv-store is nuked.
-  // "os": require.resolve("os-browserify/browser"),
+  // this is needed due to lmdb-v2 in kv-store. only needed for release build.
+  "os": require.resolve("os-browserify/browser"),
 
   // mock modules
   "fs": require.resolve("./mocks/fs-mock.js"),
@@ -98,7 +98,7 @@ config.resolver.extraNodeModules = {
   "module": require.resolve("./mocks/module-mock.js"),
 
   // Mock IndexedDB store - we use @obsidion/aztec-sqlite-store instead
-  "@aztec/kv-store/indexeddb": require.resolve("./mocks/kv-store-mock.js"),
+  // "@aztec/kv-store/indexeddb": require.resolve("./mocks/kv-store-mock.js"),
 }
 
 // Helper to create blockList regex from paths

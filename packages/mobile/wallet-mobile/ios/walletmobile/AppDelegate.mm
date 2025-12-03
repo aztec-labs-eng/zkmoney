@@ -11,15 +11,13 @@
 @interface ACVMRN : NSObject
 @end
 
-@interface NoircAbiNativeJSI : NSObject
+@interface NoircAbiRN : NSObject
 @end
 
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
-  // NSLog(@"[AppDelegate] 🚀 Application launching...");
-  // NSLog(@"[AppDelegate]    Launch options: %@", launchOptions);
   
   self.moduleName = @"main";
 
@@ -27,23 +25,8 @@
   // They will be passed down to the ViewController used by React Native.
   self.initialProps = @{};
 
-  // NSLog(@"[AppDelegate] 📦 Calling super didFinishLaunchingWithOptions...");
   BOOL result = [super application:application didFinishLaunchingWithOptions:launchOptions];
-  // NSLog(@"[AppDelegate] 📦 Super returned: %@", result ? @"YES" : @"NO");
-  
-  // // Force load BBRN class to ensure it's registered
-  // NSLog(@"[AppDelegate] 🔍 Checking for BBRN class...");
-  // Class bbClass = NSClassFromString(@"BBRN");
-  // if (bbClass) {
-  //   NSLog(@"[AppDelegate] ✅ BBRN class found: %@", bbClass);
-  //   NSLog(@"[AppDelegate]    Class responds to @selector(moduleName): %@", 
-  //         [bbClass respondsToSelector:@selector(moduleName)] ? @"YES" : @"NO");
-  // } else {
-  //   NSLog(@"[AppDelegate] ❌ BBRN class NOT found!");
-  //   NSLog(@"[AppDelegate]    This means the module won't be available to JavaScript");
-  // }
-  
-  // NSLog(@"[AppDelegate] ✅ Application launch complete");
+
   return result;
 }
 

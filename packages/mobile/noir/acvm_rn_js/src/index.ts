@@ -41,39 +41,6 @@ function decodeBinaryWitness(binary: Uint8Array): Array<[number, string]> {
   return result
 }
 
-/**
- * Decode binary witness format directly to Map (for binary-optimized path)
- * This keeps data in Uint8Array format for faster downstream processing
- */
-export function decodeBinaryWitnessToMap(binary: Uint8Array): Map<number, Uint8Array> {
-  const t_start = performance.now()
-  const result = new Map<number, Uint8Array>()
-  let offset = 0
-
-  while (offset + 36 <= binary.length) {
-    // Read index (4 bytes, big-endian)
-    const index =
-      (binary[offset] << 24) |
-      (binary[offset + 1] << 16) |
-      (binary[offset + 2] << 8) |
-      binary[offset + 3]
-    offset += 4
-
-    // Read field element (32 bytes) - keep as Uint8Array!
-    const fieldBytes = binary.slice(offset, offset + 32)
-    offset += 32
-
-    result.set(index, fieldBytes)
-  }
-
-  const duration = performance.now() - t_start
-  console.log(
-    `[decodeBinaryWitnessToMap] Decoded ${result.size} witnesses to binary map in ${duration.toFixed(1)}ms`,
-  )
-
-  return result
-}
-
 export type WitnessMap = Map<number, string>
 export type ForeignCallInput = string[]
 export type ForeignCallOutput = string | string[]
@@ -251,9 +218,9 @@ export async function executeProtocolCircuit(
   }
   const unpack_ms = performance.now() - t_unpack
 
-  console.log(
-    `[executeProtocolCircuit] ⚡ jsi=${jsi_ms.toFixed(1)}ms unpack=${unpack_ms.toFixed(1)}ms total=${(performance.now() - t_prep).toFixed(1)}ms (binary witness: ${packed.witnessBinary.length} bytes)`,
-  )
+  // console.log(
+  //   `[executeProtocolCircuit] ⚡ jsi=${jsi_ms.toFixed(1)}ms unpack=${unpack_ms.toFixed(1)}ms total=${(performance.now() - t_prep).toFixed(1)}ms (binary witness: ${packed.witnessBinary.length} bytes)`,
+  // )
 
   return packed
 }
@@ -284,14 +251,6 @@ export async function executeCircuit(
   }
 
   return new Map(res.partialWitness)
-}
-
-/**
- * Default export for compatibility with some import patterns
- */
-export default async function initACVM() {
-  // No-op for React Native - native module is always available
-  return Promise.resolve()
 }
 
 export async function executeCircuitWithReturnWitness(

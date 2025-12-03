@@ -1,9 +1,19 @@
 # Noir ABI React Native (iOS)
 
-Native module exposing Noir ABI functions to React Native via a Rust static library packaged into a
-vendored XCFramework.
+React Native JSI bindings for Noir ABI functions, using zero-copy ArrayBuffer communication for
+optimal performance.
 
-Noir git commit: 5b65f9637e
+## Architecture
+
+```
+JavaScript (React Native)
+    ↓ JSI (zero-copy ArrayBuffers)
+Objective-C++ (NoircAbiRN.mm)
+    ↓ C ABI (extern "C" functions)
+Rust (libnoircabirn.a via NoircAbiRN.xcframework)
+    ↓ FFI
+Noir ABI (noir-lang/noir)
+```
 
 ## Prerequisites
 
@@ -14,25 +24,25 @@ Noir git commit: 5b65f9637e
 
 ## Build scripts
 
-- Build iOS Simulator slice (used by Expo/Dev):
+Build iOS Simulator slice (used by Expo/Dev):
 
 ```bash
 pnpm run build:ios:sim
 ```
 
-- Build iOS Device slice (Release):
+Build iOS Device slice (Release):
 
 ```bash
 pnpm run build:ios
 ```
 
-- Build macOS slice (optional):
+Build macOS slice (optional):
 
 ```bash
 pnpm run build:mac
 ```
 
-- Build full XCFramework (requires both iOS slices present):
+Build full XCFramework (requires both iOS slices present):
 
 ```bash
 pnpm run build:xcframework
@@ -43,13 +53,38 @@ Artifacts:
 - build/<triple>/<mode>/libnoircabirn.a
 - XCFrameworks/NoircAbiRN.xcframework (once both iOS slices exist)
 
+## Files
+
+- **ios/NoircAbiRN.h** - Header declaring the JSI module interface
+- **ios/NoircAbiRN.mm** - Objective-C++ implementation with JSI bindings and C FFI calls
+- **native/rust/include/noircabirn.h** - C header for Rust FFI functions
+- **native/rust/src/lib.rs** - Rust implementation of ABI encode/decode
+
+## API
+
+### TypeScript API
+
+```typescript
+import { abiEncode, abiDecode, serializeWitness, Abi } from "@aztec/noir-noirc_abi"
+
+// Encode inputs to witness map
+const witnessMap = await abiEncode(abi, inputs)
+
+// Decode witness - accepts both WitnessMap and Uint8Array (binary)
+// When passing binary witness (Uint8Array), it skips hex→binary conversion (faster!)
+const { inputs, return_value } = await abiDecode(abi, witnessMap)
+const result = await abiDecode(abi, binaryWitness) // Also works with Uint8Array
+
+// Serialize witness for proving
+const serialized = await serializeWitness(witnessMap)
+```
+
 ## Notes
 
-- We use Rust-only caching via RUSTC_WRAPPER=sccache.
-- The Swift bridge imports the module and calls C symbols exposed in
-  native/rust/include/noircabirn.h.
-- The CocoaPods spec (noirc-abi-rn.podspec) vendors XCFrameworks/NoircAbiRN.xcframework and is
-  invoked by the app's Podfile preinstall hook if the framework is missing.
+- Uses JSI for zero-copy ArrayBuffer communication (no JSON serialization overhead)
+- MessagePack encoding for efficient data transfer
+- Binary witness format for 10-20x faster witness encoding/decoding
+- The CocoaPods spec (noirc-abi-rn.podspec) vendors XCFrameworks/NoircAbiRN.xcframework
 
 ## Wallet-Mobile integration
 
@@ -65,29 +100,10 @@ The Podfile will build the XCFramework if it does not exist by running:
 pnpm --prefix ../noirc_abi_rn run build:xcframework
 ```
 
-Ensure you have built at least the simulator slice beforehand for faster installs:
-
-```bash
-pnpm --prefix ../noirc_abi_rn run build:ios:sim
-```
-
-## API
-
-This package provides full API parity with `@aztec/noir-noirc_abi`:
-
-- `serializeWitness(witnessMap)` - Serialize witness to binary format
-- `abiDecodeError(abi, payload)` - Decode error from assertion payload
-- `abiEncode(abi, inputs)` - Encode inputs according to ABI
-- `abiDecode(abi, witnessMap)` - Decode witness according to ABI
-- `Abi` class with `fromBuffer`, `encode`, `decode` methods
-- `InputMap` class
-- Default export `initAbi()` (no-op in RN)
-
 ## Troubleshooting
 
-- If symbols are not found in Swift, ensure XCFrameworks/NoircAbiRN.xcframework exists and
-  noircabirn.h is present under native/rust/include/.
+- If symbols are not found, ensure XCFrameworks/NoircAbiRN.xcframework exists and noircabirn.h is
+  present under native/rust/include/.
 - If you see SDK-related compile errors, verify xcrun --sdk iphonesimulator --show-sdk-path and
   xcrun --sdk iphoneos --show-sdk-path work.
-- For first builds, compilation may be slow; subsequent builds will hit the sccache cache and be
-  much faster.
+- For first builds, compilation may be slow; subsequent builds will hit the sccache cache.

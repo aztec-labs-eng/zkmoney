@@ -1,7 +1,6 @@
 import { createLogger } from '@aztec/foundation/log';
 import { Timer } from '@aztec/foundation/timer';
-import initACVM, { type ExecutionError, type ForeignCallHandler, executeCircuit } from '@aztec/noir-acvm_js';
-import initAbi from '@aztec/noir-noirc_abi';
+import { type ExecutionError, type ForeignCallHandler, executeCircuit } from '@aztec/noir-acvm_js';
 import type { FunctionArtifactWithContractName } from '@aztec/stdlib/abi';
 import type { NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
 
@@ -13,23 +12,12 @@ import { type CircuitSimulator, enrichNoirError } from './circuit_simulator.js';
 export class WASMSimulator implements CircuitSimulator {
   constructor(protected log = createLogger('wasm-simulator')) {}
 
-  async init(): Promise<void> {
-    // If these are available, then we are in the
-    // web environment. For the node environment, this
-    // is a no-op.
-    if (typeof initAbi === 'function') {
-      // initAbi / initACVM is necessary? it looks like an empty function
-      await Promise.all([initAbi(), initACVM()]);
-    }
-  }
-
   async executeProtocolCircuit(
     input: ACVMWitness,
     artifact: NoirCompiledCircuitWithName,
     callback: ForeignCallHandler,
   ): Promise<ACVMSuccess> {
     this.log.debug('init', { hash: artifact.hash });
-    await this.init();
 
     // Decode the bytecode from base64 since the acvm does not know about base64 encoding
     const decodedBytecode = Buffer.from(artifact.bytecode, 'base64');
@@ -66,7 +54,6 @@ export class WASMSimulator implements CircuitSimulator {
     artifact: FunctionArtifactWithContractName,
     callback: ACIRCallback,
   ): Promise<ACIRExecutionResult> {
-    await this.init();
     return acvm(artifact.bytecode, input, callback);
   }
 }

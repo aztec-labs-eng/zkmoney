@@ -141,7 +141,7 @@ export class PrivateKernelExecutionProver {
     // OPTIMIZATION: Prefetch all UpdatedClassIdHints in parallel
     const allContractAddresses = this.collectAllContractAddresses(executionResult);
     const updatedClassIdHintsCache = this.prefetchUpdatedClassIdHints(allContractAddresses);
-    console.log(`[Perf][Kernel] Prefetching UpdatedClassIdHints for ${allContractAddresses.length} contracts`);
+    // console.log(`[Perf][Kernel] Prefetching UpdatedClassIdHints for ${allContractAddresses.length} contracts`);
 
     // Initialize an executionStack, beginning with the PrivateCallExecutionResult
     // of the entrypoint function of the tx.
@@ -461,7 +461,7 @@ export class PrivateKernelExecutionProver {
     let provingTime;
     console.log('skipProofGeneration: ', skipProofGeneration);
     if (!skipProofGeneration) {
-      console.log('[proveWithKernels] About to call createClientIvcProof with', executionSteps.length, 'steps');
+      // console.log('[proveWithKernels] About to call createClientIvcProof with', executionSteps.length, 'steps');
 
       provingProgress.emitStageComplete('witness-generation');
       provingProgress.emitStageStart('proving');
@@ -500,7 +500,7 @@ export class PrivateKernelExecutionProver {
 
       // Remove public inputs to get ClientIvcProof for the return type
       clientIvcProof = proofWithPublicInputs.removePublicInputs();
-      console.log('[proveWithKernels] clientIvcProof created successfully (public inputs removed)');
+      // console.log('[proveWithKernels] clientIvcProof created successfully (public inputs removed)');
     } else {
       clientIvcProof = ClientIvcProof.random();
     }
