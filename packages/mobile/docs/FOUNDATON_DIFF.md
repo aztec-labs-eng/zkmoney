@@ -19,6 +19,10 @@ diverge; every other folder is kept identical to upstream to simplify upgrades.
   `@aztec/foundation/...` – the differences only live in the four directories above.
 - Because the modified files are confined to known subpaths, future upstream upgrades only require
   reviewing the folders listed in the table, not the entire package.
+- one of the reasons why we can't have subpath-based module resolution in metro is because other
+  subpaths internally import crypto/fields in relative path.
+- a few problematic/unused deps are uninstalled, e.g. pino, pino-pretty, pretty-format, and
+  colorette.
 
 This document can be shared with the upstream Foundation maintainers so they understand exactly how
 and why the mobile fork diverges.
