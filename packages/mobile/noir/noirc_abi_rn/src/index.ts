@@ -406,3 +406,20 @@ export async function abi_decode(abi: any, witnessMap: WitnessMap): Promise<any>
 export function abi_type_at(_abi: any, _index: number): any {
   throw new Error("abi_type_at not implemented in RN version")
 }
+
+// ============================================================================
+// Default Export (for compatibility with @aztec/noir-noirc_abi)
+// ============================================================================
+
+/**
+ * No-op initialization function for compatibility with WASM version.
+ * The native module is always available in React Native, so no initialization is needed.
+ */
+async function initAbi(): Promise<void> {
+  // No-op: Native module is always available
+  return Promise.resolve()
+}
+
+// Export as potentially undefined to match upstream behavior in Node.js environments
+// This preserves the @ts-expect-error directive in WASMSimulator.init()
+export default initAbi as typeof initAbi | undefined

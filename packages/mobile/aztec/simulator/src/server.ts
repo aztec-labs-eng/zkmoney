@@ -6,6 +6,3 @@ export { SimulatorRecorderWrapper } from './private/circuit_recording/simulator_
 export { MemoryCircuitRecorder } from './private/circuit_recording/memory_circuit_recorder.js';
 export { type CircuitSimulator, type DecodedError } from './private/circuit_simulator.js';
 export * from './common/index.js';
-
-// Force TypeScript to emit .d.ts with verbatimModuleSyntax
-export type {};

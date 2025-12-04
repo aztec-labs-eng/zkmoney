@@ -260,3 +260,20 @@ export async function executeCircuitWithReturnWitness(
 ): Promise<{ solvedWitness: Map<number, string>; returnWitness: Map<number, string> }> {
   throw new Error("WASM ACVM not available on mobile build")
 }
+
+// ============================================================================
+// Default Export (for compatibility with @noir-lang/acvm_js)
+// ============================================================================
+
+/**
+ * No-op initialization function for compatibility with WASM version.
+ * The native module is always available in React Native, so no initialization is needed.
+ */
+async function initACVM(): Promise<void> {
+  // No-op: Native module is always available
+  return Promise.resolve()
+}
+
+// Export as potentially undefined to match upstream behavior in Node.js environments
+// This preserves the @ts-expect-error directive in WASMSimulator.init()
+export default initACVM as typeof initACVM | undefined

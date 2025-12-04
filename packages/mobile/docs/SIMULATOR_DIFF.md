@@ -4,13 +4,10 @@ This note summarizes the intentional differences between our mobile-specific `@a
 (`packages/mobile/aztec/simulator`) and the upstream Aztec package (v3.0.0-devnet.2). The changes
 enable React Native compatibility by adding a native ACVM simulator implementation.
 
-| Subpath                | Upstream behaviour                                                                                                                                                                                            | Mobile fork changes                                                                                                                            | Why it exists                                                                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `client.ts`            | Exports `WASMSimulator` and related types from `./private/acvm_wasm.js`.                                                                                                                                      | 1) Adds export for `ACVMRNSimulator` from `./private/acvm_rn.js`. 2) Adds `export type {}` at the end.                                         | Exposes the React Native native simulator alongside WASM. The `export type {}` forces TypeScript to emit `.d.ts` files for re-export-only modules with `verbatimModuleSyntax`. |
-| `server.ts`            | Standard re-exports.                                                                                                                                                                                          | Adds `export type {}` at the end.                                                                                                              | Same TypeScript `.d.ts` emission fix for `verbatimModuleSyntax`.                                                                                                               |
-| `testing.ts`           | Standard re-exports.                                                                                                                                                                                          | Adds `export type {}` at the end.                                                                                                              | Same TypeScript `.d.ts` emission fix for `verbatimModuleSyntax`.                                                                                                               |
-| `private/acvm_wasm.ts` | 1) Imports `initACVM` default export and `initAbi` for WASM initialization. 2) Has `init()` method that calls these functions. 3) `executeProtocolCircuit` and `executeUserCircuit` call `await this.init()`. | 1) Removes `initACVM` and `initAbi` imports. 2) Removes `init()` method entirely. 3) Removes `await this.init()` calls from execution methods. | React Native uses native modules that are always available - no WASM initialization needed. Removing init calls avoids importing WASM-specific modules that would fail in RN.  |
-| `private/acvm_rn.ts`   | Does not exist in upstream.                                                                                                                                                                                   | New file implementing `ACVMRNSimulator` class that uses native ACVM via `@aztec/noir-acvm_js` bindings.                                        | Core mobile functionality - provides native circuit simulation using React Native JSI bindings instead of WASM.                                                                |
+| Subpath              | Upstream behaviour                                                       | Mobile fork changes                                                                                     | Why it exists                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `client.ts`          | Exports `WASMSimulator` and related types from `./private/acvm_wasm.js`. | Adds export for `ACVMRNSimulator` from `./private/acvm_rn.js`.                                          | Exposes the React Native native simulator alongside WASM for mobile compatibility.                              |
+| `private/acvm_rn.ts` | Does not exist in upstream.                                              | New file implementing `ACVMRNSimulator` class that uses native ACVM via `@aztec/noir-acvm_js` bindings. | Core mobile functionality - provides native circuit simulation using React Native JSI bindings instead of WASM. |
 
 ### `ACVMRNSimulator` Implementation Details
 
@@ -85,23 +82,6 @@ import {
 
 In the mobile workspace, `@aztec/noir-acvm_js` is aliased to the `acvm_rn_js` native module package.
 
-### TypeScript `.d.ts` Emission Fix
-
-The `export type {}` additions to entry point files solve a TypeScript limitation:
-
-```typescript
-// Before (upstream)
-export * from "./private/acvm/index.js"
-// TypeScript with verbatimModuleSyntax won't emit .d.ts for re-export-only files
-
-// After (fork)
-export * from "./private/acvm/index.js"
-export type {} // Forces .d.ts generation
-```
-
-Without this fix, consumers cannot import from `@aztec/simulator/client` because no type
-declarations are generated.
-
 ### Additional notes
 
 - **Test files:** The fork includes additional `.test.ts` files and `apps_tests` directories not
@@ -110,12 +90,19 @@ declarations are generated.
   - `@aztec/foundation` - mobile foundation fork
   - `@aztec/noir-acvm_js` - aliased to `acvm_rn_js` native module
   - `@aztec/noir-noirc_abi` - aliased to `noirc_abi_rn` native module
+- **No-op initialization:** The native modules (`acvm_rn_js` and `noirc_abi_rn`) export default
+  `initACVM()` and `initAbi()` functions that are no-ops. These are typed as `| undefined` to match
+  upstream conditional export behavior, which preserves the `@ts-expect-error` directive in
+  `WASMSimulator.init()`. This allows `WASMSimulator` to remain identical to upstream while avoiding
+  WASM initialization overhead in React Native.
 - **Performance logging:** `ACVMRNSimulator` includes console.log timing for witness generation.
   Currently enabled with `[Perf]` prefix.
 - **No WASM fallback:** Unlike upstream which can fall back to WASM, the mobile fork exclusively
   uses native modules. Any code path attempting WASM will fail.
 
 ### Performance Characteristics
+
+\*No benchmark data available for this yet.
 
 | Metric                     | WASM (upstream) | Native (mobile fork) |
 | -------------------------- | --------------- | -------------------- |
