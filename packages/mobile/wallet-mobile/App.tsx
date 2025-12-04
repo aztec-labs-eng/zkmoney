@@ -1,12 +1,6 @@
 // ============================================================================
 // CRITICAL: Polyfills are loaded in index.ts BEFORE this file
 // ============================================================================
-// Apply schema validation fix BEFORE any @aztec imports
-import { verifySchemaFixApplied } from "./src/patches/schemaFix"
-
-console.log("🔍 [App.tsx] Verifying schema fix...")
-verifySchemaFixApplied()
-console.log("✅ [App.tsx] Schema fix verified")
 
 import React, { useEffect } from "react"
 import { NavigationContainer } from "@react-navigation/native"
