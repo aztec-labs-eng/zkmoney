@@ -152,9 +152,6 @@ packages/mobile/
 │
 ├── aztec/                                # Aztec package forks
 │   ├── bb-rn.js/                         # @aztec/bb.js fork (JSI native)
-│   │   ├── src/
-│   │   ├── ios/                          # Objective-C++ JSI bridge
-│   │   └── native/                       # Rust code + XCFramework
 │   ├── foundation/                       # @aztec/foundation fork
 │   ├── simulator/                        # @aztec/simulator fork
 │   └── pxe/                              # @aztec/pxe fork
