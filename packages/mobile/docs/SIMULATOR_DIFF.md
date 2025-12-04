@@ -84,6 +84,22 @@ In the mobile workspace, `@aztec/noir-acvm_js` is aliased to the `acvm_rn_js` na
 
 ### Additional notes
 
+- **Standalone package potential:** This fork doesn't need to exist as a fork. It can be extracted
+  into a standalone `@aztec/simulator-rn` package once the PXE allows simulator injection. All
+  required types are **importable** from the published `@aztec/simulator` package:
+
+  ```typescript
+  import type {
+    ACIRCallback,
+    ACIRExecutionResult,
+    ACVMWitness,
+    CircuitSimulator,
+  } from "@aztec/simulator/client"
+  ```
+
+  These are part of the public API (exported via `package.json` exports field), making it possible
+  to create a clean, standalone implementation that only depends on `@aztec/simulator` for types.
+
 - **Test files:** The fork includes additional `.test.ts` files and `apps_tests` directories not
   present in upstream for local testing.
 - **Dependency changes:** `package.json` uses `workspace:*` for:
