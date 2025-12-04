@@ -26,10 +26,6 @@ export class ACVMRNSimulator implements CircuitSimulator {
     // console.log('executeProtocolCircuit...');
     const t_total_start = performance.now();
 
-    if (callback) {
-      // Protocol circuits are expected to have no oracles; ignore callback.
-    }
-
     // Step 1: Convert WitnessMap to witness array (hex strings)
     const t_witness_convert = performance.now();
     const witnessPairs = Array.from(input.entries());
@@ -45,25 +41,6 @@ export class ACVMRNSimulator implements CircuitSimulator {
       }
       return [idx, hexValue];
     });
-    const witness_convert_ms = performance.now() - t_witness_convert;
-
-    // Step 2: Decode base64 bytecode to Uint8Array
-    // const t_bytecode_decode = performance.now()
-    // const bytecodeStr = artifact.bytecode as unknown as string
-    // const buffer = Buffer.from(bytecodeStr, "base64")
-    // const acirBytes = new Uint8Array(buffer)
-    // const bytecode_decode_ms = performance.now() - t_bytecode_decode
-
-    // const t_bytecode_decode = performance.now()
-    // const bytecodeStr = artifact.bytecode as unknown as string
-
-    // let acirBytes = this.bytecodeCache.get(bytecodeStr)
-    // if (!acirBytes) {
-    //   const buffer = Buffer.from(bytecodeStr, "base64")
-    //   acirBytes = new Uint8Array(buffer)
-    //   this.bytecodeCache.set(bytecodeStr, acirBytes)
-    // }
-    // const bytecode_decode_ms = performance.now() - t_bytecode_decode
 
     // Step 2: Optimized bytecode decode with name-based caching
     const t_bytecode_decode = performance.now();
@@ -87,28 +64,6 @@ export class ACVMRNSimulator implements CircuitSimulator {
       throw new Error((res as any).error?.message || 'ACVM native error');
     }
 
-    // // Step 4: Decode binary witness to Map<number, Fr>
-    // // Binary format: 4 bytes (big-endian u32 index) + 32 bytes (field element)
-    // const t_map_convert = performance.now()
-    // const witnessMap: Map<number, any> = new Map()
-    // const { witnessBinary } = res
-    // let offset = 0
-    // while (offset + 36 <= witnessBinary.length) {
-    //   // Read index (4 bytes, big-endian)
-    //   const index =
-    //     (witnessBinary[offset] << 24) |
-    //     (witnessBinary[offset + 1] << 16) |
-    //     (witnessBinary[offset + 2] << 8) |
-    //     witnessBinary[offset + 3]
-    //   offset += 4
-
-    //   // Read field element (32 bytes) and convert to Fr
-    //   const fieldBytes = witnessBinary.slice(offset, offset + 32)
-    //   const fr = Fr.fromBuffer(Buffer.from(fieldBytes))
-    //   witnessMap.set(index, fr)
-    //   offset += 32
-    // }
-    // const map_convert_ms = performance.now() - t_map_convert
     // Step 4: Decode binary witness to Map<number, Fr> (OPTIMIZED!)
     const t_map_convert = performance.now();
     const witnessMap: Map<number, Fr> = new Map();
@@ -144,10 +99,6 @@ export class ACVMRNSimulator implements CircuitSimulator {
     console.log(
       `[Perf][WitnessGen] executeProtocolCircuit #${__protocolExecCount}: duration=${durationMs}ms, total=${__protocolExecTotalMs}ms`,
     );
-    // eslint-disable-next-line no-console
-    // console.log(
-    //   `[Perf][Overhead] witness_convert=${witness_convert_ms.toFixed(1)}ms bytecode_decode=${bytecode_decode_ms.toFixed(1)}ms exec=${exec_ms.toFixed(1)}ms map_convert=${map_convert_ms.toFixed(1)}ms TOTAL=${total_ms.toFixed(1)}ms`,
-    // );
 
     return {
       status: 0,
