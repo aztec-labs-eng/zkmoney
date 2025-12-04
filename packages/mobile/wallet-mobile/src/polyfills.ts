@@ -182,8 +182,6 @@ const silenceCircularWarnings = () => {
   // Also override global console if it exists
   if (typeof global.console !== "undefined") {
     const globalOriginalWarn = global.console.warn
-    const globalOriginalError = global.console.error
-    // const globalOriginalLog = global.console.log
 
     global.console.warn = (...args: any[]) => {
       const message = args.join(" ")

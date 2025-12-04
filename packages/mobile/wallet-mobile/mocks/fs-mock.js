@@ -95,9 +95,37 @@ const fs = {
   },
 }
 
+// Promises API (for fs/promises imports)
+const promises = {
+  readFile: async (path, options) => {
+    throw createError("readFile", path)
+  },
+  writeFile: async (path, data, options) => {
+    throw createError("writeFile", path)
+  },
+  stat: async (path) => {
+    throw createError("stat", path)
+  },
+  readdir: async (path) => {
+    throw createError("readdir", path)
+  },
+  mkdir: async (path, options) => {
+    throw createError("mkdir", path)
+  },
+  unlink: async (path) => {
+    throw createError("unlink", path)
+  },
+  access: async (path) => {
+    throw createError("access", path)
+  },
+}
+
+fs.promises = promises
+
 // Support both CommonJS and ES modules
 module.exports = fs
 module.exports.default = fs
+module.exports.promises = promises
 
 // Also support named exports
 Object.keys(fs).forEach((key) => {

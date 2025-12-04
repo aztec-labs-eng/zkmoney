@@ -173,6 +173,7 @@ packages/mobile/
 │
 ├── docs/                                 # Documentation
 │   ├── QUICK_START.md
+│   ├── METRO_AND_POLYFILLS.md
 │   ├── BBJS.md
 │   ├── FOUNDATION.md
 │   ├── SIMULATOR.md
@@ -206,19 +207,40 @@ The `pnpm.overrides` in `package.json` ensures all `@aztec/*` imports resolve to
 
 ---
 
+## Metro Bundler & Polyfills
+
+The Metro configuration is complex due to:
+
+1. **Nested pnpm workspace**: Requires careful resolution across mobile and root workspaces
+2. **Aztec incompatibilities**: Many packages use Node.js APIs (`fs`, `crypto`, `net`) not available
+   in React Native
+3. **WASM replacement**: Native modules require special resolution handling
+
+Key configuration files:
+
+- `wallet-mobile/metro.config.js` - Aliases, polyfills, blockList, watchFolders
+- `wallet-mobile/metroResolvers/index.js` - Custom resolver for special cases
+- `wallet-mobile/mocks/` - Mock implementations for Node.js modules
+- `wallet-mobile/src/polyfills.ts` - Runtime global polyfills
+
+See [METRO_AND_POLYFILLS.md](./docs/METRO_AND_POLYFILLS.md) for detailed documentation.
+
+---
+
 ## Documentation
 
-| Document                                  | Description                           |
-| ----------------------------------------- | ------------------------------------- |
-| [QUICK_START.md](./docs/QUICK_START.md)   | Build instructions and setup guide    |
-| [BBJS.md](./docs/BBJS.md)                 | bb-rn.js JSI module and upstream diff |
-| [FOUNDATION.md](./docs/FOUNDATION.md)     | Foundation fork details               |
-| [SIMULATOR.md](./docs/SIMULATOR.md)       | Simulator fork and ACVMRNSimulator    |
-| [PXE.md](./docs/PXE.md)                   | PXE fork details                      |
-| [PROVER.md](./docs/PROVER.md)             | React Native prover implementation    |
-| [STORE.md](./docs/STORE.md)               | SQLite store implementation           |
-| [ACVM_RN.md](./docs/ACVM_RN.md)           | ACVM JSI native module                |
-| [NOIRC_ABI_RN.md](./docs/NOIRC_ABI_RN.md) | Noir ABI JSI native module            |
+| Document                                                | Description                                |
+| ------------------------------------------------------- | ------------------------------------------ |
+| [QUICK_START.md](./docs/QUICK_START.md)                 | Build instructions and setup guide         |
+| [METRO_AND_POLYFILLS.md](./docs/METRO_AND_POLYFILLS.md) | Metro config, resolvers, and Node.js mocks |
+| [BBJS.md](./docs/BBJS.md)                               | bb-rn.js JSI module and upstream diff      |
+| [FOUNDATION.md](./docs/FOUNDATION.md)                   | Foundation fork details                    |
+| [SIMULATOR.md](./docs/SIMULATOR.md)                     | Simulator fork and ACVMRNSimulator         |
+| [PXE.md](./docs/PXE.md)                                 | PXE fork details                           |
+| [PROVER.md](./docs/PROVER.md)                           | React Native prover implementation         |
+| [STORE.md](./docs/STORE.md)                             | SQLite store implementation                |
+| [ACVM_RN.md](./docs/ACVM_RN.md)                         | ACVM JSI native module                     |
+| [NOIRC_ABI_RN.md](./docs/NOIRC_ABI_RN.md)               | Noir ABI JSI native module                 |
 
 ---
 

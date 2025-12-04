@@ -33,10 +33,11 @@
  *
  * WHAT METRO RESOLVERS STILL NEED TO DO:
  * =======================================
- * 1. Node.js polyfills/mocks (fs, net, crypto -> React Native equivalents)
- * 2. Block irrelevant packages (backend, wallet-web, example-app)
- * 3. Handle special cases (ethers/utils, svelte/store)
- * 4. Workspace package resolution (front-core, aztec-contracts symlinks)
+ * 1. Block irrelevant packages (backend, wallet-web, example-app) - via blockList
+ * 2. Handle special cases (ethers/utils) - via aliases
+ * 3. Workspace package resolution (front-core, aztec-contracts symlinks)
+ *
+ * Note: Node.js polyfills/mocks are handled in metro.config.js extraNodeModules
  *
  * NOTE: The heavy lifting (forcing deps to use local packages) is done by
  * pnpm.overrides at install time. Metro just needs to find the actual files.
@@ -44,20 +45,22 @@
 const path = require("path")
 // Debug flags (opt-in via env)
 const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
-const { tryResolveNodePolyfill } = require("./nodePolyfills")
+// Note: Node.js polyfills are now handled centrally in metro.config.js extraNodeModules
 
 /**
  * Main resolver function
  *
  * Priority order:
  * 1. @obsidion packages - redirect to mobile wrapper packages
- * 2. Node.js polyfills/mocks (fs, net, etc. -> empty or React Native equivalents)
- * 3. Mobile workspace @aztec packages with subpaths (dynamic resolution)
- * 4. TypeScript ESM imports (.js -> .ts) - for aztec-contracts/front-core
- * 5. TypeScript path aliases (src/* in front-core and aztec-contracts)
- * 6. Default Metro resolver with universal fallback
+ * 2. Mobile workspace @aztec packages with subpaths (dynamic resolution)
+ * 3. TypeScript ESM imports (.js -> .ts) - for aztec-contracts/front-core
+ * 4. TypeScript path aliases (src/* in front-core and aztec-contracts)
+ * 5. Default Metro resolver with universal fallback
  *
- * Note: Dynamic workspace resolution replaces ~200 lines of hardcoded subpath maps.
+ * Note: Node.js polyfills (fs, net, crypto, etc.) are handled by metro.config.js
+ * extraNodeModules - not by this custom resolver.
+ *
+ * Dynamic workspace resolution replaces ~200 lines of hardcoded subpath maps.
  * Universal fallback handles ALL resolution failures with sophisticated package.json
  * exports parsing (exact match, wildcards, conditionals) + .pnpm store searching
  * for transitive dependencies from front-core/aztec-contracts.
@@ -90,16 +93,32 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: resolved }
     }
 
-    // Try Node.js polyfills and mocks
-    const nodePolyfill = tryResolveNodePolyfill(moduleName)
-    if (nodePolyfill) {
-      if (DEBUG)
-        console.log(
-          `[resolver:polyfill] ${moduleName} -> ${
-            nodePolyfill.type === "empty" ? "empty" : nodePolyfill.filePath
-          }`,
-        )
-      return nodePolyfill
+    // Handle Node.js built-in subpath imports that extraNodeModules doesn't catch
+    // Metro treats these as Node.js standard library, not as resolvable packages
+    // Note: Base modules (fs, net, crypto) are handled by metro.config.js extraNodeModules
+    // but subpath imports need custom resolver (especially for release builds resolving
+    // from root workspace's .pnpm store)
+    if (moduleName === "fs/promises") {
+      const mockPath = path.resolve(__dirname, "../mocks/fs-mock.js")
+      if (DEBUG) console.log(`[resolver:node-builtin] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
+    // util/types - used by @aztec/native in msgpack_channel.js
+    // Must intercept here for release builds that resolve from root .pnpm store
+    if (moduleName === "util/types") {
+      const mockPath = path.resolve(__dirname, "../mocks/util-types-mock.js")
+      if (DEBUG) console.log(`[resolver:node-builtin] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
+    // Handle svelte/store - must be intercepted early to prevent Metro from
+    // resolving svelte internals which use #client/constants (subpath imports)
+    // that Metro doesn't support. Mocking svelte/store prevents this chain.
+    if (moduleName === "svelte/store") {
+      const mockPath = path.resolve(__dirname, "../mocks/svelte-store-mock.js")
+      if (DEBUG) console.log(`[resolver:svelte] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
     }
 
     // Handle mobile workspace @aztec packages with subpaths (dynamic resolution)

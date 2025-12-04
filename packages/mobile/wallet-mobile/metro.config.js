@@ -76,9 +76,12 @@ config.resolver.alias = {
 // Add ES module support
 config.resolver.sourceExts = [...(config.resolver.sourceExts || []), "mjs"]
 
-// Node.js polyfills
+// Node.js polyfills and mocks
+// Most Node.js module handling is centralized here.
+// Note: Subpath imports like "fs/promises" are handled in metroResolvers/index.js
+// because Metro treats them as Node.js built-ins, not resolvable packages.
 config.resolver.extraNodeModules = {
-  // polyfills
+  // polyfills (browser-compatible implementations)
   "assert": require.resolve("assert"),
   "buffer": require.resolve("buffer"),
   "process": require.resolve("process/browser"),
@@ -87,8 +90,10 @@ config.resolver.extraNodeModules = {
   // this is needed due to lmdb-v2 in kv-store. only needed for release build.
   "os": require.resolve("os-browserify/browser"),
 
-  // mock modules
+  // mock modules (custom implementations for React Native)
   "fs": require.resolve("./mocks/fs-mock.js"),
+  // "fs/promises": require.resolve("./mocks/fs-mock.js"), // fs-mock.js exports promises
+  "net": require.resolve("./mocks/net-mock.js"),
   "crypto": require.resolve("./mocks/crypto-mock.js"),
   "util": require.resolve("./mocks/node-util-mock.js"),
   "util/types": require.resolve("./mocks/util-types-mock.js"),
@@ -96,9 +101,8 @@ config.resolver.extraNodeModules = {
   "child_process": require.resolve("./mocks/child_process-empty.js"),
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),
-
-  // Mock IndexedDB store - we use @obsidion/aztec-sqlite-store instead
-  // "@aztec/kv-store/indexeddb": require.resolve("./mocks/kv-store-mock.js"),
+  // Note: svelte/store is handled in metroResolvers/index.js (must intercept early
+  // to prevent Metro from resolving svelte internals with #client/constants)
 }
 
 // Helper to create blockList regex from paths
