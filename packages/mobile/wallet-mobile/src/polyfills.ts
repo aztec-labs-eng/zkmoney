@@ -1,5 +1,4 @@
 // Silence warnings before anything else loads
-require("../silence-warnings.js")
 
 // React Native polyfills for crypto and web APIs
 import "react-native-get-random-values"
