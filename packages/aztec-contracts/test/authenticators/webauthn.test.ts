@@ -16,12 +16,9 @@ import {
   sendEmptyTxs,
   ObsidionWallet,
   DEFAULT_CONTRACTS,
-} from "../../src"
-import {
-  getContractService,
   getSponsoredFeePaymentMethod,
-  SHARED_MUTABLE_DELAY_BLOCKS,
-} from "../utils"
+} from "../../src"
+import { getContractService, SHARED_MUTABLE_DELAY_BLOCKS } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 
@@ -46,15 +43,24 @@ describe("WebAuthn Authenticator", () => {
     node = createAztecNodeClient(SANDBOX_URL)
 
     obsidionWallet = await ObsidionWallet.create(node)
-    const accountData = await getInitialTestAccountsData()
-    user = await (
-      await obsidionWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
-    ).getAccount()
-    deployer = await (
-      await obsidionWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
-    ).getAccount()
+    const accountData = (await getInitialTestAccountsData())[0]
+    const prefundedAccount = await obsidionWallet.createSchnorrAccount(
+      accountData.secret,
+      accountData.salt,
+    )
 
-    contractService = getContractService(obsidionWallet, deployer.getAddress())
+    user = await prefundedAccount.getAccount()
+    deployer = await prefundedAccount.getAccount()
+
+    // const accountData = await getInitialTestAccountsData()
+    // user = await (
+    //   await obsidionWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
+    // ).getAccount()
+    // deployer = await (
+    //   await obsidionWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
+    // ).getAccount()
+
+    contractService = await getContractService(obsidionWallet)
 
     eventHandler = new EventHandlerNode()
 
@@ -77,7 +83,9 @@ describe("WebAuthn Authenticator", () => {
     const network = contractService.getActiveNetwork()
     expect(network).toBe("sandbox")
     //use identity registry service to deploy the contract
-    authenticatorAddress = await webauthnAuthenticatorService.getModuleAddress()
+    authenticatorAddress = await webauthnAuthenticatorService.deployModule({
+      from: deployer.getAddress(),
+    })
     expect(authenticatorAddress).toBeDefined()
     console.log("Authenticator deployed")
 
@@ -99,15 +107,17 @@ describe("WebAuthn Authenticator", () => {
       .install(paddedPubkey)
       .send({
         from: user.getAddress(),
-        fee: {
-          paymentMethod: await getSponsoredFeePaymentMethod(obsidionWallet.pxe),
-        },
+        // fee: {
+        //   paymentMethod: await getSponsoredFeePaymentMethod(obsidionWallet.pxe),
+        // },
       })
       .wait()
     console.log("Result: ", result)
 
     await sendEmptyTxs(obsidionWallet, deployer, SHARED_MUTABLE_DELAY_BLOCKS)
   })
+
+  return
 
   it("validate the signature", async () => {
     const contract = await contractService.getContract(

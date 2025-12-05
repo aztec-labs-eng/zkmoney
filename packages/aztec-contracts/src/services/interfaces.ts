@@ -34,3 +34,39 @@ export interface IWebAuthnAuthenticatorServiceStorage {
     | undefined
   >
 }
+
+/**
+ * Public key returned from Secure Enclave operations
+ */
+export interface EcdsaR256PublicKeyData {
+  publicKeyX: string // Hex string (32 bytes)
+  publicKeyY: string // Hex string (32 bytes)
+}
+
+/**
+ * Signature returned from Secure Enclave signing
+ */
+export interface EcdsaR256SignatureData {
+  r: string // Hex string (32 bytes)
+  s: string // Hex string (32 bytes)
+}
+
+/**
+ * Interface for the Secure Enclave native module
+ * Implemented by react-native-p256 on iOS
+ */
+export interface ISecureEnclaveAPI {
+  createKeyPair(alias: string): Promise<EcdsaR256PublicKeyData>
+  fetchPublicKey(alias: string): Promise<EcdsaR256PublicKeyData>
+  deleteKeyPair(alias: string): Promise<boolean>
+  sign(alias: string, messageHex: string): Promise<EcdsaR256SignatureData>
+  hasKey(alias: string): Promise<boolean>
+}
+
+/**
+ * Storage interface for EcdsaR256 authenticator service
+ */
+export interface IEcdsaR256AuthenticatorServiceStorage {
+  getEcdsaR256KeyForCurrentAccount(): Promise<EcdsaR256PublicKeyData | undefined>
+  setEcdsaR256KeyForCurrentAccount(key: EcdsaR256PublicKeyData): Promise<void>
+}

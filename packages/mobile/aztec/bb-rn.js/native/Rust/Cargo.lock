@@ -301,6 +301,7 @@ checksum = "55248b47b0caf0546f7988906588779981c43bb1bc9d0c44087278f80cdb44ba"
 [[package]]
 name = "bb_rs"
 version = "2.0.3"
+source = "git+https://github.com/zkpassport/aztec-packages?branch=pr%2Fobsidion-mobile-devnet#92c900b502ddb316b69a820065c39c94b8d2573d"
 dependencies = [
  "bindgen",
  "cmake",

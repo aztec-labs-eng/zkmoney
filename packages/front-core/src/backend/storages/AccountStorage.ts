@@ -1,4 +1,4 @@
-import { AccountState, WebAuthnData } from "src/types"
+import { AccountState, WebAuthnData, EcdsaR256Data } from "src/types"
 import { assert } from "ts-essentials"
 import { NetworkStorage } from "./NetworkStorage"
 import { AUTH_TYPE } from "@obsidion/sdk"
@@ -124,7 +124,8 @@ export class AccountStorage {
       signKeyConfig: {
         type: AUTH_TYPE.WEB_AUTHN,
         webauthnData,
-        ecdsaKey: "",
+        ecdsaK256Key: "",
+        ecdsaR256Data: { publicKeyX: "", publicKeyY: "" },
         schnorrKey: "",
         devKey: "",
       },
@@ -145,9 +146,36 @@ export class AccountStorage {
           credentialId: "",
           pubkey: "",
         },
-        ecdsaKey: "",
+        ecdsaK256Key: "",
+        ecdsaR256Data: { publicKeyX: "", publicKeyY: "" },
         schnorrKey: "",
         devKey,
+      },
+      transactions: [],
+    }
+    await this.addAccount(accountState)
+  }
+
+  public async addEcdsaR256Account(
+    name: string,
+    completeAddress: string,
+    ecdsaR256Data: EcdsaR256Data,
+    salt: string,
+  ) {
+    const accountState: AccountState = {
+      name,
+      completeAddress,
+      salt,
+      signKeyConfig: {
+        type: AUTH_TYPE.ECDSA_R256,
+        webauthnData: {
+          credentialId: "",
+          pubkey: "",
+        },
+        ecdsaK256Key: "",
+        ecdsaR256Data,
+        schnorrKey: "",
+        devKey: "",
       },
       transactions: [],
     }
@@ -286,5 +314,11 @@ export class AccountStorage {
     const currentAccount = await this.getCurrentAccount()
     if (!currentAccount) return undefined
     return currentAccount.salt
+  }
+
+  public async getEcdsaR256DataForCurrentAccount(): Promise<EcdsaR256Data | undefined> {
+    const currentAccount = await this.getCurrentAccount()
+    if (!currentAccount) return undefined
+    return currentAccount.signKeyConfig.ecdsaR256Data
   }
 }

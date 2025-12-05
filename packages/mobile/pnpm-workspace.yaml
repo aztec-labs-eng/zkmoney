@@ -9,4 +9,5 @@ packages:
   - obsidion/aztec-contracts-mobile
   - obsidion/aztec-react-native-prover
   - obsidion/aztec-sqlite-store
+  - obsidion/react-native-p256
   - wallet-mobile

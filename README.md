@@ -6,21 +6,22 @@
 - wallet-web: Obsidion Wallet web app.
 - backend: backend for Obsidion Wallet web app.
 - example-app: example app for Obsidion Wallet with wallet-sdk.
+- mobile: Obsidion Wallet mobile app.
 
 ## Develop
 
-sandbox version: 2.0.3
+sandbox version: 3.0.0-devnet.2
 
 1. clone repo.
 
 2. run sandbox:
 
 ```shell
-aztec-up 2.0.3
+aztec-up 3.0.0-devnet.2
 ```
 
 ```shell
-VERSION=2.0.3 aztec start --sandbox
+VERSION=3.0.0-devnet.2 aztec start --sandbox
 ```
 
 ### Build packages

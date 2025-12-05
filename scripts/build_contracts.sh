@@ -8,8 +8,10 @@ set -e
 #make it usable
 #  chmod +x scripts/build_contracts.sh
 
-# Extract version from update-versions script in package.json
-VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9.]*" | awk '{print $2}')
+# Extract version from update-versions script in package.json if not already set
+if [ -z "$VERSION" ]; then
+  VERSION=$(grep -m 1 '"update-versions":' "$(git rev-parse --show-toplevel)/package.json" | grep -o -- "--newVersion [0-9a-zA-Z.-]*" | awk '{print $2}')
+fi
 echo "Using version: $VERSION"
 
 # -----------------------------------------------

@@ -5,3 +5,4 @@ trash
 coverage
 tsconfig.tsbuildinfo
 codegenCache.json
+pxe-*

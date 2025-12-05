@@ -19,6 +19,7 @@ import {
   ContractService,
   getSponsoredFPCInstance,
   IContractServiceStorage,
+  NodeContractServiceStorage,
   ObsidionWallet,
   TokenContract,
 } from "../../src/index.js"
@@ -33,16 +34,16 @@ dotenv.config()
 const getTokenArtifact = async () => {
   // if (process.env.USE_LOCAL_ARTIFACT === "true") {
   //   console.log("loading artifact from local token")
-  //   const artifactJson = await import(
-  //     "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-  //   )
+  const artifactJson = await import(
+    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
+  )
 
-  //   const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-  //   return artifact
+  const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+  return artifact
   // } else {
-  console.log("loading artifact from wonderland")
-  const artifact = await import("@defi-wonderland/aztec-standards/current/artifacts/Token.js")
-  return artifact.TokenContractArtifact
+  // console.log("loading artifact from wonderland")
+  // const artifact = await import("@defi-wonderland/aztec-standards/current/artifacts/Token.js")
+  // return artifact.TokenContractArtifact
   // }
 }
 
@@ -54,12 +55,12 @@ const getDripperArtifact = async () => {
   return artifact
 }
 
-export const getContractService = (
-  storage: IContractServiceStorage,
+export const getContractService = async (
   wallet: ObsidionWallet,
   obsidionDeployerFPC?: AztecAddress,
 ) => {
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+  const storage = new NodeContractServiceStorage("0.4.0", "sandbox")
 
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
     useHardcodedArtifact: isLocalArtifact,
@@ -69,6 +70,14 @@ export const getContractService = (
   if (obsidionDeployerFPC) {
     contractService.setContractAddress("obsidionDeployerFPC", obsidionDeployerFPC)
   }
+
+  const sponsoredFPCInstance = await getSponsoredFPCInstance()
+
+  console.log("registering sponsored fpc contract...")
+  await wallet.pxe.registerContract({
+    instance: sponsoredFPCInstance,
+    artifact: SponsoredFPCContractArtifact,
+  })
 
   return contractService
 }

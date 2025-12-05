@@ -96,7 +96,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     }
   }
 
-  private async deployModule(options?: SendInteractionOptions): Promise<AztecAddress | undefined> {
+  public async deployModule(options?: SendInteractionOptions): Promise<AztecAddress | undefined> {
     console.debug("deployWebAuthnModule...")
 
     if (!this.deployer) {

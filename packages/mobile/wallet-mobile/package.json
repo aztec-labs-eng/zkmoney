@@ -38,6 +38,7 @@
     "@obsidion/aztec-react-native-prover": "workspace:*",
     "@obsidion/aztec-sqlite-store": "workspace:*",
     "@obsidion/front-core": "workspace:*",
+    "@obsidion/react-native-p256": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@op-engineering/op-sqlite": "^10.1.0",
     "@react-native-async-storage/async-storage": "^1.23.1",

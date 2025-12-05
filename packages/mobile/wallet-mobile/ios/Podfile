@@ -81,6 +81,7 @@ target 'walletmobile' do
   pod 'bb-rn', :path => '../../aztec/bb-rn.js'
   pod 'acvm-rn', :path => '../../noir/acvm_rn_js'
   pod 'noirc-abi-rn', :path => '../../noir/noirc_abi_rn'
+  pod 'react-native-p256', :path => '../../obsidion/react-native-p256'
   
   # Explicitly add native modules for pnpm monorepo compatibility
   pod 'RNCAsyncStorage', :path => '../node_modules/@react-native-async-storage/async-storage'

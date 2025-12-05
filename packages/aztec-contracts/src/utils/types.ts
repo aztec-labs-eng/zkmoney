@@ -7,6 +7,7 @@ export enum AUTH_TYPE {
   SCHNORR = 3,
   MULTISIG = 4,
   DEV = 5,
+  ECDSA_R256 = 6,
 }
 
 export interface EmailParams {

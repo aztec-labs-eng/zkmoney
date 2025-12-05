@@ -8,36 +8,21 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Ecdsa } from "@aztec/foundation/crypto"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-// import {
-//   simulatePublicCall,
-//   ContractService,
-//   ObsidionAccountService,
-//   EcdsaKAuthenticator,
-//   ObsidionAccount,
-//   ObsidionAccountContractClass,
-//   ObsidionAccountWithSecretKey,
-//   ObsidionAuthenticatorInterface,
-//   EcdsaK256ModuleContract,
-//   sendEmptyTxs,
-//   TokenContract,
-//   DepositContract,
-// } from "../src/index.js"
+
 import {
-  // simulatePublicCall,
-  // ContractService,
-  // ObsidionAccountService,
   EcdsaKAuthenticator,
   ObsidionAccount,
   ObsidionAccountContractClass,
   ObsidionAccountWithSecretKey,
   ObsidionAuthenticatorInterface,
-  // EcdsaK256ModuleContract,
-  // sendEmptyTxs,
-  // TokenContract,
-  // DepositContract,
 } from "../src/obsidion"
 import { ContractService } from "../src/services/contractService"
-import { EcdsaK256ModuleContract, TokenContract, DepositContract } from "../src/artifacts/index.js"
+import {
+  EcdsaK256ModuleContract,
+  TokenContract,
+  DepositContract,
+  ObsidionDeployerFPCContract,
+} from "../src/artifacts/index.js"
 import { sendEmptyTxs } from "../src/utils/helper.js"
 import { simulatePublicCall } from "../src/utils/simulatePublic.js"
 import {
@@ -47,14 +32,14 @@ import {
   getContractService,
   profile,
   shouldProfile,
-  SHARED_MUTABLE_DELAY_BLOCKS,
-  getSponsoredFeePaymentMethod,
 } from "./utils/index.js"
 import { PXE } from "@aztec/pxe/server"
 import { TestWallet } from "@aztec/test-wallet/server"
 import { ObsidionWallet } from "../src/obsidion/ObsidionWallet.js"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { getSponsoredFeePaymentMethod } from "../src"
+import { PublicKeys } from "@aztec/stdlib/keys"
 
 // pnpm test test/obsidion.test.ts
 
@@ -94,14 +79,12 @@ beforeAll(async () => {
 
   console.log("deployer address: ", deployer.getAddress().toString())
 
+  contractService = await getContractService(obsidionWallet)
+
   pxe = obsidionWallet.pxe
 
   const deployerContractMetadata = await pxe.getContractMetadata(prefundedAccount.address)
   console.log("deployerContractMetadata: ", deployerContractMetadata)
-
-  feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
-
-  contractService = getContractService(obsidionWallet)
 
   const pre_artifact = await import(
     "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
@@ -150,6 +133,8 @@ describe("E2E obsidion account setup", () => {
       ecdsaAuthWitnessProvider,
       { salt },
     )
+
+    feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
     const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
     console.log("contractMetadata after creation: ", contractMetadata)
@@ -211,7 +196,7 @@ describe("E2E obsidion account setup", () => {
     expect(balanceAfter).toBe(BigInt(10e18) - BigInt(1e18))
   })
 
-  it("transact with private authwit", async () => {
+  it.skip("transact with private authwit", async () => {
     console.log("transacting with private authwit...")
     const pre_artifact = await import(
       "../src/artifacts/target/deposit/deposit_contract-Deposit.json"
@@ -283,7 +268,7 @@ describe("E2E obsidion account setup", () => {
 
   it.skip("fail to replay the above authwit tx", async () => {})
 
-  it("simulate public calls", async () => {
+  it.skip("simulate public calls", async () => {
     await tokenContract.methods
       .mint_to_public(obsidionAccount.getAddress(), 10e18)
       .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })

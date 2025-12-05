@@ -66,7 +66,7 @@ export class ObsidionDeployerFPCContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => ObsidionDeployerFPCContract.at(address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -85,7 +85,7 @@ export class ObsidionDeployerFPCContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => ObsidionDeployerFPCContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 
