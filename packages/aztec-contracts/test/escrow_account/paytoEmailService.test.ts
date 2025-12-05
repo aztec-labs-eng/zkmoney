@@ -181,12 +181,16 @@ describe("Account Escrow Contract Happy Path", () => {
     const deploytokenoptions = { ...options, from: deployerAccount.getAddress() }
 
     options = {
-      from: sender.getAddress(),
+      from: senderAccount.getAddress(),
       fee: {
         paymentMethod,
         gasSettings,
       },
     }
+
+    tokenService = await TokenService.create(aztecWallet, deployerAccount)
+
+    const deploytokenoptions = { ...options, from: deployerAccount.getAddress() }
 
     const tokenContract = await tokenService.deployToken(
       "USDC",

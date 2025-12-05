@@ -1,0 +1,31 @@
+[package]
+name = "noirc_abi_rn"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "noirc_abi_rn"
+crate-type = ["staticlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rmp-serde = "1.1"
+rmpv = "1.3"
+serde_bytes = "0.11"
+
+# Pin to Noir monorepo commit (same as acvm_rn_js)
+# https://github.com/noir-lang/noir
+noirc_abi = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "noirc_abi", features = ["bn254"] }
+acir = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "acir" }
+acir_field = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "acir_field" }
+acvm = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "acvm", features = ["bn254"] }
+iter-extended = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "iter-extended" }
+noirc_printable_type = { git = "https://github.com/noir-lang/noir", rev = "60ccd48e18ad8ce50d5ecda9baf813b712145051", package = "noirc_printable_type" }
+
+[profile.release]
+strip = "symbols"
+lto = true
+codegen-units = 1
+opt-level = 3
+

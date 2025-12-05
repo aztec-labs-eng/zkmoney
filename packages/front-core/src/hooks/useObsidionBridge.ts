@@ -17,7 +17,7 @@ import { useAztecContext } from "src/contexts"
 let hasAttemptedJoin = false
 
 export function useObsidionBridge(isPopup: boolean) {
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const [obsidionRpcService, setObsidionRpcService] = useState<ObsidionRpcService | null>(null)
   const [searchParams] = useSearchParams()
   const [bridges, setBridges] = useState<Map<string, BridgeInterface>>(new Map())
@@ -50,7 +50,7 @@ export function useObsidionBridge(isPopup: boolean) {
 
         setObsidionRpcService(new ObsidionRpcService(uiManager))
       } else {
-        if (!pxe) return
+        if (!obsidionWallet) return
 
         const accLen = await AccountStorage.get().getTotalAccountLen()
         if (accLen === 0) return
@@ -58,7 +58,7 @@ export function useObsidionBridge(isPopup: boolean) {
       }
     }
     setupObsidionRpcService()
-  }, [obsidionRpcService, uiManager, pxe, isPopup])
+  }, [obsidionRpcService, uiManager, obsidionWallet, isPopup])
 
   useEffect(() => {
     if (!uiManager) return

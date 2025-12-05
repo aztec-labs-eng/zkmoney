@@ -1,0 +1,22 @@
+{
+  "name": "@obsidion/sdk-mobile",
+  "version": "0.1.0",
+  "main": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "license": "(MIT-0 OR Apache-2.0)",
+  "description": "Mobile wrapper for @obsidion/sdk (aztec-contracts) that uses mobile-specific Aztec dependencies",
+  "scripts": {
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@aztec/pxe": "workspace:*",
+    "@aztec/foundation": "workspace:*",
+    "@aztec/simulator": "workspace:*",
+    "@aztec/bb.js": "workspace:*",
+    "@obsidion/sdk-impl": "link:../../../aztec-contracts",
+    "ts-node": "^10.9.1",
+    "typescript": "^5.3.3"
+  }
+}
+

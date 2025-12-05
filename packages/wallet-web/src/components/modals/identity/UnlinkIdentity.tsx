@@ -15,7 +15,7 @@ interface UnlinkIdentityProps {
 
 export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [identityUnlinked, setIdentityUnlinked] = useState(false)
   const [showQRCode, setShowQRCode] = useState(false)
@@ -67,39 +67,33 @@ export function UnlinkIdentity({ opened, onClose }: UnlinkIdentityProps) {
   }
 
   const handleUnlinkIdentity = async () => {
-    if (!identityRegistryService || !obsidionAccount || !pxe) {
-      return
-    }
-
-    if (!contractProofData || !verificationStatus.zkID) {
-      return
-    }
-
-    setIsSubmitting(true)
-    try {
-      const success = await removeZkIDWithProof(obsidionAccount)
-
-      if (success) {
-        // Check if the removed zkID is for the current account and remove from local storage if so
-        const currentAccountAddress = obsidionAccount.getAddress().toString()
-        const storedIdentity = await IdentityStorage.get().getIdentity(currentAccountAddress)
-
-        console.log("storedIdentity", storedIdentity)
-        console.log("zkID", verificationStatus.zkID.toString())
-
-        if (storedIdentity && storedIdentity.zkIDValue === verificationStatus.zkID.toString()) {
-          console.log("Removing identity from local storage for account:", currentAccountAddress)
-          await IdentityStorage.get().clearIdentityCache(currentAccountAddress)
-        }
-
-        console.log("Identity unlink transaction completed")
-        setIdentityUnlinked(true)
-      }
-    } catch (err) {
-      console.error("Failed to unlink identity:", err)
-    } finally {
-      setIsSubmitting(false)
-    }
+    // if (!identityRegistryService || !obsidionAccount || !obsidionWallet) {
+    //   return
+    // }
+    // if (!contractProofData || !verificationStatus.zkID) {
+    //   return
+    // }
+    // setIsSubmitting(true)
+    // try {
+    //   const success = await removeZkIDWithProof(obsidionAccount)
+    //   if (success) {
+    //     // Check if the removed zkID is for the current account and remove from local storage if so
+    //     const currentAccountAddress = obsidionAccount.getAddress().toString()
+    //     const storedIdentity = await IdentityStorage.get().getIdentity(currentAccountAddress)
+    //     console.log("storedIdentity", storedIdentity)
+    //     console.log("zkID", verificationStatus.zkID.toString())
+    //     if (storedIdentity && storedIdentity.zkIDValue === verificationStatus.zkID.toString()) {
+    //       console.log("Removing identity from local storage for account:", currentAccountAddress)
+    //       await IdentityStorage.get().clearIdentityCache(currentAccountAddress)
+    //     }
+    //     console.log("Identity unlink transaction completed")
+    //     setIdentityUnlinked(true)
+    //   }
+    // } catch (err) {
+    //   console.error("Failed to unlink identity:", err)
+    // } finally {
+    //   setIsSubmitting(false)
+    // }
   }
 
   if (!opened) return null

@@ -83,7 +83,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
         // paymentOptions,
       )
 
-      console.log("sentTx: ", sentTx)
+      // console.log("sentTx: ", sentTx)
 
       setSendTxHash(sentTx.txHash.toString())
       return sentTx

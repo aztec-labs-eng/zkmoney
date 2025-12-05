@@ -87,7 +87,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
 
       this.webauthnModuleAddress = moduleAddress
 
-      this.contractService.setContractAddress(DEFAULT_CONTRACTS.webauthnModule, moduleAddress)
+      await this.contractService.setContractAddress(DEFAULT_CONTRACTS.webauthnModule, moduleAddress)
 
       return moduleAddress
     } finally {
@@ -241,58 +241,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       secretkey: credential.userHandle,
     }
   }
-
-  //   async rotate(
-  //     newAuthKey: WebauthnData,
-  //     options?: SendInteractionOptions,
-  //     wallet?: ObsidionWallet,
-  //   ) {
-  //     wallet = wallet ?? this.wallet
-
-  //     if (!wallet) {
-  //       throw new Error("Wallet not initialized")
-  //     }
-
-  //     const signingPubKeysX = Array.from(newAuthKey.publicKey.subarray(0, 32), (byte) => BigInt(byte))
-  //     const signingPubKeysY = Array.from(newAuthKey.publicKey.subarray(32, 64), (byte) =>
-  //       BigInt(byte),
-  //     )
-
-  //     try {
-  //       const webauthnModule = (await this.contractService.getContract(
-  //         "webauthnModule",
-  //         wallet,
-  //       )) as WebauthnModuleContract
-
-  //       if (!webauthnModule) {
-  //         throw new Error("Webauthn module contract not found")
-  //       }
-
-  //       const result = webauthnModule.methods.rotate(signingPubKeysX, signingPubKeysY).send(options)
-  //       const tx = await result.wait()
-
-  //       console.log("Rotation tx: ", tx.txHash.toString())
-  //       if (tx.status === TxStatus.SUCCESS) {
-  //         this.authenticator?.rotate(newAuthKey)
-  //       } else {
-  //         throw new Error("Rotation failed")
-  //       }
-  //     } catch (error) {
-  //       console.error("Error rotating auth key: ", error)
-  //     }
-  //   }
 }
-
-function getFormattedDate(): string {
-  const date = new Date()
-
-  const year = date.getFullYear()
-  const month = (date.getMonth() + 1).toString().padStart(2, "0") // Months are 0-based
-  const day = date.getDate().toString().padStart(2, "0")
-
-  return `${year}/${month}/${day}`
-}
-
 export interface IWebAuthnAPI {
   createNewWebauthnCredential(
     secretKey: string,

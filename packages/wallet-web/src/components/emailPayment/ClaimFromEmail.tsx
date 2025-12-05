@@ -18,7 +18,7 @@ import { assert } from "ts-essentials"
 export function ClaimFromEmail() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { pxe, aztecNode, obsidionWallet } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount, accountExists } = useAccountContext()
   const { showAccountCreateModal } = useAccountCreateModal()
   const { emailRegistryService, nonce, processGoogleCredential } = useEmailContext()
@@ -143,7 +143,7 @@ export function ClaimFromEmail() {
       return
     }
 
-    if (!obsidionAccount || !pxe) {
+    if (!obsidionAccount || !obsidionWallet) {
       setError("Wallet not initialized")
       return
     }
@@ -200,8 +200,8 @@ export function ClaimFromEmail() {
       showAccountCreateModal()
       return
     }
-    if (!aztecNode) {
-      setError("Aztec node not found")
+    if (!obsidionWallet) {
+      setError("Wallet not initialized")
       return
     }
 
@@ -229,9 +229,8 @@ export function ClaimFromEmail() {
       !emailRegistryService ||
       !payToEmailService ||
       !obsidionAccount ||
-      !pxe ||
-      !jwt ||
-      !obsidionWallet
+      !obsidionWallet ||
+      !jwt
     ) {
       setError("Service not initialized or missing email verification")
       return

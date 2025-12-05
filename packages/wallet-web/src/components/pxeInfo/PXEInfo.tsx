@@ -20,7 +20,10 @@ interface PXEInfoProps {
 }
 
 export function PXEInfo({ activeSection }: PXEInfoProps) {
-  const { pxe, aztecNode } = useAztecContext()
+  // const { pxe, aztecNode } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
+  const pxe = obsidionWallet?.pxe
+  const aztecNode = obsidionWallet?.node
   const [pxeInfo, setPxeInfo] = useState<PXEInfo>({
     nodeInfo: null,
     contracts: [],

@@ -107,7 +107,7 @@ export class TokenContract extends ContractBase {
       opts.wallet,
       opts.artifact,
       (address, w) => TokenContract.at(address, opts.artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
   }

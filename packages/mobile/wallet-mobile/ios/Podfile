@@ -1,0 +1,301 @@
+require_relative '../node_modules/react-native/scripts/react_native_pods'
+require_relative '../node_modules/react-native/scripts/cocoapods/new_architecture.rb'
+
+# Force New Architecture to be enabled
+ENV['RCT_NEW_ARCH_ENABLED'] = '1'
+
+# Fix for op-sqlite in pnpm monorepo - create package.json at expected location
+# This must run BEFORE CocoaPods evaluates dependencies
+begin
+  op_sqlite_symlink = File.join(__dir__, '..', 'node_modules', '@op-engineering', 'op-sqlite')
+  if File.symlink?(op_sqlite_symlink) || File.directory?(op_sqlite_symlink)
+    op_sqlite_real = File.realpath(op_sqlite_symlink)
+    # op-sqlite looks for ../../../package.json from its location
+    expected_pkg_dir = File.dirname(File.dirname(File.dirname(op_sqlite_real)))
+    expected_pkg_path = File.join(expected_pkg_dir, 'package.json')
+    
+    unless File.exist?(expected_pkg_path)
+      # Create the missing package.json with op-sqlite config
+      wallet_mobile_pkg = File.join(__dir__, '..', 'package.json')
+      if File.exist?(wallet_mobile_pkg)
+        # Copy the op-sqlite config from wallet-mobile package.json
+        require 'json'
+        wallet_pkg_content = JSON.parse(File.read(wallet_mobile_pkg))
+        minimal_pkg = {
+          'name' => 'pnpm-workspace-root',
+          'private' => true,
+          'op-sqlite' => wallet_pkg_content['op-sqlite'] || {}
+        }
+        File.write(expected_pkg_path, JSON.pretty_generate(minimal_pkg))
+        puts "✅ Created package.json for op-sqlite at #{expected_pkg_path}"
+      end
+    end
+  end
+rescue => e
+  puts "⚠️  Warning: Could not setup op-sqlite package.json: #{e.message}"
+end
+
+platform :ios, '15.1'
+prepare_react_native_project!
+
+# Expo modules
+require File.join(File.dirname(`node --print "require.resolve('expo/package.json')"`), "scripts/autolinking")
+
+linkage = ENV['USE_FRAMEWORKS']
+if linkage != nil
+  Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
+  use_frameworks! :linkage => linkage.to_sym
+end
+
+pre_install do |installer|
+  acvm_dir = File.join(__dir__, '..', '..', 'noir', 'acvm_rn_js')
+  xc_path  = File.join(acvm_dir, 'XCFrameworks', 'ACVMRN.xcframework')
+
+  unless File.exist?(xc_path)
+    Pod::UI.puts "Building ACVMRN.xcframework..."
+    ok = system("cd #{acvm_dir} && pnpm run build:xcframework")
+    raise "Failed to build ACVMRN.xcframework" unless ok && File.exist?(xc_path)
+  end
+
+  noirc_abi_dir = File.join(__dir__, '..', '..', 'noir', 'noirc_abi_rn')
+  noirc_abi_xc_path = File.join(noirc_abi_dir, 'XCFrameworks', 'NoircAbiRN.xcframework')
+
+  unless File.exist?(noirc_abi_xc_path)
+    Pod::UI.puts "Building NoircAbiRN.xcframework..."
+    ok = system("cd #{noirc_abi_dir} && pnpm run build:xcframework")
+    raise "Failed to build NoircAbiRN.xcframework" unless ok && File.exist?(noirc_abi_xc_path)
+  end
+end
+
+target 'walletmobile' do
+  use_expo_modules!
+  
+  use_react_native!(
+    :path => '../node_modules/react-native',
+    :hermes_enabled => true,
+    :fabric_enabled => true,
+    :app_path => "#{Pod::Config.instance.installation_root}/.."
+  )
+
+  # Add our custom pods manually
+  pod 'bb-rn', :path => '../../aztec/bb-rn.js'
+  pod 'acvm-rn', :path => '../../noir/acvm_rn_js'
+  pod 'noirc-abi-rn', :path => '../../noir/noirc_abi_rn'
+  
+  # Explicitly add native modules for pnpm monorepo compatibility
+  pod 'RNCAsyncStorage', :path => '../node_modules/@react-native-async-storage/async-storage'
+  pod 'react-native-netinfo', :path => '../node_modules/@react-native-community/netinfo'
+  pod 'RNReanimated', :path => '../node_modules/react-native-reanimated'
+  pod 'react-native-get-random-values', :path => '../node_modules/react-native-get-random-values'
+  # pod 'react-native-worklets-core', :path => '../node_modules/react-native-worklets-core'
+  pod 'op-sqlite', :path => '../node_modules/@op-engineering/op-sqlite'
+  pod 'RNFS', :path => '../node_modules/react-native-fs'
+  pod 'react-native-quick-crypto', :path => '../node_modules/react-native-quick-crypto'
+  
+  # New modules added for expo-router and new UI
+  pod 'RNGestureHandler', :path => '../node_modules/react-native-gesture-handler'
+  pod 'RNScreens', :path => '../node_modules/react-native-screens'
+  pod 'react-native-safe-area-context', :path => '../node_modules/react-native-safe-area-context'
+  pod 'RNSVG', :path => '../node_modules/react-native-svg'
+  pod 'RNVectorIcons', :path => '../node_modules/react-native-vector-icons'
+
+  post_install do |installer|
+    react_native_post_install(
+      installer,
+      '../node_modules/react-native',
+      :mac_catalyst_enabled => false,
+      :ccache_enabled => false,
+    )
+
+    # CRITICAL: Override React Native's C++17 default with C++20 (required for React Native Fabric + New Architecture)
+    # Must be IMMEDIATELY after react_native_post_install to override RN's defaults
+    # Set C++20 for ALL projects (Pods + main app)
+    puts "🔧 Setting C++20 for all targets..."
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |config|
+        config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++20'
+        config.build_settings['CLANG_CXX_LIBRARY'] = 'libc++'
+      end
+    end
+    
+    # Also set C++20 on the main app project (walletmobile.xcodeproj)
+    main_project_path = File.join(__dir__, 'walletmobile.xcodeproj')
+    if File.exist?(main_project_path)
+      require 'xcodeproj'
+      main_project = Xcodeproj::Project.open(main_project_path)
+      main_project.targets.each do |target|
+        target.build_configurations.each do |config|
+          config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++20'
+          config.build_settings['CLANG_CXX_LIBRARY'] = 'libc++'
+          puts "  ✅ Set C++20 for #{target.name} (#{config.name})"
+        end
+      end
+      main_project.save
+    end
+
+    # Patch ReachabilitySwift for Swift 6 concurrency
+    reachability_file = File.join(installer.sandbox.root, 'ReachabilitySwift/Sources/Reachability.swift')
+    if File.exist?(reachability_file)
+      text = File.read(reachability_file)
+      new_text = text.gsub(
+        /(\s+@available\(\*, deprecated, renamed: "unavailable"\)\s+)(public static let none:)/,
+        '\1nonisolated(unsafe) \2'
+      )
+      File.write(reachability_file, new_text) if text != new_text
+    end
+
+    # Force-load static XCFramework slices required by walletmobile (BBRN, ACVMRN)
+    installer.aggregate_targets.each do |aggregate_target|
+      next unless aggregate_target.label == 'Pods-walletmobile'
+      xcframeworks = [
+        {
+          :root => File.join(__dir__, '..', '..', 'aztec', 'bb-rn.js', 'native', 'Frameworks', 'BBRN.xcframework'),
+          :lib  => 'libBBRNLib.a',
+          :sim_dirs => ['ios-simulator-arm64'],
+          :device_dirs => ['ios-arm64'] 
+        },
+        {
+          :root => File.join(__dir__, '..', '..', 'noir', 'acvm_rn_js', 'XCFrameworks', 'ACVMRN.xcframework'),
+          :lib  => 'libacvmrn.a',
+          :sim_dirs => ['ios-arm64-simulator', 'ios-simulator-arm64'],
+          :device_dirs => ['ios-arm64']
+        },
+        {
+          :root => File.join(__dir__, '..', '..', 'noir', 'noirc_abi_rn', 'XCFrameworks', 'NoircAbiRN.xcframework'),
+          :lib  => 'libnoirc_abi_rn.a',
+          :sim_dirs => ['ios-arm64-simulator'],
+          :device_dirs => ['ios-arm64']
+        },
+      ]
+    
+
+      aggregate_target.xcconfigs.each do |config_name, _config_file|
+        config_path = aggregate_target.xcconfig_path(config_name)
+        next unless config_path && File.exist?(config_path)
+
+        contents = File.read(config_path)
+
+        ensure_setting = lambda do |text, key, value|
+          if text =~ /^#{Regexp.escape(key)} = /
+            text.gsub(/^#{Regexp.escape(key)} = .*$/) do |line|
+              line.include?(value) ? line : "#{line} #{value}"
+            end
+          else
+            text << "\n#{key} = $(inherited) #{value}\n"
+          end
+        end
+
+        xcframeworks.each do |xc|
+          xc[:sim_dirs].each do |slice_dir|
+            lib_path = File.join(xc[:root], slice_dir, xc[:lib])
+            next unless File.exist?(lib_path)
+        
+            # ✅ Use iphonesimulator* for simulator builds
+            if xc[:lib].include?('BBRNLib')
+              contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{lib_path}\"")
+            else
+              contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "\"#{lib_path}\"")
+            end
+        
+            headers_path = File.join(xc[:root], slice_dir, 'Headers')
+            if File.directory?(headers_path) && !contents.include?(headers_path)
+              contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+                line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
+              end
+            end
+          end
+        
+          xc[:device_dirs].each do |slice_dir|
+            lib_path = File.join(xc[:root], slice_dir, xc[:lib])
+            next unless File.exist?(lib_path)
+        
+            # ✅ Use iphoneos* for device builds - only force-load BBRN!
+            if xc[:lib].include?('BBRNLib')
+              contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{lib_path}\"")
+            else
+              contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "\"#{lib_path}\"")
+            end
+        
+            headers_path = File.join(xc[:root], slice_dir, 'Headers')
+            if File.directory?(headers_path) && !contents.include?(headers_path)
+              contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+                line.include?(headers_path) ? line : "#{line} \"#{headers_path}\""
+              end
+            end
+          end
+        end
+
+        # Add global linker flag to handle duplicate compiler-rt symbols from Rust libraries
+        # This is safe because compiler-rt symbols are identical across all libraries
+        contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-Wl,-commons,use_dylibs")
+        contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-Wl,-commons,use_dylibs")
+        
+        File.write(config_path, contents)
+        
+        # Remove auto-generated library link flags that conflict with our force_load approach
+        # CocoaPods auto-adds -l"BBRNLib", -l"acvmrn", -l"noirc_abi_rn" from vendored_frameworks
+        # but we manually link them with -force_load (absolute paths), so remove the -l flags
+        contents = File.read(config_path)
+        contents = contents.gsub(/-l"BBRNLib"\s*/, '')
+        contents = contents.gsub(/-l"acvmrn"\s*/, '')
+        contents = contents.gsub(/-l"noirc_abi_rn"\s*/, '')
+        File.write(config_path, contents)
+      end
+    end
+    
+    # Set deployment target and Swift version for all pods
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |config|
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+        # Exclude unavailable simulator arch (x86_64) since our XCFrameworks are arm64-only on sim
+        config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'x86_64'
+        
+        # NEW: Disable LTO for Debug builds to match Rust libraries
+        if config.name == 'Debug'
+          config.build_settings['LLVM_LTO'] = 'NO'
+        else
+          # For Release, you could enable it: 'YES' or 'YES_THIN'
+          config.build_settings['LLVM_LTO'] = 'YES'  # Keep disabled for consistency
+        end
+
+        # Only use Swift 6.0 for our custom modules (bb-rn, acvm-rn, noirc-abi-rn)
+        # Use Swift 5.x for everything else to avoid concurrency errors
+        if target.name == 'bb-rn' || target.name == 'acvm-rn' || target.name == 'noirc-abi-rn'
+          config.build_settings['SWIFT_VERSION'] = '6.0'
+          # Disable C++ interop to avoid CxxStdlib iOS 16.0 requirement with Xcode 16
+          config.build_settings['SWIFT_OBJC_INTEROP_MODE'] = 'objc'
+        else
+          config.build_settings['SWIFT_VERSION'] = '5.0'
+        end
+
+        # Disable explicit modules to fix sccache issues
+        config.build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'
+        
+        # Clear any compiler launcher settings
+        config.build_settings.delete('C_COMPILER_LAUNCHER')
+        config.build_settings.delete('CXX_COMPILER_LAUNCHER')
+        
+        # Ensure all .mm files are compiled as Objective-C++
+        config.build_settings['GCC_INPUT_FILETYPE'] = 'automatic'
+        
+        # Disable Swift concurrency warnings being treated as errors for all targets
+        config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
+        config.build_settings['GCC_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
+        
+        # This is necessary for Xcode 14, because it signs resource bundles by default
+        # when building for devices.
+        config.build_settings['CODE_SIGNING_ALLOWED'] = 'NO' if target.respond_to?(:product_type) && target.product_type == "com.apple.product-type.bundle"
+      end
+    end
+
+    installer.generated_projects.each do |project|
+      project.targets.each do |target|
+        target.build_configurations.each do |config|
+          config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+          # Ensure simulator uses arm64-only (avoid x86_64)
+          config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'x86_64'
+        end
+      end
+    end
+  end
+end

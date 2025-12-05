@@ -1,0 +1,241 @@
+/**
+ * Metro Config for Obsidion Wallet Mobile
+ *
+ * This configuration works with the nested monorepo structure:
+ * - packages/mobile/ is a separate pnpm workspace with pnpm.overrides
+ * - pnpm.overrides forces all deps to use local @aztec/foundation, pxe, simulator, etc.
+ * - Wrapper packages (front-core-mobile, aztec-contracts-mobile) ensure front-core
+ *   and aztec-contracts use mobile Aztec forks while remaining environment-agnostic
+ * - Metro resolvers handle:
+ *   1. Node.js polyfills/mocks (fs, net, crypto, etc.)
+ *   2. Workspace package resolution
+ *   3. Blocking irrelevant packages (backend, wallet-web, example-app)
+ *
+ * Key: pnpm.overrides + wrapper packages do the heavy lifting at install time,
+ * Metro just needs to resolve the actual files correctly.
+ */
+const { getDefaultConfig } = require("expo/metro-config")
+const path = require("path")
+const { createCustomResolver } = require("./metroResolvers")
+const config = getDefaultConfig(__dirname)
+
+// Compatible with both Metro <0.77 and >=0.80 and PNPM layouts
+let exclusionList
+try {
+  // Standard location for Metro 0.76.x
+  exclusionList = require("metro-config/src/defaults/exclusionList")
+} catch (err) {
+  try {
+    // Fallback for Metro >=0.80
+    const { exclusionList: exList } = require("metro-config")
+    exclusionList = exList
+  } catch (innerErr) {
+    console.warn(
+      "[metro.config.js] Could not resolve exclusionList, defaulting to RegExp()",
+      innerErr,
+    )
+    exclusionList = () => new RegExp("$^") // matches nothing
+  }
+}
+
+// ============================================================================
+// TRANSFORMER CONFIG
+// ============================================================================
+
+config.transformer = {
+  ...config.transformer,
+  minifierConfig: {
+    ...config.transformer?.minifierConfig,
+    warnings: false,
+  },
+}
+
+// ============================================================================
+// RESOLVER CONFIG
+// ============================================================================
+
+// Configure aliases
+config.resolver.alias = {
+  ...(config.resolver.alias || {}),
+  // Fix ethers v6 compatibility
+  "ethers/utils": "ethers",
+  // Force a single react-native instance from wallet-mobile
+  "react": path.resolve(__dirname, "node_modules/react"),
+  "react-native": path.resolve(__dirname, "node_modules/react-native"),
+
+  // Force workspace packages to use mobile-specific wrappers
+  // These are handled by custom resolver, but kept here for clarity and potential performance
+  "@obsidion/front-core": path.resolve(__dirname, "../obsidion/front-core-mobile/src/index.ts"),
+  "@obsidion/sdk": path.resolve(__dirname, "../obsidion/aztec-contracts-mobile/src/index.ts"),
+
+  // Point -impl packages directly to SOURCE files (not dist) to avoid built dependencies
+  "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
+  "@obsidion/sdk-impl": path.resolve(__dirname, "../../aztec-contracts/src/index.ts"),
+}
+
+// Add ES module support
+config.resolver.sourceExts = [...(config.resolver.sourceExts || []), "mjs"]
+
+// Node.js polyfills and mocks
+// Most Node.js module handling is centralized here.
+// Note: Subpath imports like "fs/promises" are handled in metroResolvers/index.js
+// because Metro treats them as Node.js built-ins, not resolvable packages.
+config.resolver.extraNodeModules = {
+  // polyfills (browser-compatible implementations)
+  "assert": require.resolve("assert"),
+  "buffer": require.resolve("buffer"),
+  "process": require.resolve("process/browser"),
+  "path": require.resolve("path-browserify"),
+  "tty": require.resolve("tty-browserify"),
+  // this is needed due to lmdb-v2 in kv-store. only needed for release build.
+  "os": require.resolve("os-browserify/browser"),
+
+  // mock modules (custom implementations for React Native)
+  "fs": require.resolve("./mocks/fs-mock.js"),
+  // "fs/promises": require.resolve("./mocks/fs-mock.js"), // fs-mock.js exports promises
+  "net": require.resolve("./mocks/net-mock.js"),
+  "crypto": require.resolve("./mocks/crypto-mock.js"),
+  "util": require.resolve("./mocks/node-util-mock.js"),
+  "util/types": require.resolve("./mocks/util-types-mock.js"),
+  "node:util": require.resolve("./mocks/node-util-mock.js"),
+  "child_process": require.resolve("./mocks/child_process-empty.js"),
+  "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
+  "module": require.resolve("./mocks/module-mock.js"),
+  // Note: svelte/store is handled in metroResolvers/index.js (must intercept early
+  // to prevent Metro from resolving svelte internals with #client/constants)
+}
+
+// Helper to create blockList regex from paths
+const createBlockRegex = (relativePath) => {
+  const fullPath = path.resolve(__dirname, relativePath)
+  const escapedPath = fullPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  return new RegExp(`${escapedPath}/.*`)
+}
+
+// Exclude irrelevant workspace packages from Metro graph
+config.resolver.blockList = exclusionList([
+  // Entire irrelevant workspace packages
+  ...["../../backend", "../../example-app", "../../wallet-web"].map(createBlockRegex),
+
+  // Block node_modules and dist in front-core/aztec-contracts
+  ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
+
+  // For aztec-contracts, block specific problematic packages
+  ...["../../aztec-contracts/node_modules/@aztec", "../../aztec-contracts/dist"].map(
+    createBlockRegex,
+  ),
+
+  // Block wrapper packages' node_modules
+  ...[
+    "../obsidion/front-core-mobile/node_modules",
+    "../obsidion/aztec-contracts-mobile/node_modules",
+  ].map(createBlockRegex),
+
+  // Block node_modules in mobile workspace packages (Metro should only use 'dest' folders)
+  ...[
+    "../aztec/foundation",
+    "../aztec/pxe",
+    "../aztec/simulator",
+    "../noir/acvm_rn_js",
+    "../noir/noirc_abi_rn",
+    "../aztec/bb-rn.js",
+  ].map((pkg) => createBlockRegex(`${pkg}/node_modules`)),
+])
+
+// Custom resolver DISABLED - causes roundToNearestPixel errors
+// Relying on pnpm.overrides + Metro's default resolver instead
+config.resolver.resolveRequest = createCustomResolver(
+  config.resolver.resolveRequest ||
+    ((context, moduleName, platform) => {
+      return context.resolveRequest(context, moduleName, platform)
+    }),
+)
+
+// Enable package.json exports support in Metro (experimental)
+// RE-ENABLED: Now with universal fallback in metroResolvers/index.js that handles
+// packages without proper exports (like @noble/hashes/sha256) by falling back to
+// direct file resolution when exports-based resolution fails.
+config.resolver.unstable_enablePackageExports = true
+config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
+
+// ============================================================================
+// NESTED MONOREPO WORKSPACE CONFIGURATION
+// ============================================================================
+
+/**
+ * packages/mobile/ is a separate pnpm workspace with:
+ *
+ * pnpm.overrides: {
+ *   "@aztec/foundation": "workspace:*",
+ *   "@aztec/pxe": "workspace:*",
+ *   "@aztec/simulator": "workspace:*",
+ *   "@aztec/noir-acvm_js": "workspace:*",
+ *   "@aztec/noir-noirc_abi": "workspace:*",
+ *   "@aztec/bb.js": "workspace:*",
+ *   "@obsidion/front-core-mobile": "workspace:*",
+ *   "@obsidion/sdk-mobile": "workspace:*"
+ * }
+ *
+ * NOTE: @aztec/bb-prover and @aztec/kv-store are NOT overridden.
+ * - @aztec/bb-prover: We mock WASM provers and inject @obsidion/aztec-react-native-prover
+ * - @aztec/kv-store: We mock IndexedDB and use @obsidion/aztec-sqlite-store
+ *
+ * This forces ALL packages (including deep dependencies like @aztec/stdlib)
+ * to use local workspace versions. Benefits:
+ * 1. No dual-type errors (all packages see same @aztec/foundation types)
+ * 2. No symlink issues (dependencies are properly resolved at install time)
+ * 3. Clean builds (TypeScript sees consistent types)
+ * 4. No hash.js resolution issues (everything uses same foundation)
+ */
+
+// Node modules paths - Metro needs to know where to find installed packages
+// The mobile workspace has its own node_modules at packages/mobile/node_modules
+// NOTE: We DON'T include paths to symlinked packages (front-core, aztec-contracts)
+// because they have pnpm symlinks that cause SHA-1 errors. Custom resolvers handle them.
+config.resolver.nodeModulesPaths = [
+  path.resolve(__dirname, "node_modules"), // wallet-mobile's node_modules (primary)
+  path.resolve(__dirname, "../node_modules"), // packages/mobile/node_modules (for workspace deps)
+  // IMPORTANT: The parent node_modules contains all transitive dependencies of
+  // front-core and aztec-contracts thanks to pnpm workspace hoisting.
+  // This prevents "Unable to resolve module X" errors for packages that are
+  // dependencies of our source packages but not direct deps of wallet-mobile.
+]
+
+// ENABLE symlink following - required for pnpm to work
+// blockList MUST prevent Metro from accessing problematic directories
+config.resolver.unstable_enableSymlinks = true
+
+// Also add to hasteIgnorePaths to ensure Metro doesn't index these directories
+config.resolver.hasteImplModulePath = undefined
+config.watcher = {
+  ...config.watcher,
+  additionalExts: [],
+}
+
+// Watch folders - Metro watches these for file changes
+// With unstable_enableSymlinks = true, Metro needs to watch all directories
+// that symlinks point to, including their node_modules for SHA-1 computation.
+config.watchFolders = [
+  // Mobile workspace packages (source files)
+  path.resolve(__dirname, "../aztec/foundation"),
+  path.resolve(__dirname, "../aztec/bb-rn.js"),
+  path.resolve(__dirname, "../aztec/pxe"),
+  path.resolve(__dirname, "../aztec/simulator"),
+  path.resolve(__dirname, "../noir/acvm_rn_js"),
+  path.resolve(__dirname, "../noir/noirc_abi_rn"),
+  // Mobile wrapper packages
+  path.resolve(__dirname, "../obsidion/front-core-mobile"),
+  path.resolve(__dirname, "../obsidion/aztec-contracts-mobile"),
+  path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
+  path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
+  // Main workspace packages (linked via link: protocol from wrappers)
+  path.resolve(__dirname, "../../front-core"),
+  path.resolve(__dirname, "../../aztec-contracts"),
+  // Parent node_modules for transitive dependencies
+  path.resolve(__dirname, "../node_modules"),
+  // pnpm store - Metro needs to watch this for SHA-1 computation of symlinked packages
+  path.resolve(__dirname, "../node_modules/.pnpm"), // mobile workspace .pnpm (has @aztec/constants)
+  path.resolve(__dirname, "../../../node_modules/.pnpm"), // ROOT workspace .pnpm (has @aztec/entrypoints)
+]
+
+module.exports = config

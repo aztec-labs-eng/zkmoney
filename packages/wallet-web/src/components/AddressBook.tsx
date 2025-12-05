@@ -21,7 +21,7 @@ const LAST_EMAIL_SYNC_KEY = "obsidion_last_email_sync"
 export function AddressBook() {
   // hooks
   const { obsidionAccount } = useAccountContext()
-  const { pxe } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { getEmailForAddress, lookupEmailAddress, lookupEmailAdressRaw } = useEmailContext()
   const { checkOtherUserZkID } = useIdentityContext()
   const { addContact, getContacts, removeContact } = useAddressBook()
@@ -196,47 +196,48 @@ export function AddressBook() {
   }
 
   const updateZKPassportStatus = useCallback(async () => {
-    const addresses = await AddressBookStorage.get().getEntries()
-    const BATCH_SIZE = 10
+    throw new Error("Currently disabled")
+    // const addresses = await AddressBookStorage.get().getEntries()
+    // const BATCH_SIZE = 10
 
-    let totalChanges = false
-    try {
-      for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
-        const batch = addresses.slice(i, i + BATCH_SIZE)
-        let batchHasChanges = false
-        const batchNumber = Math.floor(i / BATCH_SIZE) + 1
+    // let totalChanges = false
+    // try {
+    //   for (let i = 0; i < addresses.length; i += BATCH_SIZE) {
+    //     const batch = addresses.slice(i, i + BATCH_SIZE)
+    //     let batchHasChanges = false
+    //     const batchNumber = Math.floor(i / BATCH_SIZE) + 1
 
-        // Process the batch of ZKPassport lookups
-        const results = await processBatch(batch, processZKPassportLookup, batchNumber)
+    //     // Process the batch of ZKPassport lookups
+    //     const results = await processBatch(batch, processZKPassportLookup, batchNumber)
 
-        // Update entries where verification status has changed
-        results.forEach(async ({ address, lookupResult }) => {
-          const newVerificationStatus = Boolean(lookupResult)
-          const wasUpdated = await updateVerificationStatus(address, newVerificationStatus)
+    //     // Update entries where verification status has changed
+    //     results.forEach(async ({ address, lookupResult }) => {
+    //       const newVerificationStatus = Boolean(lookupResult)
+    //       const wasUpdated = await updateVerificationStatus(address, newVerificationStatus)
 
-          if (wasUpdated) {
-            batchHasChanges = true
-            totalChanges = true
-          }
-        })
+    //       if (wasUpdated) {
+    //         batchHasChanges = true
+    //         totalChanges = true
+    //       }
+    //     })
 
-        // Update state after each batch if there were changes
-        if (batchHasChanges) {
-          const updatedAddresses = await AddressBookStorage.get().getEntries()
-          setAddresses([...updatedAddresses])
-          console.log(`Batch ${batchNumber} verification status updates applied`)
-        }
-      }
+    //     // Update state after each batch if there were changes
+    //     if (batchHasChanges) {
+    //       const updatedAddresses = await AddressBookStorage.get().getEntries()
+    //       setAddresses([...updatedAddresses])
+    //       console.log(`Batch ${batchNumber} verification status updates applied`)
+    //     }
+    //   }
 
-      // Final log message
-      if (totalChanges) {
-        console.log("ZKPassport verification status sync completed - all changes applied")
-      } else {
-        console.log("ZKPassport verification status sync completed - no changes needed")
-      }
-    } catch (error) {
-      console.error("Failed to update ZKPassport verification status:", error)
-    }
+    //   // Final log message
+    //   if (totalChanges) {
+    //     console.log("ZKPassport verification status sync completed - all changes applied")
+    //   } else {
+    //     console.log("ZKPassport verification status sync completed - no changes needed")
+    //   }
+    // } catch (error) {
+    //   console.error("Failed to update ZKPassport verification status:", error)
+    // }
   }, [processBatch, processZKPassportLookup])
 
   // Memoize the updateEmailEntries function to prevent unnecessary recreations
@@ -332,10 +333,10 @@ export function AddressBook() {
     }
 
     // Run sync when dependencies change, but respect time throttling
-    if (pxe) {
+    if (obsidionWallet) {
       performAutomaticSync()
     }
-  }, [pxe, updateZKPassportStatus, updateEmailEntries])
+  }, [obsidionWallet, updateZKPassportStatus, updateEmailEntries])
 
   const handleCreateEntry = async (
     name: string,
@@ -381,7 +382,7 @@ export function AddressBook() {
   }
 
   const handleModifyEntry = async (index: number) => {
-    if (editingIndex === null || !pxe) return
+    if (editingIndex === null || !obsidionWallet) return
 
     const updatedEntry: AddressEntry = {
       name: editedName.trim(),

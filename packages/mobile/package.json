@@ -1,0 +1,27 @@
+{
+  "name": "@obsidion/mobile-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobile monorepo for Obsidion Wallet - isolated workspace for React Native packages",
+  "scripts": {
+    "clean": "rm -rf ./node_modules */node_modules */*/node_modules pnpm-lock.yaml && pnpm cache delete && pnpm store prune",
+    "build:native": "cd aztec/bb-rn.js && pnpm build:native && cd ../../noir/acvm_rn_js && pnpm build:native && cd ../noirc_abi_rn && pnpm build:native",
+    "build:ts": "cd wallet-mobile && pnpm build:all",
+    "build:crs": "cd scripts && ./download-crs.sh",
+    "build:pods": "cd wallet-mobile/ios && pod install",
+    "build:workspace": "cd ../.. && pnpm install && cd packages/mobile && pnpm install",
+    "setup": "echo '🚀 Running full setup...' && echo '\n📦 Step 1/5: Installing workspace dependencies...' && pnpm build:workspace && echo '\n📥 Step 2/5: Downloading CRS files...' && pnpm build:crs && echo '\n🔨 Step 3/5: Building native modules (this will take 10-20 minutes on first run)...' && pnpm build:native && echo '⏳ Waiting for file system to sync...' && sleep 2 && echo '\n📚 Step 4/5: Building TypeScript packages...' && pnpm build:ts && echo '⏳ Waiting for file system to sync...' && sleep 2 && echo '\n🎯 Step 5/5: Installing CocoaPods...' && pnpm build:pods && echo '\n✅ Setup complete! Next: Open Xcode and configure (see Step 7 in QUICK_START.md)'"
+  },
+  "pnpm": {
+    "overrides": {
+      "@aztec/foundation": "workspace:*",
+      "@aztec/pxe": "workspace:*",
+      "@aztec/simulator": "workspace:*",
+      "@aztec/noir-acvm_js": "workspace:*",
+      "@aztec/noir-noirc_abi": "workspace:*",
+      "@aztec/bb.js": "workspace:*",
+      "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
+      "@obsidion/sdk": "workspace:../obsidion/aztec-contracts-mobile"
+    }
+  }
+}

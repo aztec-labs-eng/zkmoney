@@ -19,7 +19,7 @@ export function CreateEntry(
     onSave: () => {},
   },
 ) {
-  const { pxe, obsidionWallet } = useAztecContext()
+  const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { emailRegistryService } = useEmailContext()
 
@@ -83,7 +83,7 @@ export function CreateEntry(
   if (!opened) return null
 
   const handleFindAddress = async () => {
-    if (!emailRegistryService || !email || !pxe || !obsidionAccount) return
+    if (!emailRegistryService || !email || !obsidionWallet || !obsidionAccount) return
 
     setIsSearching(true)
     setError(null) // Clear any previous errors
@@ -100,7 +100,7 @@ export function CreateEntry(
           setAddressInputError("Invalid address format")
           return
         }
-        await pxe.registerSender(aztecAddress)
+        await obsidionWallet.pxe.registerSender(aztecAddress)
         setAddress(associatedAddress)
         setIsEmailVerified(true)
       } else {
@@ -127,7 +127,7 @@ export function CreateEntry(
       return
     }
 
-    if (!pxe) return
+    if (!obsidionWallet) return
 
     // Clear any existing errors
     setAddressInputError(null)
@@ -140,7 +140,7 @@ export function CreateEntry(
         setAddressInputError("Invalid address format")
         return
       }
-      await pxe.registerSender(aztecAddress)
+      await obsidionWallet.pxe.registerSender(aztecAddress)
       onSave(name, address, email || undefined, isVerified || undefined)
       setName("")
       setAddress("")

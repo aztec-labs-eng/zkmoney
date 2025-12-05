@@ -812,7 +812,7 @@ export function Example() {
                         size="sm"
                         color="blue"
                         component="a"
-                        href={`https://aztecscan.xyz/tx-effects/${txHash}`}
+                        href={`https://devnet.aztecscan.xyz/tx-effects/${txHash}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         style={{

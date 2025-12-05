@@ -27,7 +27,9 @@
       }
     },
     "overrides": {
-       "@aztec/*": "3.0.0-devnet.2"
+      "@aztec/pxe": "workspace:*",
+      "react": "18.2.0",
+      "react-dom": "18.2.0"
     }
   }
 }

@@ -165,9 +165,9 @@ async function _getObsidionDeployerFPCWallet(
     signingPrivateKey =
       signingPrivateKey ??
       GrumpkinScalar.fromString(
-        contractService.getMyscContractData(
+        (await contractService.getMyscContractData(
           MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-        ) as string,
+        )) as string,
       )
   }
 
@@ -186,8 +186,8 @@ async function _getObsidionDeployerFPCWallet(
     address,
   )
 
-  let completeAddress = (await wallet.pxe.getRegisteredAccounts()).find((completeAddress) =>
-    completeAddress.address.equals(address),
+  let completeAddress = (await wallet.pxe.getRegisteredAccounts()).find((ca: CompleteAddress) =>
+    ca.address.equals(address),
   )
   if (!completeAddress) {
     let contractInstance: ContractInstanceWithAddress | null = null
