@@ -46,6 +46,11 @@ export type ExecutionStats = {
  */
 export interface ExecutionDataProvider {
   /**
+   * Clear the transaction cache.
+   */
+  clearTransactionCache(): void;
+
+  /**
    * Returns a contract instance associated with an address, if available.
    * @param address - Address.
    * @returns A contract instance.

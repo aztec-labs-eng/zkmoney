@@ -1,0 +1,408 @@
+# Quick Start Guide: Building Obsidion Mobile Wallet
+
+This guide will walk you through building the Obsidion mobile wallet from scratch and running it on
+your iPhone.
+
+---
+
+## Prerequisites
+
+Before starting, ensure you have the following installed:
+
+**Required:**
+
+- **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
+- **Xcode 15+** (with iOS 15.1+ SDK)
+- **Node.js 18+** and **pnpm 8+**
+- **Rust 1.85.0** (for native modules and CRS download)
+- **CocoaPods** (for iOS dependencies)
+- **Apple Developer Account** (for physical device deployment)
+
+**Optional (but recommended):**
+
+- **sccache** (speeds up native builds by 5-10x after first compile)
+  ```bash
+  brew install sccache
+  ```
+
+**Installation Commands:**
+
+```bash
+# Install Rust (if not already installed)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source $HOME/.cargo/env
+rustup install 1.85.0
+
+*noir dep requires rust 1.85.0*
+
+# Install CocoaPods (if not already installed)
+sudo gem install cocoapods
+
+# Verify installations
+rustc --version  # Should be 1.85.0 or higher
+xcodebuild -version  # Should be 15.0 or higher. ideally 16.2
+node --version  # Should be 18+
+pnpm --version  # Should be 8+
+```
+
+---
+
+## Build Steps
+
+### Step 1: Clone Repository and Checkout Branch
+
+```bash
+cd ~/codes  # or your preferred directory
+git clone https://github.com/obsidionlabs/obsidion-wallet.git
+cd obsidion-wallet
+git checkout pr/mobile
+```
+
+---
+
+### Step 2: Automated Setup (Recommended)
+
+**⚡️ Quick Start:** Run the automated setup script that handles everything:
+
+```bash
+# From root of obsidion-wallet/
+cd packages/mobile
+pnpm setup
+```
+
+**What this does:**
+
+1. Installs workspace dependencies (root + mobile)
+2. Downloads CRS files (BN254 & Grumpkin)
+3. Builds native modules (bb-rn.js, acvm_rn_js, noirc_abi_rn)
+4. Builds TypeScript packages (all Aztec + Obsidion packages)
+5. Installs CocoaPods dependencies
+
+**⏱️ Expected time:**
+
+- **First build:** 15-25 minutes total
+- **Subsequent builds:** 5-10 minutes (with sccache)
+
+**✅ After this completes, skip to Step 7 (Configure Xcode).**
+
+---
+
+<details>
+<summary><b>Alternative: Manual Step-by-Step Setup</b> (click to expand - only if you don't want to use <code>pnpm setup</code>)</summary>
+
+### Step 3: Install Dependencies (Root + Mobile Workspace)
+
+The mobile wallet depends on shared packages (`front-core` and `aztec-contracts`) from the root
+workspace. Install dependencies for both workspaces:
+
+```bash
+# From root of obsidion-wallet/
+pnpm install
+
+# Install mobile workspace dependencies
+cd packages/mobile
+pnpm install
+```
+
+**⏱️ Expected time:** 1-2 minutes total
+
+**Note:** The root workspace packages (`@obsidion/sdk` and `@obsidion/front-core`) will be built
+automatically by `build:all` in Step 6, so no separate build step is needed here.
+
+---
+
+### Step 4: Download CRS Files
+
+Cryptographic Reference Strings (CRS) must be bundled with the app to avoid network downloads at
+runtime (~71 MB, saves 4.5 seconds on first launch).
+
+```bash
+# From packages/mobile/
+cd scripts
+./download-crs.sh
+cd ..
+```
+
+**What this does:**
+
+- Downloads BN254 CRS (~67 MB) and Grumpkin CRS (~4 MB)
+- Saves them as `bn254.local` and `grumpkin.local` in `wallet-mobile/ios/`
+
+**⏱️ Expected time:** 1-2 minutes (depending on network)
+
+---
+
+### Step 5: Build Native Modules
+
+Build all three JSI modules that expose native Rust cryptography to JavaScript:
+
+```bash
+# From packages/mobile/
+pnpm build:native
+```
+
+**What this does:**
+
+- Builds `bb-rn.js` (Barretenberg for iOS device + simulator)
+- Builds `acvm_rn_js` (ACVM for iOS device + simulator)
+- Builds `noirc_abi_rn` (Noir ABI for iOS device + simulator)
+
+**⏱️ Expected time:**
+
+- **First build:** 10-20 minutes (compiling Barretenberg + ACVM from scratch)
+- **Subsequent builds:** 3-5 minutes (with sccache)
+
+**What's happening:**
+
+- Compiles Rust crates → XCFrameworks
+- Creates static libraries for iOS Simulator (ARM64) and Device (ARM64)
+- Output: `XCFrameworks/*.xcframework` in each package
+
+**Note:** These are release builds (optimized). Debug builds are faster but larger.
+
+---
+
+### Step 6: Build TypeScript Packages
+
+Now build all the TypeScript packages in the mobile workspace:
+
+```bash
+# From packages/mobile/
+cd wallet-mobile
+pnpm build:all
+cd ../..
+```
+
+**What this does:**
+
+- Builds root workspace packages (`@obsidion/sdk` and `@obsidion/front-core`)
+- Builds `@aztec/foundation` (crypto utilities)
+- Builds `@aztec/simulator` (circuit execution)
+- Builds `@aztec/kv-store` (SQLite storage)
+- Builds `@aztec/bb-prover` (native prover)
+- Builds `@aztec/pxe` (Private Execution Environment)
+
+**⏱️ Expected time:** 3-5 minutes
+
+</details>
+
+---
+
+### Step 7: Configure Xcode and Add CRS Files
+
+#### 7.1 Open Xcode Workspace
+
+```bash
+# From packages/mobile/wallet-mobile/ios/
+open walletmobile.xcworkspace
+```
+
+#### 7.2 Add CRS Files to Xcode Project
+
+The CRS files must be manually added to Xcode so they're bundled with the app:
+
+1. In Xcode's left sidebar, **right-click** on the `walletmobile` project (top-level folder icon)
+
+2. Select **"Add Files to walletmobile"**
+
+3. Navigate to `packages/mobile/wallet-mobile/ios/`
+
+4. Select both files:
+   - `bn254.local`
+   - `grumpkin.local`
+
+5. **IMPORTANT**: In the file dialog:
+   - ✅ **Check** "Add to targets: walletmobile"
+   - ❌ **Uncheck** "Copy items if needed" (use reference, don't duplicate)
+
+6. Click **"Add"**
+
+7. Verify: The files should now appear in the Xcode project navigator under `walletmobile` (as blue
+   file references)
+
+#### 7.3 Select Your Device
+
+- In Xcode's top toolbar, click the device selector (next to "walletmobile")
+- Select your connected iPhone (must be running iOS 15.1+)
+- If your device isn't listed, connect it via USB and trust your Mac
+
+#### 7.4 Configure Signing & Capabilities
+
+1. Select the **`walletmobile`** project in the left sidebar
+2. Select the **`walletmobile`** target (not the Tests target)
+3. Go to the **"Signing & Capabilities"** tab
+4. Configure signing:
+   - **Team:** Select your Apple Developer Team
+   - **Bundle Identifier:** Change from `com.anonymous.walletmobile` to your unique ID (e.g.,
+     `com.yourcompany.walletmobile`)
+   - **Automatically manage signing:** ✅ Enabled
+
+#### 7.5 Verify Deployment Target
+
+1. Select the **`walletmobile`** target
+2. Go to **"Build Settings"** tab
+3. Search for "iOS Deployment Target"
+4. Verify it's set to **iOS 15.1** (should already be configured)
+
+#### 7.6 Switch to Release Mode for Optimal Performance
+
+⚠️　Warning: Stick to Debug if you are changing ts/tsx code often, cuz Refresh is not supported in
+Release mode.
+
+1. In Xcode's top toolbar, click on the scheme selector (next to the device selector) where it says
+   **"walletmobile"**
+2. Select **"Edit Scheme..."**
+3. In the left sidebar, select **"Run"**
+4. In the **"Info"** tab, find **"Build Configuration"**
+5. Change from **"Debug"** to **"Release"**
+6. Click **"Close"**
+
+**Why Release mode?**
+
+- Debug builds include debug symbols and logging overhead
+- Release builds are optimized and faster for proving
+- Use Release for testing on device, Debug only when debugging issues
+
+---
+
+### Step 8: Build and Run on Device
+
+#### Option A: Build from Xcode (Recommended for First Build)
+
+1. In Xcode, select your device from the toolbar
+2. Click **Product → Build** (⌘B) to verify everything compiles
+3. Click **Product → Run** (⌘R) to install and launch on your device
+
+**⏱️ First build:** 10-15 minutes (compiling React Native + dependencies)  
+**⏱️ Subsequent builds:** 1-3 minutes (incremental)
+
+#### Option B: Build from Command Line
+
+```bash
+# From packages/mobile/wallet-mobile/
+npx expo run:ios --device
+```
+
+**Note:** This uses Expo CLI to build and install. Make sure your device is connected and unlocked.
+
+---
+
+### Step 9: Run JS (Only in Debug mode)
+
+run
+
+```shell
+cd wallet-mobile && pnpm start --reset-cache
+```
+
+### Step 10: Verify Installation
+
+Once the app launches on your device:
+
+1. **Check for crashes:** App should open without errors
+2. **Check logs:** In Xcode, open **View → Debug Area → Console** to see JS logs
+3. **Test crypto:** The app will initialize PXE and test native proving on first launch
+
+**Expected logs:**
+
+```
+✅ BBRN (Barretenberg) initialized
+✅ ACVM initialized
+✅ Noirc ABI initialized
+✅ PXE started
+```
+
+---
+
+## Troubleshooting
+
+### Build Errors
+
+**Error: "Library not loaded: @rpath/BBRN.framework"**
+
+- **Fix:** Run `pnpm build:native` in `packages/mobile/` directory
+- **Verify:** Check that `bb-rn.js/native/Frameworks/BBRN.xcframework` exists
+
+**Error: "No such module 'bb_rn'"**
+
+- **Fix:** Run `pod install` again from `wallet-mobile/ios/`
+- **Verify:** Check that `Pods/` directory contains `bb-rn`, `acvm-rn`, `noirc-abi-rn`
+
+**Error: "Undefined symbol: _acvm_rn_..."**
+
+- **Fix:** Native modules built for wrong architecture
+- **Solution:**
+  ```bash
+  cd packages/mobile
+  pnpm build:native
+  ```
+
+**Error: "Code signing failed"**
+
+- **Fix:** In Xcode, select your Apple Developer Team under "Signing & Capabilities"
+- **Fix:** Change Bundle ID to unique identifier (not `com.anonymous.*`)
+
+**Error: "CRS file not found"**
+
+- **Fix:** Verify `bn254.local` and `grumpkin.local` are added to Xcode project (Step 7.2)
+- **Verify:** In Xcode, check "Build Phases → Copy Bundle Resources" includes both files
+
+### Runtime Errors
+
+**App crashes on launch**
+
+- Check Xcode console for native module errors
+- Verify iOS deployment target is 15.1+ (not 16.0+)
+- Try clearing derived data: `rm -rf ~/Library/Developer/Xcode/DerivedData`
+
+**PXE initialization fails**
+
+- Check that all TypeScript packages built successfully: `pnpm build:all`
+- Verify network access (PXE needs to connect to Aztec node)
+
+**Slow proving (>30s per transaction)**
+
+- Verify you built native modules in **release mode** (not debug)
+- Verify Xcode scheme is set to **Release** (see Step 7.6)
+- Check that native modules are actually being used (not falling back to WASM)
+
+---
+
+## Development Workflow
+
+After initial setup, your daily workflow is:
+
+```bash
+# 1. Pull latest changes
+git pull origin pr/mobile
+
+# 2. Rebuild TypeScript if dependencies changed
+cd packages/mobile/wallet-mobile
+pnpm build:all
+
+# 3. Reinstall pods if native modules changed
+cd ios && pod install && cd ..
+
+# 4. Run on device
+npx expo run:ios --device
+
+# OR open Xcode and press ⌘R
+```
+
+**Rebuilding native modules** (only needed if Rust code changes):
+
+```bash
+cd packages/mobile
+pnpm build:native
+```
+
+---
+
+## Summary
+
+You should now have the Obsidion mobile wallet running on your iPhone! The app runs a full Private
+Execution Environment (PXE) on-device with native zero-knowledge proof generation.
+
+For more details about the architecture, see [README.md](./README.md).
+
+For questions or issues, reach out to the team.

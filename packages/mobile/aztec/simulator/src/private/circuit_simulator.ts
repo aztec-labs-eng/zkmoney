@@ -1,12 +1,12 @@
-import type { ExecutionError, ForeignCallHandler } from "@aztec/noir-acvm_js"
-import { abiDecodeError } from "@aztec/noir-noirc_abi"
-import { parseDebugSymbols } from "@aztec/stdlib/abi"
-import type { FunctionArtifactWithContractName } from "@aztec/stdlib/abi"
-import type { NoirCompiledCircuit, NoirCompiledCircuitWithName } from "@aztec/stdlib/noir"
+import type { ExecutionError, ForeignCallHandler } from '@aztec/noir-acvm_js';
+import { abiDecodeError } from '@aztec/noir-noirc_abi';
+import { parseDebugSymbols } from '@aztec/stdlib/abi';
+import type { FunctionArtifactWithContractName } from '@aztec/stdlib/abi';
+import type { NoirCompiledCircuit, NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
 
-import { type ACIRCallback, type ACIRExecutionResult, extractCallStack } from "./acvm/acvm.js"
-import type { ACVMWitness } from "./acvm/acvm_types.js"
-import type { ACVMSuccess } from "./acvm_native.js"
+import { type ACIRCallback, type ACIRExecutionResult, extractCallStack } from './acvm/acvm.js';
+import type { ACVMWitness } from './acvm/acvm_types.js';
+import type { ACVMSuccess } from './acvm_native.js';
 
 /**
  * Low level simulation interface
@@ -24,7 +24,7 @@ export interface CircuitSimulator {
     input: ACVMWitness,
     artifact: NoirCompiledCircuitWithName,
     callback: ForeignCallHandler | undefined,
-  ): Promise<ACVMSuccess>
+  ): Promise<ACVMSuccess>;
 
   /**
    * Execute a user circuit (smart contract function)/generate a witness
@@ -38,33 +38,27 @@ export interface CircuitSimulator {
     input: ACVMWitness,
     artifact: FunctionArtifactWithContractName,
     callback: ACIRCallback,
-  ): Promise<ACIRExecutionResult>
+  ): Promise<ACIRExecutionResult>;
 }
 
-export type DecodedError = ExecutionError & {
-  decodedAssertionPayload?: any
-  noirCallStack?: string[]
-}
+export type DecodedError = ExecutionError & { decodedAssertionPayload?: any; noirCallStack?: string[] };
 
 // Payload parsing taken from noir/noir-repo/tooling/noir_js/src/witness_generation.ts.
 // TODO: import this in isolation without having to import noir_js in its entirety.
-export async function enrichNoirError(
-  artifact: NoirCompiledCircuit,
-  originalError: ExecutionError,
-): Promise<DecodedError> {
-  const enrichedError = originalError as DecodedError
+export function enrichNoirError(artifact: NoirCompiledCircuit, originalError: ExecutionError): DecodedError {
+  const enrichedError = originalError as DecodedError;
 
   if (originalError.rawAssertionPayload) {
     try {
       // Decode the payload
-      const decodedPayload = await abiDecodeError(artifact.abi, originalError.rawAssertionPayload)
+      const decodedPayload = abiDecodeError(artifact.abi, originalError.rawAssertionPayload);
 
-      if (typeof decodedPayload === "string") {
+      if (typeof decodedPayload === 'string') {
         // If it's a string, just add it to the error message
-        enrichedError.message = `Circuit execution failed: ${decodedPayload}`
+        enrichedError.message = `Circuit execution failed: ${decodedPayload}`;
       } else {
         // If not, attach the payload to the original error
-        enrichedError.decodedAssertionPayload = decodedPayload
+        enrichedError.decodedAssertionPayload = decodedPayload;
       }
     } catch {
       // Ignore errors decoding the payload
@@ -79,18 +73,18 @@ export async function enrichNoirError(
       // So for now we simply index into the first debug info.
       debugSymbols: parseDebugSymbols(artifact.debug_symbols)[0],
       files: artifact.file_map,
-    })
+    });
 
-    enrichedError.noirCallStack = callStack?.map((errorLocation) => {
-      if (typeof errorLocation === "string") {
-        return `at opcode ${errorLocation}`
+    enrichedError.noirCallStack = callStack?.map(errorLocation => {
+      if (typeof errorLocation === 'string') {
+        return `at opcode ${errorLocation}`;
       } else {
-        return `at ${errorLocation.locationText} (${errorLocation.filePath}:${errorLocation.line}:${errorLocation.column})`
+        return `at ${errorLocation.locationText} (${errorLocation.filePath}:${errorLocation.line}:${errorLocation.column})`;
       }
-    })
+    });
   } catch {
     // Ignore errors resolving the callstack
   }
 
-  return enrichedError
+  return enrichedError;
 }

@@ -76,19 +76,24 @@ config.resolver.alias = {
 // Add ES module support
 config.resolver.sourceExts = [...(config.resolver.sourceExts || []), "mjs"]
 
-// Node.js polyfills
+// Node.js polyfills and mocks
+// Most Node.js module handling is centralized here.
+// Note: Subpath imports like "fs/promises" are handled in metroResolvers/index.js
+// because Metro treats them as Node.js built-ins, not resolvable packages.
 config.resolver.extraNodeModules = {
-  // polyfills
+  // polyfills (browser-compatible implementations)
   "assert": require.resolve("assert"),
   "buffer": require.resolve("buffer"),
   "process": require.resolve("process/browser"),
   "path": require.resolve("path-browserify"),
   "tty": require.resolve("tty-browserify"),
-  // this is needed for lmdb-v2 in kv-store. cuz its not used, this can be empty module until kv-store is nuked.
+  // this is needed due to lmdb-v2 in kv-store. only needed for release build.
   "os": require.resolve("os-browserify/browser"),
 
-  // mock modules
+  // mock modules (custom implementations for React Native)
   "fs": require.resolve("./mocks/fs-mock.js"),
+  // "fs/promises": require.resolve("./mocks/fs-mock.js"), // fs-mock.js exports promises
+  "net": require.resolve("./mocks/net-mock.js"),
   "crypto": require.resolve("./mocks/crypto-mock.js"),
   "util": require.resolve("./mocks/node-util-mock.js"),
   "util/types": require.resolve("./mocks/util-types-mock.js"),
@@ -96,6 +101,8 @@ config.resolver.extraNodeModules = {
   "child_process": require.resolve("./mocks/child_process-empty.js"),
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),
+  // Note: svelte/store is handled in metroResolvers/index.js (must intercept early
+  // to prevent Metro from resolving svelte internals with #client/constants)
 }
 
 // Helper to create blockList regex from paths
@@ -129,8 +136,6 @@ config.resolver.blockList = exclusionList([
     "../aztec/foundation",
     "../aztec/pxe",
     "../aztec/simulator",
-    "../aztec/bb-prover",
-    "../aztec/kv-store",
     "../noir/acvm_rn_js",
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",
@@ -164,14 +169,16 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
  *   "@aztec/foundation": "workspace:*",
  *   "@aztec/pxe": "workspace:*",
  *   "@aztec/simulator": "workspace:*",
- *   "@aztec/kv-store": "workspace:*",
- *   "@aztec/bb-prover": "workspace:*",
  *   "@aztec/noir-acvm_js": "workspace:*",
  *   "@aztec/noir-noirc_abi": "workspace:*",
  *   "@aztec/bb.js": "workspace:*",
  *   "@obsidion/front-core-mobile": "workspace:*",
  *   "@obsidion/sdk-mobile": "workspace:*"
  * }
+ *
+ * NOTE: @aztec/bb-prover and @aztec/kv-store are NOT overridden.
+ * - @aztec/bb-prover: We mock WASM provers and inject @obsidion/aztec-react-native-prover
+ * - @aztec/kv-store: We mock IndexedDB and use @obsidion/aztec-sqlite-store
  *
  * This forces ALL packages (including deep dependencies like @aztec/stdlib)
  * to use local workspace versions. Benefits:
@@ -214,13 +221,13 @@ config.watchFolders = [
   path.resolve(__dirname, "../aztec/bb-rn.js"),
   path.resolve(__dirname, "../aztec/pxe"),
   path.resolve(__dirname, "../aztec/simulator"),
-  path.resolve(__dirname, "../aztec/bb-prover"),
-  path.resolve(__dirname, "../aztec/kv-store"),
   path.resolve(__dirname, "../noir/acvm_rn_js"),
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/aztec-contracts-mobile"),
+  path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
+  path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../aztec-contracts"),

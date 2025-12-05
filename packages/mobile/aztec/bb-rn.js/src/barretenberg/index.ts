@@ -10,7 +10,7 @@ export class BarretenbergNative extends BarretenbergApiNative {
   }
 
   private static async new(logger: (msg: string) => void = createDebugLogger('bb_native_sync')) {
-    logger('Initializing Barretenberg sync with JSI bridge');
+    logger('Initializing Barretenberg with JSI bridge');
     return new BarretenbergNative();
   }
 

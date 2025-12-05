@@ -9,15 +9,10 @@
 extern "C" {
 #endif
 
-// Legacy Promise bridge APIs (still supported for backward compatibility)
-char* noirc_abi_serialize_witness(const char* witness_json);
-char* noirc_abi_decode_error(const char* abi_json, const char* payload_json);
-char* noirc_abi_encode(const char* abi_json, const char* inputs_json);
-char* noirc_abi_decode(const char* abi_json, const char* witness_json);
-void  noirc_abi_free_cstr(char* s);
-
+// ============================================================================
 // JSI-optimized APIs (zero-copy ArrayBuffer communication)
 // All MessagePack-encoded for efficiency
+// ============================================================================
 
 /**
  * Serialize witness with JSI (zero-copy)
@@ -83,5 +78,4 @@ void noirc_abi_free_buffer(uint8_t* ptr, size_t len);
 }
 #endif
 
-#endif // NOIRC_ABI_RN_H
-
+#endif /* NOIRC_ABI_RN_H */

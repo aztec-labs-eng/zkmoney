@@ -54,12 +54,14 @@ import {
 
 import { inspect } from 'util';
 
-import { provingProgress } from '@aztec/foundation/proving-progress';
 import type { PXEConfig } from './config/index.js';
+import { provingProgress } from '@aztec/foundation/proving-progress';
+import { perfLog } from './utils/perf_logger.js';
 import {
   ContractFunctionSimulator,
   generateSimulatedProvingResult,
 } from './contract_function_simulator/contract_function_simulator.js';
+import type { ExecutionDataProvider } from './contract_function_simulator/execution_data_provider.js';
 import { readCurrentClassId } from './contract_function_simulator/oracle/private_execution.js';
 import { ProxiedContractDataProviderFactory } from './contract_function_simulator/proxied_contract_data_source.js';
 import { ProxiedNodeFactory } from './contract_function_simulator/proxied_node.js';
@@ -101,7 +103,9 @@ export class PXE {
     private protocolContractsProvider: ProtocolContractsProvider,
     private log: Logger,
     private jobQueue: SerialQueue,
-  ) {}
+  ) {
+    perfLog.log('forked: pxe.constructor');
+  }
 
   /**
    * Creates an instance of a PXE by instantiating all the necessary data providers and services.
@@ -119,6 +123,7 @@ export class PXE {
     config: PXEConfig,
     loggerOrSuffix?: string | Logger,
   ) {
+    perfLog.log('forked: pxe.create');
     const log =
       !loggerOrSuffix || typeof loggerOrSuffix === 'string'
         ? createLogger(loggerOrSuffix ? `pxe:service:${loggerOrSuffix}` : `pxe:service`)
@@ -167,10 +172,7 @@ export class PXE {
 
     pxe.jobQueue.start();
 
-    const t0 = Date.now();
     await pxe.#registerProtocolContracts();
-    const t1 = Date.now();
-    console.log(`[Perf][createPXE] #registerProtocolContracts ms=${t1 - t0}`);
     const info = await node.getNodeInfo();
     log.info(`Started PXE connected to chain ${info.l1ChainId} version ${info.rollupVersion}`);
     return pxe;
@@ -284,6 +286,13 @@ export class PXE {
   ): Promise<PrivateExecutionResult> {
     const { origin: contractAddress, functionSelector } = txRequest;
 
+    // Clear both caches at transaction start
+    // Phase 4: artifact cache
+    this.contractDataProvider.clearTransactionCache();
+
+    // Phase 1: executionDataProvider cache
+    contractFunctionSimulator.executionDataProvider.clearTransactionCache();
+
     try {
       const result = await contractFunctionSimulator.run(
         txRequest,
@@ -373,13 +382,27 @@ export class PXE {
     proofCreator: PrivateKernelProver,
     privateExecutionResult: PrivateExecutionResult,
     config: PrivateKernelExecutionProverConfig,
+    executionDataProviderFromSimulation?: ExecutionDataProvider,
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
-    console.log('#prove called');
     const simulationAnchorBlock = privateExecutionResult.getSimulationAnchorBlockNumber();
+
+    // Use the executionDataProvider from simulation if provided (with cache!), otherwise create new one
+    const executionDataProvider =
+      executionDataProviderFromSimulation || this.#getSimulatorForTx().executionDataProvider;
+
+    perfLog.cache(
+      `[Cache][DEBUG] 🔧 #prove() | ${
+        executionDataProviderFromSimulation ? 'REUSING' : 'CREATING NEW'
+      } executionDataProvider instance: ${
+        (executionDataProvider as any).instanceId || 'NO_INSTANCE_ID'
+      } | blockNumber=${simulationAnchorBlock}`,
+    );
+
     const kernelOracle = new PrivateKernelOracleImpl(
       this.contractDataProvider,
       this.keyStore,
       this.node,
+      executionDataProvider, // ← Pass the same instance with cache!
       simulationAnchorBlock,
     );
     const kernelTraceProver = new PrivateKernelExecutionProver(kernelOracle, proofCreator, !this.proverEnabled);
@@ -709,7 +732,7 @@ export class PXE {
         const t1 = Date.now();
         await this.synchronizer.sync();
         const t2 = Date.now();
-        console.log(`[Perf][ProveTx] 1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`);
+        perfLog.log(`[Perf][ProveTx] 1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`);
 
         const syncTime = syncTimer.ms();
         const contractFunctionSimulator = this.#getSimulatorForTx();
@@ -717,9 +740,9 @@ export class PXE {
         provingProgress.emitStageStart('simulating');
         privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest);
         const t3 = Date.now();
-        console.log(`[Perf][ProveTx] 2️⃣ #executePrivate ms=${t3 - t2})`);
+        perfLog.log(`[Perf][ProveTx] 2️⃣ #executePrivate ms=${t3 - t2})`);
+        console.log(`#executePrivate ms=${t3 - t2}`);
         provingProgress.emitStageComplete('simulating');
-
         provingProgress.emitStageStart('witness-generation');
         const tProveStart = Date.now();
         const {
@@ -727,20 +750,30 @@ export class PXE {
           clientIvcProof,
           executionSteps,
           timings: { proving } = {},
-        } = await this.#prove(txRequest, this.proofCreator, privateExecutionResult, {
-          simulate: false,
-          skipFeeEnforcement: false,
-          profileMode: 'none',
-        });
+        } = await this.#prove(
+          txRequest,
+          this.proofCreator,
+          privateExecutionResult,
+          {
+            simulate: false,
+            skipFeeEnforcement: false,
+            profileMode: 'none',
+          },
+          contractFunctionSimulator.executionDataProvider, // ← Pass the cached instance!
+        );
 
         const tProveEnd = Date.now();
-        console.log(
-          `[Perf][ProveTx] 3️⃣ #prove (total) ms=${tProveEnd - tProveStart} (${(((tProveEnd - tProveStart) / (tProveEnd - t0)) * 100).toFixed(1)}%)`,
+        perfLog.log(
+          `[Perf][ProveTx] 3️⃣ #prove (total) ms=${tProveEnd - tProveStart} (${(
+            ((tProveEnd - tProveStart) / (tProveEnd - t0)) *
+            100
+          ).toFixed(1)}%)`,
         );
 
         const totalTime = totalTimer.ms();
         const tTotal = Date.now();
 
+        // perfLog.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`);
         console.log(`[Perf][ProveTx] ✅ TOTAL proveTx ms=${tTotal - t0}`);
 
         const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } }) => ({
@@ -774,6 +807,7 @@ export class PXE {
         } else {
           this.log.debug(`No pre tags used in the tx`);
         }
+
         provingProgress.emitStageStart('mining');
 
         return txProvingResult;
@@ -829,6 +863,7 @@ export class PXE {
             skipFeeEnforcement: false,
             profileMode,
           },
+          contractFunctionSimulator.executionDataProvider, // ← Pass the cached instance!
         );
 
         const totalTime = totalTimer.ms();
@@ -924,10 +959,7 @@ export class PXE {
         const skipKernels = overrides?.contracts !== undefined && Object.keys(overrides.contracts ?? {}).length > 0;
 
         // Execution of private functions only; no proving, and no kernel logic.
-        const t0 = Date.now();
         const privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest, scopes);
-        const t1 = Date.now();
-        console.log(`[Perf][SimulateTx] 1️⃣ executePrivate ms=${t1 - t0})`);
 
         let publicInputs: PrivateKernelTailCircuitPublicInputs | undefined;
         let executionSteps: PrivateExecutionStep[] = [];
@@ -946,50 +978,21 @@ export class PXE {
           ));
         } else {
           // Kernel logic, plus proving of all private functions and kernels.
-          ({ publicInputs, executionSteps } = await this.#prove(txRequest, this.proofCreator, privateExecutionResult, {
-            simulate: true,
-            skipFeeEnforcement,
-            profileMode: 'none',
-          }));
+          ({ publicInputs, executionSteps } = await this.#prove(
+            txRequest,
+            this.proofCreator,
+            privateExecutionResult,
+            {
+              simulate: true,
+              skipFeeEnforcement,
+              profileMode: 'none',
+            },
+            contractFunctionSimulator.executionDataProvider, // ← Pass the cached instance!
+          ));
         }
 
-        console.log('[PXE.simulateTx] Creating PrivateSimulationResult...');
         const privateSimulationResult = new PrivateSimulationResult(privateExecutionResult, publicInputs);
-        console.log('[PXE.simulateTx] About to call toSimulatedTx()...');
-
-        // Check if publicInputs is still intact
-        try {
-          const testBuffer = publicInputs.toBuffer();
-          console.log(
-            '[PXE.simulateTx] publicInputs.toBuffer() BEFORE toSimulatedTx() - SUCCESS, length:',
-            testBuffer.length,
-          );
-        } catch (err) {
-          console.error(
-            '[PXE.simulateTx] publicInputs.toBuffer() BEFORE toSimulatedTx() - FAILED:',
-            (err as Error).message,
-          );
-          throw err;
-        }
-
         const simulatedTx = await privateSimulationResult.toSimulatedTx();
-        console.log('[PXE.simulateTx] toSimulatedTx() completed successfully');
-
-        // Check again after
-        try {
-          const testBuffer2 = publicInputs.toBuffer();
-          console.log(
-            '[PXE.simulateTx] publicInputs.toBuffer() AFTER toSimulatedTx() - SUCCESS, length:',
-            testBuffer2.length,
-          );
-        } catch (err) {
-          console.error(
-            '[PXE.simulateTx] publicInputs.toBuffer() AFTER toSimulatedTx() - FAILED:',
-            (err as Error).message,
-          );
-          throw err;
-        }
-
         let publicSimulationTime: number | undefined;
         let publicOutput: PublicSimulationOutput | undefined;
         if (simulatePublic && publicInputs.forPublic) {

@@ -345,6 +345,9 @@ importers:
       '@aztec/foundation':
         specifier: 3.0.0-devnet.2
         version: 3.0.0-devnet.2
+      '@aztec/kv-store':
+        specifier: 3.0.0-devnet.2
+        version: 3.0.0-devnet.2(typescript@5.7.3)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe

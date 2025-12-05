@@ -1,4 +1,5 @@
 import { Aes128 } from '@aztec/foundation/crypto';
+import { perfLog } from '../../utils/perf_logger.js';
 import { Fr, Point } from '@aztec/foundation/fields';
 import { LogLevels, applyStringFormatting, createLogger } from '@aztec/foundation/log';
 import type { AuthWitness } from '@aztec/stdlib/auth-witness';
@@ -80,11 +81,11 @@ export class UtilityExecutionOracle implements IMiscOracle, IUtilityExecutionOra
    * @param nullifier - Nullifier we try to find witness for.
    * @returns The nullifier membership witness (if found).
    */
-  public async utilityGetNullifierMembershipWitness(
+  public utilityGetNullifierMembershipWitness(
     blockNumber: number,
     nullifier: Fr,
   ): Promise<NullifierMembershipWitness | undefined> {
-    return await this.executionDataProvider.getNullifierMembershipWitness(blockNumber, nullifier);
+    return this.executionDataProvider.getNullifierMembershipWitness(blockNumber, nullifier);
   }
 
   /**
@@ -266,9 +267,29 @@ export class UtilityExecutionOracle implements IMiscOracle, IUtilityExecutionOra
   }
 
   public async utilityFetchTaggedLogs(pendingTaggedLogArrayBaseSlot: Fr) {
-    await this.executionDataProvider.syncTaggedLogs(this.contractAddress, pendingTaggedLogArrayBaseSlot, this.scopes);
+    const t_start = Date.now();
 
+    const t_sync_logs_start = Date.now();
+    await this.executionDataProvider.syncTaggedLogs(this.contractAddress, pendingTaggedLogArrayBaseSlot, this.scopes);
+    const t_sync_logs_end = Date.now();
+
+    const t_sync_nullifiers_start = Date.now();
     await this.executionDataProvider.syncNoteNullifiers(this.contractAddress);
+    const t_sync_nullifiers_end = Date.now();
+
+    const t_end = Date.now();
+    perfLog.log(`[Perf][OracleCallback][utilityFetchTaggedLogs] TOTAL: ${t_end - t_start}ms`);
+    perfLog.log(
+      `[Perf][OracleCallback][utilityFetchTaggedLogs] ├─ syncTaggedLogs: ${t_sync_logs_end - t_sync_logs_start}ms (${(
+        ((t_sync_logs_end - t_sync_logs_start) / (t_end - t_start)) *
+        100
+      ).toFixed(1)}%)`,
+    );
+    perfLog.log(
+      `[Perf][OracleCallback][utilityFetchTaggedLogs] └─ syncNoteNullifiers: ${
+        t_sync_nullifiers_end - t_sync_nullifiers_start
+      }ms (${(((t_sync_nullifiers_end - t_sync_nullifiers_start) / (t_end - t_start)) * 100).toFixed(1)}%)`,
+    );
   }
 
   public async utilityValidateEnqueuedNotesAndEvents(
@@ -281,11 +302,14 @@ export class UtilityExecutionOracle implements IMiscOracle, IUtilityExecutionOra
       throw new Error(`Got a note validation request from ${contractAddress}, expected ${this.contractAddress}`);
     }
 
+    const t_start = Date.now();
     await this.executionDataProvider.validateEnqueuedNotesAndEvents(
       contractAddress,
       noteValidationRequestsArrayBaseSlot,
       eventValidationRequestsArrayBaseSlot,
     );
+    const t_end = Date.now();
+    perfLog.log(`[Perf][OracleCallback][utilityValidateEnqueuedNotesAndEvents]: ${t_end - t_start}ms`);
   }
 
   public async utilityBulkRetrieveLogs(

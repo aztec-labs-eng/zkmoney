@@ -86,15 +86,10 @@ export const TransactionCompletionModal = ({
         Visibility.PRIVATE, // destination view
       )
 
-      console.log("result: ", result)
+      // console.log("result: ", result)
       if (result) {
         // Transaction submitted, now mining
-        console.log("[TransactionCompletionModal] Emitting mining stage start")
-        provingProgress.emitStageStart("mining")
-
-        // Small delay to ensure UI updates before awaiting txPromise
-        await new Promise((resolve) => setTimeout(resolve, 100))
-
+        // Note: mining stage-start is already emitted by pxe.ts, no need to emit again
         console.log("[TransactionCompletionModal] Waiting for transaction to mine...")
         // Wait for the transaction to actually complete
         await result.txPromise
@@ -201,8 +196,8 @@ export const TransactionCompletionModal = ({
         )}
       </View>
 
-      {/* Proving Progress Toast */}
-      {transactionState === TransactionEnum.Sending && <ProvingProgressToast />}
+      {/* Proving Progress Toast - Always rendered so it can catch all events from the start */}
+      <ProvingProgressToast />
     </>
   )
 

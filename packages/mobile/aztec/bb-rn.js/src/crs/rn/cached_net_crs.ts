@@ -70,7 +70,7 @@ export class CachedNetCrs {
       const tStart = Date.now();
 
       // Let native code handle everything (deserialize + init)
-      await this.api.srsInitSrsFromBundle(bundlePath, this.numPoints);
+      await this.api.srsInitSrs(bundlePath, this.numPoints);
 
       const tEnd = Date.now();
       // console.log(
@@ -325,7 +325,7 @@ export class CachedNetGrumpkinCrs {
       const tStart = Date.now();
 
       // Let native code handle everything (deserialize + init)
-      await this.api.srsInitGrumpkinSrsFromBundle(bundlePath, this.numPoints);
+      await this.api.srsInitGrumpkinSrs(bundlePath, this.numPoints);
 
       const tEnd = Date.now();
       // console.log(

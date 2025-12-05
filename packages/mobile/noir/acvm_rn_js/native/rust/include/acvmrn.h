@@ -9,14 +9,10 @@
 extern "C" {
 #endif
 
-// Legacy Promise bridge APIs (DEPRECATED - use JSI APIs instead)
-char* acvm_exec_protocol(const unsigned char* acir_ptr, size_t acir_len, const char* witness_json);
-char* acvm_begin_user(const unsigned char* acir_ptr, size_t acir_len, const char* witness_json);
-char* acvm_resume_user(const char* token_cstr, const char* responses_json);
-void  acvm_free_cstr(char* s);
-
+// ============================================================================
 // JSI-optimized APIs (zero-copy ArrayBuffer communication)
 // All MessagePack-encoded for efficiency
+// ============================================================================
 
 /**
  * Execute protocol circuit with JSI (zero-copy)
@@ -24,7 +20,7 @@ void  acvm_free_cstr(char* s);
  * @param acir_len ACIR bytecode length
  * @param witness_msgpack_ptr MessagePack-encoded witness map [[index, hex_value], ...]
  * @param witness_msgpack_len MessagePack length
- * @param result_msgpack_ptr Output: MessagePack-encoded result {witness: [[index, hex_value], ...], durationMs: number}
+ * @param result_msgpack_ptr Output: MessagePack-encoded result {witnessBinary: bytes, durationMs: number}
  * @param result_msgpack_len Output: MessagePack length
  * @return true on success, false on error
  */
@@ -85,5 +81,3 @@ void acvm_free_buffer(uint8_t* ptr, size_t len);
 #endif
 
 #endif /* ACVMRN_H */
-
-

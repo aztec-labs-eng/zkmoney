@@ -44,7 +44,7 @@ impl Srs {
 }
 
 /// Initialize BN254 SRS from a bundled .local file
-pub fn init_srs_from_bundle(path: &str, num_points: u32) -> Result<(), String> {
+pub fn init_srs(path: &str, num_points: u32) -> Result<(), String> {
     // println!("[local_srs] Loading BN254 SRS from bundle: {}", path);
     
     let srs = Srs::from_file(path)?
@@ -66,12 +66,12 @@ pub fn init_srs_from_bundle(path: &str, num_points: u32) -> Result<(), String> {
         );
     }
     
-    // println!("[local_srs] ✅ BN254 SRS initialized from bundle");
+    // println!("[local_srs] ✅ BN254 SRS initialized");
     Ok(())
 }
 
 /// Initialize Grumpkin SRS from a bundled .local file
-pub fn init_grumpkin_srs_from_bundle(path: &str, num_points: u32) -> Result<(), String> {
+pub fn init_grumpkin_srs(path: &str, num_points: u32) -> Result<(), String> {
     // println!("[local_srs] Loading Grumpkin SRS from bundle: {}", path);
     
     let srs = Srs::from_file(path)?
@@ -91,7 +91,7 @@ pub fn init_grumpkin_srs_from_bundle(path: &str, num_points: u32) -> Result<(), 
         );
     }
     
-    // println!("[local_srs] ✅ Grumpkin SRS initialized from bundle");
+    // println!("[local_srs] ✅ Grumpkin SRS initialized");
     Ok(())
 }
 

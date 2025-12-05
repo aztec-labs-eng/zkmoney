@@ -56,10 +56,8 @@
     "./proving-progress": "./dest/proving-progress/index.js"
   },
   "scripts": {
-    "build": "pnpm --prefix ../bb-rn.js build && pnpm clean && npx tsc",
+    "build": "pnpm clean && npx tsc",
     "build:dev": "tsc -b --watch",
-    "build:bb": "pnpm --prefix ../bb-rn.js build",
-    "build:sdk": "pnpm --prefix ../aztec-contracts build && pnpm update @obsidion/sdk",
     "clean": "rm -rf ./dest .tsbuildinfo",
     "generate": "true",
     "test": "NODE_OPTIONS='--experimental-vm-modules --no-warnings' jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}"

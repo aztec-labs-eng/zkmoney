@@ -26,7 +26,7 @@ export const ProvingProgressToast = () => {
   // Listen to proving progress events
   useEffect(() => {
     const handleStageStart = ({ stage, startTime }: { stage: ProvingStage; startTime: number }) => {
-      console.log(`[ProvingProgressToast] Stage started: ${stage}`)
+      // console.log(`[ProvingProgressToast] Stage started: ${stage}`)
       setProvingStage(stage)
       setStageStartTime(startTime)
       setElapsedSeconds(0)
@@ -43,7 +43,7 @@ export const ProvingProgressToast = () => {
     }
 
     const handleStageComplete = ({ stage }: { stage: ProvingStage }) => {
-      console.log(`[ProvingProgressToast] Stage completed: ${stage}`)
+      // console.log(`[ProvingProgressToast] Stage completed: ${stage}`)
 
       // Only fade out after the final "mining" stage completes
       if (stage === "mining") {

@@ -124,7 +124,8 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
       return
     }
 
-    console.log("loadAssets w/ options: ", options)
+    const { tokenService: _, ...optionsToLog } = options
+    console.log("loadAssets w/ options: ", optionsToLog)
     bypassLoadingCheckCounter += bypassLoadingCheck ? 1 : 0
     const currentBypassLoadingCheckCounter = bypassLoadingCheckCounter
     setAssetsLoading(true)

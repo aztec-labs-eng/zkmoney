@@ -9,6 +9,8 @@ import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createLogger } from "@aztec/foundation/log"
 import { isBrowserEnvironment } from "src/utils"
+import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
+import type { AztecAsyncKVStore } from "@aztec/kv-store"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
@@ -21,7 +23,10 @@ interface AztecContextProps {
   networks: NetworkConfig[]
   setNetworks: (networks: NetworkConfig[]) => void
   // setPXE: (pxe: PXE | null) => void
-  initializePXE: () => Promise<PXE | undefined>
+  initializePXE: (
+    prover?: PrivateKernelProver,
+    store?: AztecAsyncKVStore,
+  ) => Promise<PXE | undefined>
 }
 
 type NetworkStatus = "stable" | "unstable"
@@ -54,7 +59,13 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
   }, [])
 
   // Create a separate function to initialize PXE that can be called directly
-  const initializePXE = async () => {
+  // For mobile:
+  // - Pass a PrivateKernelProver (e.g., BBRNPrivateKernelProver from @obsidion/aztec-react-native-prover)
+  // - Pass a store (e.g., OPSqliteKVStore from @obsidion/aztec-sqlite-store)
+  const initializePXE = async (
+    customProver?: PrivateKernelProver,
+    customStore?: AztecAsyncKVStore,
+  ) => {
     // if (pxe) return // Already initialized
 
     if (obsidionWallet) return // Already initialized
@@ -93,12 +104,17 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         })
 
         // Enable loggers to see detailed timing information
+        // For mobile:
+        // - customProver should be BBRNPrivateKernelProver from @obsidion/aztec-react-native-prover
+        // - customStore should be OPSqliteKVStore from @obsidion/aztec-sqlite-store
         const obsidionWallet = await ObsidionWallet.create(node, pxeConfig, {
           loggers: {
             pxe: createLogger("pxe"),
             store: createLogger("pxe:store"),
-            prover: createLogger("pxe:prover"), // This shows witness generation timing *somehow it doesnt work now
+            prover: createLogger("pxe:prover"),
           },
+          prover: customProver,
+          store: customStore,
         })
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)

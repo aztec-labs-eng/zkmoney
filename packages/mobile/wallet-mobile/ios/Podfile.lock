@@ -1902,8 +1902,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
-  acvm-rn: 29e004b9e604ea1afe086e544fc84220d7ed9610
-  bb-rn: 8330596e3c306c472499022f2b9540243cf68537
+  acvm-rn: 2e2e9659795a090d1c7e49eb1763c223f34530a7
+  bb-rn: a100930e54631eec35085ec624530b815d95fee1
   boost: d3f49c53809116a5d38da093a8aa78bf551aed09
   DoubleConversion: 76ab83afb40bddeeee456813d9c04f67f78771b5
   EASClient: 95592393d6d1e60609f0afb373191d918c687b98
@@ -1927,7 +1927,7 @@ SPEC CHECKSUMS:
   fmt: 4c2741a687cc09f0634a2e2c72a838b99f1ff120
   glog: fdfdfe5479092de0c4bdbebedd9056951f092c4f
   hermes-engine: 8c1577f3fdb849cbe7729c2e7b5abc4b845e88f8
-  noirc-abi-rn: 8c8f6a85ebb429bf9a7e53a6f0146a4bffe18511
+  noirc-abi-rn: c223ea952c6453206834bc43e9e7dce8916e8fa4
   op-sqlite: 1bd5163741adc98c32bd2063d5f328838996cec3
   OpenSSL-Universal: 6082b0bf950e5636fe0d78def171184e2b3899c2
   RCT-Folly: 5dc73daec3476616d19e8a53f0156176f7b55461

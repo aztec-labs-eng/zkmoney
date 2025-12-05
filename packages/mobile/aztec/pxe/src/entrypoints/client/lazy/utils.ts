@@ -1,29 +1,14 @@
-import { BBRNPrivateKernelProver } from '@aztec/bb-prover/client/rn';
+import { BBWASMLazyPrivateKernelProver } from '@aztec/bb-prover/client/wasm/lazy';
 import { randomBytes } from '@aztec/foundation/crypto';
 import { createLogger } from '@aztec/foundation/log';
-import { createStore } from '@aztec/kv-store/sqlite';
-import { NativeACVMSimulator } from '@aztec/simulator/client';
+import { createStore } from '@aztec/kv-store/indexeddb';
+import { LazyProtocolContractsProvider } from '@aztec/protocol-contracts/providers/lazy';
+import { ACVMRNSimulator } from '@aztec/simulator/client';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 
 import type { PXEConfig } from '../../../config/index.js';
 import { PXE } from '../../../pxe.js';
 import type { PXECreationOptions } from '../../pxe_creation_options.js';
-import {
-  type ProtocolContract,
-  type ProtocolContractName,
-  type ProtocolContractsProvider,
-  ProtocolContractAddress,
-  ProtocolContractSalt,
-} from '@aztec/protocol-contracts';
-import type { ContractArtifact } from '@aztec/stdlib/abi';
-import { getContractClassFromArtifact, getContractInstanceFromInstantiationParams } from '@aztec/stdlib/contract';
-
-import { AuthRegistryArtifact } from '@aztec/protocol-contracts/auth-registry';
-import { ContractInstanceRegistryArtifact } from '@aztec/protocol-contracts/instance-registry';
-import { ContractClassRegistryArtifact } from '@aztec/protocol-contracts/class-registry';
-import { MultiCallEntrypointArtifact } from '@aztec/protocol-contracts/multi-call-entrypoint';
-import { FeeJuiceArtifact } from '@aztec/protocol-contracts/fee-juice';
-import { RouterArtifact } from '@aztec/protocol-contracts/router';
 
 /**
  * Create and start an PXE instance with the given AztecNode.
@@ -58,52 +43,16 @@ export async function createPXE(
 
   const store = options.store ?? (await createStore('pxe_data', configWithContracts, storeLogger));
 
-  const simulator = new NativeACVMSimulator();
+  const simulator = new ACVMRNSimulator();
   const proverLogger = loggers.prover
     ? loggers.prover
     : createLogger('pxe:bb:wasm:bundle' + (logSuffix ? `:${logSuffix}` : ''));
 
-  const prover = options.prover ?? new BBRNPrivateKernelProver(simulator, proverLogger);
+  const prover = options.prover ?? new BBWASMLazyPrivateKernelProver(simulator, 16, proverLogger);
 
-  // const protocolContractsProvider = new LazyProtocolContractsProvider();
-  const protocolContractsProvider = new StaticProtocolContractsProvider();
+  const protocolContractsProvider = new LazyProtocolContractsProvider();
 
   const pxeLogger = loggers.pxe ? loggers.pxe : createLogger('pxe:service' + (logSuffix ? `:${logSuffix}` : ''));
   const pxe = await PXE.create(aztecNode, store, prover, simulator, protocolContractsProvider, config, pxeLogger);
   return pxe;
-}
-
-class StaticProtocolContractsProvider implements ProtocolContractsProvider {
-  getProtocolContractArtifact(name: ProtocolContractName): Promise<ProtocolContract> {
-    switch (name) {
-      case 'AuthRegistry':
-        return makeProtocolContract('AuthRegistry', AuthRegistryArtifact);
-      case 'ContractInstanceRegistry':
-        return makeProtocolContract('ContractInstanceRegistry', ContractInstanceRegistryArtifact);
-      case 'ContractClassRegistry':
-        return makeProtocolContract('ContractClassRegistry', ContractClassRegistryArtifact);
-      case 'MultiCallEntrypoint':
-        return makeProtocolContract('MultiCallEntrypoint', MultiCallEntrypointArtifact);
-      case 'FeeJuice':
-        return makeProtocolContract('FeeJuice', FeeJuiceArtifact);
-      case 'Router':
-        return makeProtocolContract('Router', RouterArtifact);
-      default:
-        throw new Error(`Unknown protocol contract name: ${name}`);
-    }
-  }
-}
-
-async function makeProtocolContract(name: ProtocolContractName, artifact: ContractArtifact): Promise<ProtocolContract> {
-  const address = ProtocolContractAddress[name];
-  const salt = ProtocolContractSalt[name];
-  // TODO(@spalladino): This computes the contract class from the artifact twice.
-  const contractClass = await getContractClassFromArtifact(artifact);
-  const instance = await getContractInstanceFromInstantiationParams(artifact, { salt });
-  return {
-    instance: { ...instance, address },
-    contractClass,
-    artifact,
-    address,
-  };
 }

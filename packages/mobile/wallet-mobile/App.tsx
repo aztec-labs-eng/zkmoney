@@ -1,12 +1,6 @@
 // ============================================================================
 // CRITICAL: Polyfills are loaded in index.ts BEFORE this file
 // ============================================================================
-// Apply schema validation fix BEFORE any @aztec imports
-import { verifySchemaFixApplied } from "./src/patches/schemaFix"
-
-console.log("🔍 [App.tsx] Verifying schema fix...")
-verifySchemaFixApplied()
-console.log("✅ [App.tsx] Schema fix verified")
 
 import React, { useEffect } from "react"
 import { NavigationContainer } from "@react-navigation/native"
@@ -21,6 +15,12 @@ import {
   useAztecContext,
   useStorageContext,
 } from "@obsidion/front-core"
+
+// Import React Native native prover and SQLite store
+import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
+import { ACVMRNSimulator } from "@aztec/simulator/client"
+import { createStore } from "@obsidion/aztec-sqlite-store"
+import { createLogger } from "@aztec/foundation/log"
 
 // Import storage adapters
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
@@ -56,13 +56,22 @@ function AppInner() {
   useEffect(() => {
     const initPXE = async () => {
       if (currentNetwork !== null) {
-        console.log("🔧 [App.tsx] Initializing PXE...")
-        await initializePXE()
-        // const pxe = await initializePXE()
-        // if (pxe) {
-        //   setPXE(pxe)
-        //   console.log("✅ [App.tsx] PXE initialized")
-        // }
+        console.log("🔧 [App.tsx] Initializing PXE with native prover and SQLite store...")
+
+        // Create React Native native prover for efficient proof generation
+        const simulator = new ACVMRNSimulator()
+        const prover = new BBRNPrivateKernelProver(simulator)
+
+        // Create SQLite store for React Native (replaces IndexedDB which doesn't exist in RN)
+        const storeLogger = createLogger("pxe:store:sqlite")
+        const store = await createStore(
+          "pxe_data",
+          { dataDirectory: currentNetwork.name },
+          storeLogger,
+        )
+
+        await initializePXE(prover, store)
+        console.log("✅ [App.tsx] PXE initialized with native prover and SQLite store")
       }
     }
     initPXE()

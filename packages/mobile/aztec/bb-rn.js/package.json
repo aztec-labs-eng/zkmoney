@@ -1,7 +1,7 @@
 {
   "name": "@aztec/bb.js",
   "version": "0.1.0",
-  "description": "A React Native library that exposes bb methods for react-native environment through bb-swift.",
+  "description": "React Native JSI bindings for Barretenberg cryptographic library (iOS only)",
   "type": "module",
   "main": "./dest/index.js",
   "types": "./dest/index.d.ts",
