@@ -73,11 +73,14 @@ patterns.
 
 **Key components:**
 
-- **JSI (JavaScript Interface)**: Zero-copy data transfer between JavaScript and native code
-- **bb-rn.js**: Handles msgpack parsing and data preparation in Rust
-- **bb_rs**: Rust FFI layer that calls C++ Barretenberg via bindings (upstream:
+- **JSI (JavaScript Interface)**: React Native's low-level interface for synchronous, zero-copy
+  communication between JavaScript and native code
+- **bb-rn.js**: TypeScript/Rust hybrid that handles msgpack parsing and data preparation before
+  calling native code
+- **bb_rs**: Rust FFI layer that calls C++ Barretenberg via bindings (see
   [zkpassport/aztec-packages](https://github.com/zkpassport/aztec-packages/tree/pr/obsidion-mobile-devnet/barretenberg/bb_rs))
-- **acvm_rn_js / noirc_abi_rn**: Pure Rust implementations from noir-lang
+- **acvm_rn_js / noirc_abi_rn**: Native JSI replacements for the upstream WASM packages, built on
+  the same underlying Rust crates from noir-lang
 
 Note: `bb-rn.js` and `bb_rs` could potentially be merged into a single crate in the future.
 
