@@ -10,30 +10,60 @@ For build instructions, see [docs/QUICK_START.md](./docs/QUICK_START.md).
 
 ## Architecture Overview
 
+The core challenge of bringing Aztec to mobile is **WASM elimination**. The Aztec stack relies
+heavily on WebAssembly for cryptographic operations, but WASM execution in React Native is either
+unsupported or prohibitively slow. Three critical packages—`@aztec/noir-acvm_js`,
+`@aztec/noir-noirc_abi`, and `@aztec/bb.js`—ship with WASM binaries that power circuit execution,
+ABI encoding, and zero-knowledge proving respectively.
+
+Among these, `@aztec/bb.js` (Barretenberg) is the most performance-critical. It handles all proving
+operations: generating client IVC proofs for private kernel circuits, computing cryptographic
+primitives like Poseidon hashes and Pedersen commitments, and performing elliptic curve operations
+on BN254 and Grumpkin curves. Running these operations through a WASM interpreter would make proving
+times impractical for mobile users—what takes seconds natively could take minutes or timeout
+entirely.
+
+Our solution replaces WASM with **native Rust implementations exposed via JSI (JavaScript
+Interface)**. JSI enables zero-copy data transfer between JavaScript and native code, eliminating
+the serialization overhead that would otherwise bottleneck cryptographic operations. For `bb.js`, we
+created `bb-rn.js` which bridges to `bb_rs`—a Rust FFI layer that calls the C++ Barretenberg library
+directly. For the Noir packages, we leverage the existing Rust implementations from `noir-lang`
+(`acvm` and `noirc_abi`) and expose them through `acvm_rn_js` and `noirc_abi_rn`.
+
+Beyond WASM replacement, we also developed a **mobile-compatible key-value store** implementing
+Aztec's `AztecAsyncKVStore` interface. The upstream PXE uses LMDB for persistence, which isn't
+available on mobile. Our `aztec-sqlite-store` package provides an equivalent implementation backed
+by SQLite (via `op-sqlite`), enabling the PXE to persist notes, nullifiers, and synchronization
+state on-device.
+
+The result is a fully native Aztec proving stack that runs entirely on-device, maintaining the same
+privacy guarantees as the web wallet while achieving performance suitable for mobile interaction
+patterns.
+
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                  Wallet Mobile (React Native)               │
-└─────────────────────────────────────────────────────────────┘
-                            │
-┌─────────────────────────────────────────────────────────────┐
-│                     PXE Service (On-Device)                 │
-│  createPXE(node, config, { prover, store })  ← injected     │
-└─────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────────┐
+│                         Wallet Mobile (React Native)                          │
+└───────────────────────────────────────────────────────────────────────────────┘
+                                       │
+┌───────────────────────────────────────────────────────────────────────────────┐
+│                           PXE Service (On-Device)                             │
+│            createPXE(node, config, { prover, store })  ← injected             │
+└───────────────────────────────────────────────────────────────────────────────┘
+          │                    │                    │                    │
+┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐  ┌─────────────┐
+│  BBRNPrivate     │  │  ACVMRNSimulator │  │  NoircAbiRN      │  │ OPSqliteKV  │
+│  KernelProver    │  │                  │  │                  │  │ Store       │
+└──────────────────┘  └──────────────────┘  └──────────────────┘  └─────────────┘
           │                    │                    │
-┌──────────────────┐  ┌──────────────────┐  ┌────────────────┐
-│  BBRNPrivate     │  │  ACVMRNSimulator │  │  OPSqliteKV    │
-│  KernelProver    │  │                  │  │  Store         │
-└──────────────────┘  └──────────────────┘  └────────────────┘
-          │                    │
-┌──────────────────┐  ┌──────────────────┐
-│  bb-rn.js        │  │  acvm_rn_js      │
-│  (JSI → Rust)    │  │  (JSI → Rust)    │
-└──────────────────┘  └──────────────────┘
-          │                    │
-┌──────────────────┐  ┌──────────────────┐
-│  bb_rs           │  │  ACVM Rust       │
-│  (Rust FFI)      │  │  (noir-lang)     │
-└──────────────────┘  └──────────────────┘
+┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐
+│  bb-rn.js        │  │  acvm_rn_js      │  │  noirc_abi_rn    │
+│  (JSI → Rust)    │  │  (JSI → Rust)    │  │  (JSI → Rust)    │
+└──────────────────┘  └──────────────────┘  └──────────────────┘
+          │                    │                    │
+┌──────────────────┐  ┌────────────────────────────────────────┐
+│  bb_rs           │  │           noir-lang (Rust)             │
+│  (Rust FFI)      │  │         acvm    │    noirc_abi         │
+└──────────────────┘  └────────────────────────────────────────┘
           │
 ┌──────────────────┐
 │  Barretenberg    │
