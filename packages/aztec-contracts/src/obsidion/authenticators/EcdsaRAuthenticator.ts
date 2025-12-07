@@ -102,28 +102,48 @@ export class EcdsaRAuthenticator implements ObsidionAuthenticatorInterface {
    * 3. Contract verifies: sha256(outer_hash.to_be_bytes()) with secp256r1
    */
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-    console.log("[ECDSA R256] createAuthWit...")
-    console.log("messageHash: ", messageHash.toString())
+    console.log("[ECDSA R256] ➡️ createAuthWit() called")
+    console.log("[ECDSA R256] messageHash:", messageHash.toString())
+    console.log("[ECDSA R256] keyAlias:", this.keyAlias)
+    console.log("[ECDSA R256] signer:", this.signer ? "available" : "NOT available")
 
-    // Sign using external signer (Secure Enclave)
-    const signature = await this.signer.sign(this.keyAlias, messageHash.toString())
+    try {
+      // Sign using external signer (Secure Enclave)
+      console.log("[ECDSA R256] Calling signer.sign()...")
+      const signature = await this.signer.sign(this.keyAlias, messageHash.toString())
+      console.log("[ECDSA R256] ✅ signer.sign() returned")
+      console.log("[ECDSA R256] signature.r:", signature.r?.substring(0, 16) + "...")
+      console.log("[ECDSA R256] signature.s:", signature.s?.substring(0, 16) + "...")
 
-    // Convert signature to witness format
-    const rBytes = Buffer.from(signature.r, "hex")
-    const sBytes = Buffer.from(signature.s, "hex")
+      // Convert signature to witness format
+      const rBytes = Buffer.from(signature.r, "hex")
+      const sBytes = Buffer.from(signature.s, "hex")
+      console.log("[ECDSA R256] rBytes length:", rBytes.length)
+      console.log("[ECDSA R256] sBytes length:", sBytes.length)
 
-    // Witness format: [module_address, ...signature_r, ...signature_s]
-    const signatureArray: Fr[] = []
-    for (const byte of rBytes) {
-      signatureArray.push(new Fr(byte))
+      // Witness format: [module_address, ...signature_r, ...signature_s]
+      const signatureArray: Fr[] = []
+      for (const byte of rBytes) {
+        signatureArray.push(new Fr(byte))
+      }
+      for (const byte of sBytes) {
+        signatureArray.push(new Fr(byte))
+      }
+      console.log("[ECDSA R256] signatureArray length:", signatureArray.length)
+
+      const witness: Witness = padWitness([this.moduleAddress.toField(), ...signatureArray])
+      console.log("[ECDSA R256] ✅ AuthWitness created")
+
+      return new AuthWitness(messageHash, witness)
+    } catch (error) {
+      console.error("[ECDSA R256] ❌ createAuthWit failed:", error)
+      if (error instanceof Error) {
+        console.error("[ECDSA R256] Error name:", error.name)
+        console.error("[ECDSA R256] Error message:", error.message)
+        console.error("[ECDSA R256] Error stack:", error.stack)
+      }
+      throw error
     }
-    for (const byte of sBytes) {
-      signatureArray.push(new Fr(byte))
-    }
-
-    const witness: Witness = padWitness([this.moduleAddress.toField(), ...signatureArray])
-
-    return new AuthWitness(messageHash, witness)
   }
 
   rotate(newPublicKey: EcdsaR256PublicKey) {

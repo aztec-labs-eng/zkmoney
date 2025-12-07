@@ -1,5 +1,7 @@
-import { NativeModules, Platform } from "react-native"
-import type { ISecureEnclaveModule, P256PublicKey, P256Signature } from "./types.js"
+import { Platform, NativeModules } from "react-native"
+import type { P256PublicKey, P256Signature } from "./types.js"
+
+const LOG_PREFIX = "[SecureEnclave]"
 
 const LINKING_ERROR =
   `The package '@obsidion/react-native-p256' doesn't seem to be linked. Make sure: \n\n` +
@@ -7,23 +9,60 @@ const LINKING_ERROR =
   "- You rebuilt the app after installing the package\n" +
   "- You are not using Expo Go (this package requires a custom dev client)"
 
-/**
- * Native module proxy that throws helpful error if not linked
- */
-const SecureEnclaveModule: ISecureEnclaveModule = NativeModules.SecureEnclaveP256Module
-  ? NativeModules.SecureEnclaveP256Module
-  : new Proxy(
-      {},
-      {
-        get() {
-          throw new Error(LINKING_ERROR)
-        },
-      },
-    )
+// Initialize JSI module (like bb-rn pattern)
+let jsiInstalled = false
+
+console.log(`${LOG_PREFIX} 🚀 Module initialization starting...`)
+console.log(`${LOG_PREFIX} Platform: ${Platform.OS}`)
+
+try {
+  console.log(`${LOG_PREFIX} Checking NativeModules.SecureEnclaveP256...`)
+  const SecureEnclaveP256 = NativeModules.SecureEnclaveP256
+  console.log(
+    `${LOG_PREFIX} NativeModules.SecureEnclaveP256:`,
+    SecureEnclaveP256 ? "found" : "NOT FOUND",
+  )
+
+  if (SecureEnclaveP256) {
+    console.log(`${LOG_PREFIX} Calling install()...`)
+    const result = SecureEnclaveP256.install()
+    console.log(`${LOG_PREFIX} install() returned:`, result)
+    jsiInstalled = result === true
+    if (jsiInstalled) {
+      console.log(`${LOG_PREFIX} ✅ JSI bindings installed successfully`)
+      console.log(
+        `${LOG_PREFIX} globalThis.__secureEnclave:`,
+        (globalThis as any).__secureEnclave ? "available" : "NOT available",
+      )
+    } else {
+      console.error(`${LOG_PREFIX} ❌ JSI install() returned false`)
+    }
+  } else {
+    console.error(`${LOG_PREFIX} ❌ NativeModules.SecureEnclaveP256 not found`)
+    console.log(`${LOG_PREFIX} Available NativeModules:`, Object.keys(NativeModules))
+  }
+} catch (error) {
+  console.error(`${LOG_PREFIX} ❌ Error during JSI initialization:`, error)
+  if (error instanceof Error) {
+    console.error(`${LOG_PREFIX} Error name:`, error.name)
+    console.error(`${LOG_PREFIX} Error message:`, error.message)
+    console.error(`${LOG_PREFIX} Error stack:`, error.stack)
+  }
+}
+
+// JSI bridge reference (installed on globalThis.__secureEnclave)
+const jsi = (globalThis as any).__secureEnclave as
+  | {
+      createKeyPair(alias: string): Promise<{ publicKey: string }>
+      fetchPublicKey(alias: string): Promise<{ publicKey: string }>
+      deleteKeyPair(alias: string): Promise<boolean>
+      sign(alias: string, messageHex: string): Promise<{ r: string; s: string }>
+      hasKey(alias: string): Promise<boolean>
+    }
+  | undefined
 
 /**
  * DER prefix for P-256 public keys (SubjectPublicKeyInfo format)
- * This prefix identifies the key as a P-256 EC public key
  */
 const DER_PREFIX = "3059301306072a8648ce3d020106082a8648ce3d03010703420004"
 
@@ -38,19 +77,31 @@ function isDERPubKey(pubKeyHex: string): boolean {
  * Parse DER-encoded public key to extract X and Y coordinates
  */
 function parseDERPublicKey(pubKeyHex: string): P256PublicKey {
+  console.log(`${LOG_PREFIX} parseDERPublicKey called`)
+  console.log(`${LOG_PREFIX} pubKeyHex length:`, pubKeyHex?.length)
+  console.log(`${LOG_PREFIX} pubKeyHex prefix:`, pubKeyHex?.substring(0, 20) + "...")
+
   if (!isDERPubKey(pubKeyHex)) {
+    console.error(`${LOG_PREFIX} ❌ Invalid DER format`)
+    console.error(`${LOG_PREFIX} Expected prefix:`, DER_PREFIX)
+    console.error(`${LOG_PREFIX} Expected length:`, DER_PREFIX.length + 128)
     throw new Error("Invalid DER public key format")
   }
 
   const rawKey = pubKeyHex.substring(DER_PREFIX.length)
   if (rawKey.length !== 128) {
+    console.error(`${LOG_PREFIX} ❌ Invalid raw key length:`, rawKey.length)
     throw new Error("Invalid public key length")
   }
 
-  return {
+  const result = {
     publicKeyX: rawKey.substring(0, 64),
     publicKeyY: rawKey.substring(64),
   }
+  console.log(`${LOG_PREFIX} ✅ Parsed public key X:`, result.publicKeyX.substring(0, 16) + "...")
+  console.log(`${LOG_PREFIX} ✅ Parsed public key Y:`, result.publicKeyY.substring(0, 16) + "...")
+
+  return result
 }
 
 /**
@@ -78,100 +129,182 @@ export function bytesToHex(bytes: Uint8Array | number[]): string {
 }
 
 /**
+ * Ensure JSI is available, throw if not
+ */
+function ensureJSI(): NonNullable<typeof jsi> {
+  console.log(`${LOG_PREFIX} ensureJSI() called`)
+  console.log(`${LOG_PREFIX} jsiInstalled:`, jsiInstalled)
+  console.log(`${LOG_PREFIX} jsi object:`, jsi ? "available" : "NOT available")
+
+  if (jsi) {
+    console.log(`${LOG_PREFIX} JSI methods available:`, Object.keys(jsi))
+  }
+
+  if (!jsi) {
+    console.error(`${LOG_PREFIX} ❌ JSI not available, throwing LINKING_ERROR`)
+    throw new Error(LINKING_ERROR)
+  }
+  return jsi
+}
+
+/**
  * Secure Enclave API for P256 key management and signing
- *
- * Uses iOS CryptoKit's SecureEnclave.P256.Signing.PrivateKey for
- * hardware-backed key storage with biometric protection.
  */
 export const SecureEnclave = {
   /**
    * Create a new P256 key pair in the Secure Enclave
-   * @param alias - Unique identifier for the key pair
-   * @returns Public key coordinates (X, Y) as hex strings
    */
   async createKeyPair(alias: string): Promise<P256PublicKey> {
+    console.log(`${LOG_PREFIX} ➡️ createKeyPair() called with alias:`, alias)
+
     if (Platform.OS !== "ios") {
+      console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
       throw new Error("SecureEnclave is only available on iOS")
     }
 
-    const result = await SecureEnclaveModule.createKeyPair(alias)
+    try {
+      const secureEnclave = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native createKeyPair...`)
+      const result = await secureEnclave.createKeyPair(alias)
+      console.log(
+        `${LOG_PREFIX} Native createKeyPair returned:`,
+        result ? "success" : "null/undefined",
+      )
+      console.log(
+        `${LOG_PREFIX} result.publicKey:`,
+        result?.publicKey ? `${result.publicKey.substring(0, 30)}...` : "missing",
+      )
 
-    // Native module returns DER-encoded public key
-    if (typeof result === "object" && "publicKey" in result) {
-      return parseDERPublicKey((result as { publicKey: string }).publicKey)
+      const parsed = parseDERPublicKey(result.publicKey)
+      console.log(`${LOG_PREFIX} ✅ createKeyPair completed successfully`)
+      return parsed
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ createKeyPair failed:`, error)
+      if (error instanceof Error) {
+        console.error(`${LOG_PREFIX} Error name:`, error.name)
+        console.error(`${LOG_PREFIX} Error message:`, error.message)
+        console.error(`${LOG_PREFIX} Error stack:`, error.stack)
+      }
+      throw error
     }
-
-    return result
   },
 
   /**
    * Fetch the public key for an existing key pair
-   * @param alias - Key pair identifier
-   * @returns Public key coordinates (X, Y) as hex strings
    */
   async fetchPublicKey(alias: string): Promise<P256PublicKey> {
+    console.log(`${LOG_PREFIX} ➡️ fetchPublicKey() called with alias:`, alias)
+
     if (Platform.OS !== "ios") {
+      console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
       throw new Error("SecureEnclave is only available on iOS")
     }
 
-    const result = await SecureEnclaveModule.fetchPublicKey(alias)
+    try {
+      const secureEnclave = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native fetchPublicKey...`)
+      const result = await secureEnclave.fetchPublicKey(alias)
+      console.log(`${LOG_PREFIX} Native fetchPublicKey returned`)
 
-    // Native module returns DER-encoded public key
-    if (typeof result === "object" && "publicKey" in result) {
-      return parseDERPublicKey((result as { publicKey: string }).publicKey)
+      const parsed = parseDERPublicKey(result.publicKey)
+      console.log(`${LOG_PREFIX} ✅ fetchPublicKey completed successfully`)
+      return parsed
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ fetchPublicKey failed:`, error)
+      if (error instanceof Error) {
+        console.error(`${LOG_PREFIX} Error name:`, error.name)
+        console.error(`${LOG_PREFIX} Error message:`, error.message)
+      }
+      throw error
     }
-
-    return result
   },
 
   /**
    * Delete a key pair from the Secure Enclave
-   * @param alias - Key pair identifier
-   * @returns true if deletion was successful
    */
   async deleteKeyPair(alias: string): Promise<boolean> {
+    console.log(`${LOG_PREFIX} ➡️ deleteKeyPair() called with alias:`, alias)
+
     if (Platform.OS !== "ios") {
+      console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
       throw new Error("SecureEnclave is only available on iOS")
     }
 
-    return SecureEnclaveModule.deleteKeyPair(alias)
+    try {
+      const secureEnclave = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native deleteKeyPair...`)
+      const result = await secureEnclave.deleteKeyPair(alias)
+      console.log(`${LOG_PREFIX} ✅ deleteKeyPair returned:`, result)
+      return result
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ deleteKeyPair failed:`, error)
+      if (error instanceof Error) {
+        console.error(`${LOG_PREFIX} Error name:`, error.name)
+        console.error(`${LOG_PREFIX} Error message:`, error.message)
+      }
+      throw error
+    }
   },
 
   /**
    * Sign a message using the Secure Enclave
-   *
-   * The native module uses CryptoKit which internally:
-   * 1. Hashes the message with SHA256
-   * 2. Signs with ECDSA P-256
-   *
-   * @param alias - Key pair identifier
-   * @param messageHex - Message to sign as hex string (with or without 0x prefix)
-   * @returns Signature (r, s) as hex strings, normalized to low-S form
    */
   async sign(alias: string, messageHex: string): Promise<P256Signature> {
+    console.log(`${LOG_PREFIX} ➡️ sign() called with alias:`, alias)
+    console.log(`${LOG_PREFIX} messageHex length:`, messageHex?.length)
+    console.log(`${LOG_PREFIX} messageHex:`, messageHex?.substring(0, 20) + "...")
+
     if (Platform.OS !== "ios") {
+      console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
       throw new Error("SecureEnclave is only available on iOS")
     }
 
-    // Remove 0x prefix if present
     const cleanHex = messageHex.startsWith("0x") ? messageHex.slice(2) : messageHex
+    console.log(`${LOG_PREFIX} cleanHex length:`, cleanHex.length)
 
-    const result = await SecureEnclaveModule.sign(alias, cleanHex)
-    return result
+    try {
+      const secureEnclave = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native sign...`)
+      const result = await secureEnclave.sign(alias, cleanHex)
+      console.log(`${LOG_PREFIX} ✅ sign returned r:`, result?.r?.substring(0, 16) + "...")
+      console.log(`${LOG_PREFIX} ✅ sign returned s:`, result?.s?.substring(0, 16) + "...")
+      return result
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ sign failed:`, error)
+      if (error instanceof Error) {
+        console.error(`${LOG_PREFIX} Error name:`, error.name)
+        console.error(`${LOG_PREFIX} Error message:`, error.message)
+      }
+      throw error
+    }
   },
 
   /**
    * Check if a key pair exists for the given alias
-   * @param alias - Key pair identifier
-   * @returns true if key exists
    */
   async hasKey(alias: string): Promise<boolean> {
+    console.log(`${LOG_PREFIX} ➡️ hasKey() called with alias:`, alias)
+
     if (Platform.OS !== "ios") {
+      console.log(`${LOG_PREFIX} Not iOS, returning false`)
       return false
     }
 
-    return SecureEnclaveModule.hasKey(alias)
+    try {
+      const secureEnclave = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native hasKey...`)
+      const result = await secureEnclave.hasKey(alias)
+      console.log(`${LOG_PREFIX} ✅ hasKey returned:`, result)
+      return result
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ hasKey failed:`, error)
+      if (error instanceof Error) {
+        console.error(`${LOG_PREFIX} Error name:`, error.name)
+        console.error(`${LOG_PREFIX} Error message:`, error.message)
+      }
+      throw error
+    }
   },
 }
 
-export type { ISecureEnclaveModule, P256PublicKey, P256Signature }
+export type { P256PublicKey, P256Signature }

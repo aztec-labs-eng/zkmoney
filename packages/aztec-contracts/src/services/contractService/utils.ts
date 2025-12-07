@@ -29,6 +29,11 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
   if (contract === DEFAULT_CONTRACTS.devModule) {
     artifactJson = await dynamicImport(`${dirPath}/dev/dev_authenticator-DevModule.json`)
   }
+  if (contract === DEFAULT_CONTRACTS.ecdsaR256Module) {
+    artifactJson = await dynamicImport(
+      `${dirPath}/ecdsa-r256/ecdsa_r256_authenticator-EcdsaR256Module.json`,
+    )
+  }
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
     artifactJson = await dynamicImport(
       `${dirPath}/email_registry/email_registry-EmailRegistry.json`,
@@ -71,6 +76,6 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
 
 const dynamicImport = async (path: string) => {
   // return await import(/* @vite-ignore */ path)
-  return await import(path)
-  // return {} as NoirCompiledContract
+  // return await import(path)
+  return {} as NoirCompiledContract
 }

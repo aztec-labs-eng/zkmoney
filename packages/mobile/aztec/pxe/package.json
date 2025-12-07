@@ -4,7 +4,9 @@
   "type": "module",
   "main": "./dest/index.js",
   "exports": {
+    "./server": "./dest/entrypoints/server/index.js",
     "./client/lazy": "./dest/entrypoints/client/lazy/index.js",
+    "./client/bundle": "./dest/entrypoints/client/bundle/index.js",
     "./simulator": "./dest/contract_function_simulator/index.js",
     "./config": "./dest/config/index.js",
     "./storage": "./dest/storage/index.js",

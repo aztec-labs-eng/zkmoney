@@ -18,7 +18,7 @@ export const HomeEmptyView = () => {
 
       const newAccount = await createAccount(
         false, // isImport
-        AUTH_TYPE.DEV, // authType - using dev mode for mobile
+        AUTH_TYPE.ECDSA_R256, // authType - using dev mode for mobile
         setAccountStatus, // updateStatus callback
         "Mobile Account", // accountName
       )

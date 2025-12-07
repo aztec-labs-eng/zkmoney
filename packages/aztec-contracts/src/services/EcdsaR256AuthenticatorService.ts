@@ -172,27 +172,52 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
     _secretKey: string,
     _accountName: string,
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
-    const moduleAddress = await this.getModuleAddress()
-    assert(moduleAddress, "No EcdsaR256 module address found")
-
-    // Create key pair in Secure Enclave (prompts for biometric auth)
-    const publicKey = await this.secureEnclaveAPI.createKeyPair(this.keyAlias)
+    console.log("[EcdsaR256Service] ➡️ createAuthenticator() called")
+    console.log("[EcdsaR256Service] keyAlias:", this.keyAlias)
     console.log(
-      "Created EcdsaR256 key pair, publicKeyX:",
-      publicKey.publicKeyX.slice(0, 16) + "...",
+      "[EcdsaR256Service] secureEnclaveAPI:",
+      this.secureEnclaveAPI ? "available" : "NOT available",
     )
 
-    // Store public key
-    await this.storage.setEcdsaR256KeyForCurrentAccount(publicKey)
+    try {
+      console.log("[EcdsaR256Service] Getting module address...")
+      const moduleAddress = await this.getModuleAddress()
+      console.log("[EcdsaR256Service] Module address:", moduleAddress?.toString())
+      assert(moduleAddress, "No EcdsaR256 module address found")
 
-    this.authenticator = new EcdsaRAuthenticator(
-      moduleAddress,
-      publicKey,
-      this.secureEnclaveAPI,
-      this.keyAlias,
-    )
+      // Create key pair in Secure Enclave (prompts for biometric auth)
+      console.log("[EcdsaR256Service] Calling secureEnclaveAPI.createKeyPair()...")
+      const publicKey = await this.secureEnclaveAPI.createKeyPair(this.keyAlias)
+      console.log("[EcdsaR256Service] ✅ createKeyPair returned")
+      console.log(
+        "[EcdsaR256Service] Created EcdsaR256 key pair, publicKeyX:",
+        publicKey.publicKeyX.slice(0, 16) + "...",
+      )
 
-    return this.authenticator
+      // Store public key
+      console.log("[EcdsaR256Service] Storing public key...")
+      await this.storage.setEcdsaR256KeyForCurrentAccount(publicKey)
+      console.log("[EcdsaR256Service] ✅ Public key stored")
+
+      console.log("[EcdsaR256Service] Creating EcdsaRAuthenticator...")
+      this.authenticator = new EcdsaRAuthenticator(
+        moduleAddress,
+        publicKey,
+        this.secureEnclaveAPI,
+        this.keyAlias,
+      )
+      console.log("[EcdsaR256Service] ✅ EcdsaRAuthenticator created")
+
+      return this.authenticator
+    } catch (error) {
+      console.error("[EcdsaR256Service] ❌ createAuthenticator failed:", error)
+      if (error instanceof Error) {
+        console.error("[EcdsaR256Service] Error name:", error.name)
+        console.error("[EcdsaR256Service] Error message:", error.message)
+        console.error("[EcdsaR256Service] Error stack:", error.stack)
+      }
+      throw error
+    }
   }
 
   /**

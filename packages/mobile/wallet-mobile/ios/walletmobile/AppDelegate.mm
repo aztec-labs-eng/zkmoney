@@ -14,6 +14,9 @@
 @interface NoircAbiRN : NSObject
 @end
 
+@interface SecureEnclaveP256 : NSObject
+@end
+
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions

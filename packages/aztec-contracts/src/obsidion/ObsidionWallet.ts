@@ -6,8 +6,8 @@ import { publishContractClass, publishInstance } from "@aztec/aztec.js/deploymen
 import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
-// import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
-import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/server"
+import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
+// import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/server"
 import {
   ObsidionAccount,
   ObsidionAccountContractClass,

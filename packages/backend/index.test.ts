@@ -18,9 +18,8 @@ dotenv.config()
 // VERSION=2.0.3 aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io --rollup-version 1714840162
 // for the pxe running for the deployment
 
-const PXE_URL = "http://localhost:8081"
 const NODE_URL = "https://devnet.aztec-labs.com"
-const L1_RPC_URL = process.env.L1_RPC_URL || "https://eth-sepolia.public.blastapi.io"
+const L1_RPC_URL = process.env.L1_RPC_URL || "https://ethereum-sepolia.gateway.tatum.io"
 const NETWORK_NAME = "testnet"
 
 describe("Backend", async () => {
@@ -41,20 +40,21 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.4.0", "0.4.0", {
+    await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.5.0", "0.5.0", {
       l1Clients,
-      uploadArtifacts: false,
-      onlyUploadArtifacts: false,
+      uploadArtifacts: true,
+      onlyUploadArtifacts: true,
       includes: [
-        "obsidionDeployerFPC",
-        "webauthnModule",
-        "devModule",
-        "identityRegistry",
-        "emailRegistry",
-        "obsidionAccount",
-        "accountEscrow",
+        // "obsidionDeployerFPC",
+        // "webauthnModule",
+        // "devModule",
+        // "identityRegistry",
+        // "emailRegistry",
+        // "obsidionAccount",
+        // "accountEscrow",
+        "ecdsaR256Module",
       ],
-      deployLocalTokens: true,
+      deployLocalTokens: false,
       // tokenAddresses: {
       //   WETH: "0x2925b0b7212440baaace46ab05821ed589fad263fb5ff2243dd65eaaab84ab34",
       //   DAI: "0x264f3d1dbe34e6428d5e958bb379bd290548ece1a2cd0a419127f4d9a16d2917",

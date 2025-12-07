@@ -15,6 +15,8 @@ import {
   DEFAULT_CONTRACTS,
   TokenService,
   ObsidionWallet,
+  EcdsaR256ModuleContract,
+  NodeContractServiceStorage,
 } from "@obsidion/sdk"
 import { getObsidionDeployerFPCWallet } from "../aztec-contracts/dist/services/ObsidionDeployerFPCContractClass.js"
 import dotenv from "dotenv"
@@ -68,6 +70,7 @@ type ContractInfo = {
   }
   webauthnModule: ContractAddressAndArtifactHash
   devModule: ContractAddressAndArtifactHash
+  ecdsaR256Module: ContractAddressAndArtifactHash
   emailRegistry: ContractAddressAndArtifactHash
   identityRegistry: ContractAddressAndArtifactHash
   USDC: ContractAddressAndArtifactHash
@@ -98,6 +101,7 @@ export async function deployContracts(
   console.log("Node info:", nodeInfo)
 
   const contractService = ContractService.getInstance(
+    new NodeContractServiceStorage(newVersion, networkName as any),
     obsidionWallet.node,
     obsidionWallet.pxe,
     networkName as any,
@@ -113,6 +117,9 @@ export async function deployContracts(
   )
   const devModuleArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.devModule,
+  )
+  const ecdsaR256ModuleArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.ecdsaR256Module,
   )
   const escrowArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.accountEscrow,
@@ -151,6 +158,9 @@ export async function deployContracts(
       }
       if (options?.includes?.includes(DEFAULT_CONTRACTS.devModule)) {
         await uploadArtifactsToServer(devModuleArtifact)
+      }
+      if (options?.includes?.includes(DEFAULT_CONTRACTS.ecdsaR256Module)) {
+        await uploadArtifactsToServer(ecdsaR256ModuleArtifact)
       }
       if (options?.includes?.includes(DEFAULT_CONTRACTS.accountEscrow)) {
         await uploadArtifactsToServer(escrowArtifact)
@@ -292,6 +302,26 @@ export async function deployContracts(
       console.log("DevModule deployed at:", devModuleAddress)
     } catch (error) {
       console.error("Error deploying dev module:", error)
+      throw error
+    }
+  }
+
+  let ecdsaR256ModuleAddress: string
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.ecdsaR256Module)) {
+    try {
+      console.log("Deploying EcdsaR256Module...")
+      const ecdsaR256Module = await EcdsaR256ModuleContract.deploy(
+        obsidionWallet,
+        ecdsaR256ModuleArtifact,
+      )
+        .send({ from: obsidionDeployerFPC.getAddress() })
+        .wait({
+          timeout,
+        })
+      ecdsaR256ModuleAddress = ecdsaR256Module.contract.address.toString() as string
+      console.log("EcdsaR256Module deployed at:", ecdsaR256ModuleAddress)
+    } catch (error) {
+      console.error("Error deploying ecdsa r256 module:", error)
       throw error
     }
   }
@@ -519,6 +549,10 @@ export async function deployContracts(
       address: { testnet: "", mainnet: "" },
       artifactHash: "",
     },
+    ecdsaR256Module: {
+      address: { testnet: "", mainnet: "" },
+      artifactHash: "",
+    },
     emailRegistry: {
       address: { testnet: "", mainnet: "" },
       artifactHash: "",
@@ -590,6 +624,17 @@ export async function deployContracts(
         [networkName]: devModuleAddress!,
       },
       artifactHash: (await computeArtifactHash(devModuleArtifact)).toString(),
+    }
+  }
+
+  // Only update ecdsaR256Module if it was deployed
+  if (options?.includes?.includes(DEFAULT_CONTRACTS.ecdsaR256Module)) {
+    updatedContractInfo.ecdsaR256Module = {
+      address: {
+        ...existingContractInfo.ecdsaR256Module.address,
+        [networkName]: ecdsaR256ModuleAddress!,
+      },
+      artifactHash: (await computeArtifactHash(ecdsaR256ModuleArtifact)).toString(),
     }
   }
 

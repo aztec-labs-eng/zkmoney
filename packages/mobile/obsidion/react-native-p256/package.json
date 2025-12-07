@@ -11,10 +11,7 @@
     "build:dev": "tsc -b --watch",
     "clean": "rm -rf ./dest tsconfig.tsbuildinfo"
   },
-  "dependencies": {
-    "react": "^18.2.0",
-    "react-native": "^0.74.0"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@types/node": "^22.15.17",
     "@types/react": "^18.3.23",
@@ -28,8 +25,6 @@
     "dest",
     "src",
     "ios",
-    "react-native-p256.podspec",
     "!*.test.*"
   ]
 }
-
