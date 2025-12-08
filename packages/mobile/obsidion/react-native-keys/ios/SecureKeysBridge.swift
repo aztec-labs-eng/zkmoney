@@ -1,8 +1,8 @@
 //
-//  SecureEnclaveP256Bridge.swift
-//  react-native-p256
+//  SecureKeysBridge.swift
+//  react-native-keys
 //
-//  Secure Enclave P256 key management and signing for React Native
+//  Secure Keys: P256 key management, signing, and master secret storage for React Native
 //  Bridge class callable from Objective-C++ JSI layer
 //
 
@@ -138,25 +138,25 @@ struct BigUInt: Comparable {
 
 // MARK: - Error Types
 
-@objc public enum SecureEnclaveErrorCode: Int {
+@objc public enum SecureKeysErrorCode: Int {
     case keyNotFound = 1
     case invalidHexMessage = 2
     case unknown = 99
 }
 
-@objc public class SecureEnclaveNSError: NSObject {
+@objc public class SecureKeysNSError: NSObject {
     @objc public static func keyNotFound(alias: String) -> NSError {
         return NSError(
-            domain: "SecureEnclaveP256",
-            code: SecureEnclaveErrorCode.keyNotFound.rawValue,
+            domain: "SecureKeys",
+            code: SecureKeysErrorCode.keyNotFound.rawValue,
             userInfo: [NSLocalizedDescriptionKey: "No key found for alias: \(alias)"]
         )
     }
     
     @objc public static func invalidHexMessage() -> NSError {
         return NSError(
-            domain: "SecureEnclaveP256",
-            code: SecureEnclaveErrorCode.invalidHexMessage.rawValue,
+            domain: "SecureKeys",
+            code: SecureKeysErrorCode.invalidHexMessage.rawValue,
             userInfo: [NSLocalizedDescriptionKey: "Invalid hex string for message"]
         )
     }
@@ -166,8 +166,8 @@ struct BigUInt: Comparable {
             return nsError
         }
         return NSError(
-            domain: "SecureEnclaveP256",
-            code: SecureEnclaveErrorCode.unknown.rawValue,
+            domain: "SecureKeys",
+            code: SecureKeysErrorCode.unknown.rawValue,
             userInfo: [NSLocalizedDescriptionKey: error.localizedDescription]
         )
     }
@@ -175,24 +175,30 @@ struct BigUInt: Comparable {
 
 // MARK: - Bridge Class
 
-@objc public class SecureEnclaveP256Bridge: NSObject {
+@objc public class SecureKeysBridge: NSObject {
     private let store = GenericPasswordStore()
+    
+    // MARK: - Constants for Master Secret Key (MSK) storage
+    
+    // Single global MSK entry, synced via iCloud Keychain
+    private let mskService = "obsidion.aztec"
+    private let mskAccount = "aztec_master_secret"
 
     // MARK: - Public Methods (callable from ObjC++)
 
     @objc public func createKeyPair(accountName: String, completion: @escaping (String?, NSError?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
-                completion(nil, SecureEnclaveNSError.fromError(NSError(domain: "SecureEnclaveP256", code: -1, userInfo: nil)))
+                completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
                 return
             }
             
             do {
-                NSLog("[SecureEnclaveP256] createKeyPair called for account: \(accountName)")
+                NSLog("[SecureKeys] createKeyPair called for account: \(accountName)")
                 
                 // Check if key already exists
                 if let existingKey: SecureEnclave.P256.Signing.PrivateKey = try? self.store.readKey(account: accountName) {
-                    NSLog("[SecureEnclaveP256] Existing key found")
+                    NSLog("[SecureKeys] Existing key found")
                     let publicKey = existingKey.publicKey.derRepresentation.hexEncodedString()
                     DispatchQueue.main.async {
                         completion(publicKey, nil)
@@ -200,21 +206,21 @@ struct BigUInt: Comparable {
                     return
                 }
                 
-                NSLog("[SecureEnclaveP256] Creating new key pair...")
+                NSLog("[SecureKeys] Creating new key pair...")
                 try self.createSigningPrivkey(accountName: accountName)
                 
-                NSLog("[SecureEnclaveP256] Reading back key (will prompt for biometric)...")
+                NSLog("[SecureKeys] Reading back key (will prompt for biometric)...")
                 let signingPrivkey = try self.getSigningPrivkeyWithContext(accountName: accountName, usage: "Authenticate to create your key")
                 let publicKey = signingPrivkey.publicKey.derRepresentation.hexEncodedString()
                 
-                NSLog("[SecureEnclaveP256] ✅ Key created successfully")
+                NSLog("[SecureKeys] ✅ Key created successfully")
                 DispatchQueue.main.async {
                     completion(publicKey, nil)
                 }
             } catch {
-                NSLog("[SecureEnclaveP256] ❌ Error creating key: \(error.localizedDescription)")
+                NSLog("[SecureKeys] ❌ Error creating key: \(error.localizedDescription)")
                 DispatchQueue.main.async {
-                    completion(nil, SecureEnclaveNSError.fromError(error))
+                    completion(nil, SecureKeysNSError.fromError(error))
                 }
             }
         }
@@ -223,14 +229,14 @@ struct BigUInt: Comparable {
     @objc public func fetchPublicKey(accountName: String, completion: @escaping (String?, NSError?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
-                completion(nil, SecureEnclaveNSError.fromError(NSError(domain: "SecureEnclaveP256", code: -1, userInfo: nil)))
+                completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
                 return
             }
             
             do {
                 guard let signingPrivkey: SecureEnclave.P256.Signing.PrivateKey = try self.store.readKey(account: accountName) else {
                     DispatchQueue.main.async {
-                        completion(nil, SecureEnclaveNSError.keyNotFound(alias: accountName))
+                        completion(nil, SecureKeysNSError.keyNotFound(alias: accountName))
                     }
                     return
                 }
@@ -241,7 +247,7 @@ struct BigUInt: Comparable {
                 }
             } catch {
                 DispatchQueue.main.async {
-                    completion(nil, SecureEnclaveNSError.fromError(error))
+                    completion(nil, SecureKeysNSError.fromError(error))
                 }
             }
         }
@@ -250,7 +256,7 @@ struct BigUInt: Comparable {
     @objc public func deleteKeyPair(accountName: String, completion: @escaping (Bool, NSError?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
-                completion(false, SecureEnclaveNSError.fromError(NSError(domain: "SecureEnclaveP256", code: -1, userInfo: nil)))
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
                 return
             }
             
@@ -261,7 +267,7 @@ struct BigUInt: Comparable {
                 }
             } catch {
                 DispatchQueue.main.async {
-                    completion(false, SecureEnclaveNSError.fromError(error))
+                    completion(false, SecureKeysNSError.fromError(error))
                 }
             }
         }
@@ -270,19 +276,19 @@ struct BigUInt: Comparable {
     @objc public func sign(accountName: String, hexMessage: String, completion: @escaping (String?, String?, NSError?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
-                completion(nil, nil, SecureEnclaveNSError.fromError(NSError(domain: "SecureEnclaveP256", code: -1, userInfo: nil)))
+                completion(nil, nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
                 return
             }
             
             do {
                 guard let message = Data(fromHexEncodedString: hexMessage) else {
                     DispatchQueue.main.async {
-                        completion(nil, nil, SecureEnclaveNSError.invalidHexMessage())
+                        completion(nil, nil, SecureKeysNSError.invalidHexMessage())
                     }
                     return
                 }
 
-                NSLog("[SecureEnclaveP256] Signing with SE key for \(accountName)")
+                NSLog("[SecureKeys] Signing with SE key for \(accountName)")
                 // this "key" is not the private key. Private key never leaves the secure enclave.
                 let key = try self.getSigningPrivkeyWithContext(accountName: accountName, usage: "Authenticate to sign")
                 let signature = try key.signature(for: message)
@@ -295,7 +301,7 @@ struct BigUInt: Comparable {
                 }
             } catch {
                 DispatchQueue.main.async {
-                    completion(nil, nil, SecureEnclaveNSError.fromError(error))
+                    completion(nil, nil, SecureKeysNSError.fromError(error))
                 }
             }
         }
@@ -304,13 +310,111 @@ struct BigUInt: Comparable {
     @objc public func hasKey(accountName: String, completion: @escaping (Bool, NSError?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
-                completion(false, SecureEnclaveNSError.fromError(NSError(domain: "SecureEnclaveP256", code: -1, userInfo: nil)))
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
                 return
             }
             
             let existingKey: SecureEnclave.P256.Signing.PrivateKey? = try? self.store.readKey(account: accountName)
             DispatchQueue.main.async {
                 completion(existingKey != nil, nil)
+            }
+        }
+    }
+    
+    // MARK: - Master Secret Key (MSK) APIs (callable from ObjC++)
+    //
+    // The MSK is stored as a generic password item in the Keychain and
+    // synced via iCloud Keychain. Access is gated by biometrics on device,
+    // but on simulator we skip biometric requirements since there is no
+    // real Secure Enclave / Face ID.
+    
+    /// Store MSK as UTF-8 data (caller passes hex string or any opaque string representation)
+    @objc public func storeMasterSecret(value: String, completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+            
+            do {
+                let data = value.data(using: .utf8) ?? Data()
+                try self.storeMasterSecretData(data)
+                DispatchQueue.main.async {
+                    completion(true, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+    
+    /// Load MSK as UTF-8 string
+    @objc public func loadMasterSecret(completion: @escaping (String?, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+            
+            do {
+                guard let data = try self.loadMasterSecretData() else {
+                    DispatchQueue.main.async {
+                        completion(nil, nil)
+                    }
+                    return
+                }
+                let value = String(data: data, encoding: .utf8)
+                DispatchQueue.main.async {
+                    completion(value, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(nil, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+    
+    /// Check if MSK exists
+    @objc public func masterSecretExists(completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+            
+            do {
+                let exists = try self.masterSecretExistsInternal()
+                DispatchQueue.main.async {
+                    completion(exists, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+    
+    /// Delete MSK
+    @objc public func deleteMasterSecret(completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+            
+            do {
+                try self.deleteMasterSecretInternal()
+                DispatchQueue.main.async {
+                    completion(true, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
             }
         }
     }
@@ -329,7 +433,7 @@ struct BigUInt: Comparable {
         let readSigningPrivkey: SecureEnclave.P256.Signing.PrivateKey? = try self.store.readKey(account: accountName)
         
         guard let signingPrivkey = readSigningPrivkey else {
-            throw SecureEnclaveNSError.keyNotFound(alias: accountName)
+            throw SecureKeysNSError.keyNotFound(alias: accountName)
         }
 
         let context = createContext(usage: usage, duration: duration)
@@ -341,7 +445,7 @@ struct BigUInt: Comparable {
         var accessError: Unmanaged<CFError>?
 
         #if targetEnvironment(simulator)
-        NSLog("[SecureEnclaveP256] Simulator detected, skipping biometric auth")
+        NSLog("[SecureKeys] Simulator detected, skipping biometric auth")
         // in simulator, we don't have biometric auth, so we use privateKeyUsage
         let flags: SecAccessControlCreateFlags = [.privateKeyUsage]
         #else
@@ -360,7 +464,7 @@ struct BigUInt: Comparable {
             throw error.takeRetainedValue() as Error
         }
         
-        NSLog("[SecureEnclaveP256] Creating SE key with biometric auth")
+        NSLog("[SecureKeys] Creating SE key with biometric auth")
         let signingPrivkey = try SecureEnclave.P256.Signing.PrivateKey(accessControl: accessControl)
         // try self.store.storeKey(signingPrivkey, account: accountName, requireUserPresence: true) // this causes double-prompt
         try self.store.storeKey(signingPrivkey, account: accountName, requireUserPresence: false)
@@ -384,5 +488,115 @@ struct BigUInt: Comparable {
         
         return (Data(r), Data(sData))
     }
+    
+    // MARK: - Private helpers for MSK storage
+    
+    private func masterSecretQueryBase() -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: mskService,
+            kSecAttrAccount as String: mskAccount,
+            // NOTE: For now we do NOT set kSecAttrSynchronizable to avoid
+            // errSecNotAvailable on devices without iCloud Keychain enabled.
+            // This can be revisited later for full multi-device sync.
+        ]
+    }
+    
+    private func makeMskAccessControl() throws -> SecAccessControl {
+        var accessError: Unmanaged<CFError>?
+        
+        #if targetEnvironment(simulator)
+        // Simulator has no real biometric / Secure Enclave; skip biometric flags
+        let flags: SecAccessControlCreateFlags = []
+        #else
+        // Require biometrics for MSK access on real devices
+        let flags: SecAccessControlCreateFlags = [.biometryAny]
+        #endif
+        
+        let accessControl = SecAccessControlCreateWithFlags(
+            kCFAllocatorDefault,
+            kSecAttrAccessibleWhenUnlocked,
+            flags,
+            &accessError
+        )
+        
+        if let error = accessError {
+            throw error.takeRetainedValue() as Error
+        }
+        
+        return accessControl!
+    }
+    
+    /// Store MSK data in Keychain (overwrites any existing value)
+    private func storeMasterSecretData(_ data: Data) throws {
+        // Delete any existing item first
+        try deleteMasterSecretInternal()
+        
+        let accessControl = try makeMskAccessControl()
+        
+        let context = createContext(usage: "Authenticate to store your Obsidion master key", duration: 0)
+        
+        var query = masterSecretQueryBase()
+        query[kSecAttrAccessControl as String] = accessControl
+        query[kSecUseAuthenticationContext as String] = context
+        query[kSecValueData as String] = data
+        
+        let status = SecItemAdd(query as CFDictionary, nil)
+        NSLog("[SecureKeys] storeMasterSecretData status: \(status) (\(status.message))")
+        guard status == errSecSuccess else {
+            throw KeyStoreError("Unable to store master secret: \(status.message)")
+        }
+    }
+    
+    /// Load MSK data from Keychain, prompting for biometrics on real device
+    private func loadMasterSecretData() throws -> Data? {
+        var query = masterSecretQueryBase()
+        query[kSecReturnData as String] = kCFBooleanTrue
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        
+        let context = createContext(usage: "Authenticate to access your Obsidion master key", duration: 0)
+        query[kSecUseAuthenticationContext as String] = context
+        
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        
+        switch status {
+        case errSecSuccess:
+            guard let data = item as? Data else { return nil }
+            return data
+        case errSecItemNotFound:
+            return nil
+        default:
+            throw KeyStoreError("Unable to load master secret: \(status.message)")
+        }
+    }
+    
+    private func masterSecretExistsInternal() throws -> Bool {
+        var query = masterSecretQueryBase()
+        query[kSecReturnData as String] = kCFBooleanFalse
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        switch status {
+        case errSecSuccess:
+            return true
+        case errSecItemNotFound:
+            return false
+        default:
+            throw KeyStoreError("Unable to check master secret: \(status.message)")
+        }
+    }
+    
+    private func deleteMasterSecretInternal() throws {
+        let query = masterSecretQueryBase()
+        let status = SecItemDelete(query as CFDictionary)
+        switch status {
+        case errSecSuccess, errSecItemNotFound:
+            return
+        default:
+            throw KeyStoreError("Unable to delete master secret: \(status.message)")
+        }
+    }
 }
+
 

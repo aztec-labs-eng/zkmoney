@@ -15,12 +15,18 @@ export type P256Signature = {
 }
 
 /**
- * Interface for the Secure Enclave module
+ * Interface for the Secure Keys module (signing + MSK operations)
  */
-export interface ISecureEnclaveModule {
+export interface ISecureKeysModule {
+  // Signing key operations
   createKeyPair(alias: string): Promise<P256PublicKey>
   fetchPublicKey(alias: string): Promise<P256PublicKey>
   deleteKeyPair(alias: string): Promise<boolean>
   sign(alias: string, messageHex: string): Promise<P256Signature>
   hasKey(alias: string): Promise<boolean>
+  // Master Secret Key operations
+  storeMasterSecret(mskHex: string): Promise<void>
+  loadMasterSecret(): Promise<string>
+  masterSecretExists(): Promise<boolean>
+  deleteMasterSecret(): Promise<boolean>
 }

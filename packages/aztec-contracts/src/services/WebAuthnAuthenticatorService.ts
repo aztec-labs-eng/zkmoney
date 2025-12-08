@@ -190,6 +190,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
   public async createAuthenticator(
     secretKey: string,
     address: string,
+    _updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
     // Create new WebAuthn account
     const webauthnCredential = await this.webauthnAPI.createNewWebauthnCredential(

@@ -1,10 +1,10 @@
 import { Platform, NativeModules } from "react-native"
 import type { P256PublicKey, P256Signature } from "./types.js"
 
-const LOG_PREFIX = "[SecureEnclave]"
+const LOG_PREFIX = "[SecureKeys]"
 
 const LINKING_ERROR =
-  `The package '@obsidion/react-native-p256' doesn't seem to be linked. Make sure: \n\n` +
+  `The package '@obsidion/react-native-keys' doesn't seem to be linked. Make sure: \n\n` +
   Platform.select({ ios: "- You have run 'pod install'\n", default: "" }) +
   "- You rebuilt the app after installing the package\n" +
   "- You are not using Expo Go (this package requires a custom dev client)"
@@ -16,29 +16,29 @@ console.log(`${LOG_PREFIX} 🚀 Module initialization starting...`)
 console.log(`${LOG_PREFIX} Platform: ${Platform.OS}`)
 
 try {
-  console.log(`${LOG_PREFIX} Checking NativeModules.SecureEnclaveP256...`)
-  const SecureEnclaveP256 = NativeModules.SecureEnclaveP256
+  console.log(`${LOG_PREFIX} Checking NativeModules.SecureKeys...`)
+  const SecureKeysNative = NativeModules.SecureKeys
   console.log(
-    `${LOG_PREFIX} NativeModules.SecureEnclaveP256:`,
-    SecureEnclaveP256 ? "found" : "NOT FOUND",
+    `${LOG_PREFIX} NativeModules.SecureKeys:`,
+    SecureKeysNative ? "found" : "NOT FOUND",
   )
 
-  if (SecureEnclaveP256) {
+  if (SecureKeysNative) {
     console.log(`${LOG_PREFIX} Calling install()...`)
-    const result = SecureEnclaveP256.install()
+    const result = SecureKeysNative.install()
     console.log(`${LOG_PREFIX} install() returned:`, result)
     jsiInstalled = result === true
     if (jsiInstalled) {
       console.log(`${LOG_PREFIX} ✅ JSI bindings installed successfully`)
       console.log(
-        `${LOG_PREFIX} globalThis.__secureEnclave:`,
-        (globalThis as any).__secureEnclave ? "available" : "NOT available",
+        `${LOG_PREFIX} globalThis.__secureKeys:`,
+        (globalThis as any).__secureKeys ? "available" : "NOT available",
       )
     } else {
       console.error(`${LOG_PREFIX} ❌ JSI install() returned false`)
     }
   } else {
-    console.error(`${LOG_PREFIX} ❌ NativeModules.SecureEnclaveP256 not found`)
+    console.error(`${LOG_PREFIX} ❌ NativeModules.SecureKeys not found`)
     console.log(`${LOG_PREFIX} Available NativeModules:`, Object.keys(NativeModules))
   }
 } catch (error) {
@@ -50,14 +50,18 @@ try {
   }
 }
 
-// JSI bridge reference (installed on globalThis.__secureEnclave)
-const jsi = (globalThis as any).__secureEnclave as
+// JSI bridge reference (installed on globalThis.__secureKeys)
+const jsi = (globalThis as any).__secureKeys as
   | {
       createKeyPair(alias: string): Promise<{ publicKey: string }>
       fetchPublicKey(alias: string): Promise<{ publicKey: string }>
       deleteKeyPair(alias: string): Promise<boolean>
       sign(alias: string, messageHex: string): Promise<{ r: string; s: string }>
       hasKey(alias: string): Promise<boolean>
+      storeMasterSecret(value: string): Promise<void>
+      loadMasterSecret(): Promise<string | null>
+      masterSecretExists(): Promise<boolean>
+      deleteMasterSecret(): Promise<boolean>
     }
   | undefined
 
@@ -148,9 +152,14 @@ function ensureJSI(): NonNullable<typeof jsi> {
 }
 
 /**
- * Secure Enclave API for P256 key management and signing
+ * Secure Keys API for P256 key management, signing, and master secret storage
+ * Implements ISecureKeysAPI from @obsidion/sdk
  */
-export const SecureEnclave = {
+export const SecureKeys = {
+  // ============================================================================
+  // Signing Key Operations (Secure Enclave P256)
+  // ============================================================================
+
   /**
    * Create a new P256 key pair in the Secure Enclave
    */
@@ -159,13 +168,13 @@ export const SecureEnclave = {
 
     if (Platform.OS !== "ios") {
       console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
-      throw new Error("SecureEnclave is only available on iOS")
+      throw new Error("SecureKeys is only available on iOS")
     }
 
     try {
-      const secureEnclave = ensureJSI()
+      const secureKeys = ensureJSI()
       console.log(`${LOG_PREFIX} Calling native createKeyPair...`)
-      const result = await secureEnclave.createKeyPair(alias)
+      const result = await secureKeys.createKeyPair(alias)
       console.log(
         `${LOG_PREFIX} Native createKeyPair returned:`,
         result ? "success" : "null/undefined",
@@ -197,13 +206,13 @@ export const SecureEnclave = {
 
     if (Platform.OS !== "ios") {
       console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
-      throw new Error("SecureEnclave is only available on iOS")
+      throw new Error("SecureKeys is only available on iOS")
     }
 
     try {
-      const secureEnclave = ensureJSI()
+      const secureKeys = ensureJSI()
       console.log(`${LOG_PREFIX} Calling native fetchPublicKey...`)
-      const result = await secureEnclave.fetchPublicKey(alias)
+      const result = await secureKeys.fetchPublicKey(alias)
       console.log(`${LOG_PREFIX} Native fetchPublicKey returned`)
 
       const parsed = parseDERPublicKey(result.publicKey)
@@ -227,13 +236,13 @@ export const SecureEnclave = {
 
     if (Platform.OS !== "ios") {
       console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
-      throw new Error("SecureEnclave is only available on iOS")
+      throw new Error("SecureKeys is only available on iOS")
     }
 
     try {
-      const secureEnclave = ensureJSI()
+      const secureKeys = ensureJSI()
       console.log(`${LOG_PREFIX} Calling native deleteKeyPair...`)
-      const result = await secureEnclave.deleteKeyPair(alias)
+      const result = await secureKeys.deleteKeyPair(alias)
       console.log(`${LOG_PREFIX} ✅ deleteKeyPair returned:`, result)
       return result
     } catch (error) {
@@ -256,16 +265,16 @@ export const SecureEnclave = {
 
     if (Platform.OS !== "ios") {
       console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
-      throw new Error("SecureEnclave is only available on iOS")
+      throw new Error("SecureKeys is only available on iOS")
     }
 
     const cleanHex = messageHex.startsWith("0x") ? messageHex.slice(2) : messageHex
     console.log(`${LOG_PREFIX} cleanHex length:`, cleanHex.length)
 
     try {
-      const secureEnclave = ensureJSI()
+      const secureKeys = ensureJSI()
       console.log(`${LOG_PREFIX} Calling native sign...`)
-      const result = await secureEnclave.sign(alias, cleanHex)
+      const result = await secureKeys.sign(alias, cleanHex)
       console.log(`${LOG_PREFIX} ✅ sign returned r:`, result?.r?.substring(0, 16) + "...")
       console.log(`${LOG_PREFIX} ✅ sign returned s:`, result?.s?.substring(0, 16) + "...")
       return result
@@ -291,9 +300,9 @@ export const SecureEnclave = {
     }
 
     try {
-      const secureEnclave = ensureJSI()
+      const secureKeys = ensureJSI()
       console.log(`${LOG_PREFIX} Calling native hasKey...`)
-      const result = await secureEnclave.hasKey(alias)
+      const result = await secureKeys.hasKey(alias)
       console.log(`${LOG_PREFIX} ✅ hasKey returned:`, result)
       return result
     } catch (error) {
@@ -305,6 +314,167 @@ export const SecureEnclave = {
       throw error
     }
   },
+
+  // ============================================================================
+  // Master Secret Key (MSK) Operations
+  // ============================================================================
+
+  /**
+   * Store the master secret key in the Keychain (Face ID / Touch ID gated)
+   * @param mskHex - The master secret key as a hex string
+   */
+  async storeMasterSecret(mskHex: string): Promise<void> {
+    console.log(`${LOG_PREFIX} ➡️ storeMasterSecret() called`)
+
+    if (Platform.OS !== "ios") {
+      throw new Error("SecureKeys is only available on iOS")
+    }
+
+    try {
+      const secureKeys = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native storeMasterSecret...`)
+      await secureKeys.storeMasterSecret(mskHex)
+      console.log(`${LOG_PREFIX} ✅ storeMasterSecret completed`)
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ storeMasterSecret failed:`, error)
+      throw error
+    }
+  },
+
+  /**
+   * Load the master secret key from the Keychain (Face ID / Touch ID gated)
+   * @returns The master secret key as a hex string
+   */
+  async loadMasterSecret(): Promise<string> {
+    console.log(`${LOG_PREFIX} ➡️ loadMasterSecret() called`)
+
+    if (Platform.OS !== "ios") {
+      throw new Error("SecureKeys is only available on iOS")
+    }
+
+    try {
+      const secureKeys = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native loadMasterSecret...`)
+      const value = await secureKeys.loadMasterSecret()
+      if (!value) {
+        throw new Error("Master secret key not found")
+      }
+      console.log(`${LOG_PREFIX} ✅ loadMasterSecret completed`)
+      return value
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ loadMasterSecret failed:`, error)
+      throw error
+    }
+  },
+
+  /**
+   * Check if a master secret key exists in the Keychain
+   */
+  async masterSecretExists(): Promise<boolean> {
+    console.log(`${LOG_PREFIX} ➡️ masterSecretExists() called`)
+
+    if (Platform.OS !== "ios") {
+      return false
+    }
+
+    try {
+      const secureKeys = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native masterSecretExists...`)
+      const result = await secureKeys.masterSecretExists()
+      console.log(`${LOG_PREFIX} ✅ masterSecretExists returned:`, result)
+      return result
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ masterSecretExists failed:`, error)
+      return false
+    }
+  },
+
+  /**
+   * Delete the master secret key from the Keychain
+   */
+  async deleteMasterSecret(): Promise<boolean> {
+    console.log(`${LOG_PREFIX} ➡️ deleteMasterSecret() called`)
+
+    if (Platform.OS !== "ios") {
+      return false
+    }
+
+    try {
+      const secureKeys = ensureJSI()
+      console.log(`${LOG_PREFIX} Calling native deleteMasterSecret...`)
+      const result = await secureKeys.deleteMasterSecret()
+      console.log(`${LOG_PREFIX} ✅ deleteMasterSecret returned:`, result)
+      return result
+    } catch (error) {
+      console.error(`${LOG_PREFIX} ❌ deleteMasterSecret failed:`, error)
+      return false
+    }
+  },
+}
+
+/**
+ * Master Secret Key (MSK) secure storage API (alternative Uint8Array interface)
+ *
+ * The MSK is stored in the iOS Keychain as a generic password item, synced
+ * via iCloud Keychain and gated by biometrics on real devices.
+ */
+export const SecureMsk = {
+  /**
+   * Store a 32-byte master secret key in the Keychain (overwrites if exists).
+   * Expects a Uint8Array; value is encoded as hex string before passing to native.
+   */
+  async store(msk: Uint8Array): Promise<void> {
+    if (Platform.OS !== "ios") {
+      throw new Error("SecureMsk is only available on iOS")
+    }
+
+    const secureKeys = ensureJSI()
+    const hex = bytesToHex(msk)
+    await secureKeys.storeMasterSecret(hex)
+  },
+
+  /**
+   * Load the master secret key from the Keychain (Face ID / Touch ID gated).
+   * Returns a 32-byte Uint8Array.
+   */
+  async load(): Promise<Uint8Array> {
+    if (Platform.OS !== "ios") {
+      throw new Error("SecureMsk is only available on iOS")
+    }
+
+    const secureKeys = ensureJSI()
+    const value = await secureKeys.loadMasterSecret()
+    if (!value) {
+      throw new Error("Master secret key not found")
+    }
+
+    return hexToBytes(value.startsWith("0x") ? value.slice(2) : value)
+  },
+
+  /**
+   * Check if a master secret key exists in the Keychain.
+   */
+  async exists(): Promise<boolean> {
+    if (Platform.OS !== "ios") {
+      return false
+    }
+
+    const secureKeys = ensureJSI()
+    return secureKeys.masterSecretExists()
+  },
+
+  /**
+   * Delete the master secret key from the Keychain.
+   */
+  async delete(): Promise<void> {
+    if (Platform.OS !== "ios") {
+      return
+    }
+
+    const secureKeys = ensureJSI()
+    await secureKeys.deleteMasterSecret()
+  },
 }
 
 export type { P256PublicKey, P256Signature }
+

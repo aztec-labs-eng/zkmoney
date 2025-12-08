@@ -134,6 +134,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
   public async createAuthenticator(
     addressIndex: string,
     secretKey: string,
+    _updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
     const devModuleAddress = await this.getModuleAddress()
     assert(devModuleAddress, "No dev module address found")

@@ -1,6 +1,6 @@
 //
 //  KeyStoreError.swift
-//  react-native-p256
+//  react-native-keys
 //
 //  Errors that can be generated as a result of attempting to store keys.
 //

@@ -1,6 +1,6 @@
 //
 //  GenericPasswordConvertible.swift
-//  react-native-p256
+//  react-native-keys
 //
 //  The interface required for conversion to a generic password keychain item.
 //  Based on Apple's CryptoKit sample code.

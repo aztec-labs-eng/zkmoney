@@ -1,5 +1,5 @@
 {
-  "name": "@obsidion/react-native-p256",
+  "name": "@obsidion/react-native-keys",
   "version": "0.1.0",
   "type": "module",
   "main": "./dest/index.js",

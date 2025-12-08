@@ -19,7 +19,7 @@ import {
   NetworkStorage,
   DevModeAuthenticatorServiceStorageBrowser,
 } from "@obsidion/front-core"
-import { SecureEnclave } from "@obsidion/react-native-p256"
+import { SecureKeys } from "@obsidion/react-native-keys"
 
 /**
  * Storage adapter for EcdsaR256 authenticator using AccountStorage
@@ -85,7 +85,7 @@ export const useAuthenticator = () => {
       }
       const service = createEcdsaR256AuthenticatorService({
         storage: new EcdsaR256AuthenticatorServiceStorageMobile(),
-        secureEnclaveAPI: SecureEnclave,
+        secureKeysAPI: SecureKeys,
         wallet: obsidionWallet,
         deployer: obsidionDeployer,
       })
@@ -138,7 +138,7 @@ export const useAuthenticator = () => {
         ecdsaR256AuthenticatorService ??
         createEcdsaR256AuthenticatorService({
           storage: new EcdsaR256AuthenticatorServiceStorageMobile(),
-          secureEnclaveAPI: SecureEnclave,
+          secureKeysAPI: SecureKeys,
           wallet: obsidionWallet,
           deployer: obsidionDeployer,
         })

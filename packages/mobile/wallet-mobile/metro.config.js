@@ -228,7 +228,7 @@ config.watchFolders = [
   path.resolve(__dirname, "../obsidion/aztec-contracts-mobile"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
-  path.resolve(__dirname, "../obsidion/react-native-p256"),
+  path.resolve(__dirname, "../obsidion/react-native-keys"),
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../aztec-contracts"),

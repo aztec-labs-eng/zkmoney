@@ -3,10 +3,10 @@ require 'json'
 package = JSON.parse(File.read(File.join(__dir__, 'package.json')))
 
 Pod::Spec.new do |s|
-  s.name           = 'react-native-p256'
+  s.name           = 'react-native-keys'
   s.version        = package['version']
-  s.summary        = 'Secure Enclave P256 signing for React Native'
-  s.description    = 'iOS Secure Enclave P256 key management and signing using CryptoKit'
+  s.summary        = 'Secure Keys for React Native - P256 signing and master secret storage'
+  s.description    = 'iOS Secure Enclave P256 key management, signing, and master secret storage using CryptoKit'
   s.license        = package['license']
   s.author         = 'Obsidion Labs'
   s.homepage       = 'https://github.com/AztecProtocol/aztec-wallet'
@@ -17,8 +17,8 @@ Pod::Spec.new do |s|
   s.requires_arc   = true
 
   s.source_files   = [
-    'ios/SecureEnclaveP256.h',
-    'ios/SecureEnclaveP256.mm',
+    'ios/SecureKeys.h',
+    'ios/SecureKeys.mm',
     'ios/**/*.swift'
   ]
 
@@ -39,7 +39,7 @@ Pod::Spec.new do |s|
     'CLANG_CXX_LIBRARY' => 'libc++',
     'DEFINES_MODULE' => 'YES',
     'SWIFT_COMPILATION_MODE' => 'wholemodule',
-    'SWIFT_OBJC_INTERFACE_HEADER_NAME' => 'react_native_p256-Swift.h'
+    'SWIFT_OBJC_INTERFACE_HEADER_NAME' => 'react_native_keys-Swift.h'
   }
 
   # Ensure user projects can find the Swift-generated header
@@ -47,3 +47,4 @@ Pod::Spec.new do |s|
     'SWIFT_INCLUDE_PATHS' => '$(PODS_TARGET_SRCROOT)/ios'
   }
 end
+

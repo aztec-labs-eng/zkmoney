@@ -1,6 +1,6 @@
 //
 //  GenericPasswordStore.swift
-//  react-native-p256
+//  react-native-keys
 //
 //  Methods for storing generic password convertible items in the keychain.
 //  Based on Apple's CryptoKit sample code.
@@ -10,7 +10,7 @@ import Foundation
 import CryptoKit
 import Security
 
-let KEYCHAIN_STORE_PREFIX = "com.obsidion.p256."
+let KEYCHAIN_STORE_PREFIX = "com.obsidion.keys."
 
 struct GenericPasswordStore {
     /// Stores a CryptoKit key in the keychain as a generic password.

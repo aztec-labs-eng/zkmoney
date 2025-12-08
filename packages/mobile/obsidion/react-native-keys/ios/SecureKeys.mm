@@ -1,4 +1,4 @@
-#import "SecureEnclaveP256.h"
+#import "SecureKeys.h"
 #import <React/RCTBridge+Private.h>
 #import <React/RCTUtils.h>
 #import <ReactCommon/RCTTurboModule.h>
@@ -7,25 +7,25 @@
 
 // Import Swift-generated header for the bridge class
 // The header name is generated based on the module/product name
-#if __has_include("react_native_p256-Swift.h")
-#import "react_native_p256-Swift.h"
-#elif __has_include(<react_native_p256/react_native_p256-Swift.h>)
-#import <react_native_p256/react_native_p256-Swift.h>
+#if __has_include("react_native_keys-Swift.h")
+#import "react_native_keys-Swift.h"
+#elif __has_include(<react_native_keys/react_native_keys-Swift.h>)
+#import <react_native_keys/react_native_keys-Swift.h>
 #else
-@import react_native_p256;
+@import react_native_keys;
 #endif
 
 using namespace facebook;
 
-@interface SecureEnclaveP256 () {
-    SecureEnclaveP256Bridge *_swiftBridge;
+@interface SecureKeys () {
+    SecureKeysBridge *_swiftBridge;
     RCTBridge *_reactBridge;
 }
 @end
 
-@implementation SecureEnclaveP256
+@implementation SecureKeys
 
-RCT_EXPORT_MODULE(SecureEnclaveP256)
+RCT_EXPORT_MODULE(SecureKeys)
 
 + (BOOL)requiresMainQueueSetup {
     return YES;
@@ -33,7 +33,7 @@ RCT_EXPORT_MODULE(SecureEnclaveP256)
 
 - (instancetype)init {
     if (self = [super init]) {
-        _swiftBridge = [[SecureEnclaveP256Bridge alloc] init];
+        _swiftBridge = [[SecureKeysBridge alloc] init];
     }
     return self;
 }
@@ -49,13 +49,13 @@ RCT_EXPORT_MODULE(SecureEnclaveP256)
 RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     RCTCxxBridge* cxxBridge = (RCTCxxBridge*)_reactBridge;
     if (cxxBridge == nil) {
-        NSLog(@"[SecureEnclaveP256] ❌ Bridge is nil - cannot install JSI");
+        NSLog(@"[SecureKeys] ❌ Bridge is nil - cannot install JSI");
         return @false;
     }
 
     auto jsiRuntime = (jsi::Runtime*)cxxBridge.runtime;
     if (jsiRuntime == nil) {
-        NSLog(@"[SecureEnclaveP256] ❌ Runtime is nil - JSI not ready");
+        NSLog(@"[SecureKeys] ❌ Runtime is nil - JSI not ready");
         return @false;
     }
 
@@ -64,7 +64,7 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
 
     [self installJSIBindings:runtime withCallInvoker:callInvoker];
 
-    NSLog(@"[SecureEnclaveP256] ✅ JSI bindings installed on globalThis.__secureEnclave");
+    NSLog(@"[SecureKeys] ✅ JSI bindings installed on globalThis.__secureKeys");
     return @true;
 }
 
@@ -72,10 +72,10 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
            withCallInvoker:(std::shared_ptr<facebook::react::CallInvoker>)callInvoker {
     
     // Capture swift bridge directly (it's retained by self)
-    SecureEnclaveP256Bridge *swiftBridge = _swiftBridge;
+    SecureKeysBridge *swiftBridge = _swiftBridge;
     
-    // Create the __secureEnclave object
-    auto secureEnclave = jsi::Object(runtime);
+    // Create the __secureKeys object
+    auto secureKeys = jsi::Object(runtime);
     
     // createKeyPair(alias: string) -> Promise<{ publicKey: string }>
     auto createKeyPair = jsi::Function::createFromHostFunction(
@@ -311,15 +311,186 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
         }
     );
     
-    // Set all functions on the secureEnclave object
-    secureEnclave.setProperty(runtime, "createKeyPair", std::move(createKeyPair));
-    secureEnclave.setProperty(runtime, "fetchPublicKey", std::move(fetchPublicKey));
-    secureEnclave.setProperty(runtime, "deleteKeyPair", std::move(deleteKeyPair));
-    secureEnclave.setProperty(runtime, "sign", std::move(sign));
-    secureEnclave.setProperty(runtime, "hasKey", std::move(hasKey));
+    // storeMasterSecret(value: string) -> Promise<void>
+    auto storeMasterSecret = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "storeMasterSecret"),
+        1,
+        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+            if (count < 1 || !args[0].isString()) {
+                throw jsi::JSError(rt, "storeMasterSecret: expected value string");
+            }
+            
+            std::string value = args[0].asString(rt).utf8(rt);
+            NSString *nsValue = [NSString stringWithUTF8String:value.c_str()];
+            
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+            
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [swiftBridge, callInvoker, nsValue](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                    
+                    [swiftBridge storeMasterSecretWithValue:nsValue completion:^(BOOL success, NSError * _Nullable error) {
+                        if (error || !success) {
+                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                NSString *msg = error.localizedDescription ?: @"Unknown error";
+                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
+                            });
+                        } else {
+                            callInvoker->invokeAsync([resolve, runtimePtr]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value::undefined());
+                            });
+                        }
+                    }];
+                    
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+    
+    // loadMasterSecret() -> Promise<string | null>
+    auto loadMasterSecret = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "loadMasterSecret"),
+        0,
+        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value*, size_t) -> jsi::Value {
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+            
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                    
+                    [swiftBridge loadMasterSecretWithCompletion:^(NSString * _Nullable value, NSError * _Nullable error) {
+                        if (error) {
+                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                NSString *msg = error.localizedDescription ?: @"Unknown error";
+                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
+                            });
+                        } else {
+                            callInvoker->invokeAsync([resolve, runtimePtr, value]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                if (value == nil) {
+                                    resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value::null());
+                                } else {
+                                    resolve->asObject(rt).asFunction(rt).call(
+                                        rt,
+                                        jsi::String::createFromUtf8(rt, value.UTF8String)
+                                    );
+                                }
+                            });
+                        }
+                    }];
+                    
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+    
+    // masterSecretExists() -> Promise<bool>
+    auto masterSecretExists = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "masterSecretExists"),
+        0,
+        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value*, size_t) -> jsi::Value {
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+            
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                    
+                    [swiftBridge masterSecretExistsWithCompletion:^(BOOL exists, NSError * _Nullable error) {
+                        if (error) {
+                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                NSString *msg = error.localizedDescription ?: @"Unknown error";
+                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
+                            });
+                        } else {
+                            callInvoker->invokeAsync([resolve, runtimePtr, exists]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value(exists));
+                            });
+                        }
+                    }];
+                    
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+    
+    // deleteMasterSecret() -> Promise<bool>
+    auto deleteMasterSecret = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "deleteMasterSecret"),
+        0,
+        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value*, size_t) -> jsi::Value {
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+            
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+                    
+                    [swiftBridge deleteMasterSecretWithCompletion:^(BOOL success, NSError * _Nullable error) {
+                        if (error) {
+                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                NSString *msg = error.localizedDescription ?: @"Unknown error";
+                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
+                            });
+                        } else {
+                            callInvoker->invokeAsync([resolve, runtimePtr, success]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value(success));
+                            });
+                        }
+                    }];
+                    
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+    
+    // Set all functions on the secureKeys object
+    secureKeys.setProperty(runtime, "createKeyPair", std::move(createKeyPair));
+    secureKeys.setProperty(runtime, "fetchPublicKey", std::move(fetchPublicKey));
+    secureKeys.setProperty(runtime, "deleteKeyPair", std::move(deleteKeyPair));
+    secureKeys.setProperty(runtime, "sign", std::move(sign));
+    secureKeys.setProperty(runtime, "hasKey", std::move(hasKey));
+    secureKeys.setProperty(runtime, "storeMasterSecret", std::move(storeMasterSecret));
+    secureKeys.setProperty(runtime, "loadMasterSecret", std::move(loadMasterSecret));
+    secureKeys.setProperty(runtime, "masterSecretExists", std::move(masterSecretExists));
+    secureKeys.setProperty(runtime, "deleteMasterSecret", std::move(deleteMasterSecret));
     
     // Install on globalThis
-    runtime.global().setProperty(runtime, "__secureEnclave", std::move(secureEnclave));
+    runtime.global().setProperty(runtime, "__secureKeys", std::move(secureKeys));
 }
 
 @end
+

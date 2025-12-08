@@ -5,7 +5,7 @@ import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { assert } from "ts-essentials"
 import {
   IEcdsaR256AuthenticatorServiceStorage,
-  ISecureEnclaveAPI,
+  ISecureKeysAPI,
   ObsidionAuthenticatorService,
   EcdsaR256PublicKeyData,
 } from "./interfaces.js"
@@ -29,12 +29,12 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
   private ecdsaR256ModuleAddress: AztecAddress | undefined
   private authenticator: EcdsaRAuthenticator | undefined
   private storage: IEcdsaR256AuthenticatorServiceStorage
-  private secureEnclaveAPI: ISecureEnclaveAPI
+  private secureKeysAPI: ISecureKeysAPI
   private keyAlias: string
 
   constructor(
     storage: IEcdsaR256AuthenticatorServiceStorage,
-    secureEnclaveAPI: ISecureEnclaveAPI,
+    secureKeysAPI: ISecureKeysAPI,
     options: {
       wallet?: ObsidionWallet
       deployer?: BaseAccount
@@ -42,7 +42,7 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
     },
   ) {
     this.storage = storage
-    this.secureEnclaveAPI = secureEnclaveAPI
+    this.secureKeysAPI = secureKeysAPI
     this.wallet = options.wallet
     this.deployer = options.deployer
     this.keyAlias = options.keyAlias ?? DEFAULT_KEY_ALIAS
@@ -144,7 +144,7 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
     this.authenticator = new EcdsaRAuthenticator(
       moduleAddress,
       publicKey,
-      this.secureEnclaveAPI,
+      this.secureKeysAPI,
       this.keyAlias,
     )
 
@@ -155,12 +155,19 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
     this.authenticator = undefined
   }
 
-  /**
-   * Returns Fr.ZERO as placeholder - secret key mechanism is out of scope
-   * Secret key is used for encryption/decryption/nullification, not signing
-   */
   public async getSecretKey(): Promise<Fr | undefined> {
-    return Fr.ZERO
+    console.log("[EcdsaR256Service] ➡️ getSecretKey() called")
+    // Master Secret Key (MSK) is stored in the secure enclave-backed Keychain
+    // and accessed via the secureKeysAPI (Face ID / Touch ID gated).
+    const exists = await this.secureKeysAPI.masterSecretExists()
+    console.log("[EcdsaR256Service] ➡️ masterSecretExists:", exists)
+    if (!exists) {
+      return undefined
+    }
+
+    const hex = await this.secureKeysAPI.loadMasterSecret()
+    console.log("[EcdsaR256Service] ➡️ loaded master secret:", hex)
+    return Fr.fromString(hex)
   }
 
   /**
@@ -169,14 +176,15 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
    * @param _accountName - Account name for display purposes
    */
   public async createAuthenticator(
-    _secretKey: string,
+    secretKey: string,
     _accountName: string,
+    updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
     console.log("[EcdsaR256Service] ➡️ createAuthenticator() called")
     console.log("[EcdsaR256Service] keyAlias:", this.keyAlias)
     console.log(
-      "[EcdsaR256Service] secureEnclaveAPI:",
-      this.secureEnclaveAPI ? "available" : "NOT available",
+      "[EcdsaR256Service] secureKeysAPI:",
+      this.secureKeysAPI ? "available" : "NOT available",
     )
 
     try {
@@ -185,9 +193,20 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
       console.log("[EcdsaR256Service] Module address:", moduleAddress?.toString())
       assert(moduleAddress, "No EcdsaR256 module address found")
 
-      // Create key pair in Secure Enclave (prompts for biometric auth)
-      console.log("[EcdsaR256Service] Calling secureEnclaveAPI.createKeyPair()...")
-      const publicKey = await this.secureEnclaveAPI.createKeyPair(this.keyAlias)
+      // 1) Store the master secret key (MSK) in the Keychain (Face ID / Touch ID gated)
+      if (!(await this.secureKeysAPI.masterSecretExists())) {
+        console.log("[EcdsaR256Service] Storing master secret key in Keychain...")
+        updateStatus?.("Securing your master key...")
+        await this.secureKeysAPI.storeMasterSecret(secretKey)
+        console.log("[EcdsaR256Service] ✅ Master secret key stored")
+      } else {
+        console.log("[EcdsaR256Service] Master secret key already exists, reusing")
+      }
+
+      // 2) Create signing key pair in Secure Enclave (prompts for biometric auth)
+      updateStatus?.("Creating signing key...")
+      console.log("[EcdsaR256Service] Calling secureKeysAPI.createKeyPair()...")
+      const publicKey = await this.secureKeysAPI.createKeyPair(this.keyAlias)
       console.log("[EcdsaR256Service] ✅ createKeyPair returned")
       console.log(
         "[EcdsaR256Service] Created EcdsaR256 key pair, publicKeyX:",
@@ -198,7 +217,7 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
       this.authenticator = new EcdsaRAuthenticator(
         moduleAddress,
         publicKey,
-        this.secureEnclaveAPI,
+        this.secureKeysAPI,
         this.keyAlias,
       )
       console.log("[EcdsaR256Service] ✅ EcdsaRAuthenticator created")
@@ -225,14 +244,14 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
     assert(moduleAddress, "No EcdsaR256 module address found")
 
     // Check if key exists in Secure Enclave
-    const hasKey = await this.secureEnclaveAPI.hasKey(this.keyAlias)
+    const hasKey = await this.secureKeysAPI.hasKey(this.keyAlias)
     if (!hasKey) {
       console.log("No key found in Secure Enclave for alias:", this.keyAlias)
       return undefined
     }
 
     // Fetch public key from Secure Enclave
-    const publicKey = await this.secureEnclaveAPI.fetchPublicKey(this.keyAlias)
+    const publicKey = await this.secureKeysAPI.fetchPublicKey(this.keyAlias)
 
     // Store public key
     await this.storage.setEcdsaR256KeyForCurrentAccount(publicKey)
@@ -240,7 +259,7 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
     this.authenticator = new EcdsaRAuthenticator(
       moduleAddress,
       publicKey,
-      this.secureEnclaveAPI,
+      this.secureKeysAPI,
       this.keyAlias,
     )
 
@@ -273,12 +292,12 @@ export class EcdsaR256AuthenticatorServiceStorageNode
  */
 export const createEcdsaR256AuthenticatorService = (options: {
   storage: IEcdsaR256AuthenticatorServiceStorage
-  secureEnclaveAPI: ISecureEnclaveAPI
+  secureKeysAPI: ISecureKeysAPI
   wallet?: ObsidionWallet
   deployer?: BaseAccount
   keyAlias?: string
 }) => {
-  return new EcdsaR256AuthenticatorService(options.storage, options.secureEnclaveAPI, {
+  return new EcdsaR256AuthenticatorService(options.storage, options.secureKeysAPI, {
     wallet: options.wallet,
     deployer: options.deployer,
     keyAlias: options.keyAlias,

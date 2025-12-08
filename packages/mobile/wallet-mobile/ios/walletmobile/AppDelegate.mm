@@ -14,7 +14,7 @@
 @interface NoircAbiRN : NSObject
 @end
 
-@interface SecureEnclaveP256 : NSObject
+@interface SecureKeys : NSObject
 @end
 
 @implementation AppDelegate

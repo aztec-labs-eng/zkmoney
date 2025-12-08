@@ -12,6 +12,7 @@ export interface ObsidionAuthenticatorService {
   createAuthenticator(
     addressIndex: string,
     secretKey: string,
+    updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined>
   clearAuthenticator(): void
 }
@@ -36,7 +37,7 @@ export interface IWebAuthnAuthenticatorServiceStorage {
 }
 
 /**
- * Public key returned from Secure Enclave operations
+ * Public key returned from Secure Keys operations
  */
 export interface EcdsaR256PublicKeyData {
   publicKeyX: string // Hex string (32 bytes)
@@ -44,7 +45,7 @@ export interface EcdsaR256PublicKeyData {
 }
 
 /**
- * Signature returned from Secure Enclave signing
+ * Signature returned from Secure Keys signing
  */
 export interface EcdsaR256SignatureData {
   r: string // Hex string (32 bytes)
@@ -52,15 +53,21 @@ export interface EcdsaR256SignatureData {
 }
 
 /**
- * Interface for the Secure Enclave native module
- * Implemented by react-native-p256 on iOS
+ * Interface for the Secure Keys native module
+ * Implemented by react-native-keys on iOS
  */
-export interface ISecureEnclaveAPI {
+export interface ISecureKeysAPI {
+  // Signing key operations (Secure Enclave P256)
   createKeyPair(alias: string): Promise<EcdsaR256PublicKeyData>
   fetchPublicKey(alias: string): Promise<EcdsaR256PublicKeyData>
   deleteKeyPair(alias: string): Promise<boolean>
   sign(alias: string, messageHex: string): Promise<EcdsaR256SignatureData>
   hasKey(alias: string): Promise<boolean>
+  // Master Secret Key (MSK) operations (global, not per-alias)
+  storeMasterSecret(mskHex: string): Promise<void>
+  loadMasterSecret(): Promise<string>
+  masterSecretExists(): Promise<boolean>
+  deleteMasterSecret(): Promise<boolean>
 }
 
 /**

@@ -222,14 +222,13 @@ export const useAccount = (
       return obsidionAccount
     } else {
       try {
-        // const secretKey = Fr.random()
-        // temp
-        const secretKey = Fr.ZERO
+        const secretKey = Fr.random()
         console.log("secretKey in createSecretKey: ", secretKey.toString())
 
-        const obsidionAuthenticator = await authenticatorService.createAuthenticator(
+        const obsidionAuthenticator = await (authenticatorService as any).createAuthenticator(
           secretKey.toString(),
           accountName,
+          updateStatus,
         )
 
         assert(obsidionAuthenticator, "obsidionAuthenticator not found")
