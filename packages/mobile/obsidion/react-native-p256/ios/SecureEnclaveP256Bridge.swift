@@ -283,6 +283,7 @@ struct BigUInt: Comparable {
                 }
 
                 NSLog("[SecureEnclaveP256] Signing with SE key for \(accountName)")
+                // this "key" is not the private key. Private key never leaves the secure enclave.
                 let key = try self.getSigningPrivkeyWithContext(accountName: accountName, usage: "Authenticate to sign")
                 let signature = try key.signature(for: message)
                 
@@ -323,7 +324,8 @@ struct BigUInt: Comparable {
         return context
     }
 
-    private func getSigningPrivkeyWithContext(accountName: String, usage: String?, duration: TimeInterval = 0) throws -> SecureEnclave.P256.Signing.PrivateKey {
+    // TimeInterval = 3 can still be dangerous. should test if 1~2 works.
+    private func getSigningPrivkeyWithContext(accountName: String, usage: String?, duration: TimeInterval = 3) throws -> SecureEnclave.P256.Signing.PrivateKey {
         let readSigningPrivkey: SecureEnclave.P256.Signing.PrivateKey? = try self.store.readKey(account: accountName)
         
         guard let signingPrivkey = readSigningPrivkey else {
@@ -340,7 +342,8 @@ struct BigUInt: Comparable {
         let accessControl = SecAccessControlCreateWithFlags(
             kCFAllocatorDefault,
             kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            [.privateKeyUsage, .userPresence],
+            // [.privateKeyUsage, .userPresence], // this causes double-prompt
+            [.privateKeyUsage, .biometryAny], // this is fix
             &accessError
         )!
 
@@ -350,7 +353,8 @@ struct BigUInt: Comparable {
         
         NSLog("[SecureEnclaveP256] Creating SE key with biometric auth")
         let signingPrivkey = try SecureEnclave.P256.Signing.PrivateKey(accessControl: accessControl)
-        try self.store.storeKey(signingPrivkey, account: accountName, requireUserPresence: true)
+        // try self.store.storeKey(signingPrivkey, account: accountName, requireUserPresence: true) // this causes double-prompt
+        try self.store.storeKey(signingPrivkey, account: accountName, requireUserPresence: false)
     }
 
     private func normalizeSignature(_ signature: P256.Signing.ECDSASignature) -> (r: Data, s: Data) {

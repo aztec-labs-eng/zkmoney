@@ -42,6 +42,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Authenticate to securely access your wallet keys</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>AntDesign.ttf</string>

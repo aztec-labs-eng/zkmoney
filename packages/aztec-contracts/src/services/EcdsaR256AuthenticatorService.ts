@@ -17,7 +17,7 @@ import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { EcdsaR256ModuleContract } from "../artifacts/EcdsaR256Module.js"
 import { ObsidionWallet } from "../obsidion/index.js"
 
-const DEFAULT_KEY_ALIAS = "obsidion_p256_key"
+const DEFAULT_KEY_ALIAS = "obsidion_p256_keyy"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 let contractRegistrationInProgress = false
@@ -193,11 +193,6 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
         "[EcdsaR256Service] Created EcdsaR256 key pair, publicKeyX:",
         publicKey.publicKeyX.slice(0, 16) + "...",
       )
-
-      // Store public key
-      console.log("[EcdsaR256Service] Storing public key...")
-      await this.storage.setEcdsaR256KeyForCurrentAccount(publicKey)
-      console.log("[EcdsaR256Service] ✅ Public key stored")
 
       console.log("[EcdsaR256Service] Creating EcdsaRAuthenticator...")
       this.authenticator = new EcdsaRAuthenticator(

@@ -222,7 +222,9 @@ export const useAccount = (
       return obsidionAccount
     } else {
       try {
-        const secretKey = Fr.random()
+        // const secretKey = Fr.random()
+        // temp
+        const secretKey = Fr.ZERO
         console.log("secretKey in createSecretKey: ", secretKey.toString())
 
         const obsidionAuthenticator = await authenticatorService.createAuthenticator(
@@ -284,6 +286,17 @@ export const useAccount = (
         accountName,
         obsidionAccount.getCompleteAddress().toString(),
         obsidionAccount.getSecretKey().toString(),
+      )
+    } else if (authType === AUTH_TYPE.ECDSA_R256) {
+      console.log("addEcdsaR256Account...")
+      await AccountStorage.get().addEcdsaR256Account(
+        accountName,
+        obsidionAccount.getCompleteAddress().toString(),
+        {
+          publicKeyX: authKey.publicKeyX,
+          publicKeyY: authKey.publicKeyY,
+        },
+        salt,
       )
     }
 
