@@ -187,6 +187,7 @@ struct BigUInt: Comparable {
     // MARK: - Public Methods (callable from ObjC++)
 
     @objc public func createKeyPair(accountName: String, completion: @escaping (String?, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 createKeyPair called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
                 completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
@@ -227,6 +228,7 @@ struct BigUInt: Comparable {
     }
 
     @objc public func fetchPublicKey(accountName: String, completion: @escaping (String?, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 fetchPublicKey called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
                 completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
@@ -254,6 +256,7 @@ struct BigUInt: Comparable {
     }
 
     @objc public func deleteKeyPair(accountName: String, completion: @escaping (Bool, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 deleteKeyPair called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
                 completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
@@ -261,11 +264,31 @@ struct BigUInt: Comparable {
             }
             
             do {
+                // Debug: Check if key exists before deletion
+                let existsBefore: SecureEnclave.P256.Signing.PrivateKey? = try? self.store.readKey(account: accountName)
+                NSLog("[SecureKeys] deleteKeyPair called for account: \(accountName)")
+                NSLog("[SecureKeys] Key exists BEFORE deletion: \(existsBefore != nil)")
+                
                 try self.store.deleteKey(account: accountName)
+                NSLog("[SecureKeys] deleteKey() completed without error")
+                
+                // Debug: Verify key no longer exists after deletion
+                let existsAfter: SecureEnclave.P256.Signing.PrivateKey? = try? self.store.readKey(account: accountName)
+                NSLog("[SecureKeys] Key exists AFTER deletion: \(existsAfter != nil)")
+                
+                if existsBefore != nil && existsAfter == nil {
+                    NSLog("[SecureKeys] ✅ Key successfully deleted for account: \(accountName)")
+                } else if existsBefore == nil {
+                    NSLog("[SecureKeys] ⚠️ No key existed to delete for account: \(accountName)")
+                } else {
+                    NSLog("[SecureKeys] ❌ Key still exists after deletion attempt for account: \(accountName)")
+                }
+                
                 DispatchQueue.main.async {
                     completion(true, nil)
                 }
             } catch {
+                NSLog("[SecureKeys] ❌ Error deleting key for account \(accountName): \(error.localizedDescription)")
                 DispatchQueue.main.async {
                     completion(false, SecureKeysNSError.fromError(error))
                 }
@@ -274,6 +297,7 @@ struct BigUInt: Comparable {
     }
 
     @objc public func sign(accountName: String, hexMessage: String, completion: @escaping (String?, String?, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 sign called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
                 completion(nil, nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
@@ -308,6 +332,7 @@ struct BigUInt: Comparable {
     }
 
     @objc public func hasKey(accountName: String, completion: @escaping (Bool, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 hasKey called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
                 completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
@@ -330,6 +355,7 @@ struct BigUInt: Comparable {
     
     /// Store MSK as UTF-8 data (caller passes hex string or any opaque string representation)
     @objc public func storeMasterSecret(value: String, completion: @escaping (Bool, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 storeMasterSecret called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
                 completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
@@ -352,6 +378,7 @@ struct BigUInt: Comparable {
     
     /// Load MSK as UTF-8 string
     @objc public func loadMasterSecret(completion: @escaping (String?, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 loadMasterSecret called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
                 completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
@@ -379,6 +406,7 @@ struct BigUInt: Comparable {
     
     /// Check if MSK exists
     @objc public func masterSecretExists(completion: @escaping (Bool, NSError?) -> Void) {
+        NSLog("[SecureKeys] 🔍 masterSecretExists called")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else {
                 completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
@@ -407,11 +435,31 @@ struct BigUInt: Comparable {
             }
             
             do {
+                // Debug: Check if master secret exists before deletion
+                let existsBefore = try self.masterSecretExistsInternal()
+                NSLog("[SecureKeys] deleteMasterSecret called")
+                NSLog("[SecureKeys] Master secret exists BEFORE deletion: \(existsBefore)")
+                
                 try self.deleteMasterSecretInternal()
+                NSLog("[SecureKeys] deleteMasterSecretInternal() completed without error")
+                
+                // Debug: Verify master secret no longer exists after deletion
+                let existsAfter = try self.masterSecretExistsInternal()
+                NSLog("[SecureKeys] Master secret exists AFTER deletion: \(existsAfter)")
+                
+                if existsBefore && !existsAfter {
+                    NSLog("[SecureKeys] ✅ Master secret successfully deleted")
+                } else if !existsBefore {
+                    NSLog("[SecureKeys] ⚠️ No master secret existed to delete")
+                } else {
+                    NSLog("[SecureKeys] ❌ Master secret still exists after deletion attempt")
+                }
+                
                 DispatchQueue.main.async {
                     completion(true, nil)
                 }
             } catch {
+                NSLog("[SecureKeys] ❌ Error deleting master secret: \(error.localizedDescription)")
                 DispatchQueue.main.async {
                     completion(false, SecureKeysNSError.fromError(error))
                 }
@@ -422,6 +470,7 @@ struct BigUInt: Comparable {
     // MARK: - Private Helpers
 
     private func createContext(usage: String?, duration: TimeInterval) -> LAContext {
+        NSLog("[SecureKeys] 🔍 createContext called")
         let context = LAContext()
         context.touchIDAuthenticationAllowableReuseDuration = duration
         context.localizedReason = usage ?? "Authenticate to use your key"
@@ -430,6 +479,7 @@ struct BigUInt: Comparable {
 
     // TimeInterval = 3 can still be dangerous. should test if 1~2 works.
     private func getSigningPrivkeyWithContext(accountName: String, usage: String?, duration: TimeInterval = 3) throws -> SecureEnclave.P256.Signing.PrivateKey {
+        NSLog("[SecureKeys] 🔍 getSigningPrivkeyWithContext called")
         let readSigningPrivkey: SecureEnclave.P256.Signing.PrivateKey? = try self.store.readKey(account: accountName)
         
         guard let signingPrivkey = readSigningPrivkey else {
@@ -442,6 +492,7 @@ struct BigUInt: Comparable {
     }
 
     private func createSigningPrivkey(accountName: String) throws {
+        NSLog("[SecureKeys] 🔍 createSigningPrivkey called")
         var accessError: Unmanaged<CFError>?
 
         #if targetEnvironment(simulator)
@@ -471,6 +522,7 @@ struct BigUInt: Comparable {
     }
 
     private func normalizeSignature(_ signature: P256.Signing.ECDSASignature) -> (r: Data, s: Data) {
+        NSLog("[SecureKeys] 🔍 normalizeSignature called")
         let rawSig = signature.rawRepresentation
         let r = rawSig.prefix(32)
         var sData = rawSig.suffix(32)
@@ -492,6 +544,7 @@ struct BigUInt: Comparable {
     // MARK: - Private helpers for MSK storage
     
     private func masterSecretQueryBase() -> [String: Any] {
+        NSLog("[SecureKeys] 🔍 masterSecretQueryBase called")
         return [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: mskService,
@@ -503,6 +556,7 @@ struct BigUInt: Comparable {
     }
     
     private func makeMskAccessControl() throws -> SecAccessControl {
+        NSLog("[SecureKeys] 🔍 makeMskAccessControl called")
         var accessError: Unmanaged<CFError>?
         
         #if targetEnvironment(simulator)
@@ -529,16 +583,14 @@ struct BigUInt: Comparable {
     
     /// Store MSK data in Keychain (overwrites any existing value)
     private func storeMasterSecretData(_ data: Data) throws {
+        NSLog("[SecureKeys] 🔍 storeMasterSecretData called")
         // Delete any existing item first
         try deleteMasterSecretInternal()
         
         let accessControl = try makeMskAccessControl()
         
-        let context = createContext(usage: "Authenticate to store your Obsidion master key", duration: 0)
-        
         var query = masterSecretQueryBase()
         query[kSecAttrAccessControl as String] = accessControl
-        query[kSecUseAuthenticationContext as String] = context
         query[kSecValueData as String] = data
         
         let status = SecItemAdd(query as CFDictionary, nil)
@@ -550,48 +602,98 @@ struct BigUInt: Comparable {
     
     /// Load MSK data from Keychain, prompting for biometrics on real device
     private func loadMasterSecretData() throws -> Data? {
+        NSLog("[SecureKeys] 🔍 loadMasterSecretData called")
+        
         var query = masterSecretQueryBase()
         query[kSecReturnData as String] = kCFBooleanTrue
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         
-        let context = createContext(usage: "Authenticate to access your Obsidion master key", duration: 0)
-        query[kSecUseAuthenticationContext as String] = context
+        // No need to set kSecUseAuthenticationContext - the item's kSecAttrAccessControl
+        // will automatically trigger biometric prompt when needed
         
+        NSLog("[SecureKeys] 🔐 About to call SecItemCopyMatching (Face ID prompt may occur here)...")
         var item: CFTypeRef?
+        // let status = SecItemCopyMatching(query as CFDictionary, &item)
+        // let context = LAContext()
+        // query[kSecUseAuthenticationContext as String] = context
+        
+
+        let ctx = createContext(
+            usage: "Authenticate to load master secret",
+            duration: 3
+        )
+            
+        query[kSecUseAuthenticationContext as String] = ctx
+
         let status = SecItemCopyMatching(query as CFDictionary, &item)
+
+
+
+        NSLog("[SecureKeys] ✅ SecItemCopyMatching completed with status: \(status) (\(status.message))")
         
         switch status {
         case errSecSuccess:
-            guard let data = item as? Data else { return nil }
+            NSLog("[SecureKeys] 📦 Successfully retrieved master secret data")
+            guard let data = item as? Data else {
+                NSLog("[SecureKeys] ⚠️ Retrieved item is not Data type")
+                return nil
+            }
             return data
         case errSecItemNotFound:
+            NSLog("[SecureKeys] ℹ️ Master secret not found in Keychain")
             return nil
         default:
+            NSLog("[SecureKeys] ❌ Error loading master secret: \(status.message)")
             throw KeyStoreError("Unable to load master secret: \(status.message)")
         }
     }
     
-    private func masterSecretExistsInternal() throws -> Bool {
-        var query = masterSecretQueryBase()
-        query[kSecReturnData as String] = kCFBooleanFalse
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
+    // private func masterSecretExistsInternal() throws -> Bool {
+    //     var query = masterSecretQueryBase()
+    //     query[kSecReturnData as String] = kCFBooleanFalse
+    //     query[kSecMatchLimit as String] = kSecMatchLimitOne
         
-        let status = SecItemCopyMatching(query as CFDictionary, nil)
-        switch status {
-        case errSecSuccess:
-            return true
-        case errSecItemNotFound:
-            return false
-        default:
-            throw KeyStoreError("Unable to check master secret: \(status.message)")
-        }
+    //     let status = SecItemCopyMatching(query as CFDictionary, nil)
+    //     switch status {
+    //     case errSecSuccess:
+    //         return true
+    //     case errSecItemNotFound:
+    //         return false
+    //     default:
+    //         throw KeyStoreError("Unable to check master secret: \(status.message)")
+    //     }
+    // }
+    private func masterSecretExistsInternal() throws -> Bool {
+    NSLog("[SecureKeys] 🔍 masterSecretExistsInternal called")
+    let ctx = createContext(usage: "Authenticate to check master secret", duration: 3)
+
+    var query = masterSecretQueryBase()
+    query[kSecReturnData as String] = kCFBooleanFalse
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    query[kSecUseAuthenticationContext as String] = ctx
+
+    let status = SecItemCopyMatching(query as CFDictionary, nil)
+    switch status {
+    case errSecSuccess:
+        return true
+    case errSecItemNotFound:
+        return false
+    default:
+        throw KeyStoreError("Unable to check master secret: \(status.message)")
     }
+}
+
     
     private func deleteMasterSecretInternal() throws {
         let query = masterSecretQueryBase()
         let status = SecItemDelete(query as CFDictionary)
+        NSLog("[SecureKeys] SecItemDelete status for master secret: \(status) (\(status.message))")
         switch status {
-        case errSecSuccess, errSecItemNotFound:
+        case errSecSuccess:
+            NSLog("[SecureKeys] Master secret item deleted from Keychain (errSecSuccess)")
+            return
+        case errSecItemNotFound:
+            NSLog("[SecureKeys] Master secret item not found in Keychain (errSecItemNotFound)")
             return
         default:
             throw KeyStoreError("Unable to delete master secret: \(status.message)")

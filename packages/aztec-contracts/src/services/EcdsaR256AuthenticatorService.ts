@@ -17,7 +17,7 @@ import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { EcdsaR256ModuleContract } from "../artifacts/EcdsaR256Module.js"
 import { ObsidionWallet } from "../obsidion/index.js"
 
-const DEFAULT_KEY_ALIAS = "obsidion_p256_keyy"
+const DEFAULT_KEY_ALIAS = "obsidion_p256_keyyy"
 
 let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
 let contractRegistrationInProgress = false
@@ -157,15 +157,13 @@ export class EcdsaR256AuthenticatorService implements ObsidionAuthenticatorServi
 
   public async getSecretKey(): Promise<Fr | undefined> {
     console.log("[EcdsaR256Service] ➡️ getSecretKey() called")
-    // Master Secret Key (MSK) is stored in the secure enclave-backed Keychain
-    // and accessed via the secureKeysAPI (Face ID / Touch ID gated).
-    const exists = await this.secureKeysAPI.masterSecretExists()
-    console.log("[EcdsaR256Service] ➡️ masterSecretExists:", exists)
-    if (!exists) {
+
+    const hex = await this.secureKeysAPI.loadMasterSecret()
+    if (!hex) {
+      console.log("[EcdsaR256Service] ➡️ no master secret found")
       return undefined
     }
 
-    const hex = await this.secureKeysAPI.loadMasterSecret()
     console.log("[EcdsaR256Service] ➡️ loaded master secret:", hex)
     return Fr.fromString(hex)
   }

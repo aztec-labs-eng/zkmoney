@@ -67,8 +67,13 @@ struct GenericPasswordStore {
         let query = [kSecClass: kSecClassGenericPassword,
                      kSecUseDataProtectionKeychain: true,
                      kSecAttrAccount: KEYCHAIN_STORE_PREFIX + account] as [String: Any]
-        switch SecItemDelete(query as CFDictionary) {
-        case errSecItemNotFound, errSecSuccess: break // Okay to ignore
+        let status = SecItemDelete(query as CFDictionary)
+        NSLog("[SecureKeys] SecItemDelete status for key '\(account)': \(status) (\(status.message))")
+        switch status {
+        case errSecSuccess:
+            NSLog("[SecureKeys] Key item deleted from Keychain (errSecSuccess)")
+        case errSecItemNotFound:
+            NSLog("[SecureKeys] Key item not found in Keychain (errSecItemNotFound)")
         case let status:
             throw KeyStoreError("Unexpected deletion error: \(status.message)")
         }
