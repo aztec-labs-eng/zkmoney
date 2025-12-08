@@ -339,11 +339,20 @@ struct BigUInt: Comparable {
 
     private func createSigningPrivkey(accountName: String) throws {
         var accessError: Unmanaged<CFError>?
+
+        #if targetEnvironment(simulator)
+        NSLog("[SecureEnclaveP256] Simulator detected, skipping biometric auth")
+        // in simulator, we don't have biometric auth, so we use privateKeyUsage
+        let flags: SecAccessControlCreateFlags = [.privateKeyUsage]
+        #else
+        // let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .userPresence] // this causes double-prompt
+        let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryAny]
+        #endif
+
         let accessControl = SecAccessControlCreateWithFlags(
             kCFAllocatorDefault,
             kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            // [.privateKeyUsage, .userPresence], // this causes double-prompt
-            [.privateKeyUsage, .biometryAny], // this is fix
+            flags,
             &accessError
         )!
 
