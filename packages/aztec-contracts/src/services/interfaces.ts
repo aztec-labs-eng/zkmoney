@@ -55,6 +55,7 @@ export interface EcdsaR256SignatureData {
 /**
  * Interface for the Secure Keys native module
  * Implemented by react-native-keys on iOS
+ * @deprecated - Use ISecureKeysMSKAPI for MSK-only operations
  */
 export interface ISecureKeysAPI {
   // Signing key operations (Secure Enclave P256)
@@ -67,6 +68,22 @@ export interface ISecureKeysAPI {
   storeMasterSecret(mskHex: string): Promise<void>
   loadMasterSecret(): Promise<string>
   masterSecretExists(): Promise<boolean>
+  deleteMasterSecret(): Promise<boolean>
+}
+
+/**
+ * Interface for Master Secret Key (MSK) operations only.
+ * Used by MobilePasskeyAuthenticatorService where signing is handled via passkeys,
+ * but the Aztec secret key is still stored in iOS Keychain with biometric protection.
+ */
+export interface ISecureKeysMSKAPI {
+  /** Store the master secret key in the Keychain (Face ID / Touch ID gated) */
+  storeMasterSecret(mskHex: string): Promise<void>
+  /** Load the master secret key from the Keychain (Face ID / Touch ID gated) */
+  loadMasterSecret(): Promise<string>
+  /** Check if a master secret key exists in the Keychain */
+  masterSecretExists(): Promise<boolean>
+  /** Delete the master secret key from the Keychain */
   deleteMasterSecret(): Promise<boolean>
 }
 

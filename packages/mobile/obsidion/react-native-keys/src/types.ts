@@ -1,5 +1,6 @@
 /**
  * P256 public key with X and Y coordinates
+ * @deprecated - Secure Enclave signing keys are no longer used. Signing is now handled via passkeys.
  */
 export type P256PublicKey = {
   publicKeyX: string
@@ -8,6 +9,7 @@ export type P256PublicKey = {
 
 /**
  * P256 signature with R and S components
+ * @deprecated - Secure Enclave signing keys are no longer used. Signing is now handled via passkeys.
  */
 export type P256Signature = {
   r: string
@@ -15,16 +17,35 @@ export type P256Signature = {
 }
 
 /**
+ * Interface for Master Secret Key (MSK) operations only.
+ * This is the active interface used by the mobile wallet.
+ *
+ * The MSK is stored in the iOS Keychain with biometric protection (Face ID / Touch ID).
+ */
+export interface ISecureKeysMSKAPI {
+  /** Store the master secret key in the Keychain (Face ID / Touch ID gated) */
+  storeMasterSecret(mskHex: string): Promise<void>
+  /** Load the master secret key from the Keychain (Face ID / Touch ID gated) */
+  loadMasterSecret(): Promise<string>
+  /** Check if a master secret key exists in the Keychain */
+  masterSecretExists(): Promise<boolean>
+  /** Delete the master secret key from the Keychain */
+  deleteMasterSecret(): Promise<boolean>
+}
+
+/**
  * Interface for the Secure Keys module (signing + MSK operations)
+ * @deprecated - Use ISecureKeysMSKAPI instead. Signing key operations are no longer used;
+ * the mobile wallet now uses passkeys via react-native-passkey for signing.
  */
 export interface ISecureKeysModule {
-  // Signing key operations
+  // Signing key operations (DEPRECATED - not used by mobile wallet)
   createKeyPair(alias: string): Promise<P256PublicKey>
   fetchPublicKey(alias: string): Promise<P256PublicKey>
   deleteKeyPair(alias: string): Promise<boolean>
   sign(alias: string, messageHex: string): Promise<P256Signature>
   hasKey(alias: string): Promise<boolean>
-  // Master Secret Key operations
+  // Master Secret Key operations (active)
   storeMasterSecret(mskHex: string): Promise<void>
   loadMasterSecret(): Promise<string>
   masterSecretExists(): Promise<boolean>

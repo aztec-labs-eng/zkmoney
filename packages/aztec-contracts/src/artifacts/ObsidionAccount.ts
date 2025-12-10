@@ -78,7 +78,7 @@ export class ObsidionAccountContract extends ContractBase {
       wallet,
       artifact,
       (address, w) => ObsidionAccountContract.at(address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 

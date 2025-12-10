@@ -4,12 +4,10 @@ import {
   ObsidionAuthenticatorService,
   DevModeAuthenticatorService,
   createDevModeAuthenticatorService,
-  createEcdsaR256AuthenticatorService,
-  EcdsaR256AuthenticatorService,
+  MobilePasskeyAuthenticatorService,
+  createMobilePasskeyAuthenticatorService,
   AUTH_TYPE,
   ObsidionWallet,
-  IEcdsaR256AuthenticatorServiceStorage,
-  EcdsaR256PublicKeyData,
 } from "@obsidion/sdk"
 import {
   useAztecContext,
@@ -20,42 +18,22 @@ import {
   DevModeAuthenticatorServiceStorageBrowser,
 } from "@obsidion/front-core"
 import { SecureKeys } from "@obsidion/react-native-keys"
-
-/**
- * Storage adapter for EcdsaR256 authenticator using AccountStorage
- */
-class EcdsaR256AuthenticatorServiceStorageMobile implements IEcdsaR256AuthenticatorServiceStorage {
-  async getEcdsaR256KeyForCurrentAccount(): Promise<EcdsaR256PublicKeyData | undefined> {
-    const data = await AccountStorage.get().getEcdsaR256DataForCurrentAccount()
-    if (!data || !data.publicKeyX || !data.publicKeyY) {
-      return undefined
-    }
-    return data
-  }
-
-  async setEcdsaR256KeyForCurrentAccount(key: EcdsaR256PublicKeyData): Promise<void> {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
-    if (!currentAccount) {
-      throw new Error("No current account found")
-    }
-    currentAccount.signKeyConfig.ecdsaR256Data = key
-    await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
-  }
-}
+import { PasskeyAPIMobile, PasskeyAuthenticatorServiceStorageMobile } from "../backend"
 
 export const useAuthenticator = () => {
   const { obsidionWallet, currentNetwork } = useAztecContext()
   const { contractService, obsidionDeployer, getObsidionDeployer } = useContractServiceContext()
   const [devModeAuthenticatorService, setDevModeAuthenticatorService] =
     useState<DevModeAuthenticatorService | null>(null)
-  const [ecdsaR256AuthenticatorService, setEcdsaR256AuthenticatorService] =
-    useState<EcdsaR256AuthenticatorService | null>(null)
+  const [mobilePasskeyAuthenticatorService, setMobilePasskeyAuthenticatorService] =
+    useState<MobilePasskeyAuthenticatorService | null>(null)
   const [showUnlockModal, setShowUnlockModal] = useState<boolean>(false)
 
   const [authenticatorService, setAuthenticatorService] = useState<
     ObsidionAuthenticatorService | undefined
   >(undefined)
 
+  // Initialize DevMode authenticator service
   useEffect(() => {
     const initDevModeAuthenticatorService = async () => {
       if (devModeAuthenticatorService) return
@@ -75,31 +53,35 @@ export const useAuthenticator = () => {
     initDevModeAuthenticatorService()
   }, [obsidionDeployer, contractService, currentNetwork, devModeAuthenticatorService])
 
+  // Initialize MobilePasskey authenticator service (replaces EcdsaR256)
   useEffect(() => {
-    const initEcdsaR256AuthenticatorService = async () => {
-      if (ecdsaR256AuthenticatorService) return
+    const initMobilePasskeyAuthenticatorService = async () => {
+      if (mobilePasskeyAuthenticatorService) return
       if (currentNetwork?.type === NETWORK.SANDBOX) {
         if (!obsidionDeployer) return
       } else {
         if (!contractService) return
       }
-      const service = createEcdsaR256AuthenticatorService({
-        storage: new EcdsaR256AuthenticatorServiceStorageMobile(),
+
+      const service = createMobilePasskeyAuthenticatorService({
+        storage: new PasskeyAuthenticatorServiceStorageMobile(),
+        webauthnAPI: new PasskeyAPIMobile(),
         secureKeysAPI: SecureKeys,
         wallet: obsidionWallet,
         deployer: obsidionDeployer,
       })
-      setEcdsaR256AuthenticatorService(service)
+      setMobilePasskeyAuthenticatorService(service)
     }
 
-    initEcdsaR256AuthenticatorService()
-  }, [obsidionDeployer, contractService, currentNetwork, ecdsaR256AuthenticatorService])
+    initMobilePasskeyAuthenticatorService()
+  }, [obsidionDeployer, contractService, currentNetwork, mobilePasskeyAuthenticatorService])
 
+  // Initialize the authenticator service based on current account
   useEffect(() => {
     const initAuthenticatorService = async () => {
       if (!obsidionWallet) return
       // Wait for at least one authenticator service to be initialized
-      if (!devModeAuthenticatorService && !ecdsaR256AuthenticatorService) return
+      if (!devModeAuthenticatorService && !mobilePasskeyAuthenticatorService) return
 
       if (currentNetwork?.type === NETWORK.SANDBOX) {
         if (!obsidionDeployer) return
@@ -113,7 +95,7 @@ export const useAuthenticator = () => {
     initAuthenticatorService()
   }, [
     devModeAuthenticatorService,
-    ecdsaR256AuthenticatorService,
+    mobilePasskeyAuthenticatorService,
     obsidionWallet,
     currentNetwork,
     obsidionDeployer,
@@ -132,12 +114,13 @@ export const useAuthenticator = () => {
       obsidionDeployer = await getObsidionDeployer(obsidionWallet)
     }
 
-    if (authType === AUTH_TYPE.ECDSA_R256) {
-      // Use EcdsaR256 authenticator for FaceID/TouchID
+    if (authType === AUTH_TYPE.WEB_AUTHN) {
+      // Use MobilePasskey authenticator (passkey + MSK)
       service =
-        ecdsaR256AuthenticatorService ??
-        createEcdsaR256AuthenticatorService({
-          storage: new EcdsaR256AuthenticatorServiceStorageMobile(),
+        mobilePasskeyAuthenticatorService ??
+        createMobilePasskeyAuthenticatorService({
+          storage: new PasskeyAuthenticatorServiceStorageMobile(),
+          webauthnAPI: new PasskeyAPIMobile(),
           secureKeysAPI: SecureKeys,
           wallet: obsidionWallet,
           deployer: obsidionDeployer,
@@ -152,8 +135,9 @@ export const useAuthenticator = () => {
           browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
         })
     } else {
+      // Fallback to DEV mode for unsupported auth types
       console.warn(
-        `Authentication type ${authType} not fully supported on mobile. Falling back to DEV mode.`,
+        `[useAuthenticator] Authentication type ${authType} not supported on mobile. Falling back to DEV mode.`,
       )
       service =
         devModeAuthenticatorService ??

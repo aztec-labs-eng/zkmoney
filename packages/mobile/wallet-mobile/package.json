@@ -36,6 +36,7 @@
     "@aztec/stdlib": "3.0.0-devnet.2",
     "@babel/runtime": "^7.28.4",
     "@expo/metro-runtime": "~3.2.0",
+    "@noble/curves": "^1.7.0",
     "@obsidion/aztec-react-native-prover": "workspace:*",
     "@obsidion/aztec-sqlite-store": "workspace:*",
     "@obsidion/front-core": "workspace:*",
@@ -70,6 +71,7 @@
     "react-native-fs": "^2.20.0",
     "react-native-gesture-handler": "~2.16.1",
     "react-native-get-random-values": "^1.11.0",
+    "react-native-passkey": "^3.0.1",
     "react-native-qrcode-svg": "^6.3.20",
     "react-native-quick-crypto": "^0.7.17",
     "react-native-reanimated": "~3.10.1",
@@ -81,6 +83,7 @@
     "text-encoding": "^0.7.0",
     "tty-browserify": "^0.0.1",
     "util": "^0.12.5",
+    "webauthn-p256": "^0.0.10",
     "zod": "^3.23.8"
   },
   "devDependencies": {

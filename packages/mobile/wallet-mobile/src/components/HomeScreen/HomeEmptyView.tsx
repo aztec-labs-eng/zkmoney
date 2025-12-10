@@ -22,7 +22,7 @@ export const HomeEmptyView = () => {
 
       const newAccount = await createAccount(
         false, // isImport
-        AUTH_TYPE.ECDSA_R256, // authType - using dev mode for mobile
+        AUTH_TYPE.WEB_AUTHN, // authType - using passkey for mobile
         setAccountStatus, // updateStatus callback
         "Mobile Account", // accountName
       )
@@ -52,7 +52,7 @@ export const HomeEmptyView = () => {
   const handleResetKeys = () => {
     Alert.alert(
       "Reset All Data",
-      "This will delete:\n• Master Secret Key\n• Signing Key\n• AsyncStorage (accounts, settings)\n• PXE Database\n\nThis action cannot be undone! The app will need to restart.",
+      "This will delete:\n• Master Secret Key\n• AsyncStorage (accounts, settings)\n• PXE Database\n\nNote: Passkeys are managed by iOS and must be deleted separately in Settings > Passwords.\n\nThis action cannot be undone! The app will need to restart.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -60,7 +60,6 @@ export const HomeEmptyView = () => {
           style: "destructive",
           onPress: async () => {
             try {
-              const keyAlias = "obsidion_p256_keyyy" // Same as DEFAULT_KEY_ALIAS in EcdsaR256AuthenticatorService
               const results: string[] = []
 
               // 1. Delete MSK from Keychain
@@ -73,17 +72,7 @@ export const HomeEmptyView = () => {
                 console.error("[ResetKeys] MSK error:", e)
               }
 
-              // 2. Delete signing key from Keychain
-              try {
-                const keyDeleted = await SecureKeys.deleteKeyPair(keyAlias)
-                results.push(`Signing key: ${keyDeleted ? "✓" : "not found"}`)
-                console.log("[ResetKeys] Signing key deleted:", keyDeleted)
-              } catch (e) {
-                results.push("Signing key: ✗ error")
-                console.error("[ResetKeys] Signing key error:", e)
-              }
-
-              // 3. Clear AsyncStorage
+              // 2. Clear AsyncStorage
               try {
                 await AsyncStorage.clear()
                 results.push("AsyncStorage: ✓")
@@ -93,7 +82,7 @@ export const HomeEmptyView = () => {
                 console.error("[ResetKeys] AsyncStorage error:", e)
               }
 
-              // 4. Delete PXE SQLite database files
+              // 3. Delete PXE SQLite database files
               try {
                 // We try a couple of likely locations because OP-SQLite can place
                 // the DB in either the app Documents or Library directory depending

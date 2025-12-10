@@ -129,6 +129,8 @@ export class ObsidionWallet extends TestWallet {
       secretKey,
     )
 
+    console.log("accountManager address: ", accountManager.address.toString())
+    console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
     this.accounts.set(accountManager.address.toString(), obsidionAccount)
 
     return obsidionAccount
@@ -140,6 +142,15 @@ export class ObsidionWallet extends TestWallet {
     salt: Salt, // now this is init arg hash but still called salt
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccountWithSecretKey> {
+    console.log("Getting obsidion account wallet with params:", {
+      secretKey: secretKey.toString(),
+      authWitnessProvider: {
+        type: authWitnessProvider.constructor.name,
+      },
+      salt: salt.toString(),
+      options: options,
+    })
+
     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
       authWitnessProvider,
       options.register ? secretKey : undefined,
@@ -152,7 +163,12 @@ export class ObsidionWallet extends TestWallet {
       salt,
     )
 
+    console.log("accountManager address: ", accountManager.address.toString())
+
     const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
+
+    console.log("compAddress: ", compAddress.toString())
+    console.log("aztec address from compAddress: ", compAddress.address.toString())
 
     const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.aztecNode, [
       accountManager.address.toField(),
@@ -177,6 +193,9 @@ export class ObsidionWallet extends TestWallet {
       await obsidionAccountContractClass.getContractArtifact(),
       salt,
     )
+
+    console.log("accountManager address: ", accountManager.address.toString())
+    console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
 
     this.accounts.set(accountManager.address.toString(), obsidionAccount)
     return obsidionAccount
@@ -212,6 +231,12 @@ export class ObsidionWallet extends TestWallet {
   }
 
   public async getAccountFromAddress(address: AztecAddress): Promise<BaseAccount> {
+    console.log("Getting account from address: ", address.toString())
+    console.log(
+      "Accounts: ",
+      Array.from(this.accounts.values()).map((account) => account.getAddress().toString()),
+    )
+    console.log("Map keys: ", Array.from(this.accounts.keys()))
     const account = this.accounts.get(address.toString())
     assert(account, "Account not found for address")
     return account as BaseAccount

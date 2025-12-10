@@ -254,6 +254,11 @@ export interface IWebAuthnAPI {
   guessPublicKeys(
     credentialId?: string,
   ): Promise<{ signature: SignReturnType; publicKeys: string[]; userHandle: string }>
+  /**
+   * Sign a challenge using passkey. Used by MobileWebAuthnAuthenticator.
+   * Optional - only needed for mobile passkey implementations.
+   */
+  sign?(challenge: string, credentialId?: string): Promise<SignReturnType & { userHandle: string }>
 }
 
 export interface IEventHandler {
@@ -364,21 +369,32 @@ export class WebAuthnAPINode implements IWebAuthnAPI {
     throw new Error("Not implemented")
   }
 
-  private async recoverSecp256r1PublicKeys(
-    signature: Pick<SignReturnType, "signature" | "webauthn">,
+  async sign(
+    challenge: string,
+    credentialId?: string,
+  ): Promise<SignReturnType & { userHandle: string }> {
+    throw new Error("Not implemented")
+  }
+
+  // These helper methods are stubs for node environment (not implemented)
+  // Renamed to avoid conflict with IWebAuthnAPI.sign optional method
+  private async _recoverSecp256r1PublicKeys(
+    _signature: Pick<SignReturnType, "signature" | "webauthn">,
   ) {
     throw new Error("Not implemented")
   }
 
-  private async sign(parameters: SignParameters): Promise<SignReturnType & { userHandle: string }> {
+  private async _sign(
+    _parameters: SignParameters,
+  ): Promise<SignReturnType & { userHandle: string }> {
     throw new Error("Not implemented")
   }
 
-  private parseAsn1Signature(bytes: Uint8Array) {
+  private _parseAsn1Signature(_bytes: Uint8Array) {
     throw new Error("Not implemented")
   }
 
-  private arrayBufferToHex(buffer: ArrayBuffer): string {
+  private _arrayBufferToHex(_buffer: ArrayBuffer): string {
     throw new Error("Not implemented")
   }
 }

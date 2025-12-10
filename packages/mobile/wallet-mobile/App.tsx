@@ -134,8 +134,10 @@ export default function App() {
   console.log("🚀 [App.tsx] App starting...")
   try {
     const envValue = "production"
-    const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
-    const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+    // const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
+    // const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
+    const useHardcodedArtifact = true
+    const useLocalArtifactForToken = true
 
     return (
       <ObsidionCoreProvider

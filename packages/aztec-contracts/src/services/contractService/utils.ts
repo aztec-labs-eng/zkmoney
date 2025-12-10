@@ -4,6 +4,93 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ArtifactOptions, ContractName } from "./types.js"
 import { DEFAULT_CONTRACTS } from "./constants.js"
 
+import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
+import ObsidionDeployerFPCContractArtifactJson from '../../artifacts/target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json' with { type: 'json' };
+import WebauthnModuleContractArtifactJson from '../../artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json' with { type: 'json' };
+import DevModuleContractArtifactJson from '../../artifacts/target/dev/dev_authenticator-DevModule.json' with { type: 'json' };
+import EcdsaR256ModuleContractArtifactJson from '../../artifacts/target/ecdsa-r256/ecdsa_r256_authenticator-EcdsaR256Module.json' with { type: 'json' };
+import EmailRegistryContractArtifactJson from '../../artifacts/target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
+import IdentityRegistryContractArtifactJson from '../../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json' with { type: 'json' };
+import TokenContractArtifactJson from '../../artifacts/target/wonderland_token/token_contract-Token.json' with { type: 'json' };
+import DripperContractArtifactJson from '../../artifacts/target/dripper/dripper-Dripper.json' with { type: 'json' };
+import AccountEscrowContractArtifactJson from '../../artifacts/target/account_escrow/account_escrow-AccountEscrow.json' with { type: 'json' };
+import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
+import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
+
+// export const isContractArtifact = (obj: any): obj is ContractArtifact => {
+//   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
+// }
+
+// export const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOptions) => {
+//   const dirPath = options?.dirPath || "../../../src/artifacts/target"
+//   let artifactJson = null
+
+//   if (contract === DEFAULT_CONTRACTS.obsidionAccount) {
+//     artifactJson = await dynamicImport(`${dirPath}/account/obsidion_account-ObsidionAccount.json`)
+//   }
+//   if (contract === DEFAULT_CONTRACTS.obsidionDeployerFPC) {
+//     console.log("loading obsidion deployer fpc artifact")
+//     artifactJson = await dynamicImport(
+//       `${dirPath}/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
+//     )
+//   }
+//   if (contract === DEFAULT_CONTRACTS.webauthnModule) {
+//     artifactJson = await dynamicImport(
+//       `${dirPath}/webauthn/webauthn_authenticator-WebauthnModule.json`,
+//     )
+//   }
+//   if (contract === DEFAULT_CONTRACTS.devModule) {
+//     artifactJson = await dynamicImport(`${dirPath}/dev/dev_authenticator-DevModule.json`)
+//   }
+//   if (contract === DEFAULT_CONTRACTS.ecdsaR256Module) {
+//     artifactJson = await dynamicImport(
+//       `${dirPath}/ecdsa-r256/ecdsa_r256_authenticator-EcdsaR256Module.json`,
+//     )
+//   }
+//   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
+//     artifactJson = await dynamicImport(
+//       `${dirPath}/email_registry/email_registry-EmailRegistry.json`,
+//     )
+//   }
+//   if (contract === DEFAULT_CONTRACTS.identityRegistry) {
+//     artifactJson = await dynamicImport(
+//       `${dirPath}/identity_registry/identity_registry-IdentityRegistry.json`,
+//     )
+//   }
+//   if (
+//     contract === DEFAULT_CONTRACTS.USDC ||
+//     contract === DEFAULT_CONTRACTS.DAI ||
+//     contract === DEFAULT_CONTRACTS.WETH
+//   ) {
+//     if (options?.useLocalArtifactForToken) {
+//       console.log("using local artifact for token")
+//       artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
+//     } else {
+//       return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Token.js`))
+//         .TokenContractArtifact as ContractArtifact
+//     }
+//   }
+//   if (contract === DEFAULT_CONTRACTS.tokenDripper) {
+//     if (options?.useLocalArtifactForToken) {
+//       artifactJson = await dynamicImport(`${dirPath}/dripper/dripper-Dripper.json`)
+//     } else {
+//       return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Dripper.js`))
+//         .DripperContractArtifact as ContractArtifact
+//     }
+//   }
+//   if (contract === DEFAULT_CONTRACTS.accountEscrow) {
+//     artifactJson = await dynamicImport(
+//       `${dirPath}/account_escrow/account_escrow-AccountEscrow.json`,
+//     )
+//   }
+
+//   return loadContractArtifact(artifactJson as NoirCompiledContract)
+// }
+
+// const dynamicImport = async (path: string) => {
+//   // return await import(/* @vite-ignore */ path)
+// }
+
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
 }
@@ -13,69 +100,55 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
   let artifactJson = null
 
   if (contract === DEFAULT_CONTRACTS.obsidionAccount) {
-    artifactJson = await dynamicImport(`${dirPath}/account/obsidion_account-ObsidionAccount.json`)
+    artifactJson = ObsidionAccountContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.obsidionDeployerFPC) {
     console.log("loading obsidion deployer fpc artifact")
-    artifactJson = await dynamicImport(
-      `${dirPath}/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json`,
-    )
+      artifactJson = ObsidionDeployerFPCContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.webauthnModule) {
-    artifactJson = await dynamicImport(
-      `${dirPath}/webauthn/webauthn_authenticator-WebauthnModule.json`,
-    )
+    artifactJson = WebauthnModuleContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.devModule) {
-    artifactJson = await dynamicImport(`${dirPath}/dev/dev_authenticator-DevModule.json`)
+    artifactJson = DevModuleContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.ecdsaR256Module) {
-    artifactJson = await dynamicImport(
-      `${dirPath}/ecdsa-r256/ecdsa_r256_authenticator-EcdsaR256Module.json`,
-    )
+    artifactJson = EcdsaR256ModuleContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
-    artifactJson = await dynamicImport(
-      `${dirPath}/email_registry/email_registry-EmailRegistry.json`,
-    )
+      artifactJson = EmailRegistryContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.identityRegistry) {
-    artifactJson = await dynamicImport(
-      `${dirPath}/identity_registry/identity_registry-IdentityRegistry.json`,
-    )
+    artifactJson = IdentityRegistryContractArtifactJson
   }
   if (
     contract === DEFAULT_CONTRACTS.USDC ||
     contract === DEFAULT_CONTRACTS.DAI ||
     contract === DEFAULT_CONTRACTS.WETH
   ) {
-    if (options?.useLocalArtifactForToken) {
-      console.log("using local artifact for token")
-      artifactJson = await dynamicImport(`${dirPath}/wonderland_token/token_contract-Token.json`)
-    } else {
-      return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Token.js`))
-        .TokenContractArtifact as ContractArtifact
-    }
+    // if (options?.useLocalArtifactForToken) {
+    //   console.log("using local artifact for token")
+    //   artifactJson = TokenContractArtifactJson
+    // } else {
+      // return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Token.js`))
+      //   .TokenContractArtifact as ContractArtifact
+      return TokenContractArtifact as ContractArtifact
+    // }
   }
   if (contract === DEFAULT_CONTRACTS.tokenDripper) {
-    if (options?.useLocalArtifactForToken) {
-      artifactJson = await dynamicImport(`${dirPath}/dripper/dripper-Dripper.json`)
-    } else {
-      return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Dripper.js`))
-        .DripperContractArtifact as ContractArtifact
-    }
+    // if (options?.useLocalArtifactForToken) {
+    //   artifactJson = DripperContractArtifactJson
+    // } else {
+      // return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Dripper.js`))
+      //   .DripperContractArtifact as ContractArtifact
+      return DripperContractArtifact as ContractArtifact
+    // }
   }
   if (contract === DEFAULT_CONTRACTS.accountEscrow) {
-    artifactJson = await dynamicImport(
-      `${dirPath}/account_escrow/account_escrow-AccountEscrow.json`,
-    )
+    artifactJson = AccountEscrowContractArtifactJson
   }
+
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)
 }
 
-const dynamicImport = async (path: string) => {
-  // return await import(/* @vite-ignore */ path)
-  // return await import(path)
-  return {} as NoirCompiledContract
-}

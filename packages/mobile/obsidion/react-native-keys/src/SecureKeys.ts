@@ -1,5 +1,5 @@
 import { Platform, NativeModules } from "react-native"
-import type { P256PublicKey, P256Signature } from "./types.js"
+import type { ISecureKeysMSKAPI } from "./types.js"
 
 const LOG_PREFIX = "[SecureKeys]"
 
@@ -18,10 +18,7 @@ console.log(`${LOG_PREFIX} Platform: ${Platform.OS}`)
 try {
   console.log(`${LOG_PREFIX} Checking NativeModules.SecureKeys...`)
   const SecureKeysNative = NativeModules.SecureKeys
-  console.log(
-    `${LOG_PREFIX} NativeModules.SecureKeys:`,
-    SecureKeysNative ? "found" : "NOT FOUND",
-  )
+  console.log(`${LOG_PREFIX} NativeModules.SecureKeys:`, SecureKeysNative ? "found" : "NOT FOUND")
 
   if (SecureKeysNative) {
     console.log(`${LOG_PREFIX} Calling install()...`)
@@ -51,62 +48,24 @@ try {
 }
 
 // JSI bridge reference (installed on globalThis.__secureKeys)
+// NOTE: The signing key methods (createKeyPair, fetchPublicKey, deleteKeyPair, sign, hasKey)
+// are still present in the native bridge but are no longer exposed to TypeScript.
+// Only MSK operations are used by the mobile wallet.
 const jsi = (globalThis as any).__secureKeys as
   | {
-      createKeyPair(alias: string): Promise<{ publicKey: string }>
-      fetchPublicKey(alias: string): Promise<{ publicKey: string }>
-      deleteKeyPair(alias: string): Promise<boolean>
-      sign(alias: string, messageHex: string): Promise<{ r: string; s: string }>
-      hasKey(alias: string): Promise<boolean>
+      // MSK operations (active)
       storeMasterSecret(value: string): Promise<void>
       loadMasterSecret(): Promise<string | null>
       masterSecretExists(): Promise<boolean>
       deleteMasterSecret(): Promise<boolean>
+      // Deprecated signing key operations (still in native bridge but unused)
+      // createKeyPair(alias: string): Promise<{ publicKey: string }>
+      // fetchPublicKey(alias: string): Promise<{ publicKey: string }>
+      // deleteKeyPair(alias: string): Promise<boolean>
+      // sign(alias: string, messageHex: string): Promise<{ r: string; s: string }>
+      // hasKey(alias: string): Promise<boolean>
     }
   | undefined
-
-/**
- * DER prefix for P-256 public keys (SubjectPublicKeyInfo format)
- */
-const DER_PREFIX = "3059301306072a8648ce3d020106082a8648ce3d03010703420004"
-
-/**
- * Check if a public key hex string is in DER format
- */
-function isDERPubKey(pubKeyHex: string): boolean {
-  return pubKeyHex.startsWith(DER_PREFIX) && pubKeyHex.length === DER_PREFIX.length + 128
-}
-
-/**
- * Parse DER-encoded public key to extract X and Y coordinates
- */
-function parseDERPublicKey(pubKeyHex: string): P256PublicKey {
-  console.log(`${LOG_PREFIX} parseDERPublicKey called`)
-  console.log(`${LOG_PREFIX} pubKeyHex length:`, pubKeyHex?.length)
-  console.log(`${LOG_PREFIX} pubKeyHex prefix:`, pubKeyHex?.substring(0, 20) + "...")
-
-  if (!isDERPubKey(pubKeyHex)) {
-    console.error(`${LOG_PREFIX} ❌ Invalid DER format`)
-    console.error(`${LOG_PREFIX} Expected prefix:`, DER_PREFIX)
-    console.error(`${LOG_PREFIX} Expected length:`, DER_PREFIX.length + 128)
-    throw new Error("Invalid DER public key format")
-  }
-
-  const rawKey = pubKeyHex.substring(DER_PREFIX.length)
-  if (rawKey.length !== 128) {
-    console.error(`${LOG_PREFIX} ❌ Invalid raw key length:`, rawKey.length)
-    throw new Error("Invalid public key length")
-  }
-
-  const result = {
-    publicKeyX: rawKey.substring(0, 64),
-    publicKeyY: rawKey.substring(64),
-  }
-  console.log(`${LOG_PREFIX} ✅ Parsed public key X:`, result.publicKeyX.substring(0, 16) + "...")
-  console.log(`${LOG_PREFIX} ✅ Parsed public key Y:`, result.publicKeyY.substring(0, 16) + "...")
-
-  return result
-}
 
 /**
  * Convert hex string to Uint8Array
@@ -152,169 +111,18 @@ function ensureJSI(): NonNullable<typeof jsi> {
 }
 
 /**
- * Secure Keys API for P256 key management, signing, and master secret storage
- * Implements ISecureKeysAPI from @obsidion/sdk
+ * Secure Keys API for master secret storage
+ *
+ * NOTE: The Secure Enclave P256 signing key APIs (createKeyPair, fetchPublicKey,
+ * deleteKeyPair, sign, hasKey) are DEPRECATED and no longer used by the mobile wallet.
+ * Signing is now handled via passkeys using react-native-passkey.
+ *
+ * This module now only provides MSK (Master Secret Key) operations for storing
+ * the Aztec secret key in the iOS Keychain with biometric protection.
+ *
+ * Implements ISecureKeysMSKAPI from types.ts
  */
-export const SecureKeys = {
-  // ============================================================================
-  // Signing Key Operations (Secure Enclave P256)
-  // ============================================================================
-
-  /**
-   * Create a new P256 key pair in the Secure Enclave
-   */
-  async createKeyPair(alias: string): Promise<P256PublicKey> {
-    console.log(`${LOG_PREFIX} ➡️ createKeyPair() called with alias:`, alias)
-
-    if (Platform.OS !== "ios") {
-      console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
-      throw new Error("SecureKeys is only available on iOS")
-    }
-
-    try {
-      const secureKeys = ensureJSI()
-      console.log(`${LOG_PREFIX} Calling native createKeyPair...`)
-      const result = await secureKeys.createKeyPair(alias)
-      console.log(
-        `${LOG_PREFIX} Native createKeyPair returned:`,
-        result ? "success" : "null/undefined",
-      )
-      console.log(
-        `${LOG_PREFIX} result.publicKey:`,
-        result?.publicKey ? `${result.publicKey.substring(0, 30)}...` : "missing",
-      )
-
-      const parsed = parseDERPublicKey(result.publicKey)
-      console.log(`${LOG_PREFIX} ✅ createKeyPair completed successfully`)
-      return parsed
-    } catch (error) {
-      console.error(`${LOG_PREFIX} ❌ createKeyPair failed:`, error)
-      if (error instanceof Error) {
-        console.error(`${LOG_PREFIX} Error name:`, error.name)
-        console.error(`${LOG_PREFIX} Error message:`, error.message)
-        console.error(`${LOG_PREFIX} Error stack:`, error.stack)
-      }
-      throw error
-    }
-  },
-
-  /**
-   * Fetch the public key for an existing key pair
-   */
-  async fetchPublicKey(alias: string): Promise<P256PublicKey> {
-    console.log(`${LOG_PREFIX} ➡️ fetchPublicKey() called with alias:`, alias)
-
-    if (Platform.OS !== "ios") {
-      console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
-      throw new Error("SecureKeys is only available on iOS")
-    }
-
-    try {
-      const secureKeys = ensureJSI()
-      console.log(`${LOG_PREFIX} Calling native fetchPublicKey...`)
-      const result = await secureKeys.fetchPublicKey(alias)
-      console.log(`${LOG_PREFIX} Native fetchPublicKey returned`)
-
-      const parsed = parseDERPublicKey(result.publicKey)
-      console.log(`${LOG_PREFIX} ✅ fetchPublicKey completed successfully`)
-      return parsed
-    } catch (error) {
-      console.error(`${LOG_PREFIX} ❌ fetchPublicKey failed:`, error)
-      if (error instanceof Error) {
-        console.error(`${LOG_PREFIX} Error name:`, error.name)
-        console.error(`${LOG_PREFIX} Error message:`, error.message)
-      }
-      throw error
-    }
-  },
-
-  /**
-   * Delete a key pair from the Secure Enclave
-   */
-  async deleteKeyPair(alias: string): Promise<boolean> {
-    console.log(`${LOG_PREFIX} ➡️ deleteKeyPair() called with alias:`, alias)
-
-    if (Platform.OS !== "ios") {
-      console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
-      throw new Error("SecureKeys is only available on iOS")
-    }
-
-    try {
-      const secureKeys = ensureJSI()
-      console.log(`${LOG_PREFIX} Calling native deleteKeyPair...`)
-      const result = await secureKeys.deleteKeyPair(alias)
-      console.log(`${LOG_PREFIX} ✅ deleteKeyPair returned:`, result)
-      return result
-    } catch (error) {
-      console.error(`${LOG_PREFIX} ❌ deleteKeyPair failed:`, error)
-      if (error instanceof Error) {
-        console.error(`${LOG_PREFIX} Error name:`, error.name)
-        console.error(`${LOG_PREFIX} Error message:`, error.message)
-      }
-      throw error
-    }
-  },
-
-  /**
-   * Sign a message using the Secure Enclave
-   */
-  async sign(alias: string, messageHex: string): Promise<P256Signature> {
-    console.log(`${LOG_PREFIX} ➡️ sign() called with alias:`, alias)
-    console.log(`${LOG_PREFIX} messageHex length:`, messageHex?.length)
-    console.log(`${LOG_PREFIX} messageHex:`, messageHex?.substring(0, 20) + "...")
-
-    if (Platform.OS !== "ios") {
-      console.error(`${LOG_PREFIX} ❌ Not iOS platform`)
-      throw new Error("SecureKeys is only available on iOS")
-    }
-
-    const cleanHex = messageHex.startsWith("0x") ? messageHex.slice(2) : messageHex
-    console.log(`${LOG_PREFIX} cleanHex length:`, cleanHex.length)
-
-    try {
-      const secureKeys = ensureJSI()
-      console.log(`${LOG_PREFIX} Calling native sign...`)
-      const result = await secureKeys.sign(alias, cleanHex)
-      console.log(`${LOG_PREFIX} ✅ sign returned r:`, result?.r?.substring(0, 16) + "...")
-      console.log(`${LOG_PREFIX} ✅ sign returned s:`, result?.s?.substring(0, 16) + "...")
-      return result
-    } catch (error) {
-      console.error(`${LOG_PREFIX} ❌ sign failed:`, error)
-      if (error instanceof Error) {
-        console.error(`${LOG_PREFIX} Error name:`, error.name)
-        console.error(`${LOG_PREFIX} Error message:`, error.message)
-      }
-      throw error
-    }
-  },
-
-  /**
-   * Check if a key pair exists for the given alias
-   */
-  async hasKey(alias: string): Promise<boolean> {
-    console.log(`${LOG_PREFIX} ➡️ hasKey() called with alias:`, alias)
-
-    if (Platform.OS !== "ios") {
-      console.log(`${LOG_PREFIX} Not iOS, returning false`)
-      return false
-    }
-
-    try {
-      const secureKeys = ensureJSI()
-      console.log(`${LOG_PREFIX} Calling native hasKey...`)
-      const result = await secureKeys.hasKey(alias)
-      console.log(`${LOG_PREFIX} ✅ hasKey returned:`, result)
-      return result
-    } catch (error) {
-      console.error(`${LOG_PREFIX} ❌ hasKey failed:`, error)
-      if (error instanceof Error) {
-        console.error(`${LOG_PREFIX} Error name:`, error.name)
-        console.error(`${LOG_PREFIX} Error message:`, error.message)
-      }
-      throw error
-    }
-  },
-
+export const SecureKeys: ISecureKeysMSKAPI = {
   // ============================================================================
   // Master Secret Key (MSK) Operations
   // ============================================================================
@@ -476,5 +284,5 @@ export const SecureMsk = {
   },
 }
 
-export type { P256PublicKey, P256Signature }
-
+// NOTE: P256PublicKey and P256Signature types are still exported from types.ts
+// for backwards compatibility but are deprecated - signing is now via passkeys.

@@ -81,8 +81,10 @@ target 'walletmobile' do
   pod 'bb-rn', :path => '../../aztec/bb-rn.js'
   pod 'acvm-rn', :path => '../../noir/acvm_rn_js'
   pod 'noirc-abi-rn', :path => '../../noir/noirc_abi_rn'
-  # Secure Keys module - P256 signing and MSK storage via JSI
+  # Secure Keys module - MSK storage via JSI
   pod 'react-native-keys', :path => '../../obsidion/react-native-keys'
+  # Passkey authentication via iOS AuthenticationServices
+  pod 'react-native-passkey', :path => '../node_modules/react-native-passkey'
   
   # Explicitly add native modules for pnpm monorepo compatibility
   pod 'RNCAsyncStorage', :path => '../node_modules/@react-native-async-storage/async-storage'
