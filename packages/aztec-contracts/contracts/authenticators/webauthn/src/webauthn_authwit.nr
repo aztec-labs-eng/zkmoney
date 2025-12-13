@@ -18,13 +18,15 @@ pub global CHALLENGE_LEN: u32 = 43;
 pub struct WebauthnAuthWitness {
     pub is_stateless: bool, // 0 
     pub authmod_address: AztecAddress, // 1
-    pub signature: [u8; 64], // 2 - 65
-    pub authenticator_data: [u8; 37], // 66 - 102
-    pub client_data_json_len: u32, // 103
-    pub client_data_json: [u8; 256], // 104 - 359
-    pub pubkeys: [Field; 64], // 360 - 423
-    pub class_id: ContractClassId, // 424
+    pub pubkeys: [Field; 64], // 2 - 65
+    pub pubkey_index: Field, // 66
+    pub class_id: ContractClassId, // 67
+    pub signature: [u8; 64], // 68 - 132
+    pub authenticator_data: [u8; 37], // 133 - 169
+    pub client_data_json_len: u32, // 169 - 170
+    pub client_data_json: [u8; 256], // 170 - 425
 }
+
 
 impl WebauthnAuthWitness {
     fn deserialize(witness: [Field; MAX_WITNESS_LEN]) -> Self {

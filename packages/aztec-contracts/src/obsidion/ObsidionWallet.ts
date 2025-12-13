@@ -6,8 +6,8 @@ import { publishContractClass, publishInstance } from "@aztec/aztec.js/deploymen
 import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
-import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
-// import { createPXE, PXE, PXECreationOptions } from "@aztec/pxe/server"
+import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
+import { createPXE as createPXEServer } from "@aztec/pxe/server"
 import {
   ObsidionAccount,
   ObsidionAccountContractClass,
@@ -53,7 +53,14 @@ export class ObsidionWallet extends TestWallet {
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
-    const pxe = await createPXE(node, pxeConfig, options)
+    // Check for React Native or browser environments first, since process can be polyfilled
+    const isReactNative = typeof navigator !== "undefined" && navigator.product === "ReactNative"
+    const isBrowser = typeof window !== "undefined" && !isReactNative
+    const isNodeJS = !isReactNative && !isBrowser
+
+    const pxe = isNodeJS
+      ? await createPXEServer(node, pxeConfig, options)
+      : await createPXELazy(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)
   }
 
@@ -231,12 +238,6 @@ export class ObsidionWallet extends TestWallet {
   }
 
   public async getAccountFromAddress(address: AztecAddress): Promise<BaseAccount> {
-    console.log("Getting account from address: ", address.toString())
-    console.log(
-      "Accounts: ",
-      Array.from(this.accounts.values()).map((account) => account.getAddress().toString()),
-    )
-    console.log("Map keys: ", Array.from(this.accounts.keys()))
     const account = this.accounts.get(address.toString())
     assert(account, "Account not found for address")
     return account as BaseAccount

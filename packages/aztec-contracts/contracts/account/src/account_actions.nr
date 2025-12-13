@@ -95,6 +95,18 @@ impl AccountActions<&mut PrivateContext> {
     }
     // docs:end:entrypoint
 
+    pub fn _entrypoint_recovery(
+        self,
+        app_payload: AppPayload,
+        fee_payment_method: u8,
+        cancellable: bool,
+    ) {
+        debug_log("action._entrypoint_recovery()...");
+        self.set_as_fee_payer(fee_payment_method);
+
+        self.execute_payloads(app_payload, cancellable);
+    }
+
     pub fn execute_payloads(self, app_payload: AppPayload, cancellable: bool) {
   
         app_payload.execute_calls(self.context);

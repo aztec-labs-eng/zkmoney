@@ -92,6 +92,8 @@ export const useAccount = (
     console.log("getAccountContract...")
     const currentAccount = await AccountStorage.get().getCurrentAccount()
 
+    console.log("currentAccount completeAddress: ", currentAccount?.completeAddress)
+
     authService = authService || authenticatorService
 
     if (
@@ -112,9 +114,11 @@ export const useAccount = (
 
     try {
       const secretKey = await authService.getSecretKey()
+      console.log("secretKey in getAccountContract: ", secretKey?.toString())
       if (!isDefined(secretKey, "secretKey")) return
 
       const salt = await authenticator.getSalt()
+      console.log("salt in getAccountContract: ", salt.toString())
       const obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
         authenticator,
