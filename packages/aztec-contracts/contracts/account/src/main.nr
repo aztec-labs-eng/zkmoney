@@ -4,6 +4,7 @@ mod bool_note;
 mod stateless_witness;
 
 // TODO: use DelayedPrivateMutable instead of DelayedPublicMutable in the future.
+// TODO: rename stateless to lazy.
 
 #[aztec]
 pub contract ObsidionAccount {
@@ -188,7 +189,7 @@ pub contract ObsidionAccount {
         let is_valid = verify_computed_address_from_witness(this_address, salt, stateless_witness.class_id);
         assert(is_valid, "invalid call");
 
-        // NOTE: this_address is used to check if stateless is disabled or not. 
+        // NOTE: this check is necessary to prevent stateless from being called if it is disabled.
         let is_disabled = storage.stateless_disabled.get_current_value();
         assert(!is_disabled, "stateless disabled");
 
@@ -225,6 +226,7 @@ pub contract ObsidionAccount {
         storage.enabled_authenticators.at(authenticator).schedule_value_change(false);
     }
 
+    // Like enable_authenticator, you should publicly-deploy this account contract to disable stateless.
     #[external("public")]
     fn disable_stateless() {
         assert(context.msg_sender().unwrap() == context.this_address(), "only obsidion account can disable stateless");

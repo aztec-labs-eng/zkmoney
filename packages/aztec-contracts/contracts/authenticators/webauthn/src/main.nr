@@ -141,7 +141,7 @@ contract WebauthnModule {
 
     #[external("private")]
     fn validate_stateless(outer_hash: Field) -> bool {
-        debug_log("[EcdsaK256Module] validate_stateless...");
+        debug_log("[WebauthnModule] validate_stateless...");
         // Load public key from storage
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
