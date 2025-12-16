@@ -141,7 +141,7 @@ pub contract ObsidionAccount {
     }
 
     #[contract_library_method]
-    fn is_valid_impl_lazy(context: &mut PrivateContext, lazy_validation_witness: LazyValidationWitness) -> bool {
+    fn is_valid_impl_lazy(context: &mut PrivateContext, outer_hash: Field) -> bool {
         debug_log("[ObsidionAccount] is_valid_impl_lazy...");
         debug_log_format("outer_hash: {}", [outer_hash]);
         // Load lazy validation witness

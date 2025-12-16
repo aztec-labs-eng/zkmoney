@@ -20,16 +20,11 @@ global CAPSULE_SLOT: Field = 1234; // should be keccak256(obsidion_account_authw
 pub struct AccountActions<Context> {
     context: Context,
     is_valid_impl: fn(&mut PrivateContext, Field) -> bool,
-    lazy_validation_witness: Option<LazyValidationWitness>,
 }
 
 impl<Context> AccountActions<Context> {
     pub fn init(context: Context, is_valid_impl: fn(&mut PrivateContext, Field) -> bool) -> Self {
-        AccountActions { context, is_valid_impl, lazy_validation_witness: None }
-    }
-
-    pub fn set_lazy_validation_witness(self, lazy_validation_witness: LazyValidationWitness) -> Self {
-        AccountActions { context: self.context, is_valid_impl: self.is_valid_impl, lazy_validation_witness: Some(lazy_validation_witness) }
+        AccountActions { context, is_valid_impl }
     }
 }
 
@@ -76,7 +71,7 @@ impl AccountActions<&mut PrivateContext> {
         self.set_as_fee_payer(fee_payment_method);
 
         self.execute_payloads(app_payload, cancellable);
-        
+
         combined_payload_hash
     }
 
