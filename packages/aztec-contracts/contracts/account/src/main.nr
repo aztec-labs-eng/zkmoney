@@ -1,5 +1,6 @@
 use dep::aztec::macros::aztec;
 mod account_actions;
+mod account_actions_lazy;
 mod bool_note;
 mod lazy_validation_witness;
 
@@ -15,9 +16,11 @@ pub contract ObsidionAccount {
         oracle::{
             auth_witness::get_auth_witness,
             debug_log::{debug_log, debug_log_format},
+            notes::set_sender_for_tags
         },
         protocol_types::{
-            address::AztecAddress, traits::{ToField, FromField},
+            address::AztecAddress, traits::{ToField, FromField, Hash},
+            constants::GENERATOR_INDEX__COMBINED_PAYLOAD,
             hash::poseidon2_hash_with_separator,
         },
         state_vars::{Map, PrivateImmutable, PublicMutable},
@@ -27,9 +30,10 @@ pub contract ObsidionAccount {
     use dep::authenticator_interface::Authenticator;
     use dep::constants::{MAX_WITNESS_LEN};
 
-    use crate::account_actions::{AccountActions, is_lazy_validation_used_for_authwit, compute_meta_payloads_hash};
+    use crate::account_actions::{AccountActions, compute_meta_payloads_hash, compute_payload_hash_for_authwit};
+    use crate::account_actions_lazy::AccountActionsLazy;
     use crate::bool_note::BoolNote;
-    use crate::lazy_validation_witness::{LazyValidationWitness, AUTHMOD_ADDRESS_INDEX, get_lazy_validation_witness};
+    use crate::lazy_validation_witness::{AUTHMOD_ADDRESS_INDEX};
     use crate::DOMAIN_SEPARATOR;
 
     #[storage]
@@ -49,15 +53,15 @@ pub contract ObsidionAccount {
     #[external("private")]
     fn entrypoint_lazy(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint_lazy...");
-        let actions = AccountActions::init(&mut context, is_valid_impl_lazy);
-        let hash = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        actions.execute_payloads(app_payload, cancellable);
+        // NOTE: this must be at the top, otherwise it fails with an error below
+        // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
+        // Safety: set_sender_for_tags is used to set the sender for note tagging
+        unsafe { set_sender_for_tags(context.this_address()) };
 
-        // app logic starts here
-        let lazy_validation_witness: LazyValidationWitness = unsafe { get_lazy_validation_witness(hash) };
-        let id = lazy_validation_witness.get_signing_pubkey_id(context.this_address());
-        Authenticator::at(lazy_validation_witness.authmod_address).assert_pubkey_not_nullified(id).enqueue(&mut context);
+        let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
+        let actions_lazy = AccountActionsLazy::init(&mut context, combined_payload_hash);
+        actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
     }
 
     #[external("private")]
@@ -68,7 +72,24 @@ pub contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
-        lib_entrypoint_with_intent(&mut context, storage, app_payload, fee_payment_method, intent_hashes, cancellable, false, is_valid_impl);
+        // lib_entrypoint_with_intent(&mut context, storage, app_payload, fee_payment_method, intent_hashes, cancellable);
+        // // Safety: set_sender_for_tags is used to set the sender for note tagging
+        // unsafe { set_sender_for_tags(context.this_address()) };
+
+        // 1. compute meta_payloads_hash (non-lazy)
+        let meta_payloads_hash = compute_meta_payloads_hash(false, app_payload, intent_hashes);
+        debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
+
+        // 2. store for verify_private_authwit()
+        let bool_note = BoolNote::new(true, context.this_address());
+        storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(bool_note).emit(
+            context.this_address(),
+            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+        );
+
+        // 3. verify authwit, execute payloads, push nullifier
+        let actions = AccountActions::init(&mut context, is_valid_impl);
+        actions._entrypoint_with_intent(app_payload, fee_payment_method, meta_payloads_hash, cancellable);
     }
 
     #[external("private")]
@@ -79,40 +100,30 @@ pub contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent_lazy...");
-        lib_entrypoint_with_intent(&mut context, storage, app_payload, fee_payment_method, intent_hashes, cancellable, true, is_valid_impl_lazy);
-    }
+        // lib_entrypoint_with_intent_lazy(&mut context, storage, app_payload, fee_payment_method, intent_hashes, cancellable);
 
-    #[contract_library_method]
-    fn lib_entrypoint_with_intent(
-        context: &mut PrivateContext,
-        storage: Storage<&mut PrivateContext>,
-        app_payload: AppPayload,
-        fee_payment_method: u8,
-        intent_hashes: [Field; 4],
-        cancellable: bool,
-        is_lazy_validation: bool,
-        validate: fn(&mut PrivateContext, Field) -> bool
-    ) {
-        // 1. compute meta_payloads_hash
-        let meta_payloads_hash = compute_meta_payloads_hash(is_lazy_validation, app_payload, intent_hashes);
+        // NOTE: this must be at the top, otherwise it fails with an error below
+        // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
+        // Safety: set_sender_for_tags is used to set the sender for note tagging
+        unsafe { set_sender_for_tags(context.this_address()) };
+
+        // 1. compute meta_payloads_hash (lazy)
+        let meta_payloads_hash = compute_meta_payloads_hash(true, app_payload, intent_hashes);
         debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
 
-        // 2. save meta_payloads_hash in storage
-        // so that verify_private_authwit() can check if the authwit is valid in _entrypoint_with_intent().
+        // 2. store for verify_private_authwit()
         let bool_note = BoolNote::new(true, context.this_address());
         storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(bool_note).emit(
             context.this_address(),
             MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
 
-        // 3. verify authwit and execute payloads()
-        let actions = AccountActions::init(context, validate);
-        actions._entrypoint_with_intent(
-            app_payload,
-            fee_payment_method,
-            meta_payloads_hash,
-            cancellable,
-        );
+        // 3. validate lazily (loads witness once), execute payloads, post-exec pubkey check, push nullifier
+        let actions_lazy = AccountActionsLazy::init(&mut context, meta_payloads_hash);
+        actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
+
+        // Prevent replay of the authwit.
+        context.push_nullifier(meta_payloads_hash);
     }
 
     #[contract_library_method]
@@ -140,34 +151,12 @@ pub contract ObsidionAccount {
         Authenticator::at(authmod_address).validate(outer_hash).call(context)
     }
 
-    #[contract_library_method]
-    fn is_valid_impl_lazy(context: &mut PrivateContext, outer_hash: Field) -> bool {
-        debug_log("[ObsidionAccount] is_valid_impl_lazy...");
-        debug_log_format("outer_hash: {}", [outer_hash]);
-        // Load lazy validation witness
-        // make sure correct authmod is called for this address.
-        // Safety: witness is validated below via is_valid() check and authenticator signature
-        let lazy_validation_witness: LazyValidationWitness = unsafe { get_lazy_validation_witness(outer_hash) };
-        assert(lazy_validation_witness.is_valid(context), "invalid call");
-
-        Authenticator::at(lazy_validation_witness.authmod_address).validate_lazy(outer_hash).call(context)
-    }
-
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         debug_log("[ObsidionAccount] verify_private_authwit()...");
-        let is_lazy_validation_used = is_lazy_validation_used_for_authwit(context.this_address());
-        
-
-        let mut validate_fn: fn(&mut PrivateContext, Field) -> bool = is_valid_impl;
-        if is_lazy_validation_used {
-            validate_fn = is_valid_impl_lazy;
-        }
-
-        let actions = AccountActions::init(&mut context, validate_fn);
-
-        let meta_payloads_hash = actions.compute_payload_hash_for_authwit(inner_hash);
+        // No branching here: the entrypoints pre-commit `meta_payloads_hash` to storage.
+        let meta_payloads_hash = compute_payload_hash_for_authwit(&mut context, inner_hash);
 
         let authwit_exists = storage.used_meta_payloads_hashes.at(meta_payloads_hash).get_note();
         assert(authwit_exists.boolean, "Meta payloads hash not found");

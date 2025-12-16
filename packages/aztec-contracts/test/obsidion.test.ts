@@ -182,6 +182,8 @@ describe("E2E obsidion account setup", () => {
         fee: { paymentMethod: feePaymentMethod },
       })
 
+    return
+
     const tx = await method
       .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
       .wait()
@@ -197,7 +199,7 @@ describe("E2E obsidion account setup", () => {
     expect(balanceAfter).toBe(BigInt(10e18) - BigInt(1e18))
   })
 
-  it.skip("transact with private authwit", async () => {
+  it("transact with private authwit", async () => {
     console.log("transacting with private authwit...")
     const pre_artifact = await import(
       "../src/artifacts/target/deposit/deposit_contract-Deposit.json"

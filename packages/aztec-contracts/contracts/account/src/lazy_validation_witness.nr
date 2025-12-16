@@ -5,9 +5,8 @@ use dep::aztec::{
 };
 use dep::constants::MAX_WITNESS_LEN;
 use dep::parser::{verify_computed_address_from_witness, compute_ecdsa_salt};
-use crate::lazy_validation_witness::LazyValidationWitness;
-use crate::lazy_validation_witness::get_lazy_validation_witness;
-use dep::authenticator_interface::Authenticator;
+use dep::aztec::protocol_types::{hash::poseidon2_hash_with_separator, traits::ToField};
+use crate::DOMAIN_SEPARATOR;
 
 pub global AUTHMOD_ADDRESS_INDEX: u32 = 0;
 pub global SIGNING_PUBKEYS_INDEX: u32 = 1;

@@ -53,7 +53,7 @@ contract EcdsaK256Module {
         // would fail if the id already exists. so no need to check even if it's been nullified or not.
         storage.id_to_public_keys.at(id).initialize(pubkey_note).emit(
             sender,
-            MessageDelivery.CONSTRAINED_ONCHAIN,
+            MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
 
         debug_log("[EcdsaK256Module] install done");

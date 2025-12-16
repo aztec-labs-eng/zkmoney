@@ -17,17 +17,6 @@ use dep::aztec::oracle::capsules;
 
 global CAPSULE_SLOT: Field = 1234; // should be keccak256(obsidion_account_authwit)
 
-pub struct AccountActions<Context> {
-    context: Context,
-    is_valid_impl: fn(&mut PrivateContext, Field) -> bool,
-}
-
-impl<Context> AccountActions<Context> {
-    pub fn init(context: Context, is_valid_impl: fn(&mut PrivateContext, Field) -> bool) -> Self {
-        AccountActions { context, is_valid_impl }
-    }
-}
-
 pub struct AccountFeePaymentMethodOptionsEnum {
     pub EXTERNAL: u8,
     pub PREEXISTING_FEE_JUICE: u8,
@@ -39,6 +28,17 @@ pub global AccountFeePaymentMethodOptions: AccountFeePaymentMethodOptionsEnum = 
     PREEXISTING_FEE_JUICE: 1,
     FEE_JUICE_WITH_CLAIM: 2,
 };
+
+pub struct AccountActions<Context> {
+    context: Context,
+    is_valid_impl: fn(&mut PrivateContext, Field) -> bool,
+}
+
+impl<Context> AccountActions<Context> {
+    pub fn init(context: Context, is_valid_impl: fn(&mut PrivateContext, Field) -> bool) -> Self {
+        AccountActions { context, is_valid_impl }
+    }
+}
 
 /**
  * An implementation of the Account Action struct for the private context.
@@ -57,22 +57,19 @@ impl AccountActions<&mut PrivateContext> {
      * @param fee_payload The payload that contains the calls to be executed in the setup phase.
      */
 
-    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) -> Field {
+    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool)  {
         debug_log("action._entrypoint()...");
         // Safety: set_sender_for_tags is used to set the sender for note tagging
         unsafe { set_sender_for_tags(self.context.this_address()) };
 
         let valid_fn = self.is_valid_impl;
-
-        let combined_payload_hash =
-            poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
+        let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
         assert(valid_fn(self.context, combined_payload_hash));
 
-        self.set_as_fee_payer(fee_payment_method);
+        set_as_fee_payer(self.context, fee_payment_method);
+        execute_payloads(self.context, app_payload, cancellable);
 
-        self.execute_payloads(app_payload, cancellable);
 
-        combined_payload_hash
     }
 
     /**
@@ -101,9 +98,8 @@ impl AccountActions<&mut PrivateContext> {
 
         assert(valid_fn(self.context, meta_payloads_hash));
 
-        self.set_as_fee_payer(fee_payment_method);
-
-        self.execute_payloads(app_payload, cancellable);
+        set_as_fee_payer(self.context, fee_payment_method);
+        execute_payloads(self.context, app_payload, cancellable);
 
         // 4. push meta_payloads_hash as nullifier. otherwise, this authwit will be replayable.
         self.context.push_nullifier(meta_payloads_hash);
@@ -122,28 +118,8 @@ impl AccountActions<&mut PrivateContext> {
     //     self.execute_payloads(app_payload, cancellable);
     // }
 
-    pub fn execute_payloads(self, app_payload: AppPayload, cancellable: bool) {
-  
-        app_payload.execute_calls(self.context);
-
-        if cancellable {
-            let tx_nullifier = poseidon2_hash_with_separator(
-                [app_payload.tx_nonce],
-                GENERATOR_INDEX__TX_NULLIFIER,
-            );
-            self.context.push_nullifier(tx_nullifier);
-        }
-    }
-
-    pub fn set_as_fee_payer(self, fee_payment_method: u8) {
-        if fee_payment_method == AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE {
-            self.context.set_as_fee_payer();
-            self.context.end_setup();
-        }
-        if fee_payment_method == AccountFeePaymentMethodOptions.FEE_JUICE_WITH_CLAIM {
-            self.context.set_as_fee_payer();
-        }
-    }
+    // NOTE: execute_payloads and set_as_fee_payer are now free functions so both
+    // AccountActions and AccountActionsLazy share the same logic (no duplication).
 
     /**
      * Verifies that the `msg_sender` is authorized to consume `inner_hash` by the account.
@@ -156,56 +132,75 @@ impl AccountActions<&mut PrivateContext> {
      * @param inner_hash The hash of the message that the `msg_sender` is trying to consume.
      */
     // docs:start:verify_private_authwit
-    pub fn compute_payload_hash_for_authwit(self, inner_hash: Field) -> Field {
-        debug_log("action.compute_payload_hash_for_authwit()...");
-        // The `inner_hash` is "siloed" with the `msg_sender` to ensure that only it can consume the message.
-        // This ensures that contracts cannot consume messages that are not intended for them.
-        let message_hash = compute_authwit_message_hash(
-            self.context.msg_sender().unwrap(),
-            self.context.chain_id(),
-            self.context.version(),
-            inner_hash,
-        );
-
-        debug_log_format("message_hash {}", [message_hash]);
-
-        // fetch the hashes through capsule
-        // concern: does pxe even clear used capsules stored at the same slot...?
-        // Safety: capsule data is validated below by checking message_hash existence
-        let mut hashes: [Field; 6] = unsafe { capsules::load(self.context.this_address(), CAPSULE_SLOT).unwrap() };
-        debug_log_format("hashes {}", hashes);
-        let mut message_hash_exists = false;
-        for i in 0..6 {
-            if hashes[i] == message_hash {
-                message_hash_exists = true;
-            }
-
-            // just pad the rest of the elements with 0s
-            if hashes[i] == 1 {
-                hashes[i] = 0;
-            }
-        }
-
-        debug_log_format("message_hash_exists {}", [message_hash_exists as Field]);
-
-        // check if message_hash is included in the hashes array
-        assert(message_hash_exists, "Message not authorized by account");
-        debug_log_format("hashes after {}", hashes);
-
-        // TODO: check meta_payloads_hash in storage instead of running validation.
-        let meta_payloads_hash = poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD);
-        debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
-
-        meta_payloads_hash
-    }
+    // NOTE: moved to free function `compute_payload_hash_for_authwit` below so callers
+    // (e.g. verify_private_authwit) don't need to construct AccountActions.
     // docs:end:verify_private_authwit
 }
 
-    pub fn is_lazy_validation_used_for_authwit(address: AztecAddress) -> bool {
-       // Safety: capsule data is read to check validation type flag
-       let mut hashes: [Field; 6] = unsafe { capsules::load(address, CAPSULE_SLOT).unwrap() };
-       hashes[0] == 0 // 0 means lazy validation is used
+// docs:start:verify_private_authwit
+pub fn compute_payload_hash_for_authwit(context: &mut PrivateContext, inner_hash: Field) -> Field {
+    debug_log("action.compute_payload_hash_for_authwit()...");
+    // The `inner_hash` is "siloed" with the `msg_sender` to ensure that only it can consume the message.
+    // This ensures that contracts cannot consume messages that are not intended for them.
+    let message_hash = compute_authwit_message_hash(
+        context.msg_sender().unwrap(),
+        context.chain_id(),
+        context.version(),
+        inner_hash,
+    );
+
+    debug_log_format("message_hash {}", [message_hash]);
+
+    // fetch the hashes through capsule
+    // concern: does pxe even clear used capsules stored at the same slot...?
+    // Safety: capsule data is validated below by checking message_hash existence
+    let mut hashes: [Field; 6] = unsafe { capsules::load(context.this_address(), CAPSULE_SLOT).unwrap() };
+    debug_log_format("hashes {}", hashes);
+    let mut message_hash_exists = false;
+    for i in 0..6 {
+        if hashes[i] == message_hash {
+            message_hash_exists = true;
+        }
+
+        // just pad the rest of the elements with 0s
+        if hashes[i] == 1 {
+            hashes[i] = 0;
+        }
     }
+
+    debug_log_format("message_hash_exists {}", [message_hash_exists as Field]);
+
+    // check if message_hash is included in the hashes array
+    assert(message_hash_exists, "Message not authorized by account");
+    debug_log_format("hashes after {}", hashes);
+
+    // TODO: check meta_payloads_hash in storage instead of running validation.
+    let meta_payloads_hash = poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD);
+    debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
+
+    meta_payloads_hash
+}
+// docs:end:verify_private_authwit
+
+pub fn execute_payloads(context: &mut PrivateContext, app_payload: AppPayload, cancellable: bool) {
+    app_payload.execute_calls(context);
+
+    if cancellable {
+        let tx_nullifier = poseidon2_hash_with_separator([app_payload.tx_nonce], GENERATOR_INDEX__TX_NULLIFIER);
+        context.push_nullifier(tx_nullifier);
+    }
+}
+
+pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
+    if fee_payment_method == AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE {
+        context.set_as_fee_payer();
+        context.end_setup();
+    }
+    if fee_payment_method == AccountFeePaymentMethodOptions.FEE_JUICE_WITH_CLAIM {
+        context.set_as_fee_payer();
+    }
+}
+
 
     pub fn compute_meta_payloads_hash(
         is_lazy_validation: bool,
