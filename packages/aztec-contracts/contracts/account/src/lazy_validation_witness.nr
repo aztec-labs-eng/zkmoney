@@ -1,21 +1,19 @@
-
 use dep::aztec::{
-    protocol_types::{address::AztecAddress, contract_class_id::ContractClassId, traits::{FromField, ToField}},
-    oracle::{
-        auth_witness::get_auth_witness,
-        debug_log::debug_log_format
-    },
+    protocol_types::{address::AztecAddress, contract_class_id::ContractClassId, traits::FromField},
+    oracle::auth_witness::get_auth_witness,
     context::PrivateContext,
 };
-use aztec::protocol_types::traits::Deserialize;
 use dep::constants::MAX_WITNESS_LEN;
 use dep::parser::{verify_computed_address_from_witness, compute_ecdsa_salt};
-
+use crate::lazy_validation_witness::LazyValidationWitness;
+use crate::lazy_validation_witness::get_lazy_validation_witness;
+use dep::authenticator_interface::Authenticator;
 
 pub global AUTHMOD_ADDRESS_INDEX: u32 = 0;
 pub global SIGNING_PUBKEYS_INDEX: u32 = 1;
 pub global SIGNING_PUBKEYS_LEN: u32 = 64;
-pub global CLASS_ID_INDEX: u32 = 66;
+pub global CLASS_ID_INDEX: u32 = 65;
+pub global PUBKEY_INDEX_INDEX: u32 = 66;
 
 // LazyValidationWitness is helper for lazy validation which is a type of validation scheme that  doesn't rely on any states.
 // Instead, it verifies pubkeys and authmod that are used to derive salt against the computed address.
@@ -23,6 +21,7 @@ pub struct LazyValidationWitness {
     pub authmod_address: AztecAddress,
     pub signing_pubkeys: [Field; SIGNING_PUBKEYS_LEN],
     pub class_id: ContractClassId,
+    pub pubkey_index: Field,
 }
 
 impl LazyValidationWitness {
@@ -41,6 +40,7 @@ impl LazyValidationWitness {
             authmod_address: AztecAddress::from_field(witness[AUTHMOD_ADDRESS_INDEX]),
             signing_pubkeys,
             class_id,
+            pubkey_index: witness[PUBKEY_INDEX_INDEX],
         }
     }
 
@@ -50,7 +50,9 @@ impl LazyValidationWitness {
         verify_computed_address_from_witness(this_address, salt, self.class_id)
     }
 
-
+    pub fn get_signing_pubkey_id(self, account: AztecAddress) -> Field {
+       poseidon2_hash_with_separator([self.authmod_address.to_field(), account.to_field(), self.pubkey_index], DOMAIN_SEPARATOR)
+    }
 }
 
 pub unconstrained fn get_lazy_validation_witness(message_hash: Field) -> LazyValidationWitness {

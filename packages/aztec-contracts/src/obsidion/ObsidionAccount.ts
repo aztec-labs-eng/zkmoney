@@ -3,8 +3,6 @@ import { AccountInterface } from "@aztec/aztec.js/account"
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { ObsidionAuthWitnessProviderInterface } from "./ObsidionAccountContractClass.js"
-import { ObsidionAuthWitnessProvider } from "./ObsidionAuthWitnessProvider.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
 import { Fr } from "@aztec/foundation/fields"
@@ -15,46 +13,31 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 export interface ObsidionAccountInterface extends AccountInterface, EntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
-  getAuthWitnessProvider(): ObsidionAuthWitnessProviderInterface
-}
-
-export interface ObsidionAccountOptions {
-  deployPayloadPromise?: Promise<ExecutionPayload>
-  accountClassId?: Fr
+  getAuthenticator(): ObsidionAuthenticatorInterface
 }
 
 /**
  * Default implementation for an account interface. Requires that the account uses the default
  * entrypoint signature, which accept an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
  */
-
 export class ObsidionAccount implements ObsidionAccountInterface {
   private entrypoint: ObsidionAccountEntrypoint
   private chainId: Fr
   private version: Fr
-  private authWitnessProvider: ObsidionAuthWitnessProviderInterface
 
   constructor(
-    authenticator: ObsidionAuthenticatorInterface,
+    private authenticator: ObsidionAuthenticatorInterface,
     private address: CompleteAddress,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
-    options?: ObsidionAccountOptions,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.rollupVersion)
 
-    // wrapper for the authenticator
-    this.authWitnessProvider = new ObsidionAuthWitnessProvider(
-      authenticator,
-      options?.accountClassId,
-    )
-
     this.entrypoint = new ObsidionAccountEntrypoint(
       address.address,
-      this.authWitnessProvider,
+      this.authenticator,
       nodeInfo.l1ChainId,
       nodeInfo.rollupVersion,
-      options?.deployPayloadPromise,
     )
   }
 
@@ -67,7 +50,7 @@ export class ObsidionAccount implements ObsidionAccountInterface {
   }
 
   createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-    return this.authWitnessProvider.createAuthWit(messageHash)
+    return this.authenticator.createAuthWit(messageHash)
   }
 
   getCompleteAddress(): CompleteAddress {
@@ -86,7 +69,7 @@ export class ObsidionAccount implements ObsidionAccountInterface {
     return this.version
   }
 
-  getAuthWitnessProvider() {
-    return this.authWitnessProvider
+  getAuthenticator(): ObsidionAuthenticatorInterface {
+    return this.authenticator
   }
 }

@@ -1,5 +1,3 @@
-use dep::std;
-
 pub fn convert_field_to_array(f: Field) -> [u8; 32] {
     let mut res = [0; 32];
     // let slice = f.to_be_bytes(32);

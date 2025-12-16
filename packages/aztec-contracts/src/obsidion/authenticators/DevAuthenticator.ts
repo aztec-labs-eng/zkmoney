@@ -1,16 +1,19 @@
 import { assert } from "ts-essentials"
 import { Fr } from "@aztec/foundation/fields"
 import { AUTH_TYPE, padWitness } from "../../utils/index.js"
-import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { ObsidionAuthenticatorBase } from "./ObsidionAuthenticatorBase.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 
-export class DevAuthenticator implements ObsidionAuthenticatorInterface {
-  constructor(private address: AztecAddress, private authKey: Buffer) {}
-
-  getAddress(): AztecAddress {
-    return this.address
+/**
+ * DevAuthenticator - Simple authenticator for development/testing
+ *
+ * This authenticator doesn't perform real cryptographic operations.
+ * It's only meant for development and testing purposes.
+ */
+export class DevAuthenticator extends ObsidionAuthenticatorBase {
+  constructor(address: AztecAddress, private authKey: Buffer) {
+    super(address)
   }
 
   getAuthKey(): Buffer {
@@ -18,7 +21,7 @@ export class DevAuthenticator implements ObsidionAuthenticatorInterface {
     return this.authKey
   }
 
-  getAuthType() {
+  getAuthType(): AUTH_TYPE {
     return AUTH_TYPE.DEV
   }
 
@@ -30,24 +33,13 @@ export class DevAuthenticator implements ObsidionAuthenticatorInterface {
     return []
   }
 
-  async getSalt() {
+  async getSalt(): Promise<Fr> {
     return Fr.ONE
-  }
-
-  public async getIsInitialPubkeys(aztecNode: AztecNode, args: Fr[]) {
-    return true
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[DEV] createAuthWit...")
-    return Promise.resolve(new AuthWitness(messageHash, padWitness([this.address.toField()])))
-  }
-
-  rotate(newAuthKey: Buffer) {
-    throw new Error("DevAuthenticator does not support rotation")
-  }
-
-  uninstall() {
-    throw new Error("DevAuthenticator does not support uninstall")
+    // Dev authenticator just pads the address - no real signature
+    return new AuthWitness(messageHash, padWitness([this.address.toField()]))
   }
 }

@@ -114,22 +114,53 @@ export class ObsidionAccountContract extends ContractBase {
   }
 
   public static get storage(): ContractStorageLayout<
-    "authenticator_enabled" | "used_meta_payloads_hashes"
+    "enabled_authenticators" | "disabled_authenticators" | "used_meta_payloads_hashes"
   > {
     return {
-      authenticator_enabled: {
+      enabled_authenticators: {
         slot: new Fr(1n),
       },
-      used_meta_payloads_hashes: {
+      disabled_authenticators: {
         slot: new Fr(2n),
       },
-    } as ContractStorageLayout<"authenticator_enabled" | "used_meta_payloads_hashes">
+      used_meta_payloads_hashes: {
+        slot: new Fr(3n),
+      },
+    } as ContractStorageLayout<
+      "enabled_authenticators" | "disabled_authenticators" | "used_meta_payloads_hashes"
+    >
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
+    /** disable_authenticator(authenticator: struct) */
+    disable_authenticator: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** enable_authenticator(authenticator: struct) */
+    enable_authenticator: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** entrypoint(app_payload: struct, fee_payment_method: integer, cancellable: boolean) */
     entrypoint: ((
+      app_payload: {
+        function_calls: {
+          args_hash: FieldLike
+          function_selector: FunctionSelectorLike
+          target_address: AztecAddressLike
+          is_public: boolean
+          hide_msg_sender: boolean
+          is_static: boolean
+        }[]
+        tx_nonce: FieldLike
+      },
+      fee_payment_method: bigint | number,
+      cancellable: boolean,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** entrypoint_lazy(app_payload: struct, fee_payment_method: integer, cancellable: boolean) */
+    entrypoint_lazy: ((
       app_payload: {
         function_calls: {
           args_hash: FieldLike
@@ -165,11 +196,35 @@ export class ObsidionAccountContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** install_authenticator(authenticator_address: struct, signing_pubkeys: array) */
-    install_authenticator: ((
-      authenticator_address: AztecAddressLike,
-      signing_pubkeys: FieldLike[],
+    /** entrypoint_with_intent_lazy(app_payload: struct, fee_payment_method: integer, intent_hashes: array, cancellable: boolean) */
+    entrypoint_with_intent_lazy: ((
+      app_payload: {
+        function_calls: {
+          args_hash: FieldLike
+          function_selector: FunctionSelectorLike
+          target_address: AztecAddressLike
+          is_public: boolean
+          hide_msg_sender: boolean
+          is_static: boolean
+        }[]
+        tx_nonce: FieldLike
+      },
+      fee_payment_method: bigint | number,
+      intent_hashes: FieldLike[],
+      cancellable: boolean,
     ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** is_authenticator_disabled(authenticator: struct) */
+    is_authenticator_disabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** is_authenticator_enabled(authenticator: struct) */
+    is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** is_lazy_validation_active(authenticator: struct) */
+    is_lazy_validation_active: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
@@ -188,36 +243,11 @@ export class ObsidionAccountContract extends ContractBase {
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** reinstall_authenticator(authenticator_address: struct, signing_pubkeys: array) */
-    reinstall_authenticator: ((
-      authenticator_address: AztecAddressLike,
-      signing_pubkeys: FieldLike[],
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** rotate(authenticator_address: struct, pub_key_x: array, pub_key_y: array) */
-    rotate: ((
-      authenticator_address: AztecAddressLike,
-      pub_key_x: (bigint | number)[],
-      pub_key_y: (bigint | number)[],
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
-    /** uninstall_authenticator(authenticator_address: struct) */
-    uninstall_authenticator: ((
-      authenticator_address: AztecAddressLike,
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** is_authenticator_enabled(authenticator: struct) */
-    is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
   }
 }

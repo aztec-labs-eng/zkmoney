@@ -1,6 +1,3 @@
-use dep::std;
-use crate::utils::as_byte;
-
 global MAX_LEN: u32 = 255;
 
 pub fn base64_encode_url_safe_no_pad<let N: u32, let M: u32>(input: [u8; N], mut result: [u8; M]) -> [u8; M] {

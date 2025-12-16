@@ -20,11 +20,16 @@ global CAPSULE_SLOT: Field = 1234; // should be keccak256(obsidion_account_authw
 pub struct AccountActions<Context> {
     context: Context,
     is_valid_impl: fn(&mut PrivateContext, Field) -> bool,
+    lazy_validation_witness: Option<LazyValidationWitness>,
 }
 
 impl<Context> AccountActions<Context> {
     pub fn init(context: Context, is_valid_impl: fn(&mut PrivateContext, Field) -> bool) -> Self {
-        AccountActions { context, is_valid_impl }
+        AccountActions { context, is_valid_impl, lazy_validation_witness: None }
+    }
+
+    pub fn set_lazy_validation_witness(self, lazy_validation_witness: LazyValidationWitness) -> Self {
+        AccountActions { context: self.context, is_valid_impl: self.is_valid_impl, lazy_validation_witness: Some(lazy_validation_witness) }
     }
 }
 
@@ -57,8 +62,9 @@ impl AccountActions<&mut PrivateContext> {
      * @param fee_payload The payload that contains the calls to be executed in the setup phase.
      */
 
-    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
+    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) -> Field {
         debug_log("action._entrypoint()...");
+        // Safety: set_sender_for_tags is used to set the sender for note tagging
         unsafe { set_sender_for_tags(self.context.this_address()) };
 
         let valid_fn = self.is_valid_impl;
@@ -70,6 +76,8 @@ impl AccountActions<&mut PrivateContext> {
         self.set_as_fee_payer(fee_payment_method);
 
         self.execute_payloads(app_payload, cancellable);
+        
+        combined_payload_hash
     }
 
     /**
@@ -91,6 +99,7 @@ impl AccountActions<&mut PrivateContext> {
         cancellable: bool,
     ) {
         debug_log("action._entrypoint_with_intent()...");
+        // Safety: set_sender_for_tags is used to set the sender for note tagging
         unsafe { set_sender_for_tags(self.context.this_address()) };
 
         let valid_fn = self.is_valid_impl;
@@ -141,20 +150,6 @@ impl AccountActions<&mut PrivateContext> {
         }
     }
 
-    pub fn compute_meta_payloads_hash(
-        self,
-        app_payload: AppPayload,
-        intent_hashes: [Field; 4],
-    ) -> Field {
-        let mut hashes: [Field; 5] = [0; 5];
-        hashes[0] = app_payload.hash();
-        for i in 0..4 {
-            hashes[1 + i] = intent_hashes[i];
-        }
-
-        poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
-    }
-
     /**
      * Verifies that the `msg_sender` is authorized to consume `inner_hash` by the account.
      *
@@ -181,6 +176,7 @@ impl AccountActions<&mut PrivateContext> {
 
         // fetch the hashes through capsule
         // concern: does pxe even clear used capsules stored at the same slot...?
+        // Safety: capsule data is validated below by checking message_hash existence
         let mut hashes: [Field; 6] = unsafe { capsules::load(self.context.this_address(), CAPSULE_SLOT).unwrap() };
         debug_log_format("hashes {}", hashes);
         let mut message_hash_exists = false;
@@ -201,7 +197,7 @@ impl AccountActions<&mut PrivateContext> {
         assert(message_hash_exists, "Message not authorized by account");
         debug_log_format("hashes after {}", hashes);
 
-        /// TODO: check meta_payloads_hash in storage instead of running validation.
+        // TODO: check meta_payloads_hash in storage instead of running validation.
         let meta_payloads_hash = poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD);
         debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
 
@@ -210,8 +206,26 @@ impl AccountActions<&mut PrivateContext> {
     // docs:end:verify_private_authwit
 }
 
-
     pub fn is_lazy_validation_used_for_authwit(address: AztecAddress) -> bool {
+       // Safety: capsule data is read to check validation type flag
        let mut hashes: [Field; 6] = unsafe { capsules::load(address, CAPSULE_SLOT).unwrap() };
        hashes[0] == 0 // 0 means lazy validation is used
+    }
+
+    pub fn compute_meta_payloads_hash(
+        is_lazy_validation: bool,
+        app_payload: AppPayload,
+        intent_hashes: [Field; 4],
+    ) -> Field {
+        let mut hashes: [Field; 6] = [0; 6];
+        // Index 0: lazy validation flag (0 = lazy, 1 = not lazy)
+        hashes[0] = if is_lazy_validation { 0 } else { 1 };
+        // Index 1: app payload hash
+        hashes[1] = app_payload.hash();
+        // Index 2-5: intent hashes
+        for i in 0..4 {
+            hashes[2 + i] = intent_hashes[i];
+        }
+
+        poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
     }

@@ -86,8 +86,12 @@ beforeAll(async () => {
   const deployerContractMetadata = await pxe.getContractMetadata(prefundedAccount.address)
   console.log("deployerContractMetadata: ", deployerContractMetadata)
 
+  // const pre_artifact = await import(
+  //   "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
+  // )
+  // @ts-ignore
   const pre_artifact = await import(
-    "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    "../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
@@ -103,10 +107,7 @@ beforeAll(async () => {
   ).contract
 
   const contractMetadata = await pxe.getContractMetadata(ecdsaAuthenticatorContract.address)
-  console.log(
-    "isContractPublished for ecdsa authenticator contract: ",
-    contractMetadata.isContractPublished,
-  )
+  console.log("contractMetadata for ecdsa authenticator contract: ", contractMetadata)
 
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 }, TIMEOUT)
@@ -534,46 +535,46 @@ describe("E2E obsidion account setup", () => {
   // })
 })
 
-/**
- * Compares two public keys by their x and y coordinates.
- * @param pubkey1 - The first public key with x and y as arrays of 32 BigInts.
- * @param pubkey2 - The second public key with x and y as arrays of 32 BigInts.
- * @returns boolean - Returns true if both public keys are equal, otherwise false.
- */
-async function arePubkeysEqual(
-  authenticatorContract: EcdsaK256ModuleContract,
-  obsidionAccount: ObsidionAccountWithSecretKey,
-  pubkey1: { x: bigint[]; y: bigint[] },
-): Promise<boolean> {
-  const pubkey2 = await authenticatorContract.methods
-    .view_public_keys(obsidionAccount.getAddress())
-    .simulate({ from: obsidionAccount.getAddress() })
+// /**
+//  * Compares two public keys by their x and y coordinates.
+//  * @param pubkey1 - The first public key with x and y as arrays of 32 BigInts.
+//  * @param pubkey2 - The second public key with x and y as arrays of 32 BigInts.
+//  * @returns boolean - Returns true if both public keys are equal, otherwise false.
+//  */
+// async function arePubkeysEqual(
+//   authenticatorContract: EcdsaK256ModuleContract,
+//   obsidionAccount: ObsidionAccountWithSecretKey,
+//   pubkey1: { x: bigint[]; y: bigint[] },
+// ): Promise<boolean> {
+//   const pubkey2 = await authenticatorContract.methods
+//     .view_public_keys(obsidionAccount.getAddress())
+//     .simulate({ from: obsidionAccount.getAddress() })
 
-  if (pubkey1.x.length !== 32 || pubkey1.y.length !== 32) {
-    throw new Error("pubkey1 has invalid length")
-  }
+//   if (pubkey1.x.length !== 32 || pubkey1.y.length !== 32) {
+//     throw new Error("pubkey1 has invalid length")
+//   }
 
-  if (pubkey2.x.length !== 32 || pubkey2.y.length !== 32) {
-    throw new Error("pubkey2 has invalid length")
-  }
+//   if (pubkey2.x.length !== 32 || pubkey2.y.length !== 32) {
+//     throw new Error("pubkey2 has invalid length")
+//   }
 
-  for (let i = 0; i < 32; i++) {
-    if (pubkey1.x[i] !== pubkey2.x[i] || pubkey1.y[i] !== pubkey2.y[i]) {
-      return false
-    }
-  }
+//   for (let i = 0; i < 32; i++) {
+//     if (pubkey1.x[i] !== pubkey2.x[i] || pubkey1.y[i] !== pubkey2.y[i]) {
+//       return false
+//     }
+//   }
 
-  return true
-}
+//   return true
+// }
 
-async function isAuthenticatorInstalled(
-  authenticatorContract: EcdsaK256ModuleContract,
-  obsidionAccount: ObsidionAccountWithSecretKey,
-): Promise<boolean> {
-  const isEnabled: boolean = (await obsidionAccount.isAuthenticatorEnabled()) as boolean
-  const isInstalled: boolean = (await authenticatorContract.methods
-    .is_installed(obsidionAccount.getAddress())
-    .simulate({ from: obsidionAccount.getAddress() })) as boolean
+// async function isAuthenticatorInstalled(
+//   authenticatorContract: EcdsaK256ModuleContract,
+//   obsidionAccount: ObsidionAccountWithSecretKey,
+// ): Promise<boolean> {
+//   const isEnabled: boolean = (await obsidionAccount.isAuthenticatorEnabled()) as boolean
+//   const isInstalled: boolean = (await authenticatorContract.methods
+//     .is_installed(obsidionAccount.getAddress())
+//     .simulate({ from: obsidionAccount.getAddress() })) as boolean
 
-  return isEnabled && isInstalled
-}
+//   return isEnabled && isInstalled
+// }

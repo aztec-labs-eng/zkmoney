@@ -113,28 +113,45 @@ export class EcdsaK256ModuleContract extends ContractBase {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
-  public static get storage(): ContractStorageLayout<"public_keys" | "pubkey_index"> {
+  public static get storage(): ContractStorageLayout<
+    "id_to_public_keys" | "id_to_nullified_public_keys"
+  > {
     return {
-      public_keys: {
+      id_to_public_keys: {
         slot: new Fr(1n),
       },
-      pubkey_index: {
+      id_to_nullified_public_keys: {
         slot: new Fr(2n),
       },
-    } as ContractStorageLayout<"public_keys" | "pubkey_index">
+    } as ContractStorageLayout<"id_to_public_keys" | "id_to_nullified_public_keys">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
-    /** get_current_pubkey_index(account: struct) */
-    get_current_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) &
+    /** get_latest_pubkey_index(account: struct) */
+    get_latest_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** get_pubkey_index(account: struct, pubkey_x: array, pubkey_y: array) */
+    get_pubkey_index: ((
+      account: AztecAddressLike,
+      pubkey_x: (bigint | number)[],
+      pubkey_y: (bigint | number)[],
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** get_pubkey_note(account: struct, pubkey_index: field) */
+    get_pubkey_note: ((
+      account: AztecAddressLike,
+      pubkey_index: FieldLike,
+    ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** install(keys: array) */
     install: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
-    /** is_installed(account: struct) */
-    is_installed: ((account: AztecAddressLike) => ContractFunctionInteraction) &
+    /** is_nullified(id: field) */
+    is_nullified: ((id: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
@@ -153,33 +170,19 @@ export class EcdsaK256ModuleContract extends ContractBase {
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** reinstall(keys: array) */
-    reinstall: ((keys: FieldLike[]) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** rotate(pub_key_x: array, pub_key_y: array) */
-    rotate: ((
-      pub_key_x: (bigint | number)[],
-      pub_key_y: (bigint | number)[],
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
-    /** uninstall() */
-    uninstall: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+    /** uninstall(pubkey_index: field) */
+    uninstall: ((pubkey_index: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** validate_stateless(outer_hash: field) */
-    validate_stateless: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** view_public_keys(account: struct) */
-    view_public_keys: ((account: AztecAddressLike) => ContractFunctionInteraction) &
+    /** validate_lazy(outer_hash: field) */
+    validate_lazy: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
   }
 }

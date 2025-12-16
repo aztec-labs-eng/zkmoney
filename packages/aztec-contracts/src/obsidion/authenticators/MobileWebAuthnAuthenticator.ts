@@ -1,13 +1,11 @@
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../../utils/index.js"
 import { toBytes, stringToHex } from "viem"
-import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { ObsidionAuthenticatorBase } from "./ObsidionAuthenticatorBase.js"
 import { assert } from "ts-essentials"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
-import { getCurrentPubkeyIndex } from "./utils.js"
 import { type SignReturnType } from "webauthn-p256"
 
 export type WebauthnData = {
@@ -36,17 +34,17 @@ export type PasskeySignFunction = (
  * which relies on navigator.credentials.get(). Instead, it uses an injected signing
  * function that calls react-native-passkey on mobile.
  */
-export class MobileWebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
+export class MobileWebAuthnAuthenticator extends ObsidionAuthenticatorBase {
   private authKey: WebauthnData | null = null
-  private isInitialPubkeys: boolean | undefined = undefined
   private signFunction: PasskeySignFunction
 
   constructor(
-    private address: AztecAddress,
+    address: AztecAddress,
     credentialId: string,
     publicKey: Buffer,
     signFunction: PasskeySignFunction,
   ) {
+    super(address)
     this.authKey = {
       credentialId,
       publicKey,
@@ -54,16 +52,12 @@ export class MobileWebAuthnAuthenticator implements ObsidionAuthenticatorInterfa
     this.signFunction = signFunction
   }
 
-  getAddress() {
-    return this.address
-  }
-
   getAuthKey(): WebauthnData {
     assert(this.authKey, "Auth key is not set")
     return this.authKey
   }
 
-  getAuthType() {
+  getAuthType(): AUTH_TYPE {
     return AUTH_TYPE.WEB_AUTHN
   }
 
@@ -76,7 +70,7 @@ export class MobileWebAuthnAuthenticator implements ObsidionAuthenticatorInterfa
     return padDeploymentArgs(signingPublicKey)
   }
 
-  async getSalt() {
+  async getSalt(): Promise<Fr> {
     const signingPublicKey = await this.getPubkeys()
     console.log("[MobileWebAuthn] signingPublicKey length:", signingPublicKey.length)
 
@@ -92,19 +86,12 @@ export class MobileWebAuthnAuthenticator implements ObsidionAuthenticatorInterfa
     return saltHash
   }
 
-  public async getIsInitialPubkeys(aztecNode: AztecNode, args: Fr[]) {
-    if (this.isInitialPubkeys === true) {
-      return this.isInitialPubkeys
-    }
-
-    this.isInitialPubkeys = await getCurrentPubkeyIndex(this.getAddress(), aztecNode, args)
-    return this.isInitialPubkeys
-  }
-
   /**
    * Create an auth witness by signing with the passkey.
    *
    * Uses the injected signFunction instead of viem's browser-based WebAuthn.
+   * WebAuthn has a different witness format than ECDSA:
+   * [address, ...signature, ...authenticatorData, clientDataJSONLength, ...clientDataJSON]
    */
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[MobileWebAuthn] ═══════════════════════════════════════════")
@@ -209,14 +196,6 @@ export class MobileWebAuthnAuthenticator implements ObsidionAuthenticatorInterfa
     console.log("[MobileWebAuthn] Final witness length (after padding):", witness.length)
     console.log("[MobileWebAuthn] ═══════════════════════════════════════════")
 
-    return Promise.resolve(new AuthWitness(messageHash, witness))
-  }
-
-  rotate(newAuthKey: WebauthnData) {
-    this.authKey = newAuthKey
-  }
-
-  uninstall() {
-    this.authKey = null
+    return new AuthWitness(messageHash, witness)
   }
 }

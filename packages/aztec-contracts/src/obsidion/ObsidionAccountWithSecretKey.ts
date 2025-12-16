@@ -18,6 +18,9 @@ import { TxReceipt, TxStatus } from "@aztec/stdlib/tx"
  * an account to another pxe.
  */
 export class ObsidionAccountWithSecretKey extends BaseAccount {
+  // Mutable reference to allow authenticator switching after install/reinstall
+  private currentAuthenticator: ObsidionAuthenticatorInterface
+
   constructor(
     private wallet: ObsidionWallet,
     account: ObsidionAccountInterface,
@@ -28,6 +31,7 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
     public readonly salt?: Salt,
   ) {
     super(account)
+    this.currentAuthenticator = account.getAuthenticator()
   }
 
   //put the new simulate tx in here
@@ -49,138 +53,106 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
   }
 
   public getAuthType() {
-    return (this.account as ObsidionAccountInterface).getAuthWitnessProvider().getAuthType()
+    return this.currentAuthenticator.getAuthType()
   }
 
   public getAuthenticator(): ObsidionAuthenticatorInterface {
-    return (this.account as ObsidionAccountInterface).getAuthWitnessProvider().getAuthenticator()
+    return this.currentAuthenticator
   }
 
-  public getAuthWitnessProvider() {
-    return (this.account as ObsidionAccountInterface).getAuthWitnessProvider()
+  public setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void {
+    this.currentAuthenticator = authenticator
   }
 
-  public async installAuthenticator(
-    authenticator: ObsidionAuthenticatorInterface,
-    switchToAuthenticator: boolean = false,
-    options?: SendInteractionOptions,
-  ): Promise<TxReceipt | undefined> {
-    try {
-      const obsidionAccountContract = await ObsidionAccountContract.at(
-        this.getAddress(),
-        this.obsidionContractArtifact,
-        this.wallet,
-      )
-      const tx = await obsidionAccountContract.methods
-        .install_authenticator(authenticator.getAddress(), await authenticator.getInstallKeys())
-        .send({ ...options, from: this.getAddress() })
-        .wait()
-      console.log("Install tx: ", tx.txHash.toString())
-      if (tx.status === TxStatus.SUCCESS) {
-        if (switchToAuthenticator) {
-          this.getAuthWitnessProvider().setAuthenticator(authenticator)
-        }
-        return tx
-      } else {
-        throw new Error("Install failed")
-      }
-    } catch (error) {
-      console.error("Error installing authenticator in obsidion account: ", error)
-      return undefined
-    }
-  }
+  // public async installAuthenticator(
+  //   authenticator: ObsidionAuthenticatorInterface,
+  //   switchToAuthenticator: boolean = false,
+  //   options?: SendInteractionOptions,
+  // ): Promise<TxReceipt | undefined> {
+  //   try {
+  //     const obsidionAccountContract = await ObsidionAccountContract.at(
+  //       this.getAddress(),
+  //       this.obsidionContractArtifact,
+  //       this.wallet,
+  //     )
+  //     const tx = await obsidionAccountContract.methods
+  //       .install_authenticator(authenticator.getAddress(), await authenticator.getInstallKeys())
+  //       .send({ ...options, from: this.getAddress() })
+  //       .wait()
+  //     console.log("Install tx: ", tx.txHash.toString())
+  //     if (tx.status === TxStatus.SUCCESS) {
+  //       if (switchToAuthenticator) {
+  //         this.setAuthenticator(authenticator)
+  //       }
+  //       return tx
+  //     } else {
+  //       throw new Error("Install failed")
+  //     }
+  //   } catch (error) {
+  //     console.error("Error installing authenticator in obsidion account: ", error)
+  //     return undefined
+  //   }
+  // }
 
-  public async uninstallAuthenticator(
-    options?: SendInteractionOptions,
-  ): Promise<TxReceipt | undefined> {
-    try {
-      const authenticator = this.getAuthWitnessProvider().getAuthenticator()
-      const obsidionAccountContract = await ObsidionAccountContract.at(
-        this.getAddress(),
-        this.obsidionContractArtifact,
-        this.wallet,
-      )
-      const tx = await obsidionAccountContract.methods
-        .uninstall_authenticator(authenticator.getAddress())
-        .send({ ...options, from: this.getAddress() })
-        .wait()
-      console.log("Uninstall tx: ", tx.txHash.toString())
-      if (tx.status === TxStatus.SUCCESS) {
-        authenticator.uninstall()
-        return tx
-      } else {
-        throw new Error("Uninstall failed")
-      }
-    } catch (error) {
-      console.error("Error uninstalling authenticator in obsidion account: ", error)
-      return undefined
-    }
-  }
+  // public async uninstallAuthenticator(
+  //   options?: SendInteractionOptions,
+  // ): Promise<TxReceipt | undefined> {
+  //   try {
+  //     const authenticator = this.getAuthenticator()
+  //     const obsidionAccountContract = await ObsidionAccountContract.at(
+  //       this.getAddress(),
+  //       this.obsidionContractArtifact,
+  //       this.wallet,
+  //     )
+  //     const tx = await obsidionAccountContract.methods
+  //       .uninstall_authenticator(authenticator.getAddress())
+  //       .send({ ...options, from: this.getAddress() })
+  //       .wait()
+  //     console.log("Uninstall tx: ", tx.txHash.toString())
+  //     if (tx.status === TxStatus.SUCCESS) {
+  //       return tx
+  //     } else {
+  //       throw new Error("Uninstall failed")
+  //     }
+  //   } catch (error) {
+  //     console.error("Error uninstalling authenticator in obsidion account: ", error)
+  //     return undefined
+  //   }
+  // }
 
-  public async reinstallAuthenticator(
-    authenticator: ObsidionAuthenticatorInterface,
-    switchToAuthenticator: boolean = false,
-    options?: SendInteractionOptions,
-  ): Promise<TxReceipt | undefined> {
-    try {
-      const obsidionAccountContract = await ObsidionAccountContract.at(
-        this.getAddress(),
-        this.obsidionContractArtifact,
-        this.wallet,
-      )
+  // public async rotateKey(
+  //   authenticatorWithNewKey: ObsidionAuthenticatorInterface,
+  //   options?: SendInteractionOptions,
+  // ): Promise<TxReceipt | undefined> {
+  //   try {
+  //     const obsidionAccountContract = await ObsidionAccountContract.at(
+  //       this.getAddress(),
+  //       this.obsidionContractArtifact,
+  //       this.wallet,
+  //     )
 
-      const tx = await obsidionAccountContract.methods
-        .reinstall_authenticator(authenticator.getAddress(), await authenticator.getInstallKeys())
-        .send({ ...options, from: this.getAddress() })
-        .wait()
-      console.log("Reinstall tx: ", tx.txHash.toString())
-      if (tx.status === TxStatus.SUCCESS) {
-        if (switchToAuthenticator) {
-          this.getAuthWitnessProvider().setAuthenticator(authenticator)
-        }
-        return tx
-      } else {
-        throw new Error("Reinstall failed")
-      }
-    } catch (error) {
-      console.error("Error reinstalling authenticator in obsidion account: ", error)
-      return undefined
-    }
-  }
+  //     const pubkeys = await authenticatorWithNewKey.getPubkeys()
+  //     const pubkeyBufferX = Array.from(new Uint8Array(pubkeys.subarray(0, 32)))
+  //     const pubkeyBufferY = Array.from(new Uint8Array(pubkeys.subarray(32, 64)))
 
-  public async rotateKey(
-    authenticatorWithNewKey: ObsidionAuthenticatorInterface,
-    options?: SendInteractionOptions,
-  ): Promise<TxReceipt | undefined> {
-    try {
-      const obsidionAccountContract = await ObsidionAccountContract.at(
-        this.getAddress(),
-        this.obsidionContractArtifact,
-        this.wallet,
-      )
+  //     const tx = await obsidionAccountContract.methods
+  //       .rotate(authenticatorWithNewKey.getAddress(), pubkeyBufferX, pubkeyBufferY)
+  //       .send({ ...options, from: this.getAddress() })
+  //       .wait()
+  //     console.log("Rotate tx: ", tx.txHash.toString())
 
-      const pubkeys = await authenticatorWithNewKey.getPubkeys()
-      const pubkeyBufferX = Array.from(new Uint8Array(pubkeys.subarray(0, 32)))
-      const pubkeyBufferY = Array.from(new Uint8Array(pubkeys.subarray(32, 64)))
+  //     authenticatorWithNewKey.rotate(authenticatorWithNewKey.getAuthKey())
 
-      const tx = await obsidionAccountContract.methods
-        .rotate(authenticatorWithNewKey.getAddress(), pubkeyBufferX, pubkeyBufferY)
-        .send({ ...options, from: this.getAddress() })
-        .wait()
-      console.log("Rotate tx: ", tx.txHash.toString())
-
-      authenticatorWithNewKey.rotate(authenticatorWithNewKey.getAuthKey())
-
-      if (tx.status === TxStatus.SUCCESS) {
-        return tx
-      } else {
-        throw new Error("Rotate failed")
-      }
-    } catch (error) {
-      console.error("Error rotating authenticator in obsidion account: ", error)
-      return undefined
-    }
-  }
+  //     if (tx.status === TxStatus.SUCCESS) {
+  //       return tx
+  //     } else {
+  //       throw new Error("Rotate failed")
+  //     }
+  //   } catch (error) {
+  //     console.error("Error rotating authenticator in obsidion account: ", error)
+  //     return undefined
+  //   }
+  // }
 
   public async isAuthenticatorEnabled(): Promise<boolean> {
     try {

@@ -81,24 +81,22 @@ export class ObsidionWallet extends TestWallet {
 
   async createObsidionAccount(
     secretKey: Fr,
-    authWitnessProvider: ObsidionAuthenticatorInterface,
+    authenticator: ObsidionAuthenticatorInterface,
     options?: CreateObsidionAccountWalletOptions,
   ) {
     const { updateStatus } = options ?? {}
     updateStatus?.(`Crafting account...`)
-    const SALT = options?.salt ?? (await authWitnessProvider.getSalt())
+    const SALT = options?.salt ?? (await authenticator.getSalt())
 
     console.log("Creating obsidion account with params:", {
       secretKey: secretKey.toString(),
-      authWitnessProvider: {
-        type: authWitnessProvider.constructor.name,
+      authenticator: {
+        type: authenticator.constructor.name,
       },
       salt: SALT?.toString(),
     })
 
-    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
-      authWitnessProvider,
-    )
+    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(authenticator)
 
     const accountManager = await AccountManager.create(
       this,
@@ -109,20 +107,18 @@ export class ObsidionWallet extends TestWallet {
 
     console.log("accountManager address: ", accountManager.address.toString())
 
-    // Instanciate ObsidionAccountWalletWithKey
+    // Initialize authenticator with lazy validation state (new accounts always start with lazy validation)
+    await authenticator.initializeLazyValidation(this.aztecNode, accountManager.address, () =>
+      obsidionAccountContractClass.getContractClassId(secretKey),
+    )
+
+    // Instantiate ObsidionAccountWalletWithKey
     const obsidionAccount = new ObsidionAccountWithSecretKey(
       this,
       new ObsidionAccount(
-        authWitnessProvider,
+        authenticator,
         await accountManager.getCompleteAddress(),
         await this.aztecNode.getNodeInfo(),
-        {
-          deployPayloadPromise: this.getDeployPayloadPromise(
-            accountManager,
-            obsidionAccountContractClass,
-          ),
-          accountClassId: accountManager.getInstance().currentContractClassId,
-        },
       ),
       secretKey,
       this.aztecNode,
@@ -145,21 +141,21 @@ export class ObsidionWallet extends TestWallet {
 
   public async getObsidionAccountWallet(
     secretKey: Fr,
-    authWitnessProvider: ObsidionAuthenticatorInterface,
+    authenticator: ObsidionAuthenticatorInterface,
     salt: Salt, // now this is init arg hash but still called salt
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccountWithSecretKey> {
     console.log("Getting obsidion account wallet with params:", {
       secretKey: secretKey.toString(),
-      authWitnessProvider: {
-        type: authWitnessProvider.constructor.name,
+      authenticator: {
+        type: authenticator.constructor.name,
       },
       salt: salt.toString(),
       options: options,
     })
 
     const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
-      authWitnessProvider,
+      authenticator,
       options.register ? secretKey : undefined,
     )
 
@@ -177,24 +173,14 @@ export class ObsidionWallet extends TestWallet {
     console.log("compAddress: ", compAddress.toString())
     console.log("aztec address from compAddress: ", compAddress.address.toString())
 
-    const isInitialPubkeys = await authWitnessProvider.getIsInitialPubkeys(this.aztecNode, [
-      accountManager.address.toField(),
-    ])
+    // Initialize authenticator with lazy validation state
+    await authenticator.initializeLazyValidation(this.aztecNode, accountManager.address, () =>
+      obsidionAccountContractClass.getContractClassId(secretKey),
+    )
 
     const obsidionAccount = new ObsidionAccountWithSecretKey(
       this,
-      new ObsidionAccount(authWitnessProvider, compAddress, await this.aztecNode.getNodeInfo(), {
-        // if the contract is publicly deployed, we don't need to deploy it again
-        deployPayloadPromise: (await this.pxe.getContractMetadata(accountManager.address))
-          .isContractPublished
-          ? undefined
-          : this.getDeployPayloadPromise(accountManager, obsidionAccountContractClass),
-
-        /// TODO: isInitialPubkeys === true -> pass accountClassId
-        accountClassId: isInitialPubkeys
-          ? accountManager.getInstance().currentContractClassId
-          : undefined,
-      }),
+      new ObsidionAccount(authenticator, compAddress, await this.aztecNode.getNodeInfo()),
       secretKey,
       this.aztecNode,
       await obsidionAccountContractClass.getContractArtifact(),

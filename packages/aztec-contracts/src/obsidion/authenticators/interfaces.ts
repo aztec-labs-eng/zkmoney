@@ -11,9 +11,22 @@ export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getAuthType(): AUTH_TYPE
   getPubkeys(): Promise<Buffer>
   getInstallKeys(): Promise<Fr[]>
-  getIsInitialPubkeys(aztecNode: AztecNode, args: Fr[]): Promise<boolean>
+  isLazyValidationActive(aztecNode: AztecNode, accountAddress: AztecAddress): Promise<boolean>
+  setAccountClassId(classId: Fr): void
   getSalt(): Promise<Fr>
-  rotate(authKey: any): void
-  uninstall(): void
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
+  /**
+   * Initialize lazy validation state.
+   * If lazy validation is active, fetches the class ID via callback and sets it.
+   */
+  initializeLazyValidation(
+    aztecNode: AztecNode,
+    accountAddress: AztecAddress,
+    getClassId: () => Promise<Fr>,
+  ): Promise<void>
+  /**
+   * Get the cached lazy validation status.
+   * Returns true if lazy validation was initialized and is active.
+   */
+  isLazyValidation(): boolean
 }

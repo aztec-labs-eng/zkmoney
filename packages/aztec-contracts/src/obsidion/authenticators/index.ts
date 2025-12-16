@@ -3,6 +3,7 @@ import { EcdsaRAuthenticator } from "./EcdsaRAuthenticator.js"
 import { WebAuthnAuthenticator } from "./WebAuthnAuthenticator.js"
 import { MobileWebAuthnAuthenticator } from "./MobileWebAuthnAuthenticator.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { ObsidionAuthenticatorBase } from "./ObsidionAuthenticatorBase.js"
 import { DevAuthenticator } from "./DevAuthenticator.js"
 
 export type {
@@ -19,5 +20,6 @@ export {
   WebAuthnAuthenticator,
   MobileWebAuthnAuthenticator,
   ObsidionAuthenticatorInterface,
+  ObsidionAuthenticatorBase,
   DevAuthenticator,
 }

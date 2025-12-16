@@ -1,22 +1,15 @@
 import { assert } from "ts-essentials"
 import { Fr } from "@aztec/foundation/fields"
-import { padWitness, Witness, AUTH_TYPE, padDeploymentArgs } from "../../utils/index.js"
-import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { padWitness, AUTH_TYPE, padDeploymentArgs } from "../../utils/index.js"
+import { ObsidionAuthenticatorBase, SIGNATURE_INDEX } from "./ObsidionAuthenticatorBase.js"
 import { Ecdsa, poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
-import { getCurrentPubkeyIndex } from "./utils.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 
-export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
-  private isInitialPubkeys: boolean | undefined = undefined
-
-  constructor(private address: AztecAddress, private authKey: Buffer) {
+export class EcdsaKAuthenticator extends ObsidionAuthenticatorBase {
+  constructor(address: AztecAddress, private authKey: Buffer) {
+    super(address)
     console.log("EcdsaKAuthenticator constructor: ", authKey)
-  }
-
-  getAddress(): AztecAddress {
-    return this.address
   }
 
   getAuthKey(): Buffer {
@@ -24,7 +17,7 @@ export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
     return this.authKey
   }
 
-  getAuthType() {
+  getAuthType(): AUTH_TYPE {
     return AUTH_TYPE.ECDSA_K256
   }
 
@@ -37,37 +30,32 @@ export class EcdsaKAuthenticator implements ObsidionAuthenticatorInterface {
     return padDeploymentArgs(signingPublicKey)
   }
 
-  async getSalt() {
+  async getSalt(): Promise<Fr> {
     const signingPublicKey = await this.getPubkeys()
     const args = [this.address.toField(), ...signingPublicKey]
     const saltHash = await poseidon2HashWithSeparator(args, 83657684)
     return saltHash
   }
 
-  public async getIsInitialPubkeys(aztecNode: AztecNode, args: Fr[]) {
-    if (this.isInitialPubkeys === true) {
-      return this.isInitialPubkeys
-    }
-
-    this.isInitialPubkeys = await getCurrentPubkeyIndex(this.getAddress(), aztecNode, args)
-    return this.isInitialPubkeys
-  }
-
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[ECDSA K256] createAuthWit...")
     console.log("messageHash: ", messageHash.toString())
 
+    // Get base witness (indices 0-66)
+    const baseWitness = await this.createAuthWitBase()
+
+    // Create signature
     const signature = await new Ecdsa().constructSignature(messageHash.toBuffer(), this.authKey)
-    const witness: Witness = padWitness([this.address.toField(), ...signature.r, ...signature.s])
 
-    return Promise.resolve(new AuthWitness(messageHash, witness))
-  }
+    // Add signature at indices 67-130 (64 bytes)
+    const signatureBytes = [...signature.r, ...signature.s]
+    for (let i = 0; i < 64; i++) {
+      baseWitness[SIGNATURE_INDEX + i] = new Fr(signatureBytes[i]!)
+    }
 
-  rotate(newAuthKey: Buffer) {
-    this.authKey = newAuthKey
-  }
+    // Pad to MAX_WITNESS_LEN
+    const witness = padWitness(baseWitness)
 
-  uninstall() {
-    this.authKey = Buffer.from("")
+    return new AuthWitness(messageHash, witness)
   }
 }

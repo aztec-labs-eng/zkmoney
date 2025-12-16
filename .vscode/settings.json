@@ -1,6 +1,5 @@
 {
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "editor.formatOnSave": true,
-  "prettier.tabWidth": 2,
-  "noir.nargoPath": "/Users/niallcheetham/.aztec/bin/aztec-nargo"
+  "prettier.tabWidth": 2
 }

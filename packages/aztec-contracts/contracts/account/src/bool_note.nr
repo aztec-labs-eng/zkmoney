@@ -18,6 +18,7 @@ pub struct BoolNote {
 
 impl BoolNote {
   pub fn new(boolean: bool, owner: AztecAddress) -> Self {
+    // Safety: random() is used for note randomness which is acceptable
     let randomness = unsafe { random()};
     BoolNote { boolean, owner, randomness }
   }

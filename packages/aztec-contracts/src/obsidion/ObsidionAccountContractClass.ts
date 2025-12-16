@@ -6,20 +6,10 @@ import {
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
-import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
-import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { deriveKeys } from "@aztec/stdlib/keys"
-
-export interface ObsidionAuthWitnessProviderInterface extends AuthWitnessProvider {
-  createAuthWit(messageHash: Fr): Promise<AuthWitness>
-  getAuthType(): number
-  getAddress(): AztecAddress
-  getAuthenticator(): ObsidionAuthenticatorInterface
-  setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void
-}
 
 export class ObsidionAccountContractClass extends DefaultAccountContract {
   private contractService: ContractService = ContractService.getInstance()
@@ -27,9 +17,9 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
   private contractRegistration: Promise<void> | null = null
   private instance: ContractInstanceWithAddress | null = null
 
-  public static async create(authWitnessProvider: ObsidionAuthenticatorInterface, secretKey?: Fr) {
+  public static async create(authenticator: ObsidionAuthenticatorInterface, secretKey?: Fr) {
     try {
-      const classInstance = new ObsidionAccountContractClass(authWitnessProvider)
+      const classInstance = new ObsidionAccountContractClass(authenticator)
       if (secretKey) {
         // if secret key is provided, we need to register the account
         const instance = await classInstance.getContractInstance(secretKey)
@@ -46,7 +36,7 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     }
   }
 
-  private constructor(private authWitnessProvider: ObsidionAuthenticatorInterface) {
+  private constructor(private authenticator: ObsidionAuthenticatorInterface) {
     super()
   }
 
@@ -71,6 +61,14 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     return this.artifact
   }
 
+  /**
+   * Get the contract class ID for this account contract
+   */
+  async getContractClassId(secretKey: Fr): Promise<Fr> {
+    const instance = await this.getContractInstance(secretKey)
+    return instance.currentContractClassId
+  }
+
   private async getContractInstance(secretKey: Fr): Promise<ContractInstanceWithAddress> {
     if (this.instance) {
       return this.instance
@@ -79,12 +77,13 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     const instance = await getContractInstanceFromInstantiationParams(
       await this.getContractArtifact(),
       {
-        salt: await this.authWitnessProvider.getSalt(),
+        salt: await this.authenticator.getSalt(),
         publicKeys: (await deriveKeys(secretKey)).publicKeys,
         deployer: AztecAddress.ZERO,
       },
     )
 
+    this.instance = instance
     return instance
   }
 
@@ -93,6 +92,6 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
   }
 
   getAuthWitnessProvider(address: CompleteAddress): ObsidionAuthenticatorInterface {
-    return this.authWitnessProvider
+    return this.authenticator
   }
 }

@@ -4,7 +4,9 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ArtifactOptions, ContractName } from "./types.js"
 import { DEFAULT_CONTRACTS } from "./constants.js"
 
-import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
+// import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
+// @ts-ignore
+import ObsidionAccountContractArtifactJson from '../../../contracts/account/target/obsidion_account-ObsidionAccount.json' with { type: 'json' };
 import ObsidionDeployerFPCContractArtifactJson from '../../artifacts/target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json' with { type: 'json' };
 import WebauthnModuleContractArtifactJson from '../../artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json' with { type: 'json' };
 import DevModuleContractArtifactJson from '../../artifacts/target/dev/dev_authenticator-DevModule.json' with { type: 'json' };

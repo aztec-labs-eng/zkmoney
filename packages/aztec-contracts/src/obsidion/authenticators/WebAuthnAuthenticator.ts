@@ -1,33 +1,32 @@
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../../utils/index.js"
 import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
-import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { ObsidionAuthenticatorBase } from "./ObsidionAuthenticatorBase.js"
 import { assert } from "ts-essentials"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
-import { getCurrentPubkeyIndex } from "./utils.js"
 
 export type WebauthnData = {
   credentialId: string
   publicKey: Buffer
 }
 
-export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
+/**
+ * WebAuthnAuthenticator - Browser-based WebAuthn/Passkey authenticator
+ *
+ * Uses viem's toWebAuthnAccount for browser-based WebAuthn signing.
+ */
+export class WebAuthnAuthenticator extends ObsidionAuthenticatorBase {
   private authKey: WebauthnData | null = null
-  private isInitialPubkeys: boolean | undefined = undefined
 
-  constructor(private address: AztecAddress, credentialId: string, publicKey: Buffer) {
+  constructor(address: AztecAddress, credentialId: string, publicKey: Buffer) {
+    super(address)
     this.authKey = {
       credentialId,
       publicKey,
     }
-  }
-
-  getAddress() {
-    return this.address
   }
 
   getAuthKey(): WebauthnData {
@@ -35,7 +34,7 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
     return this.authKey
   }
 
-  getAuthType() {
+  getAuthType(): AUTH_TYPE {
     return AUTH_TYPE.WEB_AUTHN
   }
 
@@ -48,22 +47,19 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
     return padDeploymentArgs(signingPublicKey)
   }
 
-  async getSalt() {
+  async getSalt(): Promise<Fr> {
     const signingPublicKey = await this.getPubkeys()
     const args = [this.address.toField(), ...signingPublicKey]
     const saltHash = await poseidon2HashWithSeparator(args, 83657684)
     return saltHash
   }
 
-  public async getIsInitialPubkeys(aztecNode: AztecNode, args: Fr[]) {
-    if (this.isInitialPubkeys === true) {
-      return this.isInitialPubkeys
-    }
-
-    this.isInitialPubkeys = await getCurrentPubkeyIndex(this.getAddress(), aztecNode, args)
-    return this.isInitialPubkeys
-  }
-
+  /**
+   * Create an auth witness using browser WebAuthn
+   *
+   * WebAuthn has a different witness format than ECDSA:
+   * [address, ...signature, ...authenticatorData, clientDataJSONLength, ...clientDataJSON]
+   */
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[WebAuthn] createAuthWit...")
     console.log("messageHash: ", messageHash.toString())
@@ -91,36 +87,22 @@ export class WebAuthnAuthenticator implements ObsidionAuthenticatorInterface {
 
     const webauthnInput: Fr[] = []
 
-    let lenEach = 0
     for (const value of signature.signature) {
       webauthnInput.push(new Fr(value))
-      lenEach++
     }
-    lenEach = 0
 
     for (const value of signature.authenticatorData) {
       webauthnInput.push(new Fr(value))
-      lenEach++
     }
-    lenEach = 0
 
     webauthnInput.push(new Fr(signature.clientDataJSON.length))
 
     for (const value of signature.clientDataJSON) {
       webauthnInput.push(new Fr(value))
-      lenEach++
     }
 
     const witness: Witness = padWitness([this.address.toField(), ...webauthnInput])
 
-    return Promise.resolve(new AuthWitness(messageHash, witness))
-  }
-
-  rotate(newAuthKey: WebauthnData) {
-    this.authKey = newAuthKey
-  }
-
-  uninstall() {
-    this.authKey = null
+    return new AuthWitness(messageHash, witness)
   }
 }

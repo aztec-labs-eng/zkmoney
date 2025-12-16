@@ -1,5 +1,4 @@
 use dep::aztec::macros::aztec;
-use dep::sha256;
 mod utils;
 mod base64;
 mod webauthn_authwit;
@@ -42,24 +41,21 @@ pub global LAZY_VALIDATION_PUBKEY_INDEX: u32 = 0;
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{
-        context::PrivateContext,
         macros::{functions::{external, internal, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{
-            address::AztecAddress, traits::{ToField, FromField},
+            address::AztecAddress, 
+            traits::ToField,
             hash::poseidon2_hash_with_separator,
-            traits::Hash,
         },
         state_vars::{Map, PublicMutable, PrivateImmutable},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::sha256_var;
-    use dep::parser::{
-        concat_u8_32, extract_pubkeys_32, parse_witness_to_key_webauthn, u8_32_to_field_array, u8_43_to_field_array, parse_field_64_pubkey_to_u8_32
-    };
-    use dep::constants::{MAX_WITNESS_LEN, INSTALL_KEYS_LEN, SHARED_MUTABLE_DELAY};
+    use dep::parser::{extract_pubkeys_32, u8_32_to_field_array, u8_43_to_field_array};
+    use dep::constants::INSTALL_KEYS_LEN;
     // use dep::bool_note::BoolNote;
 
     use crate::webauthn_authwit::{WebauthnAuthWitness, get_webauthn_auth_witness, AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN};
@@ -123,6 +119,7 @@ contract WebauthnModule {
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
+        // Safety: witness is validated below by checking authmod_address, pubkey nullification, and signature
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
         assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
 
@@ -157,6 +154,7 @@ contract WebauthnModule {
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
+        // Safety: witness is validated below by checking authmod_address, lazy validity, pubkey nullification, and signature
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
         assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
         assert(witness.is_lazy_valid(sender), "invalid sender address");

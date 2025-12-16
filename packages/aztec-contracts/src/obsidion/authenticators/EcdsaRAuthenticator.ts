@@ -1,11 +1,9 @@
 import { assert } from "ts-essentials"
 import { Fr } from "@aztec/foundation/fields"
-import { padWitness, Witness, AUTH_TYPE, padDeploymentArgs } from "../../utils/index.js"
-import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { padWitness, AUTH_TYPE, padDeploymentArgs } from "../../utils/index.js"
+import { ObsidionAuthenticatorBase, SIGNATURE_INDEX } from "./ObsidionAuthenticatorBase.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
-import { getCurrentPubkeyIndex } from "./utils.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 
 /**
@@ -37,20 +35,15 @@ export interface IEcdsaR256Signer {
  * Uses an external signer (e.g., iOS Secure Enclave via CryptoKit)
  * for signing operations. The private key never leaves the secure hardware.
  */
-export class EcdsaRAuthenticator implements ObsidionAuthenticatorInterface {
-  private isInitialPubkeys: boolean | undefined = undefined
-
+export class EcdsaRAuthenticator extends ObsidionAuthenticatorBase {
   constructor(
-    private moduleAddress: AztecAddress,
+    address: AztecAddress,
     private publicKey: EcdsaR256PublicKey,
     private signer: IEcdsaR256Signer,
     private keyAlias: string,
   ) {
+    super(address)
     console.log("EcdsaR256Authenticator constructor")
-  }
-
-  getAddress(): AztecAddress {
-    return this.moduleAddress
   }
 
   getAuthKey(): EcdsaR256PublicKey {
@@ -58,7 +51,7 @@ export class EcdsaRAuthenticator implements ObsidionAuthenticatorInterface {
     return this.publicKey
   }
 
-  getAuthType() {
+  getAuthType(): AUTH_TYPE {
     return AUTH_TYPE.ECDSA_R256
   }
 
@@ -77,20 +70,11 @@ export class EcdsaRAuthenticator implements ObsidionAuthenticatorInterface {
     return padDeploymentArgs(signingPublicKey)
   }
 
-  async getSalt() {
+  async getSalt(): Promise<Fr> {
     const signingPublicKey = await this.getPubkeys()
-    const args = [this.moduleAddress.toField(), ...signingPublicKey]
+    const args = [this.address.toField(), ...signingPublicKey]
     const saltHash = await poseidon2HashWithSeparator(args, 83657684)
     return saltHash
-  }
-
-  public async getIsInitialPubkeys(aztecNode: AztecNode, args: Fr[]) {
-    if (this.isInitialPubkeys === true) {
-      return this.isInitialPubkeys
-    }
-
-    this.isInitialPubkeys = await getCurrentPubkeyIndex(this.getAddress(), aztecNode, args)
-    return this.isInitialPubkeys
   }
 
   /**
@@ -108,6 +92,9 @@ export class EcdsaRAuthenticator implements ObsidionAuthenticatorInterface {
     console.log("[ECDSA R256] signer:", this.signer ? "available" : "NOT available")
 
     try {
+      // Get base witness (indices 0-66)
+      const baseWitness = await this.createAuthWitBase()
+
       // Sign using external signer (Secure Enclave)
       console.log("[ECDSA R256] Calling signer.sign()...")
       const signature = await this.signer.sign(this.keyAlias, messageHash.toString())
@@ -115,23 +102,20 @@ export class EcdsaRAuthenticator implements ObsidionAuthenticatorInterface {
       console.log("[ECDSA R256] signature.r:", signature.r?.substring(0, 16) + "...")
       console.log("[ECDSA R256] signature.s:", signature.s?.substring(0, 16) + "...")
 
-      // Convert signature to witness format
+      // Convert signature to bytes
       const rBytes = Buffer.from(signature.r, "hex")
       const sBytes = Buffer.from(signature.s, "hex")
       console.log("[ECDSA R256] rBytes length:", rBytes.length)
       console.log("[ECDSA R256] sBytes length:", sBytes.length)
 
-      // Witness format: [module_address, ...signature_r, ...signature_s]
-      const signatureArray: Fr[] = []
-      for (const byte of rBytes) {
-        signatureArray.push(new Fr(byte))
+      // Add signature at indices 67-130 (64 bytes)
+      const signatureBytes = [...rBytes, ...sBytes]
+      for (let i = 0; i < 64; i++) {
+        baseWitness[SIGNATURE_INDEX + i] = new Fr(signatureBytes[i]!)
       }
-      for (const byte of sBytes) {
-        signatureArray.push(new Fr(byte))
-      }
-      console.log("[ECDSA R256] signatureArray length:", signatureArray.length)
 
-      const witness: Witness = padWitness([this.moduleAddress.toField(), ...signatureArray])
+      // Pad to MAX_WITNESS_LEN
+      const witness = padWitness(baseWitness)
       console.log("[ECDSA R256] ✅ AuthWitness created")
 
       return new AuthWitness(messageHash, witness)
@@ -144,13 +128,5 @@ export class EcdsaRAuthenticator implements ObsidionAuthenticatorInterface {
       }
       throw error
     }
-  }
-
-  rotate(newPublicKey: EcdsaR256PublicKey) {
-    this.publicKey = newPublicKey
-  }
-
-  uninstall() {
-    this.publicKey = { publicKeyX: "", publicKeyY: "" }
   }
 }

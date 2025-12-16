@@ -1,12 +1,7 @@
-
 use dep::aztec::{
-    protocol_types::{address::AztecAddress, contract_class_id::ContractClassId, traits::{FromField, ToField}},
-    oracle::{
-        auth_witness::get_auth_witness,
-        debug_log::debug_log_format
-    },
+    protocol_types::{address::AztecAddress, contract_class_id::ContractClassId, traits::FromField},
+    oracle::auth_witness::get_auth_witness,
 };
-use aztec::protocol_types::traits::Deserialize;
 use dep::constants::MAX_WITNESS_LEN;
 use dep::parser::{parse_field_64_pubkey_to_u8_32};
 use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
@@ -36,7 +31,6 @@ pub struct WebauthnAuthWitness {
     pub client_data_json_len: u32, // 169 - 170
     pub client_data_json: [u8; MAX_CLIENT_DATA_JSON_LEN], // 170 - 425
 }
-
 
 impl WebauthnAuthWitness {
     fn deserialize(witness: [Field; MAX_WITNESS_LEN]) -> Self {
