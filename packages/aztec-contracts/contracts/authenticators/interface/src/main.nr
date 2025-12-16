@@ -8,23 +8,14 @@ pub contract Authenticator {
 
     #[external("private")]
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {}
-
-    #[external("private")]
-    fn reinstall(keys: [Field; INSTALL_KEYS_LEN]) {}
     
     #[external("private")]
-    fn uninstall() {}
-
-    #[external("private")]
-    fn rotate(
-        pub_key_x: [u8; 32],
-        pub_key_y: [u8; 32]
-    ) {}
+    fn uninstall(id: Field) {}
 
     #[external("private")]
     fn validate(outer_hash: Field) -> bool {}
 
     #[external("private")]
-    fn validate_stateless(outer_hash: Field) -> bool {}
+    fn validate_lazy(outer_hash: Field) -> bool {}
 
 }

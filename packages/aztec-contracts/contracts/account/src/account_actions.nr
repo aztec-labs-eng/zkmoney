@@ -1,7 +1,11 @@
 use dep::aztec::{
     authwit::{auth::compute_authwit_message_hash, entrypoint::app::AppPayload},
     context::PrivateContext,
-    oracle::debug_log::{debug_log, debug_log_format},
+    protocol_types::address::AztecAddress,
+    oracle::{
+        debug_log::{debug_log, debug_log_format},
+        notes::set_sender_for_tags,
+    },
     protocol_types::{
         constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
         hash::poseidon2_hash_with_separator,
@@ -11,7 +15,7 @@ use dep::aztec::{
 
 use dep::aztec::oracle::capsules;
 
-global CAPSULE_SLOT: Field = 1234;
+global CAPSULE_SLOT: Field = 1234; // should be keccak256(obsidion_account_authwit)
 
 pub struct AccountActions<Context> {
     context: Context,
@@ -55,6 +59,8 @@ impl AccountActions<&mut PrivateContext> {
 
     pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("action._entrypoint()...");
+        unsafe { set_sender_for_tags(self.context.this_address()) };
+
         let valid_fn = self.is_valid_impl;
 
         let combined_payload_hash =
@@ -85,6 +91,8 @@ impl AccountActions<&mut PrivateContext> {
         cancellable: bool,
     ) {
         debug_log("action._entrypoint_with_intent()...");
+        unsafe { set_sender_for_tags(self.context.this_address()) };
+
         let valid_fn = self.is_valid_impl;
 
         assert(valid_fn(self.context, meta_payloads_hash));
@@ -92,20 +100,23 @@ impl AccountActions<&mut PrivateContext> {
         self.set_as_fee_payer(fee_payment_method);
 
         self.execute_payloads(app_payload, cancellable);
+
+        // 4. push meta_payloads_hash as nullifier. otherwise, this authwit will be replayable.
+        self.context.push_nullifier(meta_payloads_hash);
     }
     // docs:end:entrypoint
 
-    pub fn _entrypoint_recovery(
-        self,
-        app_payload: AppPayload,
-        fee_payment_method: u8,
-        cancellable: bool,
-    ) {
-        debug_log("action._entrypoint_recovery()...");
-        self.set_as_fee_payer(fee_payment_method);
+    // pub fn _entrypoint_recovery(
+    //     self,
+    //     app_payload: AppPayload,
+    //     fee_payment_method: u8,
+    //     cancellable: bool,
+    // ) {
+    //     debug_log("action._entrypoint_recovery()...");
+    //     self.set_as_fee_payer(fee_payment_method);
 
-        self.execute_payloads(app_payload, cancellable);
-    }
+    //     self.execute_payloads(app_payload, cancellable);
+    // }
 
     pub fn execute_payloads(self, app_payload: AppPayload, cancellable: bool) {
   
@@ -157,8 +168,7 @@ impl AccountActions<&mut PrivateContext> {
     // docs:start:verify_private_authwit
     pub fn compute_payload_hash_for_authwit(self, inner_hash: Field) -> Field {
         debug_log("action.compute_payload_hash_for_authwit()...");
-        // The `inner_hash` is "siloed" with the `msg_sender` to ensure that only it can
-        // consume the message.
+        // The `inner_hash` is "siloed" with the `msg_sender` to ensure that only it can consume the message.
         // This ensures that contracts cannot consume messages that are not intended for them.
         let message_hash = compute_authwit_message_hash(
             self.context.msg_sender().unwrap(),
@@ -171,11 +181,10 @@ impl AccountActions<&mut PrivateContext> {
 
         // fetch the hashes through capsule
         // concern: does pxe even clear used capsules stored at the same slot...?
-        let mut hashes: [Field; 5] =
-            unsafe { capsules::load(self.context.this_address(), CAPSULE_SLOT).unwrap() };
+        let mut hashes: [Field; 6] = unsafe { capsules::load(self.context.this_address(), CAPSULE_SLOT).unwrap() };
         debug_log_format("hashes {}", hashes);
         let mut message_hash_exists = false;
-        for i in 0..5 {
+        for i in 0..6 {
             if hashes[i] == message_hash {
                 message_hash_exists = true;
             }
@@ -193,11 +202,16 @@ impl AccountActions<&mut PrivateContext> {
         debug_log_format("hashes after {}", hashes);
 
         /// TODO: check meta_payloads_hash in storage instead of running validation.
-        let meta_payloads_hash =
-            poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD);
+        let meta_payloads_hash = poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD);
         debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
 
         meta_payloads_hash
     }
     // docs:end:verify_private_authwit
 }
+
+
+    pub fn is_lazy_validation_used_for_authwit(address: AztecAddress) -> bool {
+       let mut hashes: [Field; 6] = unsafe { capsules::load(address, CAPSULE_SLOT).unwrap() };
+       hashes[0] == 0 // 0 means lazy validation is used
+    }

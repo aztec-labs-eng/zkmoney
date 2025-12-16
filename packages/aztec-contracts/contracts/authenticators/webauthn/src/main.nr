@@ -4,13 +4,13 @@ mod utils;
 mod base64;
 mod webauthn_authwit;
 
-// VERSION=2.0.3 aztec-nargo compile
-// rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../../src/artifacts
 
-global SIGNATURE_LEN: u32 = 64;
-global AUTHENTICATOR_DATA_LEN: u32 = 37;
-global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
-global CHALLENGE_LEN: u32 = 43;
+// global SIGNATURE_LEN: u32 = 64;
+// global AUTHENTICATOR_DATA_LEN: u32 = 37;
+// global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
+// global CHALLENGE_LEN: u32 = 43;
+
+// global DOMAIN_SEPARATOR: Field = 0; // keccak256("webauthn_authenticator");
 
 
 // TODO: not sure if this makes sense but
@@ -26,7 +26,7 @@ global CHALLENGE_LEN: u32 = 43;
 // install 
 // uninstall
 // validate
-// no validate_stateless!
+// no validate_lazy!
 
 // hmm, no cuz recovery module needs several steps
 // setup
@@ -34,33 +34,43 @@ global CHALLENGE_LEN: u32 = 43;
 // (wait)
 // execute
 
+
+pub global PUBKEY_INDEX_INDEX_IN_INSTALL: u32 = 65;
+pub global DOMAIN_SEPARATOR: u32 = 0; // keccak256("webauthn_authenticator_authwit")
+pub global LAZY_VALIDATION_PUBKEY_INDEX: u32 = 0;
+
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{
         context::PrivateContext,
-        macros::{functions::{external, view, internal}, storage::storage},
+        macros::{functions::{external, internal, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::debug_log::{debug_log, debug_log_format},
-        protocol_types::{address::AztecAddress, traits::{ToField, FromField}},
-        state_vars::{Map, PrivateMutable, DelayedPublicMutable, PrivateImmutable},
+        protocol_types::{
+            address::AztecAddress, traits::{ToField, FromField},
+            hash::poseidon2_hash_with_separator,
+            traits::Hash,
+        },
+        state_vars::{Map, PublicMutable, PrivateImmutable},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::sha256_var;
     use dep::parser::{
-        concat_u8_32, extract_pubkeys_32, parse_witness_to_key_webauthn, u8_32_to_field_array, u8_43_to_field_array,
-         verify_computed_address_from_witness, compute_ecdsa_salt, parse_field_64_pubkey_to_u8_32
+        concat_u8_32, extract_pubkeys_32, parse_witness_to_key_webauthn, u8_32_to_field_array, u8_43_to_field_array, parse_field_64_pubkey_to_u8_32
     };
     use dep::constants::{MAX_WITNESS_LEN, INSTALL_KEYS_LEN, SHARED_MUTABLE_DELAY};
+    // use dep::bool_note::BoolNote;
 
     use crate::webauthn_authwit::{WebauthnAuthWitness, get_webauthn_auth_witness, AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN};
     use crate::base64::base64_encode_url_safe_no_pad;
     use crate::utils::concat;
+    use crate::{PUBKEY_INDEX_INDEX_IN_INSTALL, DOMAIN_SEPARATOR, LAZY_VALIDATION_PUBKEY_INDEX};
 
     #[storage]
     struct Storage<Context> {
         id_to_public_keys: Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>,
-        id_to_nullified_public_keys: Map<Field, DelayedPublicMutable<BoolNote, SHARED_MUTABLE_DELAY, Context>, Context>,
+        id_to_nullified_public_keys: Map<Field, PublicMutable<bool, Context>, Context>,
     }
 
     #[external("private")]
@@ -71,10 +81,12 @@ contract WebauthnModule {
 
         // extract the public key from the witness and construct the note
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
-        let pubkey_index = keys[65];
-        let domain_separator = 0; // keccak256("webauthn_authenticator");
+        let pubkey_index = keys[PUBKEY_INDEX_INDEX_IN_INSTALL];
 
-        let id = poseidon2([domain_separator, sender.to_field(), pubkey_index]);
+        // pubkey_index 0 is reserved for lazy validation.
+        assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
+
+        let id = get_signing_pubkey_id(sender, pubkey_index);
         let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
@@ -94,8 +106,7 @@ contract WebauthnModule {
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        let domain_separator = 0; // keccak256("webauthn_authenticator");
-        let id = poseidon2([domain_separator, sender.to_field(), pubkey_index]);
+        let id = get_signing_pubkey_id(sender, pubkey_index);
 
         WebauthnModule::at(context.this_address())._nullify_public_key(id).enqueue(&mut context);
 
@@ -113,17 +124,16 @@ contract WebauthnModule {
 
         // Load auth witness
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
-        assert(!witness.is_stateless, "invalid flag");
         assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
 
-        // uninitialized note -> fail
-        // initialize and return true -> fail
-        let is_nullified = storage.nullified_public_keys.at(sender).get_current_value();
-        assert(!is_nullified, "invalid pubkeys");
+        let id = get_signing_pubkey_id(sender, witness.pubkey_index);
+        WebauthnModule::at(context.this_address())._is_pubkey_not_nullified(id).enqueue(&mut context);
 
         let public_key = storage.id_to_public_keys.at(id).get_note();
         debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
         debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
+
+        // TODO: should validate if id matches...?
 
         validate_signature(
             public_key, 
@@ -136,28 +146,26 @@ contract WebauthnModule {
     }
     
 
-    // despite stateless, do i have to verify against nullified public keys?
+    // despite lazy validation, do i have to verify against nullified public keys?
     // how about pubkey_index? does it matter here? prolly no. 
 
     #[external("private")]
-    fn validate_stateless(outer_hash: Field) -> bool {
-        debug_log("[WebauthnModule] validate_stateless...");
+    fn validate_lazy(outer_hash: Field) -> bool {
+        debug_log("[WebauthnModule] validate_lazy...");
         // Load public key from storage
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
-        assert(witness.is_stateless, "invalid flag");
         assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
+        assert(witness.is_lazy_valid(sender), "invalid sender address");
 
-        let salt = compute_ecdsa_salt(witness.authmod_address, witness.pubkeys);
-        let is_valid = verify_computed_address_from_witness(sender, salt, witness.class_id);
-        debug_log_format("is_valid: {}", [is_valid as Field]);
-        assert(is_valid, "invalid sender address");
+        let id = get_signing_pubkey_id(sender, witness.pubkey_index);
+        WebauthnModule::at(context.this_address())._is_pubkey_not_nullified(id).enqueue(&mut context);
 
-        let (pub_key_x, pub_key_y) = parse_field_64_pubkey_to_u8_32(witness.pubkeys);
-        let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
+        // Turn pubkey array into a public key note
+        let pubkey_note = witness.to_public_key_note(sender);
 
         validate_signature(
             pubkey_note, 
@@ -235,54 +243,65 @@ contract WebauthnModule {
     #[external("public")]
     #[internal]
     fn _nullify_public_key(id: Field) {
-        storage.id_to_nullified_public_keys.at(id).schedule_value_change(true);
+        storage.id_to_nullified_public_keys.at(id).write(true);
     }
 
     #[external("public")]
     #[view]
     fn is_nullified(id: Field) -> pub bool {
-        storage.id_to_nullified_public_keys.at(id).get_current_value()
+        storage.id_to_nullified_public_keys.at(id).read()
+    }
+
+    #[external("public")]
+    #[internal]
+    fn _is_pubkey_not_nullified(id: Field) {
+        let is_nullified = storage.id_to_nullified_public_keys.at(id).read();
+        assert(!is_nullified, "public key is nullified");
     }
 
     #[external("utility")]
     unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
         let mut latest_pubkey_index = 0;
-        let domain_separator = 0; // keccak256("webauthn_authenticator");
 
         for i in 0..latest_pubkey_index {
-            let id = poseidon2([domain_separator, account.to_field(), i]);
-            let pubkey_note = storage.id_to_public_keys.at(id).view_note();
-            if (pubkey_note.x == [0; 32] && pubkey_note.y == [0; 32]) {
+            let id = get_signing_pubkey_id(account, i as Field);
+            if (!storage.id_to_public_keys.at(id).is_initialized()) {
                 // if empty pubkey note appears, set it to the latest pubkey index
                 latest_pubkey_index = i;
                 break;
             }
         }
 
-        latest_pubkey_index
+        latest_pubkey_index as Field
     }
 
     #[external("utility")]
     unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
         let mut pubkey_index = 0;
-        let domain_separator = 0; // keccak256("webauthn_authenticator");
-        let id = poseidon2([domain_separator, account.to_field(), pubkey_index]);
-        let pubkey_note = storage.id_to_public_keys.at(id).view_note();
-        if (pubkey_note.x == pubkey_x && pubkey_note.y == pubkey_y) {
-            pubkey_index = i;
-            break;
+
+        for i in 0..100 {
+           let id = get_signing_pubkey_id(account, pubkey_index as Field);
+           let pubkey_note = storage.id_to_public_keys.at(id).view_note();
+
+           // TODO: should properly implement eq() method.
+           if ((pubkey_note.x[0] == pubkey_x[0]) & (pubkey_note.y[0] == pubkey_y[0])) {
+               pubkey_index = i;
+               break;
+           }
         }
-        pubkey_index
+
+        pubkey_index as Field
     }
 
-    // get the id from the pubkey_index
-    unconstrained fn get_id(account: AztecAddress, pubkey_index: Field) -> pub Field {
-        let domain_separator = 0; // keccak256("webauthn_authenticator");
-        poseidon2([domain_separator, account.to_field(), pubkey_index])
+    // get the id from account and the pubkey_index
+    #[contract_library_method]
+    fn get_signing_pubkey_id(account: AztecAddress, pubkey_index: Field) -> Field {
+        poseidon2_hash_with_separator([account.to_field(), pubkey_index], DOMAIN_SEPARATOR)
     }
 
+    #[external("utility")]
     unconstrained fn get_pubkey_note(account: AztecAddress, pubkey_index: Field) -> pub EcdsaPublicKeyNote {
-        let id = poseidon2([domain_separator, account.to_field(), pubkey_index]);
+        let id = get_signing_pubkey_id(account, pubkey_index);
         storage.id_to_public_keys.at(id).view_note()
     }
 }
