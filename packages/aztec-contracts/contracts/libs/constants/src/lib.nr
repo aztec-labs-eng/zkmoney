@@ -12,4 +12,5 @@ pub global SIGNING_PUBKEYS_INDEX: u32 = 1;
 pub global SIGNING_PUBKEYS_LEN: u32 = 64;
 pub global CLASS_ID_INDEX: u32 = 65;
 pub global PUBKEY_INDEX_INDEX: u32 = 66;
+pub global PUBKEY_INDEX_INDEX_IN_INSTALL_KEYS: u32 = 64;
 pub global SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("obsidion_account_signing_pubkey_id");

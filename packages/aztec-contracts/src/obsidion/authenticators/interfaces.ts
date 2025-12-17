@@ -2,8 +2,8 @@ import { AUTH_TYPE } from "../../utils/types.js"
 import { Fr } from "@aztec/foundation/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
+import { Salt } from "@aztec/aztec.js/account"
 
 export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getAddress(): AztecAddress
@@ -11,19 +11,18 @@ export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getAuthType(): AUTH_TYPE
   getPubkeys(): Promise<Buffer>
   getInstallKeys(): Promise<Fr[]>
-  isLazyValidationActive(aztecNode: AztecNode, accountAddress: AztecAddress): Promise<boolean>
   setAccountClassId(classId: Fr): void
-  getSalt(): Promise<Fr>
+  getSalt(): Promise<Salt>
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   /**
-   * Initialize lazy validation state.
-   * If lazy validation is active, fetches the class ID via callback and sets it.
+   * Initialize lazy validation state by comparing salts.
+   * If this authenticator's salt matches the account's original salt,
+   * lazy validation is enabled and the class ID is set.
+   *
+   * @param originalSalt - The salt used to derive the account address
+   * @param getClassId - Callback to fetch the contract class ID when lazy validation is enabled
    */
-  initializeLazyValidation(
-    aztecNode: AztecNode,
-    accountAddress: AztecAddress,
-    getClassId: () => Promise<Fr>,
-  ): Promise<void>
+  initializeLazyValidation(originalSalt: Salt, getClassId: () => Promise<Fr>): Promise<void>
   /**
    * Get the cached lazy validation status.
    * Returns true if lazy validation was initialized and is active.

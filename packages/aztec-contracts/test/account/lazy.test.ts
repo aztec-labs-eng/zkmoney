@@ -4,7 +4,7 @@ import { TxStatus } from "@aztec/aztec.js/tx"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { Ecdsa } from "@aztec/foundation/crypto"
@@ -52,7 +52,7 @@ let obsidionWallet: ObsidionWallet
 let obsidionAccount: ObsidionAccountWithSecretKey
 
 let secretKey: Fr
-let salt: Fr
+let salt: Salt
 let ecdsaSigningKey: Buffer
 
 beforeAll(async () => {

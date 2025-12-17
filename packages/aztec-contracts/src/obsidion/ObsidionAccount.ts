@@ -14,6 +14,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 export interface ObsidionAccountInterface extends AccountInterface, EntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthenticator(): ObsidionAuthenticatorInterface
+  setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void
 }
 
 /**
@@ -28,7 +29,7 @@ export class ObsidionAccount implements ObsidionAccountInterface {
   constructor(
     private authenticator: ObsidionAuthenticatorInterface,
     private address: CompleteAddress,
-    nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
+    private nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.rollupVersion)
@@ -38,6 +39,22 @@ export class ObsidionAccount implements ObsidionAccountInterface {
       this.authenticator,
       nodeInfo.l1ChainId,
       nodeInfo.rollupVersion,
+    )
+  }
+
+  /**
+   * Update the authenticator and recreate the entrypoint.
+   * This is called when switching authenticators to ensure the entrypoint
+   * uses the new authenticator's lazy validation state.
+   */
+  setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void {
+    this.authenticator = authenticator
+    // Recreate the entrypoint with the new authenticator
+    this.entrypoint = new ObsidionAccountEntrypoint(
+      this.address.address,
+      this.authenticator,
+      this.nodeInfo.l1ChainId,
+      this.nodeInfo.rollupVersion,
     )
   }
 

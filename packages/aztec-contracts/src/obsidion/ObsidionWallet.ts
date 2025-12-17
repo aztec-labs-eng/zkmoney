@@ -26,7 +26,7 @@ import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { TxExecutionRequest, TxProvingResult } from "@aztec/stdlib/tx"
 
 export type CreateObsidionAccountWalletOptions = {
-  salt?: Fr
+  salt?: Salt
   timeout?: number
   updateStatus?: (status: string) => void
 }
@@ -78,7 +78,6 @@ export class ObsidionWallet extends TestWallet {
   }
 
   // Todo: add create account methods
-
   async createObsidionAccount(
     secretKey: Fr,
     authenticator: ObsidionAuthenticatorInterface,
@@ -107,8 +106,9 @@ export class ObsidionWallet extends TestWallet {
 
     console.log("accountManager address: ", accountManager.address.toString())
 
-    // Initialize authenticator with lazy validation state (new accounts always start with lazy validation)
-    await authenticator.initializeLazyValidation(this.aztecNode, accountManager.address, () =>
+    // Initialize authenticator with lazy validation state by comparing salts
+    // If this authenticator's salt matches the account's salt, lazy validation is enabled
+    await authenticator.initializeLazyValidation(SALT, () =>
       obsidionAccountContractClass.getContractClassId(secretKey),
     )
 
@@ -173,8 +173,9 @@ export class ObsidionWallet extends TestWallet {
     console.log("compAddress: ", compAddress.toString())
     console.log("aztec address from compAddress: ", compAddress.address.toString())
 
-    // Initialize authenticator with lazy validation state
-    await authenticator.initializeLazyValidation(this.aztecNode, accountManager.address, () =>
+    // Initialize authenticator with lazy validation state by comparing salts
+    // If this authenticator's salt matches the account's salt, lazy validation is enabled
+    await authenticator.initializeLazyValidation(salt, () =>
       obsidionAccountContractClass.getContractClassId(secretKey),
     )
 
@@ -236,20 +237,18 @@ export class ObsidionWallet extends TestWallet {
     }))
   }
 
-  private async getDeployPayloadPromise(
-    accountManager: AccountManager,
+  public async getDeployPayloadPromise(
+    account: ObsidionAccountWithSecretKey,
     accContractClass: ObsidionAccountContractClass,
   ): Promise<ExecutionPayload> {
     const artifact = await accContractClass.getContractArtifact()
-    const deployMethod = new DeployMethod(
-      accountManager.getInstance().publicKeys,
-      this,
-      artifact,
-      (address) => ObsidionAccountContract.at(address, artifact, this),
+    const contractInstance = await accContractClass.getContractInstance(account.getSecretKey())
+    const deployMethod = new DeployMethod(contractInstance.publicKeys, this, artifact, (address) =>
+      ObsidionAccountContract.at(address, artifact, this),
     )
 
     const contractClassMetadata = await this.pxe.getContractClassMetadata(
-      accountManager.getInstance().currentContractClassId,
+      contractInstance.currentContractClassId,
     )
 
     const instance = await deployMethod.getInstance({
@@ -257,7 +256,7 @@ export class ObsidionWallet extends TestWallet {
       skipInstancePublication: false,
       // class already published -> skip class publication and vice versa
       skipClassPublication: contractClassMetadata.isContractClassPubliclyRegistered,
-      contractAddressSalt: new Fr(accountManager.salt),
+      contractAddressSalt: new Fr(account.salt),
     })
 
     const calls: ExecutionPayload[] = []

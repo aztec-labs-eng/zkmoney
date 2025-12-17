@@ -16,7 +16,7 @@ contract EcdsaK256Module {
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::sha256_var;
-    use dep::constants::{INSTALL_KEYS_LEN, PUBKEY_INDEX_INDEX, LAZY_VALIDATION_PUBKEY_INDEX, SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR};
+    use dep::constants::{INSTALL_KEYS_LEN, PUBKEY_INDEX_INDEX_IN_INSTALL_KEYS, LAZY_VALIDATION_PUBKEY_INDEX, SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR};
 
     use dep::ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
     use dep::parser::{extract_pubkeys_32, u8_32_to_field_array};
@@ -35,12 +35,15 @@ contract EcdsaK256Module {
 
         // extract the public key from the witness and construct the note
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
-        let pubkey_index = keys[PUBKEY_INDEX_INDEX];
+        let pubkey_index = keys[PUBKEY_INDEX_INDEX_IN_INSTALL_KEYS];
+        debug_log_format("install.pubkey_index: {}", [pubkey_index]);
 
         // pubkey_index 0 is reserved for lazy validation.
         assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX as u32, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
 
+        debug_log("calling get_signing_pubkey_id...");
         let id = get_signing_pubkey_id(context.this_address(), sender, pubkey_index);
+        debug_log_format("install.id: {}", [id]);
         let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
 
         // initialize the public key in the storage
@@ -86,12 +89,14 @@ contract EcdsaK256Module {
         assert(ecdsa_witness.authmod_address.eq(this_address), "invalid module address");
 
         let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
+        debug_log_format("validate.id: {}", [id]);
         // EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
 
         let public_key = storage.id_to_public_keys.at(id).get_note();
         debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
         debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
+        debug_log("calling validate_signature...");
         validate_signature(public_key, outer_hash, ecdsa_witness.signature)
     }
 
@@ -114,7 +119,6 @@ contract EcdsaK256Module {
         // But comment this out for now to save some gate: 4611
         // assert(witness.authmod_address.eq(this_address), "invalid module address");
         // assert(witness.is_lazy_valid(sender), "invalid sender address");
-
 
         // This won't work cuz public state is untouchable in setup phase. 
         // In the current scheme, its called from account after app_payload executed. 
@@ -207,6 +211,7 @@ contract EcdsaK256Module {
     // get the id from account and the pubkey_index
     #[contract_library_method]
     fn get_signing_pubkey_id(this: AztecAddress, account: AztecAddress, pubkey_index: Field) -> Field {
+        debug_log("get_signing_pubkey_id...");
         poseidon2_hash_with_separator([this.to_field(), account.to_field(), pubkey_index], SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR)
     }
 

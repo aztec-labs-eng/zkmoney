@@ -69,7 +69,7 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     return instance.currentContractClassId
   }
 
-  private async getContractInstance(secretKey: Fr): Promise<ContractInstanceWithAddress> {
+  public async getContractInstance(secretKey: Fr): Promise<ContractInstanceWithAddress> {
     if (this.instance) {
       return this.instance
     }
@@ -77,7 +77,7 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
     const instance = await getContractInstanceFromInstantiationParams(
       await this.getContractArtifact(),
       {
-        salt: await this.authenticator.getSalt(),
+        salt: new Fr(await this.authenticator.getSalt()),
         publicKeys: (await deriveKeys(secretKey)).publicKeys,
         deployer: AztecAddress.ZERO,
       },

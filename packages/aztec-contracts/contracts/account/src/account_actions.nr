@@ -52,15 +52,16 @@ impl AccountActions<&mut PrivateContext> {
         AccountActions { context, witness, outer_hash, is_valid_impl }
     }
 
-    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool)  {
+    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) -> Field {
         debug_log("action._entrypoint()...");
+        let this_address = self.context.this_address();
         // Safety: set_sender_for_tags is used to set the sender for note tagging
-        unsafe { set_sender_for_tags(self.context.this_address()) };
+        unsafe { set_sender_for_tags(this_address) };
 
         let valid_fn = self.is_valid_impl;
         assert(valid_fn(self.context, self.outer_hash, self.witness));
 
-        _entrypoint_inner(self.context, app_payload, fee_payment_method, cancellable, self.witness);
+        _entrypoint_inner(self.context, app_payload, fee_payment_method, cancellable, self.witness)
     }
 }
 
@@ -94,13 +95,16 @@ impl AccountActionsLazy<&mut PrivateContext> {
     }
 }
 
-pub fn _entrypoint_inner(context: &mut PrivateContext, app_payload: AppPayload,   fee_payment_method: u8, cancellable: bool, witness: ObsidionAuthWitness) {
-
+pub fn _entrypoint_inner(context: &mut PrivateContext, app_payload: AppPayload,   fee_payment_method: u8, cancellable: bool, witness: ObsidionAuthWitness) -> Field {
+        debug_log("_entrypoint_inner...");
         set_as_fee_payer(context, fee_payment_method);
+        debug_log("calling execute_payloads...");
         execute_payloads(context, app_payload, cancellable);
 
+        debug_log("calling get_signing_pubkey_id...");
         // Must be called after execute_payloads in lazy validation flow.
         let id = witness.get_signing_pubkey_id(context.this_address());
+        debug_log_format("id {}", [id]);
 
         // This leaks on-chain info that somebody uses an authmod for signing. 
         // thanks to enqueue_incognito, this account address won't be revealed.
@@ -108,8 +112,10 @@ pub fn _entrypoint_inner(context: &mut PrivateContext, app_payload: AppPayload, 
         // also this adds 50k gates to the transaction when there is no other enqueued public methods in the tx. 
         // Decided to use public mutabe state instead of delayed public mutable 
         // cuz delayed public mutable may cause invalid txs due to expiry, as well as delay undermines UX a lot for delegation/recovery modules.
+        debug_log("calling assert_pubkey_not_nullified...");
         Authenticator::at(witness.authmod_address).assert_pubkey_not_nullified(id).enqueue_incognito(context);
 
+        id
 }
 
 // docs:end:verify_private_authwit
@@ -152,6 +158,8 @@ pub fn compute_meta_payloads_hash(
     poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
 }
 
+// 0x0d656f7682473a558d8d97f626cd86314d34a89dafe05c6c8c27a1828a114dbf
+
 pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
     debug_log("action.compute_meta_payloads_hash_from_inner_hash()...");
     // The `inner_hash` is "siloed" with the `msg_sender` to ensure that only it can consume the message.
@@ -176,8 +184,8 @@ pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, 
             message_hash_exists = true;
         }
 
-        // just pad the rest of the elements with 0s
-        if hashes[i] == 1 {
+        // just pad the rest of the init hashes with 0s
+        if (i >= 2) & (hashes[i] == 1) {
             hashes[i] = 0;
         }
     }

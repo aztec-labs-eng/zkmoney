@@ -45,12 +45,17 @@ pub contract ObsidionAccount {
     fn entrypoint(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint...");
 
+        let this_address = context.this_address();
        // Safety: set_sender_for_tags is used to set the sender for note tagging
-        unsafe { set_sender_for_tags(context.this_address()) };
+        unsafe { set_sender_for_tags(this_address) };
 
         let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
         let actions = AccountActions::init(&mut context, combined_payload_hash, is_valid_impl);
-        actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        let id = actions._entrypoint(app_payload, fee_payment_method, cancellable);
+
+       // check if authenticator is disabled. if so, fails
+        ObsidionAccount::at(this_address)._assert_authenticator_enabled(id).enqueue(&mut context);
+        debug_log("entrypoint done ✅");
     }
 
     #[external("private")]
@@ -65,6 +70,8 @@ pub contract ObsidionAccount {
         let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
         let actions_lazy = AccountActionsLazy::init(&mut context, combined_payload_hash);
         actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
+
+        debug_log("entrypoint_lazy done ✅");
     }
 
     #[external("private")]
@@ -78,24 +85,30 @@ pub contract ObsidionAccount {
         // lib_entrypoint_with_intent(&mut context, storage, app_payload, fee_payment_method, intent_hashes, cancellable);
         // Safety: set_sender_for_tags is used to set the sender for note tagging
         unsafe { set_sender_for_tags(context.this_address()) };
+        let this_address = context.this_address();
 
         // 1. compute meta_payloads_hash (non-lazy)
         let meta_payloads_hash = compute_meta_payloads_hash(false, app_payload, intent_hashes);
-        debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
+        debug_log_format("entrypoint_with_intent.meta_payloads_hash: {}", [meta_payloads_hash]);
 
         // 2. store for verify_private_authwit()
-        let bool_note = BoolNote::new(true, context.this_address());
+        let bool_note = BoolNote::new(true, this_address);
         storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(bool_note).emit(
-            context.this_address(),
+            this_address,
             MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
 
         // 3. verify authwit, execute payloads, push nullifier
         let actions = AccountActions::init(&mut context, meta_payloads_hash, is_valid_impl);
-        actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        let id = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
         // 4. push meta_payloads_hash as nullifier. otherwise, this authwit will be replayable.
         context.push_nullifier(meta_payloads_hash);
+
+            // check if authenticator is disabled. if so, fails
+        ObsidionAccount::at(this_address)._assert_authenticator_enabled(id).enqueue(&mut context);
+
+        debug_log("entrypoint_with_intent done ✅");
     }
 
     #[external("private")]
@@ -130,6 +143,8 @@ pub contract ObsidionAccount {
 
         // Prevent replay of the authwit.
         context.push_nullifier(meta_payloads_hash);
+
+        debug_log("entrypoint_with_intent_lazy done ✅");
     }
 
     #[contract_library_method]
@@ -152,9 +167,6 @@ pub contract ObsidionAccount {
         let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
         assert(is_enabled, "authenticator not enabled");
 
-        // check if authenticator is disabled. if so, fails
-        ObsidionAccount::at(this_address)._assert_authenticator_enabled(id).enqueue(context);
-
         Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
     }
 
@@ -164,8 +176,11 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] verify_private_authwit()...");
         // No branching here: the entrypoints pre-commit `meta_payloads_hash` to storage.
         let meta_payloads_hash = compute_meta_payloads_hash_from_inner_hash(&mut context, inner_hash);
+        debug_log_format("verify_private_authwit.meta_payloads_hash: {}", [meta_payloads_hash]);
 
         let authwit_exists = storage.used_meta_payloads_hashes.at(meta_payloads_hash).get_note();
+
+        // NOTE: effectively this is pointless check cuz get_note() would fail if note doesn't exist. should remove ig.
         assert(authwit_exists.boolean, "Meta payloads hash not found");
 
         IS_VALID_SELECTOR

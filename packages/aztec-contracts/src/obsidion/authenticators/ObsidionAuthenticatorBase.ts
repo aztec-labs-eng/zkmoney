@@ -1,10 +1,9 @@
 import { Fr } from "@aztec/foundation/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AUTH_TYPE } from "../../utils/types.js"
-import { getIsLazyValidationActive } from "./utils.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import { Salt } from "@aztec/aztec.js/account"
 
 // Witness layout indices (matches EcdsaAuthWitness in Noir)
 export const AUTHMOD_ADDRESS_INDEX = 0
@@ -19,7 +18,7 @@ export const SIGNATURE_INDEX = 67
  * Handles lazy validation logic and auth witness base creation.
  */
 export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticatorInterface {
-  protected lazyValidationActive: boolean | undefined = undefined
+  protected lazyValidation: boolean | undefined = undefined
   protected accountClassId: Fr | undefined = undefined
 
   // Each authenticator should define its pubkey index (constant for now)
@@ -39,30 +38,10 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
    */
   setAccountClassId(classId: Fr): void {
     this.accountClassId = classId
-    this.lazyValidationActive = true
   }
 
-  /**
-   * Check if lazy validation is active for the given account
-   */
-  async isLazyValidationActive(
-    aztecNode: AztecNode,
-    accountAddress: AztecAddress,
-  ): Promise<boolean> {
-    console.log("isLazyValidationActive")
-    // If already determined to be active (via setAccountClassId), return true
-    if (this.lazyValidationActive === true) {
-      console.log("lazyValidationActive is true")
-      return true
-    }
-
-    // Query the chain to check
-    this.lazyValidationActive = await getIsLazyValidationActive(
-      accountAddress,
-      aztecNode,
-      this.getAddress(),
-    )
-    return this.lazyValidationActive
+  setLazyValidation(lazyValidation: boolean): void {
+    this.lazyValidation = lazyValidation
   }
 
   /**
@@ -88,7 +67,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
   /**
    * Get the salt for address derivation
    */
-  abstract getSalt(): Promise<Fr>
+  abstract getSalt(): Promise<Salt>
 
   /**
    * Create the base auth witness (indices 0-66)
@@ -105,7 +84,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
     witness[AUTHMOD_ADDRESS_INDEX] = this.address.toField()
 
     // If lazy validation is active, populate pubkeys and class_id
-    if (this.lazyValidationActive && this.accountClassId) {
+    if (this.lazyValidation && this.accountClassId) {
       // [1-64]: pubkeys
       const pubkeys = await this.getPubkeys()
       const pubkeysFrArray = Array.from(pubkeys).map((byte) => new Fr(byte))
@@ -115,35 +94,43 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
 
       // [65]: class_id
       witness[CLASS_ID_INDEX] = this.accountClassId
+      witness[PUBKEY_INDEX_INDEX] = this.pubkeyIndex
+    } else {
+      // TODO: figure out how to fetch the correct pubkey_index
+      witness[PUBKEY_INDEX_INDEX] = Fr.ONE
     }
-    // If not lazy validation, indices 1-65 remain as Fr.ZERO
-
     // [66]: pubkey_index
-    witness[PUBKEY_INDEX_INDEX] = this.pubkeyIndex
 
     return witness
   }
 
   /**
-   * Initialize lazy validation state.
-   * If lazy validation is active, fetches the class ID via callback and sets it.
+   * Initialize lazy validation state by comparing salts.
+   * If this authenticator's salt matches the account's original salt,
+   * lazy validation is enabled and the class ID is set.
    *
-   * @param aztecNode - The Aztec node for querying chain state
-   * @param accountAddress - The account address to check lazy validation for
-   * @param getClassId - Callback to fetch the contract class ID when needed
+   * @param originalSalt - The salt used to derive the account address
+   * @param getClassId - Callback to fetch the contract class ID when lazy validation is enabled
    */
-  async initializeLazyValidation(
-    aztecNode: AztecNode,
-    accountAddress: AztecAddress,
-    getClassId: () => Promise<Fr>,
-  ): Promise<void> {
+  async initializeLazyValidation(originalSalt: Salt, getClassId: () => Promise<Fr>): Promise<void> {
     console.log("initializeLazyValidation")
-    const isLazyActive = await this.isLazyValidationActive(aztecNode, accountAddress)
-    console.log("isLazyActive: ", isLazyActive)
-    if (isLazyActive) {
+
+    // Compare this authenticator's salt with the original salt used to derive the address
+    const candidateSalt = await this.getSalt()
+    const isLazy = Number(candidateSalt) === Number(originalSalt)
+
+    console.log("candidateSalt: ", candidateSalt.toString())
+    console.log("originalSalt: ", originalSalt.toString())
+    console.log("isLazy (salt match): ", isLazy)
+
+    if (isLazy) {
       const classId = await getClassId()
       console.log("classId: ", classId.toString())
       this.setAccountClassId(classId)
+      this.setLazyValidation(true)
+    } else {
+      this.setAccountClassId(Fr.ZERO)
+      this.setLazyValidation(false)
     }
   }
 
@@ -152,7 +139,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
    * Returns true if lazy validation was initialized and is active.
    */
   isLazyValidation(): boolean {
-    return this.lazyValidationActive === true
+    return this.lazyValidation === true
   }
 
   /**

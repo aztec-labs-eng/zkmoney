@@ -166,12 +166,11 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   private getEntrypointAbi(entrypointType: EntrypointType): FunctionAbi {
     const name = entrypointType === "entrypoint_lazy" ? "entrypoint_lazy" : "entrypoint"
     console.log("getEntrypointAbi: ", name)
-    // return {
-    //   name,
-    //   ...BASE_ABI_PROPS,
-    //   parameters: [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM],
-    // } as unknown as FunctionAbi
-    return getLazyEntrypointAbi()
+    return {
+      name,
+      ...BASE_ABI_PROPS,
+      parameters: [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM],
+    } as unknown as FunctionAbi
   }
 
   /**

@@ -31,7 +31,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 dotenv.config()
 
 // Local imports
-const getTokenArtifact = async () => {
+export const getTokenArtifact = async () => {
   // if (process.env.USE_LOCAL_ARTIFACT === "true") {
   //   console.log("loading artifact from local token")
   const artifactJson = await import(

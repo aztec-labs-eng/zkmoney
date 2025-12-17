@@ -1,6 +1,7 @@
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ObsidionAccountInterface } from "./ObsidionAccount.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
+import { ObsidionAccountContractClass } from "./ObsidionAccountContractClass.js"
 import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
@@ -9,7 +10,7 @@ import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { ContractArtifact, FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { TxReceipt, TxStatus } from "@aztec/stdlib/tx"
 
 /**
@@ -20,6 +21,8 @@ import { TxReceipt, TxStatus } from "@aztec/stdlib/tx"
 export class ObsidionAccountWithSecretKey extends BaseAccount {
   // Mutable reference to allow authenticator switching after install/reinstall
   private currentAuthenticator: ObsidionAuthenticatorInterface
+  // Store account reference to update it when switching authenticators
+  private obsidionAccount: ObsidionAccountInterface
 
   constructor(
     private wallet: ObsidionWallet,
@@ -28,9 +31,10 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
     private aztecNode: AztecNode,
     private obsidionContractArtifact: ContractArtifact,
     /** Deployment salt for this account contract. */
-    public readonly salt?: Salt,
+    public readonly salt: Salt,
   ) {
     super(account)
+    this.obsidionAccount = account
     this.currentAuthenticator = account.getAuthenticator()
   }
 
@@ -62,6 +66,84 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
 
   public setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void {
     this.currentAuthenticator = authenticator
+  }
+
+  public async deployAccountContract(): Promise<void> {
+    const publicClass = await ObsidionAccountContract.deploy(
+      this.wallet,
+      this.obsidionContractArtifact,
+    )
+      .send({
+        from: this.getAddress(),
+        skipClassPublication: false,
+        skipInstancePublication: true,
+      })
+      .wait()
+  }
+
+  // private async getDeployPayloadPromise(
+  //   accContractClass: ObsidionAccountContractClass,
+  // ): Promise<ExecutionPayload> {
+  //   const artifact = await accContractClass.getContractArtifact()
+  //   const deployMethod = new DeployMethod(
+  //     (await accContractClass.getContractInstance(this.secretKey)).publicKeys,
+  //     this,
+  //     artifact,
+  //     (address) => ObsidionAccountContract.at(address, artifact, this),
+  //   )
+
+  //   const contractClassMetadata = await this.pxe.getContractClassMetadata(
+  //     accountManager.getInstance().currentContractClassId,
+  //   )
+
+  //   const instance = await deployMethod.getInstance({
+  //     skipInitialization: true,
+  //     skipInstancePublication: false,
+  //     // class already published -> skip class publication and vice versa
+  //     skipClassPublication: contractClassMetadata.isContractClassPubliclyRegistered,
+  //     contractAddressSalt: new Fr(accountManager.salt),
+  //   })
+
+  //   const calls: ExecutionPayload[] = []
+
+  //   /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
+  //   if ((await this.aztecNode.getChainId()) === 31337) {
+  //     const classRegister = await publishContractClass(this, artifact)
+  //     calls.push(await classRegister.request())
+  //   }
+
+  //   const publicDeploy = await publishInstance(this, instance)
+  //   calls.push(await publicDeploy.request())
+
+  //   return mergeExecutionPayloads(calls)
+  // }
+
+  /**
+   * Switch to a different authenticator.
+   * Automatically determines if lazy validation is possible by comparing salts.
+   * If the new authenticator's salt matches the account's original salt, lazy validation is enabled.
+   *
+   * @param authenticator - The new authenticator to switch to
+   */
+  public async switchAuthenticator(authenticator: ObsidionAuthenticatorInterface): Promise<void> {
+    // Get the original salt from this account
+    const originalSalt = this.salt ? new Fr(this.salt) : Fr.ZERO
+
+    console.log("switchAuthenticator - originalSalt:", originalSalt.toString())
+
+    // Initialize lazy validation - this will compare salts internally
+    // and only enable lazy validation if the new authenticator's salt matches
+    await authenticator.initializeLazyValidation(originalSalt, async () => {
+      // Create a temp contract class to get the class ID
+      // Class ID is artifact-based, so we can use any authenticator
+      const contractClass = await ObsidionAccountContractClass.create(authenticator)
+      return contractClass.getContractClassId(this.secretKey)
+    })
+
+    // Update both the local reference AND the underlying account
+    // This ensures the entrypoint uses the new authenticator's lazy validation state
+    this.currentAuthenticator = authenticator
+    this.obsidionAccount.setAuthenticator(authenticator)
   }
 
   // public async installAuthenticator(
