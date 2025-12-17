@@ -202,20 +202,20 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
 }
 
 
-    pub fn compute_meta_payloads_hash(
-        is_lazy_validation: bool,
-        app_payload: AppPayload,
-        intent_hashes: [Field; 4],
-    ) -> Field {
-        let mut hashes: [Field; 6] = [0; 6];
-        // Index 0: lazy validation flag (0 = lazy, 1 = not lazy)
-        hashes[0] = if is_lazy_validation { 0 } else { 1 };
-        // Index 1: app payload hash
-        hashes[1] = app_payload.hash();
-        // Index 2-5: intent hashes
-        for i in 0..4 {
-            hashes[2 + i] = intent_hashes[i];
-        }
-
-        poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
+pub fn compute_meta_payloads_hash(
+    is_lazy_validation: bool,
+    app_payload: AppPayload,
+    intent_hashes: [Field; 4],
+) -> Field {
+    let mut hashes: [Field; 6] = [0; 6];
+    // Index 0: lazy validation flag (0 = lazy, 1 = not lazy)
+    hashes[0] = if is_lazy_validation { LAZY_VALIDATION_FLAG } else { NOT_LAZY_VALIDATION_FLAG };
+    // Index 1: app payload hash
+    hashes[1] = app_payload.hash();
+    // Index 2-5: intent hashes
+    for i in 0..4 {
+        hashes[2 + i] = intent_hashes[i];
     }
+
+    poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
+}

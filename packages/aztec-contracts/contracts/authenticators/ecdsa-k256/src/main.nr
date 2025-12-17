@@ -91,8 +91,8 @@ contract EcdsaK256Module {
         let witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
         assert(witness.authmod_address.eq(this_address), "invalid module address");
 
-        let id = get_signing_pubkey_id(this_address, sender, witness.pubkey_index);
-        EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
+        // let id = get_signing_pubkey_id(this_address, sender, witness.pubkey_index);
+        // EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
 
         let public_key = storage.id_to_public_keys.at(id).get_note();
         debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
@@ -117,10 +117,10 @@ contract EcdsaK256Module {
         assert(witness.is_lazy_valid(sender), "invalid sender address");
 
         let id = get_signing_pubkey_id(this_address, sender, witness.pubkey_index);
-        // EcdsaK256Module::at(context.this_address())._is_pubkey_not_nullified(id).enqueue(&mut context);
 
-        // if i move the above into app phase, this wont cause any issue.
-        // but why?? anyway, fpc might suffer from discrepancy between estimated gas and actual gas. 
+        // This won't work cuz public state is untouchable in setup phase. 
+        // In the current scheme, its called from account after app_payload executed. 
+        // EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
 
         // Turn pubkey array into a public key note
         let pubkey_note = witness.to_public_key_note(sender);
@@ -173,9 +173,9 @@ contract EcdsaK256Module {
 
     #[external("utility")]
     unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
-        let mut latest_pubkey_index = 0;
+        let mut latest_pubkey_index = 1; // 0 is reserved for lazy validation.
 
-        for i in 0..latest_pubkey_index {
+        for i in 1..latest_pubkey_index {
             let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
             if (!storage.id_to_public_keys.at(id).is_initialized()) {
                 // if empty pubkey note appears, set it to the latest pubkey index
@@ -189,9 +189,9 @@ contract EcdsaK256Module {
 
     #[external("utility")]
     unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
-        let mut pubkey_index = 0;
+        let mut pubkey_index = 1; // 0 is reserved for lazy validation.
 
-        for i in 0..100 {
+        for i in 1..30 {
            let id = get_signing_pubkey_id(context.this_address(), account, pubkey_index as Field);
            let pubkey_note = storage.id_to_public_keys.at(id).view_note();
 

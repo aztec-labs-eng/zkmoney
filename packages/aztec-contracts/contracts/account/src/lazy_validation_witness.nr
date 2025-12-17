@@ -8,6 +8,7 @@ use dep::parser::{verify_computed_address_from_witness, compute_ecdsa_salt};
 use dep::aztec::protocol_types::{hash::poseidon2_hash_with_separator, traits::ToField};
 use crate::DOMAIN_SEPARATOR;
 
+pub global LAZY_VALIDATION_PUBKEY_INDEX: Field = 0;
 pub global AUTHMOD_ADDRESS_INDEX: u32 = 0;
 pub global SIGNING_PUBKEYS_INDEX: u32 = 1;
 pub global SIGNING_PUBKEYS_LEN: u32 = 64;
@@ -35,6 +36,8 @@ impl LazyValidationWitness {
         // class_id: witness[CLASS_ID_INDEX]
         let class_id = ContractClassId::from_field(witness[CLASS_ID_INDEX]);
 
+        assert(witness[PUBKEY_INDEX_INDEX] == LAZY_VALIDATION_PUBKEY_INDEX, "invalid pubkey index");
+
         Self {
             authmod_address: AztecAddress::from_field(witness[AUTHMOD_ADDRESS_INDEX]),
             signing_pubkeys,
@@ -50,7 +53,7 @@ impl LazyValidationWitness {
     }
 
     pub fn get_signing_pubkey_id(self, account: AztecAddress) -> Field {
-       poseidon2_hash_with_separator([self.authmod_address.to_field(), account.to_field(), self.pubkey_index], DOMAIN_SEPARATOR)
+       poseidon2_hash_with_separator([self.authmod_address.to_field(), account.to_field(), LAZY_VALIDATION_PUBKEY_INDEX], DOMAIN_SEPARATOR)
     }
 }
 

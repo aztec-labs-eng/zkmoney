@@ -43,7 +43,13 @@ impl AccountActionsLazy<&mut PrivateContext> {
 
         // Must be called after execute_payloads in lazy validation flow.
         let id = self.witness.get_signing_pubkey_id(self.context.this_address());
+
+        // This leaks on-chain info that somebody uses an authmod for signing. 
+        // thanks to enqueue_incognito, this account address won't be revealed.
+        // But it's not super difficult to compute id cuz it's hash of authmod address, account address, and pubkey index.
+        // also this adds 50k gates to the transaction when there is no other enqueued public methods in the tx. 
+        // Decided to use public mutabe state instead of delayed public mutable 
+        // cuz delayed public mutable may cause invalid txs due to expiry, as well as delay undermines UX a lot for delegation/recovery modules.
         Authenticator::at(self.witness.authmod_address).assert_pubkey_not_nullified(id).enqueue_incognito(self.context);
     }
-
 }

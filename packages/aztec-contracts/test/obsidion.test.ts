@@ -271,7 +271,7 @@ describe("E2E obsidion account setup", () => {
 
   it.skip("fail to replay the above authwit tx", async () => {})
 
-  it.skip("simulate public calls", async () => {
+  it("simulate public calls", async () => {
     await tokenContract.methods
       .mint_to_public(obsidionAccount.getAddress(), 10e18)
       .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
@@ -339,244 +339,244 @@ describe("E2E obsidion account setup", () => {
     )
   })
 
-  // it("successfully rotate the keys of the current authenticator", async () => {
-  //   const prevPubkey = await new Ecdsa().computePublicKey(ecdsaSigningKey)
-  //   const prevPubKeys = {
-  //     x: Array.from(new Uint8Array(prevPubkey.subarray(0, 32))).map((x) => BigInt(x)),
-  //     y: Array.from(new Uint8Array(prevPubkey.subarray(32, 64))).map((x) => BigInt(x)),
-  //   }
+  it("successfully rotate the keys of the current authenticator", async () => {
+    const prevPubkey = await new Ecdsa().computePublicKey(ecdsaSigningKey)
+    const prevPubKeys = {
+      x: Array.from(new Uint8Array(prevPubkey.subarray(0, 32))).map((x) => BigInt(x)),
+      y: Array.from(new Uint8Array(prevPubkey.subarray(32, 64))).map((x) => BigInt(x)),
+    }
 
-  //   console.log("prevPubKeys: ", prevPubKeys)
+    console.log("prevPubKeys: ", prevPubKeys)
 
-  //   ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
-  //   ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-  //     ecdsaAuthenticatorContract.address,
-  //     ecdsaSigningKey,
-  //   )
+    ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+      ecdsaAuthenticatorContract.address,
+      ecdsaSigningKey,
+    )
 
-  //   await obsidionAccount.rotateKey(ecdsaAuthWitnessProvider, {
-  //     from: obsidionAccount.getAddress(),
-  //     fee: { paymentMethod: feePaymentMethod },
-  //   })
+    await obsidionAccount.rotateKey(ecdsaAuthWitnessProvider, {
+      from: obsidionAccount.getAddress(),
+      fee: { paymentMethod: feePaymentMethod },
+    })
 
-  //   await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
 
-  //   expect(await isAuthenticatorInstalled(ecdsaAuthenticatorContract, obsidionAccount)).toBe(true)
+    expect(await isAuthenticatorInstalled(ecdsaAuthenticatorContract, obsidionAccount)).toBe(true)
 
-  //   const pubkey = await ecdsaAuthWitnessProvider.getPubkeys()
-  //   const newPubKeys = {
-  //     x: Array.from(new Uint8Array(pubkey.subarray(0, 32))).map((x) => BigInt(x)),
-  //     y: Array.from(new Uint8Array(pubkey.subarray(32, 64))).map((x) => BigInt(x)),
-  //   }
+    const pubkey = await ecdsaAuthWitnessProvider.getPubkeys()
+    const newPubKeys = {
+      x: Array.from(new Uint8Array(pubkey.subarray(0, 32))).map((x) => BigInt(x)),
+      y: Array.from(new Uint8Array(pubkey.subarray(32, 64))).map((x) => BigInt(x)),
+    }
 
-  //   expect(await arePubkeysEqual(ecdsaAuthenticatorContract, obsidionAccount, newPubKeys)).toBe(
-  //     true,
-  //   )
-  //   expect(await arePubkeysEqual(ecdsaAuthenticatorContract, obsidionAccount, prevPubKeys)).toBe(
-  //     false,
-  //   )
+    expect(await arePubkeysEqual(ecdsaAuthenticatorContract, obsidionAccount, newPubKeys)).toBe(
+      true,
+    )
+    expect(await arePubkeysEqual(ecdsaAuthenticatorContract, obsidionAccount, prevPubKeys)).toBe(
+      false,
+    )
 
-  //   obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
-  //     secretKey,
-  //     ecdsaAuthWitnessProvider,
-  //     salt,
-  //     {
-  //       completeAddress: obsidionAccount.getCompleteAddress(),
-  //     },
-  //   )
+    obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
+      secretKey,
+      ecdsaAuthWitnessProvider,
+      salt,
+      {
+        completeAddress: obsidionAccount.getCompleteAddress(),
+      },
+    )
 
-  //   const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
-  //   console.log("contractMetadata after rotation: ", contractMetadata)
-  //   expect(contractMetadata.isContractPublished).toBe(true)
-  //   expect(contractMetadata.isContractInitialized).toBe(false)
+    const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
+    console.log("contractMetadata after rotation: ", contractMetadata)
+    expect(contractMetadata.isContractPublished).toBe(true)
+    expect(contractMetadata.isContractInitialized).toBe(false)
 
-  //   if (
-  //     contractMetadata.contractInstance &&
-  //     contractMetadata.contractInstance.originalContractClassId
-  //   ) {
-  //     const contractClassMetadata = await pxe.getContractClassMetadata(
-  //       contractMetadata.contractInstance.originalContractClassId,
-  //     )
+    if (
+      contractMetadata.contractInstance &&
+      contractMetadata.contractInstance.originalContractClassId
+    ) {
+      const contractClassMetadata = await pxe.getContractClassMetadata(
+        contractMetadata.contractInstance.originalContractClassId,
+      )
 
-  //     console.log(
-  //       "contractClassMetadata: ",
-  //       contractClassMetadata.isContractClassPubliclyRegistered,
-  //     )
-  //     expect(contractClassMetadata.isContractClassPubliclyRegistered).toBe(true)
-  //   }
-  // })
+      console.log(
+        "contractClassMetadata: ",
+        contractClassMetadata.isContractClassPubliclyRegistered,
+      )
+      expect(contractClassMetadata.isContractClassPubliclyRegistered).toBe(true)
+    }
+  })
 
-  // it("successfully install a second authenticator", async () => {
-  //   const pre_artifact = await import(
-  //     "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
-  //   )
-  //   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+  it("successfully install a second authenticator", async () => {
+    const pre_artifact = await import(
+      "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
+    )
+    const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
-  //   secondEcdsaAuthenticatorContract = (
-  //     await EcdsaK256ModuleContract.deploy(obsidionWallet, artifact)
-  //       .send({
-  //         from: deployer.getAddress(),
-  //         fee: { paymentMethod: feePaymentMethod },
-  //         skipInstancePublication: false,
-  //       })
-  //       .wait()
-  //   ).contract
+    secondEcdsaAuthenticatorContract = (
+      await EcdsaK256ModuleContract.deploy(obsidionWallet, artifact)
+        .send({
+          from: deployer.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+          skipInstancePublication: false,
+        })
+        .wait()
+    ).contract
 
-  //   secondEcdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    secondEcdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
-  //   const pubkey = await new Ecdsa().computePublicKey(secondEcdsaSigningKey)
+    const pubkey = await new Ecdsa().computePublicKey(secondEcdsaSigningKey)
 
-  //   secondNewPubKeys = {
-  //     x: Array.from(new Uint8Array(pubkey.subarray(0, 32))).map((x) => BigInt(x)),
-  //     y: Array.from(new Uint8Array(pubkey.subarray(32, 64))).map((x) => BigInt(x)),
-  //   }
+    secondNewPubKeys = {
+      x: Array.from(new Uint8Array(pubkey.subarray(0, 32))).map((x) => BigInt(x)),
+      y: Array.from(new Uint8Array(pubkey.subarray(32, 64))).map((x) => BigInt(x)),
+    }
 
-  //   secondEcdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-  //     secondEcdsaAuthenticatorContract.address,
-  //     secondEcdsaSigningKey,
-  //   )
+    secondEcdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+      secondEcdsaAuthenticatorContract.address,
+      secondEcdsaSigningKey,
+    )
 
-  //   const installTxRequest = await obsidionAccount.installAuthenticator(
-  //     secondEcdsaAuthWitnessProvider,
-  //     true, // switchToAuthenticator
-  //     {
-  //       from: obsidionAccount.getAddress(),
-  //       fee: { paymentMethod: feePaymentMethod },
-  //     },
-  //   )
+    const installTxRequest = await obsidionAccount.installAuthenticator(
+      secondEcdsaAuthWitnessProvider,
+      true, // switchToAuthenticator
+      {
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      },
+    )
 
-  //   expect(installTxRequest?.status).toBe(TxStatus.SUCCESS)
+    expect(installTxRequest?.status).toBe(TxStatus.SUCCESS)
 
-  //   console.log("installTxRequest: ", installTxRequest)
+    console.log("installTxRequest: ", installTxRequest)
 
-  //   await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
 
-  //   expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
-  //     true,
-  //   )
+    expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
+      true,
+    )
 
-  //   expect(
-  //     await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, secondNewPubKeys),
-  //   ).toBe(true)
+    expect(
+      await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, secondNewPubKeys),
+    ).toBe(true)
 
-  //   // transact with the second authenticator
-  //   const transferTxRequest = await tokenContract.methods // .withWallet(obsidionAccount)
-  //     .transfer_private_to_private(
-  //       obsidionAccount.getAddress(),
-  //       await AztecAddress.random(),
-  //       1e18,
-  //       0,
-  //     )
-  //     .send({
-  //       from: obsidionAccount.getAddress(),
-  //       fee: { paymentMethod: feePaymentMethod },
-  //     })
-  //     .wait()
+    // transact with the second authenticator
+    const transferTxRequest = await tokenContract.methods // .withWallet(obsidionAccount)
+      .transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
+      .send({
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
+      .wait()
 
-  //   expect(transferTxRequest?.status).toBe(TxStatus.SUCCESS)
-  //   console.log("transferTxRequest: ", transferTxRequest)
-  // })
+    expect(transferTxRequest?.status).toBe(TxStatus.SUCCESS)
+    console.log("transferTxRequest: ", transferTxRequest)
+  })
 
-  // it("successfully uninstall the second authenticator", async () => {
-  //   await obsidionAccount.uninstallAuthenticator({
-  //     from: obsidionAccount.getAddress(),
-  //     fee: { paymentMethod: feePaymentMethod },
-  //   })
+  it("successfully uninstall the second authenticator", async () => {
+    await obsidionAccount.uninstallAuthenticator({
+      from: obsidionAccount.getAddress(),
+      fee: { paymentMethod: feePaymentMethod },
+    })
 
-  //   await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
 
-  //   const expectedZeroPubKeys = {
-  //     x: Array(32).fill(BigInt(0)),
-  //     y: Array(32).fill(BigInt(0)),
-  //   }
+    const expectedZeroPubKeys = {
+      x: Array(32).fill(BigInt(0)),
+      y: Array(32).fill(BigInt(0)),
+    }
 
-  //   expect(
-  //     await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, expectedZeroPubKeys),
-  //   ).toBe(true)
+    expect(
+      await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, expectedZeroPubKeys),
+    ).toBe(true)
 
-  //   expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
-  //     false,
-  //   )
-  // })
+    expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
+      false,
+    )
+  })
 
-  // it("successfully re-install the second authenticator", async () => {
-  //   // have to use the first authenticator to reinstall the second authenticator
-  //   obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
-  //     secretKey,
-  //     ecdsaAuthWitnessProvider, // original authenticator
-  //     salt,
-  //     {
-  //       completeAddress: obsidionAccount.getCompleteAddress(),
-  //     },
-  //   )
+  it("successfully re-install the second authenticator", async () => {
+    // have to use the first authenticator to reinstall the second authenticator
+    obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
+      secretKey,
+      ecdsaAuthWitnessProvider, // original authenticator
+      salt,
+      {
+        completeAddress: obsidionAccount.getCompleteAddress(),
+      },
+    )
 
-  //   secondEcdsaAuthWitnessProvider.rotate(secondEcdsaSigningKey)
+    secondEcdsaAuthWitnessProvider.rotate(secondEcdsaSigningKey)
 
-  //   // re-install the second ecdsa authenticator
-  //   const reinstallTxRequest = await obsidionAccount.reinstallAuthenticator(
-  //     secondEcdsaAuthWitnessProvider,
-  //     true,
-  //     {
-  //       from: obsidionAccount.getAddress(),
-  //       fee: { paymentMethod: feePaymentMethod },
-  //     },
-  //   )
+    // re-install the second ecdsa authenticator
+    const reinstallTxRequest = await obsidionAccount.reinstallAuthenticator(
+      secondEcdsaAuthWitnessProvider,
+      true,
+      {
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      },
+    )
 
-  //   expect(reinstallTxRequest?.status).toBe(TxStatus.SUCCESS)
+    expect(reinstallTxRequest?.status).toBe(TxStatus.SUCCESS)
 
-  //   await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
+    await sendEmptyTxs(obsidionWallet, deployer, pxe, node, SHARED_MUTABLE_DELAY_BLOCKS)
 
-  //   expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
-  //     true,
-  //   )
+    expect(await isAuthenticatorInstalled(secondEcdsaAuthenticatorContract, obsidionAccount)).toBe(
+      true,
+    )
 
-  //   expect(
-  //     await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, secondNewPubKeys),
-  //   ).toBe(true)
-  // })
+    expect(
+      await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, secondNewPubKeys),
+    ).toBe(true)
+  })
 })
 
-// /**
-//  * Compares two public keys by their x and y coordinates.
-//  * @param pubkey1 - The first public key with x and y as arrays of 32 BigInts.
-//  * @param pubkey2 - The second public key with x and y as arrays of 32 BigInts.
-//  * @returns boolean - Returns true if both public keys are equal, otherwise false.
-//  */
-// async function arePubkeysEqual(
-//   authenticatorContract: EcdsaK256ModuleContract,
-//   obsidionAccount: ObsidionAccountWithSecretKey,
-//   pubkey1: { x: bigint[]; y: bigint[] },
-// ): Promise<boolean> {
-//   const pubkey2 = await authenticatorContract.methods
-//     .view_public_keys(obsidionAccount.getAddress())
-//     .simulate({ from: obsidionAccount.getAddress() })
+/**
+ * Compares two public keys by their x and y coordinates.
+ * @param pubkey1 - The first public key with x and y as arrays of 32 BigInts.
+ * @param pubkey2 - The second public key with x and y as arrays of 32 BigInts.
+ * @returns boolean - Returns true if both public keys are equal, otherwise false.
+ */
+async function arePubkeysEqual(
+  authenticatorContract: EcdsaK256ModuleContract,
+  obsidionAccount: ObsidionAccountWithSecretKey,
+  pubkey1: { x: bigint[]; y: bigint[] },
+): Promise<boolean> {
+  const pubkey2 = await authenticatorContract.methods
+    .view_public_keys(obsidionAccount.getAddress())
+    .simulate({ from: obsidionAccount.getAddress() })
 
-//   if (pubkey1.x.length !== 32 || pubkey1.y.length !== 32) {
-//     throw new Error("pubkey1 has invalid length")
-//   }
+  if (pubkey1.x.length !== 32 || pubkey1.y.length !== 32) {
+    throw new Error("pubkey1 has invalid length")
+  }
 
-//   if (pubkey2.x.length !== 32 || pubkey2.y.length !== 32) {
-//     throw new Error("pubkey2 has invalid length")
-//   }
+  if (pubkey2.x.length !== 32 || pubkey2.y.length !== 32) {
+    throw new Error("pubkey2 has invalid length")
+  }
 
-//   for (let i = 0; i < 32; i++) {
-//     if (pubkey1.x[i] !== pubkey2.x[i] || pubkey1.y[i] !== pubkey2.y[i]) {
-//       return false
-//     }
-//   }
+  for (let i = 0; i < 32; i++) {
+    if (pubkey1.x[i] !== pubkey2.x[i] || pubkey1.y[i] !== pubkey2.y[i]) {
+      return false
+    }
+  }
 
-//   return true
-// }
+  return true
+}
 
-// async function isAuthenticatorInstalled(
-//   authenticatorContract: EcdsaK256ModuleContract,
-//   obsidionAccount: ObsidionAccountWithSecretKey,
-// ): Promise<boolean> {
-//   const isEnabled: boolean = (await obsidionAccount.isAuthenticatorEnabled()) as boolean
-//   const isInstalled: boolean = (await authenticatorContract.methods
-//     .is_installed(obsidionAccount.getAddress())
-//     .simulate({ from: obsidionAccount.getAddress() })) as boolean
+async function isAuthenticatorInstalled(
+  authenticatorContract: EcdsaK256ModuleContract,
+  obsidionAccount: ObsidionAccountWithSecretKey,
+): Promise<boolean> {
+  const isEnabled: boolean = (await obsidionAccount.isAuthenticatorEnabled()) as boolean
+  const isInstalled: boolean = (await authenticatorContract.methods
+    .is_installed(obsidionAccount.getAddress())
+    .simulate({ from: obsidionAccount.getAddress() })) as boolean
 
-//   return isEnabled && isInstalled
-// }
+  return isEnabled && isInstalled
+}
