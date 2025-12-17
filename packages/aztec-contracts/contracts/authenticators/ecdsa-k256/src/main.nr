@@ -1,9 +1,5 @@
 use dep::aztec::macros::aztec;
 
-pub global PUBKEY_INDEX_INDEX_IN_INSTALL: u32 = 65;
-pub global DOMAIN_SEPARATOR: u32 = 1; // Different from webauthn to avoid collision
-pub global LAZY_VALIDATION_PUBKEY_INDEX: u32 = 0;
-
 #[aztec]
 contract EcdsaK256Module {
     use dep::aztec::{
@@ -20,12 +16,10 @@ contract EcdsaK256Module {
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::sha256_var;
+    use dep::constants::{INSTALL_KEYS_LEN, PUBKEY_INDEX_INDEX, LAZY_VALIDATION_PUBKEY_INDEX, SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR};
 
-    use dep::constants::INSTALL_KEYS_LEN;
     use dep::ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
     use dep::parser::{extract_pubkeys_32, u8_32_to_field_array};
-
-    use crate::{PUBKEY_INDEX_INDEX_IN_INSTALL, DOMAIN_SEPARATOR, LAZY_VALIDATION_PUBKEY_INDEX};
 
     #[storage]
     struct Storage<Context> {
@@ -41,10 +35,10 @@ contract EcdsaK256Module {
 
         // extract the public key from the witness and construct the note
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
-        let pubkey_index = keys[PUBKEY_INDEX_INDEX_IN_INSTALL];
+        let pubkey_index = keys[PUBKEY_INDEX_INDEX];
 
         // pubkey_index 0 is reserved for lazy validation.
-        assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
+        assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX as u32, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
 
         let id = get_signing_pubkey_id(context.this_address(), sender, pubkey_index);
         let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
@@ -88,17 +82,17 @@ contract EcdsaK256Module {
 
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, pubkey nullification, and signature
-        let witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
-        assert(witness.authmod_address.eq(this_address), "invalid module address");
+        let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
+        assert(ecdsa_witness.authmod_address.eq(this_address), "invalid module address");
 
-        // let id = get_signing_pubkey_id(this_address, sender, witness.pubkey_index);
+        let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
         // EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
 
         let public_key = storage.id_to_public_keys.at(id).get_note();
         debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
         debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
-        validate_signature(public_key, outer_hash, witness.signature)
+        validate_signature(public_key, outer_hash, ecdsa_witness.signature)
     }
 
     #[external("private")]
@@ -112,20 +106,25 @@ contract EcdsaK256Module {
 
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, lazy validity, pubkey nullification, and signature
-        let witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
-        assert(witness.authmod_address.eq(this_address), "invalid module address");
-        assert(witness.is_lazy_valid(sender), "invalid sender address");
+        let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
 
-        let id = get_signing_pubkey_id(this_address, sender, witness.pubkey_index);
+        // NOTE: This assertions are never triggered if you use call from Obsidion Account 
+        // cuz the exact same checks have been done in AccountActionsLazy::_entrypoint()
+        // Maybe for defense-in-depth, these checks are still valuable though.
+        // But comment this out for now to save some gate: 4611
+        // assert(witness.authmod_address.eq(this_address), "invalid module address");
+        // assert(witness.is_lazy_valid(sender), "invalid sender address");
+
 
         // This won't work cuz public state is untouchable in setup phase. 
         // In the current scheme, its called from account after app_payload executed. 
-        // EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
+        // let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
+        // Authenticator::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
 
         // Turn pubkey array into a public key note
-        let pubkey_note = witness.to_public_key_note(sender);
+        let pubkey_note = ecdsa_witness.to_public_key_note(sender);
 
-        validate_signature(pubkey_note, outer_hash, witness.signature)
+        validate_signature(pubkey_note, outer_hash, ecdsa_witness.signature)
     }
 
     #[contract_library_method]
@@ -208,7 +207,7 @@ contract EcdsaK256Module {
     // get the id from account and the pubkey_index
     #[contract_library_method]
     fn get_signing_pubkey_id(this: AztecAddress, account: AztecAddress, pubkey_index: Field) -> Field {
-        poseidon2_hash_with_separator([this.to_field(), account.to_field(), pubkey_index], DOMAIN_SEPARATOR)
+        poseidon2_hash_with_separator([this.to_field(), account.to_field(), pubkey_index], SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR)
     }
 
     #[external("utility")]

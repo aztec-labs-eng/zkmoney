@@ -23,7 +23,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
   protected accountClassId: Fr | undefined = undefined
 
   // Each authenticator should define its pubkey index (constant for now)
-  protected readonly pubkeyIndex: Fr = new Fr(1)
+  protected readonly pubkeyIndex: Fr = new Fr(0)
 
   constructor(protected address: AztecAddress) {}
 

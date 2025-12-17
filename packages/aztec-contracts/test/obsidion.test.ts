@@ -182,8 +182,6 @@ describe("E2E obsidion account setup", () => {
         fee: { paymentMethod: feePaymentMethod },
       })
 
-    return
-
     const tx = await method
       .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
       .wait()

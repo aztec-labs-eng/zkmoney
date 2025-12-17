@@ -11,7 +11,6 @@ use dep::constants::MAX_WITNESS_LEN;
 use dep::parser::{u8_64_to_field_array, u8_256_to_field_array};
 
 pub struct RecoveryAuthWitness {
-    pub is_stateless: bool, // 0 
     pub authmod_address: AztecAddress, // 1
     pub class_id: ContractClassId, // 2
     pub mpk_hash: Field, // 3

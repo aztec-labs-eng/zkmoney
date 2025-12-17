@@ -1,40 +1,38 @@
 use dep::aztec::macros::aztec;
 mod account_actions;
-mod account_actions_lazy;
 mod bool_note;
-mod lazy_validation_witness;
 
-pub global DOMAIN_SEPARATOR: Field = 0; // keccak256("obsidion_account");
+pub global AUTHENTICATOR_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("obsidion_account");
 
 #[aztec]
 pub contract ObsidionAccount {
     use dep::aztec::{
         authwit::{auth::IS_VALID_SELECTOR, entrypoint::app::AppPayload},
-        context::{PrivateContext},
+        context::PrivateContext,
         macros::{functions::{external, internal, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::{
-            auth_witness::get_auth_witness,
             debug_log::{debug_log, debug_log_format},
-            notes::set_sender_for_tags
+            notes::set_sender_for_tags,
         },
         protocol_types::{
-            address::AztecAddress, traits::{ToField, FromField, Hash},
+            address::AztecAddress,
             constants::GENERATOR_INDEX__COMBINED_PAYLOAD,
             hash::poseidon2_hash_with_separator,
+            traits::{Hash, ToField},
         },
         state_vars::{Map, PrivateImmutable, PublicMutable},
-        
     };
 
+    use dep::obsidion_authwit::{ObsidionAuthWitness};
     use dep::authenticator_interface::Authenticator;
-    use dep::constants::{MAX_WITNESS_LEN};
 
-    use crate::account_actions::{AccountActions, compute_meta_payloads_hash, compute_payload_hash_for_authwit};
-    use crate::account_actions_lazy::AccountActionsLazy;
+    use crate::account_actions::{
+        AccountActions, AccountActionsLazy, compute_meta_payloads_hash, compute_meta_payloads_hash_from_inner_hash,
+    };
     use crate::bool_note::BoolNote;
-    use crate::lazy_validation_witness::{AUTHMOD_ADDRESS_INDEX};
-    use crate::DOMAIN_SEPARATOR;
+    use crate::AUTHENTICATOR_ID_DOMAIN_SEPARATOR;
+ 
 
     #[storage]
     struct Storage<Context> {
@@ -46,7 +44,12 @@ pub contract ObsidionAccount {
     #[external("private")]
     fn entrypoint(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint...");
-        let actions = AccountActions::init(&mut context, is_valid_impl);
+
+       // Safety: set_sender_for_tags is used to set the sender for note tagging
+        unsafe { set_sender_for_tags(context.this_address()) };
+
+        let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
+        let actions = AccountActions::init(&mut context, combined_payload_hash, is_valid_impl);
         actions._entrypoint(app_payload, fee_payment_method, cancellable);
     }
 
@@ -73,8 +76,8 @@ pub contract ObsidionAccount {
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
         // lib_entrypoint_with_intent(&mut context, storage, app_payload, fee_payment_method, intent_hashes, cancellable);
-        // // Safety: set_sender_for_tags is used to set the sender for note tagging
-        // unsafe { set_sender_for_tags(context.this_address()) };
+        // Safety: set_sender_for_tags is used to set the sender for note tagging
+        unsafe { set_sender_for_tags(context.this_address()) };
 
         // 1. compute meta_payloads_hash (non-lazy)
         let meta_payloads_hash = compute_meta_payloads_hash(false, app_payload, intent_hashes);
@@ -88,8 +91,11 @@ pub contract ObsidionAccount {
         );
 
         // 3. verify authwit, execute payloads, push nullifier
-        let actions = AccountActions::init(&mut context, is_valid_impl);
-        actions._entrypoint_with_intent(app_payload, fee_payment_method, meta_payloads_hash, cancellable);
+        let actions = AccountActions::init(&mut context, meta_payloads_hash, is_valid_impl);
+        actions._entrypoint(app_payload, fee_payment_method, cancellable);
+
+        // 4. push meta_payloads_hash as nullifier. otherwise, this authwit will be replayable.
+        context.push_nullifier(meta_payloads_hash);
     }
 
     #[external("private")]
@@ -127,7 +133,7 @@ pub contract ObsidionAccount {
     }
 
     #[contract_library_method]
-    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field) -> bool {
+    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field, witness: ObsidionAuthWitness) -> bool {
         debug_log("[ObsidionAccount] is_valid_impl...");
         debug_log_format("outer_hash: {}", [outer_hash]);
 
@@ -137,10 +143,11 @@ pub contract ObsidionAccount {
 
         // Load auth witness
         // Safety: witness is validated below by checking authenticator enabled/disabled status and signature
-        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
-        let authmod_address = AztecAddress::from_field(witness[AUTHMOD_ADDRESS_INDEX]);
-        let id = get_authenticator_id(this_address, authmod_address);
-        
+        // let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
+        // let authmod_address = AztecAddress::from_field(witness[AUTHMOD_ADDRESS_INDEX]);
+        // let id = get_authenticator_id(this_address, witness.authmod_address);
+        let id = get_authenticator_id(this_address, witness.authmod_address);
+
         // check if authenticator is enabled. if not, fails
         let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
         assert(is_enabled, "authenticator not enabled");
@@ -148,7 +155,7 @@ pub contract ObsidionAccount {
         // check if authenticator is disabled. if so, fails
         ObsidionAccount::at(this_address)._assert_authenticator_enabled(id).enqueue(context);
 
-        Authenticator::at(authmod_address).validate(outer_hash).call(context)
+        Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
     }
 
     #[external("private")]
@@ -156,7 +163,7 @@ pub contract ObsidionAccount {
     fn verify_private_authwit(inner_hash: Field) -> Field {
         debug_log("[ObsidionAccount] verify_private_authwit()...");
         // No branching here: the entrypoints pre-commit `meta_payloads_hash` to storage.
-        let meta_payloads_hash = compute_payload_hash_for_authwit(&mut context, inner_hash);
+        let meta_payloads_hash = compute_meta_payloads_hash_from_inner_hash(&mut context, inner_hash);
 
         let authwit_exists = storage.used_meta_payloads_hashes.at(meta_payloads_hash).get_note();
         assert(authwit_exists.boolean, "Meta payloads hash not found");
@@ -166,19 +173,28 @@ pub contract ObsidionAccount {
 
     #[external("private")]
     fn enable_authenticator(authenticator: AztecAddress) {
-        assert(context.msg_sender().unwrap() == context.this_address(), "only obsidion account can enable authenticator");
+        assert(
+            context.msg_sender().unwrap() == context.this_address(),
+            "only obsidion account can enable authenticator",
+        );
         let this_address = context.this_address();
-        // TODO: only allow trusted authenticators to be enabled. We may need an auth mod registry to exist. 
+        // TODO: only allow trusted authenticators to be enabled. We may need an auth mod registry to exist.
         let bool_note = BoolNote::new(true, this_address);
         let id = get_authenticator_id(this_address, authenticator);
-        storage.enabled_authenticators.at(id).initialize(bool_note).emit(this_address, MessageDelivery.UNCONSTRAINED_ONCHAIN);
+        storage.enabled_authenticators.at(id).initialize(bool_note).emit(
+            this_address,
+            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+        );
     }
 
     // with lazy validation, we can't block validation from going to authenticator w/ this disabled flag.
     // but its fine cuz whether or not lazy validation is disabled will be checked in auth mod side.
     #[external("public")]
     fn disable_authenticator(authenticator: AztecAddress) {
-        assert(context.msg_sender().unwrap() == context.this_address(), "only obsidion account can disable authenticator");
+        assert(
+            context.msg_sender().unwrap() == context.this_address(),
+            "only obsidion account can disable authenticator",
+        );
         let id = get_authenticator_id(context.this_address(), authenticator);
         storage.disabled_authenticators.at(id).write(true);
     }
@@ -189,10 +205,13 @@ pub contract ObsidionAccount {
         let is_disabled = storage.disabled_authenticators.at(id).read();
         assert(!is_disabled, "authenticator is disabled");
     }
-    
+
     #[contract_library_method]
     fn get_authenticator_id(account: AztecAddress, authenticator: AztecAddress) -> Field {
-        poseidon2_hash_with_separator([account.to_field(), authenticator.to_field()], DOMAIN_SEPARATOR)
+        poseidon2_hash_with_separator(
+            [account.to_field(), authenticator.to_field()],
+            AUTHENTICATOR_ID_DOMAIN_SEPARATOR,
+        )
     }
 
     #[external("public")]
@@ -210,7 +229,7 @@ pub contract ObsidionAccount {
         let nullified = Authenticator::at(authenticator).is_nullified(id).view(&mut context);
 
         // disabled = false
-        // nullified = false 
+        // nullified = false
         // then lazy validation is active
         !disabled & !nullified
     }
@@ -220,7 +239,6 @@ pub contract ObsidionAccount {
         let id = get_authenticator_id(context.this_address(), authenticator);
         storage.enabled_authenticators.at(id).view_note().boolean
     }
-
 
     // #[external("private")]
     // fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {

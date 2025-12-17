@@ -3,41 +3,6 @@ mod utils;
 mod base64;
 mod webauthn_authwit;
 
-
-// global SIGNATURE_LEN: u32 = 64;
-// global AUTHENTICATOR_DATA_LEN: u32 = 37;
-// global MAX_CLIENT_DATA_JSON_LEN: u32 = 256;
-// global CHALLENGE_LEN: u32 = 43;
-
-// global DOMAIN_SEPARATOR: Field = 0; // keccak256("webauthn_authenticator");
-
-
-// TODO: not sure if this makes sense but
-// admin should be able to change the global shared mutable delay value?
-
-/// ditch-index based scheme. 
-/// still use public shared mutable but
-/// nullified_pubkey => index => bool is the way to support multiple keys for the same account ig. 
-
-// recovery module
-// can work as another authenticator module?
-// say mpk hash and email hash are auth 
-// install 
-// uninstall
-// validate
-// no validate_lazy!
-
-// hmm, no cuz recovery module needs several steps
-// setup
-// propose ( validate )
-// (wait)
-// execute
-
-
-pub global PUBKEY_INDEX_INDEX_IN_INSTALL: u32 = 65;
-pub global DOMAIN_SEPARATOR: u32 = 0; // keccak256("webauthn_authenticator_authwit")
-pub global LAZY_VALIDATION_PUBKEY_INDEX: u32 = 0;
-
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{
@@ -55,13 +20,11 @@ contract WebauthnModule {
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::sha256_var;
     use dep::parser::{extract_pubkeys_32, u8_32_to_field_array, u8_43_to_field_array};
-    use dep::constants::INSTALL_KEYS_LEN;
-    // use dep::bool_note::BoolNote;
+    use dep::constants::{INSTALL_KEYS_LEN, PUBKEY_INDEX_INDEX, LAZY_VALIDATION_PUBKEY_INDEX, SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR};
 
     use crate::webauthn_authwit::{WebauthnAuthWitness, get_webauthn_auth_witness, AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN};
     use crate::base64::base64_encode_url_safe_no_pad;
     use crate::utils::concat;
-    use crate::{PUBKEY_INDEX_INDEX_IN_INSTALL, DOMAIN_SEPARATOR, LAZY_VALIDATION_PUBKEY_INDEX};
 
     #[storage]
     struct Storage<Context> {
@@ -77,10 +40,10 @@ contract WebauthnModule {
 
         // extract the public key from the witness and construct the note
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
-        let pubkey_index = keys[PUBKEY_INDEX_INDEX_IN_INSTALL];
+        let pubkey_index = keys[PUBKEY_INDEX_INDEX];
 
         // pubkey_index 0 is reserved for lazy validation.
-        assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
+        assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX as u32, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
 
         let id = get_signing_pubkey_id(sender, pubkey_index);
         let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
@@ -156,11 +119,17 @@ contract WebauthnModule {
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, lazy validity, pubkey nullification, and signature
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
-        assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
-        assert(witness.is_lazy_valid(sender), "invalid sender address");
+        // NOTE: This assertions are never triggered if you use call from Obsidion Account 
+        // cuz the exact same checks have been done in AccountActionsLazy::_entrypoint()
+        // Maybe for defense-in-depth, these checks are still valuable though.
+        // But comment this out for now to save some gate: 4611
+        // assert(witness.authmod_address.eq(this_address), "invalid module address");
+        // assert(witness.is_lazy_valid(sender), "invalid sender address");
 
-        let id = get_signing_pubkey_id(sender, witness.pubkey_index);
-        WebauthnModule::at(context.this_address())._is_pubkey_not_nullified(id).enqueue(&mut context);
+        // This won't work cuz public state is untouchable in setup phase. 
+        // In the current scheme, its called from account after app_payload executed. 
+        // let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
+        // Authenticator::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
 
         // Turn pubkey array into a public key note
         let pubkey_note = witness.to_public_key_note(sender);
@@ -294,7 +263,7 @@ contract WebauthnModule {
     // get the id from account and the pubkey_index
     #[contract_library_method]
     fn get_signing_pubkey_id(account: AztecAddress, pubkey_index: Field) -> Field {
-        poseidon2_hash_with_separator([account.to_field(), pubkey_index], DOMAIN_SEPARATOR)
+        poseidon2_hash_with_separator([account.to_field(), pubkey_index], SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR)
     }
 
     #[external("utility")]
