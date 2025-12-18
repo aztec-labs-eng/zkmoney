@@ -25,19 +25,20 @@ export interface IEcdsaK256AuthenticatorServiceStorage {
 
 export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
-  private wallet: ObsidionWallet | undefined
-  private deployer: BaseAccount | undefined
+  private wallet: ObsidionWallet
+  private deployer: BaseAccount
   private ecdsaK256ModuleAddress: AztecAddress | undefined
   private authenticator: EcdsaKAuthenticator | undefined
   private storage: IEcdsaK256AuthenticatorServiceStorage
 
   constructor(
+    wallet: ObsidionWallet,
+    deployer: BaseAccount,
     storage: IEcdsaK256AuthenticatorServiceStorage,
-    options: { wallet?: ObsidionWallet; deployer?: BaseAccount },
   ) {
+    this.deployer = deployer
+    this.wallet = wallet
     this.storage = storage
-    this.deployer = options.deployer
-    this.wallet = options.wallet
 
     // Try to register contract with ContractService
     try {
@@ -87,14 +88,6 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   ): Promise<EcdsaK256ModuleContract | undefined> {
     console.debug("deployEcdsaK256Module...")
 
-    if (!this.deployer) {
-      throw new Error("Deployer not initialized")
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
     try {
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.ecdsaK256Module,
@@ -140,14 +133,6 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   public clearAuthenticator() {
     this.authenticator = undefined
     this.storage.setEcdsaK256KeyForCurrentAccount(undefined)
-  }
-
-  /**
-   * Get the storage instance.
-   * Allows setting keys externally before calling createAuthenticator().
-   */
-  public getStorage(): IEcdsaK256AuthenticatorServiceStorage {
-    return this.storage
   }
 
   public async getSecretKey(): Promise<Fr | undefined> {
@@ -211,10 +196,6 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     authenticatorAddress: AztecAddress,
     accountAddress: AztecAddress,
   ): Promise<Fr> {
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
     try {
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.ecdsaK256Module,
@@ -249,10 +230,6 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     pubkeyX: Buffer,
     pubkeyY: Buffer,
   ): Promise<Fr | undefined> {
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
     try {
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.ecdsaK256Module,
@@ -300,25 +277,23 @@ export class EcdsaK256AuthenticatorServiceStorageNode
   }
 }
 
-export const createEcdsaK256AuthenticatorService = (options: {
-  browserStorage?: IEcdsaK256AuthenticatorServiceStorage
-  wallet?: ObsidionWallet
-  deployer?: BaseAccount
-}) => {
+export const createEcdsaK256AuthenticatorService = (
+  wallet: ObsidionWallet,
+  deployer: BaseAccount,
+  browserStorage?: IEcdsaK256AuthenticatorServiceStorage,
+) => {
   const hasWindow = typeof window !== "undefined"
-  if (hasWindow && options.browserStorage) {
-    return new EcdsaK256AuthenticatorService(options.browserStorage, {
-      wallet: options.wallet,
-      deployer: options.deployer,
-    })
-  } else if (hasWindow && !options.browserStorage) {
+  if (hasWindow && browserStorage) {
+    return new EcdsaK256AuthenticatorService(wallet, deployer, browserStorage)
+  } else if (hasWindow && !browserStorage) {
     throw new Error("EcdsaK256AuthenticatorServiceStorage not provided")
-  } else if (!hasWindow && options.browserStorage) {
+  } else if (!hasWindow && browserStorage) {
     throw new Error("EcdsaK256AuthenticatorServiceStorage can't be used in node environment")
   } else {
-    return new EcdsaK256AuthenticatorService(new EcdsaK256AuthenticatorServiceStorageNode(), {
-      wallet: options.wallet,
-      deployer: options.deployer,
-    })
+    return new EcdsaK256AuthenticatorService(
+      wallet,
+      deployer,
+      new EcdsaK256AuthenticatorServiceStorageNode(),
+    )
   }
 }

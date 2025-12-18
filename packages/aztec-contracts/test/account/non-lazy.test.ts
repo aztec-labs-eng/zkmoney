@@ -1,20 +1,28 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { Fr } from "@aztec/foundation/fields"
+import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { TxStatus } from "@aztec/aztec.js/tx"
+import { DeployOptions, toSendOptions } from "@aztec/aztec.js/contracts"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { BaseAccount, Salt } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { PXE } from "@aztec/pxe/server"
 import {
   ObsidionAccountContractClass,
   ObsidionAccountWithSecretKey,
   ObsidionAuthenticatorInterface,
+  ObsidionWallet,
 } from "../../src/obsidion"
 import { ContractService, DEFAULT_CONTRACTS } from "../../src/services/contractService"
-import { createEcdsaK256AuthenticatorService } from "../../src/services/EcdsaK256AuthenticatorService.js"
-import type { EcdsaK256AuthenticatorService } from "../../src/services/EcdsaK256AuthenticatorService.js"
+import {
+  createEcdsaK256AuthenticatorService,
+  type EcdsaK256AuthenticatorService,
+} from "../../src/services/EcdsaK256AuthenticatorService.js"
 import {
   EcdsaK256ModuleContract,
   TokenContract,
@@ -30,15 +38,8 @@ import {
   profile,
   shouldProfile,
 } from "../../test/utils/index.js"
-import { PXE } from "@aztec/pxe/server"
-import { TestWallet } from "@aztec/test-wallet/server"
-import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { getSponsoredFeePaymentMethod } from "../../src"
-import { DeployOptions, toSendOptions } from "@aztec/aztec.js/contracts"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { AUTH_TYPE } from "../../src/utils/types.js"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 // pnpm test test/account/non-lazy.test.ts
 
@@ -89,10 +90,7 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
     console.log("deployerContractMetadata: ", deployerContractMetadata)
 
     // Create ECDSA K256 service and register with wallet
-    ecdsaK256Service = createEcdsaK256AuthenticatorService({
-      wallet: obsidionWallet,
-      deployer,
-    })
+    ecdsaK256Service = createEcdsaK256AuthenticatorService(obsidionWallet, deployer)
     obsidionWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
 
     feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
@@ -104,7 +102,10 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
     console.log("deploying ecdsa authenticator contract via service...")
     // Deploy module via service
-    ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(obsidionWallet, deployer)
+    ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
+      ecdsaK256Service,
+      deployOption,
+    )
 
     const contractMetadata = await pxe.getContractMetadata(ecdsaAuthenticatorContract.address)
     console.log("contractMetadata for ecdsa authenticator contract: ", contractMetadata)
@@ -115,7 +116,7 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
   describe("E2E obsidion account tests of non-lazy mode with a new authenticator", () => {
     it("lazy-deploy obsidion account", async () => {
       // Create authenticator via service (generates signing key automatically)
-      ecdsaAuthWitnessProvider = await createAuthenticator()
+      ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
       ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       // salt = hash( authmod + signing pubkeys )
@@ -156,12 +157,12 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       // Deploy second module via service
       console.log("deploying second ecdsa authenticator contract via service...")
       secondEcdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
-        obsidionWallet,
-        deployer,
+        ecdsaK256Service,
+        deployOption,
       )
 
       // Create authenticator (service now points to second module after deployModule)
-      secondEcdsaAuthWitnessProvider = await createAuthenticator()
+      secondEcdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
       secondEcdsaSigningKey = secondEcdsaAuthWitnessProvider.getAuthKey()
 
       await obsidionAccount.switchAuthenticator(secondEcdsaAuthWitnessProvider, {
@@ -341,10 +342,13 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
   describe("E2E obsidion account tests of non-lazy mode with a new signing keys", () => {
     it("lazy-deploy obsidion account", async () => {
       // Deploy a new module for this test suite via service
-      ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(obsidionWallet, deployer)
+      ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
+        ecdsaK256Service,
+        deployOption,
+      )
 
       // Create authenticator via service (generates signing key automatically)
-      ecdsaAuthWitnessProvider = await createAuthenticator()
+      ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
       ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       // salt = hash( authmod + signing pubkeys )
@@ -368,7 +372,7 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
     it("install a new pubkey but with same authenticator", async () => {
       // Create new authenticator with new signing key via service
-      const newEcdsaAuthWitnessProvider = await createAuthenticator()
+      const newEcdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
 
       await obsidionAccount.switchAuthenticator(newEcdsaAuthWitnessProvider, {
         from: obsidionAccount.getAddress(),
@@ -474,10 +478,13 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       console.log("setup: create and deploy obsidion account first")
 
       // Deploy first authenticator module via service
-      ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(obsidionWallet, deployer)
+      ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
+        ecdsaK256Service,
+        deployOption,
+      )
 
       // Create authenticator with first module (service points to it after deployModule)
-      ecdsaAuthWitnessProvider = await createAuthenticator()
+      ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
       ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       salt = await ecdsaAuthWitnessProvider.getSalt()
@@ -491,8 +498,8 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Deploy second authenticator module (NOT enabled yet) - service now points to second
       secondEcdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
-        obsidionWallet,
-        deployer,
+        ecdsaK256Service,
+        deployOption,
       )
     })
 
@@ -508,7 +515,7 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       )
 
       // Create authenticator (service already points to second module from setup)
-      secondEcdsaAuthWitnessProvider = await createAuthenticator()
+      secondEcdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
 
       // Should detect:
       // - deploy = false (already deployed)
@@ -529,10 +536,13 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
   describe("E2E obsidion account tests - install only", () => {
     it("setup: create, deploy, and enable authenticator", async () => {
       // Deploy first module via service
-      ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(obsidionWallet, deployer)
+      ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
+        ecdsaK256Service,
+        deployOption,
+      )
 
       // Create authenticator with first module
-      ecdsaAuthWitnessProvider = await createAuthenticator()
+      ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
       ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       salt = await ecdsaAuthWitnessProvider.getSalt()
@@ -546,8 +556,8 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Deploy second module (service now points to it)
       secondEcdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
-        obsidionWallet,
-        deployer,
+        ecdsaK256Service,
+        deployOption,
       )
     })
 
@@ -583,7 +593,7 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
     it("switch authenticator (should ONLY install)", async () => {
       // Create authenticator (service already points to second module from setup)
-      secondEcdsaAuthWitnessProvider = await createAuthenticator()
+      secondEcdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
 
       // Should detect:
       // - deploy = false (already deployed)
@@ -609,10 +619,13 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       console.log("setup: create account with original authenticator")
 
       // Deploy original authenticator contract via service
-      ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(obsidionWallet, deployer)
+      ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
+        ecdsaK256Service,
+        deployOption,
+      )
 
       // Create authenticator with first module (service points to it after deployModule)
-      ecdsaAuthWitnessProvider = await createAuthenticator()
+      ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
       ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       salt = await ecdsaAuthWitnessProvider.getSalt()
@@ -626,8 +639,8 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Deploy second authenticator contract (service now points to it)
       secondEcdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
-        obsidionWallet,
-        deployer,
+        ecdsaK256Service,
+        deployOption,
       )
     })
 
@@ -635,7 +648,7 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       console.log("switch to new authenticator (deploys account, enables auth, installs key)")
 
       // Create authenticator (service already points to second module from setup)
-      secondEcdsaAuthWitnessProvider = await createAuthenticator()
+      secondEcdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
       secondEcdsaSigningKey = secondEcdsaAuthWitnessProvider.getAuthKey()
 
       // This will automatically: deploy account, enable authenticator, install pubkey
@@ -824,15 +837,18 @@ async function deployAccountWithFeePayload(
   console.log("Account deployed!")
 }
 
-async function deployEcdsaAuthenticatorContract(wallet: ObsidionWallet, account: BaseAccount) {
-  const contract = await ecdsaK256Service.deployModule(deployOption)
+async function deployEcdsaAuthenticatorContract(
+  ecdsaK256Service: EcdsaK256AuthenticatorService,
+  deployOptions: DeployOptions,
+) {
+  const contract = await ecdsaK256Service.deployModule(deployOptions)
   if (!contract) {
     throw new Error("Failed to deploy ECDSA K256 module")
   }
   return contract
 }
 
-async function createAuthenticator() {
+async function createAuthenticator(ecdsaK256Service: EcdsaK256AuthenticatorService) {
   const authenticator = await ecdsaK256Service.createAuthenticator("0", "")
   if (!authenticator) {
     throw new Error("Failed to create authenticator")

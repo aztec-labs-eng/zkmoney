@@ -1,20 +1,28 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { Fr } from "@aztec/foundation/fields"
 import { TxStatus } from "@aztec/aztec.js/tx"
+import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { Ecdsa } from "@aztec/foundation/crypto"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { PXE } from "@aztec/pxe/server"
 
 import {
   EcdsaKAuthenticator,
   ObsidionAccountWithSecretKey,
   ObsidionAuthenticatorInterface,
+  ObsidionWallet,
 } from "../../src/obsidion"
 import { ContractService } from "../../src/services/contractService"
+import {
+  createEcdsaK256AuthenticatorService,
+  type EcdsaK256AuthenticatorService,
+} from "../../src/services/EcdsaK256AuthenticatorService.js"
 import {
   EcdsaK256ModuleContract,
   TokenContract,
@@ -28,12 +36,9 @@ import {
   profile,
   shouldProfile,
 } from "../../test/utils/index.js"
-import { PXE } from "@aztec/pxe/server"
-import { TestWallet } from "@aztec/test-wallet/server"
-import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getSponsoredFeePaymentMethod } from "../../src"
+import { AUTH_TYPE } from "../../src/utils/types.js"
+import { createAuthenticator, deployEcdsaAuthenticatorContract } from "./utils"
 
 // pnpm test test/account/lazy.test.ts
 
@@ -41,9 +46,12 @@ let pxe: PXE
 let node: AztecNode
 let contractService: ContractService
 let feePaymentMethod: SponsoredFeePaymentMethod
-let deployerWallet: TestWallet
+let deployOption: DeployOptions
 let deployer: BaseAccount
 let tokenContract: TokenContract
+
+// Single ECDSA K256 Service (handles multiple authenticators)
+let ecdsaK256Service: EcdsaK256AuthenticatorService
 
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
@@ -76,25 +84,23 @@ beforeAll(async () => {
   const deployerContractMetadata = await pxe.getContractMetadata(prefundedAccount.address)
   console.log("deployerContractMetadata: ", deployerContractMetadata)
 
-  // const pre_artifact = await import(
-  //   "../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
-  // )
-  // @ts-ignore
-  const pre_artifact = await import(
-    "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
-  )
-  const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+  // Create ECDSA K256 service and register with wallet
+  ecdsaK256Service = createEcdsaK256AuthenticatorService(obsidionWallet, deployer)
+  obsidionWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
 
-  console.log("deploying ecdsa authenticator contract...")
-  // deploy Validators
-  ecdsaAuthenticatorContract = (
-    await EcdsaK256ModuleContract.deploy(obsidionWallet, artifact)
-      .send({
-        from: deployer.getAddress(),
-        skipInstancePublication: false,
-      })
-      .wait()
-  ).contract
+  feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+  deployOption = {
+    from: deployer.getAddress(),
+    fee: { paymentMethod: feePaymentMethod },
+    skipInstancePublication: false,
+  }
+
+  console.log("deploying ecdsa authenticator contract via service...")
+  // Deploy module via service
+  ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
+    ecdsaK256Service,
+    deployOption,
+  )
 
   const contractMetadata = await pxe.getContractMetadata(ecdsaAuthenticatorContract.address)
   console.log("contractMetadata for ecdsa authenticator contract: ", contractMetadata)
@@ -104,13 +110,9 @@ beforeAll(async () => {
 
 describe("E2E obsidion account setup", () => {
   it("lazy-deploy obsidion account", async () => {
-    // create a new ecdsa auth witness provider
-    ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-
-    ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-      ecdsaAuthenticatorContract.address,
-      ecdsaSigningKey,
-    )
+    // Create authenticator via service (generates signing key automatically)
+    ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
+    ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
     // salt = hash( authmod + signing pubkeys )
     salt = await ecdsaAuthWitnessProvider.getSalt()
@@ -124,8 +126,6 @@ describe("E2E obsidion account setup", () => {
       ecdsaAuthWitnessProvider,
       { salt },
     )
-
-    feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
 
     const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
     console.log("contractMetadata after creation: ", contractMetadata)
