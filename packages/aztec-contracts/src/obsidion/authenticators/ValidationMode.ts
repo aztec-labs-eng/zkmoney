@@ -1,9 +1,21 @@
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { Fr } from "@aztec/foundation/fields"
 
 /**
+ * Configuration for non-lazy validation setup requirements.
+ * Determined by querying on-chain state.
+ */
+export interface NonLazySetupConfig {
+  /** The pubkey index to use (queried from authenticator contract) */
+  pubkeyIndex: Fr
+  /** Whether enable_authenticator needs to be called on account */
+  needsEnableAuthenticator: boolean
+  /** Whether install needs to be called on authenticator module */
+  needsInstallPubkey: boolean
+}
+
+/**
  * Interface representing validation mode configuration.
- * Controls lazy validation behavior and deployment payload injection.
+ * Controls lazy validation behavior.
  */
 export interface IValidationMode {
   /**
@@ -14,11 +26,10 @@ export interface IValidationMode {
   readonly isLazy: boolean
 
   /**
-   * Whether the account contract must be deployed.
-   * Derived from isLazy: mustDeploy = !isLazy
-   * Can be cleared after deployment payload is consumed.
+   * Whether setup is required (deploy, enable, install).
+   * Derived from isLazy: mustSetup = !isLazy
    */
-  readonly mustDeploy: boolean
+  readonly mustSetup: boolean
 
   /**
    * The account contract class ID (only relevant when isLazy=true).
@@ -27,72 +38,81 @@ export interface IValidationMode {
   readonly classId: Fr
 
   /**
-   * Get the deployment payload if mustDeploy is true.
-   * Returns undefined if mustDeploy is false or no factory is set.
+   * The pubkey index to use in the auth witness.
+   * - For lazy mode: always Fr.ZERO (index 0 reserved for lazy)
+   * - For non-lazy mode: queried from authenticator contract (>= 1)
    */
-  getDeployPayload(): Promise<ExecutionPayload | undefined>
+  readonly pubkeyIndex: Fr
+
+  /**
+   * Whether enable_authenticator needs to be called on account.
+   * Only relevant for non-lazy mode.
+   */
+  readonly needsEnableAuthenticator: boolean
+
+  /**
+   * Whether install needs to be called on authenticator module.
+   * Only relevant for non-lazy mode.
+   */
+  readonly needsInstallPubkey: boolean
 }
 
 /**
- * Implementation of validation mode with deployment payload support.
- * Manages the lazy validation state and optional deployment injection.
+ * Implementation of validation mode.
+ * Manages the lazy validation state.
  *
  * Logic: isLazy = original authenticator + original pubkey
- *        mustDeploy = !isLazy (anything changed requires deployment)
+ *        mustSetup = !isLazy (anything changed requires setup)
  */
 export class ValidationMode implements IValidationMode {
-  private deployPayloadFactory?: () => Promise<ExecutionPayload | undefined>
-  private _mustDeploy: boolean
+  private constructor(
+    public readonly isLazy: boolean,
+    public readonly classId: Fr,
+    public readonly pubkeyIndex: Fr,
+    public readonly needsEnableAuthenticator: boolean,
+    public readonly needsInstallPubkey: boolean,
+  ) {}
 
-  private constructor(public readonly isLazy: boolean, public readonly classId: Fr) {
-    // mustDeploy is simply the inverse of isLazy
-    // lazy (original auth + key) = no deploy needed
-    // non-lazy (anything changed) = must deploy
-    this._mustDeploy = !isLazy
+  get mustSetup(): boolean {
+    // mustSetup is the inverse of isLazy
+    // lazy (original auth + key) = no setup needed
+    // non-lazy (anything changed) = may need setup
+    return !this.isLazy
   }
 
+  // Alias for backward compatibility
   get mustDeploy(): boolean {
-    return this._mustDeploy
-  }
-
-  /**
-   * Set the factory function for creating deployment payloads.
-   * Called by the wallet/account when mustDeploy requires deployment injection.
-   */
-  setDeployPayloadFactory(factory: () => Promise<ExecutionPayload | undefined>): void {
-    this.deployPayloadFactory = factory
-  }
-
-  /**
-   * Get the deployment payload if mustDeploy is true and a factory is set.
-   * Returns undefined otherwise.
-   * Clears mustDeploy after returning payload to prevent duplicate deployments.
-   */
-  async getDeployPayload(): Promise<ExecutionPayload | undefined> {
-    if (!this._mustDeploy || !this.deployPayloadFactory) {
-      return undefined
-    }
-    const payload = await this.deployPayloadFactory()
-    // Clear after consuming to prevent duplicate deployments
-    this._mustDeploy = false
-    this.deployPayloadFactory = undefined
-    return payload
+    return this.mustSetup
   }
 
   /**
    * Create a ValidationMode for lazy validation (original authenticator + pubkey).
-   * isLazy=true, mustDeploy=false, classId=provided
+   * isLazy=true, mustSetup=false, pubkeyIndex=0, no enable/install needed
    */
   static lazy(classId: Fr): ValidationMode {
-    return new ValidationMode(true, classId)
+    return new ValidationMode(
+      true, // isLazy
+      classId,
+      Fr.ZERO, // pubkeyIndex = 0 for lazy
+      false, // needsEnableAuthenticator
+      false, // needsInstallPubkey
+    )
   }
 
   /**
    * Create a ValidationMode for non-lazy validation.
-   * isLazy=false, mustDeploy=true, classId=ZERO
-   * Used when authenticator or pubkey has changed from original.
+   * isLazy=false, mustSetup=true
+   * Setup requirements are determined by querying on-chain state.
+   *
+   * @param config - Configuration from on-chain queries
    */
-  static nonLazy(): ValidationMode {
-    return new ValidationMode(false, Fr.ZERO)
+  static nonLazy(config: NonLazySetupConfig): ValidationMode {
+    return new ValidationMode(
+      false, // isLazy
+      Fr.ZERO, // classId not used in non-lazy
+      config.pubkeyIndex,
+      config.needsEnableAuthenticator,
+      config.needsInstallPubkey,
+    )
   }
 }

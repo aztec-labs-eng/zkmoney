@@ -3,7 +3,7 @@ import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
 import { Capsule, HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
 import { GeneratorIndex } from "@aztec/constants"
 import { EntrypointInterface } from "@aztec/entrypoints/interfaces"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { CAPSULE_SLOT } from "../utils/constants.js"
 import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -51,25 +51,14 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const validationMode = this.authenticator.getValidationMode()
     const isLazy = validationMode.isLazy
 
-    console.log(
-      "[ObsidionAccountEntrypoint] exec.calls before: ",
-      exec.calls.map((c) => c.name),
-    )
-
-    // Check if we need to inject deployment payload
-    const deployPayload = await validationMode.getDeployPayload()
-    let finalExec = exec
-
-    if (deployPayload) {
-      // Merge deployment calls with user calls
-      finalExec = mergeExecutionPayloads([deployPayload, exec])
-    }
+    // Note: Setup calls (deploy, enable authenticator, install pubkey) are now
+    // executed as a separate transaction in switchAuthenticator(), not injected here
 
     // Initial request with calls, authWitnesses and capsules
-    const { calls, authWitnesses, capsules, extraHashedArgs } = finalExec
+    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
 
     console.log(
-      "[ObsidionAccountEntrypoint] finalExec.calls: ",
+      "[ObsidionAccountEntrypoint] exec.calls: ",
       calls.map((c) => c.name),
     )
 
@@ -88,8 +77,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const entrypointType = this.getEntrypointType(isEntrypointWithIntent, isLazy)
 
     console.log("[ObsidionAccountEntrypoint] isEntrypointWithIntent:", isEntrypointWithIntent)
-    console.log("[ObsidionAccountEntrypoint] isLazy:", isLazy)
-    console.log("[ObsidionAccountEntrypoint] mustDeploy:", validationMode.mustDeploy)
     console.log("[ObsidionAccountEntrypoint] entrypointType:", entrypointType)
 
     let payloadHash: Fr

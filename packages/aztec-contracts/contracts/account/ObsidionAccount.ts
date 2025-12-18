@@ -132,8 +132,8 @@ used_meta_payloads_hashes: {
     /** is_authenticator_enabled(authenticator: struct) */
     is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** is_lazy_validation_active(authenticator: struct) */
-    is_lazy_validation_active: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** is_authenticator_valid(authenticator: struct) */
+    is_authenticator_valid: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

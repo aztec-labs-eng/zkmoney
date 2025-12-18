@@ -4,7 +4,7 @@ import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
 import { Salt } from "@aztec/aztec.js/account"
-import { IValidationMode } from "./ValidationMode.js"
+import { IValidationMode, ValidationMode } from "./ValidationMode.js"
 
 export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getAddress(): AztecAddress
@@ -15,16 +15,12 @@ export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getSalt(): Promise<Salt>
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   /**
-   * Initialize lazy validation state by comparing salts.
-   * If this authenticator's salt matches the account's original salt,
-   * lazy validation is enabled and the class ID is set.
-   *
-   * @param originalSalt - The salt used to derive the account address
-   * @param getClassId - Callback to fetch the contract class ID when lazy validation is enabled
-   */
-  initializeLazyValidation(originalSalt: Salt, getClassId: () => Promise<Fr>): Promise<void>
-  /**
-   * Get the validation mode object that encapsulates lazy state, classId, and deployment requirements.
+   * Get the validation mode object that encapsulates lazy state, pubkeyIndex, and setup requirements.
    */
   getValidationMode(): IValidationMode
+  /**
+   * Set the validation mode. Called by the account after determining lazy vs non-lazy mode.
+   * @param validationMode - The validation mode to set
+   */
+  setValidationMode(validationMode: ValidationMode): void
 }

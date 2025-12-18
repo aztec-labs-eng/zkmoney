@@ -19,10 +19,7 @@ export const SIGNATURE_INDEX = 67
  * Handles lazy validation logic and auth witness base creation.
  */
 export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticatorInterface {
-  protected validationMode: ValidationMode = ValidationMode.nonLazy()
-
-  // Each authenticator should define its pubkey index (constant for now)
-  protected readonly pubkeyIndex: Fr = new Fr(0)
+  protected validationMode: ValidationMode = ValidationMode.lazy(Fr.ZERO)
 
   constructor(protected address: AztecAddress) {}
 
@@ -71,7 +68,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
    *   [0]: authmod_address
    *   [1-64]: pubkeys (64 fields) - only set if lazy, otherwise 0s
    *   [65]: class_id - only set if lazy, otherwise 0
-   *   [66]: pubkey_index
+   *   [66]: pubkey_index - from validationMode
    */
   protected async createAuthWitBase(): Promise<Fr[]> {
     const witness: Fr[] = new Array(SIGNATURE_INDEX).fill(Fr.ZERO)
@@ -90,41 +87,20 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
 
       // [65]: class_id (from validation mode)
       witness[CLASS_ID_INDEX] = this.validationMode.classId
-      witness[PUBKEY_INDEX_INDEX] = this.pubkeyIndex
-    } else {
-      // TODO: figure out how to fetch the correct pubkey_index
-      witness[PUBKEY_INDEX_INDEX] = Fr.ONE
     }
+
+    // [66]: pubkey_index - always from validationMode (0 for lazy, queried for non-lazy)
+    witness[PUBKEY_INDEX_INDEX] = this.validationMode.pubkeyIndex
 
     return witness
   }
 
   /**
-   * Initialize lazy validation state by comparing salts.
-   * If this authenticator's salt matches the account's original salt,
-   * lazy validation is enabled and the class ID is set.
-   *
-   * @param originalSalt - The salt used to derive the account address
-   * @param getClassId - Callback to fetch the contract class ID when lazy validation is enabled
+   * Set the validation mode. Called by the account after determining lazy vs non-lazy mode.
+   * @param validationMode - The validation mode to set
    */
-  async initializeLazyValidation(originalSalt: Salt, getClassId: () => Promise<Fr>): Promise<void> {
-    console.log("initializeLazyValidation")
-
-    // Compare this authenticator's salt with the original salt used to derive the address
-    const candidateSalt = await this.getSalt()
-    const isLazy = Number(candidateSalt) === Number(originalSalt)
-
-    console.log("candidateSalt: ", candidateSalt.toString())
-    console.log("originalSalt: ", originalSalt.toString())
-    console.log("isLazy (salt match): ", isLazy)
-
-    if (isLazy) {
-      const classId = await getClassId()
-      console.log("classId: ", classId.toString())
-      this.validationMode = ValidationMode.lazy(classId)
-    } else {
-      this.validationMode = ValidationMode.nonLazy()
-    }
+  setValidationMode(validationMode: ValidationMode): void {
+    this.validationMode = validationMode
   }
 
   /**

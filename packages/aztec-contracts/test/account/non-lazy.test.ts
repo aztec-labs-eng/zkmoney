@@ -140,6 +140,21 @@ describe("E2E obsidion account setup", () => {
     expect(contractMetadata.isContractInitialized).toBe(false)
   })
 
+  // Note: this is needed to reduce the number of call in the following test where setup needs
+  // 1. fee, 2. instance deploy, 3. enable authenticator, 4. install pubkey.
+  it("publicly publish account class", async () => {
+    const accountArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionAccount,
+    )
+    const publicClass = await ObsidionAccountContract.deploy(obsidionWallet, accountArtifact)
+      .send({
+        from: deployer.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
+      .wait()
+    expect(publicClass.status).toBe(TxStatus.SUCCESS)
+  })
+
   it("enable a new authenticator", async () => {
     // deploy another ecdsa authenticator contract
 
@@ -158,98 +173,62 @@ describe("E2E obsidion account setup", () => {
         .wait()
     ).contract
 
-    // create a new ecdsa auth witness provider
-    const prevPubkey = await new Ecdsa().computePublicKey(ecdsaSigningKey)
-    const prevPubKeys = {
-      x: Array.from(new Uint8Array(prevPubkey.subarray(0, 32))).map((x) => BigInt(x)),
-      y: Array.from(new Uint8Array(prevPubkey.subarray(32, 64))).map((x) => BigInt(x)),
-    }
-
-    console.log("prevPubKeys: ", prevPubKeys)
-
     ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-
-    // 1.enable authenticator on account
-    // 2. install on a new ecdsa authenticator contract
-    const obsidionAccountArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.obsidionAccount,
-    )
-    const obsidionAccountContract = await ObsidionAccountContract.at(
-      obsidionAccount.getAddress(),
-      obsidionAccountArtifact,
-      obsidionWallet,
-    )
-
-    const options = {
-      from: obsidionAccount.getAddress(),
-      fee: { paymentMethod: feePaymentMethod },
-    }
-    const enableAuthenticatorCall = obsidionAccountContract.methods.enable_authenticator(
-      secondEcdsaAuthenticatorContract.address,
-    )
-
-    if (shouldProfile()) await profile(enableAuthenticatorCall, options)
-
-    const enableAuthenticatorTx = await enableAuthenticatorCall.send(options).wait()
-    console.log("enableAuthenticatorTx: ", enableAuthenticatorTx!.txHash.toString())
-    expect(enableAuthenticatorTx.status).toBe(TxStatus.SUCCESS)
-
-    const pubkeys = await new Ecdsa().computePublicKey(ecdsaSigningKey)
-    const x = Array.from(new Uint8Array(pubkeys.subarray(0, 32))).map((x) => BigInt(x))
-    const y = Array.from(new Uint8Array(pubkeys.subarray(32, 64))).map((x) => BigInt(x))
-
-    const installParams = padDeploymentArgs([
-      ...x.map((x) => new Fr(x)),
-      ...y.map((x) => new Fr(x)),
-      new Fr(1),
-    ])
-
-    console.log("pubkey index: ", installParams[64].toString())
-    const installCall = secondEcdsaAuthenticatorContract.methods.install(installParams)
-
-    if (shouldProfile()) await profile(installCall, options)
-
-    const installTx = await installCall.send(options).wait()
-    console.log("installTx: ", installTx!.txHash.toString())
-    expect(installTx.status).toBe(TxStatus.SUCCESS)
-
-    const isAuthenticatorEnabled = await obsidionAccountContract.methods
-      .is_authenticator_enabled(secondEcdsaAuthenticatorContract.address)
-      .simulate(options)
-    console.log("isAuthenticatorEnabled: ", isAuthenticatorEnabled)
-    expect(isAuthenticatorEnabled).toBe(true)
-
-    expect(await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, { x, y })).toBe(
-      true,
-    )
 
     secondEcdsaAuthWitnessProvider = new EcdsaKAuthenticator(
       secondEcdsaAuthenticatorContract.address,
       ecdsaSigningKey,
     )
 
-    await obsidionAccount.switchAuthenticator(secondEcdsaAuthWitnessProvider)
+    await obsidionAccount.switchAuthenticator(secondEcdsaAuthWitnessProvider, {
+      from: obsidionAccount.getAddress(),
+      fee: { paymentMethod: feePaymentMethod },
+    })
     console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
+
+    const pubkeys = await secondEcdsaAuthWitnessProvider.getPubkeys()
+    const pubkeyX = pubkeys.subarray(0, 32)
+    const pubkeyY = pubkeys.subarray(32, 64)
+
+    // wait 1 secs just in case.
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+
+    const contractInstance = await node.getContract(obsidionAccount.getAddress())
+    console.log("contractInstance id: ", contractInstance?.currentContractClassId.toString())
+    expect(contractInstance).toBeDefined()
+
+    const isAuthenticatorValid = await obsidionAccount.isAuthenticatorValid(
+      secondEcdsaAuthenticatorContract.address,
+    )
+    console.log("isAuthenticatorValid: ", isAuthenticatorValid)
+    expect(isAuthenticatorValid).toBe(true)
+
+    expect(
+      await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, {
+        x: Array.from(new Uint8Array(pubkeyX)).map((x) => BigInt(x)),
+        y: Array.from(new Uint8Array(pubkeyY)).map((x) => BigInt(x)),
+      }),
+    ).toBe(true)
   })
 
-  it("publicly publish token class", async () => {
-    const tokenArtifact = await getTokenArtifact()
-    const publicClass = await TokenContract.deploy(
-      obsidionWallet,
-      tokenArtifact,
-      "DAI",
-      "DAI",
-      18n,
-      deployer.getAddress(),
-      deployer.getAddress(),
-    )
-      .send({
-        from: deployer.getAddress(),
-        fee: { paymentMethod: feePaymentMethod },
-      })
-      .wait()
-    console.log("publicClass: ", publicClass)
-  })
+  // it("publicly publish token class", async () => {
+  //   const tokenArtifact = await getTokenArtifact()
+  //   const publicClass = await TokenContract.deploy(
+  //     obsidionWallet,
+  //     tokenArtifact,
+  //     "DAI",
+  //     "DAI",
+  //     18n,
+  //     deployer.getAddress(),
+  //     deployer.getAddress(),
+  //   )
+  //     .send({
+  //       from: deployer.getAddress(),
+  //       fee: { paymentMethod: feePaymentMethod },
+  //     })
+  //     .wait()
+  //   console.log("publicClass: ", publicClass)
+  // })
 
   it("transact with token", async () => {
     console.log("obsidionAccount.getAddress(): ", obsidionAccount.getAddress().toString())

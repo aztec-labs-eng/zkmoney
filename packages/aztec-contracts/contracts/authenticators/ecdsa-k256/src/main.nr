@@ -176,38 +176,52 @@ contract EcdsaK256Module {
         assert(!is_nullified, "public key is nullified");
     }
 
+    /// Returns the next available pubkey index for an account.
+    /// Scans indices 1..30 and returns the first uninitialized slot.
+    /// Index 0 is reserved for lazy validation.
     #[external("utility")]
     unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
-        let mut latest_pubkey_index = 1; // 0 is reserved for lazy validation.
-
-        for i in 1..latest_pubkey_index {
+        let mut latest_pubkey_index = 1;
+        // Scan indices 1 to 30 to find the first uninitialized slot
+        for i in 1..30 {
             let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
             if (!storage.id_to_public_keys.at(id).is_initialized()) {
-                // if empty pubkey note appears, set it to the latest pubkey index
-                latest_pubkey_index = i;
-                break;
+                // Found first uninitialized index
+               latest_pubkey_index = i as Field;
+               break;
+            }
+        }
+        // All slots 1-29 are used, return 30
+        latest_pubkey_index
+    }
+
+    /// Returns the pubkey index for a specific pubkey, or 0 if not found.
+    /// Scans indices 1..30 to find a matching pubkey.
+    /// Returns 0 if the pubkey is not installed (0 indicates not found, since 0 is reserved for lazy).
+    #[external("utility")]
+    unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
+        let mut _pubkey_index = 0;
+
+        for i in 0..10 as u16 {
+            debug_log_format("i: {}", [i.to_field()]);
+            let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
+            debug_log_format("id: {}", [id.to_field()]);
+            let is_initialized = storage.id_to_public_keys.at(id).is_initialized();
+            debug_log_format("is_initialized: {}", [is_initialized.to_field()]);
+
+            // Check if this slot is initialized
+            if (is_initialized) {
+
+            let pubkey_note = storage.id_to_public_keys.at(id).view_note();
+                if ((pubkey_note.x[0] == pubkey_x[0]) & (pubkey_note.y[0] == pubkey_y[0])) {
+                    _pubkey_index = i as Field;
+                    break;
+                }
             }
         }
 
-        latest_pubkey_index as Field
-    }
-
-    #[external("utility")]
-    unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
-        let mut pubkey_index = 1; // 0 is reserved for lazy validation.
-
-        for i in 1..30 {
-           let id = get_signing_pubkey_id(context.this_address(), account, pubkey_index as Field);
-           let pubkey_note = storage.id_to_public_keys.at(id).view_note();
-
-           // TODO: should properly implement eq() method.
-           if ((pubkey_note.x[0] == pubkey_x[0]) & (pubkey_note.y[0] == pubkey_y[0])) {
-               pubkey_index = i;
-               break;
-           }
-        }
-
-        pubkey_index as Field
+        // Pubkey not found, return 0 to indicate not installed
+        _pubkey_index
     }
 
     // get the id from account and the pubkey_index

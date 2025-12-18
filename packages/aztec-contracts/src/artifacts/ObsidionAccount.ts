@@ -227,6 +227,10 @@ export class ObsidionAccountContract extends ContractBase {
     is_lazy_validation_active: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** is_authenticator_valid(authenticator: struct) */
+    is_authenticator_valid: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((
       message_ciphertext: FieldLike[],

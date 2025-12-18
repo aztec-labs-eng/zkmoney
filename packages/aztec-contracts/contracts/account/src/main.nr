@@ -188,11 +188,12 @@ pub contract ObsidionAccount {
 
     #[external("private")]
     fn enable_authenticator(authenticator: AztecAddress) {
+        let this_address = context.this_address();
         assert(
-            context.msg_sender().unwrap() == context.this_address(),
+            context.msg_sender().unwrap() == this_address,
             "only obsidion account can enable authenticator",
         );
-        let this_address = context.this_address();
+  
         // TODO: only allow trusted authenticators to be enabled. We may need an auth mod registry to exist.
         let bool_note = BoolNote::new(true, this_address);
         let id = get_authenticator_id(this_address, authenticator);
@@ -240,6 +241,20 @@ pub contract ObsidionAccount {
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         let id = get_authenticator_id(context.this_address(), authenticator);
         storage.enabled_authenticators.at(id).view_note().boolean
+    }
+
+
+    #[external("utility")]
+    unconstrained fn is_authenticator_valid(authenticator: AztecAddress) -> pub bool {
+        let id = get_authenticator_id(context.this_address(), authenticator);
+        let mut is_enabled = false;
+        if (storage.enabled_authenticators.at(id).is_initialized()) {
+           is_enabled = storage.enabled_authenticators.at(id).view_note().boolean;
+        }
+        debug_log_format("is_authenticator_valid.is_enabled: {}", [is_enabled as Field]);
+        let is_disabled = storage.disabled_authenticators.at(id).read();
+        debug_log_format("is_authenticator_valid.is_disabled: {}", [is_disabled as Field]);
+        is_enabled & !is_disabled
     }
 
     // #[external("private")]

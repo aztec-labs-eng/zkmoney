@@ -106,11 +106,10 @@ export class ObsidionWallet extends TestWallet {
 
     console.log("accountManager address: ", accountManager.address.toString())
 
-    // Initialize authenticator with lazy validation state by comparing salts
-    // If this authenticator's salt matches the account's salt, lazy validation is enabled
-    await authenticator.initializeLazyValidation(SALT, () =>
-      obsidionAccountContractClass.getContractClassId(secretKey),
-    )
+    // Create initial validation mode in lazy mode since we're creating with the original authenticator
+    const classId = await obsidionAccountContractClass.getContractClassId(secretKey)
+    const { ValidationMode } = await import("./authenticators/ValidationMode.js")
+    authenticator.setValidationMode(ValidationMode.lazy(classId))
 
     // Instantiate ObsidionAccountWalletWithKey
     const obsidionAccount = new ObsidionAccountWithSecretKey(
@@ -173,11 +172,11 @@ export class ObsidionWallet extends TestWallet {
     console.log("compAddress: ", compAddress.toString())
     console.log("aztec address from compAddress: ", compAddress.address.toString())
 
-    // Initialize authenticator with lazy validation state by comparing salts
-    // If this authenticator's salt matches the account's salt, lazy validation is enabled
-    await authenticator.initializeLazyValidation(salt, () =>
-      obsidionAccountContractClass.getContractClassId(secretKey),
-    )
+    // Create initial validation mode in lazy mode since we're assuming original authenticator
+    // If a different authenticator is being used, call switchAuthenticator() on the returned account
+    const classId = await obsidionAccountContractClass.getContractClassId(secretKey)
+    const { ValidationMode } = await import("./authenticators/ValidationMode.js")
+    authenticator.setValidationMode(ValidationMode.lazy(classId))
 
     const obsidionAccount = new ObsidionAccountWithSecretKey(
       this,
