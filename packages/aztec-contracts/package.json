@@ -14,7 +14,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "test": "vitest run",
+    "test": "rm -rf pxe-* && LOG_LEVEL='info;debug:aztec-nr' CI=true vitest run",
     "test:coverage": "vitest run --coverage",
     "validate:script": "./validate-script.sh run-tests.sh",
     "test:with-validation": "npm run validate:script && ./run-tests.sh"

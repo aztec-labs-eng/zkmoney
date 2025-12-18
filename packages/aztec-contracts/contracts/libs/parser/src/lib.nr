@@ -230,7 +230,7 @@ pub fn compute_ecdsa_salt(authmod_address: AztecAddress, pubkeys: [Field; 64]) -
     for i in 0..64 {
         serialized_args[i + 1] = pubkeys[i];
     }
-    debug_log_format("args {}", serialized_args);
+    // debug_log_format("args {}", serialized_args);
 
     // salt in ASCII is 11597108116 in decimal
     poseidon2_hash_with_separator(serialized_args, 83657684)

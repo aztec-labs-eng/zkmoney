@@ -155,8 +155,6 @@ pub fn compute_meta_payloads_hash(
     poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
 }
 
-// 0x0d656f7682473a558d8d97f626cd86314d34a89dafe05c6c8c27a1828a114dbf
-
 pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
     debug_log("action.compute_meta_payloads_hash_from_inner_hash()...");
     // The `inner_hash` is "siloed" with the `msg_sender` to ensure that only it can consume the message.

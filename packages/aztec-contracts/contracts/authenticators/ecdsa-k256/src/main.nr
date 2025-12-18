@@ -31,7 +31,7 @@ contract EcdsaK256Module {
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[EcdsaK256Module] install...");
         let sender = context.msg_sender().unwrap();
-        debug_log_format("keys {}", keys);
+        // debug_log_format("keys {}", keys);
 
         // extract the public key from the witness and construct the note
         let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
@@ -203,11 +203,11 @@ contract EcdsaK256Module {
         let mut _pubkey_index = 0;
 
         for i in 0..10 as u16 {
-            debug_log_format("i: {}", [i.to_field()]);
+            // debug_log_format("i: {}", [i.to_field()]);
             let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
-            debug_log_format("id: {}", [id.to_field()]);
+            // debug_log_format("id: {}", [id.to_field()]);
             let is_initialized = storage.id_to_public_keys.at(id).is_initialized();
-            debug_log_format("is_initialized: {}", [is_initialized.to_field()]);
+            // debug_log_format("is_initialized: {}", [is_initialized.to_field()]);
 
             // Check if this slot is initialized
             if (is_initialized) {
@@ -227,7 +227,7 @@ contract EcdsaK256Module {
     // get the id from account and the pubkey_index
     #[contract_library_method]
     fn get_signing_pubkey_id(this: AztecAddress, account: AztecAddress, pubkey_index: Field) -> Field {
-        debug_log("get_signing_pubkey_id...");
+        // debug_log("get_signing_pubkey_id...");
         poseidon2_hash_with_separator([this.to_field(), account.to_field(), pubkey_index], SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR)
     }
 

@@ -13,6 +13,7 @@ import {
   ObsidionAccountContractClass,
   ObsidionAccountWithSecretKey,
   ObsidionAuthenticatorInterface,
+  ValidationMode,
 } from "../obsidion/index.js"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
@@ -108,7 +109,6 @@ export class ObsidionWallet extends TestWallet {
 
     // Create initial validation mode in lazy mode since we're creating with the original authenticator
     const classId = await obsidionAccountContractClass.getContractClassId(secretKey)
-    const { ValidationMode } = await import("./authenticators/ValidationMode.js")
     authenticator.setValidationMode(ValidationMode.lazy(classId))
 
     // Instantiate ObsidionAccountWalletWithKey
@@ -175,7 +175,6 @@ export class ObsidionWallet extends TestWallet {
     // Create initial validation mode in lazy mode since we're assuming original authenticator
     // If a different authenticator is being used, call switchAuthenticator() on the returned account
     const classId = await obsidionAccountContractClass.getContractClassId(secretKey)
-    const { ValidationMode } = await import("./authenticators/ValidationMode.js")
     authenticator.setValidationMode(ValidationMode.lazy(classId))
 
     const obsidionAccount = new ObsidionAccountWithSecretKey(
@@ -241,38 +240,46 @@ export class ObsidionWallet extends TestWallet {
     salt: Salt,
     accContractClass: ObsidionAccountContractClass,
   ): Promise<ExecutionPayload | undefined> {
+    console.log("getDeployPayloadPromise")
     const artifact = await accContractClass.getContractArtifact()
     const contractInstance = await accContractClass.getContractInstance(secretKey)
     const deployMethod = new DeployMethod(contractInstance.publicKeys, this, artifact, (address) =>
       ObsidionAccountContract.at(address, artifact, this),
     )
 
-    const contractMetadata = await this.pxe.getContractMetadata(contractInstance.address)
-    const contractClass = await this.node.getContractClass(contractInstance.currentContractClassId)
+    const contractInstanceFromNode = await this.node.getContract(contractInstance.address)
+    const contractClassFromNode = await this.node.getContractClass(
+      contractInstance.currentContractClassId,
+    )
 
     const instance = await deployMethod.getInstance({
       skipInitialization: true,
-      skipInstancePublication: contractMetadata.contractInstance !== undefined,
+      skipInstancePublication: contractInstanceFromNode !== undefined,
       // class already published -> skip class publication and vice versa
-      skipClassPublication: contractClass !== undefined,
+      skipClassPublication: contractClassFromNode !== undefined,
       contractAddressSalt: new Fr(salt),
     })
 
-    const calls: ExecutionPayload[] = []
+    const payloads: ExecutionPayload[] = []
 
     /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
-    if (contractClass === undefined) {
+    if (contractClassFromNode === undefined) {
       const classRegister = await publishContractClass(this, artifact)
-      calls.push(await classRegister.request())
+      payloads.push(await classRegister.request())
     }
 
-    if (contractMetadata.contractInstance === undefined) {
+    if (contractInstanceFromNode === undefined) {
       const instanceRegister = await publishInstance(this, instance)
-      calls.push(await instanceRegister.request())
+      payloads.push(await instanceRegister.request())
     }
 
-    if (calls.length > 0) {
-      return mergeExecutionPayloads(calls)
+    console.log(
+      "calls: ",
+      payloads.map((payload) => payload.calls.map((c) => c.name.toString())),
+    )
+
+    if (payloads.length > 0) {
+      return mergeExecutionPayloads(payloads)
     }
 
     return undefined

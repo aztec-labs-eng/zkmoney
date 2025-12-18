@@ -96,15 +96,25 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
     console.log("createSetupPayload: ", validationMode)
     const calls: ExecutionPayload[] = []
 
-    // 1. Deploy account if needed
-    const contractClass = await ObsidionAccountContractClass.create(authenticator, this.secretKey)
-    const deployPayload = await this.wallet.getDeployPayloadPromise(
-      this.secretKey,
-      this.salt,
-      contractClass,
-    )
-    if (deployPayload) {
-      calls.push(deployPayload)
+    // 1. Deploy account if needed - check using the ACTUAL account address
+    // Important: Use this.getAddress() to check, NOT a new contract class with the new authenticator
+    // because the new authenticator has a different salt and would compute a different address
+    const contractInstanceFromNode = await this.wallet.node.getContract(this.getAddress())
+    
+    if (!contractInstanceFromNode) {
+      // Account not deployed yet - use the ORIGINAL authenticator to get correct deploy payload
+      const contractClass = await ObsidionAccountContractClass.create(
+        this.currentAuthenticator,
+        this.secretKey,
+      )
+      const deployPayload = await this.wallet.getDeployPayloadPromise(
+        this.secretKey,
+        this.salt,
+        contractClass,
+      )
+      if (deployPayload) {
+        calls.push(deployPayload)
+      }
     }
 
     // Get the account contract for enable/install calls
@@ -271,13 +281,17 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
           ? mergeExecutionPayloads([feeExecutionPayload, setupPayload])
           : setupPayload
 
-      
           txHash = await this.wallet.sendTx(
             finalPayload,
             await toSendOptions(options)
           )
 
-        
+          // Wait for the transaction to be mined
+          if (txHash) {
+             console.log("Waiting for setup tx to be mined...")
+             await new Promise((resolve) => setTimeout(resolve, 3000))
+          }
+          
           console.log("switchAuthenticator - Setup transaction hash:", txHash.toString())
       
         }
