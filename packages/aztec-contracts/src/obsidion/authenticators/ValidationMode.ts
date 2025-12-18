@@ -1,4 +1,5 @@
 import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { Fr } from "@aztec/foundation/fields"
 
 /**
  * Interface representing validation mode configuration.
@@ -14,10 +15,16 @@ export interface IValidationMode {
 
   /**
    * Whether the account contract must be deployed.
-   * True when using a non-original authenticator or pubkey that requires
-   * on-chain state.
+   * Derived from isLazy: mustDeploy = !isLazy
+   * Can be cleared after deployment payload is consumed.
    */
   readonly mustDeploy: boolean
+
+  /**
+   * The account contract class ID (only relevant when isLazy=true).
+   * Returns Fr.ZERO when not in lazy mode.
+   */
+  readonly classId: Fr
 
   /**
    * Get the deployment payload if mustDeploy is true.
@@ -29,13 +36,19 @@ export interface IValidationMode {
 /**
  * Implementation of validation mode with deployment payload support.
  * Manages the lazy validation state and optional deployment injection.
+ *
+ * Logic: isLazy = original authenticator + original pubkey
+ *        mustDeploy = !isLazy (anything changed requires deployment)
  */
 export class ValidationMode implements IValidationMode {
   private deployPayloadFactory?: () => Promise<ExecutionPayload | undefined>
   private _mustDeploy: boolean
 
-  constructor(public readonly isLazy: boolean, mustDeploy: boolean = false) {
-    this._mustDeploy = mustDeploy
+  private constructor(public readonly isLazy: boolean, public readonly classId: Fr) {
+    // mustDeploy is simply the inverse of isLazy
+    // lazy (original auth + key) = no deploy needed
+    // non-lazy (anything changed) = must deploy
+    this._mustDeploy = !isLazy
   }
 
   get mustDeploy(): boolean {
@@ -53,6 +66,7 @@ export class ValidationMode implements IValidationMode {
   /**
    * Get the deployment payload if mustDeploy is true and a factory is set.
    * Returns undefined otherwise.
+   * Clears mustDeploy after returning payload to prevent duplicate deployments.
    */
   async getDeployPayload(): Promise<ExecutionPayload | undefined> {
     if (!this._mustDeploy || !this.deployPayloadFactory) {
@@ -67,24 +81,18 @@ export class ValidationMode implements IValidationMode {
 
   /**
    * Create a ValidationMode for lazy validation (original authenticator + pubkey).
+   * isLazy=true, mustDeploy=false, classId=provided
    */
-  static lazy(): ValidationMode {
-    return new ValidationMode(true, false)
+  static lazy(classId: Fr): ValidationMode {
+    return new ValidationMode(true, classId)
   }
 
   /**
-   * Create a ValidationMode for non-lazy validation without deployment.
-   * Used when the authenticator is installed on-chain.
+   * Create a ValidationMode for non-lazy validation.
+   * isLazy=false, mustDeploy=true, classId=ZERO
+   * Used when authenticator or pubkey has changed from original.
    */
   static nonLazy(): ValidationMode {
-    return new ValidationMode(false, false)
-  }
-
-  /**
-   * Create a ValidationMode for non-lazy validation that requires deployment.
-   * Used when switching to a new authenticator that needs on-chain state.
-   */
-  static nonLazyWithDeploy(): ValidationMode {
-    return new ValidationMode(false, true)
+    return new ValidationMode(false, Fr.ZERO)
   }
 }

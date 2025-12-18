@@ -416,22 +416,3 @@ async function arePubkeysEqual(
 
   return true
 }
-
-/*
-
-new authenticator + new signing key: non-lazy
-
-new authenticator + existing signing key: non-lazy
-
-first authenticator + new signing key: non-lazy
-
-first authenticator + existing signing key: lazy
-
-
-address should be known to check if mod addr and pubkeys are valid... otherwise...
-
-address to salt.. or secret key to salt map?
-
-i should stop thinking lazy == account not deployed. 
-
-*/

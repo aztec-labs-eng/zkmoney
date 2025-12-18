@@ -19,8 +19,7 @@ export const SIGNATURE_INDEX = 67
  * Handles lazy validation logic and auth witness base creation.
  */
 export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticatorInterface {
-  protected validationMode: ValidationMode = ValidationMode.lazy()
-  protected accountClassId: Fr | undefined = undefined
+  protected validationMode: ValidationMode = ValidationMode.nonLazy()
 
   // Each authenticator should define its pubkey index (constant for now)
   protected readonly pubkeyIndex: Fr = new Fr(0)
@@ -32,13 +31,6 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
    */
   getAddress(): AztecAddress {
     return this.address
-  }
-
-  /**
-   * Set the account class ID for lazy validation
-   */
-  setAccountClassId(classId: Fr): void {
-    this.accountClassId = classId
   }
 
   /**
@@ -88,7 +80,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
     witness[AUTHMOD_ADDRESS_INDEX] = this.address.toField()
 
     // If lazy validation is active, populate pubkeys and class_id
-    if (this.validationMode.isLazy && this.accountClassId) {
+    if (this.validationMode.isLazy) {
       // [1-64]: pubkeys
       const pubkeys = await this.getPubkeys()
       const pubkeysFrArray = Array.from(pubkeys).map((byte) => new Fr(byte))
@@ -96,14 +88,13 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
         witness[PUBKEYS_INDEX + i] = pubkeysFrArray[i] ?? Fr.ZERO
       }
 
-      // [65]: class_id
-      witness[CLASS_ID_INDEX] = this.accountClassId
+      // [65]: class_id (from validation mode)
+      witness[CLASS_ID_INDEX] = this.validationMode.classId
       witness[PUBKEY_INDEX_INDEX] = this.pubkeyIndex
     } else {
       // TODO: figure out how to fetch the correct pubkey_index
       witness[PUBKEY_INDEX_INDEX] = Fr.ONE
     }
-    // [66]: pubkey_index
 
     return witness
   }
@@ -130,13 +121,9 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
     if (isLazy) {
       const classId = await getClassId()
       console.log("classId: ", classId.toString())
-      this.setAccountClassId(classId)
-      this.validationMode = ValidationMode.lazy()
+      this.validationMode = ValidationMode.lazy(classId)
     } else {
-      this.setAccountClassId(Fr.ZERO)
-      // TODO: Determine if deployment is needed based on on-chain state
-      // For now, assume mustDeploy=true when not lazy (new authenticator needs install)
-      this.validationMode = ValidationMode.nonLazyWithDeploy()
+      this.validationMode = ValidationMode.nonLazy()
     }
   }
 

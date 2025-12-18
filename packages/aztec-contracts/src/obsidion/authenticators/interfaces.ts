@@ -12,7 +12,6 @@ export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getAuthType(): AUTH_TYPE
   getPubkeys(): Promise<Buffer>
   getInstallKeys(): Promise<Fr[]>
-  setAccountClassId(classId: Fr): void
   getSalt(): Promise<Salt>
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   /**
@@ -25,7 +24,7 @@ export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
    */
   initializeLazyValidation(originalSalt: Salt, getClassId: () => Promise<Fr>): Promise<void>
   /**
-   * Get the validation mode object that encapsulates lazy state and deployment requirements.
+   * Get the validation mode object that encapsulates lazy state, classId, and deployment requirements.
    */
   getValidationMode(): IValidationMode
 }
