@@ -7,8 +7,6 @@ import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authoriz
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { Ecdsa } from "@aztec/foundation/crypto"
-
 import {
   EcdsaKAuthenticator,
   ObsidionAccountContractClass,
@@ -27,7 +25,6 @@ import {
   TIMEOUT,
   deployToken,
   getContractService,
-  getTokenArtifact,
   mintTokensToPrivate,
   profile,
   shouldProfile,
@@ -37,11 +34,11 @@ import { TestWallet } from "@aztec/test-wallet/server"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { getSponsoredFeePaymentMethod, padDeploymentArgs } from "../../src"
+import { getSponsoredFeePaymentMethod } from "../../src"
 import { toSendOptions } from "@aztec/aztec.js/contracts"
 import { mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 
-// pnpm test test/account/lazy.test.ts
+// pnpm test test/account/non-lazy.test.ts
 
 let pxe: PXE
 let node: AztecNode
@@ -766,6 +763,167 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
           y: Array.from(new Uint8Array(pubkeys.subarray(32, 64))).map((x) => BigInt(x)),
         }),
       ).toBe(true)
+    })
+  })
+
+  describe("E2E obsidion account tests - uninstall pubkey and disable authenticator", () => {
+    it("setup: create account with original authenticator", async () => {
+      console.log("setup: create account with original authenticator")
+      const pre_artifact = await import(
+        "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json"
+      )
+      const ecdsaAuthenticatorArtifact = loadContractArtifact(
+        pre_artifact as unknown as NoirCompiledContract,
+      )
+
+      // Deploy original authenticator contract
+      ecdsaAuthenticatorContract = (
+        await EcdsaK256ModuleContract.deploy(obsidionWallet, ecdsaAuthenticatorArtifact)
+          .send({ from: deployer.getAddress(), skipInstancePublication: false })
+          .wait()
+      ).contract
+
+      // Deploy second authenticator contract (will be enabled via switchAuthenticator)
+      secondEcdsaAuthenticatorContract = (
+        await EcdsaK256ModuleContract.deploy(obsidionWallet, ecdsaAuthenticatorArtifact)
+          .send({ from: deployer.getAddress(), skipInstancePublication: false })
+          .wait()
+      ).contract
+
+      ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+      ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+        ecdsaAuthenticatorContract.address,
+        ecdsaSigningKey,
+      )
+
+      salt = await ecdsaAuthWitnessProvider.getSalt()
+      secretKey = Fr.random()
+
+      obsidionAccount = await obsidionWallet.createObsidionAccount(
+        secretKey,
+        ecdsaAuthWitnessProvider,
+        { salt },
+      )
+
+      feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
+    })
+
+    it("switch to new authenticator (deploys account, enables auth, installs key)", async () => {
+      console.log("switch to new authenticator (deploys account, enables auth, installs key)")
+
+      // Create a new signing key for the second authenticator
+      secondEcdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+      secondEcdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+        secondEcdsaAuthenticatorContract.address,
+        secondEcdsaSigningKey,
+      )
+
+      // This will automatically: deploy account, enable authenticator, install pubkey
+      await obsidionAccount.switchAuthenticator(secondEcdsaAuthWitnessProvider, {
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
+
+      // Verify account is deployed
+      const contractInstance = await node.getContract(obsidionAccount.getAddress())
+      expect(contractInstance).toBeDefined()
+      console.log("Account deployed!")
+
+      // Verify second authenticator is valid
+      const isValid = await obsidionAccount.isAuthenticatorValid(
+        secondEcdsaAuthenticatorContract.address,
+      )
+      console.log("Second authenticator valid:", isValid)
+      expect(isValid).toBe(true)
+
+      // Verify pubkey is installed at index 1
+      const pubkeys = await secondEcdsaAuthWitnessProvider.getPubkeys()
+      const pubkeyX = pubkeys.subarray(0, 32)
+
+      const pubkeyNoteAtIndex1 = await secondEcdsaAuthenticatorContract.methods
+        .get_pubkey_note(obsidionAccount.getAddress(), 1n)
+        .simulate({ from: obsidionAccount.getAddress() })
+
+      console.log("Pubkey installed at index 1")
+      expect(pubkeyNoteAtIndex1.x[0]).toBe(BigInt(pubkeyX[0]))
+    })
+
+    it("switch back to original authenticator and uninstall pubkey at index 1", async () => {
+      console.log("Switching back to original authenticator...")
+
+      // IMPORTANT: Must switch back to original authenticator FIRST before uninstalling
+      // Why? Because if we call uninstall while signed with the pubkey at index 1,
+      // the assert_pubkey_not_nullified check at the end of _entrypoint_inner will fail
+      // since we just nullified that very pubkey in the same tx!
+      //
+      // By switching to original authenticator (which goes back to lazy mode with pubkey index 0),
+      // the assert_pubkey_not_nullified check will verify index 0 (not nullified),
+      // while we nullify index 1 on the second authenticator.
+      await obsidionAccount.switchAuthenticator(ecdsaAuthWitnessProvider, {
+        from: obsidionAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
+
+      console.log("Uninstalling pubkey at index 1 on second authenticator...")
+
+      // Call uninstall on the second authenticator contract (with original authenticator signing)
+      const tx = await secondEcdsaAuthenticatorContract.methods
+        .uninstall(1n)
+        .send({
+          from: obsidionAccount.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+        })
+        .wait()
+
+      expect(tx.status).toBe(TxStatus.SUCCESS)
+      console.log("Pubkey at index 1 uninstalled (nullified)!")
+
+      // Wait for tx to be mined
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    })
+
+    it("disable the second authenticator", async () => {
+      console.log("Disabling second authenticator...")
+
+      // Already on original authenticator from previous test (lazy mode)
+
+      const obsidionAccountArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccount,
+      )
+      const obsidionAccountContract = await ObsidionAccountContract.at(
+        obsidionAccount.getAddress(),
+        obsidionAccountArtifact,
+        obsidionWallet,
+      )
+
+      // Disable the second authenticator
+      const tx = await obsidionAccountContract.methods
+        .disable_authenticator(secondEcdsaAuthenticatorContract.address)
+        .send({
+          from: obsidionAccount.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+        })
+        .wait()
+
+      expect(tx.status).toBe(TxStatus.SUCCESS)
+      console.log("Second authenticator disabled!")
+
+      // Wait for tx to be mined
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+
+      // Verify second authenticator is no longer valid
+      const isValid = await obsidionAccount.isAuthenticatorValid(
+        secondEcdsaAuthenticatorContract.address,
+      )
+      console.log("Second authenticator valid after disable:", isValid)
+      expect(isValid).toBe(false)
+
+      // Also check is_authenticator_disabled returns true
+      const isDisabled = await obsidionAccountContract.methods
+        .is_authenticator_disabled(secondEcdsaAuthenticatorContract.address)
+        .simulate({ from: obsidionAccount.getAddress() })
+      console.log("is_authenticator_disabled:", isDisabled)
+      expect(isDisabled).toBe(true)
     })
   })
 })

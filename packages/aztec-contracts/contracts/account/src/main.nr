@@ -54,6 +54,7 @@ pub contract ObsidionAccount {
         let id = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
        // check if authenticator is disabled. if so, fails
+       // TODO: this should be called right after fpc fucn call in function_calls of app_payload.
         ObsidionAccount::at(this_address)._assert_authenticator_enabled(id).enqueue(&mut context);
         debug_log("entrypoint done ✅");
     }

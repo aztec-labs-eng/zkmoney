@@ -95,8 +95,8 @@ contract EcdsaK256Module {
         // EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
 
         let public_key = storage.id_to_public_keys.at(id).get_note();
-        debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
-        debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
+        // debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
+        // debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
         debug_log("calling validate_signature...");
         validate_signature(public_key, outer_hash, ecdsa_witness.signature)

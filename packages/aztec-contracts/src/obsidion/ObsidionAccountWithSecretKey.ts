@@ -289,9 +289,10 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
           // Wait for the transaction to be mined
           if (txHash) {
              console.log("Waiting for setup tx to be mined...")
+            // TODO: figure out a way to wait for the transaction to be mined
              await new Promise((resolve) => setTimeout(resolve, 3000))
           }
-          
+
           console.log("switchAuthenticator - Setup transaction hash:", txHash.toString())
       
         }
