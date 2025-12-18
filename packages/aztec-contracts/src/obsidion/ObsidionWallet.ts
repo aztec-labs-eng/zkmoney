@@ -9,7 +9,7 @@ import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { createPXE as createPXEServer } from "@aztec/pxe/server"
 import {
-  ObsidionAccount,
+  ObsidionAccountInterface,
   ObsidionAccountContractClass,
   ObsidionAccountWithSecretKey,
   ObsidionAuthenticatorInterface,
@@ -115,7 +115,7 @@ export class ObsidionWallet extends TestWallet {
     // Instantiate ObsidionAccountWalletWithKey
     const obsidionAccount = new ObsidionAccountWithSecretKey(
       this,
-      new ObsidionAccount(
+      new ObsidionAccountInterface(
         authenticator,
         await accountManager.getCompleteAddress(),
         await this.aztecNode.getNodeInfo(),
@@ -181,7 +181,7 @@ export class ObsidionWallet extends TestWallet {
 
     const obsidionAccount = new ObsidionAccountWithSecretKey(
       this,
-      new ObsidionAccount(authenticator, compAddress, await this.aztecNode.getNodeInfo()),
+      new ObsidionAccountInterface(authenticator, compAddress, await this.aztecNode.getNodeInfo()),
       secretKey,
       this.aztecNode,
       await obsidionAccountContractClass.getContractArtifact(),
@@ -238,38 +238,44 @@ export class ObsidionWallet extends TestWallet {
   }
 
   public async getDeployPayloadPromise(
-    account: ObsidionAccountWithSecretKey,
+    secretKey: Fr,
+    salt: Salt,
     accContractClass: ObsidionAccountContractClass,
-  ): Promise<ExecutionPayload> {
+  ): Promise<ExecutionPayload | undefined> {
     const artifact = await accContractClass.getContractArtifact()
-    const contractInstance = await accContractClass.getContractInstance(account.getSecretKey())
+    const contractInstance = await accContractClass.getContractInstance(secretKey)
     const deployMethod = new DeployMethod(contractInstance.publicKeys, this, artifact, (address) =>
       ObsidionAccountContract.at(address, artifact, this),
     )
 
-    const contractClassMetadata = await this.pxe.getContractClassMetadata(
-      contractInstance.currentContractClassId,
-    )
+    const contractMetadata = await this.pxe.getContractMetadata(contractInstance.address)
+    const contractClass = await this.node.getContractClass(contractInstance.currentContractClassId)
 
     const instance = await deployMethod.getInstance({
       skipInitialization: true,
-      skipInstancePublication: false,
+      skipInstancePublication: contractMetadata.contractInstance !== undefined,
       // class already published -> skip class publication and vice versa
-      skipClassPublication: contractClassMetadata.isContractClassPubliclyRegistered,
-      contractAddressSalt: new Fr(account.salt),
+      skipClassPublication: contractClass !== undefined,
+      contractAddressSalt: new Fr(salt),
     })
 
     const calls: ExecutionPayload[] = []
 
     /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
-    if ((await this.aztecNode.getChainId()) === 31337) {
+    if (contractClass === undefined) {
       const classRegister = await publishContractClass(this, artifact)
       calls.push(await classRegister.request())
     }
 
-    const publicDeploy = await publishInstance(this, instance)
-    calls.push(await publicDeploy.request())
+    if (contractMetadata.contractInstance === undefined) {
+      const instanceRegister = await publishInstance(this, instance)
+      calls.push(await instanceRegister.request())
+    }
 
-    return mergeExecutionPayloads(calls)
+    if (calls.length > 0) {
+      return mergeExecutionPayloads(calls)
+    }
+
+    return undefined
   }
 }

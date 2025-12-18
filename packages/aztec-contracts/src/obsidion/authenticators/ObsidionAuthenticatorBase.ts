@@ -4,6 +4,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AUTH_TYPE } from "../../utils/types.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { Salt } from "@aztec/aztec.js/account"
+import { IValidationMode, ValidationMode } from "./ValidationMode.js"
 
 // Witness layout indices (matches EcdsaAuthWitness in Noir)
 export const AUTHMOD_ADDRESS_INDEX = 0
@@ -18,7 +19,7 @@ export const SIGNATURE_INDEX = 67
  * Handles lazy validation logic and auth witness base creation.
  */
 export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticatorInterface {
-  protected lazyValidation: boolean | undefined = undefined
+  protected validationMode: ValidationMode = ValidationMode.lazy()
   protected accountClassId: Fr | undefined = undefined
 
   // Each authenticator should define its pubkey index (constant for now)
@@ -40,8 +41,11 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
     this.accountClassId = classId
   }
 
-  setLazyValidation(lazyValidation: boolean): void {
-    this.lazyValidation = lazyValidation
+  /**
+   * Get the validation mode object
+   */
+  getValidationMode(): IValidationMode {
+    return this.validationMode
   }
 
   /**
@@ -73,8 +77,8 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
    * Create the base auth witness (indices 0-66)
    * Layout:
    *   [0]: authmod_address
-   *   [1-64]: pubkeys (64 fields) - only set if lazyValidationActive, otherwise 0s
-   *   [65]: class_id - only set if lazyValidationActive, otherwise 0
+   *   [1-64]: pubkeys (64 fields) - only set if lazy, otherwise 0s
+   *   [65]: class_id - only set if lazy, otherwise 0
    *   [66]: pubkey_index
    */
   protected async createAuthWitBase(): Promise<Fr[]> {
@@ -84,7 +88,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
     witness[AUTHMOD_ADDRESS_INDEX] = this.address.toField()
 
     // If lazy validation is active, populate pubkeys and class_id
-    if (this.lazyValidation && this.accountClassId) {
+    if (this.validationMode.isLazy && this.accountClassId) {
       // [1-64]: pubkeys
       const pubkeys = await this.getPubkeys()
       const pubkeysFrArray = Array.from(pubkeys).map((byte) => new Fr(byte))
@@ -127,19 +131,13 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
       const classId = await getClassId()
       console.log("classId: ", classId.toString())
       this.setAccountClassId(classId)
-      this.setLazyValidation(true)
+      this.validationMode = ValidationMode.lazy()
     } else {
       this.setAccountClassId(Fr.ZERO)
-      this.setLazyValidation(false)
+      // TODO: Determine if deployment is needed based on on-chain state
+      // For now, assume mustDeploy=true when not lazy (new authenticator needs install)
+      this.validationMode = ValidationMode.nonLazyWithDeploy()
     }
-  }
-
-  /**
-   * Get the cached lazy validation status.
-   * Returns true if lazy validation was initialized and is active.
-   */
-  isLazyValidation(): boolean {
-    return this.lazyValidation === true
   }
 
   /**

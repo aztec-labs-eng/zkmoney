@@ -138,6 +138,7 @@ describe("E2E obsidion account setup", () => {
     const { contract: _tokenContract } = await deployToken(
       obsidionWallet,
       obsidionAccount.getAddress(),
+      obsidionAccount.getAddress(),
       BigInt(10e18),
       undefined,
       "Token",

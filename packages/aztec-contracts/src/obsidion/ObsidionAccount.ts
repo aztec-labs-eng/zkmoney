@@ -11,7 +11,7 @@ import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-export interface ObsidionAccountInterface extends AccountInterface, EntrypointInterface {
+export interface IObsidionAccountInterface extends AccountInterface, EntrypointInterface {
   createAuthWit(messageHash: Fr): Promise<AuthWitness>
   getAuthenticator(): ObsidionAuthenticatorInterface
   setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void
@@ -21,7 +21,7 @@ export interface ObsidionAccountInterface extends AccountInterface, EntrypointIn
  * Default implementation for an account interface. Requires that the account uses the default
  * entrypoint signature, which accept an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
  */
-export class ObsidionAccount implements ObsidionAccountInterface {
+export class ObsidionAccountInterface implements IObsidionAccountInterface {
   private entrypoint: ObsidionAccountEntrypoint
   private chainId: Fr
   private version: Fr

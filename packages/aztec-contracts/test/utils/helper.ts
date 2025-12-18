@@ -7,7 +7,7 @@ import { type Wallet } from "@aztec/aztec.js/wallet"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AccountManager } from "@aztec/aztec.js/wallet"
-import { Contract } from "@aztec/aztec.js/contracts"
+import { Contract, DeployOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
@@ -178,6 +178,7 @@ export const getAccount = async (wallet: Wallet, secretKey: Fr) => {
 export async function deployToken(
   adminWallet: Wallet,
   adminAddress: AztecAddress,
+  recipientAddress: AztecAddress,
   initialAdminBalance: bigint,
   logger: Logger | undefined,
   name: string,
@@ -214,7 +215,7 @@ export async function deployToken(
   if (initialAdminBalance > 0n) {
     console.log("minting tokens to private")
     // Minter is minting to herself so contract as minter is the same as contract as recipient
-    await mintTokensToPrivate(contract, adminWallet, adminAddress, initialAdminBalance, options)
+    await mintTokensToPrivate(contract, adminWallet, recipientAddress, initialAdminBalance, options)
   }
 
   if (logger) {

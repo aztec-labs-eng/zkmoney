@@ -54,9 +54,6 @@ impl AccountActions<&mut PrivateContext> {
 
     pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) -> Field {
         debug_log("action._entrypoint()...");
-        let this_address = self.context.this_address();
-        // Safety: set_sender_for_tags is used to set the sender for note tagging
-        unsafe { set_sender_for_tags(this_address) };
 
         let valid_fn = self.is_valid_impl;
         assert(valid_fn(self.context, self.outer_hash, self.witness));

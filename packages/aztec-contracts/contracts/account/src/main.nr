@@ -105,7 +105,7 @@ pub contract ObsidionAccount {
         // 4. push meta_payloads_hash as nullifier. otherwise, this authwit will be replayable.
         context.push_nullifier(meta_payloads_hash);
 
-            // check if authenticator is disabled. if so, fails
+        // check if authenticator is disabled. if so, fails
         ObsidionAccount::at(this_address)._assert_authenticator_enabled(id).enqueue(&mut context);
 
         debug_log("entrypoint_with_intent done ✅");
@@ -234,19 +234,6 @@ pub contract ObsidionAccount {
     fn is_authenticator_disabled(authenticator: AztecAddress) -> pub bool {
         let id = get_authenticator_id(context.this_address(), authenticator);
         storage.disabled_authenticators.at(id).read()
-    }
-
-    #[external("public")]
-    #[view]
-    fn is_lazy_validation_active(authenticator: AztecAddress) -> pub bool {
-        let id = get_authenticator_id(context.this_address(), authenticator);
-        let disabled = storage.disabled_authenticators.at(id).read();
-        let nullified = Authenticator::at(authenticator).is_nullified(id).view(&mut context);
-
-        // disabled = false
-        // nullified = false
-        // then lazy validation is active
-        !disabled & !nullified
     }
 
     #[external("utility")]

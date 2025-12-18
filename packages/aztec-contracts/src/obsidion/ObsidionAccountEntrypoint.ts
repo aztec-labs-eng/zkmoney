@@ -3,7 +3,7 @@ import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
 import { Capsule, HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
 import { GeneratorIndex } from "@aztec/constants"
 import { EntrypointInterface } from "@aztec/entrypoints/interfaces"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { CAPSULE_SLOT } from "../utils/constants.js"
 import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -19,10 +19,10 @@ export const DEFAULT_VERSION = 1
 
 /**
  * Entrypoint type based on conditions:
- * - !isEntrypointWithIntent && !isLazyValidation => entrypoint
- * - !isEntrypointWithIntent && isLazyValidation => entrypoint_lazy
- * - isEntrypointWithIntent && !isLazyValidation => entrypoint_with_intent
- * - isEntrypointWithIntent && isLazyValidation => entrypoint_with_intent_lazy
+ * - !isEntrypointWithIntent && !isLazy => entrypoint
+ * - !isEntrypointWithIntent && isLazy => entrypoint_lazy
+ * - isEntrypointWithIntent && !isLazy => entrypoint_with_intent
+ * - isEntrypointWithIntent && isLazy => entrypoint_with_intent_lazy
  */
 type EntrypointType =
   | "entrypoint"
@@ -47,16 +47,35 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     gasSettings: GasSettings,
     options: DefaultAccountEntrypointOptions,
   ): Promise<TxExecutionRequest> {
-    // Initial request with calls, authWitnesses and capsules
-    const { calls, authWitnesses, capsules, extraHashedArgs } = exec
+    // Get validation mode from authenticator
+    const validationMode = this.authenticator.getValidationMode()
+    const isLazy = validationMode.isLazy
 
     console.log(
-      "[ObsidionAccountEntrypoint] calls: ",
+      "[ObsidionAccountEntrypoint] exec.calls before: ",
+      exec.calls.map((c) => c.name),
+    )
+
+    // Check if we need to inject deployment payload
+    const deployPayload = await validationMode.getDeployPayload()
+    let finalExec = exec
+
+    if (deployPayload) {
+      // Merge deployment calls with user calls
+      finalExec = mergeExecutionPayloads([deployPayload, exec])
+    }
+
+    // Initial request with calls, authWitnesses and capsules
+    const { calls, authWitnesses, capsules, extraHashedArgs } = finalExec
+
+    console.log(
+      "[ObsidionAccountEntrypoint] finalExec.calls: ",
       calls.map((c) => c.name),
     )
 
     // Global tx options
     const { cancellable, txNonce, feePaymentMethodOptions } = options
+    console.log("[ObsidionAccountEntrypoint] txNonce: ", txNonce?.toString())
 
     // Encode the calls for the app
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
@@ -66,11 +85,11 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     // Determine entrypoint type based on conditions
     const isEntrypointWithIntent = authWitnesses.length > 0
-    const isLazyValidation = this.authenticator.isLazyValidation()
-    const entrypointType = this.getEntrypointType(isEntrypointWithIntent, isLazyValidation)
+    const entrypointType = this.getEntrypointType(isEntrypointWithIntent, isLazy)
 
     console.log("[ObsidionAccountEntrypoint] isEntrypointWithIntent:", isEntrypointWithIntent)
-    console.log("[ObsidionAccountEntrypoint] isLazyValidation:", isLazyValidation)
+    console.log("[ObsidionAccountEntrypoint] isLazy:", isLazy)
+    console.log("[ObsidionAccountEntrypoint] mustDeploy:", validationMode.mustDeploy)
     console.log("[ObsidionAccountEntrypoint] entrypointType:", entrypointType)
 
     let payloadHash: Fr
@@ -79,7 +98,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     if (isEntrypointWithIntent) {
       // Lazy validation flag: 0 = lazy, 1 = not lazy
-      const lazyValidationFlag = isLazyValidation ? Fr.ZERO : Fr.ONE
+      const lazyValidationFlag = isLazy ? Fr.ZERO : Fr.ONE
       const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
       const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
 
@@ -144,15 +163,12 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   /**
    * Determine the entrypoint type based on conditions
    */
-  private getEntrypointType(
-    isEntrypointWithIntent: boolean,
-    isLazyValidation: boolean,
-  ): EntrypointType {
-    if (!isEntrypointWithIntent && !isLazyValidation) {
+  private getEntrypointType(isEntrypointWithIntent: boolean, isLazy: boolean): EntrypointType {
+    if (!isEntrypointWithIntent && !isLazy) {
       return "entrypoint"
-    } else if (!isEntrypointWithIntent && isLazyValidation) {
+    } else if (!isEntrypointWithIntent && isLazy) {
       return "entrypoint_lazy"
-    } else if (isEntrypointWithIntent && !isLazyValidation) {
+    } else if (isEntrypointWithIntent && !isLazy) {
       return "entrypoint_with_intent"
     } else {
       return "entrypoint_with_intent_lazy"
@@ -258,69 +274,4 @@ const BASE_ABI_PROPS = {
   isStatic: false,
   returnTypes: [] as never[],
   errorTypes: {} as Record<string, never>,
-}
-
-function getLazyEntrypointAbi() {
-  return {
-    name: "entrypoint_lazy",
-    isInitializer: false,
-    functionType: "private",
-    isInternal: false,
-    isStatic: false,
-    parameters: [
-      {
-        name: "app_payload",
-        type: {
-          kind: "struct",
-          path: "authwit::entrypoint::app::AppPayload",
-          fields: [
-            {
-              name: "function_calls",
-              type: {
-                kind: "array",
-                length: 5,
-                type: {
-                  kind: "struct",
-                  path: "authwit::entrypoint::function_call::FunctionCall",
-                  fields: [
-                    { name: "args_hash", type: { kind: "field" } },
-                    {
-                      name: "function_selector",
-                      type: {
-                        kind: "struct",
-                        path: "authwit::aztec::protocol_types::abis::function_selector::FunctionSelector",
-                        fields: [
-                          {
-                            name: "inner",
-                            type: { kind: "integer", sign: "unsigned", width: 32 },
-                          },
-                        ],
-                      },
-                    },
-                    {
-                      name: "target_address",
-                      type: {
-                        kind: "struct",
-                        path: "authwit::aztec::protocol_types::address::AztecAddress",
-                        fields: [{ name: "inner", type: { kind: "field" } }],
-                      },
-                    },
-                    { name: "is_public", type: { kind: "boolean" } },
-                    { name: "hide_msg_sender", type: { kind: "boolean" } },
-                    { name: "is_static", type: { kind: "boolean" } },
-                  ],
-                },
-              },
-            },
-            { name: "tx_nonce", type: { kind: "field" } },
-          ],
-        },
-        visibility: "public",
-      },
-      { name: "fee_payment_method", type: { kind: "integer", sign: "unsigned", width: 8 } },
-      { name: "cancellable", type: { kind: "boolean" } },
-    ],
-    returnTypes: [],
-    errorTypes: {},
-  } as FunctionAbi
 }

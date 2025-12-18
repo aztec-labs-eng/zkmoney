@@ -5,6 +5,7 @@ import { MobileWebAuthnAuthenticator } from "./MobileWebAuthnAuthenticator.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { ObsidionAuthenticatorBase } from "./ObsidionAuthenticatorBase.js"
 import { DevAuthenticator } from "./DevAuthenticator.js"
+import { IValidationMode, ValidationMode } from "./ValidationMode.js"
 
 export type {
   EcdsaR256PublicKey,
@@ -22,4 +23,6 @@ export {
   ObsidionAuthenticatorInterface,
   ObsidionAuthenticatorBase,
   DevAuthenticator,
+  IValidationMode,
+  ValidationMode,
 }

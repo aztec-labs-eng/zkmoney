@@ -90,6 +90,8 @@ contract EcdsaK256Module {
 
         let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
         debug_log_format("validate.id: {}", [id]);
+
+        // NOTE: not possible to call this during setup phase
         // EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
 
         let public_key = storage.id_to_public_keys.at(id).get_note();

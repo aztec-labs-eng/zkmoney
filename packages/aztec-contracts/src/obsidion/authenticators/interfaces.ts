@@ -4,6 +4,7 @@ import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitnessProvider } from "@aztec/entrypoints/interfaces"
 import { Salt } from "@aztec/aztec.js/account"
+import { IValidationMode } from "./ValidationMode.js"
 
 export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
   getAddress(): AztecAddress
@@ -24,8 +25,7 @@ export interface ObsidionAuthenticatorInterface extends AuthWitnessProvider {
    */
   initializeLazyValidation(originalSalt: Salt, getClassId: () => Promise<Fr>): Promise<void>
   /**
-   * Get the cached lazy validation status.
-   * Returns true if lazy validation was initialized and is active.
+   * Get the validation mode object that encapsulates lazy state and deployment requirements.
    */
-  isLazyValidation(): boolean
+  getValidationMode(): IValidationMode
 }

@@ -1,4 +1,5 @@
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ValidationMode } from "./authenticators/ValidationMode.js"
 import { ObsidionAccountInterface } from "./ObsidionAccount.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { ObsidionAccountContractClass } from "./ObsidionAccountContractClass.js"
@@ -12,6 +13,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { ContractArtifact, FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { TxReceipt, TxStatus } from "@aztec/stdlib/tx"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
 
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
@@ -68,60 +70,23 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
     this.currentAuthenticator = authenticator
   }
 
-  public async deployAccountContract(): Promise<void> {
-    const publicClass = await ObsidionAccountContract.deploy(
-      this.wallet,
-      this.obsidionContractArtifact,
-    )
-      .send({
-        from: this.getAddress(),
-        skipClassPublication: false,
-        skipInstancePublication: true,
-      })
-      .wait()
-  }
-
-  // private async getDeployPayloadPromise(
-  //   accContractClass: ObsidionAccountContractClass,
-  // ): Promise<ExecutionPayload> {
-  //   const artifact = await accContractClass.getContractArtifact()
-  //   const deployMethod = new DeployMethod(
-  //     (await accContractClass.getContractInstance(this.secretKey)).publicKeys,
-  //     this,
-  //     artifact,
-  //     (address) => ObsidionAccountContract.at(address, artifact, this),
+  // public async deployAccountContract(): Promise<void> {
+  //   const publicClass = await ObsidionAccountContract.deploy(
+  //     this.wallet,
+  //     this.obsidionContractArtifact,
   //   )
-
-  //   const contractClassMetadata = await this.pxe.getContractClassMetadata(
-  //     accountManager.getInstance().currentContractClassId,
-  //   )
-
-  //   const instance = await deployMethod.getInstance({
-  //     skipInitialization: true,
-  //     skipInstancePublication: false,
-  //     // class already published -> skip class publication and vice versa
-  //     skipClassPublication: contractClassMetadata.isContractClassPubliclyRegistered,
-  //     contractAddressSalt: new Fr(accountManager.salt),
-  //   })
-
-  //   const calls: ExecutionPayload[] = []
-
-  //   /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
-  //   if ((await this.aztecNode.getChainId()) === 31337) {
-  //     const classRegister = await publishContractClass(this, artifact)
-  //     calls.push(await classRegister.request())
-  //   }
-
-  //   const publicDeploy = await publishInstance(this, instance)
-  //   calls.push(await publicDeploy.request())
-
-  //   return mergeExecutionPayloads(calls)
+  //     .send({
+  //       from: this.getAddress(),
+  //       skipClassPublication: false,
+  //       skipInstancePublication: true,
+  //     })
+  //     .wait()
   // }
-
   /**
    * Switch to a different authenticator.
    * Automatically determines if lazy validation is possible by comparing salts.
    * If the new authenticator's salt matches the account's original salt, lazy validation is enabled.
+   * If mustDeploy is true, sets up the deploy payload factory for automatic injection.
    *
    * @param authenticator - The new authenticator to switch to
    */
@@ -139,6 +104,18 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
       const contractClass = await ObsidionAccountContractClass.create(authenticator)
       return contractClass.getContractClassId(this.secretKey)
     })
+
+    // If mustDeploy is true, set up the deploy payload factory
+    const validationMode = authenticator.getValidationMode()
+    if (validationMode.mustDeploy && validationMode instanceof ValidationMode) {
+      validationMode.setDeployPayloadFactory(async () => {
+        const contractClass = await ObsidionAccountContractClass.create(
+          this.currentAuthenticator,
+          this.secretKey,
+        )
+        return this.wallet.getDeployPayloadPromise(this.secretKey, this.salt, contractClass)
+      })
+    }
 
     // Update both the local reference AND the underlying account
     // This ensures the entrypoint uses the new authenticator's lazy validation state

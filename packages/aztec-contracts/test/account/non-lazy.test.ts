@@ -188,7 +188,7 @@ describe("E2E obsidion account setup", () => {
       secondEcdsaAuthenticatorContract.address,
     )
 
-    // if (shouldProfile()) await profile(enableAuthenticatorCall, options)
+    if (shouldProfile()) await profile(enableAuthenticatorCall, options)
 
     const enableAuthenticatorTx = await enableAuthenticatorCall.send(options).wait()
     console.log("enableAuthenticatorTx: ", enableAuthenticatorTx!.txHash.toString())
@@ -207,7 +207,7 @@ describe("E2E obsidion account setup", () => {
     console.log("pubkey index: ", installParams[64].toString())
     const installCall = secondEcdsaAuthenticatorContract.methods.install(installParams)
 
-    // if (shouldProfile()) await profile(installCall, options)
+    if (shouldProfile()) await profile(installCall, options)
 
     const installTx = await installCall.send(options).wait()
     console.log("installTx: ", installTx!.txHash.toString())
@@ -232,45 +232,31 @@ describe("E2E obsidion account setup", () => {
     console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
   })
 
-  //   it("public class", async () => {
-  //     const obsidionAccountArtifact = await contractService.getArtifactForContract(
-  //       DEFAULT_CONTRACTS.obsidionAccount,
-  //     )
-  //     const publicClass = await ObsidionAccountContract.deploy(
-  //       obsidionWallet,
-  //       obsidionAccountArtifact,
-  //     )
-  //       .send({
-  //         from: deployer.getAddress(),
-  //         skipClassPublication: false,
-  //         skipInstancePublication: true,
-  //       })
-  //       .wait()
-  //     console.log("publicClass: ", publicClass)
-  //   })
-
-  it("public class", async () => {
-    // should deploy publicly deploy obsidionAccount.
-    console.log("deploying account contract...")
-
-    const deployPayload = await obsidionWallet.getDeployPayloadPromise(
-      obsidionAccount,
-      await ObsidionAccountContractClass.create(ecdsaAuthWitnessProvider, secretKey),
+  it("publicly publish token class", async () => {
+    const tokenArtifact = await getTokenArtifact()
+    const publicClass = await TokenContract.deploy(
+      obsidionWallet,
+      tokenArtifact,
+      "DAI",
+      "DAI",
+      18n,
+      deployer.getAddress(),
+      deployer.getAddress(),
     )
-
-    const tx = await obsidionWallet.sendTx(deployPayload, {
-      from: deployer.getAddress(),
-    })
-
-    expect(tx.hash).toBeDefined()
-
-    console.log("account contract deployed ✅")
+      .send({
+        from: deployer.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
+      .wait()
+    console.log("publicClass: ", publicClass)
   })
 
   it("transact with token", async () => {
     console.log("obsidionAccount.getAddress(): ", obsidionAccount.getAddress().toString())
+
     const { contract: _tokenContract } = await deployToken(
       obsidionWallet,
+      obsidionAccount.getAddress(),
       obsidionAccount.getAddress(),
       BigInt(10e18),
       undefined,
