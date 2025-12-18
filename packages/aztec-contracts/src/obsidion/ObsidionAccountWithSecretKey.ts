@@ -330,9 +330,6 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
    * Check if an authenticator is valid (enabled and not disabled) on the account contract.
    * Uses unconstrained simulation.
    *
-   * Note: This currently uses is_authenticator_enabled as a fallback until the
-   * contract artifacts are regenerated with is_authenticator_valid.
-   *
    * @param authenticatorAddress - The authenticator module address to check
    * @returns true if authenticator is enabled and not disabled
    */

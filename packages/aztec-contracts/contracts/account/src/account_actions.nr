@@ -3,7 +3,6 @@ use dep::aztec::{
     context::PrivateContext,
     oracle::{
         debug_log::{debug_log, debug_log_format},
-        notes::set_sender_for_tags,
     },
     protocol_types::{
         constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
@@ -15,6 +14,7 @@ use dep::aztec::{
 use dep::aztec::oracle::capsules;
 use dep::authenticator_interface::Authenticator;
 use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
+use crate::ObsidionAccount;
 
 global CAPSULE_SLOT: Field = 1234; // should be keccak256(obsidion_account_authwit)
 global LAZY_VALIDATION_FLAG: Field = 0;
@@ -52,13 +52,15 @@ impl AccountActions<&mut PrivateContext> {
         AccountActions { context, witness, outer_hash, is_valid_impl }
     }
 
-    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) -> Field {
+    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("action._entrypoint()...");
 
         let valid_fn = self.is_valid_impl;
         assert(valid_fn(self.context, self.outer_hash, self.witness));
 
-        _entrypoint_inner(self.context, app_payload, fee_payment_method, cancellable, self.witness)
+        let id = _entrypoint_inner(self.context, app_payload, fee_payment_method, cancellable, self.witness);
+        
+        ObsidionAccount::at(self.context.this_address())._assert_authenticator_enabled(id).enqueue(self.context);
     }
 }
 
@@ -115,8 +117,6 @@ pub fn _entrypoint_inner(context: &mut PrivateContext, app_payload: AppPayload, 
         id
 }
 
-// docs:end:verify_private_authwit
-
 pub fn execute_payloads(context: &mut PrivateContext, app_payload: AppPayload, cancellable: bool) {
     app_payload.execute_calls(context);
 
@@ -135,7 +135,6 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
         context.set_as_fee_payer();
     }
 }
-
 
 pub fn compute_meta_payloads_hash(
     is_lazy_validation: bool,

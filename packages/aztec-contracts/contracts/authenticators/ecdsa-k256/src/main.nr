@@ -157,6 +157,14 @@ contract EcdsaK256Module {
         ret
     }
 
+
+    #[external("public")]
+    fn assert_pubkey_not_nullified(id: Field) {
+        debug_log("[EcdsaK256Module] assert_pubkey_not_nullified...");
+        let is_nullified = storage.id_to_nullified_public_keys.at(id).read();
+        assert(!is_nullified, "public key is nullified");
+    }
+
     #[external("public")]
     #[internal]
     fn _nullify_public_key(id: Field) {
@@ -167,13 +175,6 @@ contract EcdsaK256Module {
     #[view]
     fn is_nullified(id: Field) -> pub bool {
         storage.id_to_nullified_public_keys.at(id).read()
-    }
-
-    #[external("public")]
-    fn assert_pubkey_not_nullified(id: Field) {
-        debug_log("[EcdsaK256Module] assert_pubkey_not_nullified...");
-        let is_nullified = storage.id_to_nullified_public_keys.at(id).read();
-        assert(!is_nullified, "public key is nullified");
     }
 
     /// Returns the next available pubkey index for an account.
@@ -224,16 +225,16 @@ contract EcdsaK256Module {
         _pubkey_index
     }
 
+    #[external("utility")]
+    unconstrained fn get_pubkey_note(account: AztecAddress, pubkey_index: Field) -> pub EcdsaPublicKeyNote {
+        let id = get_signing_pubkey_id(context.this_address(), account, pubkey_index);
+        storage.id_to_public_keys.at(id).view_note()
+    }
+
     // get the id from account and the pubkey_index
     #[contract_library_method]
     fn get_signing_pubkey_id(this: AztecAddress, account: AztecAddress, pubkey_index: Field) -> Field {
         // debug_log("get_signing_pubkey_id...");
         poseidon2_hash_with_separator([this.to_field(), account.to_field(), pubkey_index], SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR)
-    }
-
-    #[external("utility")]
-    unconstrained fn get_pubkey_note(account: AztecAddress, pubkey_index: Field) -> pub EcdsaPublicKeyNote {
-        let id = get_signing_pubkey_id(context.this_address(), account, pubkey_index);
-        storage.id_to_public_keys.at(id).view_note()
     }
 }

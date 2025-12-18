@@ -51,12 +51,9 @@ pub contract ObsidionAccount {
 
         let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
         let actions = AccountActions::init(&mut context, combined_payload_hash, is_valid_impl);
-        let id = actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
-       // check if authenticator is disabled. if so, fails
-       // TODO: this should be called right after fpc fucn call in function_calls of app_payload.
-        ObsidionAccount::at(this_address)._assert_authenticator_enabled(id).enqueue(&mut context);
-        debug_log("entrypoint done ✅");
+        debug_log("entrypoint done!");
     }
 
     #[external("private")]
@@ -72,7 +69,7 @@ pub contract ObsidionAccount {
         let actions_lazy = AccountActionsLazy::init(&mut context, combined_payload_hash);
         actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        debug_log("entrypoint_lazy done ✅");
+        debug_log("entrypoint_lazy done !");
     }
 
     #[external("private")]
@@ -83,33 +80,15 @@ pub contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
-        // lib_entrypoint_with_intent(&mut context, storage, app_payload, fee_payment_method, intent_hashes, cancellable);
-        // Safety: set_sender_for_tags is used to set the sender for note tagging
-        unsafe { set_sender_for_tags(context.this_address()) };
-        let this_address = context.this_address();
-
-        // 1. compute meta_payloads_hash (non-lazy)
-        let meta_payloads_hash = compute_meta_payloads_hash(false, app_payload, intent_hashes);
-        debug_log_format("entrypoint_with_intent.meta_payloads_hash: {}", [meta_payloads_hash]);
-
-        // 2. store for verify_private_authwit()
-        let bool_note = BoolNote::new(true, this_address);
-        storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(bool_note).emit(
-            this_address,
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
-        );
+        let meta_payloads_hash = _entrypoint_with_intent(&mut context,  storage, app_payload, intent_hashes, false);
 
         // 3. verify authwit, execute payloads, push nullifier
         let actions = AccountActions::init(&mut context, meta_payloads_hash, is_valid_impl);
-        let id = actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        // let id = actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        // 4. push meta_payloads_hash as nullifier. otherwise, this authwit will be replayable.
-        context.push_nullifier(meta_payloads_hash);
 
-        // check if authenticator is disabled. if so, fails
-        ObsidionAccount::at(this_address)._assert_authenticator_enabled(id).enqueue(&mut context);
-
-        debug_log("entrypoint_with_intent done ✅");
+        debug_log("entrypoint_with_intent done !");
     }
 
     #[external("private")]
@@ -120,55 +99,39 @@ pub contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent_lazy...");
-        // lib_entrypoint_with_intent_lazy(&mut context, storage, app_payload, fee_payment_method, intent_hashes, cancellable);
-
-        // NOTE: this must be at the top, otherwise it fails with an error below
-        // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
-        // Safety: set_sender_for_tags is used to set the sender for note tagging
-        unsafe { set_sender_for_tags(context.this_address()) };
-
-        // 1. compute meta_payloads_hash (lazy)
-        let meta_payloads_hash = compute_meta_payloads_hash(true, app_payload, intent_hashes);
-        debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
-
-        // 2. store for verify_private_authwit()
-        let bool_note = BoolNote::new(true, context.this_address());
-        storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(bool_note).emit(
-            context.this_address(),
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
-        );
+        let meta_payloads_hash = _entrypoint_with_intent(&mut context, storage, app_payload, intent_hashes, true);
 
         // 3. validate lazily (loads witness once), execute payloads, post-exec pubkey check, push nullifier
         let actions_lazy = AccountActionsLazy::init(&mut context, meta_payloads_hash);
         actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        // Prevent replay of the authwit.
-        context.push_nullifier(meta_payloads_hash);
-
-        debug_log("entrypoint_with_intent_lazy done ✅");
+        debug_log("entrypoint_with_intent_lazy done !");
     }
 
     #[contract_library_method]
-    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field, witness: ObsidionAuthWitness) -> bool {
-        debug_log("[ObsidionAccount] is_valid_impl...");
-        debug_log_format("outer_hash: {}", [outer_hash]);
+    fn _entrypoint_with_intent(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, app_payload: AppPayload, intent_hashes: [Field; 4], is_lazy: bool) -> Field {
 
-        let storage = Storage::init(context);
-
+        // NOTE: this must be at the top, otherwise it fails with an error below
+        // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
+        // Safety: set_sender_for_tags is used to set the sender for note tagging
         let this_address = context.this_address();
+        unsafe { set_sender_for_tags(this_address) };
 
-        // Load auth witness
-        // Safety: witness is validated below by checking authenticator enabled/disabled status and signature
-        // let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
-        // let authmod_address = AztecAddress::from_field(witness[AUTHMOD_ADDRESS_INDEX]);
-        // let id = get_authenticator_id(this_address, witness.authmod_address);
-        let id = get_authenticator_id(this_address, witness.authmod_address);
+        // 1. compute meta_payloads_hash (lazy)
+        let meta_payloads_hash = compute_meta_payloads_hash(is_lazy, app_payload, intent_hashes);
+        debug_log_format("entrypoint_with_intent_lazy.meta_payloads_hash: {}", [meta_payloads_hash]);
 
-        // check if authenticator is enabled. if not, fails
-        let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
-        assert(is_enabled, "authenticator not enabled");
+        // 2. store for verify_private_authwit()
+        let bool_note = BoolNote::new(true, this_address);
+        storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(bool_note).emit(
+            this_address,
+            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+        );
 
-        Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
+        // Prevent replay of this entire operation. so no replay attack is possible.
+        context.push_nullifier(meta_payloads_hash);
+
+        meta_payloads_hash
     }
 
     #[external("private")]
@@ -223,14 +186,6 @@ pub contract ObsidionAccount {
         assert(!is_disabled, "authenticator is disabled");
     }
 
-    #[contract_library_method]
-    fn get_authenticator_id(account: AztecAddress, authenticator: AztecAddress) -> Field {
-        poseidon2_hash_with_separator(
-            [account.to_field(), authenticator.to_field()],
-            AUTHENTICATOR_ID_DOMAIN_SEPARATOR,
-        )
-    }
-
     #[external("public")]
     #[view]
     fn is_authenticator_disabled(authenticator: AztecAddress) -> pub bool {
@@ -256,6 +211,38 @@ pub contract ObsidionAccount {
         let is_disabled = storage.disabled_authenticators.at(id).read();
         debug_log_format("is_authenticator_valid.is_disabled: {}", [is_disabled as Field]);
         is_enabled & !is_disabled
+    }
+
+
+    #[contract_library_method]
+    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field, witness: ObsidionAuthWitness) -> bool {
+        debug_log("[ObsidionAccount] is_valid_impl...");
+        debug_log_format("outer_hash: {}", [outer_hash]);
+
+        let storage = Storage::init(context);
+
+        let this_address = context.this_address();
+
+        // Load auth witness
+        // Safety: witness is validated below by checking authenticator enabled/disabled status and signature
+        // let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
+        // let authmod_address = AztecAddress::from_field(witness[AUTHMOD_ADDRESS_INDEX]);
+        // let id = get_authenticator_id(this_address, witness.authmod_address);
+        let id = get_authenticator_id(this_address, witness.authmod_address);
+
+        // check if authenticator is enabled. if not, fails
+        let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
+        assert(is_enabled, "authenticator not enabled");
+
+        Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
+    }
+    
+    #[contract_library_method]
+    fn get_authenticator_id(account: AztecAddress, authenticator: AztecAddress) -> Field {
+        poseidon2_hash_with_separator(
+            [account.to_field(), authenticator.to_field()],
+            AUTHENTICATOR_ID_DOMAIN_SEPARATOR,
+        )
     }
 
     // #[external("private")]
