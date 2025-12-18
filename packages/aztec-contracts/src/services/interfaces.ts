@@ -3,7 +3,6 @@ import { Fr } from "@aztec/foundation/fields"
 import { ObsidionAuthenticatorInterface } from "../obsidion/authenticators/index.js"
 
 export interface ObsidionAuthenticatorService {
-  getModuleAddress(): Promise<AztecAddress | undefined>
   getAuthenticator(): Promise<ObsidionAuthenticatorInterface | undefined>
   getSecretKey(): Promise<Fr | undefined>
   recoverAuthenticator(): Promise<
@@ -15,6 +14,33 @@ export interface ObsidionAuthenticatorService {
     updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined>
   clearAuthenticator(): void
+
+  // Contract query methods for authenticator module
+  /**
+   * Get the next available pubkey index from the authenticator module.
+   * @param authenticatorAddress - The authenticator module address
+   * @param accountAddress - The account address to query for
+   * @returns The next available pubkey index (>= 1)
+   */
+  getLatestPubkeyIndex(
+    authenticatorAddress: AztecAddress,
+    accountAddress: AztecAddress,
+  ): Promise<Fr>
+
+  /**
+   * Find the index of a specific pubkey in the authenticator module.
+   * @param authenticatorAddress - The authenticator module address
+   * @param accountAddress - The account address to query for
+   * @param pubkeyX - X coordinate of the pubkey (32 bytes)
+   * @param pubkeyY - Y coordinate of the pubkey (32 bytes)
+   * @returns The pubkey index if found, undefined if not installed
+   */
+  getPubkeyIndex(
+    authenticatorAddress: AztecAddress,
+    accountAddress: AztecAddress,
+    pubkeyX: Buffer,
+    pubkeyY: Buffer,
+  ): Promise<Fr | undefined>
 }
 
 export interface IDevModeAuthenticatorServiceStorage {

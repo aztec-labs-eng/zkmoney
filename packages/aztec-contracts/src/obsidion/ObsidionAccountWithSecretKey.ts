@@ -1,35 +1,20 @@
-import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { ValidationMode } from "./authenticators/ValidationMode.js"
-import { ObsidionAccountInterface } from "./ObsidionAccount.js"
-import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
-import { ObsidionAccountContractClass } from "./ObsidionAccountContractClass.js"
-import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
-import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
-import { lazyValue } from "@shield-labs/utils/dist/utils.js"
-import { ObsidionWallet } from "./ObsidionWallet.js"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/foundation/fields"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { ContractArtifact, FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-import { DeployMethod, SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
-import { TxHash, TxReceipt, TxStatus } from "@aztec/stdlib/tx"
-import { SentTx } from "@aztec/aztec.js/contracts"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
-import { padDeploymentArgs } from "../utils/index.js"
-import { EcdsaK256ModuleContract } from "../artifacts/EcdsaK256Module.js"
+import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-// Import hardcoded artifact for EcdsaK256Module
-// @ts-ignore
-import EcdsaK256ModuleArtifactJson from "../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json" with { type: "json" }
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { SendOptions } from "@aztec/aztec.js/wallet"
-
-const EcdsaK256ModuleArtifact = loadContractArtifact(
-  EcdsaK256ModuleArtifactJson as NoirCompiledContract,
-)
-
+import { TxHash } from "@aztec/stdlib/tx"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+import { padDeploymentArgs, createTxFromPublicCalls } from "../utils/index.js"
+import { lazyValue } from "@shield-labs/utils/dist/utils.js"
+import { ObsidionWallet } from "./ObsidionWallet.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ValidationMode } from "./authenticators/ValidationMode.js"
+import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
+import { ObsidionAccountInterface } from "./ObsidionAccount.js"
+import { ObsidionAccountContractClass } from "./ObsidionAccountContractClass.js"
 /**
  * Extends {@link AccountWallet} with the encryption private key. Not required for
  * implementing the wallet interface but useful for testing purposes or exporting
@@ -100,7 +85,7 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
     // Important: Use this.getAddress() to check, NOT a new contract class with the new authenticator
     // because the new authenticator has a different salt and would compute a different address
     const contractInstanceFromNode = await this.wallet.node.getContract(this.getAddress())
-    
+
     if (!contractInstanceFromNode) {
       // Account not deployed yet - use the ORIGINAL authenticator to get correct deploy payload
       const contractClass = await ObsidionAccountContractClass.create(
@@ -190,7 +175,7 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
    */
   public async switchAuthenticator(
     authenticator: ObsidionAuthenticatorInterface,
-    options:  SendInteractionOptions,
+    options: SendInteractionOptions,
   ): Promise<TxHash | undefined> {
     // Get the original salt from this account
     const originalSalt = this.salt
@@ -216,6 +201,15 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
       // Non-lazy mode: query chain state and potentially execute setup transaction
       console.log("switchAuthenticator - Non-lazy mode: querying chain state...")
 
+      // Get the authenticator service for this auth type
+      const authService = this.wallet.getAuthenticatorService(authenticator.getAuthType())
+      if (!authService) {
+        throw new Error(
+          `No authenticator service registered for auth type ${authenticator.getAuthType()}. ` +
+            `Register it with wallet.registerAuthenticatorService() first.`,
+        )
+      }
+
       // Query if authenticator is valid (enabled and not disabled)
       const authenticatorValid = await this.isAuthenticatorValid(authenticator.getAddress())
       console.log("switchAuthenticator - authenticatorValid:", authenticatorValid)
@@ -225,9 +219,10 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
       const pubkeyX = pubkeys.subarray(0, 32)
       const pubkeyY = pubkeys.subarray(32, 64)
 
-      // Check if this specific pubkey is already installed
-      const existingPubkeyIndex = await this.getPubkeyIndex(
+      // Check if this specific pubkey is already installed (use service)
+      const existingPubkeyIndex = await authService.getPubkeyIndex(
         authenticator.getAddress(),
+        this.getAddress(),
         pubkeyX,
         pubkeyY,
       )
@@ -244,8 +239,11 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
         pubkeyIndex = existingPubkeyIndex
         needsInstallPubkey = false
       } else {
-        // Pubkey not installed, get next available index
-        pubkeyIndex = await this.getLatestPubkeyIndex(authenticator.getAddress())
+        // Pubkey not installed, get next available index (use service)
+        pubkeyIndex = await authService.getLatestPubkeyIndex(
+          authenticator.getAddress(),
+          this.getAddress(),
+        )
         needsInstallPubkey = true
       }
 
@@ -271,30 +269,26 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
             "switchAuthenticator - Executing setup transaction with calls:",
             setupPayload.calls.map((c) => c.name),
           )
-  
+
           const feePaymentMethod = options.fee?.paymentMethod
           const feeExecutionPayload = feePaymentMethod
             ? await feePaymentMethod.getExecutionPayload()
             : null
 
           const finalPayload = feeExecutionPayload
-          ? mergeExecutionPayloads([feeExecutionPayload, setupPayload])
-          : setupPayload
+            ? mergeExecutionPayloads([feeExecutionPayload, setupPayload])
+            : setupPayload
 
-          txHash = await this.wallet.sendTx(
-            finalPayload,
-            await toSendOptions(options)
-          )
+          txHash = await this.wallet.sendTx(finalPayload, await toSendOptions(options))
 
           // Wait for the transaction to be mined
           if (txHash) {
-             console.log("Waiting for setup tx to be mined...")
+            console.log("Waiting for setup tx to be mined...")
             // TODO: figure out a way to wait for the transaction to be mined
-             await new Promise((resolve) => setTimeout(resolve, 3000))
+            await new Promise((resolve) => setTimeout(resolve, 3000))
           }
 
           console.log("switchAuthenticator - Setup transaction hash:", txHash.toString())
-      
         }
       }
     }
@@ -346,101 +340,6 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
       })
     } catch (error) {
       console.error("Error checking if authenticator is valid:", error)
-      return false
-    }
-  }
-
-  /**
-   * Get the next available pubkey index from the authenticator module.
-   * Scans indices 1-30 and returns the first uninitialized slot.
-   *
-   * @param authenticatorAddress - The authenticator module address
-   * @returns The next available pubkey index (>= 1)
-   */
-  public async getLatestPubkeyIndex(authenticatorAddress: AztecAddress): Promise<Fr> {
-    try {
-      const contract = await EcdsaK256ModuleContract.at(
-        authenticatorAddress,
-        EcdsaK256ModuleArtifact,
-        this.wallet,
-      )
-
-      const result = await contract.methods.get_latest_pubkey_index(this.getAddress()).simulate({
-        from: this.getAddress(),
-      })
-
-      return new Fr(result)
-    } catch (error) {
-      console.error("Error getting latest pubkey index:", error)
-      // Default to 1 if query fails
-      return new Fr(1)
-    }
-  }
-
-  /**
-   * Find the index of a specific pubkey in the authenticator module.
-   * Returns undefined if the pubkey is not installed.
-   *
-   * @param authenticatorAddress - The authenticator module address
-   * @param pubkeyX - X coordinate of the pubkey (32 bytes)
-   * @param pubkeyY - Y coordinate of the pubkey (32 bytes)
-   * @returns The pubkey index if found, undefined if not installed
-   */
-  public async getPubkeyIndex(
-    authenticatorAddress: AztecAddress,
-    pubkeyX: Buffer,
-    pubkeyY: Buffer,
-  ): Promise<Fr | undefined> {
-    try {
-      const contract = await EcdsaK256ModuleContract.at(
-        authenticatorAddress,
-        EcdsaK256ModuleArtifact,
-        this.wallet,
-      )
-
-      // Convert pubkey bytes to number arrays
-      const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
-      const yArray = Array.from(pubkeyY).map((b) => BigInt(b))
-
-      const result = await contract.methods
-        .get_pubkey_index(this.getAddress(), xArray, yArray)
-        .simulate({
-          from: this.getAddress(),
-        })
-
-      const resultFr = new Fr(result)
-      // Returns 0 if not found (0 is reserved for lazy, so 0 = not installed)
-      if (resultFr.isZero()) {
-        return undefined
-      }
-
-      return resultFr
-    } catch (error) {
-      console.error("Error getting pubkey index:", error)
-      return undefined
-    }
-  }
-
-  public async getCurrentAuthenticatorEnabledDelay() {
-    try {
-      const functionName = "get_current_authenticator_enabled_delay"
-      const args = [this.getAuthenticator().getAddress().toField()]
-
-      const funcCall = new FunctionCall(
-        functionName,
-        this.getAddress(),
-        await FunctionSelector.fromSignature(functionName + "((Field))"),
-        FunctionType.PUBLIC,
-        false,
-        true,
-        args,
-        ObsidionAccountContract.artifact.functions.find((f) => f.name === functionName)
-          ?.returnTypes ?? [],
-      )
-
-      return await this.simulatePublicCalls([funcCall])
-    } catch (error) {
-      console.error("Error checking if authenticator is enabled in obsidion account: ", error)
       return false
     }
   }

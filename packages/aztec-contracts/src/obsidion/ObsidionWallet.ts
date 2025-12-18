@@ -1,9 +1,14 @@
 import { ProvenTx, TestWallet } from "@aztec/test-wallet/server"
-import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  ObsidionAuthenticatorService,
+} from "../services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
 import { FEE_MULTIPLIER } from "../utils/constants.js"
+import { AUTH_TYPE } from "../utils/types.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
@@ -38,8 +43,32 @@ export type GetObsidionAccountWalletOptions = {
 }
 
 export class ObsidionWallet extends TestWallet {
+  // Service registry for authenticator services
+  private authenticatorServices: Map<AUTH_TYPE, ObsidionAuthenticatorService> = new Map()
+
   constructor(public pxe: PXE, public node: AztecNode) {
     super(pxe, node)
+  }
+
+  /**
+   * Register an authenticator service for a specific auth type.
+   * @param type - The auth type (e.g., AUTH_TYPE.ECDSA_K256)
+   * @param service - The authenticator service implementation
+   */
+  public registerAuthenticatorService(
+    type: AUTH_TYPE,
+    service: ObsidionAuthenticatorService,
+  ): void {
+    this.authenticatorServices.set(type, service)
+  }
+
+  /**
+   * Get the registered authenticator service for a specific auth type.
+   * @param type - The auth type to look up
+   * @returns The registered service, or undefined if not found
+   */
+  public getAuthenticatorService(type: AUTH_TYPE): ObsidionAuthenticatorService | undefined {
+    return this.authenticatorServices.get(type)
   }
 
   static async create(

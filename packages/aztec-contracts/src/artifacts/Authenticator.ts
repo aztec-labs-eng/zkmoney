@@ -34,7 +34,7 @@ import type { Wallet } from "@aztec/aztec.js/wallet"
 /**
  * Type-safe interface for contract EcdsaK256Module;
  */
-export class EcdsaAuthenticatorContract extends ContractBase {
+export class AuthenticatorContract extends ContractBase {
   private constructor(
     instance: ContractInstanceWithAddress,
     artifact: ContractArtifact,
@@ -50,7 +50,7 @@ export class EcdsaAuthenticatorContract extends ContractBase {
    * @returns A promise that resolves to a new Contract instance.
    */
   public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return Contract.at(address, artifact, wallet) as Promise<EcdsaAuthenticatorContract>
+    return Contract.at(address, artifact, wallet) as Promise<AuthenticatorContract>
   }
   /**
    * Returns this contract's artifact.
