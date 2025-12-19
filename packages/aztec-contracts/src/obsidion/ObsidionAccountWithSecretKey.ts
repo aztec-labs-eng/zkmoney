@@ -1,22 +1,20 @@
-import { AztecNode } from "@aztec/aztec.js/node"
-import { SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/foundation/fields"
-import { ContractArtifact, FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { ContractArtifact } from "@aztec/stdlib/abi"
 import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
-import { padDeploymentArgs, createTxFromPublicCalls } from "../utils/index.js"
-import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ValidationMode } from "./authenticators/ValidationMode.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { ObsidionAccountInterface } from "./ObsidionAccount.js"
 import { ObsidionAccountContractClass } from "./ObsidionAccountContractClass.js"
+
 /**
- * Extends {@link AccountWallet} with the encryption private key. Not required for
+ * Extends {@link BaseAccount} with the encryption private key. Not required for
  * implementing the wallet interface but useful for testing purposes or exporting
  * an account to another pxe.
  */
@@ -24,20 +22,19 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
   // Mutable reference to allow authenticator switching after install/reinstall
   private currentAuthenticator: ObsidionAuthenticatorInterface
   // Store account reference to update it when switching authenticators
-  private obsidionAccount: ObsidionAccountInterface
+  private obsidionAccountInterface: ObsidionAccountInterface
 
   constructor(
     private wallet: ObsidionWallet,
-    account: ObsidionAccountInterface,
+    accountInterface: ObsidionAccountInterface,
     private secretKey: Fr,
-    private aztecNode: AztecNode,
     private obsidionContractArtifact: ContractArtifact,
     /** Deployment salt for this account contract. */
     public readonly salt: Salt,
   ) {
-    super(account)
-    this.obsidionAccount = account
-    this.currentAuthenticator = account.getAuthenticator()
+    super(accountInterface)
+    this.obsidionAccountInterface = accountInterface
+    this.currentAuthenticator = accountInterface.getAuthenticator()
   }
 
   //put the new simulate tx in here
@@ -125,31 +122,25 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
         validationMode.pubkeyIndex.toString(),
       )
 
-      // Get pubkeys and prepare install params
+      // Get the authenticator service to create the install call
+      const authService = this.wallet.getAuthenticatorService(authenticator.getAuthType())
+      if (!authService) {
+        throw new Error(
+          `No authenticator service registered for auth type ${authenticator.getAuthType()}`,
+        )
+      }
+
       const pubkeys = await authenticator.getPubkeys()
-      const pubkeyX = Array.from(new Uint8Array(pubkeys.subarray(0, 32))).map(
-        (x) => new Fr(BigInt(x)),
-      )
-      const pubkeyY = Array.from(new Uint8Array(pubkeys.subarray(32, 64))).map(
-        (x) => new Fr(BigInt(x)),
-      )
+      const pubkeyX = pubkeys.subarray(0, 32)
+      const pubkeyY = pubkeys.subarray(32, 64)
 
-      const installParams = padDeploymentArgs([...pubkeyX, ...pubkeyY, validationMode.pubkeyIndex])
-
-      // Note: This requires access to the authenticator contract
-      // The authenticator module contract needs to be available
-      // For now, we'll create the call manually
-      const installCall = new FunctionCall(
-        "install",
+      const installCall = await authService.getInstallCall(
+        pubkeyX,
+        pubkeyY,
+        validationMode.pubkeyIndex,
         authenticator.getAddress(),
-        await FunctionSelector.fromSignature("install([Field;500])"),
-        FunctionType.PRIVATE,
-        false,
-        false,
-        installParams,
-        [],
       )
-      calls.push({ calls: [installCall], authWitnesses: [], capsules: [], extraHashedArgs: [] })
+      calls.push(installCall)
     }
 
     if (calls.length > 0) {
@@ -221,10 +212,10 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
 
       // Check if this specific pubkey is already installed (use service)
       const existingPubkeyIndex = await authService.getPubkeyIndex(
-        authenticator.getAddress(),
         this.getAddress(),
         pubkeyX,
         pubkeyY,
+        authenticator.getAddress(),
       )
       console.log(
         "switchAuthenticator - existingPubkeyIndex:",
@@ -270,6 +261,7 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
             setupPayload.calls.map((c) => c.name),
           )
 
+          // TODO: how could this be this ugly??
           const feePaymentMethod = options.fee?.paymentMethod
           const feeExecutionPayload = feePaymentMethod
             ? await feePaymentMethod.getExecutionPayload()
@@ -279,14 +271,12 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
             ? mergeExecutionPayloads([feeExecutionPayload, setupPayload])
             : setupPayload
 
-          txHash = await this.wallet.sendTx(finalPayload, await toSendOptions(options))
-
-          // Wait for the transaction to be mined
-          if (txHash) {
-            console.log("Waiting for setup tx to be mined...")
-            // TODO: figure out a way to wait for the transaction to be mined
-            await new Promise((resolve) => setTimeout(resolve, 3000))
+          const sendTx = async () => {
+            return this.wallet.sendTx(finalPayload, await toSendOptions(options))
           }
+
+          const tx = await new SentTx(this.wallet, sendTx).wait()
+          txHash = tx.txHash
 
           console.log("switchAuthenticator - Setup transaction hash:", txHash.toString())
         }
@@ -296,7 +286,7 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
     // Update both the local reference AND the underlying account
     // This ensures the entrypoint uses the new authenticator's validation state
     this.currentAuthenticator = authenticator
-    this.obsidionAccount.setAuthenticator(authenticator)
+    this.obsidionAccountInterface.setAuthenticator(authenticator)
 
     return txHash
   }
@@ -343,22 +333,4 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
       return false
     }
   }
-
-  async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
-    // avoid unnecessary calls to node
-    if (calls.length === 0) {
-      return []
-    }
-
-    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls)
-    const result = await this.aztecNode.simulatePublicCalls(tx)
-    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
-    return returnValues
-  }
-
-  private _nodeInfo = lazyValue(async () => {
-    const info = await this.aztecNode.getNodeInfo()
-    const blockHeader = (await this.aztecNode.getBlockHeader())!
-    return { info, blockHeader }
-  })
 }

@@ -195,15 +195,15 @@ describe("ZkPassport Proof Verification", () => {
   })
 
   it("should verify the zkPassport ID was added to the registry", async () => {
-    const zkPassportID2 = await identityRegistryService.is_valid_zkID(userAccount, passportId)
+    const zkPassportID2 = await identityRegistryService.is_valid_zkID(passportId)
     console.log("zkPassportID2: ", zkPassportID2)
     expect(zkPassportID2).toEqual(true)
 
-    const addy = await identityRegistryService.get_address_from_zkID(userAccount, passportId)
+    const addy = await identityRegistryService.get_address_from_zkID(passportId)
     console.log("addy: ", addy)
     expect(addy).toEqual(userAccount.getAddress())
 
-    const zkID = await identityRegistryService.get_zkID_from_address(userAccount)
+    const zkID = await identityRegistryService.get_zkID_from_address(userAccount.getAddress())
     console.log("zkID: ", zkID)
     expect(zkID).toEqual(BigInt(1))
   })
@@ -236,15 +236,15 @@ describe("ZkPassport Proof Verification", () => {
 
     // await sendEmptyTxs(user, pxe, 1)
 
-    const addy = await identityRegistryService.get_address_from_zkID(userAccount, passportId)
+    const addy = await identityRegistryService.get_address_from_zkID(passportId)
     console.log("addy: ", addy)
     expect(addy).toEqual(AztecAddress.ZERO)
 
-    const zkID = await identityRegistryService.get_zkID_from_address(userAccount)
+    const zkID = await identityRegistryService.get_zkID_from_address(userAccount.getAddress())
     console.log("zkID: ", zkID)
     expect(zkID).toEqual(0n)
 
-    const zkPassportID = await identityRegistryService.is_valid_zkID(userAccount, passportId)
+    const zkPassportID = await identityRegistryService.is_valid_zkID(passportId)
     console.log("zkPassportID: ", zkPassportID)
 
     expect(zkPassportID).toEqual(false)

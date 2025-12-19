@@ -120,7 +120,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         const now = Date.now()
 
         if (lastUpdate && now - lastUpdate > JWK_UPDATE_INTERVAL) {
-          await emailRegistryService.checkAndUpdateJWK_ID(obsidionAccount)
+          await emailRegistryService.checkAndUpdateJWK_ID()
           await LastJwkIdUpdateStorage.get().setLastJwkIdUpdateCheck(now)
         }
       })()

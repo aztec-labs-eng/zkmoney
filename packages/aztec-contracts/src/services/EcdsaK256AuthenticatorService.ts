@@ -2,6 +2,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/foundation/fields"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { assert } from "ts-essentials"
+import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { ObsidionAuthenticatorService } from "./interfaces.js"
 import {
   EcdsaKAuthenticator,
@@ -11,6 +12,7 @@ import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { EcdsaK256ModuleContract } from "../artifacts/EcdsaK256Module.js"
 import { ObsidionWallet } from "../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
+import { padDeploymentArgs } from "../utils/index.js"
 
 let contractRegistrationInProgress = false
 let deploymentInProgress: Promise<EcdsaK256ModuleContract | undefined> | null = null
@@ -193,14 +195,21 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
    * @returns The next available pubkey index (>= 1)
    */
   public async getLatestPubkeyIndex(
-    authenticatorAddress: AztecAddress,
     accountAddress: AztecAddress,
+    authenticatorAddress?: AztecAddress,
   ): Promise<Fr> {
+    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+
     try {
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.ecdsaK256Module,
       )
-      const contract = await EcdsaK256ModuleContract.at(authenticatorAddress, artifact, this.wallet)
+      const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
 
       const result = await contract.methods.get_latest_pubkey_index(accountAddress).simulate({
         from: accountAddress,
@@ -225,16 +234,23 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
    * @returns The pubkey index if found, undefined if not installed
    */
   public async getPubkeyIndex(
-    authenticatorAddress: AztecAddress,
     accountAddress: AztecAddress,
     pubkeyX: Buffer,
     pubkeyY: Buffer,
+    authenticatorAddress?: AztecAddress,
   ): Promise<Fr | undefined> {
+    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+
     try {
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.ecdsaK256Module,
       )
-      const contract = await EcdsaK256ModuleContract.at(authenticatorAddress, artifact, this.wallet)
+      const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
 
       // Convert pubkey bytes to bigint arrays
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
@@ -257,6 +273,71 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
       console.error("Error getting pubkey index via EcdsaK256 service:", error)
       return undefined
     }
+  }
+
+  // ========================
+  // Contract Call Methods
+  // ========================
+
+  /**
+   * Create an install call payload to install a pubkey on the authenticator module.
+   *
+   * @param pubkeyX - X coordinate of the pubkey (32 bytes)
+   * @param pubkeyY - Y coordinate of the pubkey (32 bytes)
+   * @param pubkeyIndex - The index to install the pubkey at
+   * @returns ExecutionPayload for the install call
+   */
+  public async getInstallCall(
+    pubkeyX: Buffer,
+    pubkeyY: Buffer,
+    pubkeyIndex: Fr,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<ExecutionPayload> {
+    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.ecdsaK256Module,
+    )
+    const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+
+    // Convert pubkey bytes to Fr arrays
+    const xArray = Array.from(pubkeyX).map((b) => new Fr(BigInt(b)))
+    const yArray = Array.from(pubkeyY).map((b) => new Fr(BigInt(b)))
+
+    const installParams = padDeploymentArgs([...xArray, ...yArray, pubkeyIndex])
+
+    return contract.methods.install(installParams).request()
+  }
+
+  /**
+   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
+   *
+   * @param authenticatorAddress - The authenticator module address
+   * @param pubkeyIndex - The index of the pubkey to uninstall
+   * @returns ExecutionPayload for the uninstall call
+   */
+  public async getUninstallCall(
+    pubkeyIndex: Fr,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<ExecutionPayload> {
+    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.ecdsaK256Module,
+    )
+    const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+
+    return contract.methods.uninstall(pubkeyIndex.toBigInt()).request()
   }
 }
 

@@ -666,7 +666,11 @@ export class TokenService extends EventEmitter {
     if (!artifact) {
       throw new Error("Artifact not found")
     }
-    return await this.contractService.getContractWithArtifactAndAddress(address, this.wallet, artifact)
+    return await this.contractService.getContractWithArtifactAndAddress(
+      address,
+      this.wallet,
+      artifact,
+    )
   }
 
   public async fetchTokenInformation(token: Token | string) {
@@ -717,49 +721,23 @@ export class TokenService extends EventEmitter {
   private async getTokenName(tokenAddress: AztecAddress): Promise<string> {
     const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
-    // Handle different wallet types
-    if (this.account instanceof ObsidionAccountWithSecretKey) {
-      // For AccountWallet, use simulatePublicCall
-      const tokenNameFunctionSignature = "name()"
-      const tokenNameFr = await simulatePublicCall(
-        this.account,
-        artifact,
-        tokenNameFunctionSignature,
-        tokenAddress,
-        [],
-      )
-      if (!tokenNameFr || !tokenNameFr[0] || !tokenNameFr[0][0]) {
-        throw new Error("Failed to get token name")
-      }
-      const pretokenName = tokenNameFr[0][0]
-      const tokenName = readFieldCompressedString(pretokenName as Fr)
-
-      // Convert hex encoded string to normal characters if it's a hex string
-      return tokenName
-    } else {
-      try {
-        await this.contractService.registerContractWithAddress(tokenAddress)
-      } catch (error) {
-        console.error("Error registering token contract:", error)
-      }
-
-      // For regular AccountWallet, use contract instance
-      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
-      if (!tokenInstance) {
-        throw new Error("Token instance not found")
-      }
-      try {
-        // Use contract methods directly
-        const tokenNameFr = await tokenInstance.methods.name().simulate({
-          from: this.account.getAddress(),
-        })
-        const tokenName = readFieldCompressedString(tokenNameFr)
-        return tokenName
-      } catch (error) {
-        console.error("Error getting token name:", error)
-        throw error
-      }
+    // For AccountWallet, use simulatePublicCall
+    const tokenNameFunctionSignature = "name()"
+    const tokenNameFr = await simulatePublicCall(
+      this.wallet,
+      artifact,
+      tokenNameFunctionSignature,
+      tokenAddress,
+      [],
+    )
+    if (!tokenNameFr || !tokenNameFr[0] || !tokenNameFr[0][0]) {
+      throw new Error("Failed to get token name")
     }
+    const pretokenName = tokenNameFr[0][0]
+    const tokenName = readFieldCompressedString(pretokenName as Fr)
+
+    // Convert hex encoded string to normal characters if it's a hex string
+    return tokenName
   }
 
   /**
@@ -768,49 +746,22 @@ export class TokenService extends EventEmitter {
   private async getTokenSymbol(tokenAddress: AztecAddress): Promise<string> {
     const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
-    // Handle different wallet types
-    if (this.account instanceof ObsidionAccountWithSecretKey) {
-      // For AccountWallet, use simulatePublicCall
-      const tokenSymbolFunctionSignature = "symbol()"
-      const tokenSymbolFr = await simulatePublicCall(
-        this.account,
-        artifact,
-        tokenSymbolFunctionSignature,
-        tokenAddress,
-        [],
-      )
+    const tokenSymbolFunctionSignature = "symbol()"
+    const tokenSymbolFr = await simulatePublicCall(
+      this.wallet,
+      artifact,
+      tokenSymbolFunctionSignature,
+      tokenAddress,
+      [],
+    )
 
-      if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
-        throw new Error("Failed to get token symbol")
-      }
-      const pretokenSymbol = tokenSymbolFr[0][0]
-      const tokenSymbol = readFieldCompressedString(pretokenSymbol as Fr)
-      // Convert hex encoded string to normal characters if it's a hex string
-      return tokenSymbol
-    } else {
-      try {
-        await this.contractService.registerContractWithAddress(tokenAddress)
-      } catch (error) {
-        console.error("Error registering token contract:", error)
-      }
-
-      // For regular AccountWallet, use contract instance
-      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
-      if (!tokenInstance) {
-        throw new Error("Token instance not found")
-      }
-      try {
-        // Use contract methods directly
-        const tokenSymbolFr = await tokenInstance.methods.symbol().simulate({
-          from: this.account.getAddress(),
-        })
-        const tokenSymbol = readFieldCompressedString(tokenSymbolFr)
-        return tokenSymbol
-      } catch (error) {
-        console.error("Error getting token symbol:", error)
-        throw error
-      }
+    if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
+      throw new Error("Failed to get token symbol")
     }
+    const pretokenSymbol = tokenSymbolFr[0][0]
+    const tokenSymbol = readFieldCompressedString(pretokenSymbol as Fr)
+    // Convert hex encoded string to normal characters if it's a hex string
+    return tokenSymbol
   }
 
   /**
@@ -819,42 +770,17 @@ export class TokenService extends EventEmitter {
   private async getTokenDecimals(tokenAddress: AztecAddress): Promise<number> {
     const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
-    // Handle different wallet types
-    if (this.account instanceof ObsidionAccountWithSecretKey) {
-      // For AccountWallet, use simulatePublicCall
-      const tokenDecimalsFunctionSignature = "decimals()"
-      const tokenDecimalsFr = await simulatePublicCall(
-        this.account,
-        artifact,
-        tokenDecimalsFunctionSignature,
-        tokenAddress,
-        [],
-      )
-      if (!tokenDecimalsFr) throw new Error("Failed to get token decimals")
-      const tokenDecimals = tokenDecimalsFr.toString()
-      return parseInt(tokenDecimals)
-    } else {
-      try {
-        await this.contractService.registerContractWithAddress(tokenAddress)
-      } catch (error) {
-        console.error("Error registering token contract:", error)
-      }
-      // For regular AccountWallet, use contract instance
-      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
-      if (!tokenInstance) {
-        throw new Error("Token instance not found")
-      }
-      try {
-        // Use contract methods directly
-        const tokenDecimals = await tokenInstance.methods.decimals().simulate({
-          from: this.account.getAddress(),
-        })
-        return parseInt(tokenDecimals)
-      } catch (error) {
-        console.error("Error getting token decimals:", error)
-        throw error
-      }
-    }
+    const tokenDecimalsFunctionSignature = "decimals()"
+    const tokenDecimalsFr = await simulatePublicCall(
+      this.wallet,
+      artifact,
+      tokenDecimalsFunctionSignature,
+      tokenAddress,
+      [],
+    )
+    if (!tokenDecimalsFr) throw new Error("Failed to get token decimals")
+    const tokenDecimals = tokenDecimalsFr.toString()
+    return parseInt(tokenDecimals)
   }
 
   public async getBalances(
@@ -975,7 +901,7 @@ export class TokenService extends EventEmitter {
 
         const rawPublicBalance = BigInt(
           (
-            await simulatePublicCall(userAccount, artifact, functionSignature, tokenAddress, args)
+            await simulatePublicCall(this.wallet, artifact, functionSignature, tokenAddress, args)
           ).toString(),
         )
 

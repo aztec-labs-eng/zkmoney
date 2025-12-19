@@ -1,4 +1,4 @@
-import { ProvenTx, TestWallet } from "@aztec/test-wallet/server"
+import { TestWallet } from "@aztec/test-wallet/server"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -24,12 +24,14 @@ import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/pay
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/foundation/fields"
-import { AccountManager, Aliased, SendOptions, UserFeeOptions } from "@aztec/aztec.js/wallet"
+import { AccountManager, Aliased } from "@aztec/aztec.js/wallet"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
-import { TxExecutionRequest, TxProvingResult } from "@aztec/stdlib/tx"
+import { FunctionCall } from "@aztec/stdlib/abi"
+import { createTxFromPublicCalls } from "../utils/index.js"
+import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 
 export type CreateObsidionAccountWalletOptions = {
   salt?: Salt
@@ -42,6 +44,13 @@ export type GetObsidionAccountWalletOptions = {
   register?: boolean
 }
 
+/**
+ * ObsidionWallet is a wallet that can be used to interact with the Obsidion protocol.
+ * TEMP: It extends the TestWallet class (FOR NOW) from the aztec-test-wallet package.
+ * It acts as a wrapper to the PXE and AztecNode.
+ * It also serves as account factory and manager.
+ * It also serves as autehtnicator service registry,
+ */
 export class ObsidionWallet extends TestWallet {
   // Service registry for authenticator services
   private authenticatorServices: Map<AUTH_TYPE, ObsidionAuthenticatorService> = new Map()
@@ -84,6 +93,7 @@ export class ObsidionWallet extends TestWallet {
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
     // Check for React Native or browser environments first, since process can be polyfilled
+    // TODO: this is ugly, need to find a better way to detect the environment
     const isReactNative = typeof navigator !== "undefined" && navigator.product === "ReactNative"
     const isBrowser = typeof window !== "undefined" && !isReactNative
     const isNodeJS = !isReactNative && !isBrowser
@@ -149,7 +159,6 @@ export class ObsidionWallet extends TestWallet {
         await this.aztecNode.getNodeInfo(),
       ),
       secretKey,
-      this.aztecNode,
       await obsidionAccountContractClass.getContractArtifact(),
       SALT,
     )
@@ -210,7 +219,6 @@ export class ObsidionWallet extends TestWallet {
       this,
       new ObsidionAccountInterface(authenticator, compAddress, await this.aztecNode.getNodeInfo()),
       secretKey,
-      this.aztecNode,
       await obsidionAccountContractClass.getContractArtifact(),
       salt,
     )
@@ -313,4 +321,22 @@ export class ObsidionWallet extends TestWallet {
 
     return undefined
   }
+
+  async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
+    // avoid unnecessary calls to node
+    if (calls.length === 0) {
+      return []
+    }
+
+    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls)
+    const result = await this.aztecNode.simulatePublicCalls(tx)
+    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
+    return returnValues
+  }
+
+  private _nodeInfo = lazyValue(async () => {
+    const info = await this.aztecNode.getNodeInfo()
+    const blockHeader = (await this.aztecNode.getBlockHeader())!
+    return { info, blockHeader }
+  })
 }

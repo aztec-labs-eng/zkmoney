@@ -22,6 +22,7 @@ import { Tx } from "@aztec/stdlib/tx"
 import { ClientIvcProof } from "@aztec/stdlib/proofs"
 import { PrivateKernelTailCircuitPublicInputs } from "@aztec/stdlib/kernel"
 import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
+import { ObsidionWallet } from "../obsidion/index.js"
 
 /**
  * Extracts the method name from a function signature
@@ -36,7 +37,7 @@ export function extractMethodName(functionSignature: string): string {
 }
 
 export async function simulatePublicCall(
-  account: ObsidionAccountWithSecretKey,
+  wallet: ObsidionWallet,
   artifact: ContractArtifact,
   functionSignature: string,
   contractAddress: AztecAddress,
@@ -58,7 +59,7 @@ export async function simulatePublicCall(
     args: [...args],
     returnTypes: artifactDestructure.returnTypes,
   }
-  const result = await account.simulatePublicCalls([call])
+  const result = await wallet.simulatePublicCalls([call])
   return result
 }
 

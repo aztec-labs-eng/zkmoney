@@ -98,19 +98,19 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     //deploy token
 
     // Verify the zkID was added correctly
-    const isValid = await identityRegistryService.is_valid_zkID(user, zkID)
+    const isValid = await identityRegistryService.is_valid_zkID(zkID)
 
     expect(isValid).toBe(true)
     console.log("ZkID is valid in the registry:", isValid)
 
     // Verify address mapping
-    const address = await identityRegistryService.get_address_from_zkID(user, zkID)
+    const address = await identityRegistryService.get_address_from_zkID(zkID)
 
     expect(address).toEqual(user.getAddress())
     console.log("Address from zkID matches user address:", address.toString())
 
     // Verify zkID mapping
-    const retrievedZkID = await identityRegistryService.get_zkID_from_address(user)
+    const retrievedZkID = await identityRegistryService.get_zkID_from_address(user.getAddress())
 
     expect(retrievedZkID).toEqual(BigInt(zkID))
     console.log("ZkID from address matches expected zkID:", retrievedZkID.toString())
@@ -124,7 +124,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     }
 
     // First verify the zkID is still in the registry
-    const isValidBefore = await identityRegistryService.is_valid_zkID(user, zkID)
+    const isValidBefore = await identityRegistryService.is_valid_zkID(zkID)
 
     expect(isValidBefore).toBe(true)
     console.log("ZkID is valid before removal:", isValidBefore)
@@ -146,7 +146,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     // await sendEmptyTxs(user, pxe, 3)
 
     // Verify the zkID was removed
-    const isValidAfter = await identityRegistryService.is_valid_zkID(user, zkID)
+    const isValidAfter = await identityRegistryService.is_valid_zkID(zkID)
 
     expect(isValidAfter).toBe(false)
     console.log("ZkID is valid after removal:", isValidAfter)
