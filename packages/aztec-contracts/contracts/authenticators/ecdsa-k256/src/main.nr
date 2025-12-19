@@ -28,14 +28,11 @@ contract EcdsaK256Module {
     }
 
     #[external("private")]
-    fn install(keys: [Field; INSTALL_KEYS_LEN]) {
+    fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {
         debug_log("[EcdsaK256Module] install...");
         let sender = context.msg_sender().unwrap();
-        // debug_log_format("keys {}", keys);
 
         // extract the public key from the witness and construct the note
-        let (pub_key_x, pub_key_y) = extract_pubkeys_32(keys);
-        let pubkey_index = keys[PUBKEY_INDEX_INDEX_IN_INSTALL_KEYS];
         debug_log_format("install.pubkey_index: {}", [pubkey_index]);
 
         // pubkey_index 0 is reserved for lazy validation.
@@ -67,9 +64,12 @@ contract EcdsaK256Module {
 
         let id = get_signing_pubkey_id(this_address, sender, pubkey_index);
 
+        // indirect way of assertion that bliocks uninstallation of lazy-mode pubkey
+        // if no other pubkey is installed. if it still doesn't exist, this will revert.
+        storage.id_to_public_keys.at(get_signing_pubkey_id(this_address, sender, 1)).get_note();
+
         EcdsaK256Module::at(this_address)._nullify_public_key(id).enqueue(&mut context);
 
-        debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         debug_log("[EcdsaK256Module] uninstall done");
     }
 
@@ -157,7 +157,6 @@ contract EcdsaK256Module {
         ret
     }
 
-
     #[external("public")]
     fn assert_pubkey_not_nullified(id: Field) {
         debug_log("[EcdsaK256Module] assert_pubkey_not_nullified...");
@@ -197,13 +196,13 @@ contract EcdsaK256Module {
     }
 
     /// Returns the pubkey index for a specific pubkey, or 0 if not found.
-    /// Scans indices 1..30 to find a matching pubkey.
+    /// Scans indices 1..100 to find a matching pubkey.
     /// Returns 0 if the pubkey is not installed (0 indicates not found, since 0 is reserved for lazy).
     #[external("utility")]
     unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
         let mut _pubkey_index = 0;
 
-        for i in 0..10 as u16 {
+        for i in 0..100 as u16 {
             // debug_log_format("i: {}", [i.to_field()]);
             let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
             // debug_log_format("id: {}", [id.to_field()]);
@@ -212,11 +211,11 @@ contract EcdsaK256Module {
 
             // Check if this slot is initialized
             if (is_initialized) {
-
-            let pubkey_note = storage.id_to_public_keys.at(id).view_note();
-                if ((pubkey_note.x[0] == pubkey_x[0]) & (pubkey_note.y[0] == pubkey_y[0])) {
-                    _pubkey_index = i as Field;
-                    break;
+                let pubkey_note = storage.id_to_public_keys.at(id).view_note();
+                let is_match = compare_pubkeys(pubkey_note, pubkey_x, pubkey_y);
+                if is_match {
+                   _pubkey_index = i as Field;
+                   break;
                 }
             }
         }
@@ -236,5 +235,20 @@ contract EcdsaK256Module {
     fn get_signing_pubkey_id(this: AztecAddress, account: AztecAddress, pubkey_index: Field) -> Field {
         // debug_log("get_signing_pubkey_id...");
         poseidon2_hash_with_separator([this.to_field(), account.to_field(), pubkey_index], SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR)
+    }
+
+    #[contract_library_method]
+    fn compare_pubkeys(pubkey_note: EcdsaPublicKeyNote, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> bool {
+        let mut is_match = true;
+        
+        for i in 0..32 {
+            if pubkey_note.x[i] != pubkey_x[i] {
+                is_match = false;
+            }
+            if pubkey_note.y[i] != pubkey_y[i] {
+                is_match = false;
+            }
+        }
+        is_match
     }
 }

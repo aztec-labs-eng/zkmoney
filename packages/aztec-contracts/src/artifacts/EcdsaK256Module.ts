@@ -147,8 +147,13 @@ export class EcdsaK256ModuleContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** install(keys: array) */
-    install: ((keys: FieldLike[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+    /** install(pub_key_x: array, pub_key_y: array, pubkey_index: field) */
+    install: ((
+      pub_key_x: (bigint | number)[],
+      pub_key_y: (bigint | number)[],
+      pubkey_index: FieldLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
 
     /** is_nullified(id: field) */
     is_nullified: ((id: FieldLike) => ContractFunctionInteraction) &

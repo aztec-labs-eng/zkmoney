@@ -19,7 +19,7 @@ pub struct RecoveryAuthWitness {
 }
 
 
-impl WebauthnAuthWitness {
+impl RecoveryAuthWitness {
     fn deserialize(witness: [Field; MAX_WITNESS_LEN]) -> Self {
 
   

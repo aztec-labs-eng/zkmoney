@@ -13,7 +13,7 @@ mod recovery_note;
 // execute can only call install method. 
 
 #[aztec]
-contract RecoveryModule {
+contract MpkJwtRecoveryModule {
     use dep::aztec::{
         context::PrivateContext,
         macros::{functions::{external, view, internal}, storage::storage},
@@ -220,7 +220,7 @@ contract RecoveryModule {
         assert(timestamp < valid_until, "recovery proposal not executable");
     }
 
-    //enqueue a public check on the aud and jwk_id, see if cheaper can do this
+    // enqueue a public check on the aud and jwk_id, see if cheaper can do this
     #[external("public")]
     #[internal]
     fn _is_valid_jwk_id_and_aud(jwk_id: Field, aud_hash: Field) {
@@ -246,38 +246,57 @@ contract RecoveryModule {
     #[external("public")]
     #[view]
     fn is_nullified(id: Field) -> pub bool {
-        storage.id_to_nullified_public_keys.at(id).get_current_value()
+        storage.id_to_nullified_public_keys.at(id).read()
     }
 
+    /// Returns the next available pubkey index for an account.
+    /// Scans indices 1..30 and returns the first uninitialized slot.
+    /// Index 0 is reserved for lazy validation.
     #[external("utility")]
-    unconstrained fn get_next_recovery_index(account: AztecAddress) -> pub Field {
-        let mut next_recovery_index = 0;
+    unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
+        let mut latest_pubkey_index = 1;
+        // Scan indices 1 to 30 to find the first uninitialized slot
+        for i in 1..30 {
+            let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
+            if (!storage.id_to_public_keys.at(id).is_initialized()) {
+                // Found first uninitialized index
+               latest_pubkey_index = i as Field;
+               break;
+            }
+        }
+        // All slots 1-29 are used, return 30
+        latest_pubkey_index
+    }
 
-        for i in 0..100 {
-            let id = poseidon2([DOMAIN_SEPARATOR, account.to_field(), i]);
-            let recovery_note = storage.id_to_recovery_notes.at(id).view_note();
-            if (!recovery_note.is_initialized()) {
-                // if empty recovery note appears, set it to the latest recovery index
-                next_recovery_index = i;
-                break;
+    /// Returns the pubkey index for a specific pubkey, or 0 if not found.
+    /// Scans indices 1..30 to find a matching pubkey.
+    /// Returns 0 if the pubkey is not installed (0 indicates not found, since 0 is reserved for lazy).
+    #[external("utility")]
+    unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
+        let mut _pubkey_index = 0;
+
+        for i in 0..10 as u16 {
+            // debug_log_format("i: {}", [i.to_field()]);
+            let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
+            // debug_log_format("id: {}", [id.to_field()]);
+            let is_initialized = storage.id_to_public_keys.at(id).is_initialized();
+            // debug_log_format("is_initialized: {}", [is_initialized.to_field()]);
+
+            // Check if this slot is initialized
+            if (is_initialized) {
+
+            let pubkey_note = storage.id_to_public_keys.at(id).view_note();
+                if ((pubkey_note.x[0] == pubkey_x[0]) & (pubkey_note.y[0] == pubkey_y[0])) {
+                    _pubkey_index = i as Field;
+                    break;
+                }
             }
         }
 
-        next_recovery_index
-    }   
-
-    // get the id from the pubkey_index
-    unconstrained fn get_id(account: AztecAddress, recovery_index: Field) -> pub Field {
-        poseidon2([DOMAIN_SEPARATOR, account.to_field(), recovery_index])
-    }
-
-    unconstrained fn get_recovery_note(account: AztecAddress, recovery_index: Field) -> pub RecoveryNote {
-        let id = poseidon2([DOMAIN_SEPARATOR, account.to_field(), recovery_index]);
-        storage.id_to_recovery_notes.at(id).view_note()
+        // Pubkey not found, return 0 to indicate not installed
+        _pubkey_index
     }
 }
-
-
 
 
 pub extract_recovery_info(keys: [Field; INSTALL_KEYS_LEN]) -> pub (Field, Field, Field, Field, Field) {

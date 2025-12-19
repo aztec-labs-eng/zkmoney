@@ -306,12 +306,10 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
 
     // Convert pubkey bytes to Fr arrays
-    const xArray = Array.from(pubkeyX).map((b) => new Fr(BigInt(b)))
-    const yArray = Array.from(pubkeyY).map((b) => new Fr(BigInt(b)))
+    const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
+    const yArray = Array.from(pubkeyY).map((b) => BigInt(b))
 
-    const installParams = padDeploymentArgs([...xArray, ...yArray, pubkeyIndex])
-
-    return contract.methods.install(installParams).request()
+    return contract.methods.install(xArray, yArray, pubkeyIndex).request()
   }
 
   /**

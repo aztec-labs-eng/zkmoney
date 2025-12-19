@@ -169,6 +169,7 @@ pub contract ObsidionAccount {
 
     // with lazy validation, we can't block validation from going to authenticator w/ this disabled flag.
     // but its fine cuz whether or not lazy validation is disabled will be checked in auth mod side.
+    // documentation should clearly states that user should call "uninstall(0)" to disable lazy validation.
     #[external("public")]
     fn disable_authenticator(authenticator: AztecAddress) {
         assert(
@@ -177,6 +178,16 @@ pub contract ObsidionAccount {
         );
         let id = get_authenticator_id(context.this_address(), authenticator);
         storage.disabled_authenticators.at(id).write(true);
+    }
+
+    #[external("public")]
+    fn reenable_authenticator(id: Field) {
+       assert(
+           context.msg_sender().unwrap() == context.this_address(),
+           "only obsidion account can reenable authenticator",
+       );
+       // Just flip the disabled flag back to false
+       storage.disabled_authenticators.at(id).write(false);
     }
 
     #[external("public")]
