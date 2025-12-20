@@ -34,15 +34,23 @@ impl Hash for AppPayload {
 
 impl AppPayload {
 
-    // Executes all private and public calls
+    /// Executes all calls in `function_calls` (indices 0..ACCOUNT_MAX_CALLS-1).
+    ///
+    /// Note: In the account refactor, index 0 is optionally treated as a "setup call"
+    /// (fee payment / sponsorship) when the account decides `after_setup = true`.
     pub fn execute_calls(self, context: &mut PrivateContext) {
         for call in self.function_calls {
             Self::_execute_call(context, call);
         }
     }
 
-    // This method is supposed be called after setup phase.
-    // If end_setup() is called during this execution, the tx will simply fail. 
+    /// Executes calls in the "app phase", skipping index 0.
+    ///
+    /// The account uses this after it has executed the setup call (index 0) and run
+    /// its `after_setup(...)` hook (which may commit authwit-related state).
+    ///
+    /// WARNING: If any of these calls attempts to call `context.end_setup()` again,
+    /// the transaction will fail.
     pub fn execute_calls_app_phase(self, context: &mut PrivateContext) {
         // Execute calls starting from index 1 (skip the setup call at index 0).
         for i in 1..ACCOUNT_MAX_CALLS {
@@ -51,13 +59,14 @@ impl AppPayload {
         }
     }
 
-    // Executes the first call (setup call)
+    /// Executes the first call (index 0), intended to be the "setup call".
+    ///
+    /// Convention: this call should end the setup phase (directly or indirectly),
+    /// e.g. by invoking FeeJuice claim / an FPC fee entrypoint / sponsorship.
     pub fn execute_setup_call(
         self, 
         context: &mut PrivateContext
     ) {
-        // assume the first call has context.end_setup() at the end.
-        // typically, claim() on FeeJuice, fee_entrypoint_private() on FPC, and sponsor_unconditionally() on SponsoredFPC. 
         Self::_execute_call(context, self.function_calls[0]);
     }
 
