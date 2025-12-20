@@ -38,6 +38,21 @@ pub contract ObsidionAccount {
     struct Storage<Context> {
         enabled_authenticators: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
         disabled_authenticators: Map<Field, PublicMutable<bool, Context>, Context>,
+        /// Stores committed meta_payloads_hashes for verify_private_authwit validation.
+        /// 
+        /// ## Purpose
+        /// 
+        /// When entrypoint_with_intent commits a meta_payloads_hash here, verify_private_authwit
+        /// can later check that the intent was authorized as part of this transaction.
+        /// 
+        /// ## Security: Partial Replay Resistance
+        /// 
+        /// If a malicious upgraded contract tries to call verify_private_authwit with an old
+        /// authorization, the attack fails due to **private state isolation**:
+        /// - These notes are encrypted with the owner's viewing key
+        /// - An attacker's PXE cannot read them → get_note() fails
+        /// 
+        /// Note: Full tx replay is not a concern (protocol tx_nonce + signing key required).
         used_meta_payloads_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
     }
 
@@ -46,8 +61,8 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] entrypoint...");
 
         let this_address = context.this_address();
-       // Safety: set_sender_for_tags is used to set the sender for note tagging
-        unsafe { set_sender_for_tags(this_address) };
+
+        set_sender(this_address);
 
         let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
         let actions = AccountActions::init(&mut context, combined_payload_hash, is_valid_impl);
@@ -60,10 +75,7 @@ pub contract ObsidionAccount {
     fn entrypoint_lazy(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint_lazy...");
 
-        // NOTE: this must be at the top, otherwise it fails with an error below
-        // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
-        // Safety: set_sender_for_tags is used to set the sender for note tagging
-        unsafe { set_sender_for_tags(context.this_address()) };
+        set_sender(context.this_address());
 
         let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
         let actions_lazy = AccountActionsLazy::init(&mut context, combined_payload_hash);
@@ -72,6 +84,24 @@ pub contract ObsidionAccount {
         debug_log("entrypoint_lazy done !");
     }
 
+    /// Account entrypoint with authwit (authorization witness) support.
+    /// 
+    /// Use this entrypoint when executing transactions that include calls to contracts
+    /// requiring authorization (e.g., token transfers where the token contract calls
+    /// verify_private_authwit to verify the account approved the transfer).
+    /// 
+    /// ## Flow
+    /// 
+    /// 1. Compute meta_payloads_hash binding app_payload + all intent_hashes
+    /// 2. Commit meta_payloads_hash to storage (for verify_private_authwit to check)
+    /// 3. Verify user's signature on meta_payloads_hash
+    /// 4. Execute app_payload calls (which may call verify_private_authwit)
+    /// 
+    /// ## Parameters
+    /// 
+    /// - `intent_hashes`: Up to 4 authwit message hashes that this tx authorizes.
+    ///   Each is a hash of (consumer, chain_id, version, inner_hash).
+    ///   Unused slots should be 0.
     #[external("private")]
     fn entrypoint_with_intent(
         app_payload: AppPayload,
@@ -82,15 +112,18 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
         let meta_payloads_hash = _entrypoint_with_intent(&mut context,  storage, app_payload, intent_hashes, false);
 
-        // 3. verify authwit, execute payloads, push nullifier
+        // Non-lazy: verify signature BEFORE executing payload
         let actions = AccountActions::init(&mut context, meta_payloads_hash, is_valid_impl);
-        // let id = actions._entrypoint(app_payload, fee_payment_method, cancellable);
         actions._entrypoint(app_payload, fee_payment_method, cancellable);
-
 
         debug_log("entrypoint_with_intent done !");
     }
 
+    /// Lazy validation variant of entrypoint_with_intent.
+    /// 
+    /// Same as entrypoint_with_intent, but signature verification happens AFTER
+    /// payload execution. This is useful for scenarios where the signing key
+    /// needs to be derived from information only available during execution.
     #[external("private")]
     fn entrypoint_with_intent_lazy(
         app_payload: AppPayload,
@@ -101,51 +134,125 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] entrypoint_with_intent_lazy...");
         let meta_payloads_hash = _entrypoint_with_intent(&mut context, storage, app_payload, intent_hashes, true);
 
-        // 3. validate lazily (loads witness once), execute payloads, post-exec pubkey check, push nullifier
+        // Lazy: validate AFTER executing payload
         let actions_lazy = AccountActionsLazy::init(&mut context, meta_payloads_hash);
         actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
 
         debug_log("entrypoint_with_intent_lazy done !");
     }
 
+    /// Internal helper for entrypoint_with_intent and entrypoint_with_intent_lazy.
+    /// 
+    /// ## Design Rationale: Single-Signature Authorization
+    /// 
+    /// The meta_payloads_hash combines app_payload and intent_hashes so users only need
+    /// to sign ONCE instead of signing separately for the transaction and each authwit.
+    /// 
+    /// `meta_payloads_hash = H(is_lazy_flag, app_payload.hash(), intent_hashes[0..4])`
+    /// 
+    /// This function commits the hash to storage BEFORE payload execution, so
+    /// verify_private_authwit can later validate that intents were authorized.
+    /// 
+    /// ## Security: Partial Replay Resistance
+    /// 
+    /// If a malicious upgraded contract calls verify_private_authwit with old authorization:
+    /// - The storage check requires reading `used_meta_payloads_hashes`
+    /// - These notes are encrypted with the victim's viewing key (private state)
+    /// - Attacker's PXE doesn't have victim's notes → get_note() fails
+    /// - Additional layer: spending assets requires victim's nullifier key
+    /// 
+    /// Note: Full tx replay is not a concern (protocol tx_nonce + signing key required).
     #[contract_library_method]
     fn _entrypoint_with_intent(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, app_payload: AppPayload, intent_hashes: [Field; 4], is_lazy: bool) -> Field {
 
-        // NOTE: this must be at the top, otherwise it fails with an error below
-        // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
-        // Safety: set_sender_for_tags is used to set the sender for note tagging
         let this_address = context.this_address();
-        unsafe { set_sender_for_tags(this_address) };
+        set_sender(this_address);
 
-        // 1. compute meta_payloads_hash (lazy)
+        // 1. Compute meta_payloads_hash binding the payload and all intents together
         let meta_payloads_hash = compute_meta_payloads_hash(is_lazy, app_payload, intent_hashes);
         debug_log_format("entrypoint_with_intent_lazy.meta_payloads_hash: {}", [meta_payloads_hash]);
 
-        // 2. store for verify_private_authwit()
+        // 2. Pre-commit to storage for verify_private_authwit() to validate against.
+        // This runs in the setup phase (non-revertible), ensuring the commitment exists
+        // before any app-phase calls to verify_private_authwit occur.
+        // 
+        // PrivateImmutable provides replay protection: same meta_payloads_hash cannot be
+        // re-initialized, so the same transaction cannot be replayed.
         let bool_note = BoolNote::new(true, this_address);
         storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(bool_note).emit(
             this_address,
             MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
 
-        // Prevent replay of this entire operation. so no replay attack is possible.
-        context.push_nullifier(meta_payloads_hash);
-
         meta_payloads_hash
     }
 
+    /// Verifies that the caller (msg_sender) is authorized to perform the action specified by `inner_hash`.
+    /// 
+    /// ## How It Works
+    /// 
+    /// This function acts as an approval checker for external contracts (similar to ERC20 approval).
+    /// When a contract (e.g., Token) needs to verify authorization, it calls this function.
+    /// 
+    /// 1. Computes `message_hash = H(msg_sender, chain_id, version, inner_hash)` 
+    /// 2. Loads capsule data and verifies `message_hash` exists (intent was authorized)
+    /// 3. Recomputes `meta_payloads_hash` from capsule data
+    /// 4. Verifies this hash was committed to storage by _entrypoint_with_intent
+    /// 
+    /// ## Security: Partial Replay Resistance
+    /// 
+    /// If a malicious upgraded contract tries to call this with old authorization:
+    /// 
+    /// - `get_note()` reads from `used_meta_payloads_hashes` (private state)
+    /// - These notes are encrypted with the victim's viewing key
+    /// - Attacker's PXE doesn't have victim's notes → get_note() fails
+    /// - Even if called during victim's tx, capsule is controlled by entrypoint
+    ///   and won't contain old message_hash
+    /// - Additional layer: spending assets requires victim's nullifier key
+    /// 
+    /// ## Why #[view]
+    /// 
+    /// Protocol spec requires this to be a view function (static call).
+    /// Static calls cannot emit nullifiers, but private state isolation provides
+    /// sufficient security.
+    /// 
+    /// @param inner_hash The hash representing the action being authorized
+    /// @return IS_VALID_SELECTOR if authorized, reverts otherwise
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         debug_log("[ObsidionAccount] verify_private_authwit()...");
-        // No branching here: the entrypoints pre-commit `meta_payloads_hash` to storage.
+        
+        // Reconstruct meta_payloads_hash from the capsule and inner_hash.
+        // This will revert if the message_hash (derived from inner_hash + msg_sender)
+        // is not found in the capsule, meaning the intent was never authorized.
         let meta_payloads_hash = compute_meta_payloads_hash_from_inner_hash(&mut context, inner_hash);
         debug_log_format("verify_private_authwit.meta_payloads_hash: {}", [meta_payloads_hash]);
 
+        // Verify the meta_payloads_hash was committed by _entrypoint_with_intent.
+        // This read will fail if:
+        // - The note doesn't exist (never committed), or
+        // - The caller's PXE doesn't have access to the note (private state isolation)
         let authwit_exists = storage.used_meta_payloads_hashes.at(meta_payloads_hash).get_note();
 
-        // NOTE: effectively this is pointless check cuz get_note() would fail if note doesn't exist. should remove ig.
+        // NOTE: get_note() already reverts if note doesn't exist, making this check redundant.
+        // Kept for explicit error messaging.
         assert(authwit_exists.boolean, "Meta payloads hash not found");
+
+        // Potential additional defense ideas:
+        // 1: push_nullifier(meta_payloads_hash) here. ( if aztec team decides to remove view function restriction )
+        // 2: read revoked_meta_payloads_hashes storage of DelayedPublicMutable.
+
+        // in attack scenario
+        // used meta hash is already here
+        // then if note exists, fail
+        // then ahh, if not it'll fail. 
+        // but the drawback of using delayed pub mut is 1) need deployment and 2) has to deal with delay.
+
+        // push_nullifier outside
+        // => doesn't prevent anything in partial replay scneario.
+        // non-state-write checks should happen in verify_private_authwit.
+
 
         IS_VALID_SELECTOR
     }
@@ -254,6 +361,14 @@ pub contract ObsidionAccount {
             [account.to_field(), authenticator.to_field()],
             AUTHENTICATOR_ID_DOMAIN_SEPARATOR,
         )
+    }
+
+    // NOTE: this must be at the beggining of entrypoint methods, otherwise it fails with an error below
+    // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
+    #[contract_library_method]
+    fn set_sender(account: AztecAddress) {
+        // Safety: set_sender_for_tags is used to set the sender for note tagging
+        unsafe { set_sender_for_tags(account) };
     }
 
     // #[external("private")]

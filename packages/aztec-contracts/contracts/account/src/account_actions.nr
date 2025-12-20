@@ -1,3 +1,48 @@
+//! # Account Actions - Single-Signature Authwit Flow
+//!
+//! This module implements the authorization witness (authwit) flow for ObsidionAccount.
+//! 
+//! ## Design Rationale
+//! 
+//! **Primary Goal: Reduce User Signatures**
+//! 
+//! Before this design, users had to sign TWICE per transaction with authwits:
+//! 1. Sign the app_payload hash (main transaction)
+//! 2. Sign each authwit hash (e.g., token transfer authorization)
+//! 
+//! With `meta_payloads_hash`, users sign ONCE:
+//! - `meta_payloads_hash = H(lazy_flag, app_payload.hash(), intent_hashes[...])`
+//! - One signature covers both the transaction and all authwit authorizations
+//! 
+//! **Side Effect: Authorization Binding**
+//! 
+//! By combining app_payload and intent_hashes into one signed hash, the signature
+//! cryptographically proves which authwits the user approved for this transaction.
+//! 
+//! ## Security: Partial Replay Attack Resistance
+//! 
+//! The main security concern is a **malicious upgraded contract** trying to reuse
+//! old authwit authorization:
+//! 
+//! - A contract (e.g., DepositContract) was previously authorized
+//! - The contract gets upgraded to malicious code  
+//! - Attacker calls verify_private_authwit with old authorization
+//! 
+//! **Defense: Private State Isolation**
+//! - `used_meta_payloads_hashes` notes are encrypted with victim's viewing key
+//! - Attacker's PXE cannot read victim's notes → get_note() fails
+//! - Even if called during victim's transaction, capsule is controlled by entrypoint
+//! - Additional layer: spending assets requires victim's nullifier key
+//! 
+//! Note: Full tx replay is not a concern due to protocol-level tx_nonce uniqueness
+//! and the requirement for attacker to possess signing keys.
+//! 
+//! ## Key Components
+//! 
+//! - `meta_payloads_hash`: Combined hash for single-signature authorization
+//! - `used_meta_payloads_hashes`: PrivateImmutable storage for verification
+//! - `capsule`: Client-side data containing intent hashes
+
 use dep::aztec::{
     authwit::{auth::compute_authwit_message_hash, entrypoint::app::AppPayload},
     context::PrivateContext,
@@ -16,9 +61,18 @@ use dep::authenticator_interface::Authenticator;
 use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
 use crate::ObsidionAccount;
 
-global CAPSULE_SLOT: Field = 1234; // should be keccak256(obsidion_account_authwit)
+/// Capsule slot for storing authwit-related data.
+/// The capsule is populated by the account entrypoint and read by verify_private_authwit.
+/// Format: [lazy_flag, app_payload_hash, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
+global CAPSULE_SLOT: Field = 1234; // TODO: should be keccak256("obsidion_account_authwit")
+
+/// Flag value for lazy validation mode (signature verified after payload execution)
 global LAZY_VALIDATION_FLAG: Field = 0;
+
+/// Maximum number of intent hashes (authwits) that can be authorized in a single transaction
 global INTENT_HASHES_LEN: u32 = 4;
+
+/// Flag value for non-lazy validation mode (signature verified before payload execution)
 global NOT_LAZY_VALIDATION_FLAG: Field = 1;
 
 pub struct AccountFeePaymentMethodOptionsEnum {
@@ -112,7 +166,8 @@ pub fn _entrypoint_inner(context: &mut PrivateContext, app_payload: AppPayload, 
         // Decided to use public mutabe state instead of delayed public mutable 
         // cuz delayed public mutable may cause invalid txs due to expiry, as well as delay undermines UX a lot for delegation/recovery modules.
         debug_log("calling assert_pubkey_not_nullified...");
-        Authenticator::at(witness.authmod_address).assert_pubkey_not_nullified(id).enqueue_incognito(context);
+        Authenticator::at(witness.authm
+        od_address).assert_pubkey_not_nullified(id).enqueue_incognito(context);
 
         id
 }
@@ -136,6 +191,35 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
     }
 }
 
+/// Computes the meta_payloads_hash for single-signature authorization.
+/// 
+/// ## Purpose
+/// 
+/// Combines app_payload and intent_hashes into one hash so users only sign once,
+/// instead of signing separately for the transaction and each authwit.
+/// 
+/// ## Structure
+/// 
+/// ```
+/// meta_payloads_hash = Poseidon2(
+///   [lazy_flag, app_payload.hash(), intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3],
+///   GENERATOR_INDEX__COMBINED_PAYLOAD
+/// )
+/// ```
+/// 
+/// ## Components
+/// 
+/// - `lazy_flag`: 0 for lazy validation, 1 for non-lazy
+/// - `app_payload.hash()`: Includes `tx_nonce` (unique per tx), all function calls, etc.
+/// - `intent_hashes[0..4]`: The outer hashes of authorized authwits (message_hash values)
+/// 
+/// By signing this combined hash, the user authorizes both the transaction payload
+/// AND all included authwits in a single signature operation.
+/// 
+/// @param is_lazy_validation Whether this is lazy validation mode
+/// @param app_payload The transaction's app payload containing all calls
+/// @param intent_hashes Array of authorized intent (authwit) message hashes
+/// @return The meta_payloads_hash for signing
 pub fn compute_meta_payloads_hash(
     is_lazy_validation: bool,
     app_payload: AppPayload,
@@ -144,9 +228,9 @@ pub fn compute_meta_payloads_hash(
     let mut hashes: [Field; 6] = [0; 6];
     // Index 0: lazy validation flag (0 = lazy, 1 = not lazy)
     hashes[0] = if is_lazy_validation { LAZY_VALIDATION_FLAG } else { NOT_LAZY_VALIDATION_FLAG };
-    // Index 1: app payload hash
+    // Index 1: app payload hash (includes unique tx_nonce)
     hashes[1] = app_payload.hash();
-    // Index 2-5: intent hashes
+    // Index 2-5: intent hashes (authorized authwit message hashes)
     for i in 0..INTENT_HASHES_LEN {
         hashes[2 + i] = intent_hashes[i];
     }
@@ -154,10 +238,52 @@ pub fn compute_meta_payloads_hash(
     poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
 }
 
+/// Reconstructs the meta_payloads_hash from an inner_hash during verify_private_authwit.
+/// 
+/// ## Purpose
+/// 
+/// When an external contract calls verify_private_authwit(inner_hash), this function
+/// reconstructs the original meta_payloads_hash to verify it was committed to storage.
+/// 
+/// ## Process
+/// 
+/// 1. Compute `message_hash = H(msg_sender, chain_id, version, inner_hash)`
+///    - This "silos" the inner_hash with the caller, ensuring only the intended
+///      consumer (msg_sender) can use this authorization
+/// 
+/// 2. Load capsule data: `[lazy_flag, app_hash, intent0, intent1, intent2, intent3]`
+///    - The capsule is populated by the account's entrypoint before payload execution
+///    - Contains the same data used to compute meta_payloads_hash in _entrypoint_with_intent
+/// 
+/// 3. Verify message_hash exists in the capsule (positions 2-5 are intent hashes)
+///    - If not found, the intent was never authorized → revert
+/// 
+/// 4. Recompute meta_payloads_hash from capsule data
+///    - This should match the hash committed to storage by _entrypoint_with_intent
+/// 
+/// ## Security: Capsule Manipulation Resistance
+/// 
+/// The capsule is loaded via `unsafe { capsules::load(...) }`, meaning the data is
+/// client-provided (from PXE). However, this doesn't enable attacks because:
+/// 
+/// 1. The caller controls their transaction's capsule data
+/// 2. But the subsequent storage check (`get_note()` in verify_private_authwit)
+///    validates against committed state
+/// 3. For the storage check to pass, a matching note must exist
+/// 4. That note can only be created by _entrypoint_with_intent with user's signature
+/// 
+/// An attacker injecting fake capsule data would fail at the storage check because
+/// the corresponding meta_payloads_hash was never committed.
+/// 
+/// @param context The private execution context
+/// @param inner_hash The inner hash representing the action being authorized
+/// @return The reconstructed meta_payloads_hash
 pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
     debug_log("action.compute_meta_payloads_hash_from_inner_hash()...");
-    // The `inner_hash` is "siloed" with the `msg_sender` to ensure that only it can consume the message.
-    // This ensures that contracts cannot consume messages that are not intended for them.
+    
+    // Compute message_hash by siloing inner_hash with msg_sender.
+    // This ensures only the intended contract (msg_sender) can consume this authorization.
+    // E.g., if Token contract is the msg_sender, only Token can verify this authwit.
     let message_hash = compute_authwit_message_hash(
         context.msg_sender().unwrap(),
         context.chain_id(),
@@ -167,18 +293,23 @@ pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, 
 
     debug_log_format("message_hash {}", [message_hash]);
 
-    // fetch the hashes through capsule
-    // concern: does pxe even clear used capsules stored at the same slot...?
-    // Safety: capsule data is validated below by checking message_hash existence
+    // Load capsule data populated by the account's entrypoint.
+    // Format: [lazy_flag, app_payload_hash, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
+    // 
+    // Safety: Capsule data is client-provided but validated by:
+    // 1. Checking message_hash exists in the capsule (below)
+    // 2. Checking resulting meta_payloads_hash exists in storage (in verify_private_authwit)
     let mut hashes: [Field; 6] = unsafe { capsules::load(context.this_address(), CAPSULE_SLOT).unwrap() };
     debug_log_format("hashes {}", hashes);
+    
+    // Verify the message_hash was authorized (exists in capsule's intent positions)
     let mut message_hash_exists = false;
     for i in 0..6 {
         if hashes[i] == message_hash {
             message_hash_exists = true;
         }
 
-        // just pad the rest of the init hashes with 0s
+        // Normalize placeholder values (1) to 0 for unused intent slots
         if (i >= 2) & (hashes[i] == 1) {
             hashes[i] = 0;
         }
@@ -186,11 +317,12 @@ pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, 
 
     debug_log_format("message_hash_exists {}", [message_hash_exists as Field]);
 
-    // check if message_hash is included in the hashes array
+    // Revert if the intent was never authorized in this transaction
     assert(message_hash_exists, "Message not authorized by account");
     debug_log_format("hashes after {}", hashes);
 
-    // TODO: check meta_payloads_hash in storage instead of running validation.
+    // Recompute meta_payloads_hash using the same formula as compute_meta_payloads_hash.
+    // This hash will be checked against storage in verify_private_authwit.
     let meta_payloads_hash = poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD);
     debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
 
