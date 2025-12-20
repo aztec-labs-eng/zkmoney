@@ -1,5 +1,6 @@
 use dep::aztec::macros::aztec;
 mod account_actions;
+mod app_payload;
 mod bool_note;
 
 pub global AUTHENTICATOR_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("obsidion_account");
@@ -7,7 +8,7 @@ pub global AUTHENTICATOR_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("obsidion_
 #[aztec]
 pub contract ObsidionAccount {
     use dep::aztec::{
-        authwit::{auth::IS_VALID_SELECTOR, entrypoint::app::AppPayload},
+        authwit::{auth::IS_VALID_SELECTOR},
         context::PrivateContext,
         macros::{functions::{external, internal, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
@@ -17,7 +18,7 @@ pub contract ObsidionAccount {
         },
         protocol_types::{
             address::AztecAddress,
-            constants::GENERATOR_INDEX__COMBINED_PAYLOAD,
+            constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
             hash::poseidon2_hash_with_separator,
             traits::{Hash, ToField},
         },
@@ -28,12 +29,17 @@ pub contract ObsidionAccount {
     use dep::authenticator_interface::Authenticator;
 
     use crate::account_actions::{
-        AccountActions, AccountActionsLazy, compute_meta_payloads_hash, compute_meta_payloads_hash_from_inner_hash,
+        AccountActions,
+        AccountActionsLazy,
+        compute_meta_intents_hash,
+        compute_meta_intents_hash_from_inner_hash,
+        compute_meta_payloads_hash,
+        computed_combined_payload_hash,
     };
     use crate::bool_note::BoolNote;
     use crate::AUTHENTICATOR_ID_DOMAIN_SEPARATOR;
+    use crate::app_payload::AppPayload;
  
-
     #[storage]
     struct Storage<Context> {
         enabled_authenticators: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
@@ -50,23 +56,91 @@ pub contract ObsidionAccount {
         /// If a malicious upgraded contract tries to call verify_private_authwit with an old
         /// authorization, the attack fails due to **private state isolation**:
         /// - These notes are encrypted with the owner's viewing key
-        /// - An attacker's PXE cannot read them → get_note() fails
+        /// - An attacker's PXE cannot read them -> get_note() fails
         /// 
         /// Note: Full tx replay is not a concern (protocol tx_nonce + signing key required).
-        used_meta_payloads_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
+        meta_intents_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
+    }
+
+    #[contract_library_method]
+    fn execute_calls(
+        storage: Storage<&mut PrivateContext>,
+        context: &mut PrivateContext, 
+        app_payload: AppPayload, 
+        cancellable: bool,
+        is_first_call_setup: bool, 
+        with_authwit: bool, 
+        is_lazy_validation: bool,
+        witness: ObsidionAuthWitness,
+        intent_hashes: [Field; 4],
+    ) {
+        if is_first_call_setup {
+            app_payload.execute_setup_call(context);
+            after_setup(storage, context, witness, is_lazy_validation, with_authwit, intent_hashes);
+            app_payload.execute_calls_app_phase(context);
+        } else {
+            app_payload.execute_calls(context);
+            after_setup(storage, context, witness, is_lazy_validation, with_authwit, intent_hashes);
+        }
+
+        if cancellable {
+           let tx_nullifier = poseidon2_hash_with_separator([app_payload.tx_nonce], GENERATOR_INDEX__TX_NULLIFIER);
+           context.push_nullifier(tx_nullifier);
+        }
+    }
+
+    #[contract_library_method]
+    fn after_setup(
+        storage: Storage<&mut PrivateContext>,
+        context: &mut PrivateContext, 
+        witness: ObsidionAuthWitness, 
+        is_lazy_validation: bool, 
+        with_authwit: bool, 
+        intent_hashes: [Field; 4],
+    ) {
+        let this_address = context.this_address();
+        let signing_pubkey_id = witness.get_signing_pubkey_id(this_address);
+        Authenticator::at(witness.authmod_address).assert_pubkey_not_nullified(signing_pubkey_id).enqueue_incognito(context);
+
+        if is_lazy_validation {
+            let authenticator_id = get_authenticator_id(this_address, witness.authmod_address);
+            ObsidionAccount::at(this_address)._assert_authenticator_enabled(authenticator_id).enqueue(context);
+        }
+
+        if with_authwit {
+            let meta_intents_hash = compute_meta_intents_hash(intent_hashes);
+            debug_log_format("entrypoint_with_intent_lazy.meta_intents_hash: {}", [meta_intents_hash]);
+
+            let bool_note = BoolNote::new(true, this_address);
+            storage.meta_intents_hashes.at(meta_intents_hash).initialize(bool_note).emit(
+                this_address,
+                MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            );
+        }
     }
 
     #[external("private")]
     fn entrypoint(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint...");
 
-        let this_address = context.this_address();
+        set_sender(context.this_address());
 
-        set_sender(this_address);
-
-        let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
+        let combined_payload_hash = computed_combined_payload_hash(app_payload);
         let actions = AccountActions::init(&mut context, combined_payload_hash, is_valid_impl);
-        actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        let (is_first_call_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
+
+        let empty_intent_hashes: [Field; 4] = [0; 4];
+        execute_calls(
+            storage,
+            &mut context, 
+            app_payload, 
+            cancellable, 
+            is_first_call_setup, 
+            false, 
+            false, 
+            witness, 
+            empty_intent_hashes
+        );
 
         debug_log("entrypoint done!");
     }
@@ -77,9 +151,22 @@ pub contract ObsidionAccount {
 
         set_sender(context.this_address());
 
-        let combined_payload_hash = poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
+        let combined_payload_hash = computed_combined_payload_hash(app_payload);
         let actions_lazy = AccountActionsLazy::init(&mut context, combined_payload_hash);
-        actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
+        let (is_first_call_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
+
+      let empty_intent_hashes: [Field; 4] = [0; 4];
+        execute_calls(
+            storage,
+            &mut context, 
+            app_payload, 
+            cancellable, 
+            is_first_call_setup, 
+            false, 
+            true, 
+            witness, 
+            empty_intent_hashes
+        );
 
         debug_log("entrypoint_lazy done !");
     }
@@ -110,11 +197,27 @@ pub contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
-        let meta_payloads_hash = _entrypoint_with_intent(&mut context,  storage, app_payload, intent_hashes, false);
+
+        set_sender(context.this_address());
+
+        // 1. Compute meta_payloads_hash binding the payload and all intents together
+        let meta_payloads_hash = compute_meta_payloads_hash(app_payload, intent_hashes);
 
         // Non-lazy: verify signature BEFORE executing payload
         let actions = AccountActions::init(&mut context, meta_payloads_hash, is_valid_impl);
-        actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        let (is_first_call_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
+
+        execute_calls(
+            storage,
+            &mut context, 
+            app_payload, 
+            cancellable, 
+            is_first_call_setup, 
+            true, 
+            false, 
+            witness, 
+            intent_hashes
+        );
 
         debug_log("entrypoint_with_intent done !");
     }
@@ -132,11 +235,27 @@ pub contract ObsidionAccount {
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent_lazy...");
-        let meta_payloads_hash = _entrypoint_with_intent(&mut context, storage, app_payload, intent_hashes, true);
+
+        set_sender(context.this_address());
+
+        // 1. Compute meta_payloads_hash binding the payload and all intents together
+        let meta_payloads_hash = compute_meta_payloads_hash(app_payload, intent_hashes);
 
         // Lazy: validate AFTER executing payload
         let actions_lazy = AccountActionsLazy::init(&mut context, meta_payloads_hash);
-        actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
+        let (is_first_call_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
+
+        execute_calls(
+            storage,
+            &mut context, 
+            app_payload, 
+            cancellable, 
+            is_first_call_setup, 
+            true, 
+            true, 
+            witness, 
+            intent_hashes
+        );
 
         debug_log("entrypoint_with_intent_lazy done !");
     }
@@ -156,36 +275,36 @@ pub contract ObsidionAccount {
     /// ## Security: Partial Replay Resistance
     /// 
     /// If a malicious upgraded contract calls verify_private_authwit with old authorization:
-    /// - The storage check requires reading `used_meta_payloads_hashes`
+    /// - The storage check requires reading `meta_intents_hashes`
     /// - These notes are encrypted with the victim's viewing key (private state)
-    /// - Attacker's PXE doesn't have victim's notes → get_note() fails
+    /// - Attacker's PXE doesn't have victim's notes -> get_note() fails
     /// - Additional layer: spending assets requires victim's nullifier key
     /// 
     /// Note: Full tx replay is not a concern (protocol tx_nonce + signing key required).
-    #[contract_library_method]
-    fn _entrypoint_with_intent(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, app_payload: AppPayload, intent_hashes: [Field; 4], is_lazy: bool) -> Field {
+    // #[contract_library_method]
+    // fn _entrypoint_with_intent(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, app_payload: AppPayload, intent_hashes: [Field; 4], is_lazy: bool) -> Field {
 
-        let this_address = context.this_address();
-        set_sender(this_address);
+    //     let this_address = context.this_address();
+    //     set_sender(this_address);
 
-        // 1. Compute meta_payloads_hash binding the payload and all intents together
-        let meta_payloads_hash = compute_meta_payloads_hash(is_lazy, app_payload, intent_hashes);
-        debug_log_format("entrypoint_with_intent_lazy.meta_payloads_hash: {}", [meta_payloads_hash]);
+    //     // 1. Compute meta_payloads_hash binding the payload and all intents together
+    //     let meta_intents_hash = compute_meta_intents_hash(intent_hashes);
+    //     debug_log_format("entrypoint_with_intent_lazy.meta_intents_hash: {}", [meta_intents_hash]);
 
-        // 2. Pre-commit to storage for verify_private_authwit() to validate against.
-        // This runs in the setup phase (non-revertible), ensuring the commitment exists
-        // before any app-phase calls to verify_private_authwit occur.
-        // 
-        // PrivateImmutable provides replay protection: same meta_payloads_hash cannot be
-        // re-initialized, so the same transaction cannot be replayed.
-        let bool_note = BoolNote::new(true, this_address);
-        storage.used_meta_payloads_hashes.at(meta_payloads_hash).initialize(bool_note).emit(
-            this_address,
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
-        );
+    //     // 2. Pre-commit to storage for verify_private_authwit() to validate against.
+    //     // This runs in the setup phase (non-revertible), ensuring the commitment exists
+    //     // before any app-phase calls to verify_private_authwit occur.
+    //     // 
+    //     // PrivateImmutable provides replay protection: same meta_payloads_hash cannot be
+    //     // re-initialized, so the same transaction cannot be replayed.
+    //     let bool_note = BoolNote::new(true, this_address);
+    //     storage.meta_intents_hashes.at(meta_intents_hash).initialize(bool_note).emit(
+    //         this_address,
+    //         MessageDelivery.UNCONSTRAINED_ONCHAIN,
+    //     );
 
-        meta_payloads_hash
-    }
+    //     meta_intents_hash
+    // }
 
     /// Verifies that the caller (msg_sender) is authorized to perform the action specified by `inner_hash`.
     /// 
@@ -203,9 +322,9 @@ pub contract ObsidionAccount {
     /// 
     /// If a malicious upgraded contract tries to call this with old authorization:
     /// 
-    /// - `get_note()` reads from `used_meta_payloads_hashes` (private state)
+    /// - `get_note()` reads from `meta_intents_hashes` (private state)
     /// - These notes are encrypted with the victim's viewing key
-    /// - Attacker's PXE doesn't have victim's notes → get_note() fails
+    /// - Attacker's PXE doesn't have victim's notes -> get_note() fails
     /// - Even if called during victim's tx, capsule is controlled by entrypoint
     ///   and won't contain old message_hash
     /// - Additional layer: spending assets requires victim's nullifier key
@@ -226,18 +345,18 @@ pub contract ObsidionAccount {
         // Reconstruct meta_payloads_hash from the capsule and inner_hash.
         // This will revert if the message_hash (derived from inner_hash + msg_sender)
         // is not found in the capsule, meaning the intent was never authorized.
-        let meta_payloads_hash = compute_meta_payloads_hash_from_inner_hash(&mut context, inner_hash);
-        debug_log_format("verify_private_authwit.meta_payloads_hash: {}", [meta_payloads_hash]);
+        let meta_intents_hash = compute_meta_intents_hash_from_inner_hash(&mut context, inner_hash);
+        debug_log_format("verify_private_authwit.meta_intents_hash: {}", [meta_intents_hash]);
 
         // Verify the meta_payloads_hash was committed by _entrypoint_with_intent.
         // This read will fail if:
         // - The note doesn't exist (never committed), or
         // - The caller's PXE doesn't have access to the note (private state isolation)
-        let authwit_exists = storage.used_meta_payloads_hashes.at(meta_payloads_hash).get_note();
+        let authwit_exists = storage.meta_intents_hashes.at(meta_intents_hash).get_note();
 
         // NOTE: get_note() already reverts if note doesn't exist, making this check redundant.
         // Kept for explicit error messaging.
-        assert(authwit_exists.boolean, "Meta payloads hash not found");
+        assert(authwit_exists.boolean, "Meta intents hash not found");
 
         // Potential additional defense ideas:
         // 1: push_nullifier(meta_payloads_hash) here. ( if aztec team decides to remove view function restriction )

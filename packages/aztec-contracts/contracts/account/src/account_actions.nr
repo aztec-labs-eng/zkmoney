@@ -30,7 +30,7 @@
 //! 
 //! **Defense: Private State Isolation**
 //! - `used_meta_payloads_hashes` notes are encrypted with victim's viewing key
-//! - Attacker's PXE cannot read victim's notes → get_note() fails
+//! - Attacker's PXE cannot read victim's notes -> get_note() fails
 //! - Even if called during victim's transaction, capsule is controlled by entrypoint
 //! - Additional layer: spending assets requires victim's nullifier key
 //! 
@@ -44,13 +44,13 @@
 //! - `capsule`: Client-side data containing intent hashes
 
 use dep::aztec::{
-    authwit::{auth::compute_authwit_message_hash, entrypoint::app::AppPayload},
+    authwit::{auth::compute_authwit_message_hash},
     context::PrivateContext,
     oracle::{
         debug_log::{debug_log, debug_log_format},
     },
     protocol_types::{
-        constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
+        constants::GENERATOR_INDEX__COMBINED_PAYLOAD,
         hash::poseidon2_hash_with_separator,
         traits::Hash,
     },
@@ -59,7 +59,7 @@ use dep::aztec::{
 use dep::aztec::oracle::capsules;
 use dep::authenticator_interface::Authenticator;
 use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
-use crate::ObsidionAccount;
+use crate::app_payload::AppPayload;
 
 /// Capsule slot for storing authwit-related data.
 /// The capsule is populated by the account entrypoint and read by verify_private_authwit.
@@ -74,6 +74,9 @@ global INTENT_HASHES_LEN: u32 = 4;
 
 /// Flag value for non-lazy validation mode (signature verified before payload execution)
 global NOT_LAZY_VALIDATION_FLAG: Field = 1;
+
+/// TODO: should be keccak256("obsidion_account_authwit_intents")
+global GENERATOR_INDEX__COMBINED_INTENTS: Field = 1235;
 
 pub struct AccountFeePaymentMethodOptionsEnum {
     pub EXTERNAL: u8,
@@ -106,15 +109,19 @@ impl AccountActions<&mut PrivateContext> {
         AccountActions { context, witness, outer_hash, is_valid_impl }
     }
 
-    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
+    pub fn _entrypoint(self, _app_payload: AppPayload, fee_payment_method: u8, _cancellable: bool) -> (bool, ObsidionAuthWitness) {
         debug_log("action._entrypoint()...");
 
-        let valid_fn = self.is_valid_impl;
-        assert(valid_fn(self.context, self.outer_hash, self.witness));
+        let AccountActions { context, witness, outer_hash, is_valid_impl } = self;
 
-        let id = _entrypoint_inner(self.context, app_payload, fee_payment_method, cancellable, self.witness);
-        
-        ObsidionAccount::at(self.context.this_address())._assert_authenticator_enabled(id).enqueue(self.context);
+        assert(is_valid_impl(context, outer_hash, witness));
+
+        // Re-load witness so we can pass it onward to the caller even if the validation call consumed it.
+        // Safety: reads client-provided auth witness from oracle.
+        let witness: ObsidionAuthWitness = unsafe { get_obsidion_auth_witness(outer_hash) };
+
+        let is_first_call_setup = set_as_fee_payer(context, fee_payment_method);
+        (is_first_call_setup, witness)
     }
 }
 
@@ -136,59 +143,41 @@ impl AccountActionsLazy<&mut PrivateContext> {
         AccountActionsLazy { context, witness, outer_hash }
     }
 
-    pub fn _entrypoint(self, app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
+    pub fn _entrypoint(self, _app_payload: AppPayload, fee_payment_method: u8, _cancellable: bool) -> (bool, ObsidionAuthWitness) {
         debug_log("action_lazy.run_entrypoint()...");
-        assert(self.witness.is_valid(self.context), "Invalid computed address from witness in lazy validation");
+        let AccountActionsLazy { context, witness, outer_hash } = self;
+
+        assert(witness.is_valid(context), "Invalid computed address from witness in lazy validation");
         assert(
-            Authenticator::at(self.witness.authmod_address).validate_lazy(self.outer_hash).call(self.context),
+            Authenticator::at(witness.authmod_address).validate_lazy(outer_hash).call(context),
             "Failed in validate_lazy()",
         );
 
-        _entrypoint_inner(self.context, app_payload, fee_payment_method, cancellable, self.witness);
+        // Re-load witness so we can pass it onward to the caller.
+        // Safety: reads client-provided auth witness from oracle.
+        let witness: ObsidionAuthWitness = unsafe { get_obsidion_auth_witness(outer_hash) };
+
+        let is_first_call_setup = set_as_fee_payer(context, fee_payment_method);
+        (is_first_call_setup, witness)
     }
 }
 
-pub fn _entrypoint_inner(context: &mut PrivateContext, app_payload: AppPayload,   fee_payment_method: u8, cancellable: bool, witness: ObsidionAuthWitness) -> Field {
-        debug_log("_entrypoint_inner...");
-        set_as_fee_payer(context, fee_payment_method);
-        debug_log("calling execute_payloads...");
-        execute_payloads(context, app_payload, cancellable);
-
-        debug_log("calling get_signing_pubkey_id...");
-        // Must be called after execute_payloads in lazy validation flow.
-        let id = witness.get_signing_pubkey_id(context.this_address());
-        debug_log_format("id {}", [id]);
-
-        // This leaks on-chain info that somebody uses an authmod for signing. 
-        // thanks to enqueue_incognito, this account address won't be revealed.
-        // But it's not super difficult to compute id cuz it's hash of authmod address, account address, and pubkey index.
-        // also this adds 50k gates to the transaction when there is no other enqueued public methods in the tx. 
-        // Decided to use public mutabe state instead of delayed public mutable 
-        // cuz delayed public mutable may cause invalid txs due to expiry, as well as delay undermines UX a lot for delegation/recovery modules.
-        debug_log("calling assert_pubkey_not_nullified...");
-        Authenticator::at(witness.authm
-        od_address).assert_pubkey_not_nullified(id).enqueue_incognito(context);
-
-        id
-}
-
-pub fn execute_payloads(context: &mut PrivateContext, app_payload: AppPayload, cancellable: bool) {
-    app_payload.execute_calls(context);
-
-    if cancellable {
-        let tx_nullifier = poseidon2_hash_with_separator([app_payload.tx_nonce], GENERATOR_INDEX__TX_NULLIFIER);
-        context.push_nullifier(tx_nullifier);
-    }
-}
-
-pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
+pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) -> bool {
+    let mut is_first_call_setup = false;
     if fee_payment_method == AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE {
         context.set_as_fee_payer();
         context.end_setup();
     }
     if fee_payment_method == AccountFeePaymentMethodOptions.FEE_JUICE_WITH_CLAIM {
         context.set_as_fee_payer();
+        is_first_call_setup = true;
     }
+
+    if fee_payment_method == AccountFeePaymentMethodOptions.EXTERNAL {
+        is_first_call_setup = true;
+    }
+
+    is_first_call_setup
 }
 
 /// Computes the meta_payloads_hash for single-signature authorization.
@@ -220,22 +209,26 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
 /// @param app_payload The transaction's app payload containing all calls
 /// @param intent_hashes Array of authorized intent (authwit) message hashes
 /// @return The meta_payloads_hash for signing
-pub fn compute_meta_payloads_hash(
-    is_lazy_validation: bool,
-    app_payload: AppPayload,
-    intent_hashes: [Field; INTENT_HASHES_LEN],
-) -> Field {
-    let mut hashes: [Field; 6] = [0; 6];
-    // Index 0: lazy validation flag (0 = lazy, 1 = not lazy)
-    hashes[0] = if is_lazy_validation { LAZY_VALIDATION_FLAG } else { NOT_LAZY_VALIDATION_FLAG };
-    // Index 1: app payload hash (includes unique tx_nonce)
-    hashes[1] = app_payload.hash();
-    // Index 2-5: intent hashes (authorized authwit message hashes)
-    for i in 0..INTENT_HASHES_LEN {
-        hashes[2 + i] = intent_hashes[i];
+pub fn compute_meta_intents_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> Field {
+    poseidon2_hash_with_separator(intent_hashes, GENERATOR_INDEX__COMBINED_INTENTS)
+}
+
+    pub fn compute_meta_payloads_hash(
+        app_payload: AppPayload,
+        intent_hashes: [Field; 4],
+    ) -> Field {
+        let mut hashes: [Field; 5] = [0; 5];
+        hashes[0] = app_payload.hash();
+        for i in 0..4 {
+            hashes[1 + i] = intent_hashes[i];
+        }
+
+        poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
     }
 
-    poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
+
+pub fn computed_combined_payload_hash(app_payload: AppPayload) -> Field {
+    poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD)
 }
 
 /// Reconstructs the meta_payloads_hash from an inner_hash during verify_private_authwit.
@@ -256,7 +249,7 @@ pub fn compute_meta_payloads_hash(
 ///    - Contains the same data used to compute meta_payloads_hash in _entrypoint_with_intent
 /// 
 /// 3. Verify message_hash exists in the capsule (positions 2-5 are intent hashes)
-///    - If not found, the intent was never authorized → revert
+///    - If not found, the intent was never authorized -> revert
 /// 
 /// 4. Recompute meta_payloads_hash from capsule data
 ///    - This should match the hash committed to storage by _entrypoint_with_intent
@@ -278,8 +271,8 @@ pub fn compute_meta_payloads_hash(
 /// @param context The private execution context
 /// @param inner_hash The inner hash representing the action being authorized
 /// @return The reconstructed meta_payloads_hash
-pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
-    debug_log("action.compute_meta_payloads_hash_from_inner_hash()...");
+pub fn compute_meta_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
+    debug_log("action.compute_meta_intents_hash_from_inner_hash()...");
     
     // Compute message_hash by siloing inner_hash with msg_sender.
     // This ensures only the intended contract (msg_sender) can consume this authorization.
@@ -299,34 +292,29 @@ pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, 
     // Safety: Capsule data is client-provided but validated by:
     // 1. Checking message_hash exists in the capsule (below)
     // 2. Checking resulting meta_payloads_hash exists in storage (in verify_private_authwit)
-    let mut hashes: [Field; 6] = unsafe { capsules::load(context.this_address(), CAPSULE_SLOT).unwrap() };
-    debug_log_format("hashes {}", hashes);
+    // Capsule format: [lazy_flag, app_payload_hash, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
+    let capsule: [Field; 6] =
+        unsafe { capsules::load(context.this_address(), CAPSULE_SLOT).unwrap() };
+    let capsuled_intent_hashes: [Field; INTENT_HASHES_LEN] =
+        [capsule[2], capsule[3], capsule[4], capsule[5]];
     
     // Verify the message_hash was authorized (exists in capsule's intent positions)
     let mut message_hash_exists = false;
-    for i in 0..6 {
-        if hashes[i] == message_hash {
+    for i in 0..INTENT_HASHES_LEN {
+        if capsuled_intent_hashes[i] == message_hash {
             message_hash_exists = true;
-        }
-
-        // Normalize placeholder values (1) to 0 for unused intent slots
-        if (i >= 2) & (hashes[i] == 1) {
-            hashes[i] = 0;
         }
     }
 
-    debug_log_format("message_hash_exists {}", [message_hash_exists as Field]);
+    // Revert if the message_hash was never authorized in this transaction
+    assert(message_hash_exists, "message_hash not found in capsuled_intent_hashes");
 
-    // Revert if the intent was never authorized in this transaction
-    assert(message_hash_exists, "Message not authorized by account");
-    debug_log_format("hashes after {}", hashes);
-
-    // Recompute meta_payloads_hash using the same formula as compute_meta_payloads_hash.
+    // Recompute meta_intents_hash using the same formula as compute_meta_intents_hash.
     // This hash will be checked against storage in verify_private_authwit.
-    let meta_payloads_hash = poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD);
-    debug_log_format("meta_payloads_hash {}", [meta_payloads_hash]);
+    let meta_intents_hash = compute_meta_intents_hash(capsuled_intent_hashes);
+    debug_log_format("meta_intents_hash {}", [meta_intents_hash]);
 
-    meta_payloads_hash
+    meta_intents_hash
 }
 
 
@@ -345,16 +333,14 @@ pub fn compute_meta_payloads_hash_from_inner_hash(context: &mut PrivateContext, 
     // NOTE: execute_payloads and set_as_fee_payer are now free functions so both
     // AccountActions and AccountActionsLazy share the same logic (no duplication).
 
-    /**
-     * Verifies that the `msg_sender` is authorized to consume `inner_hash` by the account.
-     *
-     * Computes the `message_hash` using the `msg_sender`, `chain_id`, `version` and `inner_hash`.
-     * Then executes the `is_valid_impl` function to verify that the message is authorized.
-     *
-     * Will revert if the message is not authorized.
-     *
-     * @param inner_hash The hash of the message that the `msg_sender` is trying to consume.
-     */
+    // Verifies that the `msg_sender` is authorized to consume `inner_hash` by the account.
+    //
+    // Computes the `message_hash` using the `msg_sender`, `chain_id`, `version` and `inner_hash`.
+    // Then executes the `is_valid_impl` function to verify that the message is authorized.
+    //
+    // Will revert if the message is not authorized.
+    //
+    // @param inner_hash The hash of the message that the `msg_sender` is trying to consume.
     // docs:start:verify_private_authwit
     // NOTE: moved to free function `compute_payload_hash_for_authwit` below so callers
     // (e.g. verify_private_authwit) don't need to construct AccountActions.
