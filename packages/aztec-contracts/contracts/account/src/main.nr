@@ -18,9 +18,9 @@ pub contract ObsidionAccount {
         },
         protocol_types::{
             address::AztecAddress,
-            constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
+            constants::{GENERATOR_INDEX__TX_NULLIFIER},
             hash::poseidon2_hash_with_separator,
-            traits::{Hash, ToField},
+            traits::{ToField},
         },
         state_vars::{Map, PrivateImmutable, PublicMutable},
     };
@@ -68,13 +68,13 @@ pub contract ObsidionAccount {
         context: &mut PrivateContext, 
         app_payload: AppPayload, 
         cancellable: bool,
-        is_first_call_setup: bool, 
+        after_setup: bool, 
         with_authwit: bool, 
         is_lazy_validation: bool,
         witness: ObsidionAuthWitness,
         intent_hashes: [Field; 4],
     ) {
-        if is_first_call_setup {
+        if after_setup {
             app_payload.execute_setup_call(context);
             after_setup(storage, context, witness, is_lazy_validation, with_authwit, intent_hashes);
             app_payload.execute_calls_app_phase(context);
@@ -102,7 +102,7 @@ pub contract ObsidionAccount {
         let signing_pubkey_id = witness.get_signing_pubkey_id(this_address);
         Authenticator::at(witness.authmod_address).assert_pubkey_not_nullified(signing_pubkey_id).enqueue_incognito(context);
 
-        if is_lazy_validation {
+        if !is_lazy_validation {
             let authenticator_id = get_authenticator_id(this_address, witness.authmod_address);
             ObsidionAccount::at(this_address)._assert_authenticator_enabled(authenticator_id).enqueue(context);
         }
@@ -127,20 +127,10 @@ pub contract ObsidionAccount {
 
         let combined_payload_hash = computed_combined_payload_hash(app_payload);
         let actions = AccountActions::init(&mut context, combined_payload_hash, is_valid_impl);
-        let (is_first_call_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        let (after_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        let empty_intent_hashes: [Field; 4] = [0; 4];
-        execute_calls(
-            storage,
-            &mut context, 
-            app_payload, 
-            cancellable, 
-            is_first_call_setup, 
-            false, 
-            false, 
-            witness, 
-            empty_intent_hashes
-        );
+        let hashes: [Field; 4] = [0; 4]; // empty intent hashes
+        execute_calls(storage, &mut context, app_payload, cancellable, after_setup, false, false, witness, hashes);
 
         debug_log("entrypoint done!");
     }
@@ -153,20 +143,10 @@ pub contract ObsidionAccount {
 
         let combined_payload_hash = computed_combined_payload_hash(app_payload);
         let actions_lazy = AccountActionsLazy::init(&mut context, combined_payload_hash);
-        let (is_first_call_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
+        let (after_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
 
-      let empty_intent_hashes: [Field; 4] = [0; 4];
-        execute_calls(
-            storage,
-            &mut context, 
-            app_payload, 
-            cancellable, 
-            is_first_call_setup, 
-            false, 
-            true, 
-            witness, 
-            empty_intent_hashes
-        );
+        let hashes: [Field; 4] = [0; 4]; // empty intent hashes
+        execute_calls(storage, &mut context, app_payload, cancellable, after_setup, false, true, witness, hashes);
 
         debug_log("entrypoint_lazy done !");
     }
@@ -205,19 +185,9 @@ pub contract ObsidionAccount {
 
         // Non-lazy: verify signature BEFORE executing payload
         let actions = AccountActions::init(&mut context, meta_payloads_hash, is_valid_impl);
-        let (is_first_call_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
+        let (after_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        execute_calls(
-            storage,
-            &mut context, 
-            app_payload, 
-            cancellable, 
-            is_first_call_setup, 
-            true, 
-            false, 
-            witness, 
-            intent_hashes
-        );
+        execute_calls(storage, &mut context, app_payload, cancellable, after_setup, true, false, witness, intent_hashes);
 
         debug_log("entrypoint_with_intent done !");
     }
@@ -243,19 +213,9 @@ pub contract ObsidionAccount {
 
         // Lazy: validate AFTER executing payload
         let actions_lazy = AccountActionsLazy::init(&mut context, meta_payloads_hash);
-        let (is_first_call_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
+        let (after_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        execute_calls(
-            storage,
-            &mut context, 
-            app_payload, 
-            cancellable, 
-            is_first_call_setup, 
-            true, 
-            true, 
-            witness, 
-            intent_hashes
-        );
+        execute_calls(storage, &mut context, app_payload, cancellable, after_setup, true, true, witness, intent_hashes);
 
         debug_log("entrypoint_with_intent_lazy done !");
     }

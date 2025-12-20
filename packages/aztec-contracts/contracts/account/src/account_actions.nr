@@ -66,14 +66,8 @@ use crate::app_payload::AppPayload;
 /// Format: [lazy_flag, app_payload_hash, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
 global CAPSULE_SLOT: Field = 1234; // TODO: should be keccak256("obsidion_account_authwit")
 
-/// Flag value for lazy validation mode (signature verified after payload execution)
-global LAZY_VALIDATION_FLAG: Field = 0;
-
 /// Maximum number of intent hashes (authwits) that can be authorized in a single transaction
 global INTENT_HASHES_LEN: u32 = 4;
-
-/// Flag value for non-lazy validation mode (signature verified before payload execution)
-global NOT_LAZY_VALIDATION_FLAG: Field = 1;
 
 /// TODO: should be keccak256("obsidion_account_authwit_intents")
 global GENERATOR_INDEX__COMBINED_INTENTS: Field = 1235;
@@ -177,7 +171,7 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) ->
         is_first_call_setup = true;
     }
 
-    is_first_call_setup
+    is_setup
 }
 
 /// Computes the meta_payloads_hash for single-signature authorization.
@@ -213,18 +207,18 @@ pub fn compute_meta_intents_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> F
     poseidon2_hash_with_separator(intent_hashes, GENERATOR_INDEX__COMBINED_INTENTS)
 }
 
-    pub fn compute_meta_payloads_hash(
-        app_payload: AppPayload,
-        intent_hashes: [Field; 4],
-    ) -> Field {
-        let mut hashes: [Field; 5] = [0; 5];
-        hashes[0] = app_payload.hash();
-        for i in 0..4 {
-            hashes[1 + i] = intent_hashes[i];
-        }
-
-        poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
+pub fn compute_meta_payloads_hash(
+    app_payload: AppPayload,
+    intent_hashes: [Field; 4],
+) -> Field {
+    let mut hashes: [Field; 5] = [0; 5];
+    hashes[0] = app_payload.hash();
+    for i in 0..4 {
+        hashes[1 + i] = intent_hashes[i];
     }
+
+    poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
+}
 
 
 pub fn computed_combined_payload_hash(app_payload: AppPayload) -> Field {
@@ -293,10 +287,10 @@ pub fn compute_meta_intents_hash_from_inner_hash(context: &mut PrivateContext, i
     // 1. Checking message_hash exists in the capsule (below)
     // 2. Checking resulting meta_payloads_hash exists in storage (in verify_private_authwit)
     // Capsule format: [lazy_flag, app_payload_hash, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
-    let capsule: [Field; 6] =
+    let capsule: [Field; 5] =
         unsafe { capsules::load(context.this_address(), CAPSULE_SLOT).unwrap() };
     let capsuled_intent_hashes: [Field; INTENT_HASHES_LEN] =
-        [capsule[2], capsule[3], capsule[4], capsule[5]];
+        [capsule[1], capsule[2], capsule[3], capsule[4]];
     
     // Verify the message_hash was authorized (exists in capsule's intent positions)
     let mut message_hash_exists = false;

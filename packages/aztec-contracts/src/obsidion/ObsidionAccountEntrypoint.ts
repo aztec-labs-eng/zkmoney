@@ -85,7 +85,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     if (isEntrypointWithIntent) {
       // Lazy validation flag: 0 = lazy, 1 = not lazy
-      const lazyValidationFlag = isLazy ? Fr.ZERO : Fr.ONE
+      // const lazyValidationFlag = isLazy ? Fr.ZERO : Fr.ONE
       const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
       const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
 
@@ -102,7 +102,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       // Capsule format: [lazy_flag, app_hash, intent0, intent1, intent2, intent3]
       capsules.push(
         new Capsule(this.address, new Fr(CAPSULE_SLOT), [
-          lazyValidationFlag,
+          // lazyValidationFlag,
           appEncodedCallsHash,
           ...intentHashes,
         ]),
@@ -110,7 +110,8 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
       // Payload hash includes lazy validation flag at index 0
       payloadHash = await poseidon2HashWithSeparator(
-        [lazyValidationFlag, appEncodedCallsHash, ...intentHashes],
+        // [lazyValidationFlag, appEncodedCallsHash, ...intentHashes],
+        [appEncodedCallsHash, ...intentHashes],
         GeneratorIndex.COMBINED_PAYLOAD,
       )
     } else {
