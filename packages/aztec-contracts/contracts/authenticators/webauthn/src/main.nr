@@ -6,11 +6,11 @@ mod webauthn_authwit;
 #[aztec]
 contract WebauthnModule {
     use dep::aztec::{
-        macros::{functions::{external, internal, view}, storage::storage},
+        macros::{functions::{external, internal, view, only_self}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{
-            address::AztecAddress, 
+            address::AztecAddress,
             traits::ToField,
             hash::poseidon2_hash_with_separator,
         },
@@ -35,7 +35,7 @@ contract WebauthnModule {
     #[external("private")]
     fn install(keys: [Field; INSTALL_KEYS_LEN]) {
         debug_log("[WebAuthnModule] install...");
-        let sender = context.msg_sender().unwrap();
+        let sender = self.msg_sender().unwrap();
         debug_log_format("keys {}", keys);
 
         // extract the public key from the witness and construct the note
@@ -46,12 +46,11 @@ contract WebauthnModule {
         assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX as u32, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
 
         let id = get_signing_pubkey_id(sender, pubkey_index);
-        let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
+        let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
 
         // initialize the public key in the storage
         // would fail if the id already exists. so no need to check even if it's been nullified or not.
-        storage.id_to_public_keys.at(id).initialize(pubkey_note).emit(
-            sender,
+        self.storage.id_to_public_keys.at(id).initialize(pubkey_note).deliver(
             MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
@@ -62,12 +61,12 @@ contract WebauthnModule {
     fn uninstall(pubkey_index: Field) {
         debug_log("[WebAuthnModule] uninstall...");
         // Load public key from storage
-        let sender = context.msg_sender().unwrap();
+        let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let id = get_signing_pubkey_id(sender, pubkey_index);
 
-        WebauthnModule::at(context.this_address())._nullify_public_key(id).enqueue(&mut context);
+        WebauthnModule::at(self.address)._nullify_public_key(id).enqueue(self.context);
 
         debug_log_format("pubkey_index: {}", [pubkey_index as Field]);
         debug_log("[WebAuthnModule] uninstall done");
@@ -78,75 +77,75 @@ contract WebauthnModule {
         debug_log("[WebAuthnModule] validate...");
 
         // Load public key from storage
-        let sender = context.msg_sender().unwrap();
+        let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, pubkey nullification, and signature
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
-        assert(witness.authmod_address.eq(context.this_address()), "invalid module address");
+        assert(witness.authmod_address.eq(self.address), "invalid module address");
 
         let id = get_signing_pubkey_id(sender, witness.pubkey_index);
-        WebauthnModule::at(context.this_address())._is_pubkey_not_nullified(id).enqueue(&mut context);
+        WebauthnModule::at(self.address)._is_pubkey_not_nullified(id).enqueue(self.context);
 
-        let public_key = storage.id_to_public_keys.at(id).get_note();
+        let public_key = self.storage.id_to_public_keys.at(id).get_note();
         debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
         debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
         // TODO: should validate if id matches...?
 
         validate_signature(
-            public_key, 
-            outer_hash, 
-            witness.authenticator_data, 
-            witness.client_data_json, 
-            witness.client_data_json_len, 
+            public_key,
+            outer_hash,
+            witness.authenticator_data,
+            witness.client_data_json,
+            witness.client_data_json_len,
             witness.signature
         )
     }
-    
+
 
     // despite lazy validation, do i have to verify against nullified public keys?
-    // how about pubkey_index? does it matter here? prolly no. 
+    // how about pubkey_index? does it matter here? prolly no.
 
     #[external("private")]
     fn validate_lazy(outer_hash: Field) -> bool {
         debug_log("[WebauthnModule] validate_lazy...");
         // Load public key from storage
-        let sender = context.msg_sender().unwrap();
+        let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, lazy validity, pubkey nullification, and signature
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
-        // NOTE: This assertions are never triggered if you use call from Obsidion Account 
+        // NOTE: This assertions are never triggered if you use call from Obsidion Account
         // cuz the exact same checks have been done in AccountActionsLazy::_entrypoint()
         // Maybe for defense-in-depth, these checks are still valuable though.
         // But comment this out for now to save some gate: 4611
         // assert(witness.authmod_address.eq(this_address), "invalid module address");
         // assert(witness.is_lazy_valid(sender), "invalid sender address");
 
-        // This won't work cuz public state is untouchable in setup phase. 
-        // In the current scheme, its called from account after app_payload executed. 
+        // This won't work cuz public state is untouchable in setup phase.
+        // In the current scheme, its called from account after app_payload executed.
         // let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
-        // Authenticator::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
+        // Authenticator::at(self.address).assert_pubkey_not_nullified(id).enqueue(self.context);
 
         // Turn pubkey array into a public key note
         let pubkey_note = witness.to_public_key_note(sender);
 
         validate_signature(
-            pubkey_note, 
-            outer_hash, 
-            witness.authenticator_data, 
-            witness.client_data_json, 
-            witness.client_data_json_len, 
+            pubkey_note,
+            outer_hash,
+            witness.authenticator_data,
+            witness.client_data_json,
+            witness.client_data_json_len,
             witness.signature
         )
     }
 
-    #[contract_library_method] 
+    #[contract_library_method]
     fn validate_signature(
-        public_key: EcdsaPublicKeyNote, 
+        public_key: EcdsaPublicKeyNote,
         outer_hash: Field,
         authenticator_data: [u8; AUTHENTICATOR_DATA_LEN],
         client_data_json: [u8; MAX_CLIENT_DATA_JSON_LEN],
@@ -159,7 +158,7 @@ contract WebauthnModule {
         // // Verify "webauthn.get" at expected position
         // // {"type":"webauthn.get" = bytes [0..22]
         // let expected_prefix: [u8; 22] = [123, 34, 116, 121, 112, 101, 34, 58, 34, 119, 101, 98, 97, 117, 116, 104, 110, 46, 103, 101, 116, 34];
-        
+
         // for i in 0..22 {
         //     assert(client_data_json[i] == expected_prefix[i]);
         // }
@@ -203,26 +202,26 @@ contract WebauthnModule {
             hashed_data,
         );
         debug_log_format("ret {}", [ret as Field]);
-        
-        ret 
+
+        ret
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _nullify_public_key(id: Field) {
-        storage.id_to_nullified_public_keys.at(id).write(true);
+        self.storage.id_to_nullified_public_keys.at(id).write(true);
     }
 
     #[external("public")]
     #[view]
     fn is_nullified(id: Field) -> pub bool {
-        storage.id_to_nullified_public_keys.at(id).read()
+        self.storage.id_to_nullified_public_keys.at(id).read()
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _is_pubkey_not_nullified(id: Field) {
-        let is_nullified = storage.id_to_nullified_public_keys.at(id).read();
+        let is_nullified = self.storage.id_to_nullified_public_keys.at(id).read();
         assert(!is_nullified, "public key is nullified");
     }
 
@@ -248,7 +247,7 @@ contract WebauthnModule {
 
         for i in 0..100 {
            let id = get_signing_pubkey_id(account, pubkey_index as Field);
-           let pubkey_note = storage.id_to_public_keys.at(id).view_note();
+           let pubkey_note = self.storage.id_to_public_keys.at(id).view_note();
 
            // TODO: should properly implement eq() method.
            if ((pubkey_note.x[0] == pubkey_x[0]) & (pubkey_note.y[0] == pubkey_y[0])) {

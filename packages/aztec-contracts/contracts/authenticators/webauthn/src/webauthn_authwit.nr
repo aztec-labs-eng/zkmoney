@@ -76,7 +76,7 @@ impl WebauthnAuthWitness {
 
     pub fn to_public_key_note(self, account: AztecAddress) -> EcdsaPublicKeyNote {
         let (pub_key_x, pub_key_y) = parse_field_64_pubkey_to_u8_32(self.signing_pubkeys);
-        EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, account)
+        EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y }
     }
 }
 

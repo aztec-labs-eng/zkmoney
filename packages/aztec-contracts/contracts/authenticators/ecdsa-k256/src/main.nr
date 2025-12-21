@@ -3,15 +3,15 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract EcdsaK256Module {
     use dep::aztec::{
-        macros::{functions::{external, view, internal}, storage::storage},
+        macros::{functions::{external, view, internal, only_self}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{
-            address::AztecAddress, 
+            address::AztecAddress,
             traits::ToField,
             hash::poseidon2_hash_with_separator,
         },
-        state_vars::{Map, PrivateImmutable, PublicMutable},
+        state_vars::{Map, PrivateImmutable, PublicMutable, Owned},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
@@ -23,14 +23,14 @@ contract EcdsaK256Module {
 
     #[storage]
     struct Storage<Context> {
-        id_to_public_keys: Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>,
+        id_to_public_keys: Map<Field, Owned<PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
         id_to_nullified_public_keys: Map<Field, PublicMutable<bool, Context>, Context>,
     }
 
     #[external("private")]
     fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {
         debug_log("[EcdsaK256Module] install...");
-        let sender = context.msg_sender().unwrap();
+        let sender = self.context.msg_sender().unwrap();
 
         // extract the public key from the witness and construct the note
         debug_log_format("install.pubkey_index: {}", [pubkey_index]);
@@ -39,14 +39,13 @@ contract EcdsaK256Module {
         assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX as u32, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
 
         debug_log("calling get_signing_pubkey_id...");
-        let id = get_signing_pubkey_id(context.this_address(), sender, pubkey_index);
+        let id = get_signing_pubkey_id(self.context.this_address(), sender, pubkey_index);
         debug_log_format("install.id: {}", [id]);
-        let pubkey_note = EcdsaPublicKeyNote::new(pub_key_x, pub_key_y, sender);
+        let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
 
         // initialize the public key in the storage
         // would fail if the id already exists. so no need to check even if it's been nullified or not.
-        storage.id_to_public_keys.at(id).initialize(pubkey_note).emit(
-            sender,
+        self.storage.id_to_public_keys.at(id).at(sender).initialize(pubkey_note).deliver(
             MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
 
@@ -57,18 +56,18 @@ contract EcdsaK256Module {
     fn uninstall(pubkey_index: Field) {
         debug_log("[EcdsaK256Module] uninstall...");
         // Load public key from storage
-        let sender = context.msg_sender().unwrap();
+        let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        let this_address = context.this_address();
+        let this_address = self.context.this_address();
 
-        let id = get_signing_pubkey_id(this_address, sender, pubkey_index);
+        let id = get_signing_pubkey_id(self.address, sender, pubkey_index);
 
         // indirect way of assertion that bliocks uninstallation of lazy-mode pubkey
         // if no other pubkey is installed. if it still doesn't exist, this will revert.
-        storage.id_to_public_keys.at(get_signing_pubkey_id(this_address, sender, 1)).get_note();
+        self.storage.id_to_public_keys.at(get_signing_pubkey_id(this_address, sender, 1)).at(sender).get_note();
 
-        EcdsaK256Module::at(this_address)._nullify_public_key(id).enqueue(&mut context);
+        EcdsaK256Module::at(self.address)._nullify_public_key(id).enqueue(self.context);
 
         debug_log("[EcdsaK256Module] uninstall done");
     }
@@ -78,23 +77,21 @@ contract EcdsaK256Module {
         debug_log("[EcdsaK256Module] validate...");
 
         // Load public key from storage
-        let sender = context.msg_sender().unwrap();
+        let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
-
-        let this_address = context.this_address();
 
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, pubkey nullification, and signature
         let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
-        assert(ecdsa_witness.authmod_address.eq(this_address), "invalid module address");
+        assert(ecdsa_witness.authmod_address.eq(self.address), "invalid module address");
 
-        let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
+        let id = get_signing_pubkey_id(self.address, sender, ecdsa_witness.pubkey_index);
         debug_log_format("validate.id: {}", [id]);
 
         // NOTE: not possible to call this during setup phase
-        // EcdsaK256Module::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
+        // EcdsaK256Module::at(self.address).assert_pubkey_not_nullified(id).enqueue(self.context);
 
-        let public_key = storage.id_to_public_keys.at(id).get_note();
+        let public_key = self.storage.id_to_public_keys.at(id).at(sender).get_note();
         // debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
         // debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
@@ -106,26 +103,24 @@ contract EcdsaK256Module {
     fn validate_lazy(outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] validate_lazy...");
         // Load public key from storage
-        let sender = context.msg_sender().unwrap();
+        let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
-
-        let this_address = context.this_address();
 
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, lazy validity, pubkey nullification, and signature
         let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
 
-        // NOTE: This assertions are never triggered if you use call from Obsidion Account 
+        // NOTE: This assertions are never triggered if you use call from Obsidion Account
         // cuz the exact same checks have been done in AccountActionsLazy::_entrypoint()
         // Maybe for defense-in-depth, these checks are still valuable though.
         // But comment this out for now to save some gate: 4611
         // assert(witness.authmod_address.eq(this_address), "invalid module address");
         // assert(witness.is_lazy_valid(sender), "invalid sender address");
 
-        // This won't work cuz public state is untouchable in setup phase. 
-        // In the current scheme, its called from account after app_payload executed. 
+        // This won't work cuz public state is untouchable in setup phase.
+        // In the current scheme, its called from account after app_payload executed.
         // let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
-        // Authenticator::at(context.this_address()).assert_pubkey_not_nullified(id).enqueue(&mut context);
+        // Authenticator::at(self.address).assert_pubkey_not_nullified(id).enqueue(self.context);
 
         // Turn pubkey array into a public key note
         let pubkey_note = ecdsa_witness.to_public_key_note(sender);
@@ -160,20 +155,20 @@ contract EcdsaK256Module {
     #[external("public")]
     fn assert_pubkey_not_nullified(id: Field) {
         debug_log("[EcdsaK256Module] assert_pubkey_not_nullified...");
-        let is_nullified = storage.id_to_nullified_public_keys.at(id).read();
+        let is_nullified = self.storage.id_to_nullified_public_keys.at(id).read();
         assert(!is_nullified, "public key is nullified");
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _nullify_public_key(id: Field) {
-        storage.id_to_nullified_public_keys.at(id).write(true);
+        self.storage.id_to_nullified_public_keys.at(id).write(true);
     }
 
     #[external("public")]
     #[view]
     fn is_nullified(id: Field) -> pub bool {
-        storage.id_to_nullified_public_keys.at(id).read()
+        self.storage.id_to_nullified_public_keys.at(id).read()
     }
 
     /// Returns the next available pubkey index for an account.
@@ -184,8 +179,8 @@ contract EcdsaK256Module {
         let mut latest_pubkey_index = 1;
         // Scan indices 1 to 30 to find the first uninitialized slot
         for i in 1..30 {
-            let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
-            if (!storage.id_to_public_keys.at(id).is_initialized()) {
+            let id = get_signing_pubkey_id(self.address, account, i as Field);
+            if (!self.storage.id_to_public_keys.at(id).at(self.address).is_initialized()) {
                 // Found first uninitialized index
                latest_pubkey_index = i as Field;
                break;
@@ -204,14 +199,14 @@ contract EcdsaK256Module {
 
         for i in 0..100 as u16 {
             // debug_log_format("i: {}", [i.to_field()]);
-            let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
+            let id = get_signing_pubkey_id(self.address, account, i as Field);
             // debug_log_format("id: {}", [id.to_field()]);
-            let is_initialized = storage.id_to_public_keys.at(id).is_initialized();
+            let is_initialized = self.storage.id_to_public_keys.at(id).at(self.address).is_initialized();
             // debug_log_format("is_initialized: {}", [is_initialized.to_field()]);
 
             // Check if this slot is initialized
             if (is_initialized) {
-                let pubkey_note = storage.id_to_public_keys.at(id).view_note();
+                let pubkey_note = self.storage.id_to_public_keys.at(id).at(self.address).view_note();
                 let is_match = compare_pubkeys(pubkey_note, pubkey_x, pubkey_y);
                 if is_match {
                    _pubkey_index = i as Field;
@@ -226,8 +221,8 @@ contract EcdsaK256Module {
 
     #[external("utility")]
     unconstrained fn get_pubkey_note(account: AztecAddress, pubkey_index: Field) -> pub EcdsaPublicKeyNote {
-        let id = get_signing_pubkey_id(context.this_address(), account, pubkey_index);
-        storage.id_to_public_keys.at(id).view_note()
+        let id = get_signing_pubkey_id(self.address, account, pubkey_index);
+        self.storage.id_to_public_keys.at(id).at(self.address).view_note()
     }
 
     // get the id from account and the pubkey_index
@@ -240,7 +235,7 @@ contract EcdsaK256Module {
     #[contract_library_method]
     fn compare_pubkeys(pubkey_note: EcdsaPublicKeyNote, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> bool {
         let mut is_match = true;
-        
+
         for i in 0..32 {
             if pubkey_note.x[i] != pubkey_x[i] {
                 is_match = false;

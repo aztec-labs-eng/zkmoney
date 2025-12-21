@@ -2,6 +2,8 @@
 //      - Email Hash Registration: Users can link a hashed email to their address.
 //      - Lookup Functionality: Retrieve the Aztec address associated with a given email hash.
 
+// Idea is to make this a router contract, maybe that can be more private?
+
 // mod test;
 pub mod jwt;
 use dep::aztec::macros::aztec;

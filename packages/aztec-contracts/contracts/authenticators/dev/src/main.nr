@@ -60,7 +60,7 @@ contract DevModule {
     #[external("utility")]
     unconstrained fn view_public_keys(account: AztecAddress) -> pub EcdsaPublicKeyNote {
         debug_log("[DevModule] view_public_keys...");
-        EcdsaPublicKeyNote::new([0; 32], [0; 32], account)
+        EcdsaPublicKeyNote { x: [0; 32], y: [0; 32] }
     }
 
 }
