@@ -30,18 +30,18 @@ pub contract Deposit {
     #[external("private")]
     fn deposit_private(from: AztecAddress, amount: u128, nonce: Field, asset: AztecAddress) {
         Token::at(asset)
-            .transfer_private_to_private(from, context.this_address(), amount, nonce)
-            .call(&mut context);
+            .transfer_private_to_private(from, self.context.this_address(), amount, nonce)
+            .call(self.context);
     }
 
     #[external("private")]
     fn get_shared_mutable() -> Field {
-        storage.shared_mutable.get_current_value()
+        self.storage.shared_mutable.get_current_value()
     }
 
     #[external("private")]
     fn get_private_immutable() -> Field {
-        storage.private_immutable.get_note().value()
+        self.storage.private_immutable.get_note().value()
     }
 
     // #[private]
@@ -55,9 +55,9 @@ pub contract Deposit {
 
     #[external("private")]
     fn get_private_mutable_no_emit() -> Field {
-        let storage_slot = storage.private_mutable.get_storage_slot();
+        let storage_slot = self.storage.private_mutable.get_storage_slot();
         let mut (authenticator_note, note_hash_for_read_request): (RetrievedNote<ValueNote>, Field)
-             = get_note(&mut context, storage_slot);
+             = get_note(self.context, storage_slot);
 
         note_hash_for_read_request
     }
