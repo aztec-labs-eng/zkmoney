@@ -11,9 +11,9 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@aztec/aztec.js": "3.0.0-devnet.2",
+    "@aztec/aztec.js": "3.0.0-devnet.20251212",
     "@nemi-fi/wallet-sdk": "github:nemi-fi/wallet-sdk#3.0.0-devnet.2",
-    "@defi-wonderland/aztec-standards": "3.0.0-devnet.2",
+    "@defi-wonderland/aztec-standards": "3.0.0-devnet.20251212",
     "@mantine/core": "^7.17.2",
     "@mantine/hooks": "^7.17.2",
     "@mantine/notifications": "^7.17.2",

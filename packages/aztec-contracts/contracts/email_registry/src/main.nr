@@ -13,7 +13,7 @@ pub contract EmailRegistry {
     use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
     use dep::aztec::{
         context::PrivateContext,
-        macros::{functions::{external, initializer, internal, view}, storage::storage},
+        macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
         protocol_types::{address::AztecAddress, traits::{FromField, ToField}},
         state_vars::{Map, PrivateImmutable, PublicMutable},
     };
@@ -37,71 +37,71 @@ pub contract EmailRegistry {
     #[external("public")]
     #[initializer]
     fn constructor(admin: AztecAddress) {
-        storage.admin.write(admin);
+        self.storage.admin.write(admin);
     }
 
     //--------------------------JWK--------------------------
 
     #[external("public")]
     fn add_jwk(jwk_id: Field) {
-        let admin = storage.admin.read();
+        let admin = self.storage.admin.read();
         assert(
-            context.msg_sender().unwrap() == admin,
+            self.context.msg_sender().unwrap() == admin,
             "only admin can add a jwk_id to the allowlist",
         );
 
-        storage.jwks_allowlist.at(jwk_id).write(true);
+        self.storage.jwks_allowlist.at(jwk_id).write(true);
     }
 
     #[external("public")]
     fn remove_jwk(jwk_id: Field) {
-        let admin = storage.admin.read();
+        let admin = self.storage.admin.read();
         assert(
-            context.msg_sender().unwrap() == admin,
+            self.context.msg_sender().unwrap() == admin,
             "only admin can update the google public key hash",
         );
 
-        storage.jwks_allowlist.at(jwk_id).write(false);
+        self.storage.jwks_allowlist.at(jwk_id).write(false);
     }
 
     #[view]
     #[external("public")]
     fn is_valid_jwk(jwk_id: Field) -> bool {
-        storage.jwks_allowlist.at(jwk_id).read()
+        self.storage.jwks_allowlist.at(jwk_id).read()
     }
 
     //--------------------------AUD--------------------------
 
     #[external("public")]
     fn add_aud(aud: Field) {
-        let admin = storage.admin.read();
-        assert(context.msg_sender().unwrap() == admin, "only admin can add a aud to the allowlist");
+        let admin = self.storage.admin.read();
+        assert(self.context.msg_sender().unwrap() == admin, "only admin can add a aud to the allowlist");
 
-        storage.aud_allowlist.at(aud).write(true);
+        self.storage.aud_allowlist.at(aud).write(true);
     }
 
     #[external("public")]
     fn remove_aud(aud: Field) {
-        let admin = storage.admin.read();
+        let admin = self.storage.admin.read();
         assert(
-            context.msg_sender().unwrap() == admin,
+            self.context.msg_sender().unwrap() == admin,
             "only admin can remove a aud from the allowlist",
         );
 
-        storage.aud_allowlist.at(aud).write(false);
+        self.storage.aud_allowlist.at(aud).write(false);
     }
 
     #[view]
     #[external("public")]
     fn is_aud_allowed(aud: Field) -> bool {
-        storage.aud_allowlist.at(aud).read()
+        self.storage.aud_allowlist.at(aud).read()
     }
 
     #[view]
     #[external("public")]
     fn is_aud_and_jwk_id_allowed(jwk_id: Field, aud: Field) -> bool {
-        let is_valid_jwk_id = storage.jwks_allowlist.at(jwk_id).read();
-        let is_valid_aud = storage.aud_allowlist.at(aud).read();
+        let is_valid_jwk_id = self.storage.jwks_allowlist.at(jwk_id).read();
+        let is_valid_aud = self.storage.aud_allowlist.at(aud).read();
         assert(is_valid_jwk_id, "invalid jwk_id");
         assert(is_valid_aud, "invalid aud");
         true
@@ -111,7 +111,7 @@ pub contract EmailRegistry {
 
     #[external("private")]
     fn add_email(jwt: JWTInput) {
-        let address = context.msg_sender().unwrap();
+        let address = self.context.msg_sender().unwrap();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //get the google public key hash from storage
@@ -129,13 +129,12 @@ pub contract EmailRegistry {
         let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
         let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
-        EmailRegistry::at(context.this_address())
+        EmailRegistry::at(self.context.this_address())
             ._add_email_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat, address)
-            .enqueue(&mut context);
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _add_email_pub(
         email_hash: Field,
         jwk_id: Field,
@@ -143,23 +142,23 @@ pub contract EmailRegistry {
         iat: u64,
         address: AztecAddress,
     ) {
-        let jwk_allowed = storage.jwks_allowlist.at(jwk_id).read();
+        let jwk_allowed = self.storage.jwks_allowlist.at(jwk_id).read();
         assert(jwk_allowed, "jwk not found");
 
-        let aud_allowed = storage.aud_allowlist.at(aud_hash).read();
+        let aud_allowed = self.storage.aud_allowlist.at(aud_hash).read();
         assert(aud_allowed, "aud not found");
 
-        let existing_address: AztecAddress = storage.emails.at(email_hash).read();
+        let existing_address: AztecAddress = self.storage.emails.at(email_hash).read();
 
         if (existing_address != ZERO_ADDRESS) {
             assert(false, "Email already exists");
         }
 
-        let timestamp = context.timestamp();
+        let timestamp = self.context.timestamp();
         //timestamp can be within a few minutes of the iat
         assert(iat < timestamp & timestamp <= (iat + ALLOWED_DELAY), "Timestamp mismatch");
 
-        storage.emails.at(email_hash).write(address);
+        self.storage.emails.at(email_hash).write(address);
     }
 
     //--------------------------CHANGE_EMAIL--------------------------
@@ -167,7 +166,7 @@ pub contract EmailRegistry {
     #[external("private")]
     fn change_email(old_email_hash: Field, jwt: JWTInput) {
         //Assert that the msg.sender is valid.
-        let address = context.msg_sender().unwrap();
+        let address = self.context.msg_sender().unwrap();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //verify the new email
@@ -188,7 +187,7 @@ pub contract EmailRegistry {
             dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
         //enquue public call for ownership of old email to remove
-        EmailRegistry::at(context.this_address())
+        EmailRegistry::at(self.context.this_address())
             ._change_email_pub(
                 old_email_hash,
                 new_email_hash,
@@ -197,11 +196,11 @@ pub contract EmailRegistry {
                 jwt.jwt_iat,
                 address,
             )
-            .enqueue(&mut context);
+            .enqueue(self.context);
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _change_email_pub(
         old_email_hash: Field,
         new_email_hash: Field,
@@ -210,38 +209,38 @@ pub contract EmailRegistry {
         iat: u64,
         address: AztecAddress,
     ) {
-        let jwk_allowed = storage.jwks_allowlist.at(jwk_id).read();
+        let jwk_allowed = self.storage.jwks_allowlist.at(jwk_id).read();
         assert(jwk_allowed, "jwk not found");
 
-        let aud_allowed = storage.aud_allowlist.at(aud_hash).read();
+        let aud_allowed = self.storage.aud_allowlist.at(aud_hash).read();
         assert(aud_allowed, "aud not found");
 
-        let existing_address: AztecAddress = storage.emails.at(old_email_hash).read();
+        let existing_address: AztecAddress = self.storage.emails.at(old_email_hash).read();
         assert(existing_address == address, "not the owner of the old email");
 
-        let new_existing_address: AztecAddress = storage.emails.at(new_email_hash).read();
+        let new_existing_address: AztecAddress = self.storage.emails.at(new_email_hash).read();
         if (new_existing_address != ZERO_ADDRESS) {
             assert(false, "new email already exists");
         }
 
-        let timestamp = context.timestamp();
+        let timestamp = self.context.timestamp();
         //timestamp can be within a few minutes of the iat
         assert(iat < timestamp & timestamp <= (iat + ALLOWED_DELAY), "Timestamp mismatch");
 
-        storage.emails.at(old_email_hash).write(ZERO_ADDRESS);
-        storage.emails.at(new_email_hash).write(address);
+        self.storage.emails.at(old_email_hash).write(ZERO_ADDRESS);
+        self.storage.emails.at(new_email_hash).write(address);
     }
 
     //--------------------------REMOVE_EMAIL--------------------------
 
     #[external("public")]
     fn remove_email(email_hash: Field) {
-        assert(context.msg_sender().unwrap() != ZERO_ADDRESS, "cannot be zero address");
+        assert(self.context.msg_sender().unwrap() != ZERO_ADDRESS, "cannot be zero address");
 
-        let current_address = storage.emails.at(email_hash).read();
-        assert(current_address == context.msg_sender().unwrap(), "not the owner of the email");
+        let current_address = self.storage.emails.at(email_hash).read();
+        assert(current_address == self.context.msg_sender().unwrap(), "not the owner of the email");
 
-        storage.emails.at(email_hash).write(ZERO_ADDRESS);
+        self.storage.emails.at(email_hash).write(ZERO_ADDRESS);
     }
 
     //this allows a user to remove an email link from a different address
@@ -262,29 +261,29 @@ pub contract EmailRegistry {
         let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
         let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
-        EmailRegistry::at(context.this_address())
+        EmailRegistry::at(self.context.this_address())
             ._remove_email_with_proof_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat)
-            .enqueue(&mut context);
+            .enqueue(self.context);
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _remove_email_with_proof_pub(email_hash: Field, jwk_id: Field, aud_hash: Field, iat: u64) {
-        let jwk_allowed = storage.jwks_allowlist.at(jwk_id).read();
+        let jwk_allowed = self.storage.jwks_allowlist.at(jwk_id).read();
         assert(jwk_allowed, "jwk not found");
 
-        let aud_allowed = storage.aud_allowlist.at(aud_hash).read();
+        let aud_allowed = self.storage.aud_allowlist.at(aud_hash).read();
         assert(aud_allowed, "aud not found");
 
-        let existing_address: AztecAddress = storage.emails.at(email_hash).read();
+        let existing_address: AztecAddress = self.storage.emails.at(email_hash).read();
 
         assert(existing_address != ZERO_ADDRESS, "email not found");
 
-        let timestamp = context.timestamp();
+        let timestamp = self.context.timestamp();
         //timestamp can be within a few minutes of the iat
         assert(iat < timestamp & timestamp <= (iat + ALLOWED_DELAY), "Timestamp mismatch");
 
-        storage.emails.at(email_hash).write(ZERO_ADDRESS);
+        self.storage.emails.at(email_hash).write(ZERO_ADDRESS);
     }
 
     //--------------------------GET_ASSOCIATED_ADDRESS--------------------------
@@ -292,7 +291,7 @@ pub contract EmailRegistry {
     #[view]
     #[external("public")]
     fn get_associated_address(email_hash: Field) -> AztecAddress {
-        let address = storage.emails.at(email_hash).read();
+        let address = self.storage.emails.at(email_hash).read();
 
         assert(address != ZERO_ADDRESS, "address does not exist");
 
