@@ -2,6 +2,7 @@ use dep::aztec::macros::aztec;
 mod account_actions;
 mod app_payload;
 mod bool_note;
+mod recovery_payload;
 
 pub global AUTHENTICATOR_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("obsidion_account");
 
@@ -26,7 +27,7 @@ pub contract ObsidionAccount {
         state_vars::{Map, PrivateImmutable, PublicMutable},
     };
 
-    use dep::obsidion_authwit::{ObsidionAuthWitness};
+    use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
     use dep::authenticator_interface::Authenticator;
 
     use crate::account_actions::{
@@ -35,8 +36,10 @@ pub contract ObsidionAccount {
         compute_intents_hash,
         compute_intents_hash_from_inner_hash,
         compute_combined_payloads_and_intents_hash,
+        set_as_fee_payer,
         INTENT_HASHES_LEN
     };
+    
     use crate::bool_note::BoolNote;
     use crate::AUTHENTICATOR_ID_DOMAIN_SEPARATOR;
     use crate::app_payload::AppPayload;
@@ -430,18 +433,18 @@ pub contract ObsidionAccount {
 
     #[external("private")]
     fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
-        let (recovery_module_address, is_first_call_setup) = lib_encrypoint_recovery(recovery_payload, fee_payment_method, cancellable);
-        recovery_payload.propose_recovery(context, recovery_module_address, is_first_call_setup);
+        let (recovery_module_address, is_first_call_setup) = lib_encrypoint_recovery(&mut context, storage, recovery_payload, fee_payment_method, cancellable);
+        recovery_payload.propose_recovery(&mut context, recovery_module_address, is_first_call_setup);
     }
 
     #[external("private")]
     fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
-        let (recovery_module_address, is_first_call_setup) = lib_encrypoint_recovery(recovery_payload, fee_payment_method, cancellable);
-        recovery_payload.execute_recovery(context, recovery_module_address, is_first_call_setup, context.this_address());
+        let (recovery_module_address, is_first_call_setup) = lib_encrypoint_recovery(&mut context, storage, recovery_payload, fee_payment_method, cancellable);
+        recovery_payload.execute_recovery(&mut context, recovery_module_address, is_first_call_setup, context.this_address());
     }
 
     #[contract_library_method]
-    fn lib_encrypoint_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) -> (AztecAddress, bool) {
+    fn lib_encrypoint_recovery(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) -> (AztecAddress, bool) {
         set_sender(context.this_address());
 
         let is_first_call_setup = set_as_fee_payer(context, fee_payment_method);
@@ -455,11 +458,12 @@ pub contract ObsidionAccount {
         }
 
         // validation goes here
-        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(recovery_payload.hash()) };
-        let recovery_module_address = AztecAddress::from_field(witness[0]);
+        let witness: ObsidionAuthWitness = unsafe { get_obsidion_auth_witness(recovery_payload.hash()) };
+        let recovery_module_address = witness.authmod_address;
+        let id = get_authenticator_id(context.this_address(), recovery_module_address);
 
         // 1. check if recovery module is installed
-        let is_enabled = storage.enabled_authenticators.at(recovery_module_address).get_note();
+        let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
         assert(is_enabled, "authenticator not enabled");
 
         (recovery_module_address, is_first_call_setup)

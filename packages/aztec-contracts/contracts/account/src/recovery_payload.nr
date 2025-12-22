@@ -1,15 +1,21 @@
-use crate::{authwit::entrypoint::function_call::FunctionCall, context::PrivateContext};
-use dep::protocol_types::{
-    constants::GENERATOR_INDEX__SIGNATURE_PAYLOAD,
-    hash::poseidon2_hash_with_separator,
-    traits::{Hash, Serialize},
+use dep::aztec::{
+    authwit::entrypoint::function_call::FunctionCall, 
+    context::PrivateContext,
+    protocol_types::{
+        abis::function_selector::FunctionSelector,
+       constants::GENERATOR_INDEX__SIGNATURE_PAYLOAD,
+       hash::poseidon2_hash_with_separator,
+       traits::{Hash, Serialize, FromField},
+       address::AztecAddress,
+    },
 };
 use std::meta::derive;
 
 global ACCOUNT_MAX_CALLS: u32 = 5;
-global PROPOSE_RECOVERY_SELECTOR = 0;
-global ENABLED_AUTHENTICATOR_SELECTOR = 0;
-global INSTALL_SELECTOR = 0;
+pub global PROPOSE_RECOVERY_SELECTOR: FunctionSelector = FunctionSelector::from_field(0);
+pub global ENABLED_AUTHENTICATOR_SELECTOR: FunctionSelector = FunctionSelector::from_field(0);
+pub global INSTALL_SELECTOR: FunctionSelector = FunctionSelector::from_field(0);
+pub global IS_RECOVERY_EXECUTABLE_SELECTOR: FunctionSelector = FunctionSelector::from_field(0);
 
 
 // @dev: If you change the following struct you have to update:
@@ -56,12 +62,14 @@ impl RecoveryPayload {
         }
 
         let is_executable_call_index = base_call_index + 0;
-        let (is_executable, recovery_module_address, new_authmod_address) = context.call_private_function_with_args_hash(
+        let returns_hash = context.call_private_function_with_args_hash(
             recovery_module_address,
             IS_RECOVERY_EXECUTABLE_SELECTOR,
             self.function_calls[is_executable_call_index].args_hash,
             false,
         );
+
+        let (is_executable, new_authmod_address, recovery_module_address): (bool, AztecAddress, AztecAddress) = returns_hash.get_preimage();
         // validate the recovery is executable
         assert(is_executable, "recovery not executable");
         // validate the recovery module address
@@ -70,7 +78,7 @@ impl RecoveryPayload {
         let enable_authenticator_call_index = base_call_index + 1;
         context.call_public_function_with_calldata_hash(
             account_address, // account address
-            ENABLED_AUTHENTICATOR_SELECTOR, // fixed selector for enable authenticator
+            // ENABLED_AUTHENTICATOR_SELECTOR, // fixed selector for enable authenticator
             self.function_calls[enable_authenticator_call_index].args_hash,
             false,
             false
@@ -87,7 +95,7 @@ impl RecoveryPayload {
         );
     }
 
-    fn _execute_call(context: &mut PrivateContext, call: FunctionCall) {
+    fn _execute_call(self, context: &mut PrivateContext, call: FunctionCall) {
         if !call.target_address.is_zero() {
             if call.is_public {
                 context.call_public_function_with_calldata_hash(
@@ -96,8 +104,7 @@ impl RecoveryPayload {
                     call.is_static,
                     call.hide_msg_sender,
                 );
-            }
-            else {
+            } else {
                 assert(
                     !call.hide_msg_sender,
                     "Incompatible flag. `hide_msg_sender = true` is only available for public calls.",
