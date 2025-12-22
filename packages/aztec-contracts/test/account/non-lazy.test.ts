@@ -82,7 +82,7 @@ let salt: Salt
 let ecdsaSigningKey: Buffer
 let secondEcdsaSigningKey: Buffer
 
-describe.skip("E2E obsidion account tests of non-lazy mode with a new authenticator", () => {
+describe("E2E obsidion account tests of non-lazy mode with a new authenticator", () => {
   beforeAll(async () => {
     node = createAztecNodeClient(SANDBOX_URL)
 

@@ -6,11 +6,13 @@ import {
   EcdsaK256AuthenticatorService,
   EcdsaK256ModuleContract,
   ObsidionAccountContract,
+} from "../../src"
+import {
   ObsidionAccountContractClass,
   ObsidionAccountWithSecretKey,
   ObsidionAuthenticatorInterface,
   ObsidionWallet,
-} from "../../src"
+} from "../../src/obsidion/index.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
