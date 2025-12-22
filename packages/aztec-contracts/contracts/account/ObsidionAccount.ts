@@ -90,7 +90,7 @@ export class ObsidionAccountContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'enabled_authenticators' | 'disabled_authenticators' | 'meta_intents_hashes'> {
+  public static get storage(): ContractStorageLayout<'enabled_authenticators' | 'disabled_authenticators' | 'intents_hashes'> {
       return {
         enabled_authenticators: {
       slot: new Fr(1n),
@@ -98,10 +98,10 @@ export class ObsidionAccountContract extends ContractBase {
 disabled_authenticators: {
       slot: new Fr(2n),
     },
-meta_intents_hashes: {
+intents_hashes: {
       slot: new Fr(3n),
     }
-      } as ContractStorageLayout<'enabled_authenticators' | 'disabled_authenticators' | 'meta_intents_hashes'>;
+      } as ContractStorageLayout<'enabled_authenticators' | 'disabled_authenticators' | 'intents_hashes'>;
     }
     
 

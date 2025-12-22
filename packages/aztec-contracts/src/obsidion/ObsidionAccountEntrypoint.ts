@@ -17,6 +17,8 @@ export const DEFAULT_CHAIN_ID = 31337
 /** Default protocol version to use. */
 export const DEFAULT_VERSION = 1
 
+const INTENT_HASHES_LEN = 4
+
 /**
  * Entrypoint type based on conditions:
  * - !isEntrypointWithIntent && !isLazy => entrypoint
@@ -84,10 +86,11 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     let abi: FunctionAbi
 
     if (isEntrypointWithIntent) {
-      // Lazy validation flag: 0 = lazy, 1 = not lazy
-      // const lazyValidationFlag = isLazy ? Fr.ZERO : Fr.ONE
       const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
-      const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
+      const intentHashes = [
+        ...rawIntentHashes,
+        ...Array(INTENT_HASHES_LEN - rawIntentHashes.length).fill(Fr.ZERO),
+      ]
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
       entrypointHashedArgs = await HashedValues.fromArgs(
@@ -99,18 +102,13 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         ]),
       )
 
-      // Capsule format: [lazy_flag, app_hash, intent0, intent1, intent2, intent3]
+      // Capsule format: [app_hash, intent0, intent1, intent2, intent3]
       capsules.push(
-        new Capsule(this.address, new Fr(CAPSULE_SLOT), [
-          // lazyValidationFlag,
-          appEncodedCallsHash,
-          ...intentHashes,
-        ]),
+        new Capsule(this.address, new Fr(CAPSULE_SLOT), [appEncodedCallsHash, ...intentHashes]),
       )
 
       // Payload hash includes lazy validation flag at index 0
       payloadHash = await poseidon2HashWithSeparator(
-        // [lazyValidationFlag, appEncodedCallsHash, ...intentHashes],
         [appEncodedCallsHash, ...intentHashes],
         GeneratorIndex.COMBINED_PAYLOAD,
       )
@@ -120,10 +118,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         encodeArguments(abi, [appEncodedCalls, feePaymentMethodOptions, !!cancellable]),
       )
 
-      payloadHash = await poseidon2HashWithSeparator(
-        [appEncodedCallsHash],
-        GeneratorIndex.COMBINED_PAYLOAD,
-      )
+      payloadHash = appEncodedCallsHash
     }
 
     const combinedPayloadAuthWitness = await this.authenticator.createAuthWit(payloadHash)

@@ -183,7 +183,9 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
     if (isLazy) {
       // Lazy mode: original authenticator + original pubkey, no setup needed
       const contractClass = await ObsidionAccountContractClass.create(authenticator)
-      const classId = await contractClass.getContractClassId(this.secretKey)
+
+      // We use original so lazy mode continues working even if contract upgrade happens.
+      const classId = (await contractClass.getContractClassId(this.secretKey)).originalClassId
       console.log("switchAuthenticator - classId:", classId.toString())
 
       // Initialize authenticator with lazy validation mode

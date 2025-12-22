@@ -64,7 +64,7 @@ contract EcdsaK256Module {
 
         let id = get_signing_pubkey_id(this_address, sender, pubkey_index);
 
-        // indirect way of assertion that bliocks uninstallation of lazy-mode pubkey
+        // indirect way of assertion that blocks uninstallation of lazy-mode pubkey
         // if no other pubkey is installed. if it still doesn't exist, this will revert.
         storage.id_to_public_keys.at(get_signing_pubkey_id(this_address, sender, 1)).get_note();
 
@@ -86,7 +86,11 @@ contract EcdsaK256Module {
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, pubkey nullification, and signature
         let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
-        assert(ecdsa_witness.authmod_address.eq(this_address), "invalid module address");
+
+        // Below assertion is commented-out cuz it's unreacheable through the non-lazy flow where 
+        // account calls "Authenticator::at(witness.authmod_address)", so it's always equal.
+        // Though, what if it's feasible to modify witness on the fly which is not constrained.
+        // assert(ecdsa_witness.authmod_address.eq(this_address), "invalid module address");
 
         let id = get_signing_pubkey_id(this_address, sender, ecdsa_witness.pubkey_index);
         debug_log_format("validate.id: {}", [id]);

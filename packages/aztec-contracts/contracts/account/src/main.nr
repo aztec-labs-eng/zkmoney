@@ -14,13 +14,14 @@ pub contract ObsidionAccount {
         messages::message_delivery::MessageDelivery,
         oracle::{
             debug_log::{debug_log, debug_log_format},
-            notes::set_sender_for_tags,
+            notes::set_sender_for_tags, 
         },
         protocol_types::{
             address::AztecAddress,
             constants::{GENERATOR_INDEX__TX_NULLIFIER},
             hash::poseidon2_hash_with_separator,
             traits::{ToField},
+            traits::Hash,
         },
         state_vars::{Map, PrivateImmutable, PublicMutable},
     };
@@ -31,10 +32,10 @@ pub contract ObsidionAccount {
     use crate::account_actions::{
         AccountActions,
         AccountActionsLazy,
-        compute_meta_intents_hash,
-        compute_meta_intents_hash_from_inner_hash,
-        compute_meta_payloads_hash,
-        computed_combined_payload_hash,
+        compute_intents_hash,
+        compute_intents_hash_from_inner_hash,
+        compute_combined_payloads_and_intents_hash,
+        INTENT_HASHES_LEN
     };
     use crate::bool_note::BoolNote;
     use crate::AUTHENTICATOR_ID_DOMAIN_SEPARATOR;
@@ -44,24 +45,24 @@ pub contract ObsidionAccount {
     struct Storage<Context> {
         enabled_authenticators: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
         disabled_authenticators: Map<Field, PublicMutable<bool, Context>, Context>,
-        /// Stores committed `meta_intents_hash` values for verify_private_authwit validation.
+        /// Stores committed `intents_hash` values for verify_private_authwit validation.
         /// 
         /// ## Purpose
         /// 
-        /// When `entrypoint_with_intent{,_lazy}` runs, the user signs a *single* `meta_payloads_hash`
-        /// (covers app calls + intents). During execution we then commit a `meta_intents_hash`
+        /// When `entrypoint_with_intent{,_lazy}` runs, the user signs a *single* `outer_hash`
+        /// (covers app calls + intents). During execution we then commit a `intents_hash`
         /// (hash of the authorized intent hashes) so `verify_private_authwit` can later check
         /// that the caller's `inner_hash` was included in the authorized intents for this tx.
         /// 
         /// ## Why commit in app phase (revertible)
         /// 
-        /// We commit `meta_intents_hash` *after* setup ends (inside `after_setup(...)`), so if
+        /// We commit `intents_hash` *after* setup ends (inside `after_setup(...)`), so if
         /// the tx reverts during app logic, this commitment is also reverted. This avoids
         /// leaving behind a "dangling authorization" that could be reused in a later tx.
         /// 
         /// Note: One-shot consumption is ultimately enforced by the consuming contract (e.g. token)
         /// emitting an authwit nullifier after a successful static-call check.
-        meta_intents_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
+        intents_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
     }
 
     #[contract_library_method]
@@ -74,7 +75,7 @@ pub contract ObsidionAccount {
         with_authwit: bool, 
         is_lazy_validation: bool,
         witness: ObsidionAuthWitness,
-        intent_hashes: [Field; 4],
+        intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
         // Execution model:
         // - If `after_setup` is true, the first call in `app_payload` is treated as a setup call
@@ -99,7 +100,7 @@ pub contract ObsidionAccount {
 
     // Execute after_setup logic.
     // This is executed after the setup call and before the app phase calls.
-    // It commits the meta_intents_hash to storage so that verify_private_authwit can later validate that the intents were authorized.
+    // It commits the intents_hash to storage so that verify_private_authwit can later validate that the intents were authorized.
     #[contract_library_method]
     fn execute_after_setup(
         storage: Storage<&mut PrivateContext>,
@@ -107,24 +108,29 @@ pub contract ObsidionAccount {
         witness: ObsidionAuthWitness, 
         is_lazy_validation: bool, 
         with_authwit: bool, 
-        intent_hashes: [Field; 4],
+        intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
         let this_address = context.this_address();
+
+        // you always have to check if lazy mode is currently disabled by calling authenticator.
         let signing_pubkey_id = witness.get_signing_pubkey_id(this_address);
         Authenticator::at(witness.authmod_address).assert_pubkey_not_nullified(signing_pubkey_id).enqueue_incognito(context);
 
         if !is_lazy_validation {
+
+            // Once lazy-mode is enabled, whihc means a new authenticator is installed,
+            // we need to assert that the authenticator is enabled.
             let authenticator_id = get_authenticator_id(this_address, witness.authmod_address);
             ObsidionAccount::at(this_address)._assert_authenticator_enabled(authenticator_id).enqueue(context);
         }
 
         // IMPORTANT: This runs after setup ends. Any writes done here are revertible if app logic reverts.
         if with_authwit {
-            let meta_intents_hash = compute_meta_intents_hash(intent_hashes);
-            debug_log_format("entrypoint_with_intent_lazy.meta_intents_hash: {}", [meta_intents_hash]);
+            let intents_hash = compute_intents_hash(intent_hashes);
+            debug_log_format("entrypoint_with_intent_lazy.intents_hash: {}", [intents_hash]);
 
             let bool_note = BoolNote::new(true, this_address);
-            storage.meta_intents_hashes.at(meta_intents_hash).initialize(bool_note).emit(
+            storage.intents_hashes.at(intents_hash).initialize(bool_note).emit(
                 this_address,
                 MessageDelivery.UNCONSTRAINED_ONCHAIN,
             );
@@ -137,11 +143,10 @@ pub contract ObsidionAccount {
 
         set_sender(context.this_address());
 
-        let combined_payload_hash = computed_combined_payload_hash(app_payload);
-        let actions = AccountActions::init(&mut context, combined_payload_hash, is_valid_impl);
+        let actions = AccountActions::init(&mut context, app_payload.hash(), is_valid_impl);
         let (after_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        let hashes: [Field; 4] = [0; 4]; // empty intent hashes
+        let hashes: [Field; INTENT_HASHES_LEN] = [0; INTENT_HASHES_LEN]; // empty intent hashes
         execute_calls(storage, &mut context, app_payload, cancellable, after_setup, false, false, witness, hashes);
 
         debug_log("entrypoint done!");
@@ -153,11 +158,10 @@ pub contract ObsidionAccount {
 
         set_sender(context.this_address());
 
-        let combined_payload_hash = computed_combined_payload_hash(app_payload);
-        let actions_lazy = AccountActionsLazy::init(&mut context, combined_payload_hash);
+        let actions_lazy = AccountActionsLazy::init(&mut context, app_payload.hash());
         let (after_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        let hashes: [Field; 4] = [0; 4]; // empty intent hashes
+        let hashes: [Field; INTENT_HASHES_LEN] = [0; INTENT_HASHES_LEN]; // empty intent hashes
         execute_calls(storage, &mut context, app_payload, cancellable, after_setup, false, true, witness, hashes);
 
         debug_log("entrypoint_lazy done !");
@@ -171,9 +175,9 @@ pub contract ObsidionAccount {
     /// 
     /// ## Flow
     /// 
-    /// 1. Compute `meta_payloads_hash = H(app_payload.hash(), intent_hashes...)`
-    /// 2. Verify user's signature on meta_payloads_hash (single-signature UX)
-    /// 3. Execute calls. If the tx contains authwits, we commit `meta_intents_hash` in app phase
+    /// 1. Compute `outer_hash = H(app_payload.hash(), intent_hashes...)`
+    /// 2. Verify user's signature on outer_hash (single-signature UX)
+    /// 3. Execute calls. If the tx contains authwits, we commit `intents_hash` in app phase
     ///    (inside `after_setup(...)`) before any app-phase call that might invoke verify_private_authwit.
     /// 4. External contracts can static-call `verify_private_authwit(inner_hash)` during execution.
     /// 
@@ -186,18 +190,18 @@ pub contract ObsidionAccount {
     fn entrypoint_with_intent(
         app_payload: AppPayload,
         fee_payment_method: u8,
-        intent_hashes: [Field; 4],
+        intent_hashes: [Field; INTENT_HASHES_LEN],
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent...");
 
         set_sender(context.this_address());
 
-        // 1. Compute meta_payloads_hash binding the payload and all intents together
-        let meta_payloads_hash = compute_meta_payloads_hash(app_payload, intent_hashes);
+        // 1. Compute outer_hash binding the payload and all intents together
+        let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
 
         // Non-lazy: verify signature BEFORE executing payload
-        let actions = AccountActions::init(&mut context, meta_payloads_hash, is_valid_impl);
+        let actions = AccountActions::init(&mut context, outer_hash, is_valid_impl);
         let (after_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
         execute_calls(storage, &mut context, app_payload, cancellable, after_setup, true, false, witness, intent_hashes);
@@ -210,17 +214,17 @@ pub contract ObsidionAccount {
     fn entrypoint_with_intent_lazy(
         app_payload: AppPayload,
         fee_payment_method: u8,
-        intent_hashes: [Field; 4],
+        intent_hashes: [Field; INTENT_HASHES_LEN],
         cancellable: bool,
     ) {
         debug_log("[ObsidionAccount] entrypoint_with_intent_lazy...");
 
         set_sender(context.this_address());
 
-        // 1. Compute meta_payloads_hash binding the payload and all intents together
-        let meta_payloads_hash = compute_meta_payloads_hash(app_payload, intent_hashes);
+        // 1. Compute outer_hash binding the payload and all intents together
+        let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
 
-        let actions_lazy = AccountActionsLazy::init(&mut context, meta_payloads_hash);
+        let actions_lazy = AccountActionsLazy::init(&mut context, outer_hash);
         let (after_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
 
         execute_calls(storage, &mut context, app_payload, cancellable, after_setup, true, true, witness, intent_hashes);
@@ -237,15 +241,15 @@ pub contract ObsidionAccount {
     /// 
     /// 1. Computes `message_hash = H(msg_sender, chain_id, version, inner_hash)` 
     /// 2. Loads capsule data and verifies `message_hash` exists (intent was authorized)
-    /// 3. Computes `meta_intents_hash` from the capsuled intent hashes
-    /// 4. Verifies this `meta_intents_hash` was committed in `after_setup(...)`
+    /// 3. Computes `intents_hash` from the capsuled intent hashes
+    /// 4. Verifies this `intents_hash` was committed in `after_setup(...)`
     /// 
     /// ## Security: Partial Replay Resistance
     /// 
     /// If a malicious upgraded contract tries to call this with old authorization:
     /// 
-    /// - `get_note()` reads from `meta_intents_hashes` (private immutable note)
-    /// - The note only exists if this tx's execution committed `meta_intents_hash` in `after_setup(...)`
+    /// - `get_note()` reads from `intents_hashes` (private immutable note)
+    /// - The note only exists if this tx's execution committed `intents_hash` in `after_setup(...)`
     /// - Re-use across successful txs is prevented by the consuming contract nullifier
     /// 
     /// ## Why #[view]
@@ -261,21 +265,17 @@ pub contract ObsidionAccount {
     fn verify_private_authwit(inner_hash: Field) -> Field {
         debug_log("[ObsidionAccount] verify_private_authwit()...");
         
-        // Reconstruct meta_intents_hash from the capsule and inner_hash.
-        // This will revert if the message_hash (derived from inner_hash + msg_sender)
+        // Reconstruct intents_hash from the capsule and inner_hash.
+        // This will revert if the message_hash (dezrived from inner_hash + msg_sender)
         // is not found in the capsule, meaning the intent was never authorized.
-        let meta_intents_hash = compute_meta_intents_hash_from_inner_hash(&mut context, inner_hash);
-        debug_log_format("verify_private_authwit.meta_intents_hash: {}", [meta_intents_hash]);
+        let intents_hash = compute_intents_hash_from_inner_hash(&mut context, inner_hash);
+        debug_log_format("verify_private_authwit.intents_hash: {}", [intents_hash]);
 
-        // Verify the meta_intents_hash was committed by `after_setup(...)`.
+        // Verify the intents_hash was committed by `after_setup(...)`.
         // This read will fail if:
         // - The note doesn't exist (never committed), or
         // - The caller's PXE doesn't have access to the note (private state access)
-        let authwit_exists = storage.meta_intents_hashes.at(meta_intents_hash).get_note();
-
-        // NOTE: get_note() already reverts if note doesn't exist, making this check redundant.
-        // Kept for explicit error messaging.
-        assert(authwit_exists.boolean, "Meta intents hash not found");
+        storage.intents_hashes.at(intents_hash).get_note();
 
         IS_VALID_SELECTOR
     }
