@@ -14,7 +14,7 @@ contract WebauthnModule {
             traits::ToField,
             hash::poseidon2_hash_with_separator,
         },
-        state_vars::{Map, PublicMutable, PrivateImmutable},
+        state_vars::{Map, PublicMutable, PrivateImmutable, Owned},
     };
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
@@ -28,7 +28,7 @@ contract WebauthnModule {
 
     #[storage]
     struct Storage<Context> {
-        id_to_public_keys: Map<Field, PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>,
+        id_to_public_keys: Map<Field, Owned<PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
         id_to_nullified_public_keys: Map<Field, PublicMutable<bool, Context>, Context>,
     }
 
@@ -50,7 +50,7 @@ contract WebauthnModule {
 
         // initialize the public key in the storage
         // would fail if the id already exists. so no need to check even if it's been nullified or not.
-        self.storage.id_to_public_keys.at(id).initialize(pubkey_note).deliver(
+        self.storage.id_to_public_keys.at(id).at(sender).initialize(pubkey_note).deliver(
             MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
@@ -88,7 +88,7 @@ contract WebauthnModule {
         let id = get_signing_pubkey_id(sender, witness.pubkey_index);
         WebauthnModule::at(self.address)._is_pubkey_not_nullified(id).enqueue(self.context);
 
-        let public_key = self.storage.id_to_public_keys.at(id).get_note();
+        let public_key = self.storage.id_to_public_keys.at(id).at(sender).get_note();
         debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
         debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
@@ -231,7 +231,7 @@ contract WebauthnModule {
 
         for i in 0..latest_pubkey_index {
             let id = get_signing_pubkey_id(account, i as Field);
-            if (!storage.id_to_public_keys.at(id).is_initialized()) {
+            if (!self.storage.id_to_public_keys.at(id).at(account).is_initialized()) {
                 // if empty pubkey note appears, set it to the latest pubkey index
                 latest_pubkey_index = i;
                 break;
@@ -247,7 +247,7 @@ contract WebauthnModule {
 
         for i in 0..100 {
            let id = get_signing_pubkey_id(account, pubkey_index as Field);
-           let pubkey_note = self.storage.id_to_public_keys.at(id).view_note();
+           let pubkey_note = self.storage.id_to_public_keys.at(id).at(account).view_note();
 
            // TODO: should properly implement eq() method.
            if ((pubkey_note.x[0] == pubkey_x[0]) & (pubkey_note.y[0] == pubkey_y[0])) {
@@ -268,6 +268,6 @@ contract WebauthnModule {
     #[external("utility")]
     unconstrained fn get_pubkey_note(account: AztecAddress, pubkey_index: Field) -> pub EcdsaPublicKeyNote {
         let id = get_signing_pubkey_id(account, pubkey_index);
-        storage.id_to_public_keys.at(id).view_note()
+        self.storage.id_to_public_keys.at(id).at(account).view_note()
     }
 }
