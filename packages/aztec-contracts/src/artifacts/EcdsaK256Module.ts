@@ -128,6 +128,10 @@ export class EcdsaK256ModuleContract extends ContractBase {
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
+    /** assert_pubkey_not_nullified(id: field) */
+    assert_pubkey_not_nullified: ((id: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** get_latest_pubkey_index(account: struct) */
     get_latest_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">

@@ -223,10 +223,6 @@ export class ObsidionAccountContract extends ContractBase {
     is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** is_lazy_validation_active(authenticator: struct) */
-    is_lazy_validation_active: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
     /** is_authenticator_valid(authenticator: struct) */
     is_authenticator_valid: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -245,6 +241,10 @@ export class ObsidionAccountContract extends ContractBase {
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** reenable_authenticator(id: field) */
+    reenable_authenticator: ((id: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** sync_private_state() */
