@@ -234,8 +234,8 @@ export class ObsidionAccountWithSecretKey extends BaseAccount {
       } else {
         // Pubkey not installed, get next available index (use service)
         pubkeyIndex = await authService.getLatestPubkeyIndex(
-          authenticator.getAddress(),
           this.getAddress(),
+          authenticator.getAddress(),
         )
         needsInstallPubkey = true
       }
