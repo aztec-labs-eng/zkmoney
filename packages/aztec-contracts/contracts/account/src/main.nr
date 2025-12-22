@@ -40,6 +40,7 @@ pub contract ObsidionAccount {
     use crate::bool_note::BoolNote;
     use crate::AUTHENTICATOR_ID_DOMAIN_SEPARATOR;
     use crate::app_payload::AppPayload;
+    use crate::recovery_payload::RecoveryPayload;
  
     #[storage]
     struct Storage<Context> {
@@ -65,77 +66,9 @@ pub contract ObsidionAccount {
         intents_hashes: Map<Field, PrivateImmutable<BoolNote, Context>, Context>,
     }
 
-    #[contract_library_method]
-    fn execute_calls(
-        storage: Storage<&mut PrivateContext>,
-        context: &mut PrivateContext, 
-        app_payload: AppPayload, 
-        cancellable: bool,
-        after_setup: bool, 
-        with_authwit: bool, 
-        is_lazy_validation: bool,
-        witness: ObsidionAuthWitness,
-        intent_hashes: [Field; INTENT_HASHES_LEN],
-    ) {
-        // Execution model:
-        // - If `after_setup` is true, the first call in `app_payload` is treated as a setup call
-        //   that ends setup (e.g. FPC/FeeJuiceWithClaim). We run it first, then run `after_setup(...)`,
-        //   then run the remaining calls in app phase.
-        // - Otherwise, we run all calls and then run `after_setup(...)` afterwards.
-        if after_setup {
-            app_payload.execute_setup_call(context);
-            execute_after_setup(storage, context, witness, is_lazy_validation, with_authwit, intent_hashes);
-            app_payload.execute_calls_app_phase(context);
-        } else {
-            // Mostly FeeJuice case.
-            app_payload.execute_calls(context);
-            execute_after_setup(storage, context, witness, is_lazy_validation, with_authwit, intent_hashes);
-        }
-
-        if cancellable {
-           let tx_nullifier = poseidon2_hash_with_separator([app_payload.tx_nonce], GENERATOR_INDEX__TX_NULLIFIER);
-           context.push_nullifier(tx_nullifier);
-        }
-    }
-
-    // Execute after_setup logic.
-    // This is executed after the setup call and before the app phase calls.
-    // It commits the intents_hash to storage so that verify_private_authwit can later validate that the intents were authorized.
-    #[contract_library_method]
-    fn execute_after_setup(
-        storage: Storage<&mut PrivateContext>,
-        context: &mut PrivateContext, 
-        witness: ObsidionAuthWitness, 
-        is_lazy_validation: bool, 
-        with_authwit: bool, 
-        intent_hashes: [Field; INTENT_HASHES_LEN],
-    ) {
-        let this_address = context.this_address();
-
-        // you always have to check if lazy mode is currently disabled by calling authenticator.
-        let signing_pubkey_id = witness.get_signing_pubkey_id(this_address);
-        Authenticator::at(witness.authmod_address).assert_pubkey_not_nullified(signing_pubkey_id).enqueue_incognito(context);
-
-        if !is_lazy_validation {
-
-            // Once lazy-mode is enabled, whihc means a new authenticator is installed,
-            // we need to assert that the authenticator is enabled.
-            let authenticator_id = get_authenticator_id(this_address, witness.authmod_address);
-            ObsidionAccount::at(this_address)._assert_authenticator_enabled(authenticator_id).enqueue(context);
-        }
-
-        // IMPORTANT: This runs after setup ends. Any writes done here are revertible if app logic reverts.
-        if with_authwit {
-            let intents_hash = compute_intents_hash(intent_hashes);
-            debug_log_format("entrypoint_with_intent_lazy.intents_hash: {}", [intents_hash]);
-
-            let bool_note = BoolNote::new(true, this_address);
-            storage.intents_hashes.at(intents_hash).initialize(bool_note).emit(
-                this_address,
-                MessageDelivery.UNCONSTRAINED_ONCHAIN,
-            );
-        }
-    }
+    ////////////////////////////////////////////////////////////////
+    /////////////////////// Entrypoint methods /////////////////////
+    ////////////////////////////////////////////////////////////////
 
     #[external("private")]
     fn entrypoint(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
@@ -232,6 +165,112 @@ pub contract ObsidionAccount {
         debug_log("entrypoint_with_intent_lazy done !");
     }
 
+
+    ////////////////////////////////////////////////////////////////
+    ///////////////// Entrypoint Helper methods ////////////////////
+    ////////////////////////////////////////////////////////////////
+
+    #[contract_library_method]
+    fn execute_calls(
+        storage: Storage<&mut PrivateContext>,
+        context: &mut PrivateContext, 
+        app_payload: AppPayload, 
+        cancellable: bool,
+        after_setup: bool, 
+        with_authwit: bool, 
+        is_lazy_validation: bool,
+        witness: ObsidionAuthWitness,
+        intent_hashes: [Field; INTENT_HASHES_LEN],
+    ) {
+        // Execution model:
+        // - If `after_setup` is true, the first call in `app_payload` is treated as a setup call
+        //   that ends setup (e.g. FPC/FeeJuiceWithClaim). We run it first, then run `after_setup(...)`,
+        //   then run the remaining calls in app phase.
+        // - Otherwise, we run all calls and then run `after_setup(...)` afterwards.
+        if after_setup {
+            app_payload.execute_setup_call(context);
+            execute_after_setup(storage, context, witness, is_lazy_validation, with_authwit, intent_hashes);
+            app_payload.execute_calls_app_phase(context);
+        } else {
+            // Mostly FeeJuice case.
+            app_payload.execute_calls(context);
+            execute_after_setup(storage, context, witness, is_lazy_validation, with_authwit, intent_hashes);
+        }
+
+        if cancellable {
+           let tx_nullifier = poseidon2_hash_with_separator([app_payload.tx_nonce], GENERATOR_INDEX__TX_NULLIFIER);
+           context.push_nullifier(tx_nullifier);
+        }
+    }
+
+    // Execute after_setup logic.
+    // This is executed after the setup call and before the app phase calls.
+    // It commits the intents_hash to storage so that verify_private_authwit can later validate that the intents were authorized.
+    #[contract_library_method]
+    fn execute_after_setup(
+        storage: Storage<&mut PrivateContext>,
+        context: &mut PrivateContext, 
+        witness: ObsidionAuthWitness, 
+        is_lazy_validation: bool, 
+        with_authwit: bool, 
+        intent_hashes: [Field; INTENT_HASHES_LEN],
+    ) {
+        let this_address = context.this_address();
+
+        // you always have to check if lazy mode is currently disabled by calling authenticator.
+        let signing_pubkey_id = witness.get_signing_pubkey_id(this_address);
+        Authenticator::at(witness.authmod_address).assert_pubkey_not_nullified(signing_pubkey_id).enqueue_incognito(context);
+
+        if !is_lazy_validation {
+
+            // Once lazy-mode is enabled, whihc means a new authenticator is installed,
+            // we need to assert that the authenticator is enabled.
+            let authenticator_id = get_authenticator_id(this_address, witness.authmod_address);
+            ObsidionAccount::at(this_address)._assert_authenticator_enabled(authenticator_id).enqueue(context);
+        }
+
+        // IMPORTANT: This runs after setup ends. Any writes done here are revertible if app logic reverts.
+        if with_authwit {
+            let intents_hash = compute_intents_hash(intent_hashes);
+            debug_log_format("entrypoint_with_intent_lazy.intents_hash: {}", [intents_hash]);
+
+            let bool_note = BoolNote::new(true, this_address);
+            storage.intents_hashes.at(intents_hash).initialize(bool_note).emit(
+                this_address,
+                MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            );
+        }
+    }
+
+
+    #[contract_library_method]
+    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field, witness: ObsidionAuthWitness) -> bool {
+        debug_log("[ObsidionAccount] is_valid_impl...");
+        debug_log_format("outer_hash: {}", [outer_hash]);
+
+        let storage = Storage::init(context);
+
+        let this_address = context.this_address();
+
+        // Load auth witness
+        // Safety: witness is validated below by checking authenticator enabled/disabled status and signature
+        // let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
+        // let authmod_address = AztecAddress::from_field(witness[AUTHMOD_ADDRESS_INDEX]);
+        // let id = get_authenticator_id(this_address, witness.authmod_address);
+        let id = get_authenticator_id(this_address, witness.authmod_address);
+
+        // check if authenticator is enabled. if not, fails
+        let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
+        assert(is_enabled, "authenticator not enabled");
+
+        Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
+    }
+    
+
+    ////////////////////////////////////////////////////////////////
+    ////////////////////// External methods ////////////////////////
+    ////////////////////////////////////////////////////////////////
+
     /// Verifies that the caller (msg_sender) is authorized to perform the action specified by `inner_hash`.
     /// 
     /// ## How It Works
@@ -320,12 +359,21 @@ pub contract ObsidionAccount {
        storage.disabled_authenticators.at(id).write(false);
     }
 
+
+    ////////////////////////////////////////////////////////////////
+    /////////////////////// Internal methods ///////////////////////
+    ////////////////////////////////////////////////////////////////
+
     #[external("public")]
     #[internal]
     fn _assert_authenticator_enabled(id: Field) {
         let is_disabled = storage.disabled_authenticators.at(id).read();
         assert(!is_disabled, "authenticator is disabled");
     }
+
+    ////////////////////////////////////////////////////////////////
+    ///////////////////////// View methods /////////////////////////
+    ////////////////////////////////////////////////////////////////
 
     #[external("public")]
     #[view]
@@ -355,29 +403,10 @@ pub contract ObsidionAccount {
     }
 
 
-    #[contract_library_method]
-    fn is_valid_impl(context: &mut PrivateContext, outer_hash: Field, witness: ObsidionAuthWitness) -> bool {
-        debug_log("[ObsidionAccount] is_valid_impl...");
-        debug_log_format("outer_hash: {}", [outer_hash]);
+    ////////////////////////////////////////////////////////////////
+    /////////////////////// Helper methods /////////////////////////
+    ////////////////////////////////////////////////////////////////
 
-        let storage = Storage::init(context);
-
-        let this_address = context.this_address();
-
-        // Load auth witness
-        // Safety: witness is validated below by checking authenticator enabled/disabled status and signature
-        // let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
-        // let authmod_address = AztecAddress::from_field(witness[AUTHMOD_ADDRESS_INDEX]);
-        // let id = get_authenticator_id(this_address, witness.authmod_address);
-        let id = get_authenticator_id(this_address, witness.authmod_address);
-
-        // check if authenticator is enabled. if not, fails
-        let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
-        assert(is_enabled, "authenticator not enabled");
-
-        Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
-    }
-    
     #[contract_library_method]
     fn get_authenticator_id(account: AztecAddress, authenticator: AztecAddress) -> Field {
         poseidon2_hash_with_separator(
@@ -394,42 +423,45 @@ pub contract ObsidionAccount {
         unsafe { set_sender_for_tags(account) };
     }
 
-    // #[external("private")]
-    // fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
-    //     let recovery_module_address = lib_encrypoint_recovery(recovery_payload, fee_payment_method, cancellable);
-    //     recovery_payload.propose_recovery(context, recovery_module_address);
-    // }
 
-    // #[external("private")]
-    // fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
-    //     let recovery_module_address = lib_encrypoint_recovery(recovery_payload, fee_payment_method, cancellable);
-    //     recovery_payload.execute_recovery(context, context.this_address(), recovery_module_address);
-    // }
+    ////////////////////////////////////////////////////////////////
+    /////////////////////// Recovery methods ///////////////////////
+    ////////////////////////////////////////////////////////////////
 
-    // #[contract_library_method]
-    // fn lib_encrypoint_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) -> AztecAddress {
-    //     unsafe { set_sender_for_tags(context.this_address()) };
+    #[external("private")]
+    fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
+        let (recovery_module_address, is_first_call_setup) = lib_encrypoint_recovery(recovery_payload, fee_payment_method, cancellable);
+        recovery_payload.propose_recovery(context, recovery_module_address, is_first_call_setup);
+    }
 
-    //     let actions = AccountActions::init(&mut context, is_valid_impl);
-    //     actions.set_as_fee_payer(fee_payment_method);
+    #[external("private")]
+    fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
+        let (recovery_module_address, is_first_call_setup) = lib_encrypoint_recovery(recovery_payload, fee_payment_method, cancellable);
+        recovery_payload.execute_recovery(context, recovery_module_address, is_first_call_setup, context.this_address());
+    }
 
-    //     if cancellable {
-    //         let tx_nullifier = poseidon2_hash_with_separator(
-    //             [recovery_payload.tx_nonce],
-    //             GENERATOR_INDEX__TX_NULLIFIER,
-    //         );
-    //         context.push_nullifier(tx_nullifier);
-    //     }
+    #[contract_library_method]
+    fn lib_encrypoint_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) -> (AztecAddress, bool) {
+        set_sender(context.this_address());
 
-    //     // validation goes here
-    //     let outer_hash = poseidon2_hash_with_separator([recovery_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD);
-    //     let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(outer_hash) };
-    //     let recovery_module_address = AztecAddress::from_field(witness[0]);
+        let is_first_call_setup = set_as_fee_payer(context, fee_payment_method);
 
-    //     // 1. check if recovery module is installed
-    //     let is_enabled = storage.enabled_authenticators.at(recovery_module_address).get_note();
-    //     assert(is_enabled, "authenticator not enabled");
+        if cancellable {
+            let tx_nullifier = poseidon2_hash_with_separator(
+                [recovery_payload.tx_nonce],
+                GENERATOR_INDEX__TX_NULLIFIER,
+            );
+            context.push_nullifier(tx_nullifier);
+        }
 
-    //     recovery_module_address
-    // }
+        // validation goes here
+        let witness: [Field; MAX_WITNESS_LEN] = unsafe { get_auth_witness(recovery_payload.hash()) };
+        let recovery_module_address = AztecAddress::from_field(witness[0]);
+
+        // 1. check if recovery module is installed
+        let is_enabled = storage.enabled_authenticators.at(recovery_module_address).get_note();
+        assert(is_enabled, "authenticator not enabled");
+
+        (recovery_module_address, is_first_call_setup)
+    }
 }
