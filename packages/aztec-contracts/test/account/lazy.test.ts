@@ -38,7 +38,11 @@ import {
 } from "../../test/utils/index.js"
 import { getSponsoredFeePaymentMethod } from "../../src"
 import { AUTH_TYPE } from "../../src/utils/types.js"
-import { createAuthenticator, deployEcdsaAuthenticatorContract } from "./utils"
+import {
+  createAuthenticator,
+  deployDepositContract,
+  deployEcdsaAuthenticatorContract,
+} from "./utils"
 
 // pnpm test test/account/lazy.test.ts
 
@@ -190,21 +194,11 @@ describe("E2E obsidion account setup", () => {
 
   it("transact with private authwit", async () => {
     console.log("transacting with private authwit...")
-    const pre_artifact = await import(
-      "../../src/artifacts/target/deposit/deposit_contract-Deposit.json"
+    const depositContract = await deployDepositContract(
+      obsidionWallet,
+      obsidionAccount.getAddress(),
+      feePaymentMethod,
     )
-    console.log("pre_artifact obtained")
-    const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
-    console.log("artifact: ", artifact.name)
-
-    const depositContract = (
-      await DepositContract.deploy(obsidionWallet, artifact)
-        .send({
-          from: obsidionAccount.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        })
-        .wait()
-    ).contract
 
     console.log("depositContract: ", depositContract.address.toString())
 
