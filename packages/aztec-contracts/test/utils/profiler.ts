@@ -1,9 +1,19 @@
+// import {
+//   ContractFunctionInteraction,
+//   DeployMethod,
+//   DeployOptions,
+//   SendMethodOptions,
+// } from "@aztec/aztec.js/contracts"
+
 import {
   ContractFunctionInteraction,
   DeployMethod,
   DeployOptions,
-  SendMethodOptions,
-} from "@aztec/aztec.js"
+  ProfileInteractionOptions,
+  SendInteractionOptions,
+  SimulateInteractionOptions,
+} from "@aztec/aztec.js/contracts"
+import { SendOptions } from "@aztec/aztec.js/wallet"
 
 interface ExecutionStep {
   id: number
@@ -13,11 +23,12 @@ interface ExecutionStep {
 
 export const profile = async (
   contractFunctionInteraction: ContractFunctionInteraction | DeployMethod,
-  options?: DeployOptions | SendMethodOptions,
+  options: SimulateInteractionOptions,
 ) => {
   const result = await contractFunctionInteraction.profile({
-    profileMode: "gates",
     ...options,
+    profileMode: "gates",
+    skipProofGeneration: true,
   })
 
   const executionNames = (await contractFunctionInteraction.request()).calls.map(

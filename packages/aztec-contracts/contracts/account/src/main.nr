@@ -11,7 +11,7 @@ pub contract ObsidionAccount {
     use dep::aztec::{
         authwit::{auth::IS_VALID_SELECTOR},
         context::PrivateContext,
-        macros::{functions::{external, view, only_self}, storage::storage},
+        macros::{functions::{external, view, only_self, nophasecheck}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::{
             debug_log::{debug_log, debug_log_format},
@@ -74,6 +74,7 @@ pub contract ObsidionAccount {
     ////////////////////////////////////////////////////////////////
 
     #[external("private")]
+    #[nophasecheck]
     fn entrypoint(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint...");
 
@@ -90,6 +91,7 @@ pub contract ObsidionAccount {
     }
 
     #[external("private")]
+    #[nophasecheck]
     fn entrypoint_lazy(app_payload: AppPayload, fee_payment_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint_lazy...");
 
@@ -125,6 +127,7 @@ pub contract ObsidionAccount {
     ///   Each is a hash of (consumer, chain_id, version, inner_hash).
     ///   Unused slots should be 0.
     #[external("private")]
+    #[nophasecheck]
     fn entrypoint_with_intent(
         app_payload: AppPayload,
         fee_payment_method: u8,
@@ -150,6 +153,7 @@ pub contract ObsidionAccount {
 
     /// Lazy variant of entrypoint_with_intent.
     #[external("private")]
+    #[nophasecheck]
     fn entrypoint_with_intent_lazy(
         app_payload: AppPayload,
         fee_payment_method: u8,

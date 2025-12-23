@@ -176,10 +176,7 @@ describe("ZkPassport Proof Verification", () => {
     if (shouldProfile())
       await profile(method, {
         from: userAccount.getAddress(),
-        fee: {
-          paymentMethod,
-          gasSettings,
-        },
+        fee: { paymentMethod, gasSettings },
       })
 
     const receipt = await method
