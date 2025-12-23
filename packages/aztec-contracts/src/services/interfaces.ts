@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { Fr } from "@aztec/aztec.js/fields"
+import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { ObsidionAuthenticatorInterface } from "../obsidion/authenticators/index.js"
 
 export interface ObsidionAuthenticatorService {

@@ -18,6 +18,7 @@ import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import {
   ContractService,
   getSponsoredFPCInstance,
+  getSponsoredFeePaymentMethod,
   IContractServiceStorage,
   NodeContractServiceStorage,
   ObsidionWallet,
@@ -294,3 +295,6 @@ export const paymentOptions = async (wallet: ObsidionWallet, account: BaseAccoun
 
   return { options, gasSettings, paymentMethod }
 }
+
+// Re-export for convenience
+export { getSponsoredFeePaymentMethod }

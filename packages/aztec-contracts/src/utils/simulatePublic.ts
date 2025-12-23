@@ -1,12 +1,12 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { FunctionCall } from "@aztec/stdlib/abi"
 import { FunctionSelector } from "@aztec/stdlib/abi"
 import { NodeInfo } from "@aztec/aztec.js/node"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { BlockHeader } from "@aztec/stdlib/tx"
-import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
+import { ChonkProof } from "@aztec/stdlib/proofs"
 import { assert } from "ts-essentials"
 import { PrivateToPublicAccumulatedData } from "@aztec/stdlib/kernel"
 import { HashedValues } from "@aztec/stdlib/tx"
@@ -19,7 +19,6 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { GasFees } from "@aztec/stdlib/gas"
 import { Gas } from "@aztec/stdlib/gas"
 import { Tx } from "@aztec/stdlib/tx"
-import { ClientIvcProof } from "@aztec/stdlib/proofs"
 import { PrivateKernelTailCircuitPublicInputs } from "@aztec/stdlib/kernel"
 import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
 import { ObsidionWallet } from "../obsidion/index.js"
@@ -127,7 +126,7 @@ export async function createTxFromPublicCalls(
 
   return Tx.create({
     data: privateKernelTailCircuitPublicInputs,
-    clientIvcProof: ClientIvcProof.empty(),
+    chonkProof: ChonkProof.empty(),
     contractClassLogFields: [],
     publicFunctionCalldata: allHashedValues,
   })

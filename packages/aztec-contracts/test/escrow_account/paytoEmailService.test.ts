@@ -160,25 +160,13 @@ describe("Account Escrow Contract Happy Path", () => {
       await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
     ).getAccount()
 
-    contractService = getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet)
 
     gasSettings = GasSettings.default({
       maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
     })
 
     paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
-
-    options = {
-      from: senderAccount.getAddress(),
-      fee: {
-        paymentMethod,
-        gasSettings,
-      },
-    }
-
-    tokenService = await TokenService.create(aztecWallet, deployerAccount)
-
-    const deploytokenoptions = { ...options, from: deployerAccount.getAddress() }
 
     options = {
       from: senderAccount.getAddress(),
@@ -224,7 +212,6 @@ describe("Account Escrow Contract Happy Path", () => {
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService(
       aztecWallet,
-      senderAccount,
       deployerAccount,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
@@ -338,7 +325,6 @@ describe("Account Escrow Contract Happy Path", () => {
     const emailRegistry2 = await new EmailRegistryService(
       aztecWallet,
       recipientAccount,
-      deployerAccount,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),

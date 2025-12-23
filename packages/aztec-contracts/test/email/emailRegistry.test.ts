@@ -12,8 +12,8 @@ import {
   createAztecNode,
   SANDBOX_URL,
   getContractService,
-  getSponsoredFeePaymentMethod,
 } from "../utils"
+import { getSponsoredFeePaymentMethod } from "../../src"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
@@ -192,7 +192,7 @@ describe("EmailRegistryContract", () => {
       await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
     ).getAccount()
 
-    contractService = getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet)
 
     gasSettings = GasSettings.default({
       maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
@@ -213,7 +213,6 @@ describe("EmailRegistryContract", () => {
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService(
       aztecWallet,
-      userAccount,
       deployerAccount,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
@@ -525,7 +524,7 @@ describe("EmailRegistryContract", () => {
       //   .withWallet(registryDeployer)
       //   .methods.is_valid_jwk(hash)
       //   .simulate()
-      const isValid = await emailRegistryService.is_valid_jwk(hash, deployerAccount)
+      const isValid = await emailRegistryService.is_valid_jwk(hash)
       expect(isValid).toBe(true)
     }
   })

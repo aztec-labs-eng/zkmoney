@@ -1,7 +1,7 @@
 import { hexToBytes } from "viem"
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import {
   ObsidionAuthenticatorService,

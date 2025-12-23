@@ -32,8 +32,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { az } from "vitest/dist/chunks/reporters.nr4dxCkA.js"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -196,7 +195,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     ).getAccount()
 
     // Setup contract service
-    contractService = getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet)
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
@@ -205,7 +204,6 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService(
       aztecWallet,
-      registryDeployer,
       deployerWallet,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
@@ -313,15 +311,15 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
   it("should validate JWT ID with obsidion account", async () => {
     // First verify the JWT ID exists in the contract
     const jwkId = Fr.fromString(processedJwt.jwk_id)
-    const isValid = await emailRegistryService.is_valid_jwk(jwkId, obsidionAccount)
+    const isValid = await emailRegistryService.is_valid_jwk(jwkId)
 
     // If not valid, update the contract to add the JWT ID
     if (!isValid) {
       console.log("JWT ID not valid, updating contract...")
-      await emailRegistryService.updateContractJWK_ID(false, aztecWallet, obsidionAccount)
+      await emailRegistryService.updateContractJWK_ID(false)
 
       // Check again after update
-      const isNowValid = await emailRegistryService.is_valid_jwk(jwkId, obsidionAccount)
+      const isNowValid = await emailRegistryService.is_valid_jwk(jwkId)
       console.log(`Rechecked JWK ID ${processedJwt.jwk_id} - Valid: ${isNowValid}`)
       expect(isNowValid).toBe(true)
     } else {

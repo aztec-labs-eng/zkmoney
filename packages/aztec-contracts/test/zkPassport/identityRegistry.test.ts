@@ -30,7 +30,7 @@ import {
   ZKPassportHelper,
 } from "../../src/identity/ZkPassportHelper.js"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 //or maybe can grab from the packaged circuit on the server
 
 describe("ZkPassport Proof Verification", () => {
@@ -71,7 +71,7 @@ describe("ZkPassport Proof Verification", () => {
       await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
     ).getAccount()
 
-    contractService = getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet)
 
     //new identity registry service
     identityRegistryService = new IdentityRegistryService(aztecWallet, deployerAccount)

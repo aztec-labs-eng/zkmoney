@@ -1,5 +1,4 @@
 import { beforeAll, it, describe, expect } from "vitest"
-import { Fr } from "@aztec/foundation/fields"
 import { TxStatus } from "@aztec/aztec.js/tx"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -39,6 +38,7 @@ import {
 import { getSponsoredFeePaymentMethod } from "../../src"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import { createAuthenticator, deployEcdsaAuthenticatorContract } from "./utils"
+import { Fr } from "@aztec/aztec.js/fields"
 
 // pnpm test test/account/lazy.test.ts
 

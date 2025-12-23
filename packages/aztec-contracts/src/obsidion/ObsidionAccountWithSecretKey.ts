@@ -1,17 +1,16 @@
 import { SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
-import { Fr } from "@aztec/foundation/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxHash } from "@aztec/stdlib/tx"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+import { ExecutionPayload, mergeExecutionPayloads, TxHash } from "@aztec/stdlib/tx"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ValidationMode } from "./authenticators/ValidationMode.js"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { ObsidionAccountInterface } from "./ObsidionAccount.js"
 import { ObsidionAccountContractClass } from "./ObsidionAccountContractClass.js"
+import { Fr } from "@aztec/aztec.js/fields"
 
 /**
  * Extends {@link BaseAccount} with the encryption private key. Not required for

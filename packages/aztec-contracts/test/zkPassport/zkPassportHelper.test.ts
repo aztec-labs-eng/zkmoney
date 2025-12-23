@@ -8,7 +8,6 @@ import {
 } from "../utils"
 import { getCompressedProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { BaseWallet } from "@aztec/aztec.js/wallet"
 import { IdentityRegistryService } from "../../src/services/IdentityRegistryService"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { CompressedProofHelper, SubCircuitProof } from "../../src/identity"
@@ -50,7 +49,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
       await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
     ).getAccount()
 
-    contractService = getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet)
   })
 
   it("should deploy the identity registry contract", async () => {

@@ -1,16 +1,21 @@
 import { EncodedAppEntrypointCalls } from "@aztec/entrypoints/encoding"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
-import { Capsule, HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
+import {
+  Capsule,
+  ExecutionPayload,
+  HashedValues,
+  TxContext,
+  TxExecutionRequest,
+} from "@aztec/stdlib/tx"
 import { GeneratorIndex } from "@aztec/constants"
 import { EntrypointInterface } from "@aztec/entrypoints/interfaces"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { CAPSULE_SLOT } from "../utils/constants.js"
 import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionSelector } from "@aztec/stdlib/abi"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 
 /** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */
 export const DEFAULT_CHAIN_ID = 31337

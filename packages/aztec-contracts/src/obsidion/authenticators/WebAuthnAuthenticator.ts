@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { padDeploymentArgs, padWitness, AUTH_TYPE, Witness } from "../../utils/index.js"
@@ -6,7 +6,7 @@ import * as viem from "viem"
 import * as viemAa from "viem/account-abstraction"
 import { ObsidionAuthenticatorBase } from "./ObsidionAuthenticatorBase.js"
 import { assert } from "ts-essentials"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 
 export type WebauthnData = {
   credentialId: string
