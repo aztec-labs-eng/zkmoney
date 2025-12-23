@@ -1,5 +1,4 @@
 import { beforeAll, it, describe, expect } from "vitest"
-import { Fr } from "@aztec/foundation/fields"
 import { TxStatus } from "@aztec/aztec.js/tx"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -8,8 +7,6 @@ import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authoriz
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { PXE } from "@aztec/pxe/server"
 
 import {
@@ -23,11 +20,7 @@ import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
 } from "../../src/services/EcdsaK256AuthenticatorService.js"
-import {
-  EcdsaK256ModuleContract,
-  TokenContract,
-  DepositContract,
-} from "../../src/artifacts/index.js"
+import { EcdsaK256ModuleContract, TokenContract } from "../../src/artifacts/index.js"
 import {
   SANDBOX_URL,
   TIMEOUT,
@@ -38,7 +31,12 @@ import {
 } from "../../test/utils/index.js"
 import { getSponsoredFeePaymentMethod } from "../../src"
 import { AUTH_TYPE } from "../../src/utils/types.js"
-import { createAuthenticator, deployEcdsaAuthenticatorContract } from "./utils"
+import { Fr } from "@aztec/aztec.js/fields"
+import {
+  createAuthenticator,
+  deployDepositContract,
+  deployEcdsaAuthenticatorContract,
+} from "./utils"
 
 // pnpm test test/account/lazy.test.ts
 
@@ -190,21 +188,11 @@ describe("E2E obsidion account setup", () => {
 
   it("transact with private authwit", async () => {
     console.log("transacting with private authwit...")
-    const pre_artifact = await import(
-      "../../src/artifacts/target/deposit/deposit_contract-Deposit.json"
+    const depositContract = await deployDepositContract(
+      obsidionWallet,
+      obsidionAccount.getAddress(),
+      feePaymentMethod,
     )
-    console.log("pre_artifact obtained")
-    const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
-    console.log("artifact: ", artifact.name)
-
-    const depositContract = (
-      await DepositContract.deploy(obsidionWallet, artifact)
-        .send({
-          from: obsidionAccount.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        })
-        .wait()
-    ).contract
 
     console.log("depositContract: ", depositContract.address.toString())
 

@@ -35,7 +35,7 @@ import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { BatchCall, DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxStatus } from "@aztec/stdlib/tx"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
@@ -285,7 +285,12 @@ export class PayToEmailService extends EventEmitter {
 
           // Get the address that the contract will have once deployed
           const escrowAddress = escrowContract.address
-          const escrowPartialAddress = await escrowContract.partialAddress
+          const escrowPartialAddress = await deployMethod.partialAddress
+
+          if (!escrowPartialAddress) {
+            throw new Error("Escrow partial address is undefined")
+          }
+
           const partialAddressStr = escrowPartialAddress.toString()
 
           // Register the contract account with PXE
@@ -525,7 +530,13 @@ export class PayToEmailService extends EventEmitter {
 
             //TODO: Turn this into a publicsimulation call directly with the account
             const functionSignature = "check_timestamp()"
-            await simulatePublicCall(account, artifact, functionSignature, escrowAddress, [])
+            await simulatePublicCall(
+              this.aztecWallet,
+              artifact,
+              functionSignature,
+              escrowAddress,
+              [],
+            )
 
             // If we get here, timestamp check passed, proceed with refund
             this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)

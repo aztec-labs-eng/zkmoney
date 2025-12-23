@@ -13,8 +13,8 @@ import {
   SANDBOX_URL,
   createAztecNode,
   getContractService,
-  getSponsoredFeePaymentMethod,
 } from "../utils"
+import { getSponsoredFeePaymentMethod } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
 import {
   ContractService,
@@ -29,7 +29,7 @@ import {
 import { JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
@@ -122,7 +122,7 @@ describe("deploy email in account constructor", () => {
     aztecWallet = await ObsidionWallet.create(node)
     const accountData = await getInitialTestAccountsData()
 
-    contractService = getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet)
 
     registryDeployer = await (
       await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
@@ -144,7 +144,6 @@ describe("deploy email in account constructor", () => {
     emailRegistryService = new EmailRegistryService(
       aztecWallet,
       userAccount,
-      registryDeployer,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),

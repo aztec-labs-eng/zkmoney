@@ -20,10 +20,9 @@ import {
   ObsidionAuthenticatorInterface,
   ValidationMode,
 } from "../obsidion/index.js"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AccountManager, Aliased } from "@aztec/aztec.js/wallet"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -32,6 +31,7 @@ import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls } from "../utils/index.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 
 export type CreateObsidionAccountWalletOptions = {
   salt?: Salt
@@ -148,7 +148,8 @@ export class ObsidionWallet extends TestWallet {
     console.log("accountManager address: ", accountManager.address.toString())
 
     // Create initial validation mode in lazy mode since we're creating with the original authenticator
-    const classId = await obsidionAccountContractClass.getContractClassId(secretKey)
+    const classId = (await obsidionAccountContractClass.getContractClassId(secretKey))
+      .originalClassId
     authenticator.setValidationMode(ValidationMode.lazy(classId))
 
     // Instantiate ObsidionAccountWalletWithKey
@@ -213,7 +214,8 @@ export class ObsidionWallet extends TestWallet {
 
     // Create initial validation mode in lazy mode since we're assuming original authenticator
     // If a different authenticator is being used, call switchAuthenticator() on the returned account
-    const classId = await obsidionAccountContractClass.getContractClassId(secretKey)
+    const classId = (await obsidionAccountContractClass.getContractClassId(secretKey))
+      .originalClassId
     authenticator.setValidationMode(ValidationMode.lazy(classId))
 
     const obsidionAccount = new ObsidionAccountWithSecretKey(
@@ -281,8 +283,8 @@ export class ObsidionWallet extends TestWallet {
     console.log("getDeployPayloadPromise")
     const artifact = await accContractClass.getContractArtifact()
     const contractInstance = await accContractClass.getContractInstance(secretKey)
-    const deployMethod = new DeployMethod(contractInstance.publicKeys, this, artifact, (address) =>
-      ObsidionAccountContract.at(address, artifact, this),
+    const deployMethod = new DeployMethod(contractInstance.publicKeys, this, artifact, (instance) =>
+      ObsidionAccountContract.at(instance.address, artifact, this),
     )
 
     const contractInstanceFromNode = await this.node.getContract(contractInstance.address)

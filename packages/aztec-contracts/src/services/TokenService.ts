@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { BaseAccount } from "@aztec/aztec.js/account"

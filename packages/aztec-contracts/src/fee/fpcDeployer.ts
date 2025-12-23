@@ -6,17 +6,12 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
 import { createLogger, Logger } from "@aztec/foundation/log"
 import { Fq, Fr } from "@aztec/aztec.js/fields"
-import { FeeJuicePaymentMethodWithClaim, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { AccountManager, BaseWallet } from "@aztec/aztec.js/wallet"
+import { AccountManager } from "@aztec/aztec.js/wallet"
 import { mnemonicToAccount } from "viem/accounts"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import {
-  createExtendedL1Client,
-  createEthereumChain,
-  ExtendedViemWalletClient,
-} from "@aztec/ethereum"
 import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
@@ -25,10 +20,13 @@ import {
   getSponsoredFPCAddress,
   getSponsoredFPCInstance,
 } from "./sponsored_fpc.js"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { createEthereumChain } from "@aztec/ethereum/chain"
 import { sendEmptyTxs } from "../utils/helper.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { PXE } from "@aztec/pxe/client/lazy"
+import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 
 const MONEYMONEY = 1000000000000000000000n
 const MONEYMONEY_SANDBOX = 1000000000000000000000n

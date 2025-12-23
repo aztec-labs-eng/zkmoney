@@ -1,21 +1,28 @@
 import { EncodedAppEntrypointCalls } from "@aztec/entrypoints/encoding"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
-import { Capsule, HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
+import {
+  Capsule,
+  ExecutionPayload,
+  HashedValues,
+  TxContext,
+  TxExecutionRequest,
+} from "@aztec/stdlib/tx"
 import { GeneratorIndex } from "@aztec/constants"
 import { EntrypointInterface } from "@aztec/entrypoints/interfaces"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import { CAPSULE_SLOT } from "../utils/constants.js"
 import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionSelector } from "@aztec/stdlib/abi"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 
 /** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */
 export const DEFAULT_CHAIN_ID = 31337
 /** Default protocol version to use. */
 export const DEFAULT_VERSION = 1
+
+const INTENT_HASHES_LEN = 4
 
 /**
  * Entrypoint type based on conditions:
@@ -84,10 +91,11 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     let abi: FunctionAbi
 
     if (isEntrypointWithIntent) {
-      // Lazy validation flag: 0 = lazy, 1 = not lazy
-      // const lazyValidationFlag = isLazy ? Fr.ZERO : Fr.ONE
       const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
-      const intentHashes = [...rawIntentHashes, ...Array(4 - rawIntentHashes.length).fill(Fr.ZERO)]
+      const intentHashes = [
+        ...rawIntentHashes,
+        ...Array(INTENT_HASHES_LEN - rawIntentHashes.length).fill(Fr.ZERO),
+      ]
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
       entrypointHashedArgs = await HashedValues.fromArgs(
@@ -99,18 +107,13 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         ]),
       )
 
-      // Capsule format: [lazy_flag, app_hash, intent0, intent1, intent2, intent3]
+      // Capsule format: [app_hash, intent0, intent1, intent2, intent3]
       capsules.push(
-        new Capsule(this.address, new Fr(CAPSULE_SLOT), [
-          // lazyValidationFlag,
-          appEncodedCallsHash,
-          ...intentHashes,
-        ]),
+        new Capsule(this.address, new Fr(CAPSULE_SLOT), [appEncodedCallsHash, ...intentHashes]),
       )
 
       // Payload hash includes lazy validation flag at index 0
       payloadHash = await poseidon2HashWithSeparator(
-        // [lazyValidationFlag, appEncodedCallsHash, ...intentHashes],
         [appEncodedCallsHash, ...intentHashes],
         GeneratorIndex.COMBINED_PAYLOAD,
       )
@@ -120,10 +123,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         encodeArguments(abi, [appEncodedCalls, feePaymentMethodOptions, !!cancellable]),
       )
 
-      payloadHash = await poseidon2HashWithSeparator(
-        [appEncodedCallsHash],
-        GeneratorIndex.COMBINED_PAYLOAD,
-      )
+      payloadHash = appEncodedCallsHash
     }
 
     const combinedPayloadAuthWitness = await this.authenticator.createAuthWit(payloadHash)

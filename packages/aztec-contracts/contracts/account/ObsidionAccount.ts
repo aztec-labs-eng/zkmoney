@@ -4,7 +4,7 @@
 /* eslint-disable */
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { type AbiType, type AztecAddressLike, type ContractArtifact, EventSelector, decodeFromAbi, type EthAddressLike, type FieldLike, type FunctionSelectorLike, loadContractArtifact, loadContractArtifactForPublic, type NoirCompiledContract, type U128Like, type WrappedFieldLike } from '@aztec/aztec.js/abi';
-import { Contract, ContractBase, ContractFunctionInteraction, type ContractInstanceWithAddress, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
+import { Contract, ContractBase, ContractFunctionInteraction, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
@@ -20,10 +20,10 @@ export const ObsidionAccountContractArtifact = loadContractArtifact(ObsidionAcco
 export class ObsidionAccountContract extends ContractBase {
   
   private constructor(
-    instance: ContractInstanceWithAddress,
+    address: AztecAddress,
     wallet: Wallet,
   ) {
-    super(instance, ObsidionAccountContractArtifact, wallet);
+    super(address, ObsidionAccountContractArtifact, wallet);
   }
   
 
@@ -32,13 +32,13 @@ export class ObsidionAccountContract extends ContractBase {
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
-   * @returns A promise that resolves to a new Contract instance.
+   * @returns A new Contract instance.
    */
-  public static async at(
+  public static at(
     address: AztecAddress,
     wallet: Wallet,
-  ) {
-    return Contract.at(address, ObsidionAccountContract.artifact, wallet) as Promise<ObsidionAccountContract>;
+  ): ObsidionAccountContract {
+    return Contract.at(address, ObsidionAccountContract.artifact, wallet) as ObsidionAccountContract;
   }
 
   
@@ -46,14 +46,14 @@ export class ObsidionAccountContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<ObsidionAccountContract>(PublicKeys.default(), wallet, ObsidionAccountContractArtifact, ObsidionAccountContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<ObsidionAccountContract>(PublicKeys.default(), wallet, ObsidionAccountContractArtifact, (instance, wallet) => ObsidionAccountContract.at(instance.address, wallet), Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
   public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
-    return new DeployMethod<ObsidionAccountContract>(publicKeys, wallet, ObsidionAccountContractArtifact, ObsidionAccountContract.at, Array.from(arguments).slice(2));
+    return new DeployMethod<ObsidionAccountContract>(publicKeys, wallet, ObsidionAccountContractArtifact, (instance, wallet) => ObsidionAccountContract.at(instance.address, wallet), Array.from(arguments).slice(2));
   }
 
   /**
@@ -67,7 +67,7 @@ export class ObsidionAccountContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       ObsidionAccountContractArtifact,
-      ObsidionAccountContract.at,
+      (instance, wallet) => ObsidionAccountContract.at(instance.address, wallet),
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -90,7 +90,7 @@ export class ObsidionAccountContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'enabled_authenticators' | 'disabled_authenticators' | 'meta_intents_hashes'> {
+  public static get storage(): ContractStorageLayout<'enabled_authenticators' | 'disabled_authenticators' | 'intents_hashes'> {
       return {
         enabled_authenticators: {
       slot: new Fr(1n),
@@ -98,10 +98,10 @@ export class ObsidionAccountContract extends ContractBase {
 disabled_authenticators: {
       slot: new Fr(2n),
     },
-meta_intents_hashes: {
+intents_hashes: {
       slot: new Fr(3n),
     }
-      } as ContractStorageLayout<'enabled_authenticators' | 'disabled_authenticators' | 'meta_intents_hashes'>;
+      } as ContractStorageLayout<'enabled_authenticators' | 'disabled_authenticators' | 'intents_hashes'>;
     }
     
 
@@ -117,8 +117,14 @@ meta_intents_hashes: {
     /** entrypoint(app_payload: struct, fee_payment_method: integer, cancellable: boolean) */
     entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_payment_method: (bigint | number), cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
+    /** entrypoint_execute_recovery(recovery_payload: struct, fee_payment_method: integer, cancellable: boolean) */
+    entrypoint_execute_recovery: ((recovery_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_payment_method: (bigint | number), cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
     /** entrypoint_lazy(app_payload: struct, fee_payment_method: integer, cancellable: boolean) */
     entrypoint_lazy: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_payment_method: (bigint | number), cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** entrypoint_propose_recovery(recovery_payload: struct, fee_payment_method: integer, cancellable: boolean) */
+    entrypoint_propose_recovery: ((recovery_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_payment_method: (bigint | number), cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** entrypoint_with_intent(app_payload: struct, fee_payment_method: integer, intent_hashes: array, cancellable: boolean) */
     entrypoint_with_intent: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_payment_method: (bigint | number), intent_hashes: FieldLike[], cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

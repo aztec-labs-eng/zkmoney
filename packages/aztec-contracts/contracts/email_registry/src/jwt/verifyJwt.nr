@@ -2,7 +2,7 @@ use crate::jwt::lib::{assert_verify_jwt, assert_verify_jwt_payload};
 use dep::aztec::protocol_types::traits::{Deserialize, Serialize};
 
 global JWT_HEADER_MAX_LEN: u32 = 256;
-comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
+pub comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
 global JWT_PAYLOAD_MAX_LEN: u32 = comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
 global JWT_NONCE_LEN: u32 = 64;
 global EMAIL_LEN: u32 = 64;

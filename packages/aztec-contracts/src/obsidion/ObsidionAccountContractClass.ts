@@ -6,7 +6,7 @@ import {
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { deriveKeys } from "@aztec/stdlib/keys"
@@ -64,9 +64,15 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
   /**
    * Get the contract class ID for this account contract
    */
-  async getContractClassId(secretKey: Fr): Promise<Fr> {
+  async getContractClassId(secretKey: Fr): Promise<{
+    currentClassId: Fr
+    originalClassId: Fr
+  }> {
     const instance = await this.getContractInstance(secretKey)
-    return instance.currentContractClassId
+    return {
+      currentClassId: instance.currentContractClassId,
+      originalClassId: instance.originalContractClassId,
+    }
   }
 
   public async getContractInstance(secretKey: Fr): Promise<ContractInstanceWithAddress> {
@@ -74,6 +80,8 @@ export class ObsidionAccountContractClass extends DefaultAccountContract {
       return this.instance
     }
 
+    // TODO: original class id should be fetched using the correct v1 artifact.
+    // getContractInstanceFromInstantiationParams() doesn't work that way now.
     const instance = await getContractInstanceFromInstantiationParams(
       await this.getContractArtifact(),
       {

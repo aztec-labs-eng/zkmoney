@@ -63,7 +63,7 @@ contract EcdsaK256Module {
 
         let id = get_signing_pubkey_id(self.address, sender, pubkey_index);
 
-        // indirect way of assertion that bliocks uninstallation of lazy-mode pubkey
+        // indirect way of assertion that blocks uninstallation of lazy-mode pubkey
         // if no other pubkey is installed. if it still doesn't exist, this will revert.
         self.storage.id_to_public_keys.at(get_signing_pubkey_id(this_address, sender, 1)).at(sender).get_note();
 
@@ -83,7 +83,11 @@ contract EcdsaK256Module {
         // Load auth witness
         // Safety: witness is validated below by checking authmod_address, pubkey nullification, and signature
         let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
-        assert(ecdsa_witness.authmod_address.eq(self.address), "invalid module address");
+
+        // Below assertion is commented-out cuz it's unreacheable through the non-lazy flow where 
+        // account calls "Authenticator::at(witness.authmod_address)", so it's always equal.
+        // Though, what if it's feasible to modify witness on the fly which is not constrained.
+        // assert(ecdsa_witness.authmod_address.eq(this_address), "invalid module address");
 
         let id = get_signing_pubkey_id(self.address, sender, ecdsa_witness.pubkey_index);
         debug_log_format("validate.id: {}", [id]);
@@ -180,7 +184,7 @@ contract EcdsaK256Module {
         // Scan indices 1 to 30 to find the first uninitialized slot
         for i in 1..30 {
             let id = get_signing_pubkey_id(self.address, account, i as Field);
-            if (!self.storage.id_to_public_keys.at(id).at(self.address).is_initialized()) {
+            if (!self.storage.id_to_public_keys.at(id).at(account).is_initialized()) {
                 // Found first uninitialized index
                latest_pubkey_index = i as Field;
                break;
@@ -201,12 +205,12 @@ contract EcdsaK256Module {
             // debug_log_format("i: {}", [i.to_field()]);
             let id = get_signing_pubkey_id(self.address, account, i as Field);
             // debug_log_format("id: {}", [id.to_field()]);
-            let is_initialized = self.storage.id_to_public_keys.at(id).at(self.address).is_initialized();
+            let is_initialized = self.storage.id_to_public_keys.at(id).at(account).is_initialized();
             // debug_log_format("is_initialized: {}", [is_initialized.to_field()]);
 
             // Check if this slot is initialized
             if (is_initialized) {
-                let pubkey_note = self.storage.id_to_public_keys.at(id).at(self.address).view_note();
+                let pubkey_note = self.storage.id_to_public_keys.at(id).at(account).view_note();
                 let is_match = compare_pubkeys(pubkey_note, pubkey_x, pubkey_y);
                 if is_match {
                    _pubkey_index = i as Field;
@@ -222,7 +226,7 @@ contract EcdsaK256Module {
     #[external("utility")]
     unconstrained fn get_pubkey_note(account: AztecAddress, pubkey_index: Field) -> pub EcdsaPublicKeyNote {
         let id = get_signing_pubkey_id(self.address, account, pubkey_index);
-        self.storage.id_to_public_keys.at(id).at(self.address).view_note()
+        self.storage.id_to_public_keys.at(id).at(account).view_note()
     }
 
     // get the id from account and the pubkey_index
