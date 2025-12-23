@@ -6,17 +6,19 @@ import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { Fr } from "@aztec/foundation/fields"
-import { FieldLike } from "@aztec/aztec.js/abi"
+import { FieldLike, encodeArguments, FunctionAbi } from "@aztec/aztec.js/abi"
 
-const JWT_NONCE_LEN = 64
-
-const JWT_HEADER_MAX_LEN = 256
-const JWT_PAYLOAD_JSON_MAX_LEN = 768
-const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
+// JWT structure constants - keep in sync with Noir JWTInput struct
+export const JWT_NONCE_LEN = 64
+export const JWT_HEADER_MAX_LEN = 256
+export const JWT_PAYLOAD_JSON_MAX_LEN = 768
+export const JWT_PAYLOAD_MAX_LEN = Math.ceil(JWT_PAYLOAD_JSON_MAX_LEN / 3) * 4
+export const JWT_HEADER_AND_PAYLOAD_MAX_LEN = JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN // 1281
 const JWT_SUB_MAX_LEN = 64
 const JWT_AUD_MAX_LEN = 128
 const JWT_ISS_MAX_LEN = 32
 export const EMAIL_LEN = 64
+export const LIMBS_LEN = 18
 
 export type EncodedJwtInput = {
   header_and_payload: (bigint | number)[]
@@ -61,6 +63,164 @@ export function encodeJwtInput(input: JwtInput): EncodedJwtInput {
     email_bytes: Array.from(input.email_bytes).map(Number),
   }
 }
+
+/**
+ * Serialize JwtInput into the exact field array that Noir `JWTInput::deserialize([Field; N])` expects.
+ *
+ * Uses `encodeArguments` with a manually specified ABI type matching the Noir struct definition
+ * (bounded vec storage+len, fixed arrays, u128 limbs, etc.).
+ *
+ * @throws Error if JWT input validation fails
+ */
+export function serializeJwtInputToFields(input: JwtInput): Fr[] {
+  // Validate input structure
+  assert(
+    input.header_and_payload.storage.length === JWT_HEADER_AND_PAYLOAD_MAX_LEN,
+    `header_and_payload.storage must have length ${JWT_HEADER_AND_PAYLOAD_MAX_LEN}`,
+  )
+  assert(
+    input.payload_json.length === JWT_PAYLOAD_JSON_MAX_LEN,
+    `payload_json must have length ${JWT_PAYLOAD_JSON_MAX_LEN}`,
+  )
+  assert(
+    input.signature_limbs.length === LIMBS_LEN,
+    `signature_limbs must have length ${LIMBS_LEN}`,
+  )
+  assert(
+    input.public_key_limbs.length === LIMBS_LEN,
+    `public_key_limbs must have length ${LIMBS_LEN}`,
+  )
+  assert(
+    input.public_key_redc_limbs.length === LIMBS_LEN,
+    `public_key_redc_limbs must have length ${LIMBS_LEN}`,
+  )
+  assert(input.jwt_nonce.length === JWT_NONCE_LEN, `jwt_nonce must have length ${JWT_NONCE_LEN}`)
+  assert(input.email_bytes.length === EMAIL_LEN, `email_bytes must have length ${EMAIL_LEN}`)
+
+  const jwtArg = {
+    header_and_payload: {
+      storage: input.header_and_payload.storage,
+      len: input.header_and_payload.len,
+    },
+    payload_json: input.payload_json,
+    signature_limbs: input.signature_limbs.map((x) => BigInt(x)),
+    jwt_iat: BigInt(input.jwt_iat),
+    public_key_e: BigInt(input.public_key_e),
+    public_key_limbs: input.public_key_limbs.map((x) => BigInt(x)),
+    public_key_redc_limbs: input.public_key_redc_limbs.map((x) => BigInt(x)),
+    jwk_id: Fr.fromHexString(input.jwk_id),
+    jwt_nonce: input.jwt_nonce,
+    email_bytes: Array.from(input.email_bytes),
+  }
+
+  // Minimal ABI wrapper for encoding this struct into a field sequence.
+  const abi = {
+    name: "jwt_input_serialize",
+    ...JWT_ABI_BASE_PROPS,
+    parameters: [{ name: "jwt", type: JWT_INPUT_ABI_TYPE }],
+  } as unknown as FunctionAbi
+
+  const encoded = encodeArguments(abi, [jwtArg])
+  // encodeArguments returns FieldLike[], but we want Fr[] for Capsule values.
+  return encoded.map((x: unknown) => {
+    if (x instanceof Fr) return x
+    if (typeof x === "bigint" || typeof x === "number") return new Fr(x)
+    if (typeof x === "string") return Fr.fromHexString(x as `0x${string}`)
+    throw new Error(`Unexpected type in encoded JWT fields: ${typeof x}`)
+  })
+}
+
+const JWT_ABI_BASE_PROPS = {
+  isInitializer: false,
+  functionType: "private" as const,
+  isInternal: false,
+  isStatic: false,
+  returnTypes: [] as never[],
+  errorTypes: {} as Record<string, never>,
+}
+
+/**
+ * ABI type definition for JWTInput struct.
+ * Keep in sync with Noir jwt::verifyJwt::JWTInput.
+ */
+export const JWT_INPUT_ABI_TYPE = {
+  kind: "struct",
+  path: "jwt::verifyJwt::JWTInput",
+  fields: [
+    {
+      name: "header_and_payload",
+      type: {
+        kind: "struct",
+        path: "jwt::verifyJwt::BoundedVec_u8",
+        fields: [
+          {
+            name: "storage",
+            type: {
+              kind: "array",
+              length: JWT_HEADER_AND_PAYLOAD_MAX_LEN,
+              type: { kind: "integer", sign: "unsigned", width: 8 },
+            },
+          },
+          {
+            name: "len",
+            type: { kind: "integer", sign: "unsigned", width: 32 },
+          },
+        ],
+      },
+    },
+    {
+      name: "payload_json",
+      type: {
+        kind: "array",
+        length: JWT_PAYLOAD_JSON_MAX_LEN,
+        type: { kind: "integer", sign: "unsigned", width: 8 },
+      },
+    },
+    {
+      name: "signature_limbs",
+      type: {
+        kind: "array",
+        length: LIMBS_LEN,
+        type: { kind: "integer", sign: "unsigned", width: 128 },
+      },
+    },
+    { name: "jwt_iat", type: { kind: "integer", sign: "unsigned", width: 64 } },
+    { name: "public_key_e", type: { kind: "integer", sign: "unsigned", width: 128 } },
+    {
+      name: "public_key_limbs",
+      type: {
+        kind: "array",
+        length: LIMBS_LEN,
+        type: { kind: "integer", sign: "unsigned", width: 128 },
+      },
+    },
+    {
+      name: "public_key_redc_limbs",
+      type: {
+        kind: "array",
+        length: LIMBS_LEN,
+        type: { kind: "integer", sign: "unsigned", width: 128 },
+      },
+    },
+    { name: "jwk_id", type: { kind: "field" } },
+    {
+      name: "jwt_nonce",
+      type: {
+        kind: "array",
+        length: JWT_NONCE_LEN,
+        type: { kind: "integer", sign: "unsigned", width: 8 },
+      },
+    },
+    {
+      name: "email_bytes",
+      type: {
+        kind: "array",
+        length: EMAIL_LEN,
+        type: { kind: "integer", sign: "unsigned", width: 8 },
+      },
+    },
+  ],
+} as const
 
 export async function prepareJwtFromGoogle(
   jwt: string,

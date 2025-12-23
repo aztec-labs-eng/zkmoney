@@ -1,6 +1,11 @@
 export const MAX_WITNESS_LEN = 500
 export const MAX_INSTALL_KEYS_LEN = 500
 export const CAPSULE_SLOT = 1234
+
+// Keep in sync with contracts/authenticators/recovery/src/recovery_authwit.nr
+export const MPK_JWT_CAPSULE_SLOT = 123456n
+export const MAX_RECOVERY_WITNESS_LEN = 3
+export const JWK_SERIALIZED_LEN = 2235
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 3
 export const DEFAULT_DECIMALS = 18

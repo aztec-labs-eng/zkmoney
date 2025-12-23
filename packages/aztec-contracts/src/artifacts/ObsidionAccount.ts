@@ -159,9 +159,45 @@ export class ObsidionAccountContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** entrypoint_execute_recovery(recovery_payload: struct, fee_payment_method: integer, cancellable: boolean) */
+    entrypoint_execute_recovery: ((
+      recovery_payload: {
+        function_calls: {
+          args_hash: FieldLike
+          function_selector: FunctionSelectorLike
+          target_address: AztecAddressLike
+          is_public: boolean
+          hide_msg_sender: boolean
+          is_static: boolean
+        }[]
+        tx_nonce: FieldLike
+      },
+      fee_payment_method: bigint | number,
+      cancellable: boolean,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** entrypoint_lazy(app_payload: struct, fee_payment_method: integer, cancellable: boolean) */
     entrypoint_lazy: ((
       app_payload: {
+        function_calls: {
+          args_hash: FieldLike
+          function_selector: FunctionSelectorLike
+          target_address: AztecAddressLike
+          is_public: boolean
+          hide_msg_sender: boolean
+          is_static: boolean
+        }[]
+        tx_nonce: FieldLike
+      },
+      fee_payment_method: bigint | number,
+      cancellable: boolean,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** entrypoint_propose_recovery(recovery_payload: struct, fee_payment_method: integer, cancellable: boolean) */
+    entrypoint_propose_recovery: ((
+      recovery_payload: {
         function_calls: {
           args_hash: FieldLike
           function_selector: FunctionSelectorLike

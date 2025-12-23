@@ -32,6 +32,7 @@ import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls } from "../utils/index.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
+import type { RecoveryType } from "./recovery/types.js"
 
 export type CreateObsidionAccountWalletOptions = {
   salt?: Salt
@@ -54,6 +55,8 @@ export type GetObsidionAccountWalletOptions = {
 export class ObsidionWallet extends TestWallet {
   // Service registry for authenticator services
   private authenticatorServices: Map<AUTH_TYPE, ObsidionAuthenticatorService> = new Map()
+  // Service registry for recovery module services (opt-in)
+  private recoveryServices: Map<RecoveryType, unknown> = new Map()
 
   constructor(public pxe: PXE, public node: AztecNode) {
     super(pxe, node)
@@ -78,6 +81,18 @@ export class ObsidionWallet extends TestWallet {
    */
   public getAuthenticatorService(type: AUTH_TYPE): ObsidionAuthenticatorService | undefined {
     return this.authenticatorServices.get(type)
+  }
+
+  /**
+   * Register a recovery module service for a specific recovery type.
+   * Recovery services are opt-in and not required for normal account usage.
+   */
+  public registerRecoveryService(type: RecoveryType, service: unknown): void {
+    this.recoveryServices.set(type, service)
+  }
+
+  public getRecoveryService<T>(type: RecoveryType): T | undefined {
+    return this.recoveryServices.get(type) as T | undefined
   }
 
   static async create(

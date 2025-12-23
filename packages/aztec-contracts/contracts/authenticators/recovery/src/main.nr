@@ -2,19 +2,8 @@ use dep::aztec::macros::aztec;
 mod recovery_note;
 mod recovery_authwit;
 
-// install
-// account.encrypoint_recovery()
-// -> initiate recovery ( here u do validation )
-// ( delay period ( user can abort ))
-// execute recovery
-// ( expiry ( recovery will be invalid ))
-
-// encrypoint_recovery
-// this has two internal ops: initiate or execute
-// execute can only call install method. 
-
 #[aztec]
-contract MpkJwtMpkJwtRecoveryModule {
+contract MpkJwtRecoveryModule {
     use dep::aztec::{
         context::PrivateContext,
         macros::{functions::{initializer, external, view, internal}, storage::storage},
@@ -28,7 +17,6 @@ contract MpkJwtMpkJwtRecoveryModule {
         state_vars::{Map, PublicMutable, PrivateImmutable},
     };
 
-    use dep::constants::{SHARED_MUTABLE_DELAY};
     use dep::email_registry::{
         EmailRegistry,
         jwt::{
@@ -42,10 +30,10 @@ contract MpkJwtMpkJwtRecoveryModule {
     use crate::recovery_authwit::{MPKJWTRecoveryParams, get_mpk_jwt_recovery_params};
 
     global RECOVERY_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("recovery_authenticator");
-    global MINIMUIM_DELAY: u64 = 604800; // 1 week
-    global MAXIMUIM_DELAY: u64 = 1209600; // 2 weeks
-    global MINIMUM_EXPIRY: u64 = 1209600; // 2 weeks
-    global MAXIMUM_EXPIRY: u64 = 2419200; // 4 weeks
+    global MINIMUIM_DELAY: u64 = 86400; // 1 day
+    global MAXIMUIM_DELAY: u64 = 1209600; // 2 week
+    global MINIMUM_EXPIRY: u64 = 86400; // 1 day
+    global MAXIMUM_EXPIRY: u64 = 1209600; // 2 weeks
 
     #[storage]
     struct Storage<Context> {
@@ -96,7 +84,7 @@ contract MpkJwtMpkJwtRecoveryModule {
 
     #[external("private")]
     fn uninstall(recovery_index: Field) {
-        debug_log("[MpkJwtMpkJwtRecoveryModule] uninstall...");
+        debug_log("[MpkJwtRecoveryModule] uninstall...");
         // Load public key from storage
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
@@ -104,17 +92,16 @@ contract MpkJwtMpkJwtRecoveryModule {
 
         let id = get_recovery_id(context.this_address(), sender, recovery_index);
 
-        MpkJwtMpkJwtRecoveryModule::at(context.this_address())._nullify_recovery(id).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(context.this_address())._nullify_recovery(id).enqueue(&mut context);
      
         debug_log("[MpkJwtRecoveryModule] uninstall done");
     }
 
-
-   // casual param or via oracle? well, for abstraction purpose, authwit works really well. 
-   // also in execute, normal payload should be used for install on another authmod, so.
+    // casual param or via oracle? well, for abstraction purpose, authwit works really well. 
+    // also in execute, normal payload should be used for install on another authmod, so.
     #[external("private")]
     fn propose_recovery(outer_hash: Field) {
-        debug_log("[MpkJwtRecoveryModule] initiate_recovery...");
+        debug_log("[MpkJwtRecoveryModule] propose_recovery...");
 
         // Load public key from storage
         let sender = context.msg_sender().unwrap();
@@ -128,7 +115,7 @@ contract MpkJwtMpkJwtRecoveryModule {
         assert(params.recovery_module_address.eq(this_address), "invalid module address");
 
         let recovery_id = get_recovery_id(this_address, sender, params.recovery_index);
-        MpkJwtMpkJwtRecoveryModule::at(this_address)._assert_recovery_note_not_nullified(recovery_id).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(this_address)._assert_recovery_note_not_nullified(recovery_id).enqueue(&mut context);
 
         let recovery_note = storage.id_to_recovery_notes.at(recovery_id).get_note();
         let jwt = params.jwk_param;
@@ -150,8 +137,8 @@ contract MpkJwtMpkJwtRecoveryModule {
         let aud_hash = compute_aud_hash(jwt.payload_json);
         let emailhash = emailHashFromBytes(jwt.email_bytes);
 
-        MpkJwtMpkJwtRecoveryModule::at(this_address)._is_valid_jwk_id_and_aud(jwt.jwk_id, aud_hash).enqueue(&mut context);
-        MpkJwtMpkJwtRecoveryModule::at(this_address)._store_validity_info(recovery_id, recovery_note.delay, recovery_note.expiry).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(this_address)._is_valid_jwk_id_and_aud(jwt.jwk_id, aud_hash).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(this_address)._store_validity_info(recovery_id, recovery_note.delay, recovery_note.expiry).enqueue(&mut context);
 
         debug_log("[MpkJwtRecoveryModule] propose_recovery done");
     }
@@ -167,8 +154,8 @@ contract MpkJwtMpkJwtRecoveryModule {
         let id = get_recovery_id(context.this_address(), sender, recovery_index);
         debug_log_format("id: {}", [id as Field]);
 
-        MpkJwtMpkJwtRecoveryModule::at(context.this_address())._assert_recovery_note_not_nullified(id).enqueue(&mut context);
-        MpkJwtMpkJwtRecoveryModule::at(context.this_address())._assert_recovery_executable(id).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(context.this_address())._assert_recovery_note_not_nullified(id).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(context.this_address())._assert_recovery_executable(id).enqueue(&mut context);
 
         let recovery_note = storage.id_to_recovery_notes.at(id).get_note();
         debug_log("[MpkJwtRecoveryModule] execute_recovery done");
@@ -188,7 +175,7 @@ contract MpkJwtMpkJwtRecoveryModule {
         let id = get_recovery_id(this_address, sender, recovery_index);
         debug_log_format("id: {}", [id as Field]);
 
-        MpkJwtMpkJwtRecoveryModule::at(this_address)._nullify_recovery(id).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(this_address)._nullify_recovery(id).enqueue(&mut context);
 
         debug_log("[MpkJwtRecoveryModule] cancel_recovery done");
     }
