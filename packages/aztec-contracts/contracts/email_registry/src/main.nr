@@ -131,7 +131,7 @@ pub contract EmailRegistry {
         let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
         let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
-        EmailRegistry::at(self.context.this_address())
+        self.enqueue_self
             ._add_email_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat, address)
     }
 
@@ -189,7 +189,7 @@ pub contract EmailRegistry {
             dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
         //enquue public call for ownership of old email to remove
-        EmailRegistry::at(self.context.this_address())
+        self.enqueue_self
             ._change_email_pub(
                 old_email_hash,
                 new_email_hash,
@@ -197,8 +197,7 @@ pub contract EmailRegistry {
                 aud_hash,
                 jwt.jwt_iat,
                 address,
-            )
-            .enqueue(self.context);
+            );
     }
 
     #[external("public")]
@@ -263,9 +262,8 @@ pub contract EmailRegistry {
         let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
         let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
-        EmailRegistry::at(self.context.this_address())
-            ._remove_email_with_proof_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat)
-            .enqueue(self.context);
+        self.enqueue_self
+            ._remove_email_with_proof_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat);
     }
 
     #[external("public")]
