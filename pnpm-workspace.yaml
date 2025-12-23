@@ -1,4 +1,5 @@
 packages:
+  - packages/pxe
   - packages/aztec-contracts
   - packages/example-app
   - packages/front-core

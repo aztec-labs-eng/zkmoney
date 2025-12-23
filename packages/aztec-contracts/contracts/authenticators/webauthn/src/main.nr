@@ -235,45 +235,53 @@ contract WebauthnModule {
         assert(!is_nullified, "public key is nullified");
     }
 
+
     /// Returns the next available pubkey index for an account.
     /// Scans indices 1..30 and returns the first uninitialized slot.
     /// Index 0 is reserved for lazy validation.
     #[external("utility")]
     unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
-        let mut latest_pubkey_index = 0;
-
-        for i in 0..latest_pubkey_index {
+        let mut latest_pubkey_index = 1;
+        // Scan indices 1 to 30 to find the first uninitialized slot
+        for i in 1..30 {
             let id = get_signing_pubkey_id(self.address, account, i as Field);
             if (!self.storage.id_to_public_keys.at(id).at(account).is_initialized()) {
-                // if empty pubkey note appears, set it to the latest pubkey index
-                latest_pubkey_index = i;
-                break;
+                // Found first uninitialized index
+               latest_pubkey_index = i as Field;
+               break;
             }
         }
-
-        latest_pubkey_index as Field
+        // All slots 1-29 are used, return 30
+        latest_pubkey_index
     }
 
+    /// Returns the pubkey index for a specific pubkey, or 0 if not found.
+    /// Scans indices 1..100 to find a matching pubkey.
+    /// Returns 0 if the pubkey is not installed (0 indicates not found, since 0 is reserved for lazy).
     #[external("utility")]
     unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
-        let mut pubkey_index = 0;
+        let mut _pubkey_index = 0;
 
-        for i in 0..100 {
-            let id = get_signing_pubkey_id(self.address, account, pubkey_index as Field);
+        for i in 0..100 as u16 {
+            // debug_log_format("i: {}", [i.to_field()]);
+            let id = get_signing_pubkey_id(self.address, account, i as Field);
+            // debug_log_format("id: {}", [id.to_field()]);
             let is_initialized = self.storage.id_to_public_keys.at(id).at(account).is_initialized();
+            // debug_log_format("is_initialized: {}", [is_initialized.to_field()]);
 
             // Check if this slot is initialized
             if (is_initialized) {
                 let pubkey_note = self.storage.id_to_public_keys.at(id).at(account).view_note();
                 let is_match = compare_pubkeys(pubkey_note, pubkey_x, pubkey_y);
                 if is_match {
-                   pubkey_index = i as Field;
+                   _pubkey_index = i as Field;
                    break;
                 }
             }
         }
 
-        pubkey_index as Field
+        // Pubkey not found, return 0 to indicate not installed
+        _pubkey_index
     }
 
     #[external("utility")]

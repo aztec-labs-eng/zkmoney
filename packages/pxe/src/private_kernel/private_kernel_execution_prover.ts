@@ -1,5 +1,5 @@
-import { vkAsFieldsMegaHonk } from '@aztec/foundation/crypto';
-import { Fr } from '@aztec/foundation/fields';
+import { vkAsFieldsMegaHonk } from '@aztec/foundation/crypto/keys';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { createLogger } from '@aztec/foundation/log';
 import { pushTestData } from '@aztec/foundation/testing';
 import { Timer } from '@aztec/foundation/timer';
@@ -23,7 +23,7 @@ import {
   type PrivateKernelTailCircuitPublicInputs,
   PrivateVerificationKeyHints,
 } from '@aztec/stdlib/kernel';
-import { ClientIvcProof, ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
+import { ChonkProof, ChonkProofWithPublicInputs } from '@aztec/stdlib/proofs';
 import {
   type PrivateCallExecutionResult,
   type PrivateExecutionResult,
@@ -36,7 +36,6 @@ import { VerificationKeyAsFields, VerificationKeyData, VkData } from '@aztec/std
 
 import { PrivateKernelResetPrivateInputsBuilder } from './hints/build_private_kernel_reset_private_inputs.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
-import { perfLog } from '../utils/perf_logger.js';
 
 const NULL_SIMULATE_OUTPUT: PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs> = {
   publicInputs: PrivateKernelCircuitPublicInputs.empty(),
@@ -54,7 +53,7 @@ export interface PrivateKernelExecutionProverConfig {
 /**
  * The PrivateKernelExecutionProver class is responsible for taking a transaction request and sequencing the
  * the execution of the private functions within, sequenced with private kernel "glue" to check protocol rules.
- * The result can be a client IVC proof of the private transaction portion, or just a simulation that can e.g.
+ * The result can be a chonk proof of the private transaction portion, or just a simulation that can e.g.
  * inform state tree updates.
  */
 export class PrivateKernelExecutionProver {
@@ -86,9 +85,6 @@ export class PrivateKernelExecutionProver {
       profileMode: 'none',
     },
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
-    const t0 = Date.now();
-    perfLog.log(`[Perf][Kernel] ======== proveWithKernels START ========`);
-
     const skipProofGeneration = this.fakeProofs || simulate;
     const generateWitnesses = !skipProofGeneration || profileMode !== 'none';
 
@@ -107,9 +103,8 @@ export class PrivateKernelExecutionProver {
 
     const noteHashLeafIndexMap = collectNoteHashLeafIndexMap(executionResult);
     const noteHashNullifierCounterMap = collectNoteHashNullifierCounterMap(executionResult);
-    const validationRequestsSplitCounter = isPrivateOnlyTx
-      ? 0
-      : getFinalMinRevertibleSideEffectCounter(executionResult);
+    const minRevertibleSideEffectCounter = getFinalMinRevertibleSideEffectCounter(executionResult);
+    const splitCounter = isPrivateOnlyTx ? 0 : minRevertibleSideEffectCounter;
 
     while (executionStack.length) {
       if (!firstIteration) {
@@ -117,7 +112,7 @@ export class PrivateKernelExecutionProver {
           output,
           executionStack,
           noteHashNullifierCounterMap,
-          validationRequestsSplitCounter,
+          splitCounter,
         );
         while (resetBuilder.needsReset()) {
           const witgenTimer = new Timer();
@@ -138,7 +133,7 @@ export class PrivateKernelExecutionProver {
             output,
             executionStack,
             noteHashNullifierCounterMap,
-            validationRequestsSplitCounter,
+            splitCounter,
           );
         }
       }
@@ -163,10 +158,7 @@ export class PrivateKernelExecutionProver {
         },
       });
 
-      const t_callData_start = Date.now();
       const privateCallData = await this.createPrivateCallData(currentExecution);
-      const t_callData_end = Date.now();
-      perfLog.log(`[Perf][Kernel] createPrivateCallData: ${t_callData_end - t_callData_start}ms`);
 
       if (firstIteration) {
         const witgenTimer = new Timer();
@@ -178,6 +170,7 @@ export class PrivateKernelExecutionProver {
           privateCallData,
           isPrivateOnlyTx,
           executionResult.firstNullifier,
+          minRevertibleSideEffectCounter,
         );
         this.log.debug(
           `Calling private kernel init with isPrivateOnly ${isPrivateOnlyTx} and firstNullifierHint ${proofInput.firstNullifierHint}`,
@@ -185,12 +178,9 @@ export class PrivateKernelExecutionProver {
 
         pushTestData('private-kernel-inputs-init', proofInput);
 
-        const t_init_start = Date.now();
         output = generateWitnesses
           ? await this.proofCreator.generateInitOutput(proofInput)
           : await this.proofCreator.simulateInit(proofInput);
-        const t_init_end = Date.now();
-        perfLog.log(`[Perf][Kernel] generateInitOutput: ${t_init_end - t_init_start}ms`);
 
         executionSteps.push({
           functionName: 'private_kernel_init',
@@ -208,12 +198,9 @@ export class PrivateKernelExecutionProver {
         const proofInput = new PrivateKernelInnerCircuitPrivateInputs(previousKernelData, privateCallData);
 
         pushTestData('private-kernel-inputs-inner', proofInput);
-        const t_inner_start = Date.now();
         output = generateWitnesses
           ? await this.proofCreator.generateInnerOutput(proofInput)
           : await this.proofCreator.simulateInner(proofInput);
-        const t_inner_end = Date.now();
-        perfLog.log(`[Perf][Kernel] generateInnerOutput: ${t_inner_end - t_inner_start}ms`);
 
         executionSteps.push({
           functionName: 'private_kernel_inner',
@@ -233,21 +220,14 @@ export class PrivateKernelExecutionProver {
       output,
       [],
       noteHashNullifierCounterMap,
-      validationRequestsSplitCounter,
+      splitCounter,
     );
     while (resetBuilder.needsReset()) {
       const witgenTimer = new Timer();
-      const t_reset_build_start = Date.now();
       const privateInputs = await resetBuilder.build(this.oracle, noteHashLeafIndexMap);
-      const t_reset_build_end = Date.now();
-      perfLog.log(`[Perf][Kernel] resetBuilder.build: ${t_reset_build_end - t_reset_build_start}ms`);
-
-      const t_reset_start = Date.now();
       output = generateWitnesses
         ? await this.proofCreator.generateResetOutput(privateInputs)
         : await this.proofCreator.simulateReset(privateInputs);
-      const t_reset_end = Date.now();
-      perfLog.log(`[Perf][Kernel] generateResetOutput: ${t_reset_end - t_reset_start}ms`);
 
       executionSteps.push({
         functionName: 'private_kernel_reset',
@@ -259,12 +239,7 @@ export class PrivateKernelExecutionProver {
         },
       });
 
-      resetBuilder = new PrivateKernelResetPrivateInputsBuilder(
-        output,
-        [],
-        noteHashNullifierCounterMap,
-        validationRequestsSplitCounter,
-      );
+      resetBuilder = new PrivateKernelResetPrivateInputsBuilder(output, [], noteHashNullifierCounterMap, splitCounter);
     }
 
     if (output.publicInputs.feePayer.isZero() && skipFeeEnforcement) {
@@ -301,12 +276,9 @@ export class PrivateKernelExecutionProver {
     );
 
     const witgenTimer = new Timer();
-    const t_tail_start = Date.now();
     const tailOutput = generateWitnesses
       ? await this.proofCreator.generateTailOutput(privateInputs)
       : await this.proofCreator.simulateTail(privateInputs);
-    const t_tail_end = Date.now();
-    perfLog.log(`[Perf][Kernel] generateTailOutput: ${t_tail_end - t_tail_start}ms`);
 
     executionSteps.push({
       functionName: 'private_kernel_tail',
@@ -318,14 +290,13 @@ export class PrivateKernelExecutionProver {
       },
     });
 
-    // Hiding circuit is only executed if we are generating witnesses.
-    // For simulation, we can end with the tail, since the hiding circuit will simply return the same tail output.
+    // Hiding kernel is only executed if we are generating witnesses.
+    // For simulation, we can end with the tail, since the Hiding kernel will simply return the same tail output.
     if (generateWitnesses) {
       const previousKernelVkData = await this.getVkData(tailOutput.verificationKey);
 
       const witgenTimer = new Timer();
       let hidingOutput: PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>;
-      const t_hiding_start = Date.now();
       if (tailOutput.publicInputs.forPublic) {
         const privateInputs = new HidingKernelToPublicPrivateInputs(
           tailOutput.publicInputs.toPrivateToPublicKernelCircuitPublicInputs(),
@@ -339,8 +310,6 @@ export class PrivateKernelExecutionProver {
         );
         hidingOutput = await this.proofCreator.generateHidingToRollupOutput(privateInputs);
       }
-      const t_hiding_end = Date.now();
-      perfLog.log(`[Perf][Kernel] generateHidingOutput: ${t_hiding_end - t_hiding_start}ms`);
 
       executionSteps.push({
         functionName: 'hiding_kernel',
@@ -369,56 +338,54 @@ export class PrivateKernelExecutionProver {
       }
     }
 
-    console.log(`Private kernel witness generation took ms=${Math.round(timer.ms())}`);
     if (generateWitnesses) {
       this.log.info(`Private kernel witness generation took ${timer.ms()}ms`);
     }
 
-    let clientIvcProof: ClientIvcProof;
+    let chonkProof: ChonkProof;
     // TODO(#7368) how do we 'bincode' encode these inputs?
     let provingTime;
     if (!skipProofGeneration) {
       const provingTimer = new Timer();
-      const proofWithPublicInputs = await this.proofCreator.createClientIvcProof(executionSteps);
+      const proofWithPublicInputs = await this.proofCreator.createChonkProof(executionSteps);
       provingTime = provingTimer.ms();
-      console.log(`provingTime: ${provingTime} ms`);
       this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);
-      clientIvcProof = proofWithPublicInputs.removePublicInputs();
+      chonkProof = proofWithPublicInputs.removePublicInputs();
     } else {
-      clientIvcProof = ClientIvcProof.random();
+      chonkProof = ChonkProof.random();
     }
 
     return {
       publicInputs: tailOutput.publicInputs,
       executionSteps,
-      clientIvcProof,
+      chonkProof,
       timings: provingTime ? { proving: provingTime } : undefined,
     };
   }
 
   /**
-   * Checks that the public inputs of the civc proof match the public inputs of the tail circuit.
+   * Checks that the public inputs of the chonk proof match the public inputs of the tail circuit.
    * This can only mismatch if there is a circuit / noir / bb bug.
-   * @param civcProof - The civc proof with public inputs.
+   * @param chonkProof - The chonk proof with public inputs.
    * @param tailPublicInputs - The public inputs resulting from witness generation of the tail circuit.
    */
   private ensurePublicInputsMatch(
-    civcProof: ClientIvcProofWithPublicInputs,
+    chonkProof: ChonkProofWithPublicInputs,
     tailPublicInputs: PrivateKernelTailCircuitPublicInputs,
   ) {
-    const serializedCivcProofPublicInputs = civcProof.getPublicInputs();
+    const serializedChonkProofPublicInputs = chonkProof.getPublicInputs();
     const serializedTailPublicInputs = tailPublicInputs.publicInputs().toFields();
-    if (serializedCivcProofPublicInputs.length !== serializedTailPublicInputs.length) {
+    if (serializedChonkProofPublicInputs.length !== serializedTailPublicInputs.length) {
       throw new Error(
-        `Public inputs length mismatch: ${serializedCivcProofPublicInputs.length} !== ${serializedTailPublicInputs.length}`,
+        `Public inputs length mismatch: ${serializedChonkProofPublicInputs.length} !== ${serializedTailPublicInputs.length}`,
       );
     }
     if (
-      !serializedCivcProofPublicInputs.every((input: Fr, index: number) =>
+      !serializedChonkProofPublicInputs.every((input: Fr, index: number) =>
         input.equals(serializedTailPublicInputs[index]),
       )
     ) {
-      throw new Error(`Public inputs mismatch between kernel and civc proof`);
+      throw new Error(`Public inputs mismatch between kernel and chonk proof`);
     }
   }
 
@@ -434,38 +401,20 @@ export class PrivateKernelExecutionProver {
   private async createPrivateCallData({ publicInputs, vk: vkAsBuffer }: PrivateCallExecutionResult) {
     const { contractAddress, functionSelector } = publicInputs.callContext;
 
-    const t_vk_start = Date.now();
     const vkAsFields = await vkAsFieldsMegaHonk(vkAsBuffer);
     const vk = await VerificationKeyAsFields.fromKey(vkAsFields);
-    const t_vk_end = Date.now();
-    // perfLog.log(`[Perf][Kernel][createPrivateCallData] VK processing: ${t_vk_end - t_vk_start}ms`);
 
-    const t_addr_start = Date.now();
     const { currentContractClassId, publicKeys, saltedInitializationHash } =
       await this.oracle.getContractAddressPreimage(contractAddress);
-    const t_addr_end = Date.now();
-    // perfLog.log(`[Perf][Kernel][createPrivateCallData] getContractAddressPreimage: ${t_addr_end - t_addr_start}ms`);
-
-    const t_fn_start = Date.now();
     const functionLeafMembershipWitness = await this.oracle.getFunctionMembershipWitness(
       currentContractClassId,
       functionSelector,
     );
-    const t_fn_end = Date.now();
-    perfLog.log(`[Perf][Kernel][createPrivateCallData] getFunctionMembershipWitness: ${t_fn_end - t_fn_start}ms`);
 
-    const t_class_start = Date.now();
     const { artifactHash: contractClassArtifactHash, publicBytecodeCommitment: contractClassPublicBytecodeCommitment } =
       await this.oracle.getContractClassIdPreimage(currentContractClassId);
-    const t_class_end = Date.now();
-    perfLog.log(`[Perf][Kernel][createPrivateCallData] getContractClassIdPreimage: ${t_class_end - t_class_start}ms`);
 
-    const t_hints_start = Date.now();
     const updatedClassIdHints = await this.oracle.getUpdatedClassIdHints(contractAddress);
-    const t_hints_end = Date.now();
-    perfLog.log(
-      `[Perf][Kernel][createPrivateCallData] getUpdatedClassIdHints (Node RPC): ${t_hints_end - t_hints_start}ms`,
-    );
 
     return PrivateCallData.from({
       publicInputs,

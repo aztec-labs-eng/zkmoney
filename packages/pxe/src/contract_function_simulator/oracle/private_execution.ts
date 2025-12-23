@@ -1,6 +1,6 @@
 import { PRIVATE_CIRCUIT_PUBLIC_INPUTS_LENGTH, PRIVATE_CONTEXT_INPUTS_LENGTH } from '@aztec/constants';
-import { perfLog } from '../../utils/perf_logger.js';
-import { Fr } from '@aztec/foundation/fields';
+import { BlockNumber } from '@aztec/foundation/branded-types';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { createLogger } from '@aztec/foundation/log';
 import { Timer } from '@aztec/foundation/timer';
 import { ProtocolContractAddress } from '@aztec/protocol-contracts';
@@ -20,11 +20,7 @@ import {
 } from '@aztec/stdlib/abi';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { ContractInstance } from '@aztec/stdlib/contract';
-import {
-  DELAYED_PUBLIC_MUTABLE_VALUES_LEN,
-  DelayedPublicMutableValues,
-  DelayedPublicMutableValuesWithHash,
-} from '@aztec/stdlib/delayed-public-mutable';
+import { DelayedPublicMutableValues, DelayedPublicMutableValuesWithHash } from '@aztec/stdlib/delayed-public-mutable';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { PrivateCircuitPublicInputs } from '@aztec/stdlib/kernel';
 import type { CircuitWitnessGenerationStats } from '@aztec/stdlib/stats';
@@ -53,11 +49,9 @@ export async function executePrivateFunction(
 ): Promise<PrivateCallExecutionResult> {
   const functionName = await privateExecutionOracle.getDebugFunctionName();
   log.verbose(`Executing private function ${functionName}`, { contract: contractAddress });
-  perfLog.log(`Executing private function ${functionName}`);
   const initialWitness = privateExecutionOracle.getInitialWitness(artifact);
   const acvmCallback = new Oracle(privateExecutionOracle);
   const timer = new Timer();
-  const t_circuit_start = Date.now();
   const acirExecutionResult = await simulator
     .executeUserCircuit(initialWitness, artifact, acvmCallback.toACIRCallback())
     .catch((err: Error) => {
@@ -72,37 +66,12 @@ export async function executePrivateFunction(
         { cause: err },
       );
     });
-  const t_circuit_end = Date.now();
   const duration = timer.ms();
-
-  // Log breakdown: WASM vs Oracle time
-  let oracleTime = 0;
-  if (acirExecutionResult.oracles) {
-    // Sum all oracle call times across all oracle functions
-    oracleTime = Object.values(acirExecutionResult.oracles).reduce(
-      (total, stats) => total + stats.times.reduce((sum, t) => sum + t, 0),
-      0,
-    );
-  }
-  const wasmTime = duration - oracleTime;
-  perfLog.log(`[Perf][ExecutePrivate][${functionName}] TOTAL: ${duration}ms`);
-
-  const t_postprocess_start = Date.now();
-
-  const t_extract_start = Date.now();
   const partialWitness = acirExecutionResult.partialWitness;
   const publicInputs = extractPrivateCircuitPublicInputs(artifact, partialWitness);
-  const t_extract_end = Date.now();
-  // perfLog.log(
-  //   `[Perf][ExecutePrivate][${functionName}] extractPrivateCircuitPublicInputs: ${t_extract_end - t_extract_start}ms`,
-  // );
 
   // TODO (alexg) estimate this size
-  const t_witness_start = Date.now();
   const initialWitnessSize = witnessMapToFields(initialWitness).length * Fr.SIZE_IN_BYTES;
-  const t_witness_end = Date.now();
-  // perfLog.log(`[Perf][ExecutePrivate][${functionName}] witnessMapToFields: ${t_witness_end - t_witness_start}ms`);
-
   log.debug(`Ran external function ${contractAddress.toString()}:${functionSelector}`, {
     circuitName: 'app-circuit',
     duration,
@@ -112,29 +81,17 @@ export async function executePrivateFunction(
     appCircuitName: functionName,
   } satisfies CircuitWitnessGenerationStats);
 
-  const t_logs_start = Date.now();
   const contractClassLogs = privateExecutionOracle.getContractClassLogs();
-  const t_logs_end = Date.now();
-  // perfLog.log(`[Perf][ExecutePrivate][${functionName}] getContractClassLogs: ${t_logs_end - t_logs_start}ms`);
 
-  const t_cache_start = Date.now();
   const rawReturnValues = await privateExecutionOracle.privateLoadFromExecutionCache(publicInputs.returnsHash);
-  const t_cache_end = Date.now();
-  // perfLog.log(
-  //   `[Perf][ExecutePrivate][${functionName}] privateLoadFromExecutionCache: ${t_cache_end - t_cache_start}ms`,
-  // );
 
-  const t_gather_start = Date.now();
   const noteHashLeafIndexMap = privateExecutionOracle.getNoteHashLeafIndexMap();
   const newNotes = privateExecutionOracle.getNewNotes();
   const noteHashNullifierCounterMap = privateExecutionOracle.getNoteHashNullifierCounterMap();
   const offchainEffects = privateExecutionOracle.getOffchainEffects();
   const preTags = privateExecutionOracle.getUsedPreTags();
   const nestedExecutionResults = privateExecutionOracle.getNestedExecutionResults();
-  const t_gather_end = Date.now();
-  // perfLog.log(`[Perf][ExecutePrivate][${functionName}] gather oracle results: ${t_gather_end - t_gather_start}ms`);
 
-  const t_subtract_start = Date.now();
   let timerSubtractionList = nestedExecutionResults;
   let witgenTime = duration;
 
@@ -143,13 +100,6 @@ export async function executePrivateFunction(
     witgenTime -= timerSubtractionList.reduce((acc, nested) => acc + (nested.profileResult?.timings.witgen ?? 0), 0);
     timerSubtractionList = timerSubtractionList.flatMap(nested => nested.nestedExecutionResults ?? []);
   }
-  const t_subtract_end = Date.now();
-  // perfLog.log(`[Perf][ExecutePrivate][${functionName}] time subtraction calc: ${t_subtract_end - t_subtract_start}ms`);
-
-  const t_postprocess_end = Date.now();
-  // perfLog.log(
-  //   `[Perf][ExecutePrivate][${functionName}] TOTAL post-processing: ${t_postprocess_end - t_postprocess_start}ms`,
-  // );
 
   log.debug(`Returning from call to ${contractAddress.toString()}:${functionSelector}`);
 
@@ -200,28 +150,6 @@ export function extractPrivateCircuitPublicInputs(
 }
 
 /**
- * Parallel version of DelayedPublicMutableValues.readFromTree()
- * Uses Promise.all to fetch all storage slots in parallel instead of sequentially.
- * This is ~3x faster (900ms → 300ms per contract).
- *
- * @param delayedPublicMutableSlot - The base storage slot
- * @param readStorage - Function to read a single storage slot
- * @returns DelayedPublicMutableValues instance
- */
-export async function readDelayedPublicMutableValuesParallel(
-  delayedPublicMutableSlot: Fr,
-  readStorage: (storageSlot: Fr) => Promise<Fr>,
-): Promise<DelayedPublicMutableValues> {
-  // Launch all reads in parallel (instead of sequential await in stdlib)
-  const promises = [];
-  for (let i = 0; i < DELAYED_PUBLIC_MUTABLE_VALUES_LEN; i++) {
-    promises.push(readStorage(delayedPublicMutableSlot.add(new Fr(i))));
-  }
-  const fields = await Promise.all(promises);
-  return DelayedPublicMutableValues.fromFields(fields);
-}
-
-/**
  * Read the current class id of a contract from the execution data provider or AztecNode. If not found, class id
  * from the instance is used.
  * @param contractAddress - The address of the contract to read the class id for.
@@ -235,39 +163,17 @@ export async function readCurrentClassId(
   contractAddress: AztecAddress,
   instance: ContractInstance,
   executionDataProvider: ExecutionDataProvider | AztecNode,
-  blockNumber: number,
+  blockNumber: BlockNumber,
   timestamp: UInt64,
 ) {
-  const t_get_slots_start = Date.now();
   const { delayedPublicMutableSlot } = await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(contractAddress);
-  const t_get_slots_end = Date.now();
-  perfLog.log(`[Perf][readCurrentClassId] getContractUpdateSlots: ${t_get_slots_end - t_get_slots_start}ms`);
-  perfLog.log(
-    `[StorageSlots] Base slot for contract ${contractAddress.toString().slice(0, 10)}...: ${delayedPublicMutableSlot
-      .toString()
-      .slice(0, 10)}...`,
-  );
-
-  const t_read_tree_start = Date.now();
-  // Use parallel version for 3x speedup (900ms → 300ms)
-  const delayedPublicMutableValues = await readDelayedPublicMutableValuesParallel(delayedPublicMutableSlot, slot =>
+  const delayedPublicMutableValues = await DelayedPublicMutableValues.readFromTree(delayedPublicMutableSlot, slot =>
     executionDataProvider.getPublicStorageAt(blockNumber, ProtocolContractAddress.ContractInstanceRegistry, slot),
   );
-  const t_read_tree_end = Date.now();
-  perfLog.log(
-    `[Perf][readCurrentClassId] readFromTree (3× getPublicStorageAt PARALLEL): ${
-      t_read_tree_end - t_read_tree_start
-    }ms`,
-  );
-
-  const t_get_current_start = Date.now();
   let currentClassId = delayedPublicMutableValues.svc.getCurrentAt(timestamp)[0];
   if (currentClassId.isZero()) {
     currentClassId = instance.originalContractClassId;
   }
-  const t_get_current_end = Date.now();
-  perfLog.log(`[Perf][readCurrentClassId] getCurrentAt + fallback: ${t_get_current_end - t_get_current_start}ms`);
-
   return currentClassId;
 }
 
@@ -284,26 +190,9 @@ export async function verifyCurrentClassId(
   executionDataProvider: ExecutionDataProvider,
   header?: BlockHeader,
 ) {
-  const t_total_start = Date.now();
-  perfLog.log(`\n[Perf][verifyCurrentClassId] ======== Verifying: ${contractAddress} ========`);
-  perfLog.log(`[StorageContext] 🔍 PHASE: verifyCurrentClassId (SIMULATION)`);
-  perfLog.log(
-    `[Cache][DEBUG] 🔍 SIMULATION | Using executionDataProvider instance: ${
-      (executionDataProvider as any).instanceId || 'NO_INSTANCE_ID'
-    }`,
-  );
-
-  const t_header_start = Date.now();
   header = header ?? (await executionDataProvider.getAnchorBlockHeader());
-  const t_header_end = Date.now();
-  perfLog.log(`[Perf][verifyCurrentClassId] getAnchorBlockHeader: ${t_header_end - t_header_start}ms`);
 
-  const t_instance_start = Date.now();
   const instance = await executionDataProvider.getContractInstance(contractAddress);
-  const t_instance_end = Date.now();
-  perfLog.log(`[Perf][verifyCurrentClassId] getContractInstance: ${t_instance_end - t_instance_start}ms`);
-
-  const t_read_start = Date.now();
   const currentClassId = await readCurrentClassId(
     contractAddress,
     instance,
@@ -311,18 +200,9 @@ export async function verifyCurrentClassId(
     header.globalVariables.blockNumber,
     header.globalVariables.timestamp,
   );
-  const t_read_end = Date.now();
-  perfLog.log(`[Perf][verifyCurrentClassId] readCurrentClassId: ${t_read_end - t_read_start}ms`);
-
-  const t_compare_start = Date.now();
   if (!instance.currentContractClassId.equals(currentClassId)) {
     throw new Error(
       `Contract ${contractAddress} is outdated, current class id is ${currentClassId}, local class id is ${instance.currentContractClassId}`,
     );
   }
-  const t_compare_end = Date.now();
-  perfLog.log(`[Perf][verifyCurrentClassId] class ID comparison: ${t_compare_end - t_compare_start}ms`);
-
-  const t_total_end = Date.now();
-  perfLog.log(`[Perf][verifyCurrentClassId] TOTAL: ${t_total_end - t_total_start}ms\n`);
 }

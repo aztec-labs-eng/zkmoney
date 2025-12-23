@@ -85,7 +85,6 @@ pub contract ObsidionAccount {
 
         let hashes: [Field; INTENT_HASHES_LEN] = [0; INTENT_HASHES_LEN]; // empty intent hashes
         execute_calls(self.storage, self.context, app_payload, cancellable, after_setup, false, false, witness, hashes);
-        // execute_calls(self, app_payload, cancellable, after_setup, false, false, witness, hashes);
 
         debug_log("entrypoint done!");
     }
@@ -438,12 +437,14 @@ pub contract ObsidionAccount {
     ////////////////////////////////////////////////////////////////
 
     #[external("private")]
+    #[nophasecheck]
     fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
         let (recovery_module_address, is_first_call_setup) = lib_encrypoint_recovery(self.context, self.storage, recovery_payload, fee_payment_method, cancellable);
         recovery_payload.propose_recovery(self.context, recovery_module_address, is_first_call_setup);
     }
 
     #[external("private")]
+    #[nophasecheck]
     fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
         let (recovery_module_address, is_first_call_setup) = lib_encrypoint_recovery(self.context, self.storage, recovery_payload, fee_payment_method, cancellable);
         recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
