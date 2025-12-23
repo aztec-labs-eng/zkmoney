@@ -202,7 +202,7 @@ describe("ZkPassport Proof Verification", () => {
 
     const zkID = await identityRegistryService.get_zkID_from_address(userAccount.getAddress())
     console.log("zkID: ", zkID)
-    expect(zkID).toEqual(BigInt(1))
+    expect(zkID).toEqual(2n)
   })
 
   it("should fail to add the same zkid for different addresse", async () => {

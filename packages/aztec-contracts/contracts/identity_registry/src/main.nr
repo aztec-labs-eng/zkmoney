@@ -95,11 +95,9 @@ contract IdentityRegistry {
         let address = self.msg_sender().unwrap();
 
         if remove_zkID & !add_zkID {
-            IdentityRegistry::at(self.context.this_address())._remove_zkID(zk_id).enqueue(self.context);
+            self.enqueue_self._remove_zkID(zk_id);
         } else {
-            IdentityRegistry::at(self.context.this_address())._add_zkID(zk_id, address).enqueue(
-                self.context,
-            );
+            self.enqueue_self._add_zkID(zk_id, address);
         }
     }
 
