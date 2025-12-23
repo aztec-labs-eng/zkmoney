@@ -106,8 +106,8 @@ importers:
         specifier: 5.7.3
         version: 5.7.3
       viem:
-        specifier: npm:@spalladino/viem@2.38.2-eip7594.0
-        version: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.76)'
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
       vite-plugin-wasm:
         specifier: ^3.3.0
         version: 3.5.0(vite@5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6)))
@@ -200,8 +200,8 @@ importers:
         specifier: ^0.7.4
         version: 0.7.4
       viem:
-        specifier: npm:@spalladino/viem@2.38.2-eip7594.0
-        version: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.76)'
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
       vite:
         specifier: ^6.3.0
         version: 6.4.1(@types/node@18.19.130)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))
@@ -681,8 +681,8 @@ importers:
         specifier: ^10.0.2
         version: 10.1.1(typescript@5.7.3)
       viem:
-        specifier: npm:@spalladino/viem@2.38.2-eip7594.0
-        version: '@spalladino/viem@2.38.2-eip7594.0(typescript@5.7.3)(zod@3.25.76)'
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
     devDependencies:
       '@chromatic-com/storybook':
         specifier: ^3.2.4

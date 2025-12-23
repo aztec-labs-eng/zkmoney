@@ -3,7 +3,7 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract DevModule {
     use dep::aztec::{
-        macros::{functions::{external, view, internal}, storage::storage},
+        macros::{functions::{external, view, only_self}, storage::storage},
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{
             address::AztecAddress,
@@ -57,7 +57,7 @@ contract DevModule {
     }
 
     #[external("public")]
-    #[internal]
+    #[only_self]
     fn _nullify_public_key(id: Field) {
         // DevModule is a no-op
     }
@@ -87,7 +87,7 @@ contract DevModule {
     unconstrained fn get_pubkey_note(account: AztecAddress, pubkey_index: Field) -> pub EcdsaPublicKeyNote {
         debug_log("[DevModule] get_pubkey_note...");
         // DevModule returns empty pubkey note
-        EcdsaPublicKeyNote::new([0; 32], [0; 32], account)
+        EcdsaPublicKeyNote { x: [0; 32], y: [0; 32] }
     }
 
     // get the id from account and the pubkey_index (matches EcdsaK256Module pattern)

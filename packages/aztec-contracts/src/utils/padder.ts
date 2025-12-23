@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { MAX_INSTALL_KEYS_LEN, MAX_WITNESS_LEN } from "./constants.js"
 import { assert } from "ts-essentials"
 
