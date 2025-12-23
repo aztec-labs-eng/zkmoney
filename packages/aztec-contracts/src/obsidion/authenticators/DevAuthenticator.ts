@@ -39,7 +39,13 @@ export class DevAuthenticator extends ObsidionAuthenticatorBase {
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[DEV] createAuthWit...")
-    // Dev authenticator just pads the address - no real signature
-    return new AuthWitness(messageHash, padWitness([this.address.toField()]))
+
+    // Get base witness (indices 0-66)
+    const baseWitness = await this.createAuthWitBase()
+
+    // Dev authenticator doesn't add a real signature - just pad and return
+    const witness = padWitness(baseWitness)
+
+    return new AuthWitness(messageHash, witness)
   }
 }

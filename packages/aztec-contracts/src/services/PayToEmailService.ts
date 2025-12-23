@@ -525,7 +525,13 @@ export class PayToEmailService extends EventEmitter {
 
             //TODO: Turn this into a publicsimulation call directly with the account
             const functionSignature = "check_timestamp()"
-            await simulatePublicCall(account, artifact, functionSignature, escrowAddress, [])
+            await simulatePublicCall(
+              this.aztecWallet,
+              artifact,
+              functionSignature,
+              escrowAddress,
+              [],
+            )
 
             // If we get here, timestamp check passed, proceed with refund
             this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
