@@ -86,6 +86,11 @@ export async function createTxFromPublicCalls(
       allHashedValues[i]!.hash,
     )
   })
+  const nullifier = Fr.random()
+  // include the nullifier as index 0 in the nullifiers array, rest are empty
+  const nullifiers = makeTuple(emptyRad.nullifiers.length, (i) => {
+    return i === 0 ? nullifier : Fr.zero()
+  })
   const revertibleAccumulatedData = new PrivateToPublicAccumulatedData(
     emptyRad.noteHashes,
     emptyRad.nullifiers,
@@ -94,8 +99,18 @@ export async function createTxFromPublicCalls(
     emptyRad.contractClassLogsHashes,
     publicCallRequests,
   )
+
+  const nonRevertibleAccumulatedData = new PrivateToPublicAccumulatedData(
+    emptyRad.noteHashes,
+    nullifiers,
+    emptyRad.l2ToL1Msgs,
+    emptyRad.privateLogs,
+    emptyRad.contractClassLogsHashes,
+    publicCallRequests,
+  )
+
   const forPublic = new PartialPrivateTailPublicInputsForPublic(
-    PrivateToPublicAccumulatedData.empty(),
+    nonRevertibleAccumulatedData,
     revertibleAccumulatedData,
     PublicCallRequest.empty(),
   )

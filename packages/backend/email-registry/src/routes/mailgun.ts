@@ -15,7 +15,7 @@ import {
 } from "../utils/mailHelper"
 import { logger } from "../utils/logger.js"
 import { type AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import dotenv from "dotenv"
 dotenv.config()
