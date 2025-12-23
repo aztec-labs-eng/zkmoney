@@ -1,5 +1,6 @@
 use dep::aztec::macros::aztec;
 mod recovery_note;
+mod recovery_authwit;
 
 // install
 // account.encrypoint_recovery()
@@ -13,22 +14,21 @@ mod recovery_note;
 // execute can only call install method. 
 
 #[aztec]
-contract MpkJwtRecoveryModule {
+contract MpkJwtMpkJwtRecoveryModule {
     use dep::aztec::{
         context::PrivateContext,
-        macros::{functions::{external, view, internal}, storage::storage},
+        macros::{functions::{initializer, external, view, internal}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        oracle::debug_log::{debug_log, debug_log_format},
-        protocol_types::{address::AztecAddress, traits::{ToField, FromField}},
-        state_vars::{Map, PrivateMutable, PublicMutable, DelayedPublicMutable, PrivateImmutable},
+        oracle::{
+            capsules, 
+            debug_log::{debug_log, debug_log_format},
+            auth_witness::get_auth_witness,    
+        },
+        protocol_types::{hash::poseidon2_hash_with_separator, address::AztecAddress, traits::{ToField, FromField}},
+        state_vars::{Map, PublicMutable, PrivateImmutable},
     };
 
-    use dep::parser::{
-        concat_u8_32, extract_pubkeys_32, parse_witness_to_key_webauthn, u8_32_to_field_array, u8_43_to_field_array,
-         verify_computed_address_from_witness, compute_ecdsa_salt, parse_field_64_pubkey_to_u8_32
-    };
-    use dep::constants::{MAX_WITNESS_LEN, INSTALL_KEYS_LEN, SHARED_MUTABLE_DELAY};
-
+    use dep::constants::{SHARED_MUTABLE_DELAY};
     use dep::email_registry::{
         EmailRegistry,
         jwt::{
@@ -37,17 +37,23 @@ contract MpkJwtRecoveryModule {
             verifyJwt::{JWTInput, verify_jwt},
         },
     };
-    use crate::recovery_note::RecoveryNote;
 
-    global DOMAIN_SEPARATOR: Field = 0; // keccak256("recovery_authenticator");
+    use crate::recovery_note::{RecoveryNote, ProposedRecovery};
+    use crate::recovery_authwit::{MPKJWTRecoveryParams, get_mpk_jwt_recovery_params};
+
+    global RECOVERY_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("recovery_authenticator");
+    global MINIMUIM_DELAY: u64 = 604800; // 1 week
+    global MAXIMUIM_DELAY: u64 = 1209600; // 2 weeks
+    global MINIMUM_EXPIRY: u64 = 1209600; // 2 weeks
+    global MAXIMUM_EXPIRY: u64 = 2419200; // 4 weeks
 
     #[storage]
     struct Storage<Context> {
         admin: PublicMutable<AztecAddress, Context>,
         email_registry_address: PublicMutable<AztecAddress, Context>,
-        id_to_recovery_notes: Map<Field, PrivateMutable<RecoveryNote, Context, Context>,
+        id_to_recovery_notes: Map<Field, PrivateImmutable<RecoveryNote, Context>, Context>,
         id_to_recovery_validity_info: Map<Field, PublicMutable<ProposedRecovery, Context>, Context>,
-        id_to_nullified_recovery_notes: Map<Field, DelayedPublicMutable<BoolNote, SHARED_MUTABLE_DELAY, Context>, Context>,   
+        id_to_nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,   
     }
 
     #[external("public")]
@@ -59,72 +65,76 @@ contract MpkJwtRecoveryModule {
 
     #[external("public")]
     fn update_email_registry_address(email_registry_address: AztecAddress) {
-        assert(context.msg_sender().eq(storage.admin.read()), "not authorized");
+        assert(context.msg_sender().unwrap().eq(storage.admin.read()), "not authorized");
         storage.email_registry_address.write(email_registry_address);
     }
 
     #[external("private")]
-    fn install(params: [Field; INSTALL_KEYS_LEN]) {
-        debug_log("[RecoveryModule] install...");
+    fn install(recovery_index: Field, mpk_hash: Field, email_hash: Field, delay: Field, expiry: Field, new_authmod_address: AztecAddress) {
+        debug_log("[MpkJwtRecoveryModule] install...");
         let sender = context.msg_sender().unwrap();
-        debug_log_format("params {}", params);
+        debug_log_format("recovery_index: {}", [recovery_index]);
+        debug_log_format("mpk_hash: {}", [mpk_hash]);
+        debug_log_format("email_hash: {}", [email_hash]);
+        debug_log_format("delay: {}", [delay]);
+        debug_log_format("expiry: {}", [expiry]);
+        debug_log_format("new_authmod_address: {}", [new_authmod_address.to_field()]);
 
         // extract the public key from the witness and construct the note
-        let (recovery_index, mpk_hash, email_hash, delay, expiry) = extract_recovery_info(params);
-
-        let id = poseidon2([DOMAIN_SEPARATOR, sender.to_field(), recovery_index]);
-        let recovery_note = RecoveryNote::new(mpk_hash, email_hash, delay, expiry, sender);
+        let id = get_recovery_id(context.this_address(), sender, recovery_index);
+        let recovery_note = RecoveryNote::new(mpk_hash, email_hash, delay, expiry, new_authmod_address, sender);
 
         // initialize the public key in the storage
         // would fail if the id already exists. so no need to check even if it's been nullified or not.
         storage.id_to_recovery_notes.at(id).initialize(recovery_note).emit(
             sender,
-            MessageDelivery.CONSTRAINED_ONCHAIN,
+            MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
 
-        debug_log("[RecoveryModule] install done");
+        debug_log("[MpkJwtRecoveryModule] install done");
     }
 
     #[external("private")]
     fn uninstall(recovery_index: Field) {
-        debug_log("[RecoveryModule] uninstall...");
+        debug_log("[MpkJwtMpkJwtRecoveryModule] uninstall...");
         // Load public key from storage
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
-
-        let id = poseidon2([DOMAIN_SEPARATOR, sender.to_field(), recovery_index]);
-
-        storage.id_to_recovery_notes.at(id).schedule_value_change(true);
-
         debug_log_format("recovery_index: {}", [recovery_index as Field]);
-        debug_log("[RecoveryModule] uninstall done");
+
+        let id = get_recovery_id(context.this_address(), sender, recovery_index);
+
+        MpkJwtMpkJwtRecoveryModule::at(context.this_address())._nullify_recovery(id).enqueue(&mut context);
+     
+        debug_log("[MpkJwtRecoveryModule] uninstall done");
     }
 
+
+   // casual param or via oracle? well, for abstraction purpose, authwit works really well. 
+   // also in execute, normal payload should be used for install on another authmod, so.
     #[external("private")]
     fn propose_recovery(outer_hash: Field) {
-        debug_log("[RecoveryModule] initiate_recovery...");
+        debug_log("[MpkJwtRecoveryModule] initiate_recovery...");
 
         // Load public key from storage
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
+        // debug_log_format("recovery_index: {}", [recovery_index as Field]);
+
+        let this_address = context.this_address();
 
         // Load recovery witness
-        let witness: RecoveryAuthWitness = unsafe { get_recovery_auth_witness(outer_hash) };
-        assert(witness.recovery_module_address.eq(context.this_address()), "invalid module address");
+        let params: MPKJWTRecoveryParams = unsafe { get_mpk_jwt_recovery_params(outer_hash) };
+        assert(params.recovery_module_address.eq(this_address), "invalid module address");
 
-        // uninitialized note -> fail
-        // initialize and return true -> fail
-        let is_nullified = storage.id_to_nullified_recovery_notes.at(id).get_current_value();
-        assert(!is_nullified, "invalid recovery note");
+        let recovery_id = get_recovery_id(this_address, sender, params.recovery_index);
+        MpkJwtMpkJwtRecoveryModule::at(this_address)._assert_recovery_note_not_nullified(recovery_id).enqueue(&mut context);
 
-        let recovery_note = storage.id_to_recovery_notes.at(id).get_note();
-        debug_log_format("recovery_note mpk_hash: {}", u8_32_to_field_array(recovery_note.mpk_hash));
-        debug_log_format("recovery_note email_hash: {}", u8_32_to_field_array(recovery_note.email_hash));
-
-        // validation here...
+        let recovery_note = storage.id_to_recovery_notes.at(recovery_id).get_note();
+        let jwt = params.jwk_param;
 
         // 1. validate mpk knowledge
-        assert(recovery_note.mpk_hash == witness.mpk_hash, "invalid mpk hash")
+        params.assert_mpk_hash(recovery_note.mpk_hash);
 
         // 2. validate email
         verify_public_key(
@@ -140,58 +150,71 @@ contract MpkJwtRecoveryModule {
         let aud_hash = compute_aud_hash(jwt.payload_json);
         let emailhash = emailHashFromBytes(jwt.email_bytes);
 
-        RecoveryModule::at(context.this_address())
-            ._is_valid_jwk_id_and_aud(jwt.jwk_id, aud_hash)
-            .enqueue(&mut context);
+        MpkJwtMpkJwtRecoveryModule::at(this_address)._is_valid_jwk_id_and_aud(jwt.jwk_id, aud_hash).enqueue(&mut context);
+        MpkJwtMpkJwtRecoveryModule::at(this_address)._store_validity_info(recovery_id, recovery_note.delay, recovery_note.expiry).enqueue(&mut context);
 
-        RecoveryModule::at(context.this_address())._store_validity_info(id, delay, expiry).enqueue(&mut context);
-
-        debug_log("[RecoveryModule] propose_recovery done");
+        debug_log("[MpkJwtRecoveryModule] propose_recovery done");
     }
 
     #[external("private")]
-    fn is_recovery_executable(recovery_index: Field) -> pub bool {
-        debug_log("[RecoveryModule] execute_recovery...");
+    fn is_recovery_executable(recovery_index: Field) -> pub (bool, AztecAddress, AztecAddress) {
+        debug_log("[MpkJwtRecoveryModule] execute_recovery...");
         debug_log_format("recovery_index: {}", [recovery_index as Field]);
 
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
         
-        let id = poseidon2([DOMAIN_SEPARATOR, sender.to_field(), recovery_index]);
+        let id = get_recovery_id(context.this_address(), sender, recovery_index);
         debug_log_format("id: {}", [id as Field]);
 
-        let is_nullified = storage.id_to_nullified_recovery_notes.at(id).get_current_value();
-        assert(!is_nullified, "recovery note is nullified");
+        MpkJwtMpkJwtRecoveryModule::at(context.this_address())._assert_recovery_note_not_nullified(id).enqueue(&mut context);
+        MpkJwtMpkJwtRecoveryModule::at(context.this_address())._assert_recovery_executable(id).enqueue(&mut context);
 
-        RecoveryModule::at(context.this_address())._is_recovery_executable(id).enqueue(&mut context);
-        RecoveryModule::at(context.this_address())._nullify_recovery(id).enqueue(&mut context);
-
-        debug_log("[RecoveryModule] execute_recovery done");
-        true
+        let recovery_note = storage.id_to_recovery_notes.at(id).get_note();
+        debug_log("[MpkJwtRecoveryModule] execute_recovery done");
+        (true, recovery_note.new_authmod_address, recovery_note.new_authmod_address)
     }
 
     #[external("private")]
     fn cancel_recovery(recovery_index: Field) {
-        debug_log("[RecoveryModule] cancel_recovery...");
+        debug_log("[MpkJwtRecoveryModule] cancel_recovery...");
         debug_log_format("recovery_index: {}", [recovery_index as Field]);
 
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
+
+        let this_address = context.this_address();  
         
-        let id = poseidon2([DOMAIN_SEPARATOR, sender.to_field(), recovery_index]);
+        let id = get_recovery_id(this_address, sender, recovery_index);
         debug_log_format("id: {}", [id as Field]);
 
-        RecoveryModule::at(context.this_address())._nullify_recovery(id).enqueue(&mut context);
+        MpkJwtMpkJwtRecoveryModule::at(this_address)._nullify_recovery(id).enqueue(&mut context);
 
-        debug_log("[RecoveryModule] cancel_recovery done");
+        debug_log("[MpkJwtRecoveryModule] cancel_recovery done");
     }
+
 
     #[external("public")]
     #[internal]
     fn _nullify_recovery(id: Field) {
-        storage.id_to_nullified_recovery_notes.at(id).schedule_value_change(true);
-        debug_log_format("recovery_index: {}", [recovery_index as Field]);
-        debug_log("[RecoveryModule] nullify_recovery done");
+        storage.id_to_nullified_recovery_notes.at(id).write(true);
+        debug_log("[MpkJwtRecoveryModule] nullify_recovery done");
+    }
+
+    #[external("public")]
+    #[internal]
+    fn _assert_recovery_note_not_nullified(id: Field) {
+        let is_nullified = storage.id_to_nullified_recovery_notes.at(id).read();
+        assert(!is_nullified, "recovery note is nullified");
+    }
+
+    #[external("public")]
+    #[internal]
+    fn _assert_recovery_executable(id: Field) {
+        let validity_info = storage.id_to_recovery_validity_info.at(id).read();
+        let timestamp = context.timestamp();
+        assert(timestamp > validity_info.valid_from, "recovery proposal not executable");
+        assert(timestamp < validity_info.valid_until, "recovery proposal not executable");
     }
 
 
@@ -201,24 +224,16 @@ contract MpkJwtRecoveryModule {
     #[external("public")]
     #[internal]
     fn _store_validity_info(id: Field, delay: Field, expiry: Field) {
-        assert(MINIMUIM_DELAY <= delay && delay <= MAXIMUIM_DELAY, "invalid delay");
-        assert(MINIMUM_EXPIRY <= expiry && expiry <= MAXIMUM_EXPIRY, "invalid expiry");
+        assert((MINIMUIM_DELAY <= delay as u64) & (delay as u64 <= MAXIMUIM_DELAY), "invalid delay");
+        assert((MINIMUM_EXPIRY <= expiry as u64) & (expiry as u64 <= MAXIMUM_EXPIRY), "invalid expiry");
 
-        let valid_from = context.timestamp() + delay;
-        let valid_until = context.timestamp() + expiry;
+        let valid_from = context.timestamp() + delay as u64;
+        let valid_until = context.timestamp() + expiry as u64;
 
-        let mut validity_info = ProposedRecovery::new(valid_from, valid_until);
+        let validity_info = ProposedRecovery::new(valid_from, valid_until);
         storage.id_to_recovery_validity_info.at(id).write(validity_info);
     }
 
-    #[external("public")]
-    #[internal]
-    fn _is_recovery_executable(id: Field) {
-        let (valid_from, valid_until) = storage.id_to_recovery_validity_info.at(id).read();
-        let timestamp = context.timestamp();
-        assert(timestamp > valid_from, "recovery proposal not executable");
-        assert(timestamp < valid_until, "recovery proposal not executable");
-    }
 
     // enqueue a public check on the aud and jwk_id, see if cheaper can do this
     #[external("public")]
@@ -246,64 +261,31 @@ contract MpkJwtRecoveryModule {
     #[external("public")]
     #[view]
     fn is_nullified(id: Field) -> pub bool {
-        storage.id_to_nullified_public_keys.at(id).read()
+        storage.id_to_nullified_recovery_notes.at(id).read()
     }
 
-    /// Returns the next available pubkey index for an account.
+    /// Returns the next available recovery index for an account.
     /// Scans indices 1..30 and returns the first uninitialized slot.
     /// Index 0 is reserved for lazy validation.
     #[external("utility")]
-    unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
-        let mut latest_pubkey_index = 1;
+    unconstrained fn get_latest_recovery_index(account: AztecAddress) -> pub Field {
+        let mut latest_recovery_index = 1;
         // Scan indices 1 to 30 to find the first uninitialized slot
         for i in 1..30 {
-            let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
-            if (!storage.id_to_public_keys.at(id).is_initialized()) {
+            let id = get_recovery_id(context.this_address(), account, i as Field);
+            if (!storage.id_to_recovery_notes.at(id).is_initialized()) {
                 // Found first uninitialized index
-               latest_pubkey_index = i as Field;
+               latest_recovery_index = i as Field;
                break;
             }
         }
         // All slots 1-29 are used, return 30
-        latest_pubkey_index
+        latest_recovery_index
     }
 
-    /// Returns the pubkey index for a specific pubkey, or 0 if not found.
-    /// Scans indices 1..30 to find a matching pubkey.
-    /// Returns 0 if the pubkey is not installed (0 indicates not found, since 0 is reserved for lazy).
-    #[external("utility")]
-    unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
-        let mut _pubkey_index = 0;
-
-        for i in 0..10 as u16 {
-            // debug_log_format("i: {}", [i.to_field()]);
-            let id = get_signing_pubkey_id(context.this_address(), account, i as Field);
-            // debug_log_format("id: {}", [id.to_field()]);
-            let is_initialized = storage.id_to_public_keys.at(id).is_initialized();
-            // debug_log_format("is_initialized: {}", [is_initialized.to_field()]);
-
-            // Check if this slot is initialized
-            if (is_initialized) {
-
-            let pubkey_note = storage.id_to_public_keys.at(id).view_note();
-                if ((pubkey_note.x[0] == pubkey_x[0]) & (pubkey_note.y[0] == pubkey_y[0])) {
-                    _pubkey_index = i as Field;
-                    break;
-                }
-            }
-        }
-
-        // Pubkey not found, return 0 to indicate not installed
-        _pubkey_index
+        // get the id from account and the recovery_index
+    #[contract_library_method]
+    fn get_recovery_id(this: AztecAddress, account: AztecAddress, recovery_index: Field) -> Field {
+        poseidon2_hash_with_separator([this.to_field(), account.to_field(), recovery_index], RECOVERY_ID_DOMAIN_SEPARATOR)
     }
-}
-
-
-pub extract_recovery_info(keys: [Field; INSTALL_KEYS_LEN]) -> pub (Field, Field, Field, Field, Field) {
-    let recovery_index = keys[1];
-    let mpk_hash = keys[2];
-    let email_hash = keys[3];
-    let delay = keys[4];
-    let expiry = keys[5];
-    (recovery_index, mpk_hash, email_hash, delay, expiry)
 }

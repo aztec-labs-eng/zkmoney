@@ -10,8 +10,8 @@
 //! 1. Sign the app_payload hash (main transaction)
 //! 2. Sign each authwit hash (e.g., token transfer authorization)
 //! 
-//! With `meta_payloads_hash`, users sign ONCE:
-//! - `meta_payloads_hash = H(lazy_flag, app_payload.hash(), intent_hashes[...])`
+//! With `combined_payloads_and_intents_hash` ( = outer_hash ), users sign ONCE:
+//! - `combined_payloads_and_intents_hash = H(lazy_flag, app_payload.hash(), intent_hashes[...])`
 //! - One signature covers both the transaction and all authwit authorizations
 //! 
 //! **Side Effect: Authorization Binding**
@@ -21,7 +21,7 @@
 //! 
 //! ## Security: Avoid dangling authorization on revert
 //! 
-//! With the refactor, we commit `meta_intents_hash` (hash of authorized intents) **after setup**
+//! With the refactor, we commit `intents_hash` (hash of authorized intents) **after setup**
 //! in the account contract (app phase), so if app logic reverts, the commitment is reverted too.
 //! This prevents the "setup committed but app reverted" case from leaving behind an authorization
 //! record that could be reused in a later tx attempt.
@@ -34,12 +34,15 @@
 //! 
 //! ## Key Components
 //! 
-//! - `meta_payloads_hash`: Combined hash for single-signature authorization (signed/verified)
-//! - `meta_intents_hash`: Hash of authorized intent hashes (committed in app phase)
+//! - `combined_payloads_and_intents_hash` ( = outer_hash ): Combined hash for single-signature authorization (signed/verified)
+//! - `intents_hash`: Hash of authorized intent hashes (committed in app phase)
 //! - `capsule`: Client-side data containing intent hashes (used to prove inner_hash membership)
 
 use dep::aztec::{
-    authwit::{auth::compute_authwit_message_hash},
+    authwit::{
+        auth::compute_authwit_message_hash, 
+        account::{AccountFeePaymentMethodOptions, AccountFeePaymentMethodOptionsEnum}
+    },
     context::PrivateContext,
     oracle::{
         debug_log::{debug_log, debug_log_format},
@@ -66,23 +69,14 @@ use crate::app_payload::AppPayload;
 /// - capsule[0] is currently unused/reserved (e.g. could be lazy_flag or app_payload_hash)
 global CAPSULE_SLOT: Field = 1234; // TODO: should be keccak256("obsidion_account_authwit")
 
+global APP_PAYLOAD_HASH_INDEX: u32 = 0;
+
+global COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN: u32 = 5;
 /// Maximum number of intent hashes (authwits) that can be authorized in a single transaction
-global INTENT_HASHES_LEN: u32 = 4;
+pub global INTENT_HASHES_LEN: u32 = 4;
 
 /// TODO: should be keccak256("obsidion_account_authwit_intents")
 global GENERATOR_INDEX__COMBINED_INTENTS: Field = 1235;
-
-pub struct AccountFeePaymentMethodOptionsEnum {
-    pub EXTERNAL: u8,
-    pub PREEXISTING_FEE_JUICE: u8,
-    pub FEE_JUICE_WITH_CLAIM: u8,
-}
-
-pub global AccountFeePaymentMethodOptions: AccountFeePaymentMethodOptionsEnum = AccountFeePaymentMethodOptionsEnum {
-    EXTERNAL: 0,
-    PREEXISTING_FEE_JUICE: 1,
-    FEE_JUICE_WITH_CLAIM: 2,
-};
 
 pub struct AccountActions<Context> {
     context: Context,
@@ -174,44 +168,40 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) ->
     is_first_call_setup
 }
 
-/// Computes the meta_intents_hash (hash of the authorized intent hashes).
-/// 
-/// ## Purpose
-/// 
-/// @param intent_hashes Array of authorized intent (authwit) message hashes
-/// @return The meta_intents_hash commitment
-pub fn compute_meta_intents_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> Field {
-    poseidon2_hash_with_separator(intent_hashes, GENERATOR_INDEX__COMBINED_INTENTS)
-}
 
-/// Computes the meta_payloads_hash for single-signature authorization.
+/// Computes the combined_payloads_and_intents_hash ( = outer_hash ) for single-signature authorization.
 ///
 /// This is the hash that the account validates a signature over (one signature covers both:
 /// the app payload and all authorized intents).
-pub fn compute_meta_payloads_hash(
+pub fn compute_combined_payloads_and_intents_hash(
     app_payload: AppPayload,
-    intent_hashes: [Field; 4],
+    intent_hashes: [Field; INTENT_HASHES_LEN],
 ) -> Field {
-    let mut hashes: [Field; 5] = [0; 5];
-    hashes[0] = app_payload.hash();
-    for i in 0..4 {
+    let mut hashes: [Field; COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN] = [0; COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN];
+    hashes[APP_PAYLOAD_HASH_INDEX] = app_payload.hash();
+    for i in APP_PAYLOAD_HASH_INDEX..INTENT_HASHES_LEN {
         hashes[1 + i] = intent_hashes[i];
     }
 
     poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
 }
 
-
-pub fn computed_combined_payload_hash(app_payload: AppPayload) -> Field {
-    poseidon2_hash_with_separator([app_payload.hash()], GENERATOR_INDEX__COMBINED_PAYLOAD)
+/// Computes the intents_hash (hash of the authorized intent hashes).
+/// 
+/// ## Purpose
+/// 
+/// @param intent_hashes Array of authorized intent (authwit) message hashes
+/// @return The intents_hash commitment
+pub fn compute_intents_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> Field {
+    poseidon2_hash_with_separator(intent_hashes, GENERATOR_INDEX__COMBINED_INTENTS)
 }
 
-/// Reconstructs the meta_intents_hash from an inner_hash during verify_private_authwit.
+/// Reconstructs the intents_hash from an inner_hash during verify_private_authwit.
 /// 
 /// ## Purpose
 /// 
 /// When an external contract calls verify_private_authwit(inner_hash), this function
-/// reconstructs the `meta_intents_hash` (hash of authorized intent hashes) and returns it.
+/// reconstructs the `intents_hash` (hash of authorized intent hashes) and returns it.
 /// 
 /// ## Process
 /// 
@@ -225,8 +215,8 @@ pub fn computed_combined_payload_hash(app_payload: AppPayload) -> Field {
 /// 3. Verify message_hash exists in the capsuled intent hashes
 ///    - If not found, the intent was never authorized -> revert
 /// 
-/// 4. Compute meta_intents_hash from capsuled intent hashes
-///    - The account contract commits this meta_intents_hash in app phase (after setup).
+/// 4. Compute intents_hash from capsuled intent hashes
+///    - The account contract commits this intents_hash in app phase (after setup).
 /// 
 /// ## Security: Capsule Manipulation Resistance
 /// 
@@ -240,55 +230,53 @@ pub fn computed_combined_payload_hash(app_payload: AppPayload) -> Field {
 /// 4. That note can only be created by _entrypoint_with_intent with user's signature
 /// 
 /// An attacker injecting fake capsule data would fail at the storage check because
-/// the corresponding meta_payloads_hash was never committed.
+/// the corresponding intents_hash was never committed.
 /// 
 /// @param context The private execution context
 /// @param inner_hash The inner hash representing the action being authorized
-/// @return The reconstructed meta_payloads_hash
-pub fn compute_meta_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
-    debug_log("action.compute_meta_intents_hash_from_inner_hash()...");
+/// @return The reconstructed intents_hash
+pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
+    debug_log("action.compute_intents_hash_from_inner_hash()...");
     
-    // Compute message_hash by siloing inner_hash with msg_sender.
+    // Compute message_hash(intent_hash) by siloing inner_hash with msg_sender.
     // This ensures only the intended contract (msg_sender) can consume this authorization.
     // E.g., if Token contract is the msg_sender, only Token can verify this authwit.
-    let message_hash = compute_authwit_message_hash(
+    let intent_hash = compute_authwit_message_hash(
         context.msg_sender().unwrap(),
         context.chain_id(),
         context.version(),
         inner_hash,
     );
 
-    debug_log_format("message_hash {}", [message_hash]);
+    debug_log_format("requested intent_hash {}", [intent_hash]);
 
     // Load capsule data populated by the account's entrypoint.
     // Current expected format: [reserved, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
     // 
     // Safety: Capsule data is client-provided but validated by:
-    // 1. Checking message_hash exists in the capsule (below)
-    // 2. Checking resulting meta_payloads_hash exists in storage (in verify_private_authwit)
+    // 1. Checking intent_hash exists in the capsule (below)
+    // 2. Checking resulting intents_hash exists in storage (in verify_private_authwit)
     // Capsule format: [reserved, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
-    let capsule: [Field; 5] =
-        unsafe { capsules::load(context.this_address(), CAPSULE_SLOT).unwrap() };
-    let capsuled_intent_hashes: [Field; INTENT_HASHES_LEN] =
-        [capsule[1], capsule[2], capsule[3], capsule[4]];
+    let capsule: [Field; COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN] = unsafe { capsules::load(context.this_address(), CAPSULE_SLOT).unwrap() };
+    let capsuled_intent_hashes: [Field; INTENT_HASHES_LEN] = [capsule[1], capsule[2], capsule[3], capsule[4]];
     
-    // Verify the message_hash was authorized (exists in capsule's intent positions)
-    let mut message_hash_exists = false;
+    // Verify the intent_hash was authorized (exists in capsule's intent positions)
+    let mut intent_hash_exists = false;
     for i in 0..INTENT_HASHES_LEN {
-        if capsuled_intent_hashes[i] == message_hash {
-            message_hash_exists = true;
+        if capsuled_intent_hashes[i] == intent_hash {
+            intent_hash_exists = true;
         }
     }
 
-    // Revert if the message_hash was never authorized in this transaction
-    assert(message_hash_exists, "message_hash not found in capsuled_intent_hashes");
+    // Revert if the intent_hash was never authorized in this transaction
+    assert(intent_hash_exists, "requested intent_hash not found in capsule");
 
-    // Recompute meta_intents_hash using the same formula as compute_meta_intents_hash.
+    // Recompute intents_hash using the same formula as compute_intents_hash.
     // This hash will be checked against storage in verify_private_authwit.
-    let meta_intents_hash = compute_meta_intents_hash(capsuled_intent_hashes);
-    debug_log_format("meta_intents_hash {}", [meta_intents_hash]);
+    let intents_hash = compute_intents_hash(capsuled_intent_hashes);
+    debug_log_format("intents_hash {}", [intents_hash]);
 
-    meta_intents_hash
+    intents_hash
 }
 
 
