@@ -3,7 +3,8 @@ import { type SignReturnType, SignParameters } from "webauthn-p256"
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { DeployOptions } from "@aztec/aztec.js/contracts"
+import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { ObsidionAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
 import {
   WebAuthnAuthenticator,
@@ -15,7 +16,7 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/index.js"
 
 let webAuthnLoginInProgress = false
-let deploymentInProgress: Promise<AztecAddress | undefined> | null = null
+let deploymentInProgress: Promise<WebauthnModuleContract | undefined> | null = null
 let contractRegistrationInProgress = false
 
 export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorService {
@@ -60,43 +61,37 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     }
   }
 
-  public async getModuleAddress(): Promise<AztecAddress | undefined> {
-    if (this.webauthnModuleAddress) {
-      return this.webauthnModuleAddress
-    }
-
-    const storedAddress = await this.contractService.getContractAddress(
-      DEFAULT_CONTRACTS.webauthnModule,
-    )
-    if (storedAddress) {
-      this.webauthnModuleAddress = storedAddress
-      return storedAddress
-    }
-
-    // If deployment is already in progress, wait for it instead of starting a new one
+  /**
+   * Deploy a new WebAuthn module contract.
+   * Returns the deployed contract instance.
+   * Handles deduplication of concurrent deployments.
+   * Updates the internal module address and stores it in ContractService.
+   *
+   * @param options - Optional deploy options (from, skipInstancePublication, etc.)
+   * @returns The deployed contract
+   */
+  public async deployModule(options?: DeployOptions): Promise<WebauthnModuleContract | undefined> {
+    // If deployment already in progress, wait for it
     if (deploymentInProgress) {
+      console.log("WebAuthn module deployment already in progress, waiting...")
       return deploymentInProgress
     }
 
     // Start deployment and store the promise globally
-    deploymentInProgress = this.deployModule()
+    deploymentInProgress = this._deployModuleInternal(options)
 
     try {
-      const moduleAddress = await deploymentInProgress
-      if (!moduleAddress) return undefined
-
-      this.webauthnModuleAddress = moduleAddress
-
-      await this.contractService.setContractAddress(DEFAULT_CONTRACTS.webauthnModule, moduleAddress)
-
-      return moduleAddress
+      const contract = await deploymentInProgress
+      return contract
     } finally {
       // Clear the global deployment promise when done
       deploymentInProgress = null
     }
   }
 
-  public async deployModule(options?: SendInteractionOptions): Promise<AztecAddress | undefined> {
+  private async _deployModuleInternal(
+    options?: DeployOptions,
+  ): Promise<WebauthnModuleContract | undefined> {
     console.debug("deployWebAuthnModule...")
 
     if (!this.deployer) {
@@ -111,13 +106,21 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.webauthnModule,
       )
-      options =
-        options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
-      const webauthnModuleAddress = (
-        await WebauthnModuleContract.deploy(this.wallet, artifact).send(options).wait()
-      ).contract.address
+      const defaultOptions = options
+        ? options
+        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true)
+      const contract = (
+        await WebauthnModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
+      ).contract
 
-      return webauthnModuleAddress
+      // Update internal address and store in ContractService
+      this.webauthnModuleAddress = contract.address
+      await this.contractService.setContractAddress(
+        DEFAULT_CONTRACTS.webauthnModule,
+        contract.address,
+      )
+
+      return contract
     } catch (error) {
       console.error("Error deploying webauthn module: ", error)
     }
@@ -128,14 +131,17 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       return this.authenticator
     }
 
-    const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
-    assert(webauthnCredential, "No webauthn data found for current account")
+    if (!this.webauthnModuleAddress) {
+      return undefined
+    }
 
-    const webauthnModuleAddress = await this.getModuleAddress()
-    assert(webauthnModuleAddress, "No webauthn module address found")
+    const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
+    if (!webauthnCredential) {
+      return undefined
+    }
 
     return new WebAuthnAuthenticator(
-      webauthnModuleAddress,
+      this.webauthnModuleAddress,
       webauthnCredential.credentialId,
       Buffer.from(webauthnCredential.pubkey, "hex"),
     )
@@ -192,14 +198,16 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     address: string,
     _updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
+    assert(
+      this.webauthnModuleAddress,
+      "No WebAuthn module address found. Call deployModule() first.",
+    )
+
     // Create new WebAuthn account
     const webauthnCredential = await this.webauthnAPI.createNewWebauthnCredential(
       secretKey,
       address,
     )
-
-    const webauthnModuleAddress = await this.getModuleAddress()
-    assert(webauthnModuleAddress, "No webauthn module address found")
 
     if (webauthnCredential.userId === "") return
 
@@ -208,7 +216,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     }
 
     this.authenticator = new WebAuthnAuthenticator(
-      webauthnModuleAddress,
+      this.webauthnModuleAddress,
       webauthnCredential.credentialId,
       webauthnCredential.pubkey,
     )
@@ -220,15 +228,17 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
   public async recoverAuthenticator(): Promise<
     { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
   > {
-    const credential = await this.webauthnAPI.recoverWebauthnCredential()
+    assert(
+      this.webauthnModuleAddress,
+      "No WebAuthn module address found. Call deployModule() first.",
+    )
 
-    const webauthnModuleAddress = await this.getModuleAddress()
-    assert(webauthnModuleAddress, "No webauthn module address found")
+    const credential = await this.webauthnAPI.recoverWebauthnCredential()
 
     assert(credential.publicKey, "No pubkey found")
 
     this.authenticator = new WebAuthnAuthenticator(
-      webauthnModuleAddress,
+      this.webauthnModuleAddress,
       credential.id,
       Buffer.from(hexToBytes(credential.publicKey as `0x${string}`)),
     )
@@ -241,6 +251,179 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       authenticator: this.authenticator,
       secretkey: credential.userHandle,
     }
+  }
+
+  // ========================
+  // Contract Query Methods
+  // ========================
+
+  /**
+   * Get the next available pubkey index from the authenticator module.
+   * Scans indices 1-30 and returns the first uninitialized slot.
+   *
+   * @param accountAddress - The account address for which to get the pubkey index
+   * @param authenticatorAddress - Optional: defaults to service's current module address
+   * @returns The next available pubkey index (>= 1)
+   */
+  public async getLatestPubkeyIndex(
+    accountAddress: AztecAddress,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<Fr> {
+    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+
+    if (!this.wallet) {
+      throw new Error("Wallet not initialized")
+    }
+
+    try {
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.webauthnModule,
+      )
+      const contract = await WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+
+      const result = await contract.methods.get_latest_pubkey_index(accountAddress).simulate({
+        from: accountAddress,
+      })
+
+      return new Fr(result)
+    } catch (error) {
+      console.error("Error getting latest pubkey index via WebAuthn service:", error)
+      // Default to 1 if query fails
+      return new Fr(1)
+    }
+  }
+
+  /**
+   * Find the index of a specific pubkey in the authenticator module.
+   * Returns undefined if the pubkey is not installed.
+   *
+   * @param accountAddress - The account address for which to find the pubkey
+   * @param pubkeyX - X coordinate of the pubkey (32 bytes)
+   * @param pubkeyY - Y coordinate of the pubkey (32 bytes)
+   * @param authenticatorAddress - Optional: defaults to service's current module address
+   * @returns The pubkey index if found, undefined if not installed
+   */
+  public async getPubkeyIndex(
+    accountAddress: AztecAddress,
+    pubkeyX: Buffer,
+    pubkeyY: Buffer,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<Fr | undefined> {
+    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+
+    if (!this.wallet) {
+      throw new Error("Wallet not initialized")
+    }
+
+    try {
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.webauthnModule,
+      )
+      const contract = await WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+
+      // Convert pubkey bytes to bigint arrays
+      const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
+      const yArray = Array.from(pubkeyY).map((b) => BigInt(b))
+
+      const result = await contract.methods
+        .get_pubkey_index(accountAddress, xArray, yArray)
+        .simulate({
+          from: accountAddress,
+        })
+
+      const resultFr = new Fr(result)
+      // Returns 0 if not found (0 is reserved for lazy, so 0 = not installed)
+      if (resultFr.isZero()) {
+        return undefined
+      }
+
+      return resultFr
+    } catch (error) {
+      console.error("Error getting pubkey index via WebAuthn service:", error)
+      return undefined
+    }
+  }
+
+  // ========================
+  // Contract Call Methods
+  // ========================
+
+  /**
+   * Create an install call payload to install a pubkey on the authenticator module.
+   *
+   * @param pubkeyX - X coordinate of the pubkey (32 bytes)
+   * @param pubkeyY - Y coordinate of the pubkey (32 bytes)
+   * @param pubkeyIndex - The index to install the pubkey at
+   * @param authenticatorAddress - Optional: defaults to service's current module address
+   * @returns ExecutionPayload for the install call
+   */
+  public async getInstallCall(
+    pubkeyX: Buffer,
+    pubkeyY: Buffer,
+    pubkeyIndex: Fr,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<ExecutionPayload> {
+    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+
+    if (!this.wallet) {
+      throw new Error("Wallet not initialized")
+    }
+
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.webauthnModule,
+    )
+    const contract = await WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+
+    // Convert pubkey bytes to bigint arrays
+    const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
+    const yArray = Array.from(pubkeyY).map((b) => BigInt(b))
+
+    return contract.methods.install(xArray, yArray, pubkeyIndex).request()
+  }
+
+  /**
+   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
+   *
+   * @param pubkeyIndex - The index of the pubkey to uninstall
+   * @param authenticatorAddress - Optional: defaults to service's current module address
+   * @returns ExecutionPayload for the uninstall call
+   */
+  public async getUninstallCall(
+    pubkeyIndex: Fr,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<ExecutionPayload> {
+    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+
+    if (!this.wallet) {
+      throw new Error("Wallet not initialized")
+    }
+
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.webauthnModule,
+    )
+    const contract = await WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+
+    return contract.methods.uninstall(pubkeyIndex.toBigInt()).request()
   }
 }
 export interface IWebAuthnAPI {
