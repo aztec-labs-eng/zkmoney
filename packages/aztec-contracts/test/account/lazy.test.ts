@@ -14,7 +14,7 @@ import { PXE } from "@aztec/pxe/server"
 
 import {
   EcdsaKAuthenticator,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionAuthenticatorInterface,
   ObsidionWallet,
 } from "../../src/obsidion"
@@ -61,7 +61,7 @@ let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 
 let obsidionWallet: ObsidionWallet
-let obsidionAccount: ObsidionAccountWithSecretKey
+let obsidionAccount: ObsidionAccount
 
 let secretKey: Fr
 let salt: Salt
@@ -118,9 +118,6 @@ describe("E2E obsidion account setup", () => {
     ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
     ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
-    // salt = hash( authmod + signing pubkeys )
-    salt = await ecdsaAuthWitnessProvider.getSalt()
-
     // create a new secret key
     secretKey = Fr.random()
     console.log("secretKey: ", secretKey.toString())
@@ -128,7 +125,6 @@ describe("E2E obsidion account setup", () => {
     obsidionAccount = await obsidionWallet.createObsidionAccount(
       secretKey,
       ecdsaAuthWitnessProvider,
-      { salt },
     )
 
     const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
@@ -363,12 +359,10 @@ describe("Lazy validation failure cases", () => {
     tamperedAuthenticator.setTampering("invalid_pubkey_index")
 
     const newSecretKey = Fr.random()
-    const newSalt = await tamperedAuthenticator.getSalt()
 
     const tamperedAccount = await obsidionWallet.createObsidionAccount(
       newSecretKey,
       tamperedAuthenticator,
-      { salt: newSalt },
     )
 
     const method = tokenContract
@@ -403,12 +397,10 @@ describe("Lazy validation failure cases", () => {
     tamperedAuthenticator.setTampering("invalid_address")
 
     const newSecretKey = Fr.random()
-    const newSalt = await tamperedAuthenticator.getSalt()
 
     const tamperedAccount = await obsidionWallet.createObsidionAccount(
       newSecretKey,
       tamperedAuthenticator,
-      { salt: newSalt },
     )
 
     const method = tokenContract
@@ -448,7 +440,6 @@ describe("Lazy validation failure cases", () => {
     const tamperedAccount = await obsidionWallet.createObsidionAccount(
       newSecretKey,
       tamperedAuthenticator,
-      { salt: newSalt },
     )
 
     const method = tokenContract
@@ -496,7 +487,6 @@ describe("Lazy validation failure cases", () => {
     const tamperedAccount = await obsidionWallet.createObsidionAccount(
       newSecretKey,
       tamperedAuthenticator,
-      { salt: newSalt },
     )
 
     const method = tokenContract
@@ -541,12 +531,10 @@ describe("Lazy validation failure cases", () => {
     tamperedAuthenticator.setTampering("invalid_sender_address")
 
     const newSecretKey = Fr.random()
-    const newSalt = await tamperedAuthenticator.getSalt()
 
     const tamperedAccount = await obsidionWallet.createObsidionAccount(
       newSecretKey,
       tamperedAuthenticator,
-      { salt: newSalt },
     )
 
     const method = tokenContract

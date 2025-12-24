@@ -9,7 +9,6 @@ import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/pay
 
 import { ContractService } from "./index.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { MpkJwtRecoveryModuleContract } from "../artifacts/MpkJwtRecoveryModule.js"
 import { ObsidionRecoveryEntrypoint } from "../obsidion/recovery/ObsidionRecoveryEntrypoint.js"
 import { RecoveryPayload } from "../obsidion/recovery/RecoveryPayload.js"
@@ -19,8 +18,7 @@ import {
 } from "../obsidion/recovery/methods/MpkJwtRecoveryMethod.js"
 import type { RecoveryInstallArgs } from "../obsidion/recovery/types.js"
 import type { FunctionCall } from "@aztec/stdlib/abi"
-import { ObsidionAccountContractClass } from "../obsidion/ObsidionAccountContractClass.js"
-import type { ObsidionAuthenticatorInterface } from "../obsidion/authenticators/interfaces.js"
+import { ObsidionAccount } from "../obsidion/index.js"
 
 /**
  * Singleton-style service for the MPK/JWT recovery module contract.
@@ -133,41 +131,28 @@ export class MpkJwtRecoveryModuleService {
    * 2. Enable the recovery module as an authenticator on the account
    * 3. Install the recovery note on the recovery module
    *
-   * Similar to `createSetupPayload` in ObsidionAccountWithSecretKey but for recovery.
+   * Similar to `createSetupPayload` in ObsidionAccount but for recovery.
    *
-   * @param params - Parameters for building the setup payload
+   * @param account - The account to setup recovery for
+   * @param installArgs - The installation arguments for the recovery note
    * @returns ExecutionPayload containing all necessary calls, or undefined if nothing to do
    */
-  async buildRecoverySetupPayload(params: {
-    /** The account to setup recovery for */
-    accountAddress: AztecAddress
-    /** Secret key for the account (needed for deploy payload) */
-    secretKey: Fr
-    /** Salt used for account deployment */
-    salt: Salt
-    /** The authenticator used by the account (for contract class creation) */
-    authenticator: ObsidionAuthenticatorInterface
-    /** Recovery install arguments */
-    installArgs: RecoveryInstallArgs
-  }): Promise<ExecutionPayload | undefined> {
+  async buildRecoverySetupPayload(
+    account: ObsidionAccount,
+    installArgs: RecoveryInstallArgs,
+  ): Promise<ExecutionPayload | undefined> {
     const payloads: ExecutionPayload[] = []
     const moduleAddress = await this.getModuleAddress()
 
     // 1. Check if account is deployed, if not get deploy payload
-    const contractInstanceFromNode = await this.wallet.node.getContract(params.accountAddress)
+    const contractInstanceFromNode = await this.wallet.node.getContract(account.getAddress())
 
     if (!contractInstanceFromNode) {
       console.log("buildRecoverySetupPayload: Account not deployed, adding deploy payload")
 
-      const contractClass = await ObsidionAccountContractClass.create(
-        params.authenticator,
-        params.secretKey,
-      )
-
       const deployPayload = await this.wallet.getDeployPayloadPromise(
-        params.secretKey,
-        params.salt,
-        contractClass,
+        account.getSecretKey(),
+        account.getSalt(),
       )
 
       if (deployPayload) {
@@ -176,18 +161,10 @@ export class MpkJwtRecoveryModuleService {
     }
 
     // 2. Check if recovery module is enabled, if not add enable_authenticator call
-    const accountContract = await ObsidionAccountContract.at(
-      params.accountAddress,
-      ObsidionAccountContract.artifact,
-      this.wallet,
-    )
-
     // Check if recovery module already enabled
     let isModuleEnabled = false
     try {
-      isModuleEnabled = await accountContract.methods
-        .is_authenticator_valid(moduleAddress)
-        .simulate({ from: params.accountAddress })
+      isModuleEnabled = await account.isAuthenticatorEnabled(moduleAddress)
     } catch {
       // If simulation fails (e.g., account not deployed), assume not enabled
       isModuleEnabled = false
@@ -195,13 +172,13 @@ export class MpkJwtRecoveryModuleService {
 
     if (!isModuleEnabled) {
       console.log("buildRecoverySetupPayload: Recovery module not enabled, adding enable call")
-      const enableCall = accountContract.methods.enable_authenticator(moduleAddress)
-      payloads.push(await enableCall.request())
+      const enablePayload = await account.getEnableAuthenticatorCall(moduleAddress)
+      payloads.push(enablePayload)
     }
 
     // 3. Add install call for recovery note
     console.log("buildRecoverySetupPayload: Adding install recovery note call")
-    const installPayload = await this.getInstallCall(params.installArgs)
+    const installPayload = await this.getInstallCall(installArgs)
     payloads.push(installPayload)
 
     if (payloads.length > 0) {
@@ -314,7 +291,7 @@ export class MpkJwtRecoveryModuleService {
    */
   async buildExecuteRecoveryTxRequest(params: {
     /** Account address executing recovery. */
-    account: AztecAddress
+    account: ObsidionAccount
     /** Recovery index that was used in propose_recovery. */
     recoveryIndex: Fr
     /** Address of the new authenticator module to enable. */
@@ -331,7 +308,7 @@ export class MpkJwtRecoveryModuleService {
       cancellable?: boolean
     }
   }): Promise<TxExecutionRequest> {
-    assert(!params.account.isZero(), "account address cannot be zero")
+    assert(!params.account.getAddress().isZero(), "account address cannot be zero")
     assert(!params.newAuthenticatorAddress.isZero(), "newAuthenticatorAddress cannot be zero")
     assert(
       params.newAuthenticatorInstallCall.calls.length > 0,
@@ -340,34 +317,44 @@ export class MpkJwtRecoveryModuleService {
 
     const mod = await this.getModuleContract()
 
+    const calls: FunctionCall[] = []
+
     // Build the call sequence that matches recovery_payload.nr::execute_recovery():
     // 1. is_recovery_executable - validates the proposal is ready
     const isExecPayload = await mod.methods.is_recovery_executable(params.recoveryIndex).request()
-    const isExecCall = isExecPayload.calls[0]!
+    const isExecCall = isExecPayload.calls[0]
+    if (isExecCall) {
+      calls.push(isExecCall)
+    }
 
-    // 2. enable_authenticator - public call on account to enable new module
-    const accountContract = await ObsidionAccountContract.at(
-      params.account,
-      ObsidionAccountContract.artifact,
-      this.wallet,
-    )
-    const enablePayload = await accountContract.methods
-      .enable_authenticator(params.newAuthenticatorAddress)
-      .request()
-    const enableCall = enablePayload.calls[0]!
+    let isModuleEnabled = false
+    try {
+      isModuleEnabled = await params.account.isAuthenticatorEnabled(params.newAuthenticatorAddress)
+    } catch {
+      // If simulation fails (e.g., account not deployed), assume not enabled
+      isModuleEnabled = false
+    }
+
+    if (!isModuleEnabled && params.newAuthenticatorAddress) {
+      // 2. enable_authenticator - public call on account to enable new module
+      const enableCall = (
+        await params.account.getEnableAuthenticatorCall(params.newAuthenticatorAddress)
+      ).calls[0]
+      if (enableCall) {
+        calls.push(enableCall)
+      }
+    }
 
     // 3. install - private call on new authenticator module to install key/note
-    const installCall = params.newAuthenticatorInstallCall.calls[0]!
-
-    // Assemble calls in the order expected by recovery_payload.nr
-    const calls: FunctionCall[] = params.setupCall
-      ? [params.setupCall, isExecCall, enableCall, installCall]
-      : [isExecCall, enableCall, installCall]
+    const installCall = params.newAuthenticatorInstallCall.calls[0]
+    if (installCall) {
+      calls.push(installCall)
+    }
 
     const recoveryPayload = await RecoveryPayload.fromCalls(calls)
 
     const entrypoint = new ObsidionRecoveryEntrypoint(
-      params.account,
+      params.account.getAddress(),
       params.chainId,
       params.version,
     )

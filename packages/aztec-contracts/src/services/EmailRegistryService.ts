@@ -12,7 +12,7 @@ import {
   JwtInput,
   encodeJwtInput,
 } from "../email/index.js"
-import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
+import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import {
   FEE_MULTIPLIER,
   TESTNET_TIMEOUT,
@@ -128,7 +128,7 @@ export class EmailRegistryService extends EventEmitter {
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | BaseAccount,
     options?: SendInteractionOptions,
     emailTxRequest?: TxExecutionRequest,
   ): Promise<EmailTransactionResult> {
@@ -265,7 +265,7 @@ export class EmailRegistryService extends EventEmitter {
     input: JwtInput, // TODO: add type,
     preEmailHash: bigint,
     subHash: bigint,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
@@ -344,7 +344,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async removeEmail(
     email: string,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<EmailRemoveTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
@@ -415,7 +415,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async removeEmailWithProof(
     input: JwtInput,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<EmailRemoveTransactionResult> {
     const emailRegistry = await this.getEmailRegistry()
@@ -478,7 +478,7 @@ export class EmailRegistryService extends EventEmitter {
 
   public async getRegisteredAddress(
     email: string,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | BaseAccount,
   ): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {
@@ -606,7 +606,7 @@ export class EmailRegistryService extends EventEmitter {
     return valid
   }
 
-  private async removeOldJWK_ID(googlePublicKeys: Fr[], account?: ObsidionAccountWithSecretKey) {
+  private async removeOldJWK_ID(googlePublicKeys: Fr[], account?: ObsidionAccount) {
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
     console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
 
@@ -808,7 +808,7 @@ export class EmailRegistryService extends EventEmitter {
 
   private async _getDefaultSendOptions(
     wallet: ObsidionWallet,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | BaseAccount,
     existingOptions?: SendInteractionOptions,
   ): Promise<SendInteractionOptions> {
     if (existingOptions) {

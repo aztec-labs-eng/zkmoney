@@ -12,7 +12,6 @@ import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { EcdsaK256ModuleContract } from "../artifacts/EcdsaK256Module.js"
 import { ObsidionWallet } from "../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { padDeploymentArgs } from "../utils/index.js"
 
 let contractRegistrationInProgress = false
 let deploymentInProgress: Promise<EcdsaK256ModuleContract | undefined> | null = null

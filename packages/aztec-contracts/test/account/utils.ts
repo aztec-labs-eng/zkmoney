@@ -7,16 +7,11 @@ import {
   EcdsaK256ModuleContract,
   ObsidionAccountContract,
 } from "../../src"
-import {
-  ObsidionAccountContractClass,
-  ObsidionAccountWithSecretKey,
-  ObsidionAuthenticatorInterface,
-  ObsidionWallet,
-} from "../../src/obsidion/index.js"
+import { ObsidionAccount, ObsidionWallet } from "../../src/obsidion/index.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { BaseAccount, Salt } from "@aztec/aztec.js/account"
+import { Account, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/foundation/fields"
 import { mergeExecutionPayloads } from "@aztec/entrypoints/payload"
@@ -43,18 +38,12 @@ export async function createAuthenticator(ecdsaK256Service: EcdsaK256Authenticat
 
 export async function deployAccountWithFeePayload(
   wallet: ObsidionWallet,
-  account: BaseAccount,
-  ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface,
+  account: Account,
   secretKey: Fr,
   salt: Salt,
   feePaymentMethod: SponsoredFeePaymentMethod,
 ) {
-  // Use getDeployPayloadPromise to explicitly deploy the account
-  const contractClass = await ObsidionAccountContractClass.create(
-    ecdsaAuthWitnessProvider,
-    secretKey,
-  )
-  const deployPayload = await wallet.getDeployPayloadPromise(secretKey, salt, contractClass)
+  const deployPayload = await wallet.getDeployPayloadPromise(secretKey, salt)
 
   if (!deployPayload) throw new Error("Deploy payload is undefined")
   console.log(
@@ -116,7 +105,7 @@ export async function deployDepositContract(
  */
 export async function arePubkeysEqual(
   authenticatorContract: EcdsaK256ModuleContract,
-  obsidionAccount: ObsidionAccountWithSecretKey,
+  obsidionAccount: ObsidionAccount,
   pubkey1: { x: bigint[]; y: bigint[] },
 ): Promise<boolean> {
   const pubkey2 = await authenticatorContract.methods
@@ -142,7 +131,7 @@ export async function arePubkeysEqual(
 
 export async function getObsidionAccountContract(
   obsidionWallet: ObsidionWallet,
-  obsidionAccount: ObsidionAccountWithSecretKey,
+  obsidionAccount: ObsidionAccount,
   contractService: ContractService,
 ): Promise<ObsidionAccountContract> {
   const obsidionAccountArtifact = await contractService.getArtifactForContract(

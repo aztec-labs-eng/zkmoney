@@ -10,7 +10,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { PXE } from "@aztec/pxe/server"
 import {
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionAuthenticatorInterface,
   ObsidionWallet,
   EcdsaKAuthenticator,
@@ -75,12 +75,10 @@ let ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 let secondEcdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 
 let obsidionWallet: ObsidionWallet
-let obsidionAccount: ObsidionAccountWithSecretKey
+let obsidionAccount: ObsidionAccount
 
 let secretKey: Fr
 let salt: Salt
-let ecdsaSigningKey: Buffer
-let secondEcdsaSigningKey: Buffer
 
 describe("E2E obsidion account tests of non-lazy mode with a new authenticator", () => {
   beforeAll(async () => {
@@ -132,7 +130,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
     it("lazy-deploy obsidion account", async () => {
       // Create authenticator via service (generates signing key automatically)
       ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-      ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       // salt = hash( authmod + signing pubkeys )
       salt = await ecdsaAuthWitnessProvider.getSalt()
@@ -144,7 +141,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       obsidionAccount = await obsidionWallet.createObsidionAccount(
         secretKey,
         ecdsaAuthWitnessProvider,
-        { salt },
       )
 
       const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
@@ -178,7 +174,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Create authenticator (service now points to second module after deployModule)
       secondEcdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-      secondEcdsaSigningKey = secondEcdsaAuthWitnessProvider.getAuthKey()
 
       await obsidionAccount.switchAuthenticator(secondEcdsaAuthWitnessProvider, {
         from: obsidionAccount.getAddress(),
@@ -352,7 +347,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Create authenticator via service (generates signing key automatically)
       ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-      ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       // salt = hash( authmod + signing pubkeys )
       salt = await ecdsaAuthWitnessProvider.getSalt()
@@ -364,7 +358,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       obsidionAccount = await obsidionWallet.createObsidionAccount(
         secretKey,
         ecdsaAuthWitnessProvider,
-        { salt },
       )
 
       const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
@@ -488,7 +481,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Create authenticator with first module (service points to it after deployModule)
       ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-      ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       salt = await ecdsaAuthWitnessProvider.getSalt()
       secretKey = Fr.random()
@@ -496,7 +488,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       obsidionAccount = await obsidionWallet.createObsidionAccount(
         secretKey,
         ecdsaAuthWitnessProvider,
-        { salt },
       )
 
       // Deploy second authenticator module (NOT enabled yet) - service now points to second
@@ -512,7 +503,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       await deployAccountWithFeePayload(
         obsidionWallet,
         obsidionAccount,
-        ecdsaAuthWitnessProvider,
         secretKey,
         salt,
         feePaymentMethod,
@@ -547,7 +537,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Create authenticator with first module
       ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-      ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       salt = await ecdsaAuthWitnessProvider.getSalt()
       secretKey = Fr.random()
@@ -555,7 +544,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       obsidionAccount = await obsidionWallet.createObsidionAccount(
         secretKey,
         ecdsaAuthWitnessProvider,
-        { salt },
       )
 
       // Deploy second module (service now points to it)
@@ -569,7 +557,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       await deployAccountWithFeePayload(
         obsidionWallet,
         obsidionAccount,
-        ecdsaAuthWitnessProvider,
         secretKey,
         salt,
         feePaymentMethod,
@@ -628,7 +615,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Create authenticator with first module (service points to it after deployModule)
       ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-      ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
 
       salt = await ecdsaAuthWitnessProvider.getSalt()
       secretKey = Fr.random()
@@ -636,7 +622,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       obsidionAccount = await obsidionWallet.createObsidionAccount(
         secretKey,
         ecdsaAuthWitnessProvider,
-        { salt },
       )
 
       // Deploy second authenticator contract (service now points to it)
@@ -651,7 +636,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
 
       // Create authenticator (service already points to second module from setup)
       secondEcdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-      secondEcdsaSigningKey = secondEcdsaAuthWitnessProvider.getAuthKey()
 
       // This will automatically: deploy account, enable authenticator, install pubkey
       await obsidionAccount.switchAuthenticator(secondEcdsaAuthWitnessProvider, {
@@ -940,7 +924,7 @@ describe("Assertion coverage (non-lazy)", () => {
   let authB: ObsidionAuthenticatorInterface // second authenticator (non-lazy)
 
   // Account & token
-  let localAccount: ObsidionAccountWithSecretKey
+  let localAccount: ObsidionAccount
   let localSecretKey: Fr
   let localSalt: Salt
   let localTokenContract: TokenContract
@@ -980,9 +964,7 @@ describe("Assertion coverage (non-lazy)", () => {
     localSecretKey = Fr.random()
 
     // 5. Create obsidion account using authA (lazy mode)
-    localAccount = await localWallet.createObsidionAccount(localSecretKey, authA, {
-      salt: localSalt,
-    })
+    localAccount = await localWallet.createObsidionAccount(localSecretKey, authA)
     console.log("[AssertionCoverage] account:", localAccount.getAddress().toString())
 
     // 6. Deploy moduleB (second module for non-lazy)
@@ -1122,12 +1104,10 @@ describe("Assertion coverage (non-lazy)", () => {
   it("should fail with 'authenticator is disabled' when using a disabled authenticator in non-lazy mode", async () => {
     // First, create a fresh account for this test to avoid state pollution
     const freshAuthA = (await localEcdsaK256Service.createAuthenticator("0", ""))!
-    const freshSalt = await freshAuthA.getSalt()
+
     const freshSecretKey = Fr.random()
 
-    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, freshAuthA, {
-      salt: freshSalt,
-    })
+    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, freshAuthA)
 
     // Deploy a new moduleC for this test
     const moduleC = (await localEcdsaK256Service.deployModule(localDeployOption))!
@@ -1201,12 +1181,10 @@ describe("Assertion coverage (non-lazy)", () => {
   it("should fail with 'requested intent_hash not found in capsule' when authwit has wrong intent hash", async () => {
     // Create a fresh account for this test
     const freshAuthA = (await localEcdsaK256Service.createAuthenticator("0", ""))!
-    const freshSalt = await freshAuthA.getSalt()
+
     const freshSecretKey = Fr.random()
 
-    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, freshAuthA, {
-      salt: freshSalt,
-    })
+    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, freshAuthA)
 
     // Deploy a new module for this test
     const authD = (await localEcdsaK256Service.createAuthenticator("0", ""))!
@@ -1290,12 +1268,10 @@ describe("Assertion coverage (non-lazy)", () => {
 
     // Create a fresh account for this test
     const freshAuthA = (await localEcdsaK256Service.createAuthenticator("0", ""))!
-    const freshSalt = await freshAuthA.getSalt()
+
     const freshSecretKey = Fr.random()
 
-    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, freshAuthA, {
-      salt: freshSalt,
-    })
+    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, freshAuthA)
 
     // Deploy a new module for this test
     const authTampered = (await localEcdsaK256Service.createAuthenticator("0", ""))!
@@ -1402,13 +1378,10 @@ describe("Assertion coverage (non-lazy)", () => {
 
     // Create original authenticator pointing to moduleE (will be used for lazy mode)
     const originalAuthE = (await localEcdsaK256Service.createAuthenticator("0", ""))!
-    const freshSalt = await originalAuthE.getSalt()
     const freshSecretKey = Fr.random()
 
     // Create account with originalAuthE (lazy mode)
-    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, originalAuthE, {
-      salt: freshSalt,
-    })
+    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, originalAuthE)
 
     // Create a SECOND authenticator with DIFFERENT signing key but pointing to SAME moduleE
     // This will have a different salt, so switching to it will be non-lazy mode
@@ -1489,12 +1462,10 @@ describe("Assertion coverage (non-lazy)", () => {
   it("should fail with 'Cannot satisfy constraint' when signature is invalid in non-lazy mode", async () => {
     // Create a fresh account for this test
     const freshAuthA = (await localEcdsaK256Service.createAuthenticator("0", ""))!
-    const freshSalt = await freshAuthA.getSalt()
+
     const freshSecretKey = Fr.random()
 
-    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, freshAuthA, {
-      salt: freshSalt,
-    })
+    const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, freshAuthA)
 
     // Deploy a new module for this test
     const moduleF = (await localEcdsaK256Service.deployModule(localDeployOption))!

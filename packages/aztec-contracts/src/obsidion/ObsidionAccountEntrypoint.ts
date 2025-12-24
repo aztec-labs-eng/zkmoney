@@ -44,6 +44,10 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     private version: number = DEFAULT_VERSION,
   ) {}
 
+  setAuthenticator(authenticator: ObsidionAuthenticatorInterface) {
+    this.authenticator = authenticator
+  }
+
   async createTxExecutionRequest(
     exec: ExecutionPayload,
     gasSettings: GasSettings,

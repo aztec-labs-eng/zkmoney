@@ -12,7 +12,7 @@ import {
 } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
+import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -162,7 +162,7 @@ export class IdentityRegistryService extends EventEmitter {
     return valid
   }
 
-  public async checkExistingzkID(account: ObsidionAccountWithSecretKey): Promise<boolean> {
+  public async checkExistingzkID(account: ObsidionAccount): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
@@ -178,7 +178,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async add_zkID(
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | BaseAccount,
     contractProofData: {
       vkey: bigint[]
       vkey_hash: bigint
@@ -210,7 +210,7 @@ export class IdentityRegistryService extends EventEmitter {
           }
 
           const sendOptions: SendInteractionOptions = options ?? (await this.sendOptionsAdmin())
-          if (account instanceof ObsidionAccountWithSecretKey) {
+          if (account instanceof ObsidionAccount) {
             sendOptions.from = account.getAddress()
           }
           this.emit(
@@ -261,7 +261,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async remove_zkID_with_proof(
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | BaseAccount,
     contractProofData: {
       vkey: bigint[]
       vkey_hash: bigint
@@ -283,7 +283,7 @@ export class IdentityRegistryService extends EventEmitter {
         try {
           console.log("Removing user from identity registry...")
           const sendOptions: SendInteractionOptions = options ?? (await this.sendOptionsAdmin())
-          if (account instanceof ObsidionAccountWithSecretKey) {
+          if (account instanceof ObsidionAccount) {
             sendOptions.from = account.getAddress()
           }
 

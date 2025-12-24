@@ -353,13 +353,13 @@ pub contract ObsidionAccount {
     }
 
     #[external("public")]
-    fn reenable_authenticator(id: Field) {
+    fn reenable_authenticator(authenticator_id: Field) {
        assert(
            context.msg_sender().unwrap() == context.this_address(),
            "only obsidion account can reenable authenticator",
        );
        // Just flip the disabled flag back to false
-       storage.disabled_authenticators.at(id).write(false);
+       storage.disabled_authenticators.at(authenticator_id).write(false);
     }
 
 
@@ -391,7 +391,7 @@ pub contract ObsidionAccount {
         storage.enabled_authenticators.at(id).view_note().boolean
     }
 
-
+    // TODO: return enum that tells if authenticator is enabled and not disabled, or enabled but disabled, 
     #[external("utility")]
     unconstrained fn is_authenticator_valid(authenticator: AztecAddress) -> pub bool {
         let id = get_authenticator_id(context.this_address(), authenticator);

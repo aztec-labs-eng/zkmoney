@@ -62,6 +62,9 @@ export const getContractService = async (
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
   const storage = new NodeContractServiceStorage("0.4.0", "sandbox")
 
+  // clear the contract service instance if exits
+  ContractService.resetInstance()
+
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
     useHardcodedArtifact: isLocalArtifact,
     useLocalArtifactForToken: isLocalArtifact,
@@ -275,22 +278,4 @@ export async function expectTokenBalance(
     .simulate({ from: owner })
   logger.info(`Account ${owner} balance: ${balance}`)
   expect(balance).toBe(expectedBalance)
-}
-
-export const paymentOptions = async (wallet: ObsidionWallet, account: BaseAccount) => {
-  const gasSettings = GasSettings.default({
-    maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
-  })
-
-  const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
-
-  const options = {
-    from: account.getAddress(),
-    fee: {
-      gasSettings,
-      paymentMethod,
-    },
-  }
-
-  return { options, gasSettings, paymentMethod }
 }

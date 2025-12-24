@@ -14,20 +14,18 @@ import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { createPXE as createPXEServer } from "@aztec/pxe/server"
 import {
-  ObsidionAccountInterface,
-  ObsidionAccountContractClass,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionAuthenticatorInterface,
+  ObsidionAccountContractManager,
   ValidationMode,
 } from "../obsidion/index.js"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
-import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/foundation/fields"
-import { AccountManager, Aliased } from "@aztec/aztec.js/wallet"
+import { Aliased } from "@aztec/aztec.js/wallet"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls } from "../utils/index.js"
@@ -35,7 +33,6 @@ import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import type { RecoveryType } from "./recovery/types.js"
 
 export type CreateObsidionAccountWalletOptions = {
-  salt?: Salt
   timeout?: number
   updateStatus?: (status: string) => void
 }
@@ -141,110 +138,85 @@ export class ObsidionWallet extends TestWallet {
   ) {
     const { updateStatus } = options ?? {}
     updateStatus?.(`Crafting account...`)
-    const SALT = options?.salt ?? (await authenticator.getSalt())
+    const salt = await authenticator.getSalt()
 
     console.log("Creating obsidion account with params:", {
       secretKey: secretKey.toString(),
+      salt: salt?.toString(),
       authenticator: {
         type: authenticator.constructor.name,
       },
-      salt: SALT?.toString(),
     })
 
-    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(authenticator)
-
-    const accountManager = await AccountManager.create(
-      this,
+    const accountContractManager = await ObsidionAccountContractManager.create(
       secretKey,
-      obsidionAccountContractClass,
-      SALT,
+      salt,
+      true,
     )
 
-    console.log("accountManager address: ", accountManager.address.toString())
+    console.log("accountContractManager address: ", accountContractManager.address.toString())
 
     // Create initial validation mode in lazy mode since we're creating with the original authenticator
-    const classId = (await obsidionAccountContractClass.getContractClassId(secretKey))
-      .originalClassId
+    const classId = (await accountContractManager.getContractClassId()).originalClassId
     authenticator.setValidationMode(ValidationMode.lazy(classId))
 
     // Instantiate ObsidionAccountWalletWithKey
-    const obsidionAccount = new ObsidionAccountWithSecretKey(
+    const obsidionAccount = new ObsidionAccount(
       this,
-      new ObsidionAccountInterface(
-        authenticator,
-        await accountManager.getCompleteAddress(),
-        await this.aztecNode.getNodeInfo(),
-      ),
-      secretKey,
-      await obsidionAccountContractClass.getContractArtifact(),
-      SALT,
+      await accountContractManager.getCompleteAddress(),
+      accountContractManager,
+      authenticator,
+      await this.aztecNode.getNodeInfo(),
     )
 
-    await this.registerContract(
-      accountManager.getInstance(),
-      await obsidionAccountContractClass.getContractArtifact(),
-      secretKey,
-    )
-
-    console.log("accountManager address: ", accountManager.address.toString())
     console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
-    this.accounts.set(accountManager.address.toString(), obsidionAccount)
+    this.accounts.set(accountContractManager.address.toString(), obsidionAccount)
 
     return obsidionAccount
   }
 
   public async getObsidionAccountWallet(
     secretKey: Fr,
-    authenticator: ObsidionAuthenticatorInterface,
     salt: Salt, // now this is init arg hash but still called salt
+    authenticator: ObsidionAuthenticatorInterface,
     options: GetObsidionAccountWalletOptions,
-  ): Promise<ObsidionAccountWithSecretKey> {
+  ): Promise<ObsidionAccount> {
     console.log("Getting obsidion account wallet with params:", {
       secretKey: secretKey.toString(),
+      salt: salt.toString(),
       authenticator: {
         type: authenticator.constructor.name,
       },
-      salt: salt.toString(),
       options: options,
     })
 
-    const obsidionAccountContractClass = await ObsidionAccountContractClass.create(
-      authenticator,
-      options.register ? secretKey : undefined,
-    )
-
-    const accountManager = await AccountManager.create(
-      this,
+    const accountContractManager = await ObsidionAccountContractManager.create(
       secretKey,
-      obsidionAccountContractClass,
       salt,
+      options.register ?? false,
     )
 
-    console.log("accountManager address: ", accountManager.address.toString())
+    console.log("accountContractManager address: ", accountContractManager.address.toString())
 
-    const compAddress = options.completeAddress ?? (await accountManager.getCompleteAddress())
-
-    console.log("compAddress: ", compAddress.toString())
-    console.log("aztec address from compAddress: ", compAddress.address.toString())
+    const compAddress =
+      options.completeAddress ?? (await accountContractManager.getCompleteAddress())
 
     // Create initial validation mode in lazy mode since we're assuming original authenticator
     // If a different authenticator is being used, call switchAuthenticator() on the returned account
-    const classId = (await obsidionAccountContractClass.getContractClassId(secretKey))
-      .originalClassId
+    const classId = (await accountContractManager.getContractClassId()).originalClassId
     authenticator.setValidationMode(ValidationMode.lazy(classId))
 
-    const obsidionAccount = new ObsidionAccountWithSecretKey(
+    const obsidionAccount = new ObsidionAccount(
       this,
-      new ObsidionAccountInterface(authenticator, compAddress, await this.aztecNode.getNodeInfo()),
-      secretKey,
-      await obsidionAccountContractClass.getContractArtifact(),
-      salt,
+      compAddress,
+      accountContractManager,
+      authenticator,
+      await this.aztecNode.getNodeInfo(),
     )
 
-    console.log("accountManager address: ", accountManager.address.toString())
     console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
 
-    this.accounts.set(accountManager.address.toString(), obsidionAccount)
+    this.accounts.set(accountContractManager.address.toString(), obsidionAccount)
     return obsidionAccount
   }
 
@@ -293,32 +265,18 @@ export class ObsidionWallet extends TestWallet {
   public async getDeployPayloadPromise(
     secretKey: Fr,
     salt: Salt,
-    accContractClass: ObsidionAccountContractClass,
   ): Promise<ExecutionPayload | undefined> {
     console.log("getDeployPayloadPromise")
-    const artifact = await accContractClass.getContractArtifact()
-    const contractInstance = await accContractClass.getContractInstance(secretKey)
-    const deployMethod = new DeployMethod(contractInstance.publicKeys, this, artifact, (address) =>
-      ObsidionAccountContract.at(address, artifact, this),
-    )
-
-    const contractInstanceFromNode = await this.node.getContract(contractInstance.address)
-    const contractClassFromNode = await this.node.getContractClass(
-      contractInstance.currentContractClassId,
-    )
-
-    const instance = await deployMethod.getInstance({
-      skipInitialization: true,
-      skipInstancePublication: contractInstanceFromNode !== undefined,
-      // class already published -> skip class publication and vice versa
-      skipClassPublication: contractClassFromNode !== undefined,
-      contractAddressSalt: new Fr(salt),
-    })
+    const accountContractManager = await ObsidionAccountContractManager.create(secretKey, salt)
+    const instance = await accountContractManager.getContractInstance()
+    const contractInstanceFromNode = await this.node.getContract(instance.address)
+    const contractClassFromNode = await this.node.getContractClass(instance.currentContractClassId)
 
     const payloads: ExecutionPayload[] = []
 
     /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
     if (contractClassFromNode === undefined) {
+      const artifact = await accountContractManager.getContractArtifact()
       const classRegister = await publishContractClass(this, artifact)
       payloads.push(await classRegister.request())
     }
@@ -327,11 +285,6 @@ export class ObsidionWallet extends TestWallet {
       const instanceRegister = await publishInstance(this, instance)
       payloads.push(await instanceRegister.request())
     }
-
-    console.log(
-      "calls: ",
-      payloads.map((payload) => payload.calls.map((c) => c.name.toString())),
-    )
 
     if (payloads.length > 0) {
       return mergeExecutionPayloads(payloads)

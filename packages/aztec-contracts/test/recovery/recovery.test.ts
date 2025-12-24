@@ -11,11 +11,15 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 import {
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionAuthenticatorInterface,
   ObsidionWallet,
 } from "../../src/obsidion/index.js"
-import { ContractService, getSponsoredFeePaymentMethod } from "../../src/index.js"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  getSponsoredFeePaymentMethod,
+} from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
@@ -52,7 +56,7 @@ let emailRegistryContract: EmailRegistryContract
 
 // Obsidion Account
 let obsidionWallet: ObsidionWallet
-let obsidionAccount: ObsidionAccountWithSecretKey
+let obsidionAccount: ObsidionAccount
 let secretKey: Fr
 let salt: Salt
 
@@ -115,11 +119,8 @@ describe("E2E Recovery Module Tests", () => {
     it("deploys EmailRegistry contract", async () => {
       console.log("deploying EmailRegistry contract...")
 
-      const emailRegistryArtifactJson = await import(
-        "../../src/artifacts/target/email_registry/email_registry-EmailRegistry.json"
-      )
-      const emailRegistryArtifact = loadContractArtifact(
-        emailRegistryArtifactJson as unknown as NoirCompiledContract,
+      const emailRegistryArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.emailRegistry,
       )
 
       emailRegistryContract = (
@@ -159,15 +160,11 @@ describe("E2E Recovery Module Tests", () => {
       // Create authenticator
       ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
 
-      // Create salt from authenticator
-      salt = await ecdsaAuthWitnessProvider.getSalt()
-
       // Create account - starts in lazy mode, can transact immediately
       secretKey = Fr.random()
       obsidionAccount = await obsidionWallet.createObsidionAccount(
         secretKey,
         ecdsaAuthWitnessProvider,
-        { salt },
       )
 
       console.log("Obsidion account created:", obsidionAccount.getAddress().toString())
@@ -215,10 +212,9 @@ describe("E2E Recovery Module Tests", () => {
       // 2. Enable recovery module as authenticator
       // 3. Install recovery note
       const setupPayload = await recoveryModuleService.buildRecoverySetupPayload({
-        accountAddress: obsidionAccount.getAddress(),
+        account: obsidionAccount,
         secretKey,
-        salt,
-        authenticator: ecdsaAuthWitnessProvider,
+        salt: await obsidionAccount.getSalt(),
         installArgs: {
           recoveryIndex: new Fr(recoveryIndex.toBigInt() + 1n),
           mpkHash,

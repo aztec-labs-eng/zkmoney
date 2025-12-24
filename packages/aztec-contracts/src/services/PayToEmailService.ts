@@ -29,7 +29,7 @@ import {
   TransactionProgress,
   TokenService,
   DEFAULT_CONTRACTS,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
 } from "../index.js"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { BatchCall, DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -58,7 +58,7 @@ export type PayToEmailAsset = {
 export class PayToEmailService extends EventEmitter {
   private aztecWallet: ObsidionWallet
   private contractService: ContractService = ContractService.getInstance()
-  private sender: ObsidionAccountWithSecretKey | BaseAccount
+  private sender: ObsidionAccount | BaseAccount
   // private pxe: PXE
   private node: AztecNode
   private tokenService: TokenService
@@ -67,7 +67,7 @@ export class PayToEmailService extends EventEmitter {
 
   constructor(
     aztecWallet: ObsidionWallet,
-    sender: ObsidionAccountWithSecretKey | BaseAccount,
+    sender: ObsidionAccount | BaseAccount,
     node: AztecNode,
     tokenService: TokenService,
   ) {
@@ -388,7 +388,7 @@ export class PayToEmailService extends EventEmitter {
     tokenAddressStr: string,
     jwt: JwtInput,
     emailRegistryAddress: AztecAddress,
-    recipient: ObsidionAccountWithSecretKey | BaseAccount,
+    recipient: ObsidionAccount | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
@@ -485,7 +485,7 @@ export class PayToEmailService extends EventEmitter {
     escrowSecretStr: string,
     partialAddressStr: string,
     emailHash: string,
-    account: ObsidionAccountWithSecretKey,
+    account: ObsidionAccount,
     options?: SendInteractionOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
@@ -596,7 +596,7 @@ export class PayToEmailService extends EventEmitter {
   }
 
   public async initializeBurnerAccount(
-    admin: ObsidionAccountWithSecretKey | BaseAccount,
+    admin: ObsidionAccount | BaseAccount,
     options?: SendInteractionOptions,
   ) {
     try {

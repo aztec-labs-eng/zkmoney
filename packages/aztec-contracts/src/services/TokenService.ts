@@ -3,7 +3,7 @@ import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/foundation/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
 import { EventEmitter } from "eventemitter3"
 import {
@@ -17,7 +17,7 @@ import {
   TransactionProgress,
 } from "../utils/index.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import { ObsidionAccountWithSecretKey } from "../obsidion/ObsidionAccountWithSecretKey.js"
+import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { DripperContract, TokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
@@ -40,22 +40,19 @@ export class TokenService extends EventEmitter {
   private contractService: ContractService = ContractService.getInstance()
   private contractRegistrationPromise: Promise<PromiseSettledResult<void>[]> | null = null
 
-  private constructor(
-    public wallet: ObsidionWallet,
-    public account: ObsidionAccountWithSecretKey | BaseAccount,
-  ) {
+  private constructor(public wallet: ObsidionWallet, public account: ObsidionAccount | Account) {
     super()
   }
 
   /**
    * Static factory method to create a TokenService instance with proper async initialization
    * @param wallet ObsidionWallet instance
-   * @param account BaseAccount instance
+   * @param account Account instance
    * @returns Promise<TokenService> - Fully initialized TokenService instance
    */
   public static async create(
     wallet: ObsidionWallet,
-    account: ObsidionAccountWithSecretKey | BaseAccount,
+    account: ObsidionAccount | Account,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -92,7 +89,7 @@ export class TokenService extends EventEmitter {
     }
   }
 
-  public async setAccount(account: BaseAccount) {
+  public async setAccount(account: Account) {
     const holderAccount = (await this.wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
     )
@@ -111,7 +108,7 @@ export class TokenService extends EventEmitter {
    * @returns The deployed dripper contract
    */
   public async deployDripper(
-    deployerAccount: BaseAccount = this.account,
+    deployerAccount: Account = this.account,
     options?: SendInteractionOptions,
   ): Promise<DripperContract> {
     await this.ensureContractsRegistered()
@@ -165,7 +162,7 @@ export class TokenService extends EventEmitter {
     symbol: string,
     decimals: number,
     minter?: AztecAddress,
-    deployerAccount: BaseAccount = this.account,
+    deployerAccount: Account = this.account,
     options?: SendInteractionOptions,
   ): Promise<TokenContract> {
     await this.ensureContractsRegistered()
@@ -280,7 +277,7 @@ export class TokenService extends EventEmitter {
     amount: string,
     sourceView: Visibility,
     destinationView: Visibility,
-    userAccount: BaseAccount = this.account,
+    userAccount: Account = this.account,
     options?: SendInteractionOptions,
     useRawAmount: boolean = false,
   ) {
@@ -421,7 +418,7 @@ export class TokenService extends EventEmitter {
     amount: string,
     recipient: AztecAddress,
     isPublic: boolean,
-    userAccount: BaseAccount = this.account,
+    userAccount: Account = this.account,
   ): Promise<TokenTransactionResult> {
     if (amount === "0") {
       throw new Error("Mint amount cannot be zero")
@@ -472,7 +469,7 @@ export class TokenService extends EventEmitter {
     tokenAddress: AztecAddress,
     amount: number | string,
     recipient: AztecAddress,
-    userAccount: BaseAccount = this.account,
+    userAccount: Account = this.account,
     options?: SendInteractionOptions,
     useRawAmount: boolean = false,
   ) {
@@ -572,7 +569,7 @@ export class TokenService extends EventEmitter {
     tokenAddress: AztecAddress,
     amount: number | string,
     recipient: AztecAddress,
-    userAccount: BaseAccount = this.account,
+    userAccount: Account = this.account,
     options?: SendInteractionOptions,
     useRawAmount: boolean = false,
   ) {
@@ -785,7 +782,7 @@ export class TokenService extends EventEmitter {
 
   public async getBalances(
     tokens: Token[],
-    account?: ObsidionAccountWithSecretKey | BaseAccount,
+    account?: ObsidionAccount | Account,
     onlyPrivateOrPublic?: Visibility,
   ): Promise<Balances | undefined> {
     await this.ensureContractsRegistered()
@@ -883,7 +880,7 @@ export class TokenService extends EventEmitter {
   public async getPublicBalance(
     tokenAddress: AztecAddress,
     userAddress: AztecAddress,
-    userAccount: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    userAccount: ObsidionAccount | Account = this.account,
   ): Promise<bigint> {
     try {
       const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
@@ -892,7 +889,7 @@ export class TokenService extends EventEmitter {
       }
 
       // Check if the user wallet is AccountWallet or regular AccountWallet
-      if (userAccount instanceof ObsidionAccountWithSecretKey) {
+      if (userAccount instanceof ObsidionAccount) {
         // For AccountWallet, use simulatePublicCall
         const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
@@ -931,7 +928,7 @@ export class TokenService extends EventEmitter {
   public async getPrivateBalance(
     tokenAddress: AztecAddress,
     userAddress: AztecAddress,
-    userAccount: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    userAccount: ObsidionAccount | Account = this.account,
   ): Promise<bigint> {
     try {
       const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
@@ -995,7 +992,7 @@ export class TokenService extends EventEmitter {
     token: Token,
     amount: string,
     isPublic: boolean,
-    userAccount: ObsidionAccountWithSecretKey | BaseAccount = this.account,
+    userAccount: ObsidionAccount | Account = this.account,
   ) {
     await this.ensureContractsRegistered()
 

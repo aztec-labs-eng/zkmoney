@@ -1,81 +1,64 @@
-import { EntrypointInterface } from "@aztec/entrypoints/interfaces"
-import { AccountInterface } from "@aztec/aztec.js/account"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
-import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
+import { NodeInfo, SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
+import { Account } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/foundation/fields"
-import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
-import { TxExecutionRequest } from "@aztec/stdlib/tx"
+import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { TxExecutionRequest, TxHash } from "@aztec/stdlib/tx"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+import { ObsidionWallet } from "./ObsidionWallet.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ValidationMode } from "./authenticators/ValidationMode.js"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import {
+  CallIntent,
+  computeAuthWitMessageHash,
+  IntentInnerHash,
+} from "@aztec/aztec.js/authorization"
+import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
+import { CompleteAddress } from "@aztec/stdlib/contract"
 
-export interface IObsidionAccountInterface extends AccountInterface, EntrypointInterface {
-  createAuthWit(messageHash: Fr): Promise<AuthWitness>
-  getAuthenticator(): ObsidionAuthenticatorInterface
-  setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void
-}
+const AUTHENTICATOR_ID_DOMAIN_SEPARATOR = 0
+
+// TODO: consider creating base class that handles basic state and logic
+// TODO: consider moving part of switchAuthenticator logic to manager or authenticator service.
 
 /**
- * Default implementation for an account interface. Requires that the account uses the default
- * entrypoint signature, which accept an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
+ * Implements {@link Account} with the encryption private key.
+ * Equivalent to AccountWithSecretKey class.
+ * @param wallet - The ObsidionWallet instance
+ * @param completeAddress - The complete address of the account
+ * @param manager - The ObsidionAccountContractManager instance
+ * @param authenticator - The initial authenticator interface
+ * @param nodeInfo - The node information containing chain ID and rollup version
  */
-export class ObsidionAccountInterface implements IObsidionAccountInterface {
+export class ObsidionAccount implements Account {
+  // Mutable reference to allow authenticator switching after install/reinstall
   private entrypoint: ObsidionAccountEntrypoint
+  private currentAuthenticator: ObsidionAuthenticatorInterface
   private chainId: Fr
   private version: Fr
 
   constructor(
-    private authenticator: ObsidionAuthenticatorInterface,
-    private address: CompleteAddress,
-    private nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
+    private wallet: ObsidionWallet,
+    private completeAddress: CompleteAddress,
+    private manager: ObsidionAccountContractManager,
+    authenticator: ObsidionAuthenticatorInterface,
+    nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.rollupVersion)
+    this.currentAuthenticator = authenticator
 
     this.entrypoint = new ObsidionAccountEntrypoint(
-      address.address,
-      this.authenticator,
+      completeAddress.address,
+      this.currentAuthenticator,
       nodeInfo.l1ChainId,
       nodeInfo.rollupVersion,
     )
-  }
-
-  /**
-   * Update the authenticator and recreate the entrypoint.
-   * This is called when switching authenticators to ensure the entrypoint
-   * uses the new authenticator's lazy validation state.
-   */
-  setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void {
-    this.authenticator = authenticator
-    // Recreate the entrypoint with the new authenticator
-    this.entrypoint = new ObsidionAccountEntrypoint(
-      this.address.address,
-      this.authenticator,
-      this.nodeInfo.l1ChainId,
-      this.nodeInfo.rollupVersion,
-    )
-  }
-
-  createTxExecutionRequest(
-    exec: ExecutionPayload,
-    gasSettings: GasSettings,
-    options: DefaultAccountEntrypointOptions,
-  ): Promise<TxExecutionRequest> {
-    return this.entrypoint.createTxExecutionRequest(exec, gasSettings, options)
-  }
-
-  createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-    return this.authenticator.createAuthWit(messageHash)
-  }
-
-  getCompleteAddress(): CompleteAddress {
-    return this.address
-  }
-
-  getAddress(): AztecAddress {
-    return this.address.address
   }
 
   getChainId(): Fr {
@@ -86,7 +69,366 @@ export class ObsidionAccountInterface implements IObsidionAccountInterface {
     return this.version
   }
 
-  getAuthenticator(): ObsidionAuthenticatorInterface {
-    return this.authenticator
+  /** Returns the complete address of the account that implements this wallet. */
+  public getCompleteAddress() {
+    return this.completeAddress
+  }
+
+  /** Returns the address of the account that implements this wallet. */
+  public getAddress() {
+    return this.completeAddress.address
+  }
+
+  /** Returns the encryption private key associated with this account. */
+  public getSecretKey() {
+    return this.manager.getSecretKey()
+  }
+
+  public getSalt() {
+    return this.manager.getSalt()
+  }
+
+  /** Returns the encryption secret, the secret of the encryption point—the point that others use to encrypt messages to this account
+   * note - this ensures that the address secret always corresponds to an address point with y being positive
+   * dev - this is also referred to as the address secret, which decrypts payloads encrypted to an address point
+   */
+  public async getEncryptionSecret() {
+    return computeAddressSecret(
+      await this.getCompleteAddress().getPreaddress(),
+      deriveMasterIncomingViewingSecretKey(this.getSecretKey()),
+    )
+  }
+
+  public createTxExecutionRequest(
+    exec: ExecutionPayload,
+    gasSettings: GasSettings,
+    options: DefaultAccountEntrypointOptions,
+  ): Promise<TxExecutionRequest> {
+    return (async () => {
+      // make sure that account contract is registered
+      await this.manager.ensureContractRegistered()
+      return this.entrypoint.createTxExecutionRequest(exec, gasSettings, options)
+    })()
+  }
+
+  /**
+   * Computes an authentication witness from either a message hash or an intent.
+   *
+   * If a message hash is provided, it will create a witness for the hash directly.
+   * Otherwise, it will compute the message hash using the intent, along with the
+   * chain id and the version values provided by the wallet.
+   *
+   * @param messageHashOrIntent - The message hash of the intent to approve
+   * @returns The authentication witness
+   */
+  async createAuthWit(
+    messageHashOrIntent: Fr | Buffer | CallIntent | IntentInnerHash,
+  ): Promise<AuthWitness> {
+    let messageHash: Fr
+    if (Buffer.isBuffer(messageHashOrIntent)) {
+      messageHash = Fr.fromBuffer(messageHashOrIntent)
+    } else if (messageHashOrIntent instanceof Fr) {
+      messageHash = messageHashOrIntent
+    } else {
+      messageHash = await this.getMessageHash(messageHashOrIntent)
+    }
+
+    return this.currentAuthenticator.createAuthWit(messageHash)
+  }
+
+  /**
+   * Returns the message hash for the given intent
+   *
+   * @param intent - A tuple of (consumer and inner hash) or (caller and action)
+   * @returns The message hash
+   */
+  private getMessageHash(intent: IntentInnerHash | CallIntent): Promise<Fr> {
+    const chainId = this.getChainId()
+    const version = this.getVersion()
+    return computeAuthWitMessageHash(intent, { chainId, version })
+  }
+
+  public getAuthType() {
+    return this.currentAuthenticator.getAuthType()
+  }
+
+  public getAuthenticator(): ObsidionAuthenticatorInterface {
+    return this.currentAuthenticator
+  }
+
+  public setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void {
+    this.currentAuthenticator = authenticator
+  }
+
+  /**
+   * Create setup payload for non-lazy validation.
+   * Includes: deploy account, enable authenticator, install pubkey as needed.
+   */
+  private async createSetupPayload(
+    authenticator: ObsidionAuthenticatorInterface,
+  ): Promise<ExecutionPayload | undefined> {
+    const validationMode = authenticator.getValidationMode()
+    console.log("createSetupPayload: ", validationMode)
+    const calls: ExecutionPayload[] = []
+
+    // 1. Deploy account if needed - check using the ACTUAL account address
+    // Important: Use this.getAddress() to check, NOT a new contract class with the new authenticator
+    // because the new authenticator has a different salt and would compute a different address
+    const contractInstanceFromNode = await this.wallet.node.getContract(this.getAddress())
+
+    if (!contractInstanceFromNode) {
+      // Account not deployed yet - use the ORIGINAL authenticator to get correct deploy payload
+      const deployPayload = await this.wallet.getDeployPayloadPromise(
+        this.manager.getSecretKey(),
+        this.manager.getSalt(),
+      )
+      if (deployPayload) {
+        calls.push(deployPayload)
+      }
+    }
+
+    // 2. Enable authenticator if needed
+    if (validationMode.needsEnableAuthenticator) {
+      console.log("Setup: Adding enable_authenticator call")
+      const enablePayload = await this.getEnableAuthenticatorCall(authenticator.getAddress())
+      calls.push(enablePayload)
+    }
+
+    // 3. Install pubkey on authenticator if needed
+    if (validationMode.needsInstallPubkey) {
+      console.log(
+        "Setup: Adding install call for pubkey index",
+        validationMode.pubkeyIndex.toString(),
+      )
+
+      // Get the authenticator service to create the install call
+      const authService = this.wallet.getAuthenticatorService(authenticator.getAuthType())
+      if (!authService) {
+        throw new Error(
+          `No authenticator service registered for auth type ${authenticator.getAuthType()}`,
+        )
+      }
+
+      const pubkeys = await authenticator.getPubkeys()
+      const pubkeyX = pubkeys.subarray(0, 32)
+      const pubkeyY = pubkeys.subarray(32, 64)
+
+      const installCall = await authService.getInstallCall(
+        pubkeyX,
+        pubkeyY,
+        validationMode.pubkeyIndex,
+        authenticator.getAddress(),
+      )
+      calls.push(installCall)
+    }
+
+    if (calls.length > 0) {
+      return mergeExecutionPayloads(calls)
+    }
+
+    return undefined
+  }
+
+  /**
+   * Switch to a different authenticator.
+   * Automatically determines validation mode by comparing salts.
+   * - If salt matches: lazy validation (pubkeys from witness)
+   * - If salt differs: non-lazy validation (queries chain for setup requirements)
+   *
+   * For non-lazy mode, executes a setup transaction to:
+   * - Deploy account contract if needed
+   * - Enable authenticator if needed
+   * - Install pubkey on authenticator module if needed
+   *
+   * @param authenticator - The new authenticator to switch to
+   * @returns TxReceipt if a setup transaction was executed, undefined otherwise
+   */
+  public async switchAuthenticator(
+    authenticator: ObsidionAuthenticatorInterface,
+    options: SendInteractionOptions,
+  ): Promise<TxHash | undefined> {
+    // Get the original salt from this account
+    const originalSalt = this.manager.getSalt()
+    const candidateSalt = await authenticator.getSalt()
+
+    console.log("switchAuthenticator - originalSalt:", originalSalt.toString())
+    console.log("switchAuthenticator - candidateSalt:", candidateSalt.toString())
+
+    // Compare salts to determine if lazy mode
+    const isLazy = Number(candidateSalt) === Number(originalSalt)
+    console.log("switchAuthenticator - isLazy:", isLazy)
+
+    let txHash: TxHash | undefined
+    if (isLazy) {
+      // Lazy mode: original authenticator + original pubkey, no setup needed
+      const accountContractManager = await ObsidionAccountContractManager.create(
+        this.manager.getSecretKey(),
+        this.manager.getSalt(),
+      )
+
+      // We use original so lazy mode continues working even if contract upgrade happens.
+      const classId = (await accountContractManager.getContractClassId()).originalClassId
+      console.log("switchAuthenticator - classId:", classId.toString())
+
+      // Initialize authenticator with lazy validation mode
+      authenticator.setValidationMode(ValidationMode.lazy(classId))
+    } else {
+      // Non-lazy mode: query chain state and potentially execute setup transaction
+      console.log("switchAuthenticator - Non-lazy mode: querying chain state...")
+
+      // Get the authenticator service for this auth type
+      const authService = this.wallet.getAuthenticatorService(authenticator.getAuthType())
+      if (!authService) {
+        throw new Error(
+          `No authenticator service registered for auth type ${authenticator.getAuthType()}. ` +
+            `Register it with wallet.registerAuthenticatorService() first.`,
+        )
+      }
+
+      // Query if authenticator is valid (enabled and not disabled)
+      const authenticatorValid = await this.isAuthenticatorValid(authenticator.getAddress())
+      console.log("switchAuthenticator - authenticatorValid:", authenticatorValid)
+
+      // Get pubkeys for this authenticator
+      const pubkeys = await authenticator.getPubkeys()
+      const pubkeyX = pubkeys.subarray(0, 32)
+      const pubkeyY = pubkeys.subarray(32, 64)
+
+      // Check if this specific pubkey is already installed (use service)
+      const existingPubkeyIndex = await authService.getPubkeyIndex(
+        this.getAddress(),
+        pubkeyX,
+        pubkeyY,
+        authenticator.getAddress(),
+      )
+      console.log(
+        "switchAuthenticator - existingPubkeyIndex:",
+        existingPubkeyIndex?.toString() ?? "not found",
+      )
+
+      let pubkeyIndex: Fr
+      let needsInstallPubkey: boolean
+
+      if (existingPubkeyIndex !== undefined) {
+        // Pubkey already installed, use existing index
+        pubkeyIndex = existingPubkeyIndex
+        needsInstallPubkey = false
+      } else {
+        // Pubkey not installed, get next available index (use service)
+        pubkeyIndex = await authService.getLatestPubkeyIndex(
+          this.getAddress(),
+          authenticator.getAddress(),
+        )
+        needsInstallPubkey = true
+      }
+
+      const needsEnableAuthenticator = !authenticatorValid
+
+      console.log("switchAuthenticator - pubkeyIndex:", pubkeyIndex.toString())
+      console.log("switchAuthenticator - needsEnableAuthenticator:", needsEnableAuthenticator)
+      console.log("switchAuthenticator - needsInstallPubkey:", needsInstallPubkey)
+
+      // Set validation mode on authenticator
+      const validationMode = ValidationMode.nonLazy({
+        pubkeyIndex,
+        needsEnableAuthenticator,
+        needsInstallPubkey,
+      })
+      authenticator.setValidationMode(validationMode)
+
+      // Execute setup transaction if any setup is needed
+      if (needsEnableAuthenticator || needsInstallPubkey) {
+        const setupPayload = await this.createSetupPayload(authenticator)
+        if (setupPayload) {
+          console.log(
+            "switchAuthenticator - Executing setup transaction with calls:",
+            setupPayload.calls.map((c) => c.name),
+          )
+
+          // TODO: how could this be this ugly??
+          const feePaymentMethod = options.fee?.paymentMethod
+          const feeExecutionPayload = feePaymentMethod
+            ? await feePaymentMethod.getExecutionPayload()
+            : null
+
+          const finalPayload = feeExecutionPayload
+            ? mergeExecutionPayloads([feeExecutionPayload, setupPayload])
+            : setupPayload
+
+          const sendTx = async () => {
+            return this.wallet.sendTx(finalPayload, await toSendOptions(options))
+          }
+
+          const tx = await new SentTx(this.wallet, sendTx).wait()
+          txHash = tx.txHash
+
+          console.log("switchAuthenticator - Setup transaction hash:", txHash.toString())
+        }
+      }
+    }
+
+    // Update both the local reference AND the underlying account
+    // This ensures the entrypoint uses the new authenticator's validation state
+    this.currentAuthenticator = authenticator
+    this.entrypoint.setAuthenticator(authenticator)
+
+    return txHash
+  }
+
+  public async getEnableAuthenticatorCall(
+    authenticatorAddress: AztecAddress,
+  ): Promise<ExecutionPayload> {
+    const obsidionAccountContract = await this.manager.getObsidionAccountContract(this.wallet)
+    return await obsidionAccountContract.methods
+      .enable_authenticator(authenticatorAddress)
+      .request()
+  }
+
+  public async getReenableAuthenticatorCall(
+    authenticatorAddress: AztecAddress,
+  ): Promise<ExecutionPayload> {
+    const obsidionAccountContract = await this.manager.getObsidionAccountContract(this.wallet)
+
+    const id = await poseidon2HashWithSeparator(
+      [this.getAddress().toField(), authenticatorAddress.toField()],
+      AUTHENTICATOR_ID_DOMAIN_SEPARATOR,
+    )
+
+    return await obsidionAccountContract.methods.reenable_authenticator(id).request()
+  }
+
+  public async isAuthenticatorEnabled(authenticatorAddress?: AztecAddress): Promise<boolean> {
+    try {
+      const contract = await this.manager.getObsidionAccountContract(this.wallet)
+
+      return await contract.methods
+        .is_authenticator_enabled(authenticatorAddress ?? this.getAuthenticator().getAddress())
+        .simulate({
+          from: this.getAddress(),
+        })
+    } catch (error) {
+      console.error("Error checking if authenticator is enabled in obsidion account: ", error)
+      return false
+    }
+  }
+
+  /**
+   * Check if an authenticator is valid (enabled and not disabled) on the account contract.
+   * Uses unconstrained simulation.
+   *
+   * @param authenticatorAddress - The authenticator module address to check
+   * @returns true if authenticator is enabled and not disabled
+   */
+  public async isAuthenticatorValid(authenticatorAddress: AztecAddress): Promise<boolean> {
+    try {
+      const contract = await this.manager.getObsidionAccountContract(this.wallet)
+
+      return await contract.methods.is_authenticator_valid(authenticatorAddress).simulate({
+        from: this.getAddress(),
+      })
+    } catch (error) {
+      console.error("Error checking if authenticator is valid:", error)
+      return false
+    }
   }
 }
