@@ -1,4 +1,4 @@
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { Capsule } from "@aztec/stdlib/tx"

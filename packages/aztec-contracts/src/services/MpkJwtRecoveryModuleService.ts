@@ -1,12 +1,12 @@
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import {
   AccountFeePaymentMethodOptions,
   DefaultAccountEntrypointOptions,

@@ -35,12 +35,8 @@ import type { Wallet } from "@aztec/aztec.js/wallet"
  * Type-safe interface for contract MpkJwtRecoveryModule;
  */
 export class MpkJwtRecoveryModuleContract extends ContractBase {
-  private constructor(
-    instance: ContractInstanceWithAddress,
-    artifact: ContractArtifact,
-    wallet: Wallet,
-  ) {
-    super(instance, artifact, wallet)
+  private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
+    super(address, artifact, wallet)
   }
 
   /**
@@ -49,8 +45,8 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A promise that resolves to a new Contract instance.
    */
-  public static async at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return Contract.at(address, artifact, wallet) as Promise<MpkJwtRecoveryModuleContract>
+  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
+    return Contract.at(address, artifact, wallet) as MpkJwtRecoveryModuleContract
   }
 
   /**
@@ -70,7 +66,7 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      (address, wallet) => MpkJwtRecoveryModuleContract.at(address, artifact, wallet),
+      (instance, wallet) => MpkJwtRecoveryModuleContract.at(instance.address, artifact, wallet),
       Array.from(arguments).slice(2),
     )
   }
@@ -93,7 +89,7 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      (address, wallet) => MpkJwtRecoveryModuleContract.at(address, artifact, wallet),
+      (instance, wallet) => MpkJwtRecoveryModuleContract.at(instance.address, artifact, wallet),
       Array.from(arguments).slice(3),
     )
   }
@@ -109,7 +105,8 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (address, wallet) => MpkJwtRecoveryModuleContract.at(address, opts.artifact, wallet),
+      (instance, wallet) =>
+        MpkJwtRecoveryModuleContract.at(instance.address, opts.artifact, wallet),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )

@@ -19,7 +19,7 @@ import {
   ObsidionAccountContractManager,
   ValidationMode,
 } from "../obsidion/index.js"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Aliased } from "@aztec/aztec.js/wallet"

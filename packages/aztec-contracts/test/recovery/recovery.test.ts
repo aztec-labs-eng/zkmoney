@@ -1,5 +1,5 @@
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
@@ -55,7 +55,8 @@ import {
 } from "../../src/email/index.js"
 import { TxStatus, TxExecutionRequest } from "@aztec/stdlib/tx"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { FunctionCall } from "@aztec/stdlib/abi"
 
 // pnpm test test/recovery/recovery.test.ts
 
@@ -354,7 +355,7 @@ describe("E2E Recovery Module Tests", () => {
         "Setup payload created:",
         setupPayload?.calls.length ?? 0,
         "calls:",
-        setupPayload?.calls.map((c) => c.name),
+        setupPayload?.calls.map((c: FunctionCall) => c.name),
       )
       expect(setupPayload).toBeDefined()
       expect(setupPayload!.calls.length).toBeGreaterThan(0)

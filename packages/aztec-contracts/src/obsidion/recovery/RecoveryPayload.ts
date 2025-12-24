@@ -1,5 +1,5 @@
 import { EncodedAppEntrypointCalls } from "@aztec/entrypoints/encoding"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { FunctionCall } from "@aztec/stdlib/abi"
 
 // Keep in sync with Noir recovery_payload.nr

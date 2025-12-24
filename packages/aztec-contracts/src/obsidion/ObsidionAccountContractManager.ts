@@ -4,7 +4,7 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { deriveKeys, PublicKeys } from "@aztec/stdlib/keys"

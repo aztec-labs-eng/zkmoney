@@ -9,11 +9,10 @@ import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxExecutionRequest, TxHash, TxReceipt } from "@aztec/stdlib/tx"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ValidationMode } from "./authenticators/ValidationMode.js"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import {
   CallIntent,
@@ -22,6 +21,7 @@ import {
 } from "@aztec/aztec.js/authorization"
 import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 
 const AUTHENTICATOR_ID_DOMAIN_SEPARATOR = 0
 

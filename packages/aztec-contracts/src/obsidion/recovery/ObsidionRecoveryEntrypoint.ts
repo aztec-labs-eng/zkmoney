@@ -4,7 +4,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { Capsule, HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionSelector } from "@aztec/stdlib/abi"
 
 /**
