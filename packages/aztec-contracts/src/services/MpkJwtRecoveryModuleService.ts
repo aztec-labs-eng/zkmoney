@@ -1,25 +1,55 @@
-import { BaseAccount, Salt } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/foundation/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 
-import { ContractService } from "./index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MpkJwtRecoveryModuleContract } from "../artifacts/MpkJwtRecoveryModule.js"
 import { ObsidionRecoveryEntrypoint } from "../obsidion/recovery/ObsidionRecoveryEntrypoint.js"
 import { RecoveryPayload } from "../obsidion/recovery/RecoveryPayload.js"
-import {
-  MpkJwtRecoveryMethod,
-  type MpkJwtProposeInputs,
-} from "../obsidion/recovery/methods/MpkJwtRecoveryMethod.js"
-import type { RecoveryInstallArgs } from "../obsidion/recovery/types.js"
+import { CapsuleBuilder } from "../obsidion/recovery/CapsuleBuilder.js"
+import type { RecoveryInstallArgs, RecoveryMethodArtifacts } from "../obsidion/recovery/types.js"
 import type { FunctionCall } from "@aztec/stdlib/abi"
 import { ObsidionAccount } from "../obsidion/index.js"
+import { type JwtInput, serializeJwtInputToFields } from "../email/utils.js"
+import {
+  MPK_JWT_CAPSULE_SLOT,
+  MAX_RECOVERY_WITNESS_LEN,
+  MAX_WITNESS_LEN,
+  JWK_SERIALIZED_LEN,
+} from "../utils/constants.js"
 
+/**
+ * Witness array layout for recovery auth witness.
+ * NOTE: The Noir code (recovery_authwit.nr) currently has all indices set to 0 - this is a bug.
+ * These indices represent the intended layout once the Noir code is fixed.
+ */
+const RECOVERY_MODULE_ADDRESS_INDEX = 0
+const RECOVERY_INDEX_INDEX = 1
+const RECOVERY_PARAM_CAPSULE_SLOT_INDEX = 2
+
+export type MpkJwtProposeInputs = {
+  /** The MPK preimage that hashes (with domain separator) to the on-chain mpk_hash. */
+  mpkWithSaltPreimage: Fr
+  /** JWT input from Google OAuth flow. */
+  jwtInput: JwtInput
+}
+
+export type RecoveryNote = {
+  delay: bigint
+  expiry: bigint
+  email_hash: bigint
+  mpk_hash: bigint
+  owner: AztecAddress
+  new_authmod_address: AztecAddress
+  randomness: bigint
+}
 /**
  * Singleton-style service for the MPK/JWT recovery module contract.
  *
@@ -27,17 +57,24 @@ import { ObsidionAccount } from "../obsidion/index.js"
  * - Module deployment and address management
  * - Building install/uninstall calls for recovery notes
  * - Building propose/execute recovery transaction requests
+ * - Building recovery auth witnesses and capsules (MPK+JWT method)
  *
  * IMPORTANT:
  * - This service is NOT an authenticator service (it does not sign normal txs).
  * - It is safe to share across multiple accounts.
  * - Recovery flows require the account to be publicly deployed first.
+ *
+ * Capsule layout for propose_recovery (matches recovery_authwit.nr):
+ * ```
+ * baseSlot -> [mpkSlot, jwtSlot]        (2 u32 values indicating nested slots)
+ * mpkSlot  -> [mpkWithSaltPreimage]     (1 Field)
+ * jwtSlot  -> JWTInput serialized       (JWK_SERIALIZED_LEN Fields)
+ * ```
  */
 export class MpkJwtRecoveryModuleService {
   private contractService: ContractService = ContractService.getInstance()
   private moduleAddress: AztecAddress | undefined
   private moduleContract: MpkJwtRecoveryModuleContract | undefined
-  private method: MpkJwtRecoveryMethod = new MpkJwtRecoveryMethod()
 
   constructor(
     private wallet: ObsidionWallet,
@@ -53,16 +90,28 @@ export class MpkJwtRecoveryModuleService {
   async deployModule(
     admin: AztecAddress,
     emailRegistryAddress: AztecAddress,
+    minimumDelay: bigint,
+    maximumDelay: bigint,
+    minimumExpiry: bigint,
+    maximumExpiry: bigint,
     options?: DeployOptions,
   ): Promise<MpkJwtRecoveryModuleContract> {
     const sendOpts =
       options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
+
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
+    )
     const contract = (
       await MpkJwtRecoveryModuleContract.deploy(
         this.wallet,
-        MpkJwtRecoveryModuleContract.artifact,
+        artifact,
         admin,
         emailRegistryAddress,
+        minimumDelay,
+        maximumDelay,
+        minimumExpiry,
+        maximumExpiry,
       )
         .send(sendOpts)
         .wait()
@@ -103,12 +152,37 @@ export class MpkJwtRecoveryModuleService {
   }
 
   /**
+   * Check if a recovery note is installed for an account and recovery index.
+   */
+  async getRecoveryNote(account: AztecAddress, recoveryIndex: Fr): Promise<RecoveryNote> {
+    const mod = await this.getModuleContract()
+    const recoveryNote = await mod.methods
+      .get_recovery_note(account, recoveryIndex)
+      .simulate({ from: account })
+    return recoveryNote
+  }
+
+  /**
+   * Validate and normalize install args for the recovery module.
+   *
+   * @param args - Install arguments to validate
+   * @returns Validated install arguments
+   * @throws Error if validation fails
+   */
+  validateInstallArgs(args: RecoveryInstallArgs): RecoveryInstallArgs {
+    assert(!args.mpkHash.isZero(), "mpkHash cannot be zero")
+    assert(!args.emailHash.isZero(), "emailHash cannot be zero")
+    assert(!args.newAuthmodAddress.isZero(), "newAuthmodAddress cannot be zero")
+    return args
+  }
+
+  /**
    * Build an ExecutionPayload for installing a recovery note.
    * The returned payload can be included in an account transaction.
    */
   async getInstallCall(args: RecoveryInstallArgs): Promise<ExecutionPayload> {
-    // Validate args through the method
-    this.method.buildInstallArgs(args)
+    // Validate args
+    this.validateInstallArgs(args)
 
     const mod = await this.getModuleContract()
     return await mod.methods
@@ -197,6 +271,70 @@ export class MpkJwtRecoveryModuleService {
   }
 
   /**
+   * Build the recovery auth witness and capsules for propose_recovery.
+   *
+   * The returned artifacts contain everything needed to authorize the
+   * propose_recovery call on the recovery module.
+   *
+   * @param params - Recovery parameters including method-specific inputs
+   * @returns Auth witnesses and capsules for the transaction
+   */
+  async buildProposeArtifacts(
+    params: {
+      /** Address of the recovery module contract. */
+      recoveryModuleAddress: AztecAddress
+      /** Index of this recovery setup. */
+      recoveryIndex: Fr
+      /** outerHash = RecoveryPayload.hash() - the message hash for auth witness. */
+      outerHash: Fr
+    } & MpkJwtProposeInputs,
+  ): Promise<RecoveryMethodArtifacts> {
+    const { recoveryModuleAddress, recoveryIndex, outerHash, mpkWithSaltPreimage, jwtInput } =
+      params
+
+    assert(!recoveryModuleAddress.isZero(), "recoveryModuleAddress cannot be zero")
+    assert(!outerHash.isZero(), "outerHash cannot be zero")
+
+    // Serialize JWT input to field array using shared utility
+    const jwtFields = serializeJwtInputToFields(jwtInput)
+
+    // Validate serialized length matches Noir expectation
+    if (jwtFields.length !== JWK_SERIALIZED_LEN) {
+      throw new Error(
+        `JWT serialization length mismatch: got ${jwtFields.length}, expected ${JWK_SERIALIZED_LEN}. ` +
+          `Update JWK_SERIALIZED_LEN constant or check JWTInput serialization.`,
+      )
+    }
+
+    // Build capsules using CapsuleBuilder:
+    // Capsule layout (matches recovery_authwit.nr):
+    //   baseSlot -> [mpkSlot, jwtSlot]        (pointer capsule)
+    //   mpkSlot  -> [mpkWithSaltPreimage]     (1 Field)
+    //   jwtSlot  -> JWTInput serialized       (JWK_SERIALIZED_LEN Fields)
+    const builder = new CapsuleBuilder(recoveryModuleAddress, MPK_JWT_CAPSULE_SLOT)
+    builder.addPointerCapsule([
+      new Fr(MPK_JWT_CAPSULE_SLOT + 1n),
+      new Fr(MPK_JWT_CAPSULE_SLOT + 2n),
+    ])
+    builder.addCapsule([mpkWithSaltPreimage])
+    builder.addCapsule(jwtFields)
+
+    // Build witness array with correct indices
+    const witness: Fr[] = new Array(MAX_RECOVERY_WITNESS_LEN).fill(Fr.ZERO)
+    witness[RECOVERY_MODULE_ADDRESS_INDEX] = recoveryModuleAddress.toField()
+    witness[RECOVERY_INDEX_INDEX] = recoveryIndex
+    witness[RECOVERY_PARAM_CAPSULE_SLOT_INDEX] = new Fr(MPK_JWT_CAPSULE_SLOT)
+
+    const authWitness = new AuthWitness(outerHash, witness)
+
+    return {
+      outerHash,
+      authWitnesses: [authWitness],
+      capsules: builder.build(),
+    }
+  }
+
+  /**
    * Build a TxExecutionRequest for account.entrypoint_propose_recovery.
    *
    * ## outerHash Design Note
@@ -248,12 +386,28 @@ export class MpkJwtRecoveryModuleService {
     const calls: FunctionCall[] = params.setupCall ? [params.setupCall, proposeCall] : [proposeCall]
     const recoveryPayload = await RecoveryPayload.fromCalls(calls)
 
-    const artifacts = await this.method.buildProposeArtifacts({
+    // Compute recovery_payload.hash() - this is the hash the account's entrypoint uses
+    // to look up which recovery module should handle this request
+    const recoveryPayloadHash = await recoveryPayload.hash()
+
+    // Build the recovery module's auth witness and capsules (for outerHash)
+    const artifacts = await this.buildProposeArtifacts({
       recoveryModuleAddress: mod.address,
       recoveryIndex: params.recoveryIndex,
       outerHash: params.outerHash,
       ...params.methodInputs,
     })
+
+    // Build the account's auth witness (for recoveryPayloadHash)
+    // This tells the account which recovery module should handle this request.
+    // Layout matches ObsidionAuthWitness: authmod_address at index 0.
+    const accountWitness: Fr[] = new Array(MAX_WITNESS_LEN).fill(Fr.ZERO)
+    accountWitness[0] = mod.address.toField() // AUTHMOD_ADDRESS_INDEX = 0
+    const accountAuthWitness = new AuthWitness(recoveryPayloadHash, accountWitness)
+
+    // Combine both auth witnesses: account's first (for payload verification),
+    // then recovery module's (for MPK+JWT verification)
+    const allAuthWitnesses = [accountAuthWitness, ...artifacts.authWitnesses]
 
     const entrypoint = new ObsidionRecoveryEntrypoint(
       params.account,
@@ -268,7 +422,7 @@ export class MpkJwtRecoveryModuleService {
         feePaymentMethodOptions: params.options.feePaymentMethodOptions,
         cancellable: !!params.options.cancellable,
       },
-      artifacts.authWitnesses,
+      allAuthWitnesses,
       artifacts.capsules,
     )
   }
@@ -351,7 +505,20 @@ export class MpkJwtRecoveryModuleService {
       calls.push(installCall)
     }
 
-    const recoveryPayload = await RecoveryPayload.fromCalls(calls)
+    // If setup call provided, prepend it
+    const finalCalls: FunctionCall[] = params.setupCall ? [params.setupCall, ...calls] : calls
+    const recoveryPayload = await RecoveryPayload.fromCalls(finalCalls)
+
+    // Compute recovery_payload.hash() - the account's entrypoint uses this
+    // to look up which recovery module should handle this request
+    const recoveryPayloadHash = await recoveryPayload.hash()
+
+    // Build the account's auth witness (for recoveryPayloadHash)
+    // This tells the account which recovery module should handle this request.
+    // Layout matches ObsidionAuthWitness: authmod_address at index 0.
+    const accountWitness: Fr[] = new Array(MAX_WITNESS_LEN).fill(Fr.ZERO)
+    accountWitness[0] = mod.address.toField() // AUTHMOD_ADDRESS_INDEX = 0
+    const accountAuthWitness = new AuthWitness(recoveryPayloadHash, accountWitness)
 
     const entrypoint = new ObsidionRecoveryEntrypoint(
       params.account.getAddress(),
@@ -368,7 +535,7 @@ export class MpkJwtRecoveryModuleService {
         feePaymentMethodOptions: params.options.feePaymentMethodOptions,
         cancellable: !!params.options.cancellable,
       },
-      [], // No auth witnesses needed for execute
+      [accountAuthWitness], // Account auth witness to identify recovery module
       [], // No capsules needed for execute
     )
   }

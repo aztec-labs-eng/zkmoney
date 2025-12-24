@@ -388,7 +388,11 @@ pub contract ObsidionAccount {
     #[external("utility")]
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         let id = get_authenticator_id(context.this_address(), authenticator);
-        storage.enabled_authenticators.at(id).view_note().boolean
+        let mut is_enabled = false;
+        if (storage.enabled_authenticators.at(id).is_initialized()) {
+            is_enabled = storage.enabled_authenticators.at(id).view_note().boolean;
+        }
+        is_enabled
     }
 
     // TODO: return enum that tells if authenticator is enabled and not disabled, or enabled but disabled, 

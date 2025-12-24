@@ -45,14 +45,14 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, admin: AztecAddressLike, email_registry_address: AztecAddressLike) {
+  public static deploy(wallet: Wallet, admin: AztecAddressLike, email_registry_address: AztecAddressLike, minimum_delay: (bigint | number), maximum_delay: (bigint | number), minimum_expiry: (bigint | number), maximum_expiry: (bigint | number)) {
     return new DeployMethod<MpkJwtRecoveryModuleContract>(PublicKeys.default(), wallet, MpkJwtRecoveryModuleContractArtifact, MpkJwtRecoveryModuleContract.at, Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
-  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike, email_registry_address: AztecAddressLike) {
+  public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike, email_registry_address: AztecAddressLike, minimum_delay: (bigint | number), maximum_delay: (bigint | number), minimum_expiry: (bigint | number), maximum_expiry: (bigint | number)) {
     return new DeployMethod<MpkJwtRecoveryModuleContract>(publicKeys, wallet, MpkJwtRecoveryModuleContractArtifact, MpkJwtRecoveryModuleContract.at, Array.from(arguments).slice(2));
   }
 
@@ -90,24 +90,21 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin' | 'email_registry_address' | 'id_to_recovery_notes' | 'id_to_recovery_validity_info' | 'id_to_nullified_recovery_notes'> {
+  public static get storage(): ContractStorageLayout<'config' | 'id_to_recovery_notes' | 'id_to_recovery_validity_info' | 'id_to_nullified_recovery_notes'> {
       return {
-        admin: {
+        config: {
       slot: new Fr(1n),
     },
-email_registry_address: {
-      slot: new Fr(2n),
-    },
 id_to_recovery_notes: {
-      slot: new Fr(3n),
+      slot: new Fr(7n),
     },
 id_to_recovery_validity_info: {
-      slot: new Fr(4n),
+      slot: new Fr(8n),
     },
 id_to_nullified_recovery_notes: {
-      slot: new Fr(5n),
+      slot: new Fr(9n),
     }
-      } as ContractStorageLayout<'admin' | 'email_registry_address' | 'id_to_recovery_notes' | 'id_to_recovery_validity_info' | 'id_to_nullified_recovery_notes'>;
+      } as ContractStorageLayout<'config' | 'id_to_recovery_notes' | 'id_to_recovery_validity_info' | 'id_to_nullified_recovery_notes'>;
     }
     
 
@@ -117,8 +114,8 @@ id_to_nullified_recovery_notes: {
     /** cancel_recovery(recovery_index: field) */
     cancel_recovery: ((recovery_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** constructor(admin: struct, email_registry_address: struct) */
-    constructor: ((admin: AztecAddressLike, email_registry_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** constructor(admin: struct, email_registry_address: struct, minimum_delay: integer, maximum_delay: integer, minimum_expiry: integer, maximum_expiry: integer) */
+    constructor: ((admin: AztecAddressLike, email_registry_address: AztecAddressLike, minimum_delay: (bigint | number), maximum_delay: (bigint | number), minimum_expiry: (bigint | number), maximum_expiry: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** get_admin() */
     get_admin: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
@@ -128,6 +125,9 @@ id_to_nullified_recovery_notes: {
 
     /** get_latest_recovery_index(account: struct) */
     get_latest_recovery_index: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+
+    /** get_recovery_note(account: struct, recovery_index: field) */
+    get_recovery_note: ((account: AztecAddressLike, recovery_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** install(recovery_index: field, mpk_hash: field, email_hash: field, delay: field, expiry: field, new_authmod_address: struct) */
     install: ((recovery_index: FieldLike, mpk_hash: FieldLike, email_hash: FieldLike, delay: FieldLike, expiry: FieldLike, new_authmod_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

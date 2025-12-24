@@ -18,9 +18,9 @@ use dep::constants::MAX_WITNESS_LEN;
 
 pub global MPK_JWT_CAPSULE_SLOT: Field = 123456; // keccak256("mpk_jwt_recovery_capsule");
 pub global MAX_RECOVERY_WITNESS_LEN: u32 = 3;
-pub global RECOVERY_INDEX_INDEX: u32 = 0;
 pub global RECOVERY_MODULE_ADDRESS_INDEX: u32 = 0;
-pub global RECOVERY_PARAM_CAPSULE_SLOT_INDEX: u32 = 0;
+pub global RECOVERY_INDEX_INDEX: u32 = 1;
+pub global RECOVERY_PARAM_CAPSULE_SLOT_INDEX: u32 = 2;
 
 pub struct RecoveryParam {
     pub recovery_module_address: AztecAddress,
@@ -65,11 +65,11 @@ impl MPKJWTRecoveryParams {
         let base_params =  unsafe { get_recovery_params(message_hash) };
 
         // Fetch the mpk_with_salt_preimage capsule
-        let mpk_jwt_recovery_params_len_and_slots: [u32; MPKJWT_RECOVERY_PARAMS_LEN] = unsafe { capsules::load(base_params.recovery_module_address, base_params.recovery_param_capsule_slot).unwrap() };
-        let mpk_with_salt_preimage_capsule_slot = mpk_jwt_recovery_params_len_and_slots[0] as Field;
-        let jwk_param_capsule_slot = mpk_jwt_recovery_params_len_and_slots[1] as Field;
+        let mpk_jwt_recovery_params_len_and_slots: [Field; MPKJWT_RECOVERY_PARAMS_LEN] = unsafe { capsules::load(base_params.recovery_module_address, base_params.recovery_param_capsule_slot).unwrap() };
+        let mpk_with_salt_preimage_capsule_slot = mpk_jwt_recovery_params_len_and_slots[0];
+        let jwk_param_capsule_slot = mpk_jwt_recovery_params_len_and_slots[1];
 
-        let mpk_salt_preimage_capsule: [u32; MPK_WITH_SALT_PREIMAGE_LEN] = unsafe { capsules::load(base_params.recovery_module_address, mpk_with_salt_preimage_capsule_slot).unwrap() };
+        let mpk_salt_preimage_capsule: [Field; MPK_WITH_SALT_PREIMAGE_LEN] = unsafe { capsules::load(base_params.recovery_module_address, mpk_with_salt_preimage_capsule_slot).unwrap() };
         let jwk_param_capsule: [Field; JWK_LEN] = unsafe { capsules::load(base_params.recovery_module_address, jwk_param_capsule_slot).unwrap() };
 
         let deserialized_jwk = JWTInput::deserialize(jwk_param_capsule);
@@ -77,7 +77,7 @@ impl MPKJWTRecoveryParams {
         Self {
             recovery_module_address: base_params.recovery_module_address,
             recovery_index: base_params.recovery_index,
-            mpk_with_salt_preimage: mpk_salt_preimage_capsule[0] as Field,
+            mpk_with_salt_preimage: mpk_salt_preimage_capsule[0],
             jwk_param: deserialized_jwk,
         }
     }

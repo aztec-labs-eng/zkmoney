@@ -3,7 +3,7 @@ import { Account } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/foundation/fields"
 import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxExecutionRequest, TxHash } from "@aztec/stdlib/tx"
+import { TxExecutionRequest, TxHash, TxReceipt } from "@aztec/stdlib/tx"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
@@ -20,6 +20,8 @@ import {
 } from "@aztec/aztec.js/authorization"
 import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
 import { CompleteAddress } from "@aztec/stdlib/contract"
+import { FieldsOf } from "@aztec/foundation/types"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 const AUTHENTICATOR_ID_DOMAIN_SEPARATOR = 0
 
@@ -339,31 +341,12 @@ export class ObsidionAccount implements Account {
       // Execute setup transaction if any setup is needed
       if (needsEnableAuthenticator || needsInstallPubkey) {
         const setupPayload = await this.createSetupPayload(authenticator)
-        if (setupPayload) {
-          console.log(
-            "switchAuthenticator - Executing setup transaction with calls:",
-            setupPayload.calls.map((c) => c.name),
-          )
-
-          // TODO: how could this be this ugly??
-          const feePaymentMethod = options.fee?.paymentMethod
-          const feeExecutionPayload = feePaymentMethod
-            ? await feePaymentMethod.getExecutionPayload()
-            : null
-
-          const finalPayload = feeExecutionPayload
-            ? mergeExecutionPayloads([feeExecutionPayload, setupPayload])
-            : setupPayload
-
-          const sendTx = async () => {
-            return this.wallet.sendTx(finalPayload, await toSendOptions(options))
-          }
-
-          const tx = await new SentTx(this.wallet, sendTx).wait()
-          txHash = tx.txHash
-
-          console.log("switchAuthenticator - Setup transaction hash:", txHash.toString())
+        if (!setupPayload) {
+          throw new Error("Setup payload is undefined")
         }
+
+        const tx = await this.sendTxWithFee(setupPayload, options.fee?.paymentMethod)
+        txHash = tx.txHash
       }
     }
 
@@ -373,6 +356,30 @@ export class ObsidionAccount implements Account {
     this.entrypoint.setAuthenticator(authenticator)
 
     return txHash
+  }
+
+  public async sendTxWithFee(
+    payload: ExecutionPayload,
+    feePaymentMethod: FeePaymentMethod | undefined,
+  ): Promise<FieldsOf<TxReceipt>> {
+    if (!feePaymentMethod) {
+      throw new Error("No fee payment method found")
+    }
+
+    const feeExecutionPayload = await feePaymentMethod.getExecutionPayload()
+    const finalPayload = mergeExecutionPayloads([feeExecutionPayload, payload])
+
+    const sendTx = async () => {
+      return this.wallet.sendTx(
+        finalPayload,
+        await toSendOptions({
+          from: this.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+        }),
+      )
+    }
+
+    return await new SentTx(this.wallet, sendTx).wait()
   }
 
   public async getEnableAuthenticatorCall(

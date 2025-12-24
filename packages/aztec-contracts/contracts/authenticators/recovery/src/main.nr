@@ -3,7 +3,7 @@ mod recovery_note;
 mod recovery_authwit;
 
 #[aztec]
-contract MpkJwtRecoveryModule {
+pub contract MpkJwtRecoveryModule {
     use dep::aztec::{
         context::PrivateContext,
         macros::{functions::{initializer, external, view, internal}, storage::storage},
@@ -26,7 +26,7 @@ contract MpkJwtRecoveryModule {
         },
     };
 
-    use crate::recovery_note::{RecoveryNote, ProposedRecovery};
+    use crate::recovery_note::{RecoveryNote, ProposedRecovery, RecoveryConfig};
     use crate::recovery_authwit::{MPKJWTRecoveryParams, get_mpk_jwt_recovery_params};
 
     global RECOVERY_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("recovery_authenticator");
@@ -37,8 +37,7 @@ contract MpkJwtRecoveryModule {
 
     #[storage]
     struct Storage<Context> {
-        admin: PublicMutable<AztecAddress, Context>,
-        email_registry_address: PublicMutable<AztecAddress, Context>,
+        config: PublicMutable<RecoveryConfig, Context>,
         id_to_recovery_notes: Map<Field, PrivateImmutable<RecoveryNote, Context>, Context>,
         id_to_recovery_validity_info: Map<Field, PublicMutable<ProposedRecovery, Context>, Context>,
         id_to_nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,   
@@ -46,15 +45,16 @@ contract MpkJwtRecoveryModule {
 
     #[external("public")]
     #[initializer]
-    fn constructor(admin: AztecAddress, email_registry_address: AztecAddress) {
-        storage.admin.write(admin);
-        storage.email_registry_address.write(email_registry_address);
+    fn constructor(admin: AztecAddress,  email_registry_address: AztecAddress, minimum_delay: u64, maximum_delay: u64, minimum_expiry: u64, maximum_expiry: u64) {
+        storage.config.write(RecoveryConfig::new(admin, email_registry_address, minimum_delay, maximum_delay, minimum_expiry, maximum_expiry));
     }
 
     #[external("public")]
     fn update_email_registry_address(email_registry_address: AztecAddress) {
-        assert(context.msg_sender().unwrap().eq(storage.admin.read()), "not authorized");
-        storage.email_registry_address.write(email_registry_address);
+        assert(context.msg_sender().unwrap().eq(storage.config.read().admin), "not authorized");
+        let config = storage.config.read();
+        let new_config = RecoveryConfig::new(config.admin, email_registry_address, config.minimum_delay, config.maximum_delay, config.minimum_expiry, config.maximum_expiry);
+        storage.config.write(new_config);
     }
 
     #[external("private")]
@@ -211,11 +211,12 @@ contract MpkJwtRecoveryModule {
     #[external("public")]
     #[internal]
     fn _store_validity_info(id: Field, delay: Field, expiry: Field) {
-        assert((MINIMUIM_DELAY <= delay as u64) & (delay as u64 <= MAXIMUIM_DELAY), "invalid delay");
-        assert((MINIMUM_EXPIRY <= expiry as u64) & (expiry as u64 <= MAXIMUM_EXPIRY), "invalid expiry");
+        let config = storage.config.read();
+        assert((config.minimum_delay <= delay as u64) & (delay as u64 <= config.maximum_delay), "invalid delay");
+        assert((config.minimum_expiry <= expiry as u64) & (expiry as u64 <= config.maximum_expiry), "invalid expiry");
 
-        let valid_from = context.timestamp() + delay as u64;
-        let valid_until = context.timestamp() + expiry as u64;
+        let valid_from = context.timestamp() + config.minimum_delay;
+        let valid_until = context.timestamp() + config.maximum_expiry;
 
         let validity_info = ProposedRecovery::new(valid_from, valid_until);
         storage.id_to_recovery_validity_info.at(id).write(validity_info);
@@ -226,7 +227,7 @@ contract MpkJwtRecoveryModule {
     #[external("public")]
     #[internal]
     fn _is_valid_jwk_id_and_aud(jwk_id: Field, aud_hash: Field) {
-        let is_valid_jwk_id_and_aud = EmailRegistry::at(storage.email_registry_address.read())
+        let is_valid_jwk_id_and_aud = EmailRegistry::at(storage.config.read().email_registry_address)
             .is_aud_and_jwk_id_allowed(jwk_id, aud_hash)
             .view(&mut context);
 
@@ -236,13 +237,13 @@ contract MpkJwtRecoveryModule {
     #[external("public")]
     #[view]
     fn get_email_registry_address() -> pub AztecAddress {
-        storage.email_registry_address.read()
+        storage.config.read().email_registry_address
     }
 
     #[external("public")]
     #[view]
     fn get_admin() -> pub AztecAddress {
-        storage.admin.read()
+        storage.config.read().admin
     }
 
     #[external("public")]
@@ -252,13 +253,12 @@ contract MpkJwtRecoveryModule {
     }
 
     /// Returns the next available recovery index for an account.
-    /// Scans indices 1..30 and returns the first uninitialized slot.
-    /// Index 0 is reserved for lazy validation.
+    /// Scans indices 0..30 and returns the first uninitialized slot.
     #[external("utility")]
     unconstrained fn get_latest_recovery_index(account: AztecAddress) -> pub Field {
-        let mut latest_recovery_index = 1;
-        // Scan indices 1 to 30 to find the first uninitialized slot
-        for i in 1..30 {
+        let mut latest_recovery_index = 0;
+        // Scan indices 0 to 30 to find the first uninitialized slot
+        for i in 0..30 {
             let id = get_recovery_id(context.this_address(), account, i as Field);
             if (!storage.id_to_recovery_notes.at(id).is_initialized()) {
                 // Found first uninitialized index
@@ -266,11 +266,18 @@ contract MpkJwtRecoveryModule {
                break;
             }
         }
-        // All slots 1-29 are used, return 30
+        // All slots 0-29 are used, return 30
         latest_recovery_index
     }
 
-        // get the id from account and the recovery_index
+
+    #[external("utility")]
+    unconstrained fn get_recovery_note(account: AztecAddress, recovery_index: Field) -> pub RecoveryNote {
+        let id = get_recovery_id(context.this_address(), account, recovery_index);
+        storage.id_to_recovery_notes.at(id).view_note()
+    }
+
+    // get the id from account and the recovery_index
     #[contract_library_method]
     fn get_recovery_id(this: AztecAddress, account: AztecAddress, recovery_index: Field) -> Field {
         poseidon2_hash_with_separator([this.to_field(), account.to_field(), recovery_index], RECOVERY_ID_DOMAIN_SEPARATOR)

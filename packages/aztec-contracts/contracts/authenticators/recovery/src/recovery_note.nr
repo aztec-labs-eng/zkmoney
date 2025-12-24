@@ -38,3 +38,19 @@ impl ProposedRecovery {
     ProposedRecovery { valid_from, valid_until }
   }
 }
+
+#[derive(Eq, Serialize, Packable)]
+pub struct RecoveryConfig {
+    pub admin: AztecAddress,
+    pub email_registry_address: AztecAddress,
+    pub minimum_delay: u64,
+    pub maximum_delay: u64,
+    pub minimum_expiry: u64,
+    pub maximum_expiry: u64,
+}
+
+impl RecoveryConfig {
+  pub fn new(admin: AztecAddress, email_registry_address: AztecAddress, minimum_delay: u64, maximum_delay: u64, minimum_expiry: u64, maximum_expiry: u64) -> Self {
+    RecoveryConfig { admin, email_registry_address, minimum_delay, maximum_delay, minimum_expiry, maximum_expiry }
+  }
+}

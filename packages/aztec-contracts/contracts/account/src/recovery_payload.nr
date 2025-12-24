@@ -8,14 +8,21 @@ use dep::aztec::{
        traits::{Hash, Serialize, FromField},
        address::AztecAddress,
     },
+    oracle::{
+        execution_cache::load,
+        debug_log::debug_log,
+    },
 };
 use std::meta::derive;
+use crate::ObsidionAccount;
+use dep::recovery_authenticator::MpkJwtRecoveryModule;
+use dep::authenticator_interface::Authenticator;
 
 global ACCOUNT_MAX_CALLS: u32 = 5;
-pub global PROPOSE_RECOVERY_SELECTOR: FunctionSelector = FunctionSelector::from_field(0);
-pub global ENABLED_AUTHENTICATOR_SELECTOR: FunctionSelector = FunctionSelector::from_field(0);
-pub global INSTALL_SELECTOR: FunctionSelector = FunctionSelector::from_field(0);
-pub global IS_RECOVERY_EXECUTABLE_SELECTOR: FunctionSelector = FunctionSelector::from_field(0);
+global PROPOSE_RECOVERY_ARGS_LENGTH: u32 = 1;
+global ENABLED_AUTHENTICATOR_ARGS_LENGTH: u32 = 1;
+global INSTALL_ARGS_LENGTH: u32 = 65;
+global IS_RECOVERY_EXECUTABLE_ARGS_LENGTH: u32 = 1;
 
 
 // @dev: If you change the following struct you have to update:
@@ -40,18 +47,18 @@ impl Hash for RecoveryPayload {
 
 impl RecoveryPayload {
     pub fn propose_recovery(self, context: &mut PrivateContext, recovery_module_address: AztecAddress, is_first_call_setup: bool) {
+        debug_log("[RecoveryPayload] propose_recovery...");
+
         let mut propose_recovery_call_index = 0;
         if is_first_call_setup {
             self._execute_call(context, self.function_calls[0]);
             propose_recovery_call_index = 1;
         }
 
-        context.call_private_function_with_args_hash(
-            recovery_module_address,
-            PROPOSE_RECOVERY_SELECTOR,
-            self.function_calls[propose_recovery_call_index].args_hash,
-            false
-        );
+        let args: [Field; PROPOSE_RECOVERY_ARGS_LENGTH] = unsafe { load(self.function_calls[propose_recovery_call_index].args_hash) };
+
+        MpkJwtRecoveryModule::at(recovery_module_address).propose_recovery(args[0]).call(context);
+        debug_log("[RecoveryPayload] propose_recovery done");
     }
 
     pub fn execute_recovery(self, context: &mut PrivateContext, recovery_module_address: AztecAddress, is_first_call_setup: bool, account_address: AztecAddress) {
@@ -62,37 +69,32 @@ impl RecoveryPayload {
         }
 
         let is_executable_call_index = base_call_index + 0;
-        let returns_hash = context.call_private_function_with_args_hash(
-            recovery_module_address,
-            IS_RECOVERY_EXECUTABLE_SELECTOR,
-            self.function_calls[is_executable_call_index].args_hash,
-            false,
-        );
+        let args: [Field; IS_RECOVERY_EXECUTABLE_ARGS_LENGTH] = unsafe { load(self.function_calls[is_executable_call_index].args_hash) };
+        let (is_executable, new_authmod_address, recovery_module_address) = MpkJwtRecoveryModule::at(recovery_module_address).is_recovery_executable(args[0]).call(context);
 
-        let (is_executable, new_authmod_address, recovery_module_address): (bool, AztecAddress, AztecAddress) = returns_hash.get_preimage();
         // validate the recovery is executable
         assert(is_executable, "recovery not executable");
         // validate the recovery module address
         assert(recovery_module_address.eq(recovery_module_address), "recovery module address mismatch");
 
         let enable_authenticator_call_index = base_call_index + 1;
-        context.call_public_function_with_calldata_hash(
-            account_address, // account address
-            // ENABLED_AUTHENTICATOR_SELECTOR, // fixed selector for enable authenticator
-            self.function_calls[enable_authenticator_call_index].args_hash,
-            false,
-            false
-        );
+        let args: [Field; ENABLED_AUTHENTICATOR_ARGS_LENGTH] = unsafe { load(self.function_calls[enable_authenticator_call_index].args_hash) };
+        let authenticator_address = AztecAddress::from_field(args[0]);
+        ObsidionAccount::at(context.this_address()).enable_authenticator(authenticator_address).call(context);
 
         // validate the new authmod address
         let install_call_index = base_call_index + 2;
         assert(new_authmod_address.eq(self.function_calls[install_call_index].target_address), "new authmod address mismatch");
-        context.call_private_function_with_args_hash(
-            self.function_calls[install_call_index].target_address, // arbitrary module address
-            INSTALL_SELECTOR, // fixed selector for install
-            self.function_calls[install_call_index].args_hash,
-            false
-        );
+
+        let args: [Field; INSTALL_ARGS_LENGTH] = unsafe { load(self.function_calls[install_call_index].args_hash) };
+        let mut pub_key_x: [u8; 32] = [0; 32];
+        let mut pub_key_y: [u8; 32] = [0; 32];
+        for i in 0..32 {
+            pub_key_x[i] = args[i] as u8;
+            pub_key_y[i] = args[i + 32] as u8;
+        }
+        let pubkey_index = args[64];
+        Authenticator::at(new_authmod_address).install(pub_key_x, pub_key_y, pubkey_index).call(context);
     }
 
     fn _execute_call(self, context: &mut PrivateContext, call: FunctionCall) {

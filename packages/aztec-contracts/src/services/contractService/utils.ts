@@ -11,7 +11,7 @@ import ObsidionDeployerFPCContractArtifactJson from '../../artifacts/target/obsi
 import WebauthnModuleContractArtifactJson from '../../artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json' with { type: 'json' };
 import DevModuleContractArtifactJson from '../../artifacts/target/dev/dev_authenticator-DevModule.json' with { type: 'json' };
 import EcdsaK256ModuleContractArtifactJson from '../../../contracts/authenticators/ecdsa-k256/target/ecdsa_k256_authenticator-EcdsaK256Module.json' with { type: 'json' };
-import EcdsaR256ModuleContractArtifactJson from '../../artifacts/target/ecdsa-r256/ecdsa_r256_authenticator-EcdsaR256Module.json' with { type: 'json' };
+import MpkJwtRecoveryModuleContractArtifactJson from '../../../contracts/authenticators/recovery/target/recovery_authenticator-MpkJwtRecoveryModule.json' with { type: 'json' };
 import EmailRegistryContractArtifactJson from '../../artifacts/target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
 import IdentityRegistryContractArtifactJson from '../../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json' with { type: 'json' };
 import TokenContractArtifactJson from '../../artifacts/target/wonderland_token/token_contract-Token.json' with { type: 'json' };
@@ -118,8 +118,8 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
   if (contract === DEFAULT_CONTRACTS.ecdsaK256Module) {
     artifactJson = EcdsaK256ModuleContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.ecdsaR256Module) {
-    artifactJson = EcdsaR256ModuleContractArtifactJson
+  if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
+    artifactJson = MpkJwtRecoveryModuleContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
       artifactJson = EmailRegistryContractArtifactJson

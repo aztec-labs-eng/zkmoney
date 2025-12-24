@@ -10,3 +10,4 @@ authenticator_interface = { path = '../authenticators/interface' }
 obsidion_authwit = { path = '../libs/authwit' }
 constants = { path = '../libs/constants' }
 parser = { path = '../libs/parser' }
+recovery_authenticator = { path = '../authenticators/recovery' }

@@ -1,7 +1,6 @@
-import { describe, it, expect } from "vitest"
+import { describe, it, expect, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/foundation/fields"
-import { MpkJwtRecoveryMethod } from "../../src/obsidion/recovery/methods/MpkJwtRecoveryMethod.js"
 import {
   toBoundedVec,
   stringToFixedByteArray,
@@ -14,6 +13,7 @@ import {
   JWK_SERIALIZED_LEN,
 } from "../../src/utils/constants.js"
 import type { RecoveryInstallArgs } from "../../src/obsidion/recovery/types.js"
+import { MpkJwtRecoveryModuleService } from "../../src/services/MpkJwtRecoveryModuleService.js"
 
 function makeDummyJwtInput() {
   const headerAndPayloadBytes = Array.from(new Uint8Array([1, 2, 3, 4]))
@@ -33,8 +33,18 @@ function makeDummyJwtInput() {
   }
 }
 
-describe("MpkJwtRecoveryMethod (unit)", () => {
-  const method = new MpkJwtRecoveryMethod()
+// Create a minimal mock for testing the service's validation and artifact building methods
+function createMockService(): MpkJwtRecoveryModuleService {
+  // Cast to bypass constructor requirements - we only test static-like methods
+  return new (MpkJwtRecoveryModuleService as any)(null, null, undefined)
+}
+
+describe("MpkJwtRecoveryModuleService (unit)", () => {
+  let service: MpkJwtRecoveryModuleService
+
+  beforeEach(() => {
+    service = createMockService()
+  })
 
   describe("buildProposeArtifacts", () => {
     it("builds recovery auth witness + capsules with expected shape", async () => {
@@ -42,7 +52,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
       const recoveryIndex = new Fr(7)
       const outerHash = new Fr(12345)
 
-      const res = await method.buildProposeArtifacts({
+      const res = await service.buildProposeArtifacts({
         recoveryModuleAddress,
         recoveryIndex,
         outerHash,
@@ -61,7 +71,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
       const recoveryIndex = new Fr(42)
       const outerHash = new Fr(99999)
 
-      const res = await method.buildProposeArtifacts({
+      const res = await service.buildProposeArtifacts({
         recoveryModuleAddress,
         recoveryIndex,
         outerHash,
@@ -77,7 +87,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
 
     it("capsule slots are correctly chained (base -> mpk, jwt)", async () => {
       const recoveryModuleAddress = await AztecAddress.random()
-      const res = await method.buildProposeArtifacts({
+      const res = await service.buildProposeArtifacts({
         recoveryModuleAddress,
         recoveryIndex: new Fr(1),
         outerHash: new Fr(1),
@@ -104,7 +114,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
 
     it("throws when recoveryModuleAddress is zero", async () => {
       await expect(
-        method.buildProposeArtifacts({
+        service.buildProposeArtifacts({
           recoveryModuleAddress: AztecAddress.ZERO,
           recoveryIndex: new Fr(1),
           outerHash: new Fr(1),
@@ -116,7 +126,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
 
     it("throws when outerHash is zero", async () => {
       await expect(
-        method.buildProposeArtifacts({
+        service.buildProposeArtifacts({
           recoveryModuleAddress: await AztecAddress.random(),
           recoveryIndex: new Fr(1),
           outerHash: Fr.ZERO,
@@ -127,7 +137,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
     })
   })
 
-  describe("buildInstallArgs", () => {
+  describe("validateInstallArgs", () => {
     it("validates and returns install args", async () => {
       const args: RecoveryInstallArgs = {
         recoveryIndex: new Fr(1),
@@ -138,7 +148,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
         newAuthmodAddress: await AztecAddress.random(),
       }
 
-      const result = method.buildInstallArgs(args)
+      const result = service.validateInstallArgs(args)
       expect(result).toEqual(args)
     })
 
@@ -152,7 +162,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
         newAuthmodAddress: await AztecAddress.random(),
       }
 
-      expect(() => method.buildInstallArgs(args)).toThrow("mpkHash cannot be zero")
+      expect(() => service.validateInstallArgs(args)).toThrow("mpkHash cannot be zero")
     })
 
     it("throws when emailHash is zero", async () => {
@@ -165,7 +175,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
         newAuthmodAddress: await AztecAddress.random(),
       }
 
-      expect(() => method.buildInstallArgs(args)).toThrow("emailHash cannot be zero")
+      expect(() => service.validateInstallArgs(args)).toThrow("emailHash cannot be zero")
     })
 
     it("throws when newAuthmodAddress is zero", async () => {
@@ -178,13 +188,7 @@ describe("MpkJwtRecoveryMethod (unit)", () => {
         newAuthmodAddress: AztecAddress.ZERO,
       }
 
-      expect(() => method.buildInstallArgs(args)).toThrow("newAuthmodAddress cannot be zero")
-    })
-  })
-
-  describe("type property", () => {
-    it("returns mpk_jwt", () => {
-      expect(method.type).toBe("mpk_jwt")
+      expect(() => service.validateInstallArgs(args)).toThrow("newAuthmodAddress cannot be zero")
     })
   })
 })
