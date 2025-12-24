@@ -17,7 +17,7 @@ import { getSponsoredFeePaymentMethod } from "../../src"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionAccountWithSecretKey, ObsidionWallet } from "../../src/obsidion"
+import { ObsidionAccount, ObsidionWallet } from "../../src/obsidion"
 import {
   bytesToFields,
   emailToFixedByteArray,
@@ -49,7 +49,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: ObsidionAccountWithSecretKey | BaseAccount,
+  account: ObsidionAccount | BaseAccount,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
@@ -107,7 +107,7 @@ describe("EmailRegistryContract", () => {
   let subHashBigInt2: bigint
   let calculatedSubHash3: string
   let subHashBigInt3: bigint
-  let wallets: ObsidionAccountWithSecretKey[]
+  let wallets: ObsidionAccount[]
   let contractService: ContractService
   let node: AztecNode
   let email1: string

@@ -215,7 +215,9 @@ describe("E2E Recovery Module Tests", () => {
       )
 
       // This deploys AND initializes with JWK keys + audience
-      emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+      emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize(
+        deployOption,
+      )
 
       console.log("EmailRegistry deployed:", emailRegistryContract.address.toString())
       expect(emailRegistryContract.address).toBeDefined()

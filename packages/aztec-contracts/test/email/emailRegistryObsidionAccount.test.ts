@@ -20,7 +20,7 @@ import {
   EcdsaKAuthenticator,
   EmailRegistryContract,
   EmailTransactionResult,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionWallet,
 } from "../../src"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -51,7 +51,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: ObsidionAccountWithSecretKey | AccountWithSecretKey,
+  account: ObsidionAccount | AccountWithSecretKey,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
@@ -110,7 +110,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
   let subHashBigInt3: bigint
   let wallets: AccountWithSecretKey[]
   let contractService: ContractService
-  let obsidionAccount: ObsidionAccountWithSecretKey
+  let obsidionAccount: ObsidionAccount
   let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
   let obsidionPaymentMethod: SponsoredFeePaymentMethod
   let options: SendInteractionOptions

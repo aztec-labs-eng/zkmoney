@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { RecoveryPayload, RECOVERY_MAX_CALLS } from "../../src/obsidion/recovery/RecoveryPayload.js"

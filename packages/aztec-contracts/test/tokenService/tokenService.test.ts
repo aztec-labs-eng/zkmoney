@@ -9,7 +9,7 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { formatUnits, parseUnits } from "viem"
 import {
   EcdsaKAuthenticator,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   EcdsaK256ModuleContract,
   TokenContract,
   ContractService,
@@ -776,8 +776,8 @@ describe("TokenService", () => {
     })
   })
 
-  describe("ObsidionAccountWithSecretKey tests", () => {
-    let obsidionAccount: ObsidionAccountWithSecretKey
+  describe("ObsidionAccount tests", () => {
+    let obsidionAccount: ObsidionAccount
     let obsidionAccountTokenService: TokenService
     let usdcContract: TokenContract
     let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
@@ -874,7 +874,7 @@ describe("TokenService", () => {
         .wait()
     })
 
-    it("should fetch token information with ObsidionAccountWithSecretKey", async () => {
+    it("should fetch token information with ObsidionAccount", async () => {
       // Test getting token information with the obsidion account
       const tokenInfo = await obsidionAccountTokenService.fetchTokenInformation(
         usdcContract.address.toString(),
@@ -887,7 +887,7 @@ describe("TokenService", () => {
       expect(tokenInfo.decimals).toBe(tokenDecimalsnew)
     })
 
-    it("should get balance with ObsidionAccountWithSecretKey", async () => {
+    it("should get balance with ObsidionAccount", async () => {
       // Test getting public balance with the obsidion account
       const publicBalance = await obsidionAccountTokenService.getPublicBalance(
         usdcContract.address,
@@ -903,7 +903,7 @@ describe("TokenService", () => {
       expect(formattedBalance).toBe(mintAmount)
     })
 
-    it("should send tokens with ObsidionAccountWithSecretKey", async () => {
+    it("should send tokens with ObsidionAccount", async () => {
       // Test sending tokens from the obsidion account
       const sendAmount = "10"
       const recipientAddress = recipientAccount.getAddress()
@@ -987,7 +987,7 @@ describe("TokenService", () => {
       )
     })
 
-    it("should mint tokens with ObsidionAccountWithSecretKey", async () => {
+    it("should mint tokens with ObsidionAccount", async () => {
       // Test minting tokens with the obsidion account
       const mintAmount = "50"
 
@@ -1039,7 +1039,7 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinal)).toBeCloseTo(parseFloat(expectedBalance), 5)
     })
 
-    it("should mint tokens to private balance with ObsidionAccountWithSecretKey", async () => {
+    it("should mint tokens to private balance with ObsidionAccount", async () => {
       // Test minting tokens to private balance with the obsidion account
       const mintAmount = "75"
 
@@ -1091,7 +1091,7 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinal)).toBeCloseTo(parseFloat(expectedBalance), 5)
     })
 
-    it("should send tokens privately with ObsidionAccountWithSecretKey", async () => {
+    it("should send tokens privately with ObsidionAccount", async () => {
       // Test sending tokens privately from the obsidion account
       const sendAmount = "15"
       const recipientAddress = recipientAccount.getAddress()
@@ -1175,7 +1175,7 @@ describe("TokenService", () => {
       )
     })
 
-    it("should transfer between private and public balances with ObsidionAccountWithSecretKey", async () => {
+    it("should transfer between private and public balances with ObsidionAccount", async () => {
       // Test transferring between own private and public balances
       const transferAmount = "10"
 
@@ -1297,7 +1297,7 @@ describe("TokenService", () => {
       expect(parseFloat(formattedFinalPrivate)).toBeCloseTo(parseFloat(formattedInitialPrivate), 5)
     })
 
-    it("should get both public and private balances with ObsidionAccountWithSecretKey", async () => {
+    it("should get both public and private balances with ObsidionAccount", async () => {
       // Test getting both balances at once
       const bothBalances = await obsidionAccountTokenService.getBalancesForAddress(
         usdcContract.address,

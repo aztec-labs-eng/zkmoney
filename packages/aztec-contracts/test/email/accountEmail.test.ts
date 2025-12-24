@@ -23,7 +23,7 @@ import {
   EcdsaK256ModuleContract,
   EcdsaKAuthenticator,
   EmailRegistryContract,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionWallet,
 } from "../../src"
 import { JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
@@ -57,11 +57,11 @@ describe("deploy email in account constructor", () => {
   let registryDeployer: AccountWithSecretKey
   let userAccount: AccountWithSecretKey
   let deployedAddress: AztecAddress
-  let wallets: ObsidionAccountWithSecretKey[]
+  let wallets: ObsidionAccount[]
   let paymentMethod: SponsoredFeePaymentMethod
   let emailHash1: bigint
-  let obsidionAccount: ObsidionAccountWithSecretKey
-  let obsidionAccount2: ObsidionAccountWithSecretKey
+  let obsidionAccount: ObsidionAccount
+  let obsidionAccount2: ObsidionAccount
   let contractService: ContractService
   let deployedAccount: AccountWithSecretKey
   // let obsidionAccountService: ObsidionAccountService

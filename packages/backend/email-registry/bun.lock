@@ -4,8 +4,8 @@
     "": {
       "name": "email-registry",
       "dependencies": {
-        "@aztec/aztec.js": "3.0.0-devnet.2",
-        "@aztec/stdlib": "3.0.0-devnet.2",
+        "@aztec/aztec.js": "3.0.0-devnet.20251212",
+        "@aztec/stdlib": "3.0.0-devnet.20251212",
         "cors": "^2.8.5",
         "dotenv": "^16.4.7",
         "express": "^4.21.2",
@@ -116,29 +116,29 @@
 
     "@aws/lambda-invoke-store": ["@aws/lambda-invoke-store@0.2.2", "", {}, "sha512-C0NBLsIqzDIae8HFw9YIrIBsbc0xTiOtt7fAukGPnqQ/+zZNaq+4jhuccltK0QuWHBnNm/a6kLIRA6GFiM10eg=="],
 
-    "@aztec/aztec.js": ["@aztec/aztec.js@3.0.0-devnet.2", "", { "dependencies": { "@aztec/constants": "3.0.0-devnet.2", "@aztec/entrypoints": "3.0.0-devnet.2", "@aztec/ethereum": "3.0.0-devnet.2", "@aztec/foundation": "3.0.0-devnet.2", "@aztec/l1-artifacts": "3.0.0-devnet.2", "@aztec/protocol-contracts": "3.0.0-devnet.2", "@aztec/stdlib": "3.0.0-devnet.2", "axios": "^1.12.0", "tslib": "^2.4.0", "viem": "npm:@spalladino/viem@2.38.2-eip7594.0", "zod": "^3.23.8" } }, "sha512-3suXrSKeZUq9rMWgyYLxOUDKwxcbcnX1PX82dBRqlsAagThwHi3NPD+9QiEO/7vU2G27oQzrb6YRmARnVqL6aQ=="],
+    "@aztec/aztec.js": ["@aztec/aztec.js@3.0.0-devnet.20251212", "", { "dependencies": { "@aztec/constants": "3.0.0-devnet.20251212", "@aztec/entrypoints": "3.0.0-devnet.20251212", "@aztec/ethereum": "3.0.0-devnet.20251212", "@aztec/foundation": "3.0.0-devnet.20251212", "@aztec/l1-artifacts": "3.0.0-devnet.20251212", "@aztec/protocol-contracts": "3.0.0-devnet.20251212", "@aztec/stdlib": "3.0.0-devnet.20251212", "axios": "^1.12.0", "tslib": "^2.4.0", "viem": "npm:@aztec/viem@2.38.2", "zod": "^3.23.8" } }, "sha512-k0o3fZlDEf8XaBDFIhKIOgQES09/xOiCNnaaCBwfQgifPtxHKsdTnomXHVVwgJWD/gS7TtwLnNfvjYmEKy50cA=="],
 
-    "@aztec/bb.js": ["@aztec/bb.js@3.0.0-devnet.2", "", { "dependencies": { "comlink": "^4.4.1", "commander": "^12.1.0", "idb-keyval": "^6.2.1", "msgpackr": "^1.11.2", "pako": "^2.1.0", "pino": "^9.5.0", "tslib": "^2.4.0" }, "bin": { "bb.js": "dest/node/main.js" } }, "sha512-KRU8YuFuZ68J2I6woQ+NJsRZcr3WG2n1KaRKcT83l9fjG8OtNmPH77/SXio/cPOXjXvdzTDvfiNNt54o1olfLg=="],
+    "@aztec/bb.js": ["@aztec/bb.js@3.0.0-devnet.20251212", "", { "dependencies": { "comlink": "^4.4.1", "commander": "^12.1.0", "idb-keyval": "^6.2.1", "msgpackr": "^1.11.2", "pako": "^2.1.0", "tslib": "^2.4.0" }, "bin": { "bb": "dest/node/bin/index.js" } }, "sha512-9xqm3d9H9aDus8xGf7b7Bd9rkjYqp1PHHMmqNT8FJ/Rv5Pn/rJgwE+d4ZWJtm+inIIu8D8AeKTBc9bEEPjENUQ=="],
 
-    "@aztec/blob-lib": ["@aztec/blob-lib@3.0.0-devnet.2", "", { "dependencies": { "@aztec/constants": "3.0.0-devnet.2", "@aztec/foundation": "3.0.0-devnet.2", "@crate-crypto/node-eth-kzg": "^0.10.0", "tslib": "^2.4.0" } }, "sha512-cRyjcgljsQ8ChNxufo4AdAasgS7IFzAgZw2pdkOkRyP/nXh1TyUx1QtrmgDU2R5oam+7HtUDck28gI0u2O80SA=="],
+    "@aztec/blob-lib": ["@aztec/blob-lib@3.0.0-devnet.20251212", "", { "dependencies": { "@aztec/constants": "3.0.0-devnet.20251212", "@aztec/foundation": "3.0.0-devnet.20251212", "@crate-crypto/node-eth-kzg": "^0.10.0", "tslib": "^2.4.0" } }, "sha512-DiJBFkcPxuGBN51S6EaJfU+UxejcOwUzKFAIskPIHheb0kSFAad/4VVhhadtCudN72+iIBCExUtp7qBdJmePYQ=="],
 
-    "@aztec/constants": ["@aztec/constants@3.0.0-devnet.2", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-uM9kD87JDPwsSjb9ty6CO65I14G3J44FB90Btyf61Cv1Vi21hcTjWDLlExLdvm2EXSPyry/c3IM8hV7xMV5ZGA=="],
+    "@aztec/constants": ["@aztec/constants@3.0.0-devnet.20251212", "", { "dependencies": { "@aztec/foundation": "3.0.0-devnet.20251212", "tslib": "^2.4.0" } }, "sha512-R0pYLhWUnDago/MO8+iuG/2yrP4yVDZuQvOmXwDqp5ed+SR4zj8sqvC52paXrOxhcLpheVpEHp2TuGKtmssvtg=="],
 
-    "@aztec/entrypoints": ["@aztec/entrypoints@3.0.0-devnet.2", "", { "dependencies": { "@aztec/constants": "3.0.0-devnet.2", "@aztec/foundation": "3.0.0-devnet.2", "@aztec/protocol-contracts": "3.0.0-devnet.2", "@aztec/stdlib": "3.0.0-devnet.2", "tslib": "^2.4.0" } }, "sha512-7A/CbOj8ACKkKi2Fet5Ddl44Pfohp3j8RewFR4j8ZyT55EKJBabM3SdGcQ9aGA9TaNAoMoqmOqp1R3yRCVj5Vw=="],
+    "@aztec/entrypoints": ["@aztec/entrypoints@3.0.0-devnet.20251212", "", { "dependencies": { "@aztec/constants": "3.0.0-devnet.20251212", "@aztec/foundation": "3.0.0-devnet.20251212", "@aztec/protocol-contracts": "3.0.0-devnet.20251212", "@aztec/stdlib": "3.0.0-devnet.20251212", "tslib": "^2.4.0", "zod": "^3.23.8" } }, "sha512-XlMkUqetlM1lzVycxmIdQ1FtM2kfFtKU+7GG01mGnhawFHJnBT8EqMQjxaSKCO9fQYTNIl1oUELhyzpiWL/ztg=="],
 
-    "@aztec/ethereum": ["@aztec/ethereum@3.0.0-devnet.2", "", { "dependencies": { "@aztec/blob-lib": "3.0.0-devnet.2", "@aztec/constants": "3.0.0-devnet.2", "@aztec/foundation": "3.0.0-devnet.2", "@aztec/l1-artifacts": "3.0.0-devnet.2", "@viem/anvil": "^0.0.10", "dotenv": "^16.0.3", "lodash.chunk": "^4.2.0", "lodash.pickby": "^4.5.0", "tslib": "^2.4.0", "viem": "npm:@spalladino/viem@2.38.2-eip7594.0", "zod": "^3.23.8" } }, "sha512-BkY6jt10LifQkATtaeyenXBSMbVAWcH95dPaQbeQMykMlmT4c2sNISn8O69IQDY8zAoET61+ivBbT7hP108FpQ=="],
+    "@aztec/ethereum": ["@aztec/ethereum@3.0.0-devnet.20251212", "", { "dependencies": { "@aztec/blob-lib": "3.0.0-devnet.20251212", "@aztec/constants": "3.0.0-devnet.20251212", "@aztec/foundation": "3.0.0-devnet.20251212", "@aztec/l1-artifacts": "3.0.0-devnet.20251212", "@viem/anvil": "^0.0.10", "dotenv": "^16.0.3", "lodash.chunk": "^4.2.0", "lodash.pickby": "^4.5.0", "tslib": "^2.4.0", "viem": "npm:@aztec/viem@2.38.2", "zod": "^3.23.8" } }, "sha512-smAL13K73bpP5SXDYoYukQsnOa6iHC7a1HP1tf3Llk9mF0hS1BXV+kyrltiVeVHSN5/UkZN4WZ50yQ5CCeq6rg=="],
 
-    "@aztec/foundation": ["@aztec/foundation@3.0.0-devnet.2", "", { "dependencies": { "@aztec/bb.js": "3.0.0-devnet.2", "@koa/cors": "^5.0.0", "@noble/curves": "=1.7.0", "bn.js": "^5.2.1", "colorette": "^2.0.20", "detect-node": "^2.1.0", "hash.js": "^1.1.7", "koa": "^2.16.1", "koa-bodyparser": "^4.4.0", "koa-compress": "^5.1.0", "koa-router": "^13.1.1", "leveldown": "^6.1.1", "lodash.chunk": "^4.2.0", "lodash.clonedeepwith": "^4.5.0", "pako": "^2.1.0", "pino": "^9.5.0", "pino-pretty": "^13.0.0", "sha3": "^2.1.4", "undici": "^5.28.5", "zod": "^3.23.8" } }, "sha512-EYtzdsr8R+tIBjQWSKA/Z91ElCPSUobdcP9RmXmnNi5ByOs+3gpRIbrIz1mBb+9dG+jq0iVNadq/2raUz+e4pQ=="],
+    "@aztec/foundation": ["@aztec/foundation@3.0.0-devnet.20251212", "", { "dependencies": { "@aztec/bb.js": "3.0.0-devnet.20251212", "@koa/cors": "^5.0.0", "@noble/curves": "=1.7.0", "@noble/hashes": "^1.6.1", "@scure/bip39": "^2.0.1", "bn.js": "^5.2.1", "colorette": "^2.0.20", "detect-node": "^2.1.0", "hash.js": "^1.1.7", "koa": "^2.16.1", "koa-bodyparser": "^4.4.0", "koa-compress": "^5.1.0", "koa-router": "^13.1.1", "leveldown": "^6.1.1", "lodash.chunk": "^4.2.0", "lodash.clonedeepwith": "^4.5.0", "pako": "^2.1.0", "pino": "^9.5.0", "pino-pretty": "^13.0.0", "sha3": "^2.1.4", "undici": "^5.28.5", "zod": "^3.23.8" } }, "sha512-1yBGAJCO4VjmaZTx5qbJ2vW8yjWlLae524L08zOSGoEqF2RIkCvbQyIOaH/ZWb5n866LP66XhUfoaohPmgK+EA=="],
 
-    "@aztec/l1-artifacts": ["@aztec/l1-artifacts@3.0.0-devnet.2", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-F/zs3JlV6tA09OgxvrLZkphG+f+GvLPRqgPGD0JxHqYpcyHhj6oF91sCoUNmja/L1WhY9PBblI5/Sz2yftEySw=="],
+    "@aztec/l1-artifacts": ["@aztec/l1-artifacts@3.0.0-devnet.20251212", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-IGWQ8ie2W1Ok8bLnfmuvazULT9dPj9ozYDujcgI+lWYnUbTDR5ja7tfx9qG//9Um+FFKZL5JErm0qtsPSrO2tg=="],
 
-    "@aztec/noir-noirc_abi": ["@aztec/noir-noirc_abi@3.0.0-devnet.2", "", { "dependencies": { "@aztec/noir-types": "3.0.0-devnet.2" } }, "sha512-stPneUeYTdGBzzt21oPJv3+8/QpjiI/3rvmet3k1ZFvGZFyPq0GL87kTKOQdStE4shc8ypOEG00isGTGNtTRmg=="],
+    "@aztec/noir-noirc_abi": ["@aztec/noir-noirc_abi@3.0.0-devnet.20251212", "", { "dependencies": { "@aztec/noir-types": "3.0.0-devnet.20251212" } }, "sha512-HuABbS7Cr4xXFQ3Fqq86hoDzbAnxe7iXJK6Oow6Ak8PqNu1kdvZpwLLMpDvTE/1sCio+lEbnNmxpp5ko2yckSQ=="],
 
-    "@aztec/noir-types": ["@aztec/noir-types@3.0.0-devnet.2", "", {}, "sha512-XXOfS9flhEStIJOneZJJlIQjgegWvmfeqSpGzSPHBBvYUAWSZVbjfl+8AEJcamVo311EyqQWiwScJh+1xvM4lw=="],
+    "@aztec/noir-types": ["@aztec/noir-types@3.0.0-devnet.20251212", "", {}, "sha512-cFgkHsupyJmDkN/MEP7EDgG9pBKO4jGNH9Y3d3t0OIhRjlberBRv0HtlcfTfaKeM2DZ2x/Lloov+5J6mfuyMrA=="],
 
-    "@aztec/protocol-contracts": ["@aztec/protocol-contracts@3.0.0-devnet.2", "", { "dependencies": { "@aztec/constants": "3.0.0-devnet.2", "@aztec/foundation": "3.0.0-devnet.2", "@aztec/stdlib": "3.0.0-devnet.2", "lodash.chunk": "^4.2.0", "lodash.omit": "^4.5.0", "tslib": "^2.4.0" } }, "sha512-W4bcAv2c5FwxzA9JLm8aQx5J0aH7hEWGICK/lMGTr0AotuXsg3mzixg27JB2T4XHSmL7jVX589ci72FdBv4/nQ=="],
+    "@aztec/protocol-contracts": ["@aztec/protocol-contracts@3.0.0-devnet.20251212", "", { "dependencies": { "@aztec/constants": "3.0.0-devnet.20251212", "@aztec/foundation": "3.0.0-devnet.20251212", "@aztec/stdlib": "3.0.0-devnet.20251212", "lodash.chunk": "^4.2.0", "lodash.omit": "^4.5.0", "tslib": "^2.4.0" } }, "sha512-AZSTimslrwiyc4d3doifGQcUmayuYDZkD+Eo/U9udIz4uexljVgOVCNMbciDbDGDuEkKEd6mg/W/YlAcTqCdqQ=="],
 
-    "@aztec/stdlib": ["@aztec/stdlib@3.0.0-devnet.2", "", { "dependencies": { "@aws-sdk/client-s3": "^3.892.0", "@aztec/bb.js": "3.0.0-devnet.2", "@aztec/blob-lib": "3.0.0-devnet.2", "@aztec/constants": "3.0.0-devnet.2", "@aztec/ethereum": "3.0.0-devnet.2", "@aztec/foundation": "3.0.0-devnet.2", "@aztec/l1-artifacts": "3.0.0-devnet.2", "@aztec/noir-noirc_abi": "3.0.0-devnet.2", "@google-cloud/storage": "^7.15.0", "axios": "^1.12.0", "json-stringify-deterministic": "1.0.12", "lodash.chunk": "^4.2.0", "lodash.isequal": "^4.5.0", "lodash.omit": "^4.5.0", "lodash.times": "^4.3.2", "msgpackr": "^1.11.2", "pako": "^2.1.0", "tslib": "^2.4.0", "viem": "npm:@spalladino/viem@2.38.2-eip7594.0", "zod": "^3.23.8" } }, "sha512-YTepOqs+0aPK6pXj1LqPiYFJHcq2pyYDvUXaNaLG5FdxghdhepZQd1KjG4V7zm2cXIqASlgVyzsBJ2mTZKhaXQ=="],
+    "@aztec/stdlib": ["@aztec/stdlib@3.0.0-devnet.20251212", "", { "dependencies": { "@aws-sdk/client-s3": "^3.892.0", "@aztec/bb.js": "3.0.0-devnet.20251212", "@aztec/blob-lib": "3.0.0-devnet.20251212", "@aztec/constants": "3.0.0-devnet.20251212", "@aztec/ethereum": "3.0.0-devnet.20251212", "@aztec/foundation": "3.0.0-devnet.20251212", "@aztec/l1-artifacts": "3.0.0-devnet.20251212", "@aztec/noir-noirc_abi": "3.0.0-devnet.20251212", "@google-cloud/storage": "^7.15.0", "axios": "^1.12.0", "json-stringify-deterministic": "1.0.12", "lodash.chunk": "^4.2.0", "lodash.isequal": "^4.5.0", "lodash.omit": "^4.5.0", "lodash.times": "^4.3.2", "msgpackr": "^1.11.2", "pako": "^2.1.0", "tslib": "^2.4.0", "viem": "npm:@aztec/viem@2.38.2", "zod": "^3.23.8" } }, "sha512-dynBZhet96Uq4xXM4oqRUcD/7E6pJXK3yVQH5cpCUEzk47vzDeQCdbRiIJJ+QEM5SVIjx2PG0fct1nFXcCD5Hw=="],
 
     "@crate-crypto/node-eth-kzg": ["@crate-crypto/node-eth-kzg@0.10.0", "", { "optionalDependencies": { "@crate-crypto/node-eth-kzg-darwin-arm64": "0.10.0", "@crate-crypto/node-eth-kzg-darwin-x64": "0.10.0", "@crate-crypto/node-eth-kzg-linux-arm64-gnu": "0.10.0", "@crate-crypto/node-eth-kzg-linux-x64-gnu": "0.10.0", "@crate-crypto/node-eth-kzg-win32-arm64-msvc": "0.10.0", "@crate-crypto/node-eth-kzg-win32-x64-msvc": "0.10.0" } }, "sha512-sGDPH1nW2EhJzjzHyINvTQwDNGRzdq/2vVzFwwrmFOHtIBaRjXGqo7wKj/JoJoNjuRSGeXz/EmaahRq0pgxzqw=="],
 
@@ -1014,7 +1014,7 @@
 
     "vary": ["vary@1.1.2", "", {}, "sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg=="],
 
-    "viem": ["@spalladino/viem@2.38.2-eip7594.0", "", { "dependencies": { "@noble/curves": "1.9.1", "@noble/hashes": "1.8.0", "@scure/bip32": "1.7.0", "@scure/bip39": "1.6.0", "abitype": "1.1.0", "isows": "1.0.7", "ox": "0.9.6", "ws": "8.18.3" }, "peerDependencies": { "typescript": ">=5.0.4" }, "optionalPeers": ["typescript"] }, "sha512-1gwcB0wxqUoSuzbwTafhqLOeNPWOaIKkSUUvzgsg5gBDOXDxA8tPJWUXBFFdr640maizWRjTbP9GLuLzgMeSuQ=="],
+    "viem": ["@aztec/viem@2.38.2", "", { "dependencies": { "@noble/curves": "1.9.1", "@noble/hashes": "1.8.0", "@scure/bip32": "1.7.0", "@scure/bip39": "1.6.0", "abitype": "1.1.0", "isows": "1.0.7", "ox": "0.9.6", "ws": "8.18.3" }, "peerDependencies": { "typescript": ">=5.0.4" }, "optionalPeers": ["typescript"] }, "sha512-q975q5/On5DSTQDJb0yu0AewnCPIckP4EHp2XOx1GrRn0yJd3TdOKVwuH7HjWtyvh3moFaPogBSHnp7bj4GpdQ=="],
 
     "vite": ["vite@5.4.21", "", { "dependencies": { "esbuild": "^0.21.3", "postcss": "^8.4.43", "rollup": "^4.20.0" }, "optionalDependencies": { "fsevents": "~2.3.3" }, "peerDependencies": { "@types/node": "^18.0.0 || >=20.0.0", "less": "*", "lightningcss": "^1.21.0", "sass": "*", "sass-embedded": "*", "stylus": "*", "sugarss": "*", "terser": "^5.4.0" }, "optionalPeers": ["@types/node", "less", "lightningcss", "sass", "sass-embedded", "stylus", "sugarss", "terser"], "bin": { "vite": "bin/vite.js" } }, "sha512-o5a9xKjbtuhY6Bi5S3+HvbRERmouabWbyUcpXXUA1u+GNUKoROi9byOJ8M0nHbHYHkYICiMlqxkg1KkYmm25Sw=="],
 
@@ -1049,6 +1049,8 @@
     "@aws-sdk/xml-builder/fast-xml-parser": ["fast-xml-parser@5.2.5", "", { "dependencies": { "strnum": "^2.1.0" }, "bin": { "fxparser": "src/cli/cli.js" } }, "sha512-pfX9uG9Ki0yekDHx2SiuRIyFdyAr1kMIMitPvb0YBo8SUfKvia7w7FIyd/l6av85pFYRhZscS75MwMnbvY+hcQ=="],
 
     "@aztec/foundation/@noble/curves": ["@noble/curves@1.7.0", "", { "dependencies": { "@noble/hashes": "1.6.0" } }, "sha512-UTMhXK9SeDhFJVrHeUJ5uZlI6ajXg10O6Ddocf9S6GjbSBVZsJo88HzKwXznNfGpMTRDyJkqMjNDPYgf0qFWnw=="],
+
+    "@aztec/foundation/@scure/bip39": ["@scure/bip39@2.0.1", "", { "dependencies": { "@noble/hashes": "2.0.1", "@scure/base": "2.0.0" } }, "sha512-PsxdFj/d2AcJcZDX1FXN3dDgitDDTmwf78rKZq1a6c1P1Nan1X/Sxc7667zU3U+AN60g7SxxP0YCVw2H/hBycg=="],
 
     "@google-cloud/storage/mime": ["mime@3.0.0", "", { "bin": { "mime": "cli.js" } }, "sha512-jSCU7/VB1loIWBZe14aEYHU/+1UMEHoaO7qxCOVJOw9GgH72VAWppxNcjU+x9a2k3GSIBXNKxXQFqRvvZ7vr3A=="],
 
@@ -1113,6 +1115,10 @@
     "@aws-sdk/xml-builder/fast-xml-parser/strnum": ["strnum@2.1.2", "", {}, "sha512-l63NF9y/cLROq/yqKXSLtcMeeyOfnSQlfMSlzFt/K73oIaD8DGaQWd7Z34X9GPiKqP5rbSh84Hl4bOlLcjiSrQ=="],
 
     "@aztec/foundation/@noble/curves/@noble/hashes": ["@noble/hashes@1.6.0", "", {}, "sha512-YUULf0Uk4/mAA89w+k3+yUYh6NrEvxZa5T6SY3wlMvE2chHkxFUUIDI8/XW1QSC357iA5pSnqt7XEhvFOqmDyQ=="],
+
+    "@aztec/foundation/@scure/bip39/@noble/hashes": ["@noble/hashes@2.0.1", "", {}, "sha512-XlOlEbQcE9fmuXxrVTXCTlG2nlRXa9Rj3rr5Ue/+tX+nmkgbX720YHh0VR3hBF9xDvwnb8D2shVGOwNx+ulArw=="],
+
+    "@aztec/foundation/@scure/bip39/@scure/base": ["@scure/base@2.0.0", "", {}, "sha512-3E1kpuZginKkek01ovG8krQ0Z44E3DHPjc5S2rjJw9lZn3KSQOs8S7wqikF/AH7iRanHypj85uGyxk0XAyC37w=="],
 
     "@google-cloud/storage/p-limit/yocto-queue": ["yocto-queue@0.1.0", "", {}, "sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q=="],
 

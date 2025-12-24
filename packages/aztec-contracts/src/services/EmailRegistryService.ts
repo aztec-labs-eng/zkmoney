@@ -542,16 +542,21 @@ export class EmailRegistryService extends EventEmitter {
     if (shouldUpdate) await this.updateContractJWK_ID(false)
   }
 
-  public async updateContractJWK_ID(init?: boolean) {
+  public async updateContractJWK_ID(init?: boolean, options?: SendInteractionOptions) {
+    console.log("updateContractJWK_ID...")
     const hashFields = await this.fetchGooglePublicKeys()
     const emailRegistry = await this.getEmailRegistry()
     if (!emailRegistry) {
       throw new Error("Email registry not found")
     }
 
+    console.log("1")
+
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
       let valid = false
+
+      console.log("2")
 
       const args = [hash]
       valid = await this.simulatePublicIsValidJwk(
@@ -560,17 +565,23 @@ export class EmailRegistryService extends EventEmitter {
         emailRegistry.artifact,
       )
 
+      console.log("3")
+
       if (!valid) {
         const tx = await emailRegistry
           .withWallet(this.wallet)
           .methods.add_jwk(hash)
-          .send({ from: this.admin.getAddress() })
+          .send({ from: this.admin.getAddress(), ...options })
 
+        console.log("4")
         await tx.wait({
           timeout: TESTNET_TIMEOUT,
         })
 
+        console.log("5")
         await this.emailRegistryStoreClient.addJwtToBackend(hash.toString())
+
+        console.log("6")
 
         console.log(`Added JWK ID: ${hash.toString()}`)
       }
@@ -611,6 +622,7 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   private async removeOldJWK_ID(googlePublicKeys: Fr[], account?: ObsidionAccount) {
+    console.log("removeOldJWK_ID...")
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
     console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
 
@@ -663,7 +675,8 @@ export class EmailRegistryService extends EventEmitter {
     })
   }
 
-  public async addAudToContract() {
+  public async addAudToContract(options?: SendInteractionOptions) {
+    console.log("addAudToContract...")
     //check if aud is already in the contract
     const audHashFr = Fr.fromString(processAud(this.googleClientId))
     const emailRegistry = await this.getEmailRegistry()
@@ -680,7 +693,9 @@ export class EmailRegistryService extends EventEmitter {
         return
       }
 
-      const tx = emailRegistry.methods.add_aud(audHashFr).send({ from: this.admin.getAddress() })
+      const tx = emailRegistry.methods
+        .add_aud(audHashFr)
+        .send({ from: this.admin.getAddress(), ...options })
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -715,7 +730,7 @@ export class EmailRegistryService extends EventEmitter {
   }
 
   // no need for fee options as admin has fees
-  async deployEmailRegistry() {
+  async deployEmailRegistry(options?: SendInteractionOptions) {
     console.log("Deploying new registry contract...")
 
     const artifact = await this.contractService.getArtifactForContract(
@@ -727,6 +742,7 @@ export class EmailRegistryService extends EventEmitter {
     const deployed = await contract
       .send({
         from: this.admin.getAddress(),
+        ...options,
       })
       .deployed({
         timeout: TESTNET_TIMEOUT,
@@ -736,7 +752,7 @@ export class EmailRegistryService extends EventEmitter {
     return deployed
   }
 
-  async deployEmailRegistryAndInitialize() {
+  async deployEmailRegistryAndInitialize(options?: SendInteractionOptions) {
     if (!this.contractService) {
       throw new Error("Contract service not found")
     }
@@ -746,7 +762,7 @@ export class EmailRegistryService extends EventEmitter {
 
     console.log("Deploying and initializing Email Registry contract...")
     // Deploy the contract
-    const emailRegistry = await this.deployEmailRegistry()
+    const emailRegistry = await this.deployEmailRegistry(options)
     this.emailRegistryAddress = emailRegistry.address
 
     // After deployment, get a contract instance
@@ -757,11 +773,11 @@ export class EmailRegistryService extends EventEmitter {
 
     // Initialize with Google keys
     console.log("Adding JWT keys to contract...")
-    await this.updateContractJWK_ID(true)
+    await this.updateContractJWK_ID(true, options)
 
     // Add audience
     console.log("Adding audience to contract...")
-    await this.addAudToContract()
+    await this.addAudToContract(options)
 
     return emailRegistry
   }

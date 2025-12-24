@@ -7,7 +7,7 @@ import path from "path"
 import {
   ContractService,
   EmailRegistryContract,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionWallet,
   sendEmptyTxs,
   TokenService,

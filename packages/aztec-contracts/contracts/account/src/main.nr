@@ -364,7 +364,7 @@ pub contract ObsidionAccount {
            "only obsidion account can reenable authenticator",
        );
        // Just flip the disabled flag back to false
-       self.storage.disabled_authenticators.at(id).write(false);
+       self.storage.disabled_authenticators.at(authenticator_id).write(false);
     }
 
 
@@ -394,8 +394,8 @@ pub contract ObsidionAccount {
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         let id = get_authenticator_id(self.address, authenticator);
         let mut is_enabled = false;
-        if (storage.enabled_authenticators.at(id).at(self.address).is_initialized()) {
-            is_enabled = sself.storage.enabled_authenticators.at(id).at(self.address).view_note().boolean;
+        if (self.storage.enabled_authenticators.at(id).at(self.address).is_initialized()) {
+            is_enabled = self.storage.enabled_authenticators.at(id).at(self.address).view_note().boolean;
         }
         is_enabled
     }
