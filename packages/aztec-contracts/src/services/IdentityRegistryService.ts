@@ -17,7 +17,7 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 
 export interface ContractProofData {
   vkeys: {
@@ -432,7 +432,7 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async get_zkID_from_address(address: AztecAddress): Promise<Fr> {
+  public async get_zkID_from_address(address: AztecAddress): Promise<bigint> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
@@ -447,8 +447,7 @@ export class IdentityRegistryService extends EventEmitter {
       if (!response) {
         throw new Error("Failed to simulate public get_zkID_from_address")
       }
-      const initResponse = response.toString()
-      return Fr.fromString(initResponse)
+      return response[0]?.[0]?.toBigInt() ?? 0n
     } catch (error) {
       console.error("Error getting zkID from address:", error)
       throw error
@@ -508,7 +507,7 @@ export class IdentityRegistryService extends EventEmitter {
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }
-    const functionSignature = "get_address_from_zkID((Field))"
+    const functionSignature = "get_address_from_zkID(Field)"
     const response = await simulatePublicCall(
       this.wallet,
       identityRegistry.artifact,
@@ -531,7 +530,7 @@ export class IdentityRegistryService extends EventEmitter {
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }
-    const functionSignature = "is_valid_address((Field))"
+    const functionSignature = "is_valid_address(Field)"
     const response = await simulatePublicCall(
       this.wallet,
       identityRegistry.artifact,

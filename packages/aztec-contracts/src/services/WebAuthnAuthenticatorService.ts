@@ -2,9 +2,9 @@ import { hexToBytes } from "viem"
 import { type SignReturnType, SignParameters } from "webauthn-p256"
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
+import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { ObsidionAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } from "./interfaces.js"
 import {
   WebAuthnAuthenticator,

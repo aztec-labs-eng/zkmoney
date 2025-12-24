@@ -5,8 +5,9 @@ import { z } from "zod"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
-import { Fr } from "@aztec/foundation/fields"
-import { FieldLike, encodeArguments, FunctionAbi } from "@aztec/aztec.js/abi"
+import { encodeArguments, FunctionAbi } from "@aztec/aztec.js/abi"
+import { Fr } from "@aztec/aztec.js/fields"
+import { FieldLike } from "@aztec/aztec.js/abi"
 
 // JWT structure constants - keep in sync with Noir JWTInput struct
 export const JWT_NONCE_LEN = 64

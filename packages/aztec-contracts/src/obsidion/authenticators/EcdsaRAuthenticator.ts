@@ -1,8 +1,8 @@
 import { assert } from "ts-essentials"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { padWitness, AUTH_TYPE, padDeploymentArgs } from "../../utils/index.js"
 import { ObsidionAuthenticatorBase, SIGNATURE_INDEX } from "./ObsidionAuthenticatorBase.js"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 

@@ -21,7 +21,7 @@ import {
 } from "../obsidion/index.js"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { Aliased } from "@aztec/aztec.js/wallet"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"

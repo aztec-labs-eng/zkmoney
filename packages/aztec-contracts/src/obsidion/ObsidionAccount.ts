@@ -1,7 +1,12 @@
-import { NodeInfo, SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { Fr } from "@aztec/foundation/fields"
 import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
+import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxExecutionRequest, TxHash, TxReceipt } from "@aztec/stdlib/tx"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
@@ -10,16 +15,11 @@ import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ValidationMode } from "./authenticators/ValidationMode.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
-import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import {
   CallIntent,
   computeAuthWitMessageHash,
   IntentInnerHash,
 } from "@aztec/aztec.js/authorization"
-import { ObsidionAccountEntrypoint } from "./ObsidionAccountEntrypoint.js"
-import { CompleteAddress } from "@aztec/stdlib/contract"
 import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 

@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import {
   ContractService,
@@ -91,7 +91,7 @@ describe("WebAuthn Authenticator", () => {
     expect(network).toBe("sandbox")
 
     const artifactJson = await import(
-      "../../contracts/authenticators/webauthn/target/webauthn_authenticator-WebauthnModule.json"
+      "../../src/artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json"
     )
 
     const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)

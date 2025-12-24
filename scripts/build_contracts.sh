@@ -30,7 +30,7 @@ echo "Using version: $VERSION"
 #
 # It will:
 #   1) Find each directory containing Nargo.toml under aztec-contracts/contracts.
-#   2) Compile the contract with aztec-nargo compile
+#   2) Compile the contract with aztec compile
 #   3) Remove codegenCache.json if it exists
 #   4) Run aztec codegen to generate artifacts in .../src/artifacts
 #   5) Copy all target folders to a central target directory within the artifacts folder
@@ -44,7 +44,7 @@ EXCLUDE_CONTRACTS=()
 i=1
 while [ $i -le $# ]; do
   arg="${!i}"
-  
+
   # Look for any flag that might indicate a contract name
   if [[ "$arg" == "-contract_name" || "$arg" == "-contract" || "$arg" == "-c" ]]; then
     # Get the next argument as the contract name
@@ -69,7 +69,7 @@ while [ $i -le $# ]; do
     # Handle case where flag and value are combined (e.g. -identityRegistry)
     TARGET_CONTRACT="${arg#-}"
   fi
-  
+
   i=$((i+1))
 done
 
@@ -111,7 +111,7 @@ echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
 # 1) Find each folder that has Nargo.toml
 for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
-  
+
   # Skip if we're targeting a specific contract and this isn't it
   if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
     continue
@@ -126,7 +126,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
       break
     fi
   done
-  
+
   if [[ "$should_exclude" == true ]]; then
     continue
   fi
@@ -145,10 +145,10 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
 
   # Compile the Noir contract with VERSION environment variable
-  VERSION=$VERSION aztec-nargo compile --silence-warnings
+  VERSION=$VERSION aztec compile --silence-warnings
 
   # Postprocess the Noir contract, generates the VKEYS
-  VERSION=$VERSION aztec-postprocess-contract 
+  # VERSION=$VERSION aztec-postprocess-contract
 
   # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
   if [ -f codegenCache.json ]; then
@@ -161,7 +161,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   else
     # Run codegen with error handling - if it fails, log the error but continue
     echo "Running codegen for: $CONTRACT_DIR"
-    if !aztec-nargo codegen ./ -o $ARTIFACTS_DIR; then
+    if !aztec codegen ./ -o $ARTIFACTS_DIR; then
       echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
     fi
   fi
@@ -171,10 +171,10 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
     # Create a contract-specific directory in the target folder
     CONTRACT_OUTPUT_DIR="$COMPILED_TARGET_DIR/$CONTRACT_NAME"
     mkdir -p "$CONTRACT_OUTPUT_DIR"
-    
+
     echo "Copying compiled outputs from $CONTRACT_DIR/target to $CONTRACT_OUTPUT_DIR"
     cp -r ./target/* "$CONTRACT_OUTPUT_DIR/"
-    
+
     # Clean up the target folder in the contract directory
     echo "Cleaning up target folder in $CONTRACT_DIR"
     rm -rf ./target
@@ -183,14 +183,14 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   fi
 
   cd - > /dev/null
-done  
+done
 
-# 6) Run aztec-postprocess-contract after all contracts are compiled
-echo "============================================================"
-echo "Running aztec-postprocess-contract..."
-echo "============================================================"
-cd "$ARTIFACTS_DIR"
-VERSION=$VERSION aztec-postprocess-contract
+# # 6) Run aztec-postprocess-contract after all contracts are compiled
+# echo "============================================================"
+# echo "Running aztec-postprocess-contract..."
+# echo "============================================================"
+# cd "$ARTIFACTS_DIR"
+# VERSION=$VERSION aztec-postprocess-contract
 cd - > /dev/null
 
 if [[ -n "$TARGET_CONTRACT" ]]; then

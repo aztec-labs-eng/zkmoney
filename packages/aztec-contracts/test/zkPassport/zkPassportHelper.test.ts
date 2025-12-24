@@ -8,7 +8,6 @@ import {
 } from "../utils"
 import { getCompressedProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { BaseWallet } from "@aztec/aztec.js/wallet"
 import { IdentityRegistryService } from "../../src/services/IdentityRegistryService"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { CompressedProofHelper, SubCircuitProof } from "../../src/identity"
@@ -16,6 +15,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { GasSettings } from "@aztec/stdlib/gas"
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let identityRegistryAddress: AztecAddress
@@ -29,6 +29,8 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   let node: AztecNode
   let aztecWallet: ObsidionWallet
   let user2: BaseAccount
+  let gasSettings: GasSettings
+  let options: SendInteractionOptions
 
   const SANDBOX_URL = "http://localhost:8080"
 
@@ -44,13 +46,26 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     admin = await (
       await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
     ).getAccount()
-    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
 
     user2 = await (
       await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
     ).getAccount()
 
-    contractService = getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet)
+
+    gasSettings = GasSettings.default({
+      maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
+    })
+
+    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
+
+    options = {
+      from: admin.getAddress(),
+      fee: {
+        gasSettings,
+        paymentMethod,
+      },
+    }
   })
 
   it("should deploy the identity registry contract", async () => {
@@ -139,7 +154,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
 
     await result.txPromise
     expect(result).toBeDefined()
-    expect(result.txHash).toBeDefined()
+    expect(await result.txHash).toBeDefined()
     console.log("Removed zkID with proof - transaction hash:", result.txHash.toString())
 
     // Process some empty transactions to make state changes visible

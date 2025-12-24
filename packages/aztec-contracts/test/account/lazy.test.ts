@@ -1,5 +1,4 @@
 import { beforeAll, it, describe, expect } from "vitest"
-import { Fr } from "@aztec/foundation/fields"
 import { TxStatus } from "@aztec/aztec.js/tx"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -8,8 +7,6 @@ import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authoriz
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { PXE } from "@aztec/pxe/server"
 
 import {
@@ -23,11 +20,7 @@ import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
 } from "../../src/services/EcdsaK256AuthenticatorService.js"
-import {
-  EcdsaK256ModuleContract,
-  TokenContract,
-  DepositContract,
-} from "../../src/artifacts/index.js"
+import { EcdsaK256ModuleContract, TokenContract } from "../../src/artifacts/index.js"
 import {
   SANDBOX_URL,
   TIMEOUT,
@@ -38,6 +31,7 @@ import {
 } from "../../test/utils/index.js"
 import { getSponsoredFeePaymentMethod } from "../../src"
 import { AUTH_TYPE } from "../../src/utils/types.js"
+import { Fr } from "@aztec/aztec.js/fields"
 import {
   createAuthenticator,
   deployDepositContract,

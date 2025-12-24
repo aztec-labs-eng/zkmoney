@@ -13,8 +13,8 @@ import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { Account, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
-import { mergeExecutionPayloads } from "@aztec/entrypoints/payload"
+import { Fr } from "@aztec/aztec.js/fields"
+import { mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { expect } from "vitest"
 
 export async function deployEcdsaAuthenticatorContract(

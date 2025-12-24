@@ -1,9 +1,8 @@
 import { hexToBytes } from "viem"
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { ExecutionPayload } from "@aztec/entrypoints/payload"
 import {
   ObsidionAuthenticatorService,
   IWebAuthnAuthenticatorServiceStorage,
@@ -18,6 +17,7 @@ import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/index.js"
 import { IWebAuthnAPI } from "./WebAuthnAuthenticatorService.js"
+import { ExecutionPayload } from "@aztec/stdlib/tx"
 
 let deploymentInProgress: Promise<WebauthnModuleContract | undefined> | null = null
 let contractRegistrationInProgress = false

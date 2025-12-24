@@ -12,37 +12,37 @@ pub contract Deposit {
         note::{note_getter::get_note, retrieved_note::RetrievedNote},
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::address::AztecAddress,
-        state_vars::{
-            DelayedPublicMutable, PrivateImmutable, PrivateMutable, storage::HasStorageSlot,
-        },
+        // state_vars::{
+        //     DelayedPublicMutable, PrivateImmutable, PrivateMutable,
+        // },
     };
 
     use dep::token::Token;
-    use dep::value_note::value_note::ValueNote;
+    use dep::field_note::field_note::FieldNote;
 
-    #[storage]
-    struct Storage<Context> {
-        shared_mutable: DelayedPublicMutable<Field, 1, Context>,
-        private_immutable: PrivateImmutable<ValueNote, Context>,
-        private_mutable: PrivateMutable<ValueNote, Context>,
-    }
+    // #[storage]
+    // struct Storage<Context> {
+    //     shared_mutable: DelayedPublicMutable<Field, 1, Context>,
+    //     private_immutable: PrivateImmutable<FieldNote, Context>,
+    //     private_mutable: PrivateMutable<FieldNote, Context>,
+    // }
 
     #[external("private")]
     fn deposit_private(from: AztecAddress, amount: u128, nonce: Field, asset: AztecAddress) {
         Token::at(asset)
-            .transfer_private_to_private(from, context.this_address(), amount, nonce)
-            .call(&mut context);
+            .transfer_private_to_private(from, self.context.this_address(), amount, nonce)
+            .call(self.context);
     }
 
-    #[external("private")]
-    fn get_shared_mutable() -> Field {
-        storage.shared_mutable.get_current_value()
-    }
+    // #[external("private")]
+    // fn get_shared_mutable() -> Field {
+    //     self.storage.shared_mutable.get_current_value()
+    // }
 
-    #[external("private")]
-    fn get_private_immutable() -> Field {
-        storage.private_immutable.get_note().value()
-    }
+    // #[external("private")]
+    // fn get_private_immutable() -> Field {
+    //     self.storage.private_immutable.get_note().value()
+    // }
 
     // #[private]
     // fn get_private_mutable() -> Field {
@@ -53,14 +53,14 @@ pub contract Deposit {
     //     note.value()
     // }
 
-    #[external("private")]
-    fn get_private_mutable_no_emit() -> Field {
-        let storage_slot = storage.private_mutable.get_storage_slot();
-        let mut (authenticator_note, note_hash_for_read_request): (RetrievedNote<ValueNote>, Field)
-             = get_note(&mut context, storage_slot);
+    // #[external("private")]
+    // fn get_private_mutable_no_emit() -> Field {
+    //     let storage_slot = self.storage.private_mutable.get_storage_slot();
+    //     let mut (authenticator_note, note_hash_for_read_request): (RetrievedNote<FieldNote>, Field)
+    //          = get_note(self.context, storage_slot);
 
-        note_hash_for_read_request
-    }
+    //     note_hash_for_read_request
+    // }
 
     // #[private]
     // fn get_everything() -> [Field; 4] {

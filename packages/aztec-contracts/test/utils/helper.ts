@@ -1,7 +1,7 @@
 import { expect } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { Logger } from "@aztec/foundation/log"
 import { type Wallet } from "@aztec/aztec.js/wallet"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -18,6 +18,7 @@ import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import {
   ContractService,
   getSponsoredFPCInstance,
+  getSponsoredFeePaymentMethod,
   IContractServiceStorage,
   NodeContractServiceStorage,
   ObsidionWallet,
@@ -225,7 +226,7 @@ export async function deployToken(
     logger.info("L2 contract deployed")
   }
 
-  return { contract, instance: contract.instance, artifact: tokenArtifact }
+  return { contract, instance: await deployment.getInstance(), artifact: tokenArtifact }
 }
 
 export async function mintTokensToPrivate(

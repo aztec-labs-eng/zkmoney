@@ -1,6 +1,5 @@
 import { MAX_FR_CALLDATA_TO_ALL_ENQUEUED_CALLS, PRIVATE_CONTEXT_INPUTS_LENGTH } from '@aztec/constants';
-import { perfLog } from '../../utils/perf_logger.js';
-import { Fr } from '@aztec/foundation/fields';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import { createLogger } from '@aztec/foundation/log';
 import { Timer } from '@aztec/foundation/timer';
 import { type CircuitSimulator, toACVMWitness } from '@aztec/simulator/client';
@@ -283,6 +282,7 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
    * Real notes coming from DB will have a leafIndex which
    * represents their index in the note hash tree.
    *
+   * @param owner - The owner of the notes. If undefined, returns notes for all owners.
    * @param storageSlot - The storage slot.
    * @param numSelects - The number of valid selects in selectBy and selectValues.
    * @param selectBy - An array of indices of the fields to selects.
@@ -296,6 +296,7 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
    * @returns Array of note data.
    */
   public override async utilityGetNotes(
+    owner: AztecAddress | undefined,
     storageSlot: Fr,
     numSelects: number,
     selectByIndexes: number[],
@@ -312,11 +313,12 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
     status: NoteStatus,
   ): Promise<NoteData[]> {
     // Nullified pending notes are already removed from the list.
-    const pendingNotes = this.noteCache.getNotes(this.callContext.contractAddress, storageSlot);
+    const pendingNotes = this.noteCache.getNotes(this.callContext.contractAddress, owner, storageSlot);
 
     const pendingNullifiers = this.noteCache.getNullifiers(this.callContext.contractAddress);
     const dbNotes = await this.executionDataProvider.getNotes(
       this.callContext.contractAddress,
+      owner,
       storageSlot,
       status,
       this.scopes,
@@ -366,15 +368,18 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
   /**
    * Keep track of the new note created during execution.
    * It can be used in subsequent calls (or transactions when chaining txs is possible).
-   * @param contractAddress - The contract address.
+   * @param owner - The owner of the note.
    * @param storageSlot - The storage slot.
+   * @param randomness - The randomness injected into the note.
    * @param noteTypeId - The type ID of the note.
    * @param noteItems - The items to be included in a Note.
    * @param noteHash - A hash of the new note.
    * @returns
    */
   public privateNotifyCreatedNote(
+    owner: AztecAddress,
     storageSlot: Fr,
+    randomness: Fr,
     noteTypeId: NoteSelector,
     noteItems: Fr[],
     noteHash: Fr,
@@ -383,6 +388,7 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
     this.log.debug(`Notified of new note with inner hash ${noteHash}`, {
       contractAddress: this.callContext.contractAddress,
       storageSlot,
+      randomness,
       noteTypeId,
       counter,
     });
@@ -391,7 +397,9 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
     this.noteCache.addNewNote(
       {
         contractAddress: this.callContext.contractAddress,
+        owner,
         storageSlot,
+        randomness,
         noteNonce: Fr.ZERO, // Nonce cannot be known during private execution.
         note,
         siloedNullifier: undefined, // Siloed nullifier cannot be known for newly created note.
@@ -399,7 +407,7 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
       },
       counter,
     );
-    this.newNotes.push(new NoteAndSlot(note, storageSlot, noteTypeId));
+    this.newNotes.push(NoteAndSlot.from({ note, storageSlot, randomness, noteTypeId }));
   }
 
   /**
@@ -473,10 +481,6 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
     sideEffectCounter: number,
     isStaticCall: boolean,
   ) {
-    perfLog.log(``);
-    perfLog.log(`privateCallPrivateFunction: `, functionSelector.toString());
-    const t_total_start = Date.now();
-
     if (!this.simulator) {
       // In practice it is only when creating inline private contexts in a Noir test using TXE that we create an
       // instance of this class without a simulator.
@@ -490,22 +494,16 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
 
     isStaticCall = isStaticCall || this.callContext.isStaticCall;
 
-    const t_verify_start = Date.now();
     await verifyCurrentClassId(targetContractAddress, this.executionDataProvider, this.anchorBlockHeader);
-    const t_verify_end = Date.now();
 
-    const t_artifact_start = Date.now();
     const targetArtifact = await this.executionDataProvider.getFunctionArtifact(
       targetContractAddress,
       functionSelector,
     );
-    const t_artifact_end = Date.now();
 
     const derivedTxContext = this.txContext.clone();
 
-    const t_derive_start = Date.now();
     const derivedCallContext = await this.deriveCallContext(targetContractAddress, targetArtifact, isStaticCall);
-    const t_derive_end = Date.now();
 
     const privateExecutionOracle = new PrivateExecutionOracle(
       argsHash,
@@ -528,7 +526,6 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
 
     const setupTime = simulatorSetupTimer.ms();
 
-    const t_execute_start = Date.now();
     const childExecutionResult = await executePrivateFunction(
       this.simulator,
       privateExecutionOracle,
@@ -536,7 +533,6 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
       targetContractAddress,
       functionSelector,
     );
-    const t_execute_end = Date.now();
 
     if (isStaticCall) {
       this.#checkValidStaticCall(childExecutionResult);
@@ -550,28 +546,6 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
     if (childExecutionResult.profileResult) {
       childExecutionResult.profileResult.timings.witgen += setupTime;
     }
-
-    const t_total_end = Date.now();
-
-    // Get function name for logging
-    const functionName = await this.executionDataProvider.getDebugFunctionName(targetContractAddress, functionSelector);
-    perfLog.log(`[Perf][privateCallPrivateFunction][${functionName}] TOTAL: ${t_total_end - t_total_start}ms`);
-    perfLog.log(
-      `[Perf][privateCallPrivateFunction][${functionName}] ├─ verifyCurrentClassId: ${t_verify_end - t_verify_start}ms`,
-    );
-    perfLog.log(
-      `[Perf][privateCallPrivateFunction][${functionName}] ├─ getFunctionArtifact: ${
-        t_artifact_end - t_artifact_start
-      }ms`,
-    );
-    perfLog.log(
-      `[Perf][privateCallPrivateFunction][${functionName}] ├─ deriveCallContext: ${t_derive_end - t_derive_start}ms`,
-    );
-    perfLog.log(
-      `[Perf][privateCallPrivateFunction][${functionName}] └─ executePrivateFunction (nested): ${
-        t_execute_end - t_execute_start
-      }ms`,
-    );
 
     return {
       endSideEffectCounter: publicInputs.endSideEffectCounter,
@@ -627,6 +601,10 @@ export class PrivateExecutionOracle extends UtilityExecutionOracle implements IP
 
   public privateNotifySetMinRevertibleSideEffectCounter(minRevertibleSideEffectCounter: number): Promise<void> {
     return this.noteCache.setMinRevertibleSideEffectCounter(minRevertibleSideEffectCounter);
+  }
+
+  public privateIsSideEffectCounterRevertible(sideEffectCounter: number): Promise<boolean> {
+    return Promise.resolve(this.noteCache.isSideEffectCounterRevertible(sideEffectCounter));
   }
 
   /**

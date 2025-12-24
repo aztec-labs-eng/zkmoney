@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
@@ -62,7 +62,7 @@ describe("TokenService", () => {
       await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
     ).getAccount()
 
-    contractService = getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet)
 
     //new token transaction service
     tokenService = await TokenService.create(aztecWallet, userAccount)
