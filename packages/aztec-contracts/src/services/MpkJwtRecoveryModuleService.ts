@@ -7,7 +7,10 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { assert } from "ts-essentials"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/entrypoints/payload"
-
+import {
+  AccountFeePaymentMethodOptions,
+  DefaultAccountEntrypointOptions,
+} from "@aztec/entrypoints/account"
 import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MpkJwtRecoveryModuleContract } from "../artifacts/MpkJwtRecoveryModule.js"
@@ -15,7 +18,7 @@ import { ObsidionRecoveryEntrypoint } from "../obsidion/recovery/ObsidionRecover
 import { RecoveryPayload } from "../obsidion/recovery/RecoveryPayload.js"
 import { CapsuleBuilder } from "../obsidion/recovery/CapsuleBuilder.js"
 import type { RecoveryInstallArgs, RecoveryMethodArtifacts } from "../obsidion/recovery/types.js"
-import type { FunctionCall } from "@aztec/stdlib/abi"
+import { FunctionCall } from "@aztec/stdlib/abi"
 import { ObsidionAccount } from "../obsidion/index.js"
 import { type JwtInput, serializeJwtInputToFields } from "../email/utils.js"
 import {
@@ -365,10 +368,7 @@ export class MpkJwtRecoveryModuleService {
     setupCall?: FunctionCall
     /** Method-specific inputs (MPK preimage, JWT). */
     methodInputs: MpkJwtProposeInputs
-    gasSettings: GasSettings
-    chainId: number
-    version: number
-    options: {
+    options?: {
       feePaymentMethodOptions: number
       cancellable?: boolean
     }
@@ -409,19 +409,13 @@ export class MpkJwtRecoveryModuleService {
     // then recovery module's (for MPK+JWT verification)
     const allAuthWitnesses = [accountAuthWitness, ...artifacts.authWitnesses]
 
-    const entrypoint = new ObsidionRecoveryEntrypoint(
-      params.account,
-      params.chainId,
-      params.version,
-    )
+    const { l1ChainId, rollupVersion, gasSettings } = await this.getNodeParams()
+    const entrypoint = new ObsidionRecoveryEntrypoint(params.account, l1ChainId, rollupVersion)
 
     return await entrypoint.createProposeRecoveryTxExecutionRequest(
       recoveryPayload.encodedCalls,
-      params.gasSettings,
-      {
-        feePaymentMethodOptions: params.options.feePaymentMethodOptions,
-        cancellable: !!params.options.cancellable,
-      },
+      gasSettings,
+      params.options ?? this.getDefaultAccountEntrypointOptions(),
       allAuthWitnesses,
       artifacts.capsules,
     )
@@ -454,12 +448,9 @@ export class MpkJwtRecoveryModuleService {
     newAuthenticatorInstallCall: ExecutionPayload
     /** Optional setup call to run first (e.g. fee payer setup). */
     setupCall?: FunctionCall
-    gasSettings: GasSettings
-    chainId: number
-    version: number
-    options: {
-      feePaymentMethodOptions: number
-      cancellable?: boolean
+    options?: {
+      feePaymentMethodOptions: AccountFeePaymentMethodOptions
+      cancellable: boolean
     }
   }): Promise<TxExecutionRequest> {
     assert(!params.account.getAddress().isZero(), "account address cannot be zero")
@@ -497,6 +488,8 @@ export class MpkJwtRecoveryModuleService {
       if (enableCall) {
         calls.push(enableCall)
       }
+    } else {
+      calls.push(FunctionCall.empty())
     }
 
     // 3. install - private call on new authenticator module to install key/note
@@ -520,23 +513,44 @@ export class MpkJwtRecoveryModuleService {
     accountWitness[0] = mod.address.toField() // AUTHMOD_ADDRESS_INDEX = 0
     const accountAuthWitness = new AuthWitness(recoveryPayloadHash, accountWitness)
 
+    const { l1ChainId, rollupVersion, gasSettings } = await this.getNodeParams()
     const entrypoint = new ObsidionRecoveryEntrypoint(
       params.account.getAddress(),
-      params.chainId,
-      params.version,
+      l1ChainId,
+      rollupVersion,
     )
 
     // Execute path does not need method-specific capsules; the module validates
     // the proposal using on-chain state from the earlier propose_recovery.
     return await entrypoint.createExecuteRecoveryTxExecutionRequest(
       recoveryPayload.encodedCalls,
-      params.gasSettings,
-      {
-        feePaymentMethodOptions: params.options.feePaymentMethodOptions,
-        cancellable: !!params.options.cancellable,
-      },
+      gasSettings,
+      params.options ?? this.getDefaultAccountEntrypointOptions(),
       [accountAuthWitness], // Account auth witness to identify recovery module
       [], // No capsules needed for execute
     )
+  }
+
+  private getDefaultAccountEntrypointOptions(): DefaultAccountEntrypointOptions {
+    return {
+      feePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
+      cancellable: true,
+    }
+  }
+
+  private async getNodeParams(): Promise<{
+    l1ChainId: number
+    rollupVersion: number
+    gasSettings: GasSettings
+  }> {
+    const nodeInfo = await this.wallet.node.getNodeInfo()
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: await this.wallet.node.getCurrentBaseFees(),
+    })
+    return {
+      l1ChainId: nodeInfo.l1ChainId,
+      rollupVersion: nodeInfo.rollupVersion,
+      gasSettings,
+    }
   }
 }

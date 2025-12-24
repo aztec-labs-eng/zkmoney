@@ -30,10 +30,6 @@ pub contract MpkJwtRecoveryModule {
     use crate::recovery_authwit::{MPKJWTRecoveryParams, get_mpk_jwt_recovery_params};
 
     global RECOVERY_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("recovery_authenticator");
-    global MINIMUIM_DELAY: u64 = 86400; // 1 day
-    global MAXIMUIM_DELAY: u64 = 1209600; // 2 week
-    global MINIMUM_EXPIRY: u64 = 86400; // 1 day
-    global MAXIMUM_EXPIRY: u64 = 1209600; // 2 weeks
 
     #[storage]
     struct Storage<Context> {
@@ -137,6 +133,9 @@ pub contract MpkJwtRecoveryModule {
         let aud_hash = compute_aud_hash(jwt.payload_json);
         let emailhash = emailHashFromBytes(jwt.email_bytes);
 
+        // 4. validate email hash matches the one stored in recovery note
+        assert(emailhash == recovery_note.email_hash, "invalid email hash");
+
         MpkJwtRecoveryModule::at(this_address)._is_valid_jwk_id_and_aud(jwt.jwk_id, aud_hash).enqueue(&mut context);
         MpkJwtRecoveryModule::at(this_address)._store_validity_info(recovery_id, recovery_note.delay, recovery_note.expiry).enqueue(&mut context);
 
@@ -150,12 +149,14 @@ pub contract MpkJwtRecoveryModule {
 
         let sender = context.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
+
+        let this_address = context.this_address();
         
-        let id = get_recovery_id(context.this_address(), sender, recovery_index);
+        let id = get_recovery_id(this_address, sender, recovery_index);
         debug_log_format("id: {}", [id as Field]);
 
-        MpkJwtRecoveryModule::at(context.this_address())._assert_recovery_note_not_nullified(id).enqueue(&mut context);
-        MpkJwtRecoveryModule::at(context.this_address())._assert_recovery_executable(id).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(this_address)._assert_recovery_note_not_nullified(id).enqueue(&mut context);
+        MpkJwtRecoveryModule::at(this_address)._assert_recovery_executable(id).enqueue(&mut context);
 
         let recovery_note = storage.id_to_recovery_notes.at(id).get_note();
         debug_log("[MpkJwtRecoveryModule] execute_recovery done");
@@ -205,18 +206,15 @@ pub contract MpkJwtRecoveryModule {
     }
 
 
-    // say block num at proposed recovery is 1000
-    // delay is 604800 (1 week)
-    // expiry is 1209600 (2 weeks)
     #[external("public")]
     #[internal]
     fn _store_validity_info(id: Field, delay: Field, expiry: Field) {
         let config = storage.config.read();
         assert((config.minimum_delay <= delay as u64) & (delay as u64 <= config.maximum_delay), "invalid delay");
         assert((config.minimum_expiry <= expiry as u64) & (expiry as u64 <= config.maximum_expiry), "invalid expiry");
-
-        let valid_from = context.timestamp() + config.minimum_delay;
-        let valid_until = context.timestamp() + config.maximum_expiry;
+        
+        let valid_from = context.timestamp() + delay as u64;
+        let valid_until = context.timestamp() + expiry as u64;
 
         let validity_info = ProposedRecovery::new(valid_from, valid_until);
         storage.id_to_recovery_validity_info.at(id).write(validity_info);
