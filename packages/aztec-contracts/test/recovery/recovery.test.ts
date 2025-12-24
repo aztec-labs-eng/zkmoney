@@ -2,7 +2,7 @@ import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import { Fr } from "@aztec/foundation/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { DeployOptions } from "@aztec/aztec.js/contracts"
+import { DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { PXE } from "@aztec/pxe/server"
@@ -462,7 +462,6 @@ describe("E2E Recovery Module Tests", () => {
       console.log("Propose recovery tx sent:", txHash.toString())
 
       // Wait for transaction to be mined using SentTx
-      const { SentTx } = await import("@aztec/aztec.js/contracts")
       const sentTx = new SentTx(node, async () => txHash)
       const receipt = await sentTx.wait({ timeout: 120 })
       console.log("Propose recovery tx status:", receipt.status)
@@ -684,7 +683,6 @@ describe("E2E Recovery Module Tests", () => {
         console.log("Execute recovery tx sent:", txHash.toString())
 
         // Wait for transaction to be mined
-        const { SentTx } = await import("@aztec/aztec.js/contracts")
         const sentTx = new SentTx(node, async () => txHash)
         const txReceipt = await sentTx.wait()
 
@@ -776,7 +774,6 @@ describe("E2E Recovery Module Tests", () => {
         await node.sendTx(proposeTx)
         const proposeTxHash = await proposeTx.getTxHash()
 
-        const { SentTx } = await import("@aztec/aztec.js/contracts")
         const proposeSentTx = new SentTx(node, async () => proposeTxHash)
         const proposeReceipt = await proposeSentTx.wait({ timeout: 120 })
         expect(proposeReceipt.status).toBe(TxStatus.SUCCESS)
@@ -885,7 +882,6 @@ describe("E2E Recovery Module Tests", () => {
         await node.sendTx(proposeTx)
         const proposeTxHash = await proposeTx.getTxHash()
 
-        const { SentTx } = await import("@aztec/aztec.js/contracts")
         const proposeSentTx = new SentTx(node, async () => proposeTxHash)
         const proposeReceipt = await proposeSentTx.wait({ timeout: 120 })
         expect(proposeReceipt.status).toBe(TxStatus.SUCCESS)
@@ -1071,7 +1067,6 @@ describe("E2E Recovery Module Tests", () => {
         await node.sendTx(tx)
         const txHash = await tx.getTxHash()
 
-        const { SentTx } = await import("@aztec/aztec.js/contracts")
         const sentTx = new SentTx(node, async () => txHash)
 
         // Wait and expect the tx to revert
