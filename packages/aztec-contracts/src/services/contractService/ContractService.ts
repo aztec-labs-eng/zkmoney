@@ -87,8 +87,14 @@ export class ContractService {
     fetchFunction?: FetchFunction,
   ): ContractService {
     if (!ContractService.instance) {
-      if (!storage || !node || !pxe) {
-        throw new Error("First call to getInstance requires node and pxe parameters")
+      if (!storage) {
+        throw new Error("First call to getInstance requires storage parameter")
+      }
+      if (!node) {
+        throw new Error("First call to getInstance requires node parameter")
+      }
+      if (!pxe) {
+        throw new Error("First call to getInstance requires pxe parameter")
       }
 
       ContractService.instance = new ContractService(

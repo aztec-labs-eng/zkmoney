@@ -10,7 +10,6 @@ import { AuthWitness } from "@aztec/stdlib/auth-witness"
 export class EcdsaKAuthenticator extends ObsidionAuthenticatorBase {
   constructor(address: AztecAddress, private authKey: Buffer) {
     super(address)
-    console.log("EcdsaKAuthenticator constructor: ", authKey)
   }
 
   getAuthKey(): Buffer {

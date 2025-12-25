@@ -22,6 +22,7 @@ import { Tx } from "@aztec/stdlib/tx"
 import { PrivateKernelTailCircuitPublicInputs } from "@aztec/stdlib/kernel"
 import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
 import { ObsidionWallet } from "../obsidion/index.js"
+import { getSponsoredFPCAddress } from "../fee/sponsored_fpc.js"
 
 /**
  * Extracts the method name from a function signature
@@ -134,7 +135,8 @@ export async function createTxFromPublicCalls(
   const privateKernelTailCircuitPublicInputs = new PrivateKernelTailCircuitPublicInputs(
     constants,
     /*gasUsed=*/ new Gas(0, 0),
-    /*feePayer=*/ AztecAddress.zero(),
+    // /*feePayer=*/ AztecAddress.zero(),
+    await getSponsoredFPCAddress(),
     /*includeByTimestamp=*/ 0n,
     forPublic,
   )
