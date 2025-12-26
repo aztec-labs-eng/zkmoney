@@ -1,0 +1,131 @@
+import { beforeAll, describe, expect, it } from "vitest"
+import { setupTest } from "../utils"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { Token, TokenContract, TokenService } from "../../src"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/Dripper"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+
+describe("Dripper", () => {
+  let deployerAccount: BaseAccount
+  let recipientAccount: BaseAccount
+  let tokenContract: TokenContract
+  let options: SendInteractionOptions
+  let tokenService: TokenService
+  let token: Token
+  let dripperContract: DripperContract
+  let dripperAddress: AztecAddress
+
+  const amount = 100n
+
+  beforeAll(async () => {
+    const {
+      node: _node,
+      pxe: _pxe,
+      wallet: _wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      feePaymentMethod: _feePaymentMethod,
+      deployOptions: _deployOptions,
+    } = await setupTest()
+
+    tokenService = await TokenService.create(_wallet, _accounts[0])
+
+    deployerAccount = _accounts[0]
+    recipientAccount = _accounts[1]
+    options = _deployOptions
+
+    token = {
+      address: "",
+      name: "DAI",
+      symbol: "DAI",
+      decimals: 9,
+    }
+  })
+
+  it("should deploy dripper", async () => {
+    dripperContract = await tokenService.deployDripper(deployerAccount, options)
+    dripperAddress = dripperContract.address
+    console.log("dripperAddress: ", dripperAddress.toString())
+    expect(dripperAddress).toBeDefined()
+  })
+
+  it("should deploy a token", async () => {
+    tokenContract = await tokenService.deployToken(
+      token.name,
+      token.symbol,
+      token.decimals,
+      dripperAddress,
+      deployerAccount,
+      options,
+    )
+    console.log("tokenAddress: ", tokenContract.address)
+    expect(tokenContract.address).toBeDefined()
+    token.address = tokenContract.address.toString()
+  })
+
+  it("should drip to public", async () => {
+    options.from = recipientAccount.getAddress()
+
+    const balanceBefore = await tokenService.getPublicBalance(
+      AztecAddress.fromString(token.address),
+      recipientAccount.getAddress(),
+    )
+    console.log("balanceBefore: ", balanceBefore)
+
+    const dripTx = await tokenService.dripToken(
+      token,
+      amount.toString(),
+      true,
+      options,
+      recipientAccount,
+    )
+
+    await dripTx.txPromise
+
+    const balanceAfter = await tokenService.getPublicBalance(
+      AztecAddress.fromString(token.address),
+      recipientAccount.getAddress(),
+    )
+    console.log("balanceAfter: ", balanceAfter)
+    expect(balanceAfter - balanceBefore).toBe(
+      await tokenService.parseAmount(
+        amount.toString(),
+        AztecAddress.fromString(token.address),
+        token.decimals,
+      ),
+    )
+  })
+
+  it("should drip to private", async () => {
+    options.from = recipientAccount.getAddress()
+
+    const balanceBefore = await tokenService.getPrivateBalance(
+      AztecAddress.fromString(token.address),
+      recipientAccount.getAddress(),
+    )
+    console.log("balanceBefore: ", balanceBefore)
+
+    const dripTx = await tokenService.dripToken(
+      token,
+      amount.toString(),
+      false,
+      options,
+      recipientAccount,
+    )
+    await dripTx.txPromise
+
+    const balanceAfter = await tokenService.getPrivateBalance(
+      AztecAddress.fromString(token.address),
+      recipientAccount.getAddress(),
+    )
+    console.log("balanceAfter: ", balanceAfter)
+    expect(balanceAfter - balanceBefore).toBe(
+      await tokenService.parseAmount(
+        amount.toString(),
+        AztecAddress.fromString(token.address),
+        token.decimals,
+      ),
+    )
+  })
+})

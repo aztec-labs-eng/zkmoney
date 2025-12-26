@@ -114,7 +114,7 @@ export class TokenService extends EventEmitter {
     await this.ensureContractsRegistered()
 
     console.log(
-      "[TokenTransactionService.deployDripper]...",
+      "[TokenService.deployDripper]...",
       "account: ",
       deployerAccount.getAddress().toString(),
     )
@@ -168,7 +168,7 @@ export class TokenService extends EventEmitter {
     await this.ensureContractsRegistered()
 
     console.log(
-      "[TokenTransactionService.deployToken]...",
+      "[TokenService.deployToken]...",
       "account: ",
       deployerAccount.getAddress().toString(),
       "token: ",
@@ -972,6 +972,7 @@ export class TokenService extends EventEmitter {
     token: Token,
     amount: string,
     isPublic: boolean,
+    _options?: SendInteractionOptions,
     userAccount: ObsidionAccount | Account = this.account,
   ) {
     await this.ensureContractsRegistered()
@@ -1002,10 +1003,9 @@ export class TokenService extends EventEmitter {
           this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
           //TESTING,
-          const options = await this.wallet.getDefaultPaymentOptions(
-            userAccount.getAddress(),
-            false,
-          )
+          const options =
+            _options ??
+            (await this.wallet.getDefaultPaymentOptions(userAccount.getAddress(), false))
           console.log("options in dripToken: ", options)
           console.log("from in options: ", options.from.toString())
           console.log("token address in dripToken: ", tokenAddress.toString())
