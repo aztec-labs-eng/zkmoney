@@ -18,6 +18,7 @@ pub contract EmailRegistry {
         macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
         protocol_types::{address::AztecAddress, traits::{FromField, ToField}},
         state_vars::{Map, PrivateImmutable, PublicMutable},
+        oracle::debug_log::{debug_log, debug_log_format},
     };
 
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
@@ -113,7 +114,10 @@ pub contract EmailRegistry {
 
     #[external("private")]
     fn add_email(jwt: JWTInput) {
+        debug_log("add_email");
+
         let address = self.context.msg_sender().unwrap();
+        debug_log_format("address: {}", [address.to_field()]);
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         //get the google public key hash from storage
@@ -124,15 +128,29 @@ pub contract EmailRegistry {
             jwt.public_key_e,
         );
 
+        debug_log("verify_public_key passed");
+
         let aud_hash = compute_aud_hash(jwt.payload_json);
 
+        debug_log_format("aud_hash: {}", [aud_hash]);
+
         verify_jwt(jwt);
+
+        debug_log("verify_jwt passed");
+
+
         let sub_hash = get_sub_hash(jwt.payload_json);
+        debug_log_format("sub_hash: {}", [sub_hash]);
         let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
+        debug_log_format("pre_email_hash: {}", [pre_email_hash]);
         let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
+        debug_log_format("email_hash: {}", [email_hash]);
+
         self.enqueue_self
-            ._add_email_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat, address)
+            ._add_email_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat, address);
+
+        debug_log("enqueue_self passed");
     }
 
     #[external("public")]

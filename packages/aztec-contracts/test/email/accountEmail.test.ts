@@ -2,7 +2,6 @@
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import path from "path"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   restoreFetch,
@@ -10,9 +9,7 @@ import {
   generateJwks,
   generateJwt,
   setupFetchInterceptor,
-  SANDBOX_URL,
-  createAztecNode,
-  getContractService,
+  setupTest,
 } from "../utils"
 import { getSponsoredFeePaymentMethod } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -38,7 +35,6 @@ import { bytesToFields, encodeJwtInput } from "../../src/email/utils"
 //there is new version of this test coming
 
 describe("deploy email in account constructor", () => {
-  // let pxe: PXE
   let node: AztecNode
   let aztecWallet: ObsidionWalletTest
   let emailRegistryContract: EmailRegistryContract
@@ -56,15 +52,11 @@ describe("deploy email in account constructor", () => {
   let secretKey: Fr
   let registryDeployer: AccountWithSecretKey
   let userAccount: AccountWithSecretKey
-  let deployedAddress: AztecAddress
-  let wallets: ObsidionAccount[]
   let paymentMethod: SponsoredFeePaymentMethod
   let emailHash1: bigint
   let obsidionAccount: ObsidionAccount
   let obsidionAccount2: ObsidionAccount
   let contractService: ContractService
-  let deployedAccount: AccountWithSecretKey
-  // let obsidionAccountService: ObsidionAccountService
   let artifact: ContractArtifact
 
   const GOOGLE_CLIENT_ID =
@@ -116,25 +108,22 @@ describe("deploy email in account constructor", () => {
       statusCode: 200,
     })
 
-    // pxe = createPXEClient(SANDBOX_URL)
-    node = await createAztecNode(SANDBOX_URL)
+    const {
+      node: _node,
+      pxe: _pxe,
+      wallet: _wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      feePaymentMethod: _feePaymentMethod,
+      deployOptions: _deployOptions,
+    } = await setupTest()
 
-    aztecWallet = await ObsidionWalletTest.create(node)
-    const accountData = await getInitialTestAccountsData()
-
-    contractService = await getContractService(aztecWallet)
-
-    registryDeployer = await (
-      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
-    ).getAccount()
-
-    userAccount = await (
-      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
-    ).getAccount()
-
-    deployedAccount = await (
-      await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
-    ).getAccount()
+    node = _node
+    aztecWallet = _wallet
+    contractService = _contractService
+    registryDeployer = _accounts[1]
+    userAccount = _accounts[0]
+    paymentMethod = _feePaymentMethod
 
     console.log("registryDeployer", registryDeployer.getCompleteAddress().address)
 
@@ -161,8 +150,6 @@ describe("deploy email in account constructor", () => {
     processedJwt2 = processedJwt2Result.input
     subHash = processedJwt1.subHash
     subHash2 = processedJwt2Result.subHash
-
-    deployedAddress = deployedAccount.getAddress()
 
     paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
 
@@ -235,9 +222,6 @@ describe("deploy email in account constructor", () => {
 
   it("checks the email in the registry is linked to the correct address", async () => {
     // Before checking email in registry
-    if (!deployedAddress) {
-      throw new Error("Account not deployed successfully in previous test")
-    }
 
     // Get the email bytes from the processed JWT
     const emailBytes = processedJwt.email_bytes

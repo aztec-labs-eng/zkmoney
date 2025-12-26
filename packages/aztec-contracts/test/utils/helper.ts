@@ -23,6 +23,7 @@ import {
   NodeContractServiceStorage,
   TokenContract,
   CONTRACT_SERVICE_VERSION,
+  DEFAULT_CONTRACTS,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
@@ -107,6 +108,12 @@ export const setupTest = async (
   })
 
   const feePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
+  // set sponsored fpc as fpc so wallet.getDefaultPaymentOptions() uses obsidion deployer fpc.
+  await contractService.setContractAddress(
+    DEFAULT_CONTRACTS.obsidionDeployerFPC,
+    sponsoredFPCInstance.address,
+  )
 
   return {
     node,

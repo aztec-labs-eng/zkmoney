@@ -12,6 +12,7 @@ import {
   createAztecNode,
   SANDBOX_URL,
   getContractService,
+  setupTest,
 } from "../utils"
 import { getSponsoredFeePaymentMethod } from "../../src"
 import { EmailTransactionResult } from "../../src/utils"
@@ -24,7 +25,7 @@ import {
   JwtInput,
   prepareJwtFromGoogle,
 } from "../../src/email/utils"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -64,6 +65,9 @@ const expectEmailRegistrationToFail = async (
       account,
       options,
     )
+    // Must await the txPromise to see if the transaction actually succeeds or fails
+    await result.txPromise
+    console.log("result: ", result)
     return { success: true, result }
   } catch (error: any) {
     // Log the error but don't re-throw - this is expected to fail in test
@@ -80,7 +84,7 @@ const BACKEND_URL = "http://localhost:5010/email"
 
 describe("EmailRegistryContract", () => {
   // let pxe: PXE
-  let aztecWallet: ObsidionWalletTest
+  let wallet: ObsidionWalletTest
   let emailRegistryContract: EmailRegistryContract
   let userAccount: AccountWithSecretKey
   let deployerAccount: AccountWithSecretKey
@@ -112,7 +116,8 @@ describe("EmailRegistryContract", () => {
   let node: AztecNode
   let email1: string
   let email2: string
-  let options: SendInteractionOptions
+  let deployOptions: DeployOptions
+  let userOptions: SendInteractionOptions
   let gasSettings: GasSettings
   let paymentMethod: SponsoredFeePaymentMethod
 
@@ -175,35 +180,26 @@ describe("EmailRegistryContract", () => {
       statusCode: 200,
     })
 
-    // pxe = createPXEClient(SANDBOX_URL)
-    node = await createAztecNode(SANDBOX_URL)
-    aztecWallet = await ObsidionWalletTest.create(node)
-    const accountData = await getInitialTestAccountsData()
+    const {
+      node: _node,
+      pxe: _pxe,
+      wallet: _wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      feePaymentMethod: _feePaymentMethod,
+      deployOptions: _deployOptions,
+    } = await setupTest()
 
-    userAccount = await (
-      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
-    ).getAccount()
-
-    deployerAccount = await (
-      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
-    ).getAccount()
-
-    deployedAccount = await (
-      await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
-    ).getAccount()
-
-    contractService = await getContractService(aztecWallet)
-
-    gasSettings = GasSettings.default({
-      maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
-    })
-
-    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
-
-    options = {
-      from: deployerAccount.getAddress(),
+    node = _node
+    wallet = _wallet
+    contractService = _contractService
+    deployerAccount = _accounts[0]
+    userAccount = _accounts[1]
+    paymentMethod = _feePaymentMethod
+    deployOptions = _deployOptions
+    userOptions = {
+      from: userAccount.getAddress(),
       fee: {
-        gasSettings,
         paymentMethod,
       },
     }
@@ -212,7 +208,7 @@ describe("EmailRegistryContract", () => {
 
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService(
-      aztecWallet,
+      wallet,
       deployerAccount,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
@@ -241,8 +237,6 @@ describe("EmailRegistryContract", () => {
     subHash2 = processedJwt2Result.subHash
     subHash3 = processedJwt3Result.subHash
 
-    deployedAddress = deployedAccount.getAddress()
-
     calculatedSubHash1 = subHash1.toString()
     subHashBigInt1 = BigInt(subHash1)
     calculatedSubHash2 = subHash2.toString()
@@ -256,7 +250,7 @@ describe("EmailRegistryContract", () => {
     restoreFetch()
   })
 
-  it.fails("use fake email for the email bytes", async () => {
+  it("rejects fake email for the email bytes", async () => {
     const myEmail = "goober@gmail.com"
     const myEmailBytes = emailToFixedByteArray(myEmail)
 
@@ -265,11 +259,14 @@ describe("EmailRegistryContract", () => {
     // Use safe registration helper - expected to fail with email mismatch
     const result = await expectEmailRegistrationToFail(
       emailRegistryService,
-      userAccount,
+      deployerAccount,
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
+      deployOptions,
     )
+
+    console.log("result: ", result)
 
     expect(result.success).toBe(false)
     if (!result.success) {
@@ -277,7 +274,7 @@ describe("EmailRegistryContract", () => {
     }
   })
 
-  it.fails("uses a different header and payload", async () => {
+  it("uses a different header and payload", async () => {
     const updatedProcessedJwt = {
       ...processedJwt,
       header_and_payload: processedJwt2.header_and_payload,
@@ -290,12 +287,15 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
+      deployOptions,
     )
+
+    console.log("result: ", result)
 
     expect(result.success).toBe(false)
   })
 
-  it.fails("uses a different signature", async () => {
+  it("uses a different signature", async () => {
     const updatedProcessedJwt = {
       ...processedJwt,
       signature_limbs: processedJwt2.signature_limbs,
@@ -308,7 +308,10 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
+      deployOptions,
     )
+
+    console.log("result: ", result)
 
     expect(result.success).toBe(false)
     if (!result.success) {
@@ -316,7 +319,7 @@ describe("EmailRegistryContract", () => {
     }
   })
 
-  it.fails("uses a different nonce", async () => {
+  it("uses a different nonce", async () => {
     const updatedProcessedJwt = {
       ...processedJwt,
       jwt_nonce: processedJwt2.jwt_nonce,
@@ -329,7 +332,10 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
+      deployOptions,
     )
+
+    console.log("result: ", result)
 
     expect(result.success).toBe(false)
     if (!result.success) {
@@ -337,7 +343,7 @@ describe("EmailRegistryContract", () => {
     }
   })
 
-  it.fails("uses a different iat", async () => {
+  it("uses a different iat", async () => {
     const updatedProcessedJwt = {
       ...processedJwt,
       jwt_iat: processedJwt2.jwt_iat,
@@ -350,7 +356,10 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
+      deployOptions,
     )
+
+    console.log("result: ", result)
 
     expect(result.success).toBe(false)
     if (!result.success) {
@@ -358,7 +367,7 @@ describe("EmailRegistryContract", () => {
     }
   })
 
-  it.fails("uses a different payload", async () => {
+  it("uses a different payload", async () => {
     const updatedProcessedJwt = {
       ...processedJwt,
       payload_json: processedJwt2.payload_json,
@@ -371,7 +380,9 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
+      deployOptions,
     )
+    console.log("result: ", result)
 
     expect(result.success).toBe(false)
   })
@@ -381,11 +392,8 @@ describe("EmailRegistryContract", () => {
       processedJwt,
       preEmailHash1,
       subHash1,
-      deployedAccount,
-      {
-        from: deployedAccount.getAddress(),
-        fee: options.fee,
-      },
+      userAccount,
+      userOptions,
     )
 
     await result.txPromise
@@ -393,26 +401,27 @@ describe("EmailRegistryContract", () => {
 
     expect(result).toBeDefined()
 
-    const address = await emailRegistryService.getRegisteredAddress(email1, deployedAccount)
-
-    expect(address?.toString()).toBe(deployedAddress.toString())
+    const address = await emailRegistryService.getRegisteredAddress(email1, userAccount)
+    console.log("address", address?.toString())
+    expect(address?.toString()).toBe(userAccount.getAddress().toString())
   })
 
-  it.fails("should fail if the email is already registered", async () => {
+  it("should fail if the email is already registered", async () => {
     // const new_account = wallets[2]
     //check the email in the registry to advance the block
 
     // Use safe registration helper - expected to fail with Email already exists
     const result = await expectEmailRegistrationToFail(
       emailRegistryService,
-      deployedAccount,
+      userAccount,
       processedJwt,
       preEmailHash1,
       subHash1,
+      userOptions,
     )
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain("Email already exists")
+      expect(result.error.message).toContain("app_logic_reverted")
     }
   })
 
@@ -420,8 +429,9 @@ describe("EmailRegistryContract", () => {
     // First calculate the old email hash correctly using the same subHash we used for registration
     console.log("Sending empty transactions...")
 
-    const oldAddress = await emailRegistryService.getRegisteredAddress(email1, deployedAccount)
-    expect(oldAddress?.toString()).toBe(deployedAddress.toString())
+    const oldAddress = await emailRegistryService.getRegisteredAddress(email1, userAccount)
+    console.log("oldAddress", oldAddress?.toString())
+    expect(oldAddress?.toString()).toBe(userAccount.getAddress().toString())
 
     // Change the email
     const change = await emailRegistryService.changeEmail(
@@ -429,25 +439,27 @@ describe("EmailRegistryContract", () => {
       processedJwt3,
       preEmailHash3,
       subHash3,
-      deployedAccount,
+      userAccount,
+      userOptions,
     )
     await change.txPromise
     email2 = (await change.txPromise).email
 
-    const newAddress = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
+    const newAddress = await emailRegistryService.getRegisteredAddress(email2, userAccount)
+    console.log("newAddress", newAddress?.toString())
 
-    expect(newAddress?.toString()).toBe(deployedAddress.toString())
+    expect(newAddress?.toString()).toBe(userAccount.getAddress().toString())
   })
 
   it("removes the email", async () => {
-    const address = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
-    expect(address?.toString()).toBe(deployedAddress.toString())
+    const address = await emailRegistryService.getRegisteredAddress(email2, userAccount)
+    expect(address?.toString()).toBe(userAccount.getAddress().toString())
 
-    const remove = await emailRegistryService.removeEmail(email2, deployedAccount)
+    const remove = await emailRegistryService.removeEmail(email2, userAccount, userOptions)
     await remove.txPromise
 
     // Check the email is removed
-    const address2 = await emailRegistryService.getRegisteredAddress(email2, deployedAccount)
+    const address2 = await emailRegistryService.getRegisteredAddress(email2, userAccount)
     expect(address2).toBe(null)
   })
 
@@ -459,7 +471,8 @@ describe("EmailRegistryContract", () => {
       processedJwt,
       preEmailHash1,
       subHash1,
-      deployedAccount,
+      userAccount,
+      userOptions,
     )
     await result.txPromise
     console.log("result", result)
@@ -472,12 +485,12 @@ describe("EmailRegistryContract", () => {
     // Calculate final hash using the same subHashBigInt
     const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
 
-    const address = await emailRegistryContract!
-      .withWallet(aztecWallet)
+    const address = await emailRegistryContract
+      .withWallet(wallet)
       .methods.get_associated_address(finalEmailHash)
-      .simulate({ from: deployedAccount.getAddress() })
+      .simulate({ from: userAccount.getAddress() })
     console.log("address", address.toString())
-    expect(address.toString()).toBe(deployedAddress.toString())
+    expect(address.toString()).toBe(userAccount.getAddress().toString())
   })
 
   // it.skip("new account can remove the email with proof", async () => {
@@ -492,7 +505,7 @@ describe("EmailRegistryContract", () => {
 
   //   //check first if the email is registered
   //   const address = await emailRegistryContract!
-  //     .withWallet(aztecWallet)
+  //     .withWallet(wallet)
   //     .methods.get_associated_address(finalEmailHash)
   //     .simulate({ from: new_account.getAddress() })
   //   console.log("address", address.toString())

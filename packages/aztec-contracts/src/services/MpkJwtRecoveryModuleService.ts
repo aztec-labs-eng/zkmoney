@@ -120,6 +120,11 @@ export class MpkJwtRecoveryModuleService {
         .wait()
     ).contract
 
+    await this.contractService.setContractAddress(
+      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
+      contract.address,
+    )
+
     this.moduleAddress = contract.address
     this.moduleContract = contract
     return contract
@@ -129,17 +134,30 @@ export class MpkJwtRecoveryModuleService {
     if (!this.moduleAddress) {
       throw new Error("MpkJwtRecoveryModuleService: module address not set (deployModule first)")
     }
+
+    const contract = await this.contractService.getContract(
+      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
+      this.wallet,
+    )
+    if (!contract.address) {
+      throw new Error("Failed to get MpkJwtRecoveryModuleContract address")
+    }
+
+    this.moduleAddress = contract.address
     return this.moduleAddress
   }
 
   async getModuleContract(): Promise<MpkJwtRecoveryModuleContract> {
     if (this.moduleContract) return this.moduleContract
-    const address = await this.getModuleAddress()
-    this.moduleContract = await MpkJwtRecoveryModuleContract.at(
-      address,
-      MpkJwtRecoveryModuleContract.artifact,
+
+    this.moduleContract = (await this.contractService.getContract(
+      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
       this.wallet,
-    )
+    )) as MpkJwtRecoveryModuleContract
+
+    if (!this.moduleContract) {
+      throw new Error("Failed to get MpkJwtRecoveryModuleContract")
+    }
     return this.moduleContract
   }
 
