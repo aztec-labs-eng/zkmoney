@@ -12,7 +12,7 @@ import {
   ContractService,
   TokenContract,
   DEFAULT_CONTRACTS,
-  ObsidionWallet,
+  ObsidionWalletTest,
   encodeJwtInput,
   prepareJwtFromGoogle,
 } from "../../src"
@@ -48,7 +48,7 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 // pnpm test test/email/emailRegistry.test.ts
 
 describe("Account Escrow Contract Happy Path", () => {
-  let aztecWallet: ObsidionWallet
+  let aztecWallet: ObsidionWalletTest
   let emailRegistryContract: EmailRegistryContract
   let registryDeployer: BaseAccount
   let user: BaseAccount
@@ -124,7 +124,7 @@ describe("Account Escrow Contract Happy Path", () => {
     })
 
     node = await createAztecNode(SANDBOX_URL)
-    aztecWallet = await ObsidionWallet.create(node)
+    aztecWallet = await ObsidionWalletTest.create(node)
     const accountData = await getInitialTestAccountsData()
 
     registryDeployer = await (

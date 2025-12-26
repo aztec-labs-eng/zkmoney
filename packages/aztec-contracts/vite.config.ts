@@ -16,7 +16,7 @@ export default defineConfig({
     fileParallelism: false,
     server: {
       deps: {
-        inline: [/@zkpassport\/utils/],
+        inline: [/@zkpassport\/utils/, /@aztec\/accounts/],
       },
     },
     // Suppress console output but keep test results visible

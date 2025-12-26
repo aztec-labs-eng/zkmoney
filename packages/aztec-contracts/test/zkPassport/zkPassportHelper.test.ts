@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { ContractService, ObsidionWallet } from "../../src"
+import { ContractService, ObsidionWalletTest } from "../../src"
 import {
   createAccountWithoutSecretKey,
   createAztecNode,
@@ -27,7 +27,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
   let zkID: bigint
   let contractService: ContractService
   let node: AztecNode
-  let aztecWallet: ObsidionWallet
+  let aztecWallet: ObsidionWalletTest
   let user2: BaseAccount
   let gasSettings: GasSettings
   let options: SendInteractionOptions
@@ -36,7 +36,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
 
   beforeAll(async () => {
     node = await createAztecNode(SANDBOX_URL)
-    aztecWallet = await ObsidionWallet.create(node)
+    aztecWallet = await ObsidionWalletTest.create(node)
     const accountData = await getInitialTestAccountsData()
 
     user = await (

@@ -17,7 +17,7 @@ import {
   EmailRegistryService,
   ContractService,
   getSponsoredFPCAddress,
-  ObsidionWallet,
+  ObsidionWalletTest,
 } from "../../src"
 
 import {
@@ -53,8 +53,8 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 describe("Account Escrow Contract Happy Path", () => {
   let pxe1: PXE
   let pxe2: PXE
-  let aztecWallet1: ObsidionWallet
-  let aztecWallet2: ObsidionWallet
+  let aztecWallet1: ObsidionWalletTest
+  let aztecWallet2: ObsidionWalletTest
   let emailRegistryContract: EmailRegistryContract
   let registryDeployer: BaseAccount
   let jwt: string
@@ -135,8 +135,8 @@ describe("Account Escrow Contract Happy Path", () => {
     pxe2 = setup2.pxe
     paymentMethod2 = setup2.feePaymentMethod
 
-    aztecWallet1 = await ObsidionWallet.createWithPXE(pxe1, node)
-    aztecWallet2 = await ObsidionWallet.createWithPXE(pxe2, node)
+    aztecWallet1 = await ObsidionWalletTest.createWithPXE(pxe1, node)
+    aztecWallet2 = await ObsidionWalletTest.createWithPXE(pxe2, node)
 
     const accountData = await getInitialTestAccountsData()
 

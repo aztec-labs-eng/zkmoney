@@ -7,7 +7,7 @@ import {
   EcdsaK256ModuleContract,
   ObsidionAccountContract,
 } from "../../src"
-import { ObsidionAccount, ObsidionWallet } from "../../src/obsidion/index.js"
+import { ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion/index.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
@@ -37,7 +37,7 @@ export async function createAuthenticator(ecdsaK256Service: EcdsaK256Authenticat
 }
 
 export async function deployAccountWithFeePayload(
-  wallet: ObsidionWallet,
+  wallet: ObsidionWalletTest,
   account: Account,
   secretKey: Fr,
   salt: Salt,
@@ -76,7 +76,7 @@ export async function deployAccountWithFeePayload(
 }
 
 export async function deployDepositContract(
-  obsidionWallet: ObsidionWallet,
+  obsidionWallet: ObsidionWalletTest,
   from: AztecAddress,
   feePaymentMethod: SponsoredFeePaymentMethod,
 ): Promise<DepositContract> {
@@ -130,7 +130,7 @@ export async function arePubkeysEqual(
 }
 
 export async function getObsidionAccountContract(
-  obsidionWallet: ObsidionWallet,
+  obsidionWallet: ObsidionWalletTest,
   obsidionAccount: ObsidionAccount,
   contractService: ContractService,
 ): Promise<ObsidionAccountContract> {

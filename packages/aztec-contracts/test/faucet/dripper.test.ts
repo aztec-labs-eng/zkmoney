@@ -6,7 +6,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { ObsidionWallet, TokenContract } from "../../src"
+import { ObsidionWalletTest, TokenContract } from "../../src"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/Dripper"
 import { TokenContractArtifact } from "@defi-wonderland/aztec-standards/current/artifacts/Token"
@@ -22,7 +22,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 describe("Dripper", () => {
   let node: AztecNode
-  let aztecWallet: ObsidionWallet
+  let aztecWallet: ObsidionWalletTest
   let userAccount: BaseAccount
   let deployerAccount: BaseAccount
   let recipientAccount: BaseAccount
@@ -45,7 +45,7 @@ describe("Dripper", () => {
 
   beforeAll(async () => {
     node = await createAztecNode(SANDBOX_URL)
-    aztecWallet = await ObsidionWallet.create(node)
+    aztecWallet = await ObsidionWalletTest.create(node)
     const accountData = await getInitialTestAccountsData()
     userAccount = await (
       await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)

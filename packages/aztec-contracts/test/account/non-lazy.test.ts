@@ -12,7 +12,7 @@ import { PXE } from "@aztec/pxe/server"
 import {
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
-  ObsidionWallet,
+  ObsidionWalletTest,
   EcdsaKAuthenticator,
   ObsidionAccountEntrypoint,
 } from "../../src/obsidion"
@@ -43,6 +43,7 @@ import {
   getContractService,
   mintTokensToPrivate,
   profile,
+  setupTest,
   shouldProfile,
 } from "../../test/utils/index.js"
 import { getSponsoredFeePaymentMethod } from "../../src"
@@ -74,7 +75,7 @@ let secondEcdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 let secondEcdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 
-let obsidionWallet: ObsidionWallet
+let obsidionWallet: ObsidionWalletTest
 let obsidionAccount: ObsidionAccount
 
 let secretKey: Fr
@@ -82,36 +83,27 @@ let salt: Salt
 
 describe("E2E obsidion account tests of non-lazy mode with a new authenticator", () => {
   beforeAll(async () => {
-    node = createAztecNodeClient(SANDBOX_URL)
+    const {
+      node: _node,
+      pxe: _pxe,
+      wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      feePaymentMethod: _feePaymentMethod,
+      deployOptions: _deployOptions,
+    } = await setupTest(false)
 
-    obsidionWallet = await ObsidionWallet.create(node)
-    const accountData = (await getInitialTestAccountsData())[0]
-    const prefundedAccount = await obsidionWallet.createSchnorrAccount(
-      accountData.secret,
-      accountData.salt,
-    )
-
-    deployer = await prefundedAccount.getAccount()
-
-    console.log("deployer address: ", deployer.getAddress().toString())
-
-    contractService = await getContractService(obsidionWallet)
-
-    pxe = obsidionWallet.pxe
-
-    const deployerContractMetadata = await pxe.getContractMetadata(prefundedAccount.address)
-    console.log("deployerContractMetadata: ", deployerContractMetadata)
+    node = _node
+    pxe = _pxe
+    obsidionWallet = wallet
+    deployer = _accounts[0]
+    contractService = _contractService
+    feePaymentMethod = _feePaymentMethod
+    deployOption = _deployOptions
 
     // Create ECDSA K256 service and register with wallet
     ecdsaK256Service = createEcdsaK256AuthenticatorService(obsidionWallet, deployer)
     obsidionWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
-
-    feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
-    deployOption = {
-      from: deployer.getAddress(),
-      fee: { paymentMethod: feePaymentMethod },
-      skipInstancePublication: false,
-    }
 
     console.log("deploying ecdsa authenticator contract via service...")
     // Deploy module via service
@@ -907,7 +899,7 @@ class TamperedCapsuleEntrypoint extends ObsidionAccountEntrypoint {
 describe("Assertion coverage (non-lazy)", () => {
   // Isolated test state for this suite
   let localNode: AztecNode
-  let localWallet: ObsidionWallet
+  let localWallet: ObsidionWalletTest
   let localPxe: PXE
   let localContractService: ContractService
   let localFeePaymentMethod: SponsoredFeePaymentMethod
@@ -932,7 +924,7 @@ describe("Assertion coverage (non-lazy)", () => {
   beforeAll(async () => {
     // 1. Create wallet and deployer
     localNode = createAztecNodeClient(SANDBOX_URL)
-    localWallet = await ObsidionWallet.create(localNode)
+    localWallet = await ObsidionWalletTest.create(localNode)
     const accountData = (await getInitialTestAccountsData())[0]
     const prefundedAccount = await localWallet.createSchnorrAccount(
       accountData.secret,

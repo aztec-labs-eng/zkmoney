@@ -14,7 +14,7 @@ import {
   WebAuthnAuthenticatorService,
   padDeploymentArgs,
   sendEmptyTxs,
-  ObsidionWallet,
+  ObsidionWalletTest,
   DEFAULT_CONTRACTS,
   getSponsoredFeePaymentMethod,
 } from "../../src"
@@ -28,7 +28,7 @@ describe("WebAuthn Authenticator", () => {
   let contractService: ContractService
   let node: AztecNode
 
-  let obsidionWallet: ObsidionWallet
+  let obsidionWallet: ObsidionWalletTest
   let webauthnAuthenticatorService: WebAuthnAuthenticatorService
   let authenticatorAddress: AztecAddress | undefined
   let eventHandler: IEventHandler
@@ -42,7 +42,7 @@ describe("WebAuthn Authenticator", () => {
   beforeAll(async () => {
     node = createAztecNodeClient(SANDBOX_URL)
 
-    obsidionWallet = await ObsidionWallet.create(node)
+    obsidionWallet = await ObsidionWalletTest.create(node)
     const accountData = (await getInitialTestAccountsData())[0]
     const prefundedAccount = await obsidionWallet.createSchnorrAccount(
       accountData.secret,

@@ -1,19 +1,17 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { TxStatus } from "@aztec/aztec.js/tx"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
-import { BaseAccount, Salt } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { PXE } from "@aztec/pxe/server"
-
 import {
   EcdsaKAuthenticator,
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
-  ObsidionWallet,
+  ObsidionWalletTest,
 } from "../../src/obsidion"
 import { ContractService } from "../../src/services/contractService"
 import {
@@ -21,15 +19,7 @@ import {
   type EcdsaK256AuthenticatorService,
 } from "../../src/services/EcdsaK256AuthenticatorService.js"
 import { EcdsaK256ModuleContract, TokenContract } from "../../src/artifacts/index.js"
-import {
-  SANDBOX_URL,
-  TIMEOUT,
-  deployToken,
-  getContractService,
-  profile,
-  shouldProfile,
-} from "../../test/utils/index.js"
-import { getSponsoredFeePaymentMethod } from "../../src"
+import { TIMEOUT, deployToken, profile, shouldProfile } from "../../test/utils/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
@@ -37,6 +27,7 @@ import {
   deployDepositContract,
   deployEcdsaAuthenticatorContract,
 } from "./utils"
+import { setupTest } from "../utils/helper.js"
 
 // pnpm test test/account/lazy.test.ts
 
@@ -54,44 +45,33 @@ let ecdsaK256Service: EcdsaK256AuthenticatorService
 let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
 let ecdsaAuthWitnessProvider: ObsidionAuthenticatorInterface
 
-let obsidionWallet: ObsidionWallet
+let obsidionWallet: ObsidionWalletTest
 let obsidionAccount: ObsidionAccount
 
 let secretKey: Fr
-let salt: Salt
 let ecdsaSigningKey: Buffer
 
 beforeAll(async () => {
-  node = createAztecNodeClient(SANDBOX_URL)
+  const {
+    node: _node,
+    pxe: _pxe,
+    wallet,
+    accounts: _accounts,
+    contractService: _contractService,
+    feePaymentMethod: _feePaymentMethod,
+    deployOptions: _deployOptions,
+  } = await setupTest(false)
 
-  obsidionWallet = await ObsidionWallet.create(node)
-  const accountData = (await getInitialTestAccountsData())[0]
-  const prefundedAccount = await obsidionWallet.createSchnorrAccount(
-    accountData.secret,
-    accountData.salt,
-  )
+  node = _node
+  pxe = _pxe
+  obsidionWallet = wallet
+  deployer = _accounts[0]
+  contractService = _contractService
+  feePaymentMethod = _feePaymentMethod
+  deployOption = _deployOptions
 
-  deployer = await prefundedAccount.getAccount()
-
-  console.log("deployer address: ", deployer.getAddress().toString())
-
-  contractService = await getContractService(obsidionWallet)
-
-  pxe = obsidionWallet.pxe
-
-  const deployerContractMetadata = await pxe.getContractMetadata(prefundedAccount.address)
-  console.log("deployerContractMetadata: ", deployerContractMetadata)
-
-  // Create ECDSA K256 service and register with wallet
   ecdsaK256Service = createEcdsaK256AuthenticatorService(obsidionWallet, deployer)
   obsidionWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
-
-  feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
-  deployOption = {
-    from: deployer.getAddress(),
-    fee: { paymentMethod: feePaymentMethod },
-    skipInstancePublication: false,
-  }
 
   console.log("deploying ecdsa authenticator contract via service...")
   // Deploy module via service

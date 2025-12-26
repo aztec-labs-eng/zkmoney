@@ -3,8 +3,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { AztecNode } from "@aztec/aztec.js/node"
 import { PXE } from "@aztec/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
@@ -12,15 +11,10 @@ import path from "path"
 import {
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
-  ObsidionWallet,
+  ObsidionWalletTest,
   RecoveryInstallArgs,
 } from "../../src/obsidion/index.js"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  getSponsoredFeePaymentMethod,
-  RecoveryNote,
-} from "../../src/index.js"
+import { ContractService, DEFAULT_CONTRACTS, RecoveryNote } from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
@@ -35,14 +29,13 @@ import {
 } from "../../src/artifacts/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import {
-  SANDBOX_URL,
   TIMEOUT,
-  getContractService,
   loadKeyPairs,
   generateJwks,
   generateJwt,
   setupFetchInterceptor,
   restoreFetch,
+  setupTest,
 } from "../utils/index.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
 import {
@@ -79,7 +72,7 @@ let emailRegistryContract: EmailRegistryContract
 let emailRegistryService: EmailRegistryService
 
 // Obsidion Account
-let obsidionWallet: ObsidionWallet
+let obsidionWallet: ObsidionWalletTest
 let obsidionAccount: ObsidionAccount
 let secretKey: Fr
 
@@ -159,31 +152,28 @@ describe("E2E Recovery Module Tests", () => {
     // =========================================================================
     // Aztec Setup
     // =========================================================================
-    node = createAztecNodeClient(SANDBOX_URL)
-    obsidionWallet = await ObsidionWallet.create(node)
 
-    const accountData = (await getInitialTestAccountsData())[0]
-    const prefundedAccount = await obsidionWallet.createSchnorrAccount(
-      accountData.secret,
-      accountData.salt,
-    )
+    const {
+      node: _node,
+      pxe: _pxe,
+      wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      feePaymentMethod: _feePaymentMethod,
+      deployOptions: _deployOptions,
+    } = await setupTest(false)
 
-    deployer = await prefundedAccount.getAccount()
-    console.log("deployer address:", deployer.getAddress().toString())
-
-    contractService = await getContractService(obsidionWallet)
-    pxe = obsidionWallet.pxe
+    node = _node
+    pxe = _pxe
+    obsidionWallet = wallet
+    deployer = _accounts[0]
+    contractService = _contractService
+    feePaymentMethod = _feePaymentMethod
+    deployOption = _deployOptions
 
     // Setup ECDSA K256 authenticator service
     ecdsaK256Service = createEcdsaK256AuthenticatorService(obsidionWallet, deployer)
     obsidionWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
-
-    feePaymentMethod = await getSponsoredFeePaymentMethod(pxe)
-    deployOption = {
-      from: deployer.getAddress(),
-      fee: { paymentMethod: feePaymentMethod },
-      skipInstancePublication: false,
-    }
 
     // Deploy ECDSA authenticator module
     console.log("deploying ECDSA authenticator contract...")
@@ -230,8 +220,6 @@ describe("E2E Recovery Module Tests", () => {
       console.log("JWT processed successfully for email:", TEST_EMAIL)
     })
 
-    return
-
     it("deploys MpkJwtRecoveryModule contract with configurable delays", async () => {
       console.log("deploying MpkJwtRecoveryModule contract...")
 
@@ -261,8 +249,6 @@ describe("E2E Recovery Module Tests", () => {
       expect(recoveryModuleContract.address).toBeDefined()
     })
   })
-
-  return
 
   describe("Obsidion Account Setup", () => {
     it("creates Obsidion account with ECDSA authenticator (lazy mode)", async () => {

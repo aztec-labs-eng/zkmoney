@@ -1,11 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { formatUnits, parseUnits } from "viem"
 import {
   EcdsaKAuthenticator,
@@ -17,16 +16,16 @@ import {
   TokenService,
   Visibility,
 } from "../../src/index.js"
-import { getContractService, getSponsoredFeePaymentMethod } from "../utils"
+import { setupTest } from "../utils"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 describe("TokenService", () => {
   let node: AztecNode
-  let aztecWallet: ObsidionWallet
+  let wallet: ObsidionWalletTest
   let contractService: ContractService
   let tokenService: TokenService
   let paymentMethod: SponsoredFeePaymentMethod
@@ -40,46 +39,32 @@ describe("TokenService", () => {
   let tokenDecimals: number
   let options: SendInteractionOptions
 
-  const SANDBOX_URL = "http://localhost:8080"
   const mintAmount = "1000"
   const smallTransferAmount = "25"
   const mediumTransferAmount = "50"
 
   beforeAll(async () => {
-    node = createAztecNodeClient(SANDBOX_URL)
+    const {
+      node: _node,
+      pxe: _pxe,
+      wallet: _wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      feePaymentMethod: _feePaymentMethod,
+      deployOptions: _deployOptions,
+    } = await setupTest(false)
 
-    aztecWallet = await ObsidionWallet.create(node)
-    const accountData = await getInitialTestAccountsData()
-    userAccount = await (
-      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
-    ).getAccount()
-
-    deployerAccount = await (
-      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
-    ).getAccount()
-
-    recipientAccount = await (
-      await aztecWallet.createSchnorrAccount(accountData[2].secret, accountData[2].salt)
-    ).getAccount()
-
-    contractService = await getContractService(aztecWallet)
+    node = _node
+    wallet = _wallet
+    deployerAccount = _accounts[0]
+    recipientAccount = _accounts[1]
+    userAccount = _accounts[2]
+    contractService = _contractService
+    paymentMethod = _feePaymentMethod
+    options = _deployOptions
 
     //new token transaction service
-    tokenService = await TokenService.create(aztecWallet, userAccount)
-
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
-    })
-
-    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
-
-    options = {
-      from: deployerAccount.getAddress(),
-      fee: {
-        gasSettings,
-        paymentMethod,
-      },
-    }
+    tokenService = await TokenService.create(wallet, userAccount)
   })
 
   it("should deploy a token", async () => {
@@ -603,7 +588,7 @@ describe("TokenService", () => {
   describe("Additional coverage tests", () => {
     it("should handle error when getting balances for invalid token", async () => {
       // Create a new TokenService without initializing contractService
-      const tempService = await TokenService.create(aztecWallet, userAccount)
+      const tempService = await TokenService.create(wallet, userAccount)
 
       // Test error handling in getBalances
       const nonExistentAddress = await AztecAddress.random()
@@ -628,7 +613,7 @@ describe("TokenService", () => {
 
     it("should set contract service", async () => {
       // Create a new service without contractService)
-      const tempService = await TokenService.create(aztecWallet, userAccount)
+      const tempService = await TokenService.create(wallet, userAccount)
 
       // Now try to use a method that requires contractService
       const tokenInfo = await tempService.fetchTokenInformation(tokenContract.address.toString())
@@ -787,7 +772,7 @@ describe("TokenService", () => {
 
     beforeAll(async () => {
       // Get the payment method for obsidion tests
-      obsidionPaymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
+      obsidionPaymentMethod = paymentMethod
 
       const preartifact = await import(
         "../../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
@@ -796,7 +781,7 @@ describe("TokenService", () => {
 
       // Deploy the authenticator contract first
       ecdsaAuthenticatorContract = (
-        await EcdsaK256ModuleContract.deploy(aztecWallet, artifact)
+        await EcdsaK256ModuleContract.deploy(wallet, artifact)
           .send({
             from: deployerAccount.getAddress(),
             fee: { paymentMethod: obsidionPaymentMethod },
@@ -817,19 +802,12 @@ describe("TokenService", () => {
 
       // Create a random secret key and salt
       const secretKey = Fr.random()
-
-      const salt = await ecdsaAuthWitnessProvider.getSalt()
-
       // Create the obsidion account wallet
-      // obsidionAccountService = new ObsidionAccountService(aztecWallet)
-      obsidionAccount = await aztecWallet.createObsidionAccount(
-        secretKey,
-        ecdsaAuthWitnessProvider,
-        { salt },
-      )
+      // obsidionAccountService = new ObsidionAccountService(wallet)
+      obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
 
       const gasSettings = GasSettings.default({
-        maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
+        maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
       })
       options = {
         from: obsidionAccount.getAddress(),
@@ -842,7 +820,7 @@ describe("TokenService", () => {
       console.log("Obsidion Account: ", obsidionAccount.getAddress().toString())
 
       // Create a token transaction service using the obsidion account
-      obsidionAccountTokenService = await TokenService.create(aztecWallet, obsidionAccount)
+      obsidionAccountTokenService = await TokenService.create(wallet, obsidionAccount)
 
       // Deploy a token contract using the obsidion account for testing
       usdcContract = (await tokenService.deployToken(
@@ -865,7 +843,7 @@ describe("TokenService", () => {
 
       // Mint some tokens to the obsidion account
       await usdcContract
-        .withWallet(aztecWallet)
+        .withWallet(wallet)
         .methods.mint_to_public(
           obsidionAccount.getAddress(),
           parseUnits(mintAmount, tokenDecimalsnew),

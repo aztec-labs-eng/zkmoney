@@ -1,4 +1,4 @@
-import { TestWallet } from "@aztec/test-wallet/server"
+import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -19,17 +19,20 @@ import {
   ObsidionAccountContractManager,
   ValidationMode,
 } from "../obsidion/index.js"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
+import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Aliased } from "@aztec/aztec.js/wallet"
-import { BaseAccount, Salt } from "@aztec/aztec.js/account"
+import { Account, BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls } from "../utils/index.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
+import { getStubAccountContractArtifact, createStubAccount } from "@aztec/accounts/stub/lazy"
+import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -43,12 +46,14 @@ export type GetObsidionAccountWalletOptions = {
 
 /**
  * ObsidionWallet is a wallet that can be used to interact with the Obsidion protocol.
- * TEMP: It extends the TestWallet class (FOR NOW) from the aztec-test-wallet package.
+ * It extends BaseWallet for production-ready behavior.
  * It acts as a wrapper to the PXE and AztecNode.
  * It also serves as account factory and manager.
- * It also serves as autehtnicator service registry,
+ * It also serves as authenticator service registry.
  */
-export class ObsidionWallet extends TestWallet {
+export class ObsidionWallet extends BaseWallet {
+  // Internal account registry (private for encapsulation)
+  private accounts: Map<string, Account> = new Map()
   // Service registry for authenticator services
   private authenticatorServices: Map<AUTH_TYPE, ObsidionAuthenticatorService> = new Map()
   // Service registry for recovery module services (opt-in)
@@ -119,10 +124,22 @@ export class ObsidionWallet extends TestWallet {
     return new ObsidionWallet(pxe, node)
   }
 
+  /**
+   * Add a single account to the wallet's internal registry.
+   * Use this for ObsidionAccount instances created via createObsidionAccount()
+   * or getObsidionAccountWallet().
+   *
+   * Note: For bulk adding non-Obsidion accounts (e.g., standard Schnorr accounts for
+   * deployer/FPC purposes), use setAccounts() instead.
+   */
+  protected addAccount(address: AztecAddress, account: Account): void {
+    this.accounts.set(address.toString(), account)
+  }
+
   // TODO: this is a temporary
   // Needed to add non-obsidion accounts to the wallet, e.g. obsiidon deployer fpc
   // having separate wallets for diff types of accounts didnt work somehow.
-  // This will be gone after we move obsidiion deploye rfpc to server.
+  // This will be gone after we move obsidiion deployer fpc to server.
   async setAccounts(accounts: BaseAccount[]) {
     for (const account of accounts) {
       this.accounts.set(account.getAddress().toString(), account)
@@ -169,7 +186,7 @@ export class ObsidionWallet extends TestWallet {
     )
 
     console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
-    this.accounts.set(accountContractManager.address.toString(), obsidionAccount)
+    this.addAccount(accountContractManager.address, obsidionAccount)
 
     return obsidionAccount
   }
@@ -215,7 +232,7 @@ export class ObsidionWallet extends TestWallet {
 
     console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
 
-    this.accounts.set(accountContractManager.address.toString(), obsidionAccount)
+    this.addAccount(accountContractManager.address, obsidionAccount)
     return obsidionAccount
   }
 
@@ -248,10 +265,16 @@ export class ObsidionWallet extends TestWallet {
     return options
   }
 
-  public async getAccountFromAddress(address: AztecAddress): Promise<BaseAccount> {
+  /**
+   * Get an account from the wallet's internal registry by address.
+   * Required by BaseWallet abstract class.
+   */
+  protected async getAccountFromAddress(address: AztecAddress): Promise<Account> {
     const account = this.accounts.get(address.toString())
-    assert(account, "Account not found for address")
-    return account as BaseAccount
+    if (!account) {
+      throw new Error(`Account not found in wallet for address: ${address}`)
+    }
+    return account
   }
 
   public async getAccounts(): Promise<Aliased<AztecAddress>[]> {
@@ -304,9 +327,68 @@ export class ObsidionWallet extends TestWallet {
     return returnValues
   }
 
-  private _nodeInfo = lazyValue(async () => {
+  /**
+   * Creates fake account data for simulation purposes.
+   * Uses stub accounts to simulate transactions without requiring actual account keys.
+   */
+  private async getFakeAccountDataFor(address: AztecAddress) {
+    const chainInfo = await this.getChainInfo()
+    const originalAccount = await this.getAccountFromAddress(address)
+    const originalAddress = await originalAccount.getCompleteAddress()
+    const { contractInstance } = await this.pxe.getContractMetadata(originalAddress.address)
+    if (!contractInstance) {
+      throw new Error(`No contract instance found for address: ${originalAddress.address}`)
+    }
+    const stubAccount = createStubAccount(originalAddress, chainInfo)
+    const StubAccountContractArtifact = await getStubAccountContractArtifact()
+    const instance = await getContractInstanceFromInstantiationParams(StubAccountContractArtifact, {
+      salt: Fr.random(),
+    })
+    return { account: stubAccount, instance, artifact: StubAccountContractArtifact }
+  }
+
+  /**
+   * Simulates a transaction using stub accounts for production-ready behavior.
+   * Always uses stub accounts to ensure consistent simulation without exposing keys.
+   */
+  override async simulateTx(
+    executionPayload: ExecutionPayload,
+    opts: SimulateInteractionOptions,
+  ): Promise<TxSimulationResult> {
+    const feeOptions = opts.fee?.estimateGas
+      ? await this.completeFeeOptionsForEstimation(
+          opts.from,
+          executionPayload.feePayer,
+          opts.fee?.gasSettings,
+        )
+      : await this.completeFeeOptions(opts.from, executionPayload.feePayer, opts.fee?.gasSettings)
+    const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
+    const executionOptions: DefaultAccountEntrypointOptions = {
+      txNonce: Fr.random(),
+      cancellable: this.cancellableTransactions,
+      feePaymentMethodOptions: feeOptions.accountFeePaymentMethodOptions,
+    }
+    const finalPayload = feeExecutionPayload
+      ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
+      : executionPayload
+    const { account, instance, artifact } = await this.getFakeAccountDataFor(opts.from)
+    const txRequest = await account.createTxExecutionRequest(
+      finalPayload,
+      feeOptions.gasSettings,
+      executionOptions,
+    )
+    const contractOverrides = { [opts.from.toString()]: { instance, artifact } }
+    return this.pxe.simulateTx(txRequest, true, true, true, { contracts: contractOverrides })
+  }
+
+  // private _nodeInfo = lazyValue(async () => {
+  //   const info = await this.aztecNode.getNodeInfo()
+  //   const blockHeader = (await this.aztecNode.getBlockHeader())!
+  //   return { info, blockHeader }
+  // })
+  private async _nodeInfo() {
     const info = await this.aztecNode.getNodeInfo()
     const blockHeader = (await this.aztecNode.getBlockHeader())!
     return { info, blockHeader }
-  })
+  }
 }

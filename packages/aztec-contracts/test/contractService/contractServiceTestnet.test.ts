@@ -712,9 +712,9 @@ describe("Contract Service Tests", () => {
   })
 
   // skip due to (probably-)outdated zkpassport deps and type compatibility issues
-  // TODO: This test needs to be refactored to use ObsidionWallet pattern
+  // TODO: This test needs to be refactored to use ObsidionWalletTest pattern
   // The createAccount helper expects a Wallet, not a PXE. This test needs to use
-  // ObsidionWallet.create(sandboxNode) and createSchnorrAccount pattern instead.
+  // ObsidionWalletTest.create(sandboxNode) and createSchnorrAccount pattern instead.
   it.skip("makes an account and deploys the identity registry", async () => {
     // This test is skipped and needs refactoring to work with the new type system
     const activeNetwork = contractService.getActiveNetwork()
@@ -733,7 +733,7 @@ describe("Contract Service Tests", () => {
     console.log("identityRegistryPublicKeys", identityRegistryPublicKeys)
     console.log("artifact loaded:", artifact.name)
 
-    // Test is skipped - needs refactoring to use ObsidionWallet pattern
+    // Test is skipped - needs refactoring to use ObsidionWalletTest pattern
     expect(true).toBe(true)
   })
 

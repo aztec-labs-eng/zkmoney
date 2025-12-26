@@ -1,6 +1,7 @@
 export * from "./ObsidionAccount.js"
 export * from "./authenticators/index.js"
 export * from "./ObsidionWallet.js"
+export * from "./ObsidionWalletTest.js"
 export * from "./ObsidionAccountEntrypoint.js"
 export * from "./recovery/index.js"
 export * from "./ObsidionAccountContractManager.js"

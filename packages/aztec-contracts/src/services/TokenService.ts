@@ -888,31 +888,11 @@ export class TokenService extends EventEmitter {
         throw new Error("Token instance not found")
       }
 
-      // Check if the user wallet is AccountWallet or regular AccountWallet
-      if (userAccount instanceof ObsidionAccount) {
-        // For AccountWallet, use simulatePublicCall
-        const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
-
-        const args = [userAddress.toField()]
-        const functionSignature = "balance_of_public((Field))"
-
-        const rawPublicBalance = BigInt(
-          (
-            await simulatePublicCall(this.wallet, artifact, functionSignature, tokenAddress, args)
-          ).toString(),
-        )
-
-        console.log("rawPublicBalance in getPublicBalance: ", rawPublicBalance)
-        return rawPublicBalance
-      } else {
-        // For regular AccountWallet, use contract instance directly
-        const rawPublicBalance = await tokenInstance.methods
-          .balance_of_public(userAddress)
-          .simulate({
-            from: userAccount.getAddress(),
-          })
-        return BigInt(rawPublicBalance.toString())
-      }
+      // For regular AccountWallet, use contract instance directly
+      const rawPublicBalance = await tokenInstance.methods.balance_of_public(userAddress).simulate({
+        from: userAccount.getAddress(),
+      })
+      return BigInt(rawPublicBalance.toString())
     } catch (error) {
       console.error(`Error fetching public balance for token ${tokenAddress.toString()}:`, error)
       throw error

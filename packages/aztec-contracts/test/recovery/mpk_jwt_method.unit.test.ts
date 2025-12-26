@@ -14,10 +14,7 @@ import {
 } from "../../src/utils/constants.js"
 import type { RecoveryInstallArgs } from "../../src/obsidion/recovery/types.js"
 import { MpkJwtRecoveryModuleService } from "../../src/services/MpkJwtRecoveryModuleService.js"
-import { getContractService } from "../utils/helper.js"
-import { SANDBOX_URL } from "../utils/constants.js"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { ObsidionWallet } from "../../src/index.js"
+import { setupTest } from "../utils/helper.js"
 
 function makeDummyJwtInput() {
   const headerAndPayloadBytes = Array.from(new Uint8Array([1, 2, 3, 4]))
@@ -46,9 +43,7 @@ function createMockService(): MpkJwtRecoveryModuleService {
 describe("MpkJwtRecoveryModuleService (unit)", async () => {
   let service: MpkJwtRecoveryModuleService
 
-  const node = createAztecNodeClient(SANDBOX_URL)
-  const wallet = await ObsidionWallet.create(node)
-  await getContractService(wallet)
+  await setupTest()
 
   beforeEach(() => {
     service = createMockService()

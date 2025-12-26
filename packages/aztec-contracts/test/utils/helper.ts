@@ -21,14 +21,17 @@ import {
   getSponsoredFeePaymentMethod,
   IContractServiceStorage,
   NodeContractServiceStorage,
-  ObsidionWallet,
   TokenContract,
+  CONTRACT_SERVICE_VERSION,
 } from "../../src/index.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 import { createPXE, getPXEConfig, PXE } from "@aztec/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { GasSettings } from "@aztec/stdlib/gas"
+import { SANDBOX_URL } from "./constants.js"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 dotenv.config()
 
 // Local imports
@@ -56,8 +59,71 @@ const getDripperArtifact = async () => {
   return artifact
 }
 
+export const setupTest = async (
+  // disable this if you test obsidion account's entrypoint logic
+  simulatedSimulations: boolean = true,
+): Promise<{
+  node: AztecNode
+  pxe: PXE
+  wallet: ObsidionWalletTest
+  accounts: AccountWithSecretKey[]
+  contractService: ContractService
+  feePaymentMethod: SponsoredFeePaymentMethod
+  deployOptions: DeployOptions
+}> => {
+  const node = createAztecNodeClient(SANDBOX_URL)
+  const wallet = await ObsidionWalletTest.create(node)
+  if (simulatedSimulations) {
+    wallet.enableSimulatedSimulations()
+  }
+  const accountsData = await getInitialTestAccountsData()
+  const accounts = await Promise.all(
+    accountsData.map(async (accountData) => {
+      const account = await (
+        await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
+      ).getAccount()
+      await wallet.setAccounts([account])
+      return account
+    }),
+  )
+
+  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+
+  // clear the contract service instance if exits
+  ContractService.resetInstance()
+
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
+    useHardcodedArtifact: isLocalArtifact,
+    useLocalArtifactForToken: isLocalArtifact,
+  })
+
+  const sponsoredFPCInstance = await getSponsoredFPCInstance()
+
+  console.log("registering sponsored fpc contract...")
+  await wallet.pxe.registerContract({
+    instance: sponsoredFPCInstance,
+    artifact: SponsoredFPCContractArtifact,
+  })
+
+  const feePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
+  return {
+    node,
+    pxe: wallet.pxe,
+    wallet,
+    accounts,
+    contractService,
+    feePaymentMethod,
+    deployOptions: {
+      from: accounts[0].getAddress(),
+      fee: { paymentMethod: feePaymentMethod },
+    },
+  }
+}
+
 export const getContractService = async (
-  wallet: ObsidionWallet,
+  wallet: ObsidionWalletTest,
   obsidionDeployerFPC?: AztecAddress,
 ) => {
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"

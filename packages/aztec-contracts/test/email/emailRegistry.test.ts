@@ -17,7 +17,7 @@ import { getSponsoredFeePaymentMethod } from "../../src"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionAccount, ObsidionWallet } from "../../src/obsidion"
+import { ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion"
 import {
   bytesToFields,
   emailToFixedByteArray,
@@ -80,7 +80,7 @@ const BACKEND_URL = "http://localhost:5010/email"
 
 describe("EmailRegistryContract", () => {
   // let pxe: PXE
-  let aztecWallet: ObsidionWallet
+  let aztecWallet: ObsidionWalletTest
   let emailRegistryContract: EmailRegistryContract
   let userAccount: AccountWithSecretKey
   let deployerAccount: AccountWithSecretKey
@@ -177,7 +177,7 @@ describe("EmailRegistryContract", () => {
 
     // pxe = createPXEClient(SANDBOX_URL)
     node = await createAztecNode(SANDBOX_URL)
-    aztecWallet = await ObsidionWallet.create(node)
+    aztecWallet = await ObsidionWalletTest.create(node)
     const accountData = await getInitialTestAccountsData()
 
     userAccount = await (
