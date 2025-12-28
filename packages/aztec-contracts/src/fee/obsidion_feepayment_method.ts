@@ -13,7 +13,7 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
     /**
      * Address of the account that will pay the fee
      */
-    private sender: AztecAddress,
+    private paymentContract: AztecAddress,
 
     /**
      * Gas settings used to compute the maximum fee the user is willing to pay
@@ -26,7 +26,7 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
       [
         {
           name: "fee_entrypoint_private",
-          to: this.sender,
+          to: this.paymentContract,
           selector: await FunctionSelector.fromSignature("fee_entrypoint_private(u128,Field)"),
           type: FunctionType.PRIVATE,
           isStatic: false,
@@ -37,15 +37,17 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
       ] as FunctionCall[],
       [],
       [],
+      [],
+      this.paymentContract, // feePayer
     )
   }
 
-  getAsset() {
-    return Promise.resolve(ProtocolContractAddress.FeeJuice)
+  getAsset(): Promise<AztecAddress> {
+    throw new Error("Asset is not required for sponsored fpc.")
   }
 
   getFeePayer(): Promise<AztecAddress> {
-    return Promise.resolve(this.sender)
+    return Promise.resolve(this.paymentContract)
   }
 
   getGasSettings(): GasSettings | undefined {

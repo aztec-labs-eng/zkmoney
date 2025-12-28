@@ -15,6 +15,8 @@ export const DEFAULT_CONTRACTS = {
   USDC: "USDC",
   tokenDripper: "tokenDripper",
   accountEscrow: "accountEscrow",
+  sponsorFPC: "sponsorFPC",
+  fpcContract: "fpcContract",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -31,6 +33,8 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.tokenDripper,
   DEFAULT_CONTRACTS.accountEscrow,
+  DEFAULT_CONTRACTS.sponsorFPC,
+  DEFAULT_CONTRACTS.fpcContract,
 ] as const
 
 export const MYSC_CONTRACTS_DATA = {
