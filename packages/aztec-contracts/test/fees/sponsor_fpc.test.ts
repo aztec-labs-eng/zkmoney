@@ -41,11 +41,8 @@ import { GasSettings } from "@aztec/stdlib/gas"
 
 // goal here is to create the classes we need.
 
-const MONEYMONEY = 1000000000000000000000n
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1000x less than the amount the wallet has, so we can run the tests multiple times
-const MONEYMONEY_SANDBOX = 1000000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
-const NODE_URL = "http://localhost:8080"
 const L1_RPC_URL = "http://localhost:8545"
 
 describe("Sponsor FPC contract deployment", () => {
