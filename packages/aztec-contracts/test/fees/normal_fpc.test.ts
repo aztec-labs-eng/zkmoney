@@ -7,12 +7,15 @@ import { profile, shouldProfile } from "../../test/utils/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
+  FPCPaymentType,
+  FPCService,
   L1_CHAIN_ID,
   ObsidionWalletTest,
   sendEmptyTxs,
   TESTNET_TIMEOUT,
   TokenContract,
   TokenService,
+  Visibility,
 } from "../../src"
 import {
   ContractInstanceWithAddress,
@@ -36,6 +39,8 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { FPCContractArtifact } from "@aztec/noir-contracts.js/FPC"
 import { PublicFeePaymentMethod } from "../../src/fee/public_fee_payment_method.js"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { createPXE, getPXEConfig } from "@aztec/pxe/server"
 
 // only works with the wonderland token if we add the contact class to the allowlist.
 // this is no beuno.
@@ -80,6 +85,7 @@ describe("Normal FPC contract deployment", () => {
   let fpcAddress: AztecAddress
   let fpcInstance: ContractInstanceWithAddress | undefined
   let contractService: ContractService
+  let fpcService: FPCService
   let wallet: ObsidionWalletTest
   let l1RpcUrl: string
   let chainId: number
@@ -105,6 +111,16 @@ describe("Normal FPC contract deployment", () => {
 
     // create contract service instance
     contractService = ContractService.getInstance()
+
+    // create FPC service instance
+    fpcService = FPCService.getInstance(wallet, contractService)
+
+    const nodeUrl = "http://localhost:8080"
+    const pxePort = 8081
+
+    const aztecNode = createAztecNodeClient(nodeUrl)
+    const pxeConfig = { ...getPXEConfig(), port: pxePort }
+    const pxe = await createPXE(aztecNode, pxeConfig)
 
     // tokenService = await TokenService.create(_wallet, _accounts[0])
 
@@ -376,5 +392,51 @@ describe("Normal FPC contract deployment", () => {
       })
     console.log("fpc fee juice balance2: ", fpcFeeJuiceBalance2)
     expect(fpcFeeJuiceBalance2).toBeLessThan(fpcFeeJuiceBalance)
+  })
+
+  describe("deploying multiple FPC contracts", () => {
+    it("should deploy the USDC FPC contract", async () => {
+      const sendoptions = await wallet.createFeePaymentMethod(
+        Visibility.PRIVATE,
+        FPCPaymentType.USDC,
+        recipientAccount.getAddress(),
+      )
+
+      //deploy usdc token
+      const usdc = await deployToken(
+        wallet,
+        recipientAccount.getAddress(),
+        recipientAccount.getAddress(),
+        INITIAL_BALANCE,
+        undefined,
+        "USDC",
+        "USDC",
+        18n,
+        sendoptions,
+      )
+      expect(usdc).toBeDefined()
+    })
+
+    it("should deploy the EURC FPC contract using a public fee payment method", async () => {
+      const sendoptions = await wallet.createFeePaymentMethod(
+        Visibility.PUBLIC,
+        FPCPaymentType.USDC,
+        recipientAccount.getAddress(),
+      )
+
+      //deploy eurc token
+      const eurc = await deployToken(
+        wallet,
+        recipientAccount.getAddress(),
+        recipientAccount.getAddress(),
+        INITIAL_BALANCE,
+        undefined,
+        "EURC",
+        "EURC",
+        18n,
+        sendoptions,
+      )
+      expect(eurc).toBeDefined()
+    })
   })
 })
