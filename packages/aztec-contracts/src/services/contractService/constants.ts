@@ -54,6 +54,7 @@ export const MYSC_CONTRACTS_DATA = {
 export enum FPCPaymentType {
   USDC = "USDC",
   EURC = "EURC",
+  SPONSOR_FPC = "sponsorFPC",
 }
 
 /**

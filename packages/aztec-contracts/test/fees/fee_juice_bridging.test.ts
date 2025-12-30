@@ -169,7 +169,7 @@ describe("FeeJuiceBridgingService", () => {
       expect(bridgeResult.messageLeafIndex).toBeDefined()
 
       // Now claim it separately
-      await bridgingService.claim(bridgeResult, fpcAddress, deployerAccount)
+      await bridgingService.claim(bridgeResult, fpcAddress, deployerAccount.getAddress())
 
       const balance = await bridgingService.getL2Balance(fpcAddress, deployerAccount.getAddress())
       console.log("FPC balance after claim:", balance.toString())

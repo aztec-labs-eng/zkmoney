@@ -16,6 +16,7 @@ import { sendEmptyTxs } from "../utils/helper.js"
 import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -44,7 +45,7 @@ export interface BridgeFeeJuiceOptions {
   /** Timeout for waiting for message (default: 120s) */
   timeoutSeconds?: number
   /** Account to use for claiming (if different from recipient) */
-  claimAccount?: BaseAccount
+  claimAccount?: ObsidionAccount | BaseAccount
 }
 
 /**
@@ -255,12 +256,12 @@ export class FeeJuiceBridgingService {
    *
    * @param bridgeResult - Result from bridge()
    * @param recipient - L2 recipient address
-   * @param claimAccount - Account to use for claiming
+   * @param claimAddress - Account to use for claiming
    */
   async claim(
     bridgeResult: BridgeResult,
     recipient: AztecAddress,
-    claimAccount: BaseAccount,
+    claimAddress: AztecAddress,
   ): Promise<void> {
     await this.initialize()
 
@@ -272,13 +273,13 @@ export class FeeJuiceBridgingService {
       bridgeResult.claimSecret,
       bridgeResult.messageLeafIndex,
     )
-      .send({ from: claimAccount.getAddress() })
+      .send({ from: claimAddress })
       .wait()
 
     this.logger.info(`Claimed fee juice: ${tx.txHash.toString()}`)
 
     // Verify balance
-    const balance = await this.getL2Balance(recipient, claimAccount.getAddress())
+    const balance = await this.getL2Balance(recipient, claimAddress)
     this.logger.info(`New balance: ${balance}`)
   }
 
@@ -289,15 +290,20 @@ export class FeeJuiceBridgingService {
    * @param account - Account to use for bridging and claiming (optional, testing)
    * @returns Final L2 balance
    */
-  async bridgeAndClaim(options: BridgeFeeJuiceOptions, account?: BaseAccount): Promise<bigint> {
+  async bridgeAndClaim(
+    options: BridgeFeeJuiceOptions,
+    account?: ObsidionAccount | BaseAccount,
+  ): Promise<bigint> {
     const { recipient, claimAccount } = options
 
     if (!claimAccount) {
       throw new Error("claimAccount is required for bridgeAndClaim")
     }
-
+    if (!(account instanceof BaseAccount)) {
+      account = undefined
+    }
     const bridgeResult = await this.bridge(options, account)
-    await this.claim(bridgeResult, recipient, claimAccount)
+    await this.claim(bridgeResult, recipient, claimAccount.getAddress())
 
     return await this.getL2Balance(recipient, claimAccount.getAddress())
   }
