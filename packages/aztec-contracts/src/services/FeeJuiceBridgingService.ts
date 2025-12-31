@@ -52,8 +52,8 @@ export interface BridgeFeeJuiceOptions {
  * Options for creating fee payment method with claim
  */
 export interface FeePaymentWithClaimOptions {
-  /** Fee payer address */
-  feePayer: AztecAddress
+  /** Sender address */
+  sender: AztecAddress
   /** Bridge result containing claim info */
   bridgeResult: BridgeResult
   /** Custom gas settings */
@@ -218,7 +218,7 @@ export class FeeJuiceBridgingService {
    * @param options - Bridge options
    * @returns Bridge result with claim info
    */
-  async bridge(options: BridgeFeeJuiceOptions, account?: BaseAccount): Promise<BridgeResult> {
+  async bridge(options: BridgeFeeJuiceOptions, account?: AztecAddress): Promise<BridgeResult> {
     await this.initialize()
 
     const { amount, recipient, mint = false, timeoutSeconds = 120 } = options
@@ -232,7 +232,9 @@ export class FeeJuiceBridgingService {
 
     // Wait for message to be ready (send empty txs to advance blocks if needed)
     // This is needed for local testing
+    // do not need this on testnet/mainnet
     if (mint && account) {
+      console.log("sending empty txs to advance blocks")
       await sendEmptyTxs(this.wallet, account, 2)
     }
 
@@ -241,7 +243,7 @@ export class FeeJuiceBridgingService {
       forPublicConsumption: true,
     })
 
-    this.logger.info(`Message ready for claiming`)
+    // this.logger.info(`Message ready for claiming`)
 
     return {
       claimAmount: result.claimAmount,
@@ -258,13 +260,14 @@ export class FeeJuiceBridgingService {
    * @param recipient - L2 recipient address
    * @param claimAddress - Account to use for claiming
    */
+
+  // TODO: return a success here
   async claim(
     bridgeResult: BridgeResult,
     recipient: AztecAddress,
     claimAddress: AztecAddress,
+    noVerifyBalance: boolean = false,
   ): Promise<void> {
-    await this.initialize()
-
     this.logger.info(`Claiming ${bridgeResult.claimAmount} fee juice for ${recipient.toString()}`)
 
     const tx = await this.feeJuiceContract!.methods.claim(
@@ -276,11 +279,15 @@ export class FeeJuiceBridgingService {
       .send({ from: claimAddress })
       .wait()
 
+    // TODO: this will only work if they are already funded with fee juice, and if they need to top up we can just use the function with the claim
+    // so TLDR, this isn't very useful
     this.logger.info(`Claimed fee juice: ${tx.txHash.toString()}`)
 
     // Verify balance
-    const balance = await this.getL2Balance(recipient, claimAddress)
-    this.logger.info(`New balance: ${balance}`)
+    if (!noVerifyBalance) {
+      const balance = await this.getL2Balance(recipient, claimAddress)
+      this.logger.info(`New balance: ${balance}`)
+    }
   }
 
   /**
@@ -290,10 +297,7 @@ export class FeeJuiceBridgingService {
    * @param account - Account to use for bridging and claiming (optional, testing)
    * @returns Final L2 balance
    */
-  async bridgeAndClaim(
-    options: BridgeFeeJuiceOptions,
-    account?: ObsidionAccount | BaseAccount,
-  ): Promise<bigint> {
+  async bridgeAndClaim(options: BridgeFeeJuiceOptions, account?: AztecAddress): Promise<bigint> {
     const { recipient, claimAccount } = options
 
     if (!claimAccount) {
@@ -308,6 +312,8 @@ export class FeeJuiceBridgingService {
     return await this.getL2Balance(recipient, claimAccount.getAddress())
   }
 
+  // TODO: Some thoughts, once they have a claim, this is how they are going to have to "claim" le juice
+
   /**
    * Create a fee payment method that includes the claim
    * This allows claiming fee juice as part of a deployment transaction
@@ -318,7 +324,7 @@ export class FeeJuiceBridgingService {
   async createFeePaymentMethodWithClaim(
     options: FeePaymentWithClaimOptions,
   ): Promise<SendInteractionOptions> {
-    const { feePayer, bridgeResult, gasSettings } = options
+    const { sender, bridgeResult, gasSettings } = options
 
     const gas =
       gasSettings ||
@@ -327,9 +333,9 @@ export class FeeJuiceBridgingService {
       })
 
     return {
-      from: feePayer,
+      from: sender,
       fee: {
-        paymentMethod: new FeeJuicePaymentMethodWithClaim(feePayer, {
+        paymentMethod: new FeeJuicePaymentMethodWithClaim(sender, {
           claimAmount: bridgeResult.claimAmount,
           claimSecret: bridgeResult.claimSecret,
           messageLeafIndex: bridgeResult.messageLeafIndex,

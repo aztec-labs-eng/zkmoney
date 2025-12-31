@@ -162,7 +162,7 @@ describe("FPCService Integration Test", () => {
     it("should fund USDC FPC with fee juice", async () => {
       const result = await portalManager.bridgeTokensPublic(usdcFPCAddress, FEE_JUICE_AMOUNT, true)
 
-      await sendEmptyTxs(wallet, deployerAccount, 2)
+      await sendEmptyTxs(wallet, deployerAccount.getAddress(), 2)
 
       await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(result.messageHash), {
         timeoutSeconds: 120,
@@ -223,7 +223,7 @@ describe("FPCService Integration Test", () => {
     it("should fund EURC FPC with fee juice", async () => {
       const result = await portalManager.bridgeTokensPublic(eurcFPCAddress, FEE_JUICE_AMOUNT, true)
 
-      await sendEmptyTxs(wallet, deployerAccount, 2)
+      await sendEmptyTxs(wallet, deployerAccount.getAddress(), 2)
 
       await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(result.messageHash), {
         timeoutSeconds: 120,

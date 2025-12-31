@@ -41,6 +41,7 @@ describe("FeeJuiceBridgingService", () => {
     wallet = _wallet
 
     // Initialize FPC service
+    console.log("FPC SERVICE", FPCService)
     fpcService = FPCService.getInstance(wallet, _contractService)
 
     // Create L1 client from mnemonic
@@ -92,7 +93,7 @@ describe("FeeJuiceBridgingService", () => {
           claimAccount: deployerAccount,
           mint: true, // for local testing
         },
-        deployerAccount,
+        deployerAccount.getAddress(),
       )
 
       console.log("Deployer L2 balance after:", finalBalance.toString())
@@ -154,7 +155,7 @@ describe("FeeJuiceBridgingService", () => {
           recipient: fpcAddress,
           mint: true,
         },
-        deployerAccount,
+        deployerAccount.getAddress(),
       )
 
       console.log("Bridge result:", {
@@ -253,7 +254,7 @@ describe("FeeJuiceBridgingService", () => {
           recipient: newFPCAddress,
           mint: true,
         },
-        deployerAccount,
+        deployerAccount.getAddress(),
       )
 
       // Now create fee payment method with claim and use it
@@ -284,7 +285,7 @@ describe("FeeJuiceBridgingService", () => {
           claimAccount: deployerAccount,
           mint: true,
         },
-        deployerAccount,
+        deployerAccount.getAddress(),
       )
 
       // Bridge to recipient 2 - must mint full FEE_JUICE_AMOUNT
@@ -295,7 +296,7 @@ describe("FeeJuiceBridgingService", () => {
           claimAccount: deployerAccount,
           mint: true,
         },
-        deployerAccount,
+        deployerAccount.getAddress(),
       )
 
       const balance1After = await bridgingService.getL2Balance(recipient1, recipient1)

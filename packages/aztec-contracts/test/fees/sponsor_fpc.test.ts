@@ -161,7 +161,7 @@ describe("Sponsor FPC contract deployment", () => {
     messageLeafIndex = result.messageLeafIndex
 
     // send 2 empty transactions, this takes roughly 2 blocks
-    await sendEmptyTxs(wallet, deployerAccount, 2)
+    await sendEmptyTxs(wallet, deployerAccount.getAddress(), 2)
 
     await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageHash), {
       timeoutSeconds: 120,

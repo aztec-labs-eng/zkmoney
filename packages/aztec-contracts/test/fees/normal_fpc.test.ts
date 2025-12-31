@@ -81,10 +81,10 @@ describe("Normal FPC contract deployment", () => {
   let userAccount: BaseAccount
   let options: SendInteractionOptions
   let tokenService: TokenService
+  let contractService: ContractService
   let fpc: FPCContract
   let fpcAddress: AztecAddress
   let fpcInstance: ContractInstanceWithAddress | undefined
-  let contractService: ContractService
   let fpcService: FPCService
   let wallet: ObsidionWalletTest
   let l1RpcUrl: string
@@ -109,18 +109,13 @@ describe("Normal FPC contract deployment", () => {
       deployOptions: _deployOptions,
     } = await setupTest()
 
-    // create contract service instance
-    contractService = ContractService.getInstance()
+    // assign wallet first
+    wallet = _wallet
+    contractService = _contractService
 
     // create FPC service instance
-    fpcService = FPCService.getInstance(wallet, contractService)
-
-    const nodeUrl = "http://localhost:8080"
-    const pxePort = 8081
-
-    const aztecNode = createAztecNodeClient(nodeUrl)
-    const pxeConfig = { ...getPXEConfig(), port: pxePort }
-    const pxe = await createPXE(aztecNode, pxeConfig)
+    console.log("FPC SERVICE", FPCService)
+    fpcService = FPCService.getInstance(wallet, _contractService)
 
     // tokenService = await TokenService.create(_wallet, _accounts[0])
 
@@ -128,7 +123,6 @@ describe("Normal FPC contract deployment", () => {
     recipientAccount = _accounts[1]
     userAccount = _accounts[2]
     options = _deployOptions
-    wallet = _wallet
 
     const token = await deployToken(
       wallet,
@@ -228,7 +222,7 @@ describe("Normal FPC contract deployment", () => {
     const result = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
 
     // send 2 empty transactions, this takes roughly 2 blocks
-    await sendEmptyTxs(wallet, deployerAccount, 2)
+    await sendEmptyTxs(wallet, deployerAccount.getAddress(), 2)
 
     await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(result.messageHash), {
       timeoutSeconds: 120,
@@ -396,7 +390,7 @@ describe("Normal FPC contract deployment", () => {
 
   describe("deploying multiple FPC contracts", () => {
     it("should deploy the USDC FPC contract", async () => {
-      const sendoptions = await wallet.createFeePaymentMethod(
+      const sendoptions = await fpcService.createFeePaymentMethod(
         Visibility.PRIVATE,
         FPCPaymentType.USDC,
         recipientAccount.getAddress(),
@@ -418,7 +412,7 @@ describe("Normal FPC contract deployment", () => {
     })
 
     it("should deploy the EURC FPC contract using a public fee payment method", async () => {
-      const sendoptions = await wallet.createFeePaymentMethod(
+      const sendoptions = await fpcService.createFeePaymentMethod(
         Visibility.PUBLIC,
         FPCPaymentType.USDC,
         recipientAccount.getAddress(),

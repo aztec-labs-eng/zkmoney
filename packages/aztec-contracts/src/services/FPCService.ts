@@ -3,14 +3,15 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { FPCContract } from "../artifacts/FPC.js"
-import { ContractService, FPCPaymentType, DEFAULT_CONTRACTS } from "./index.js"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { ContractService, FPCPaymentType, DEFAULT_CONTRACTS, FPC } from "./index.js"
+import { ContractBase, DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PrivateFeePaymentMethod } from "../fee/private_fee_payment_method.js"
 import { PublicFeePaymentMethod } from "../fee/public_fee_payment_method.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { Visibility } from "../utils/enums.js"
+import { SponsorFPCContract } from "../artifacts/SponsorFPC.js"
 
 /**
  * Registered FPC contract details
@@ -257,6 +258,91 @@ export class FPCService {
   async hasFPC(paymentType: FPCPaymentType): Promise<boolean> {
     const address = await this.getFPCAddress(paymentType)
     return address !== undefined
+  }
+
+  /**
+   * Deploy a Sponsored FPC contract
+   * This FPC pays fees in fee juice without requiring user payment
+   *
+   * @param deployerAddress - Address deploying the contract
+   * @param deployOptions - Optional deployment options
+   * @param noDeploy - If true, only compute the address without deploying
+   * @returns Deployed Sponsored FPC contract details or just the address if noDeploy=true
+   */
+  async deploySponsoredFPC(
+    deployerAddress: AztecAddress,
+    deployOptions?: SendInteractionOptions,
+  ): Promise<RegisteredFPC | DeployMethod<SponsorFPCContract>> {
+    // Get the Sponsored FPC artifact from contract service
+    const artifact = await this.contractService.getArtifactForContract("sponsorFPC")
+
+    // Deploy the Sponsored FPC contract
+    const deployment = SponsorFPCContract.deploy(this.wallet, artifact)
+
+    const sponsorFpc = await deployment.send(deployOptions || { from: deployerAddress }).deployed()
+    const sponsorFpcAddress = sponsorFpc.address
+
+    console.log(`Sponsored FPC deployed: ${sponsorFpcAddress.toString()}`)
+
+    // Get the contract instance
+    const instance = await this.wallet.node.getContract(sponsorFpcAddress)
+    if (!instance) {
+      throw new Error(
+        `Failed to get contract instance for Sponsored FPC at ${sponsorFpcAddress.toString()}`,
+      )
+    }
+
+    // Register with PXE
+    await this.wallet.pxe.registerContract({
+      instance,
+      artifact,
+    })
+    await this.wallet.pxe.registerContractClass(artifact)
+
+    // Register with contract service for persistent storage
+    await this.contractService.registerFPCAddress(FPCPaymentType.SPONSOR_FPC, sponsorFpcAddress)
+
+    // Return the Sponsored FPC details
+    return {
+      address: sponsorFpcAddress,
+      assetAddress: AztecAddress.ZERO, // Sponsored FPC doesn't accept any asset
+      paymentType: FPCPaymentType.SPONSOR_FPC,
+      instance,
+      artifact,
+    }
+  }
+
+  /**
+   * Deploy a Sponsored FPC contract and claim fee juice in the same transaction
+   * This is more efficient than deploying then claiming separately
+   *
+   * @param deployerAddress - Address deploying the contract
+   * @param feePaymentOptions - Fee payment options that include the claim
+   * @returns Deployed Sponsored FPC contract details
+   */
+  async deploySponsoredFPCWithClaim(
+    fpcInstance: DeployMethod<SponsorFPCContract>,
+    feePaymentOptions: SendInteractionOptions,
+  ) {
+    // Get the Sponsored FPC artifact from contract service
+
+    const sponsorFpcAddress = (await fpcInstance.getInstance()).address
+    console.log(`Sponsor FPC address: ${sponsorFpcAddress.toString()}`)
+
+    // Create a deployment method using the instance's public keys to ensure it deploys to the same address
+    const deployment = await fpcInstance.send(feePaymentOptions).deployed()
+
+    // console.log(`Deploying Sponsored FPC with claim: ${deployment}`)
+
+    // // Register with contract service for persistent storage
+    // await this.contractService.registerFPCAddress(FPCPaymentType.SPONSOR_FPC, sponsorFpcAddress)
+
+    // Return the Sponsored FPC details
+    return {
+      address: sponsorFpcAddress,
+      paymentType: FPCPaymentType.SPONSOR_FPC,
+      instance: await fpcInstance.getInstance(),
+    }
   }
 
   /**
