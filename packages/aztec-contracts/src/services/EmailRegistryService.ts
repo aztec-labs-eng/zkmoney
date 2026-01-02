@@ -37,7 +37,7 @@ export class EmailRegistryService extends EventEmitter {
   private admin: BaseAccount
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
-  private emailRegistryAddress: AztecAddress | undefined
+  public emailRegistryAddress: AztecAddress | undefined
   private emailRegistryContract: EmailRegistryContract | undefined
   private contractRegistrationPromise: Promise<void> | null = null
 
