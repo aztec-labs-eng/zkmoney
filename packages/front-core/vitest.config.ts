@@ -6,6 +6,20 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
+    // Run tests sequentially to prevent React concurrent rendering issues
+    pool: "forks",
+    poolOptions: {
+      forks: {
+        singleFork: true,
+      },
+    },
+    // Limit concurrency to 1 to ensure tests run sequentially
+    maxConcurrency: 1,
+    environmentOptions: {
+      jsdom: {
+        resources: "usable",
+      },
+    },
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],

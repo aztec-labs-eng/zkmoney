@@ -3,24 +3,12 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Visibility, TokenService, TokenTransactionResult } from "@obsidion/sdk"
 import { TokenStorage } from "src/backend"
 import { Token } from "src/types"
+import { validateAddress, validateAmount } from "src/utils"
 
 export const useTokenAction = (tokenService: TokenService | null) => {
   const [sendTxHash, setSendTxHash] = useState<string | undefined>()
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | undefined>()
-
-  const validateAddress = (address: string): boolean => {
-    try {
-      AztecAddress.fromString(address)
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  const validateAmount = (amount: string): boolean => {
-    return !Number.isNaN(Number(amount)) && Number(amount) > 0
-  }
 
   const addToken = async (address: string) => {
     console.log("Adding token...", address)
@@ -89,7 +77,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       return sentTx
     } catch (err) {
       console.log("err: ", err)
-      setError("Something went wrong")
+      setError(err instanceof Error ? err.message : "Something went wrong")
     } finally {
       setIsLoading(false)
     }
