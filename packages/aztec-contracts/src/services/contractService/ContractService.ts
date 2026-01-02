@@ -340,7 +340,7 @@ export class ContractService {
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
     const hasContract = this.contracts
-      .filter((contract) => contract !== "obsidionAccount" && contract !== "accountEscrow")
+      .filter((contract) => contract !== "obsidionAccount" && contract !== "sendToEmail")
       .every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {

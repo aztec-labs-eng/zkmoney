@@ -110,7 +110,7 @@ contract SendToEmail {
         let amount = note.get_note().amount;
         let registry_address = note.get_note().registry_address;
 
-        assert(note.get_note().emailhash == emailhash, "emailhash does not match the note");
+        assert(note.get_note().emailhash == emailhash, "Incorrect Email to Claim Payment");
 
         // Transfer tokens to the sender
         Token::at(token_address).transfer_private_to_private(self.address, sender, amount, 0).call(

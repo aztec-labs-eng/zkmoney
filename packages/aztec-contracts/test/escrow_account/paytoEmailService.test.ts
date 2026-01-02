@@ -7,6 +7,7 @@ import path from "path"
 import {
   ContractService,
   EmailRegistryContract,
+  getSponsoredFeePaymentMethod,
   ObsidionAccount,
   ObsidionWalletTest,
   sendEmptyTxs,
@@ -21,7 +22,6 @@ import {
   setupFetchInterceptor,
   restoreFetch,
   getContractService,
-  getSponsoredFeePaymentMethod,
 } from "../utils"
 import { prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -236,7 +236,13 @@ describe("Account Escrow Contract Happy Path", () => {
     await sendEmptyTxs(aztecWallet, deployerAccount, 2)
 
     //check the balance of the sender
-    paytoEmailService = new PayToEmailService(aztecWallet, senderAccount, node, tokenService)
+    paytoEmailService = new PayToEmailService(
+      aztecWallet,
+      senderAccount,
+      node,
+      tokenService,
+      emailRegistryAddress,
+    )
   })
 
   afterAll(() => {
@@ -412,7 +418,6 @@ describe("Account Escrow Contract Happy Path", () => {
         escrowPartialAddress,
         escrowToken,
         processedJwt1,
-        emailRegistryAddress,
         recipientAccount,
         options,
       )

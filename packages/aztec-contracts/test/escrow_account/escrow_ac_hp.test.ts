@@ -1,4 +1,4 @@
-// this is going to be a test for the account escrow contract
+// this is going to be a test for the send to email contract
 //for the happy path, i will need to deploy the email registry to get the jwk_id and aud_hash in there first.
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
@@ -6,7 +6,7 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 import {
-  AccountEscrowContract,
+  SendToEmailContract,
   EmailRegistryContract,
   getSponsoredFeePaymentMethod,
   ContractService,
@@ -40,6 +40,8 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import { BatchCall, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { createLogger } from "@aztec/foundation/log"
+import { setupTest } from "../utils/helper.js"
+import { PXE } from "@aztec/pxe/server"
 
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -48,10 +50,10 @@ const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 // pnpm test test/email/emailRegistry.test.ts
 
 describe("Account Escrow Contract Happy Path", () => {
-  let aztecWallet: ObsidionWalletTest
+  let wallet: ObsidionWalletTest
   let emailRegistryContract: EmailRegistryContract
-  let registryDeployer: BaseAccount
-  let user: BaseAccount
+  let deployer: BaseAccount
+  let pxe: PXE
   let jwt: string
   let jwt2: string
   let publicKeyRegistry: PublicKeyRegistry
@@ -63,18 +65,17 @@ describe("Account Escrow Contract Happy Path", () => {
   let preEmailHash2: bigint
   let subHash: bigint
   let subHash2: bigint
-  let sender: AccountWithSecretKey
-  let receiver: AccountWithSecretKey
-  let tokenOwner: AccountWithSecretKey
+  let sender: BaseAccount
+  let receiver: BaseAccount
   let token: TokenContract
   let logger = createLogger("escrow_ac_hp")
   let mint_amount: bigint
-  let paymentMethod: SponsoredFeePaymentMethod
-  let escrowContract: AccountEscrowContract
+  let feePaymentMethod: SponsoredFeePaymentMethod
+  let escrowContract: SendToEmailContract
   let send_amount: bigint
   let contractService: ContractService
   let node: AztecNode
-  let options: SendInteractionOptions
+  let deployOptions: SendInteractionOptions
 
   // let wallets: AccountWalletWithSecretKey[]
   const MONEY = 1000000000000000000000000000n
@@ -82,6 +83,27 @@ describe("Account Escrow Contract Happy Path", () => {
 
   beforeAll(async () => {
     // JWT to sign
+
+    const {
+      node: _node,
+      pxe: _pxe,
+      wallet: _wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      feePaymentMethod: _feePaymentMethod,
+      deployOptions: _deployOptions,
+    } = await setupTest(false)
+
+    node = _node
+    pxe = _pxe
+    wallet = _wallet
+    deployer = _accounts[0]
+    sender = _accounts[1]
+    receiver = _accounts[2]
+    contractService = _contractService
+    feePaymentMethod = _feePaymentMethod
+    deployOptions = _deployOptions
+
     const now = Math.floor(Date.now() / 1000)
     const jwtPayload1 = {
       iat: now,
@@ -123,36 +145,12 @@ describe("Account Escrow Contract Happy Path", () => {
       statusCode: 200,
     })
 
-    node = await createAztecNode(SANDBOX_URL)
-    aztecWallet = await ObsidionWalletTest.create(node)
-    const accountData = await getInitialTestAccountsData()
-
-    registryDeployer = await (
-      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
-    ).getAccount()
-
-    contractService = await getContractService(aztecWallet)
-
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: await aztecWallet.node.getCurrentBaseFees(),
-    })
-
-    paymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
-
-    options = {
-      from: registryDeployer.getAddress(),
-      fee: {
-        gasSettings,
-        paymentMethod,
-      },
-    }
-
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
     // Initialize EmailRegistryService for contract deployment and Google key management
     emailRegistryService = new EmailRegistryService(
-      aztecWallet,
-      registryDeployer,
+      wallet,
+      deployer,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
@@ -173,46 +171,33 @@ describe("Account Escrow Contract Happy Path", () => {
     processedJwt2 = Jwt2.input
     preEmailHash2 = Jwt2.emailHash
     subHash2 = Jwt2.subHash
-    const block1 = await node.getBlockNumber()
-    console.log("block1", block1)
-
-    const { account: senderAccount } = await createAccount(aztecWallet)
-    sender = senderAccount
-
-    const { account: receiverAccount } = await createAccount(aztecWallet)
-    receiver = receiverAccount
-
-    const { account: tokenOwnerAccount } = await createAccount(aztecWallet)
-    tokenOwner = tokenOwnerAccount
-
-    const tokenOwnerOptions = { ...options, from: tokenOwner.getAddress() }
 
     const { contract: tokenContract } = await deployToken(
-      aztecWallet,
-      tokenOwner.getAddress(),
-      tokenOwner.getAddress(),
+      wallet,
+      deployer.getAddress(),
+      deployer.getAddress(),
       BigInt(MONEY),
       logger,
       "Banana",
       "BAN",
       18n,
-      tokenOwnerOptions,
+      deployOptions,
     )
     token = tokenContract as TokenContract
 
     //mint tokens to the sender
     mint_amount = 1000000n
     const mintToSenderTx = await token
-      .withWallet(aztecWallet)
+      .withWallet(wallet)
       .methods.mint_to_private(sender.getAddress(), mint_amount)
-      .send({ from: tokenOwner.getAddress(), fee: { paymentMethod } })
+      .send({ from: deployer.getAddress(), fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
     //check the balance of the sender
     const senderBalance = await token
-      .withWallet(aztecWallet)
+      .withWallet(wallet)
       .methods.balance_of_private(sender.getAddress())
-      .simulate({ from: tokenOwner.getAddress() })
+      .simulate({ from: deployer.getAddress() })
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount)
   })
@@ -227,17 +212,18 @@ describe("Account Escrow Contract Happy Path", () => {
     const escrowSecret = Fr.random()
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
 
-    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.accountEscrow)
+    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sendToEmail)
 
     console.log("deploying")
     // Initialize the deployment method
-    const deployMethod = AccountEscrowContract.deployWithPublicKeys(
+    const deployMethod = SendToEmailContract.deployWithPublicKeys(
       escrowPublicKeys,
-      aztecWallet,
+      wallet,
       artifact,
       send_amount,
       preEmailHash1,
       token.address,
+      emailRegistryAddress,
     )
 
     // Register the not-yet-deployed contract
@@ -252,7 +238,7 @@ describe("Account Escrow Contract Happy Path", () => {
     }
 
     // Register the contract account with PXE
-    await aztecWallet.pxe.registerAccount(escrowSecret, partialAddress)
+    await wallet.pxe.registerAccount(escrowSecret, partialAddress)
 
     // Create the transfer call
     const transferMethod = token.methods.transfer_private_to_private(
@@ -263,13 +249,13 @@ describe("Account Escrow Contract Happy Path", () => {
     )
 
     // Batch the deployment and transfer together
-    await new BatchCall(aztecWallet, [deployMethod, transferMethod])
-      .send({ from: sender.getAddress(), fee: { paymentMethod } })
+    await new BatchCall(wallet, [deployMethod, transferMethod])
+      .send({ from: sender.getAddress(), fee: { paymentMethod: feePaymentMethod } })
       .wait()
 
     // Check the balance of the sender
     const senderBalance = await token
-      .withWallet(aztecWallet)
+      .withWallet(wallet)
       .methods.balance_of_private(sender.getAddress())
       .simulate({ from: sender.getAddress() })
 
@@ -279,16 +265,17 @@ describe("Account Escrow Contract Happy Path", () => {
 
   it("wrong person claim first, fails", async () => {
     //new acocunt
-    const { account: wrongPerson } = await createAccount(aztecWallet)
 
     //claim
     await expect(
       escrowContract
-        .withWallet(aztecWallet)
-        .methods.claim(encodeJwtInput(processedJwt2), emailRegistryAddress)
-        .send({ from: wrongPerson.getAddress(), fee: { paymentMethod } })
+        .withWallet(wallet)
+        .methods.claim(encodeJwtInput(processedJwt2))
+        .send({ from: deployer.getAddress(), fee: { paymentMethod: feePaymentMethod } })
         .wait(),
-    ).rejects.toThrow("Failed to get a note 'self.is_some()'")
+    ).rejects.toThrow(
+      "Assertion failed: Incorrect Email to Claim Payment 'note.get_note().emailhash == emailhash",
+    )
   })
 
   it("sender can claim the money from the escrow contract", async () => {
@@ -296,8 +283,8 @@ describe("Account Escrow Contract Happy Path", () => {
 
     //claim profile
     const claimProfile = await escrowContract
-      .withWallet(aztecWallet)
-      .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
+      .withWallet(wallet)
+      .methods.claim(encodeJwtInput(processedJwt))
       .profile({ from: receiver.getAddress(), profileMode: "gates" })
     console.log("claimProfile", claimProfile)
     const claimTotalGates = calculateTotalGates(claimProfile)
@@ -305,9 +292,9 @@ describe("Account Escrow Contract Happy Path", () => {
 
     //receiver calls the claim method
     const claimMethod = await escrowContract
-      .withWallet(aztecWallet)
-      .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
-      .send({ from: receiver.getAddress(), fee: { paymentMethod } })
+      .withWallet(wallet)
+      .methods.claim(encodeJwtInput(processedJwt))
+      .send({ from: receiver.getAddress(), fee: { paymentMethod: feePaymentMethod } })
       .wait()
     expect(claimMethod).toBeDefined()
 
@@ -315,7 +302,7 @@ describe("Account Escrow Contract Happy Path", () => {
 
     //check the balance of the receiver
     const receiverBalance = await token
-      .withWallet(aztecWallet)
+      .withWallet(wallet)
       .methods.balance_of_private(receiver.getAddress())
       .simulate({ from: receiver.getAddress() })
     console.log("receiverBalance", receiverBalance)
@@ -326,9 +313,9 @@ describe("Account Escrow Contract Happy Path", () => {
     //claim profile
     await expect(
       escrowContract
-        .withWallet(aztecWallet)
-        .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
-        .send({ from: receiver.getAddress(), fee: { paymentMethod } })
+        .withWallet(wallet)
+        .methods.claim(encodeJwtInput(processedJwt))
+        .send({ from: receiver.getAddress(), fee: { paymentMethod: feePaymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })
@@ -336,15 +323,15 @@ describe("Account Escrow Contract Happy Path", () => {
   it.skip("refund the money to the sender", async () => {
     //sender balance before refund
     const senderBalanceBeforeRefund = await token
-      .withWallet(aztecWallet)
+      .withWallet(wallet)
       .methods.balance_of_private(sender.getAddress())
       .simulate({ from: sender.getAddress() })
     console.log("senderBalanceBeforeRefund", senderBalanceBeforeRefund)
 
     //profile the refund
     const refundProfile = await escrowContract
-      .withWallet(aztecWallet)
-      .methods.refund_deposit(preEmailHash1)
+      .withWallet(wallet)
+      .methods.refund_deposit()
       .profile({ from: sender.getAddress(), profileMode: "gates" })
     console.log("refundProfile", refundProfile)
     const refundTotalGates = calculateTotalGates(refundProfile)
@@ -352,15 +339,15 @@ describe("Account Escrow Contract Happy Path", () => {
 
     //refund the money to the sender
     const refundMethod = await escrowContract
-      .withWallet(aztecWallet)
-      .methods.refund_deposit(preEmailHash1)
-      .send({ from: sender.getAddress(), fee: { paymentMethod } })
+      .withWallet(wallet)
+      .methods.refund_deposit()
+      .send({ from: sender.getAddress(), fee: { paymentMethod: feePaymentMethod } })
       .wait()
     expect(refundMethod).toBeDefined()
 
     //check the balance of the sender
     const senderBalance = await token
-      .withWallet(aztecWallet)
+      .withWallet(wallet)
       .methods.balance_of_private(sender.getAddress())
       .simulate({ from: sender.getAddress() })
     console.log("senderBalance", senderBalance)
@@ -371,9 +358,9 @@ describe("Account Escrow Contract Happy Path", () => {
     //profile the refund
     await expect(
       escrowContract
-        .withWallet(aztecWallet)
-        .methods.refund_deposit(preEmailHash1)
-        .send({ from: sender.getAddress(), fee: { paymentMethod } })
+        .withWallet(wallet)
+        .methods.refund_deposit()
+        .send({ from: sender.getAddress(), fee: { paymentMethod: feePaymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })
@@ -382,9 +369,9 @@ describe("Account Escrow Contract Happy Path", () => {
     //claim profile
     await expect(
       escrowContract
-        .withWallet(aztecWallet)
-        .methods.claim(processedJwt, emailRegistryAddress)
-        .send({ from: sender.getAddress(), fee: { paymentMethod } })
+        .withWallet(wallet)
+        .methods.claim(processedJwt)
+        .send({ from: sender.getAddress(), fee: { paymentMethod: feePaymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })
