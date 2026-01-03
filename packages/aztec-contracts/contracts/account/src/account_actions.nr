@@ -11,7 +11,7 @@
 //! 2. Sign each authwit hash (e.g., token transfer authorization)
 //! 
 //! With `combined_payloads_and_intents_hash` ( = outer_hash ), users sign ONCE:
-//! - `combined_payloads_and_intents_hash = H(lazy_flag, app_payload.hash(), intent_hashes[...])`
+//! - `combined_payloads_and_intents_hash = H(app_payload.hash(), intent_hashes[...])`
 //! - One signature covers both the transaction and all authwit authorizations
 //! 
 //! **Side Effect: Authorization Binding**
@@ -66,7 +66,8 @@ use crate::app_payload::AppPayload;
 /// This refactor only relies on the *intent hashes* in the capsule.
 /// The contract expects a `[Field; 5]` capsule where indices 1..4 are intent hashes:
 /// - capsule[1..4] = intent_hash_0..intent_hash_3
-/// - capsule[0] is currently unused/reserved (e.g. could be lazy_flag or app_payload_hash)
+/// - capsule[0] is currently unused by this contract (TS currently sets it to app_payload_hash);
+///   reserved for future extensions.
 global CAPSULE_SLOT: Field = 1234; // TODO: should be keccak256("obsidion_account_authwit")
 
 global APP_PAYLOAD_HASH_INDEX: u32 = 0;
@@ -278,32 +279,3 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
 
     intents_hash
 }
-
-
-    // pub fn _entrypoint_recovery(
-    //     self,
-    //     app_payload: AppPayload,
-    //     fee_payment_method: u8,
-    //     cancellable: bool,
-    // ) {
-    //     debug_log("action._entrypoint_recovery()...");
-    //     self.set_as_fee_payer(fee_payment_method);
-
-    //     self.execute_payloads(app_payload, cancellable);
-    // }
-
-    // NOTE: execute_payloads and set_as_fee_payer are now free functions so both
-    // AccountActions and AccountActionsLazy share the same logic (no duplication).
-
-    // Verifies that the `msg_sender` is authorized to consume `inner_hash` by the account.
-    //
-    // Computes the `message_hash` using the `msg_sender`, `chain_id`, `version` and `inner_hash`.
-    // Then executes the `is_valid_impl` function to verify that the message is authorized.
-    //
-    // Will revert if the message is not authorized.
-    //
-    // @param inner_hash The hash of the message that the `msg_sender` is trying to consume.
-    // docs:start:verify_private_authwit
-    // NOTE: moved to free function `compute_payload_hash_for_authwit` below so callers
-    // (e.g. verify_private_authwit) don't need to construct AccountActions.
-    // docs:end:verify_private_authwit

@@ -116,7 +116,10 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         new Capsule(this.address, new Fr(CAPSULE_SLOT), [appEncodedCallsHash, ...intentHashes]),
       )
 
-      // Payload hash includes lazy validation flag at index 0
+      // Payload hash binds the tx app call hash and the intent hashes into one signature challenge.
+      // Note: we do NOT include a "lazy flag" in this hash; lazy vs non-lazy is handled by:
+      // - selecting a different entrypoint function, and
+      // - how the authenticator validates the witness (ValidationMode / witness layout).
       payloadHash = await poseidon2HashWithSeparator(
         [appEncodedCallsHash, ...intentHashes],
         GeneratorIndex.COMBINED_PAYLOAD,

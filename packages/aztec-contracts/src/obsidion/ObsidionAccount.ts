@@ -27,6 +27,7 @@ const AUTHENTICATOR_ID_DOMAIN_SEPARATOR = 0
 
 // TODO: consider creating base class that handles basic state and logic
 // TODO: consider moving part of switchAuthenticator logic to manager or authenticator service.
+// TODO: add lookup validity method for public authwit ( not needed for private authwit in our architecture)
 
 /**
  * Implements {@link Account} with the encryption private key.

@@ -24,7 +24,7 @@ pub contract ObsidionAccount {
             traits::{ToField},
             traits::Hash,
         },
-        state_vars::{Map, PrivateImmutable, PublicMutable, Owned},
+        state_vars::{Map, PublicMutable, SinglePrivateImmutable},
     };
 
     use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
@@ -47,7 +47,7 @@ pub contract ObsidionAccount {
  
     #[storage]
     struct Storage<Context> {
-        enabled_authenticators: Map<Field, Owned<PrivateImmutable<BoolNote, Context>, Context>, Context>,
+        enabled_authenticators: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
         disabled_authenticators: Map<Field, PublicMutable<bool, Context>, Context>,
         /// Stores committed `intents_hash` values for verify_private_authwit validation.
         /// 
@@ -66,7 +66,7 @@ pub contract ObsidionAccount {
         ///
         /// Note: One-shot consumption is ultimately enforced by the consuming contract (e.g. token)
         /// emitting an authwit nullifier after a successful static-call check.
-        intents_hashes: Map<Field, Owned<PrivateImmutable<BoolNote, Context>, Context>, Context>,
+        intents_hashes: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
     }
 
     ////////////////////////////////////////////////////////////////
@@ -145,7 +145,6 @@ pub contract ObsidionAccount {
         let (after_setup, witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
         execute_calls(self.storage, self.context, app_payload, cancellable, after_setup, true, false, witness, intent_hashes);
-        // execute_calls(self, app_payload, cancellable, after_setup, true, false, witness, intent_hashes);
 
         debug_log("entrypoint_with_intent done !");
     }
@@ -170,7 +169,6 @@ pub contract ObsidionAccount {
         let (after_setup, witness) = actions_lazy._entrypoint(app_payload, fee_payment_method, cancellable);
 
         execute_calls(self.storage, self.context, app_payload, cancellable, after_setup, true, true, witness, intent_hashes);
-        // execute_calls(self, app_payload, cancellable, after_setup, true, true, witness, intent_hashes);
 
         debug_log("entrypoint_with_intent_lazy done !");
     }
@@ -182,8 +180,6 @@ pub contract ObsidionAccount {
 
     #[contract_library_method]
     fn execute_calls(
-        // storage: Storage<&mut PrivateContext>,
-        // context: &mut PrivateContext,
         storage: Storage<&mut PrivateContext>,
         context: &mut PrivateContext,
         app_payload: AppPayload,
@@ -247,7 +243,7 @@ pub contract ObsidionAccount {
             debug_log_format("entrypoint_with_intent_lazy.intents_hash: {}", [intents_hash]);
 
             let bool_note = BoolNote { boolean: true };
-            storage.intents_hashes.at(intents_hash).at(this_address).initialize(bool_note).deliver(
+            storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
                 MessageDelivery.UNCONSTRAINED_ONCHAIN,
             );
         }
@@ -270,7 +266,7 @@ pub contract ObsidionAccount {
         let id = get_authenticator_id(this_address, witness.authmod_address);
 
         // check if authenticator is enabled. if not, fails
-        let is_enabled = storage.enabled_authenticators.at(id).at(this_address).get_note().boolean;
+        let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
         assert(is_enabled, "authenticator not enabled");
 
         Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
@@ -324,7 +320,7 @@ pub contract ObsidionAccount {
         // This read will fail if:
         // - The note doesn't exist (never committed), or
         // - The caller's PXE doesn't have access to the note (private state access)
-        self.storage.intents_hashes.at(intents_hash).at(self.address).get_note();
+        self.storage.intents_hashes.at(intents_hash).get_note();
 
         IS_VALID_SELECTOR
     }
@@ -339,7 +335,7 @@ pub contract ObsidionAccount {
         // TODO: only allow trusted authenticators to be enabled. We may need an auth mod registry to exist.
         let bool_note = BoolNote {boolean: true};
         let id = get_authenticator_id(self.address, authenticator);
-        self.storage.enabled_authenticators.at(id).at(self.address).initialize(bool_note).deliver(
+        self.storage.enabled_authenticators.at(id).initialize(bool_note).deliver(
             MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
     }
@@ -394,8 +390,8 @@ pub contract ObsidionAccount {
     unconstrained fn is_authenticator_enabled(authenticator: AztecAddress) -> pub bool {
         let id = get_authenticator_id(self.address, authenticator);
         let mut is_enabled = false;
-        if (self.storage.enabled_authenticators.at(id).at(self.address).is_initialized()) {
-            is_enabled = self.storage.enabled_authenticators.at(id).at(self.address).view_note().boolean;
+        if (self.storage.enabled_authenticators.at(id).is_initialized()) {
+            is_enabled = self.storage.enabled_authenticators.at(id).view_note().boolean;
         }
         is_enabled
     }
@@ -405,8 +401,8 @@ pub contract ObsidionAccount {
     unconstrained fn is_authenticator_valid(authenticator: AztecAddress) -> pub bool {
         let id = get_authenticator_id(self.address, authenticator);
         let mut is_enabled = false;
-        if (self.storage.enabled_authenticators.at(id).at(self.address).is_initialized()) {
-           is_enabled = self.storage.enabled_authenticators.at(id).at(self.address).view_note().boolean;
+        if (self.storage.enabled_authenticators.at(id).is_initialized()) {
+           is_enabled = self.storage.enabled_authenticators.at(id).view_note().boolean;
         }
         debug_log_format("is_authenticator_valid.is_enabled: {}", [is_enabled as Field]);
         let is_disabled = self.storage.disabled_authenticators.at(id).read();
@@ -454,6 +450,10 @@ pub contract ObsidionAccount {
         recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
     }
 
+    ////////////////////////////////////////////////////////////////
+    //////////////////// Recovery helper methods ///////////////////
+    ////////////////////////////////////////////////////////////////
+
     #[contract_library_method]
     fn lib_encrypoint_recovery(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) -> (AztecAddress, bool) {
         let this_address = context.this_address();
@@ -475,7 +475,7 @@ pub contract ObsidionAccount {
         let id = get_authenticator_id(this_address, recovery_module_address);
 
         // 1. check if recovery module is installed
-        let is_enabled = storage.enabled_authenticators.at(id).at(this_address).get_note().boolean;
+        let is_enabled = storage.enabled_authenticators.at(id).get_note().boolean;
         assert(is_enabled, "authenticator not enabled");
 
         (recovery_module_address, is_first_call_setup)
