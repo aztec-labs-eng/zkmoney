@@ -6,30 +6,26 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract SendToEmail {
     use dep::aztec::{
-        event::event_interface::EventInterface,
         macros::{
-            events::event,
             functions::{external, initializer, internal, only_self, view},
             storage::storage,
         },
+        context::{note_hash_read::NoteHashRead},
         messages::message_delivery::MessageDelivery,
         note::{
-            lifecycle::destroy_note_unsafe, note_getter::get_note, note_message::NoteMessage,
+            lifecycle::{create_note, destroy_note_unsafe},
+            note_getter::{get_note, view_note},
             retrieved_note::RetrievedNote,
+            note_interface::{NoteHash, NoteType},
+            note_message::NoteMessage,
         },
-        oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{
             address::AztecAddress,
-            storage::map::derive_storage_slot_in_map,
-            traits::{FromField, Serialize, ToField},
         },
-        state_vars::{Map, Owned, PrivateMutable, PublicImmutable, state_variable::StateVariable},
+        state_vars::{SinglePrivateImmutable, PublicImmutable, state_variable::StateVariable},
     };
-
     use dep::token::Token;
-
     use crate::notes::SendToEmailNote::SendToEmailNote;
-
     use dep::email_registry::{
         EmailRegistry,
         jwt::{
@@ -38,56 +34,67 @@ contract SendToEmail {
             verifyJwt::{JWTInput, verify_jwt},
         },
     };
-    use std::hash::Hash;
 
-    // This is the time in seconds the user has to wait before they can refund their payment.
-    // This is arbitrary for now
-    // TODO: should we set the user set this in the constructor?
-    global ALLOWED_TIME: u64 = 100;
+    /// This is the time in seconds the user has to wait before they can refund their payment.
+    /// This is arbitrary for now
+    global ALLOWED_TIME: u64 = 100; // TODO: should we set the user set this in the constructor?
 
     #[storage]
     struct Storage<Context> {
-        // Private mutable so that we can nullify it when consumed.
-        send_to_email_note: Owned<PrivateMutable<SendToEmailNote, Context>, Context>,
+        /// Single private immutable note that stores the email hash, amount, token, sender, registry address, and owner.
+        send_to_email_note: SinglePrivateImmutable<SendToEmailNote, Context>,
+        /// Timestamp of the deposit, this is to check if the deposit is refundable
         timestamp: PublicImmutable<u64, Context>,
     }
 
-    //will have an admin which will be set in the constructor for now
+    /// Constructor for the SendToEmail contract
+    ///
+    /// @param amount - The amount of the deposit
+    /// @param emailhash - The email hash of the email being committed to
+    /// @param token - The token address being used for the deposit
+    /// @param email_registry_address - The address of the email registry, this is used to verify the email in the JWT
+    ///
     #[external("private")]
     #[initializer]
     fn constructor(amount: u128, emailhash: Field, token: AztecAddress, email_registry_address: AztecAddress) {
-        //1. the sender to the account escrow
+        /// The sender of the transaction
         let sender = self.msg_sender().unwrap();
 
-        //3. create the note with the emailhash and the amount that the user will deposit.
+        /// Create the note with the emailhash and the amount that the user will deposit.
         let send_to_email_note = SendToEmailNote {
             emailhash,
             amount,
             token,
             sender,
             registry_address: email_registry_address,
-            owner: self.address,
+            owner: self.address, /// The owner of the note is this contract
         };
 
-        //4. emit the note
-        self.storage.send_to_email_note.at(self.address).initialize(send_to_email_note).deliver(
+        /// Emit the note
+        self.storage.send_to_email_note.initialize(send_to_email_note).deliver(
             MessageDelivery.CONSTRAINED_ONCHAIN,
         );
 
-        //5. transfer the tokens to the account escrow,
-        // TODO: Issue with authwit at deploy time
+        //5. transfer the tokens to the account escrow
+        // TODO: Issue with authwit at deploy time, this would allow us to not batch the transaction with a transfer to this contract
         // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
 
-        //include a timestamp here for the deposit for refunding
+        /// The timestamp is added to the contract to be used for refunding
         self.enqueue_self.add_timestamp();
     }
 
+    /// Claim the deposit
+    ///
+    /// @param jwt - The JWT input containing the email hash, email, and JWT ID
+    ///
+    /// Once the user has clicked on the paylink, they will have access to this contract, once they can verify they are the
+    /// owner of the email that has been committed to, they can claim the deposit.
     #[external("private")]
     fn claim(jwt: JWTInput) {
 
         //verify the public keys
         verify_public_key(
-            jwt.jwk_id,
+            jwt.jwk_id, /// Identifier for the public key
             jwt.public_key_limbs,
             jwt.public_key_redc_limbs,
             jwt.public_key_e,
@@ -102,25 +109,22 @@ contract SendToEmail {
 
         let sender = self.msg_sender().unwrap();
 
-        let note: NoteMessage<SendToEmailNote> =
-            self.storage.send_to_email_note.at(self.address).get_note();
+        // This acts as the note getter, not using the lib function so we can destory the note later.
+        let note = self.internal._get_note();
 
-        // Get token address and amount
-        let token_address = note.get_note().token;
-        let amount = note.get_note().amount;
-        let registry_address = note.get_note().registry_address;
+        let token = Token::at(note.token);
 
-        assert(note.get_note().emailhash == emailhash, "Incorrect Email to Claim Payment");
+        assert(note.emailhash == emailhash, "Incorrect Email to Claim Payment");
 
         // Transfer tokens to the sender
-        Token::at(token_address).transfer_private_to_private(self.address, sender, amount, 0).call(
+        token.transfer_private_to_private(self.address, sender, note.amount, 0).call(
             self.context,
         );
 
         //enqueue a public check on the aud and jwk_id
         // function is atomic, so its ok
         self.enqueue_self
-            ._check_aud_jwk_id(jwt.jwk_id, aud_hash, registry_address);
+            ._check_aud_jwk_id(jwt.jwk_id, aud_hash, note.registry_address);
     }
 
     #[external("public")]
@@ -146,18 +150,16 @@ contract SendToEmail {
         //1. the sender is the msg.sender
         let sender = self.msg_sender().unwrap();
 
-        let note: NoteMessage<SendToEmailNote> =
-            self.storage.send_to_email_note.at(self.address).get_note();
+        let note = self.internal._get_note();
 
         // To refund, need to assert they are the sender of the note
-        assert(sender == note.get_note().sender, "not the sender of the note");
+        assert(sender == note.sender, "not the sender of the note");
 
         // 2. Get information needed for the refund
-        let token = Token::at(note.get_note().token);
-        let amount = note.get_note().amount;
+        let token = Token::at(note.token);
 
         // Transfer tokens back to the sender
-        token.transfer_private_to_private(self.address, sender, amount, 0).call(
+        token.transfer_private_to_private(self.address, sender, note.amount, 0).call(
             self.context,
         );
 
@@ -179,4 +181,17 @@ contract SendToEmail {
         assert(current_timestamp >= deposit_timestamp + allowed_time, "Refund is not allowed yet");
     }
 
+    #[internal("private")]
+    fn _get_note() -> SendToEmailNote {
+        let storage_slot = self.storage.send_to_email_note.get_storage_slot();
+
+        let (retrieved_note, note_hash_for_read_request): (RetrievedNote<SendToEmailNote>, NoteHashRead)
+          = get_note(self.context, Option::none(), storage_slot); // get the note from the storage slot
+
+        let note = retrieved_note.note; // get the note from the retrieved note
+
+        destroy_note_unsafe(self.context, retrieved_note, note_hash_for_read_request);
+
+        note
+    }
 }

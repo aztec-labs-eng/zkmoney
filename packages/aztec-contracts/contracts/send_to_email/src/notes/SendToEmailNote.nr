@@ -6,8 +6,7 @@ use aztec::{
     },
 };
 
-//need to explore if there needs to be an owner of the note or it can be an email hash as the owner
-//will have an owner which will be the escrow contract for now
+/// This note is used to store the email hash, amount, token, sender, registry address, and owner.
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct SendToEmailNote {

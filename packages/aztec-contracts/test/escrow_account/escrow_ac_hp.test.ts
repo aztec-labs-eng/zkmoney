@@ -274,7 +274,7 @@ describe("Account Escrow Contract Happy Path", () => {
         .send({ from: deployer.getAddress(), fee: { paymentMethod: feePaymentMethod } })
         .wait(),
     ).rejects.toThrow(
-      "Assertion failed: Incorrect Email to Claim Payment 'note.get_note().emailhash == emailhash",
+      "Assertion failed: Incorrect Email to Claim Payment 'note.emailhash == emailhash",
     )
   })
 
@@ -317,7 +317,9 @@ describe("Account Escrow Contract Happy Path", () => {
         .methods.claim(encodeJwtInput(processedJwt))
         .send({ from: receiver.getAddress(), fee: { paymentMethod: feePaymentMethod } })
         .wait(),
+      // ).rejects.toThrow("Assertion failed: Balance too low 'subtracted > 0")
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
+    // This is with the change to singleprivatemutable and not nullify the note.
   })
 
   it.skip("refund the money to the sender", async () => {
