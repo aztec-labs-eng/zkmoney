@@ -33,22 +33,6 @@ export interface BridgeResult {
 }
 
 /**
- * Options for bridging fee juice
- */
-export interface BridgeFeeJuiceOptions {
-  /** Amount of fee juice to bridge */
-  amount: bigint
-  /** L2 recipient address */
-  recipient: AztecAddress
-  /** Whether to mint on L1 (true for local/testing) */
-  mint?: boolean
-  /** Timeout for waiting for message (default: 120s) */
-  timeoutSeconds?: number
-  /** Account to use for claiming (if different from recipient) */
-  claimAccount?: ObsidionAccount | BaseAccount
-}
-
-/**
  * Options for creating fee payment method with claim
  */
 export interface FeePaymentWithClaimOptions {
@@ -218,10 +202,19 @@ export class FeeJuiceBridgingService {
    * @param options - Bridge options
    * @returns Bridge result with claim info
    */
-  async bridge(options: BridgeFeeJuiceOptions, account?: AztecAddress): Promise<BridgeResult> {
+  async bridge(
+    /** Amount of fee juice to bridge */
+    amount: bigint,
+    /** L2 recipient address */
+    recipient: AztecAddress,
+    /** Whether to mint on L1 (true for local/testing) */
+    mint?: boolean,
+    /** Timeout for waiting for message (default: 120s) */
+    timeoutSeconds: number = 120,
+    /** Account to use for bridging (if different from recipient) */
+    account?: BaseAccount,
+  ): Promise<BridgeResult> {
     await this.initialize()
-
-    const { amount, recipient, mint = false, timeoutSeconds = 120 } = options
 
     this.logger.info(`Bridging ${amount} fee juice to ${recipient.toString()}`)
 
@@ -297,16 +290,15 @@ export class FeeJuiceBridgingService {
    * @param account - Account to use for bridging and claiming (optional, testing)
    * @returns Final L2 balance
    */
-  async bridgeAndClaim(options: BridgeFeeJuiceOptions, account?: AztecAddress): Promise<bigint> {
-    const { recipient, claimAccount } = options
-
-    if (!claimAccount) {
-      throw new Error("claimAccount is required for bridgeAndClaim")
-    }
-    if (!(account instanceof BaseAccount)) {
-      account = undefined
-    }
-    const bridgeResult = await this.bridge(options, account)
+  async bridgeAndClaim(
+    amount: bigint,
+    recipient: AztecAddress,
+    claimAccount: BaseAccount,
+    mint?: boolean,
+    timeoutSeconds?: number,
+    account?: BaseAccount,
+  ): Promise<bigint> {
+    const bridgeResult = await this.bridge(amount, recipient, mint, timeoutSeconds, account)
     await this.claim(bridgeResult, recipient, claimAccount.getAddress())
 
     return await this.getL2Balance(recipient, claimAccount.getAddress())
@@ -343,5 +335,18 @@ export class FeeJuiceBridgingService {
         gasSettings: gas,
       },
     }
+  }
+
+  /**
+   * Get the fee juice contract on L2
+   *
+   * @returns Fee juice contract
+   */
+  async getFeeJuiceContractL2(): Promise<FeeJuiceContract> {
+    await this.initialize()
+    return FeeJuiceContract.at(
+      (await this.wallet.node.getProtocolContractAddresses()).feeJuice,
+      this.wallet,
+    )
   }
 }

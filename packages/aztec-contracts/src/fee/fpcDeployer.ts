@@ -3,7 +3,6 @@
 //all deployed on one pxe instance for now.
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
 import { createLogger, Logger } from "@aztec/foundation/log"
 import { Fq, Fr } from "@aztec/aztec.js/fields"
 import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
@@ -11,8 +10,8 @@ import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { mnemonicToAccount } from "viem/accounts"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
+import { FeeJuiceBridgingService } from "../services/FeeJuiceBridgingService.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FEE_MULTIPLIER, L1_CHAIN_ID, TESTNET_TIMEOUT } from "../utils/index.js"
 import {
@@ -22,7 +21,6 @@ import {
 } from "./sponsored_fpc.js"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
-import { sendEmptyTxs } from "../utils/helper.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { PXE } from "@aztec/pxe/client/lazy"
@@ -241,59 +239,42 @@ export class FpcDeployer {
       feeJuicePortalAddress: feeJuicePortalAddress.toString(),
     })
 
-    // Setup L1 client
+    // Setup L1 client and bridging service
     console.log("Setting up L1 clients...")
-    const l1Clients = await this.setupL1Clients()
+    const l1Client = await this.setupL1Clients()
     console.log("L1 clients setup complete")
 
-    const portalManager = await L1FeeJuicePortalManager.new(
-      this.wallet.node,
-      l1Clients,
-      this.logger,
+    const bridgingService = FeeJuiceBridgingService.getInstance(
+      this.wallet,
+      l1Client,
+      this.l1RpcUrl,
+      this.chainId,
     )
 
     const fpcAddress = this.obsidionDeployerFPC.getAddress()
     console.log("FPC Address:", fpcAddress.toString())
 
-    const l1FeeJuiceBalance = await portalManager
-      .getTokenManager()
-      .getL1TokenBalance(l1Clients.account.address)
+    // Check L1 balance
+    const l1FeeJuiceBalance = await bridgingService.getL1Balance()
     console.log("L1 Fee Juice Balance:", l1FeeJuiceBalance)
 
     const mint = l1FeeJuiceBalance < this.feeJuiceAmount
     console.log("Mint?:", mint, l1FeeJuiceBalance, this.feeJuiceAmount)
 
     // Bridge tokens from L1 to L2
-    console.log("Starting bridgeTokensPublic call...")
-    const { claimAmount, claimSecret, messageHash, messageLeafIndex } =
-      await portalManager.bridgeTokensPublic(fpcAddress, this.feeJuiceAmount, mint)
-    console.log("bridgeTokensPublic completed")
-
-    // this.logger.info("Waiting for L1->L2 message inclusion...")
-    // console.log("Waiting for L1->L2 message inclusion...")
-    // await this.waitForMessageInclusion(feeJuiceAddress, messageHash, claimSecret)
-    // this.logger.info("Message inclusion confirmed")
-    // console.log("Message inclusion confirmed")
-
-    // this.logger.info("waiting for state root change...")
-    // console.log("waiting for state root change...")
-    // await this.waitForStateRootChange()
-    // console.log("state root change completed")
-
-    if (this.obsidionDeployerFPC && !this.isTestnet) {
-      await sendEmptyTxs(this.wallet, this.obsidionDeployerFPC, 2)
-    }
-
-    this.logger.info("Waiting for L1->L2 message inclusion...")
-
-    await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(messageHash), {
-      timeoutSeconds: 120, // is this appropriate?
-      forPublicConsumption: false,
-    })
+    console.log("Starting bridge...")
+    const bridgeResult = await bridgingService.bridge(
+      this.feeJuiceAmount,
+      fpcAddress,
+      mint,
+      120,
+      !this.isTestnet ? this.obsidionDeployerFPC : undefined,
+    )
+    console.log("Bridge completed")
 
     this.logger.info("deploying account along with claim...")
 
-    this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.wallet)
+    this.feeJuiceContract = await bridgingService.getFeeJuiceContractL2()
 
     let tx
     if (this.isTestnet && !this.deployer) {
@@ -310,9 +291,9 @@ export class FpcDeployer {
             paymentMethod: new FeeJuicePaymentMethodWithClaim(
               this.obsidionDeployerFPC.getAddress(),
               {
-                claimAmount,
-                claimSecret,
-                messageLeafIndex,
+                claimAmount: bridgeResult.claimAmount,
+                claimSecret: bridgeResult.claimSecret,
+                messageLeafIndex: bridgeResult.messageLeafIndex,
               },
             ),
             gasSettings: GasSettings.default({
@@ -328,11 +309,16 @@ export class FpcDeployer {
     } else if (!this.deployer) {
       console.log("claiming...")
       console.log("obsidionDeployerFPC address: ", this.obsidionDeployerFPC.getAddress().toString())
-      console.log("claimAmount: ", claimAmount.toString())
-      console.log("claimSecret: ", claimSecret.toString())
-      console.log("messageLeafIndex: ", messageLeafIndex.toString())
+      console.log("claimAmount: ", bridgeResult.claimAmount.toString())
+      console.log("claimSecret: ", bridgeResult.claimSecret.toString())
+      console.log("messageLeafIndex: ", bridgeResult.messageLeafIndex.toString())
       tx = await this.feeJuiceContract.methods
-        .claim(this.obsidionDeployerFPC.getAddress(), claimAmount, claimSecret, messageLeafIndex)
+        .claim(
+          this.obsidionDeployerFPC.getAddress(),
+          bridgeResult.claimAmount,
+          bridgeResult.claimSecret,
+          bridgeResult.messageLeafIndex,
+        )
         .send({
           from: this.obsidionDeployerFPC.getAddress(),
           fee: {
@@ -476,29 +462,29 @@ export const getSponsoredFeePaymentMethod2 = async (pxe: PXE) => {
   return sponsoredFPCInstance
 }
 
-export const getExistingObsidionDeployerFPC = async (
-  wallet: ObsidionWallet,
-  fpcAddress: AztecAddress,
-  signingKeyStr: string,
-) => {
-  const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
-  const signingKey = Fq.fromString(signingKeyStr)
+// export const getExistingObsidionDeployerFPC = async (
+//   wallet: ObsidionWallet,
+//   fpcAddress: AztecAddress,
+//   signingKeyStr: string,
+// ) => {
+//   const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
+//   const signingKey = Fq.fromString(signingKeyStr)
 
-  const accountContract = await ObsidionDeployerFPCContractClass.create(signingKey, wallet.node)
+//   const accountContract = await ObsidionDeployerFPCContractClass.create(signingKey, wallet.node)
 
-  const accountManager = await AccountManager.create(wallet, secretKey, accountContract)
+//   const accountManager = await AccountManager.create(wallet, secretKey, accountContract)
 
-  // Register the contract
-  await wallet.registerContract(
-    accountManager.getInstance(),
-    await accountContract.getContractArtifact(),
-    secretKey,
-  )
+//   // Register the contract
+//   await wallet.registerContract(
+//     accountManager.getInstance(),
+//     await accountContract.getContractArtifact(),
+//     secretKey,
+//   )
 
-  const account = await accountManager.getAccount()
+//   const account = await accountManager.getAccount()
 
-  // Add to wallet's internal account map
-  await wallet.setAccounts([account])
+//   // Add to wallet's internal account map
+//   await wallet.setAccounts([account])
 
-  return account
-}
+//   return account
+// }

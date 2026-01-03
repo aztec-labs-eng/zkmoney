@@ -2,7 +2,6 @@
 
 import { ObsidionDeployerFPCContractClass } from "../../src/services/ObsidionDeployerFPCContractClass.js"
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { FPC } from "../../src/services/ObsidionDeployerFPCContractClass.js"
 import {
   createAccountWithoutSecretKey,
   deployToken,
@@ -14,7 +13,7 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   FEE_MULTIPLIER,
-  FpcDeployer,
+  FPC,
   L1_CHAIN_ID,
   ObsidionFeeJuicePaymentMethod,
   ObsidionWalletTest,
@@ -161,7 +160,7 @@ describe("Sponsor FPC contract deployment", () => {
     messageLeafIndex = result.messageLeafIndex
 
     // send 2 empty transactions, this takes roughly 2 blocks
-    await sendEmptyTxs(wallet, deployerAccount.getAddress(), 2)
+    await sendEmptyTxs(wallet, deployerAccount, 2)
 
     await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(messageHash), {
       timeoutSeconds: 120,

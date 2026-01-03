@@ -61,10 +61,7 @@ describe("FeeJuiceBridgingService", () => {
     )
 
     // Get fee juice contract
-    feeJuiceContract = FeeJuiceContract.at(
-      (await wallet.node.getProtocolContractAddresses()).feeJuice,
-      wallet,
-    )
+    feeJuiceContract = await bridgingService.getFeeJuiceContractL2()
 
     console.log("Bridging service initialized")
   })

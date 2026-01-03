@@ -3,8 +3,8 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { FPCContract } from "../artifacts/FPC.js"
-import { ContractService, FPCPaymentType, DEFAULT_CONTRACTS, FPC } from "./index.js"
-import { ContractBase, DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { ContractService, FPCPaymentType, DEFAULT_CONTRACTS } from "./index.js"
+import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PrivateFeePaymentMethod } from "../fee/private_fee_payment_method.js"
@@ -309,39 +309,6 @@ export class FPCService {
       paymentType: FPCPaymentType.SPONSOR_FPC,
       instance,
       artifact,
-    }
-  }
-
-  /**
-   * Deploy a Sponsored FPC contract and claim fee juice in the same transaction
-   * This is more efficient than deploying then claiming separately
-   *
-   * @param deployerAddress - Address deploying the contract
-   * @param feePaymentOptions - Fee payment options that include the claim
-   * @returns Deployed Sponsored FPC contract details
-   */
-  async deploySponsoredFPCWithClaim(
-    fpcInstance: DeployMethod<SponsorFPCContract>,
-    feePaymentOptions: SendInteractionOptions,
-  ) {
-    // Get the Sponsored FPC artifact from contract service
-
-    const sponsorFpcAddress = (await fpcInstance.getInstance()).address
-    console.log(`Sponsor FPC address: ${sponsorFpcAddress.toString()}`)
-
-    // Create a deployment method using the instance's public keys to ensure it deploys to the same address
-    const deployment = await fpcInstance.send(feePaymentOptions).deployed()
-
-    // console.log(`Deploying Sponsored FPC with claim: ${deployment}`)
-
-    // // Register with contract service for persistent storage
-    // await this.contractService.registerFPCAddress(FPCPaymentType.SPONSOR_FPC, sponsorFpcAddress)
-
-    // Return the Sponsored FPC details
-    return {
-      address: sponsorFpcAddress,
-      paymentType: FPCPaymentType.SPONSOR_FPC,
-      instance: await fpcInstance.getInstance(),
     }
   }
 

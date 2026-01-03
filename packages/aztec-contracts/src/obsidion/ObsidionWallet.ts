@@ -2,6 +2,7 @@ import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
+  FPCService,
   ObsidionAuthenticatorService,
 } from "../services/index.js"
 import { assert } from "ts-essentials"
@@ -236,33 +237,9 @@ export class ObsidionWallet extends BaseWallet {
     return obsidionAccount
   }
 
-  async getDefaultPaymentOptions(
-    from: AztecAddress,
-    IsSentByObsidionDeployer: boolean,
-  ): Promise<SendInteractionOptions> {
-    const contractServiceInstance = ContractService.getInstance()
-    const fpcAddress = await contractServiceInstance.getContractAddress(
-      DEFAULT_CONTRACTS.obsidionDeployerFPC,
-    )
-    assert(fpcAddress, "FPC address not found")
-
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: (await this.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
-    })
-    // if the tx is sent by the obsidion deployer, e.g. deployment, use the fee juice payment method
-    // otherwise, use the obsidion fee juice payment method
-    const paymentMethod = !IsSentByObsidionDeployer
-      ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
-      : undefined
-
-    from = IsSentByObsidionDeployer ? fpcAddress : from
-
-    const options: SendInteractionOptions = {
-      from,
-      fee: { paymentMethod, gasSettings },
-    }
-
-    return options
+  async getDefaultPaymentOptions(from: AztecAddress): Promise<SendInteractionOptions> {
+    const fpcService = FPCService.getInstance()
+    return fpcService.createSponsoredFeePaymentMethod(from)
   }
 
   /**
