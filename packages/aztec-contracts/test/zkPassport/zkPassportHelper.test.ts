@@ -1,11 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { ContractService, ObsidionWalletTest } from "../../src"
-import {
-  createAccountWithoutSecretKey,
-  createAztecNode,
-  getContractService,
-  getSponsoredFeePaymentMethod,
-} from "../utils"
+import { ContractService, getSponsoredFeePaymentMethod, ObsidionWalletTest } from "../../src"
+import { createAccountWithoutSecretKey, createAztecNode, getContractService } from "../utils"
 import { getCompressedProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { IdentityRegistryService } from "../../src/services/IdentityRegistryService"

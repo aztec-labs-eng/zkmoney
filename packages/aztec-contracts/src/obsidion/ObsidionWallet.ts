@@ -381,14 +381,9 @@ export class ObsidionWallet extends BaseWallet {
     return this.pxe.simulateTx(txRequest, true, true, true, { contracts: contractOverrides })
   }
 
-  // private _nodeInfo = lazyValue(async () => {
-  //   const info = await this.aztecNode.getNodeInfo()
-  //   const blockHeader = (await this.aztecNode.getBlockHeader())!
-  //   return { info, blockHeader }
-  // })
-  private async _nodeInfo() {
+  private _nodeInfo = lazyValue(async () => {
     const info = await this.aztecNode.getNodeInfo()
     const blockHeader = (await this.aztecNode.getBlockHeader())!
     return { info, blockHeader }
-  }
+  })
 }
