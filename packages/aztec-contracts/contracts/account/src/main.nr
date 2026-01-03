@@ -87,7 +87,7 @@ pub contract ObsidionAccount {
         execute_calls(self.storage, self.context, app_payload, cancellable, after_setup, false, false, witness, hashes);
 
         debug_log("entrypoint done!");
-    }
+    }    
 
     #[external("private")]
     #[nophasecheck]
