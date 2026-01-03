@@ -103,3 +103,9 @@ export type TokenTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
   txHash: Promise<string>
 }
+
+export enum FPC {
+  SPONSOR_FPC = "sponsorFPC",
+  FPC_CONTRACT = "fpcContract",
+  OBSIDION_DEPLOYER_FPC = "obsidionDeployerFPC",
+}

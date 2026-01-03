@@ -84,13 +84,10 @@ describe("FeeJuiceBridgingService", () => {
       console.log("Deployer L2 balance before:", balanceBefore.toString())
 
       const finalBalance = await bridgingService.bridgeAndClaim(
-        {
-          amount: FEE_JUICE_AMOUNT,
-          recipient: deployerAccount.getAddress(),
-          claimAccount: deployerAccount,
-          mint: true, // for local testing
-        },
+        FEE_JUICE_AMOUNT,
         deployerAccount.getAddress(),
+        deployerAccount,
+        true, // for local testing
       )
 
       console.log("Deployer L2 balance after:", finalBalance.toString())
@@ -147,12 +144,11 @@ describe("FeeJuiceBridgingService", () => {
 
     it("should bridge fee juice to FPC (without claiming)", async () => {
       const bridgeResult = await bridgingService.bridge(
-        {
-          amount: FEE_JUICE_AMOUNT,
-          recipient: fpcAddress,
-          mint: true,
-        },
-        deployerAccount.getAddress(),
+        FEE_JUICE_AMOUNT,
+        fpcAddress,
+        true,
+        undefined,
+        deployerAccount,
       )
 
       console.log("Bridge result:", {
@@ -246,17 +242,16 @@ describe("FeeJuiceBridgingService", () => {
       newFPCAddress = fpc.address
 
       const bridgeResult = await bridgingService.bridge(
-        {
-          amount: FEE_JUICE_AMOUNT,
-          recipient: newFPCAddress,
-          mint: true,
-        },
-        deployerAccount.getAddress(),
+        FEE_JUICE_AMOUNT,
+        newFPCAddress,
+        true,
+        undefined,
+        deployerAccount,
       )
 
       // Now create fee payment method with claim and use it
       const feeOptionsWithClaim = await bridgingService.createFeePaymentMethodWithClaim({
-        feePayer: deployerAccount.getAddress(),
+        sender: deployerAccount.getAddress(),
         bridgeResult,
       })
 
@@ -276,24 +271,22 @@ describe("FeeJuiceBridgingService", () => {
 
       // Bridge to recipient 1 - must mint full FEE_JUICE_AMOUNT
       await bridgingService.bridgeAndClaim(
-        {
-          amount: FEE_JUICE_AMOUNT,
-          recipient: recipient1,
-          claimAccount: deployerAccount,
-          mint: true,
-        },
-        deployerAccount.getAddress(),
+        FEE_JUICE_AMOUNT,
+        recipient1,
+        deployerAccount,
+        true,
+        undefined,
+        deployerAccount,
       )
 
       // Bridge to recipient 2 - must mint full FEE_JUICE_AMOUNT
       await bridgingService.bridgeAndClaim(
-        {
-          amount: FEE_JUICE_AMOUNT,
-          recipient: recipient2,
-          claimAccount: deployerAccount,
-          mint: true,
-        },
-        deployerAccount.getAddress(),
+        FEE_JUICE_AMOUNT,
+        recipient2,
+        deployerAccount,
+        true,
+        undefined,
+        deployerAccount,
       )
 
       const balance1After = await bridgingService.getL2Balance(recipient1, recipient1)

@@ -1,12 +1,12 @@
 // Deployment Test for the Sponsor FPC contract
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { FPC } from "../../src/services/ObsidionDeployerFPCContractClass.js"
 import { deployToken, setupTest } from "../utils/helper.js"
 import { profile, shouldProfile } from "../../test/utils/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
+  FPC,
   FPCPaymentType,
   FPCService,
   L1_CHAIN_ID,
@@ -222,7 +222,7 @@ describe("Normal FPC contract deployment", () => {
     const result = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
 
     // send 2 empty transactions, this takes roughly 2 blocks
-    await sendEmptyTxs(wallet, deployerAccount.getAddress(), 2)
+    await sendEmptyTxs(wallet, deployerAccount, 2)
 
     await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(result.messageHash), {
       timeoutSeconds: 120,
