@@ -345,12 +345,8 @@ pub contract ObsidionAccount {
     /// Enable an authenticator for this account.
     /// Can only be called by the account itself.
     #[external("private")]
+    #[only_self]
     fn enable_authenticator(authenticator: AztecAddress) {
-        assert(
-            self.msg_sender().unwrap() == self.address,
-            "only obsidion account can enable authenticator",
-        );
-
         // Use authenticator address directly as key
         let key = authenticator.to_field();
         
@@ -368,11 +364,8 @@ pub contract ObsidionAccount {
     /// at the same "slot". To use the authenticator again, you'd need a different mechanism
     /// (e.g., version/index in the key).
     #[external("private")]
+    #[only_self]
     fn disable_authenticator(authenticator: AztecAddress) {
-        assert(
-            self.msg_sender().unwrap() == self.address,
-            "only obsidion account can disable authenticator",
-        );
 
         let key = authenticator.to_field();
         let storage_slot = self.storage.enabled_authenticators.at(key).get_storage_slot();
@@ -390,12 +383,8 @@ pub contract ObsidionAccount {
     /// After calling this, all lazy entrypoints will fail.
     /// Note: This is irreversible.
     #[external("private")]
+    #[only_self]
     fn disable_lazy_mode() {
-        assert(
-            self.msg_sender().unwrap() == self.address,
-            "only obsidion account can disable lazy mode",
-        );
-
         let storage_slot = self.storage.lazy_mode_enabled.get_storage_slot();
         
         let (retrieved_note, note_hash_for_read_request): (RetrievedNote<BoolNote>, NoteHashRead)
@@ -419,7 +408,6 @@ pub contract ObsidionAccount {
         let mut is_enabled = false;
         if (self.storage.enabled_authenticators.at(key).is_initialized()) {
             let enabled_authenticator = self.storage.enabled_authenticators.at(key);
-            let note = enabled_authenticator.view_note();
             let storage_slot = enabled_authenticator.get_storage_slot();
 
             let nullifier_exists = is_note_nullified(storage_slot, self.address);

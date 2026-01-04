@@ -239,10 +239,6 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint | undefined> {
     console.log("[EcdsaK256AuthenticatorService] Getting pubkey index for account:")
-    console.log("pubkey length checking...")
-    console.log("is pubkey defined?", pubkeyX !== undefined && pubkeyY !== undefined)
-    console.log("pubkeyX length:", pubkeyX ? pubkeyX.length : "undefined")
-    console.log("pubkeyY length:", pubkeyY ? pubkeyY.length : "undefined")
 
     const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
     if (!targetAddress) {

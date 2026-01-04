@@ -76,7 +76,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     // Global tx options
     const { cancellable, txNonce, feePaymentMethodOptions } = options
-    console.log("[ObsidionAccountEntrypoint] txNonce: ", txNonce?.toString())
 
     // Encode the calls for the app
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
@@ -87,9 +86,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     // Determine entrypoint type based on conditions
     const isEntrypointWithIntent = authWitnesses.length > 0
     const entrypointType = this.getEntrypointType(isEntrypointWithIntent, isLazy)
-
-    console.log("[ObsidionAccountEntrypoint] isEntrypointWithIntent:", isEntrypointWithIntent)
-    console.log("[ObsidionAccountEntrypoint] entrypointType:", entrypointType)
 
     let payloadHash: Fr
     let entrypointHashedArgs: HashedValues
