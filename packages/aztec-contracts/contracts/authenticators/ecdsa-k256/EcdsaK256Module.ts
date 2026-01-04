@@ -4,7 +4,7 @@
 /* eslint-disable */
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { type AbiType, type AztecAddressLike, type ContractArtifact, EventSelector, decodeFromAbi, type EthAddressLike, type FieldLike, type FunctionSelectorLike, loadContractArtifact, loadContractArtifactForPublic, type NoirCompiledContract, type U128Like, type WrappedFieldLike } from '@aztec/aztec.js/abi';
-import { Contract, ContractBase, ContractFunctionInteraction, type ContractInstanceWithAddress, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
+import { Contract, ContractBase, ContractFunctionInteraction, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
@@ -20,10 +20,10 @@ export const EcdsaK256ModuleContractArtifact = loadContractArtifact(EcdsaK256Mod
 export class EcdsaK256ModuleContract extends ContractBase {
   
   private constructor(
-    instance: ContractInstanceWithAddress,
+    address: AztecAddress,
     wallet: Wallet,
   ) {
-    super(instance, EcdsaK256ModuleContractArtifact, wallet);
+    super(address, EcdsaK256ModuleContractArtifact, wallet);
   }
   
 
@@ -32,13 +32,13 @@ export class EcdsaK256ModuleContract extends ContractBase {
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
-   * @returns A promise that resolves to a new Contract instance.
+   * @returns A new Contract instance.
    */
-  public static async at(
+  public static at(
     address: AztecAddress,
     wallet: Wallet,
-  ) {
-    return Contract.at(address, EcdsaK256ModuleContract.artifact, wallet) as Promise<EcdsaK256ModuleContract>;
+  ): EcdsaK256ModuleContract {
+    return Contract.at(address, EcdsaK256ModuleContract.artifact, wallet) as EcdsaK256ModuleContract;
   }
 
   
@@ -46,14 +46,14 @@ export class EcdsaK256ModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, ) {
-    return new DeployMethod<EcdsaK256ModuleContract>(PublicKeys.default(), wallet, EcdsaK256ModuleContractArtifact, EcdsaK256ModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<EcdsaK256ModuleContract>(PublicKeys.default(), wallet, EcdsaK256ModuleContractArtifact, (instance, wallet) => EcdsaK256ModuleContract.at(instance.address, wallet), Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
   public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, ) {
-    return new DeployMethod<EcdsaK256ModuleContract>(publicKeys, wallet, EcdsaK256ModuleContractArtifact, EcdsaK256ModuleContract.at, Array.from(arguments).slice(2));
+    return new DeployMethod<EcdsaK256ModuleContract>(publicKeys, wallet, EcdsaK256ModuleContractArtifact, (instance, wallet) => EcdsaK256ModuleContract.at(instance.address, wallet), Array.from(arguments).slice(2));
   }
 
   /**
@@ -67,7 +67,7 @@ export class EcdsaK256ModuleContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       EcdsaK256ModuleContractArtifact,
-      EcdsaK256ModuleContract.at,
+      (instance, wallet) => EcdsaK256ModuleContract.at(instance.address, wallet),
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -90,24 +90,18 @@ export class EcdsaK256ModuleContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'id_to_public_keys' | 'id_to_nullified_public_keys'> {
+  public static get storage(): ContractStorageLayout<'index_to_public_keys'> {
       return {
-        id_to_public_keys: {
+        index_to_public_keys: {
       slot: new Fr(1n),
-    },
-id_to_nullified_public_keys: {
-      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'id_to_public_keys' | 'id_to_nullified_public_keys'>;
+      } as ContractStorageLayout<'index_to_public_keys'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** assert_pubkey_not_nullified(id: field) */
-    assert_pubkey_not_nullified: ((id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
     /** get_latest_pubkey_index(account: struct) */
     get_latest_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -120,8 +114,8 @@ id_to_nullified_public_keys: {
     /** install(pub_key_x: array, pub_key_y: array, pubkey_index: field) */
     install: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[], pubkey_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** is_nullified(id: field) */
-    is_nullified: ((id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** is_uninstalled(account: struct, pubkey_index: field) */
+    is_uninstalled: ((account: AztecAddressLike, pubkey_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

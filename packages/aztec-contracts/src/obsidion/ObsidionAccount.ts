@@ -12,7 +12,6 @@ import { TxExecutionRequest, TxHash, TxReceipt } from "@aztec/stdlib/tx"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ValidationMode } from "./authenticators/ValidationMode.js"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import {
   CallIntent,
@@ -22,8 +21,6 @@ import {
 import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
-
-const AUTHENTICATOR_ID_DOMAIN_SEPARATOR = 0
 
 // TODO: consider creating base class that handles basic state and logic
 // TODO: consider moving part of switchAuthenticator logic to manager or authenticator service.
@@ -177,18 +174,18 @@ export class ObsidionAccount implements Account {
     // 1. Deploy account if needed - check using the ACTUAL account address
     // Important: Use this.getAddress() to check, NOT a new contract class with the new authenticator
     // because the new authenticator has a different salt and would compute a different address
-    const contractInstanceFromNode = await this.wallet.node.getContract(this.getAddress())
+    // const contractInstanceFromNode = await this.wallet.node.getContract(this.getAddress())
 
-    if (!contractInstanceFromNode) {
-      // Account not deployed yet - use the ORIGINAL authenticator to get correct deploy payload
-      const deployPayload = await this.wallet.getDeployPayloadPromise(
-        this.manager.getSecretKey(),
-        this.manager.getSalt(),
-      )
-      if (deployPayload) {
-        calls.push(deployPayload)
-      }
+    // if (!contractInstanceFromNode) {
+    // Account not deployed yet - use the ORIGINAL authenticator to get correct deploy payload
+    const deployPayload = await this.wallet.getDeployPayloadPromise(
+      this.manager.getSecretKey(),
+      this.manager.getSalt(),
+    )
+    if (deployPayload) {
+      calls.push(deployPayload)
     }
+    // }
 
     // 2. Enable authenticator if needed
     if (validationMode.needsEnableAuthenticator) {
@@ -273,8 +270,12 @@ export class ObsidionAccount implements Account {
       const classId = (await accountContractManager.getContractClassId()).originalClassId
       console.log("switchAuthenticator - classId:", classId.toString())
 
+      // Query if lazy mode needs initialization (first lazy tx)
+      const needsInitLazy = await this.isLazyModeDisabled()
+      console.log("switchAuthenticator - needsInitLazy:", needsInitLazy)
+
       // Initialize authenticator with lazy validation mode
-      authenticator.setValidationMode(ValidationMode.lazy(classId))
+      authenticator.setValidationMode(ValidationMode.lazy(classId, needsInitLazy))
     } else {
       // Non-lazy mode: query chain state and potentially execute setup transaction
       console.log("switchAuthenticator - Non-lazy mode: querying chain state...")
@@ -309,7 +310,7 @@ export class ObsidionAccount implements Account {
         existingPubkeyIndex?.toString() ?? "not found",
       )
 
-      let pubkeyIndex: Fr
+      let pubkeyIndex: bigint
       let needsInstallPubkey: boolean
 
       if (existingPubkeyIndex !== undefined) {
@@ -373,7 +374,7 @@ export class ObsidionAccount implements Account {
     const sendTx = async () => {
       return this.wallet.sendTx(
         finalPayload,
-        await toSendOptions({
+        toSendOptions({
           from: this.getAddress(),
           fee: { paymentMethod: feePaymentMethod },
         }),
@@ -390,34 +391,6 @@ export class ObsidionAccount implements Account {
     return await obsidionAccountContract.methods
       .enable_authenticator(authenticatorAddress)
       .request()
-  }
-
-  public async getReenableAuthenticatorCall(
-    authenticatorAddress: AztecAddress,
-  ): Promise<ExecutionPayload> {
-    const obsidionAccountContract = await this.manager.getObsidionAccountContract(this.wallet)
-
-    const id = await poseidon2HashWithSeparator(
-      [this.getAddress().toField(), authenticatorAddress.toField()],
-      AUTHENTICATOR_ID_DOMAIN_SEPARATOR,
-    )
-
-    return await obsidionAccountContract.methods.reenable_authenticator(id).request()
-  }
-
-  public async isAuthenticatorEnabled(authenticatorAddress?: AztecAddress): Promise<boolean> {
-    try {
-      const contract = await this.manager.getObsidionAccountContract(this.wallet)
-
-      return await contract.methods
-        .is_authenticator_enabled(authenticatorAddress ?? this.getAuthenticator().getAddress())
-        .simulate({
-          from: this.getAddress(),
-        })
-    } catch (error) {
-      console.error("Error checking if authenticator is enabled in obsidion account: ", error)
-      return false
-    }
   }
 
   /**
@@ -438,5 +411,36 @@ export class ObsidionAccount implements Account {
       console.error("Error checking if authenticator is valid:", error)
       return false
     }
+  }
+
+  /**
+   * Check if lazy mode is disabled (not initialized or explicitly disabled).
+   * Uses unconstrained simulation.
+   *
+   * @returns true if lazy mode needs initialization (first lazy tx) or is disabled
+   */
+  public async isLazyModeDisabled(): Promise<boolean> {
+    try {
+      const contract = await this.manager.getObsidionAccountContract(this.wallet)
+
+      return await contract.methods.is_lazy_mode_disabled().simulate({
+        from: this.getAddress(),
+      })
+    } catch (error) {
+      // If the contract doesn't exist yet (not deployed), lazy mode is not initialized
+      console.log("is_lazy_mode_disabled query failed (contract may not exist):", error)
+      return true
+    }
+  }
+
+  /**
+   * Get an execution payload to disable lazy mode.
+   * Once called, subsequent lazy entrypoint calls will fail.
+   *
+   * @returns Execution payload for disable_lazy_mode call
+   */
+  public async getDisableLazyModeCall(): Promise<ExecutionPayload> {
+    const obsidionAccountContract = await this.manager.getObsidionAccountContract(this.wallet)
+    return await obsidionAccountContract.methods.disable_lazy_mode().request()
   }
 }

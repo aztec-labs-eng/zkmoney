@@ -5,10 +5,8 @@ use dep::aztec::{
 };
 use dep::constants::{
     MAX_WITNESS_LEN, LAZY_VALIDATION_PUBKEY_INDEX, AUTHMOD_ADDRESS_INDEX, 
-    SIGNING_PUBKEYS_INDEX, SIGNING_PUBKEYS_LEN, CLASS_ID_INDEX, PUBKEY_INDEX_INDEX, 
-    SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR};
+    SIGNING_PUBKEYS_INDEX, SIGNING_PUBKEYS_LEN, CLASS_ID_INDEX, PUBKEY_INDEX_INDEX};
 use dep::parser::{verify_computed_address_from_witness, compute_ecdsa_salt};
-use dep::aztec::protocol_types::{hash::poseidon2_hash_with_separator, traits::ToField};
 
 pub struct ObsidionAuthWitness {
     pub authmod_address: AztecAddress,
@@ -37,15 +35,13 @@ impl ObsidionAuthWitness {
         }
     }
 
+    /// Validates that this witness is valid for lazy mode.
+    /// Checks that pubkey_index is 0 (lazy slot) and verifies the computed address.
     pub fn is_valid(self, context: &mut PrivateContext) -> bool {
         assert(self.pubkey_index == LAZY_VALIDATION_PUBKEY_INDEX, "pubkey index is not lazy validation pubkey index");
         let this_address = context.this_address();
         let salt = compute_ecdsa_salt(self.authmod_address, self.signing_pubkeys);
         verify_computed_address_from_witness(this_address, salt, self.class_id)
-    }
-
-    pub fn get_signing_pubkey_id(self, account: AztecAddress) -> Field {
-       poseidon2_hash_with_separator([self.authmod_address.to_field(), account.to_field(), self.pubkey_index], SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR)
     }
 }
 

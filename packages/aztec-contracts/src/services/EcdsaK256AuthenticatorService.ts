@@ -196,7 +196,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   public async getLatestPubkeyIndex(
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr> {
+  ): Promise<bigint> {
     const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
     if (!targetAddress) {
       throw new Error(
@@ -214,11 +214,11 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
         from: accountAddress,
       })
 
-      return new Fr(result)
+      return result
     } catch (error) {
       console.error("Error getting latest pubkey index via EcdsaK256 service:", error)
       // Default to 1 if query fails
-      return new Fr(1)
+      return 1n
     }
   }
 
@@ -237,7 +237,13 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     pubkeyX: Buffer,
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr | undefined> {
+  ): Promise<bigint | undefined> {
+    console.log("[EcdsaK256AuthenticatorService] Getting pubkey index for account:")
+    console.log("pubkey length checking...")
+    console.log("is pubkey defined?", pubkeyX !== undefined && pubkeyY !== undefined)
+    console.log("pubkeyX length:", pubkeyX ? pubkeyX.length : "undefined")
+    console.log("pubkeyY length:", pubkeyY ? pubkeyY.length : "undefined")
+
     const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
     if (!targetAddress) {
       throw new Error(
@@ -249,31 +255,58 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.ecdsaK256Module,
       )
-      const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+      const contract = EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
 
       // Convert pubkey bytes to bigint arrays
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
       const yArray = Array.from(pubkeyY).map((b) => BigInt(b))
 
-      const result = await contract.methods
+      const result: bigint = await contract.methods
         .get_pubkey_index(accountAddress, xArray, yArray)
         .simulate({
           from: accountAddress,
         })
 
-      const resultFr = new Fr(result)
       // Returns 0 if not found (0 is reserved for lazy, so 0 = not installed)
-      if (resultFr.isZero()) {
+      if (result === 0n) {
         return undefined
       }
 
-      return resultFr
+      return result
     } catch (error) {
       console.error("Error getting pubkey index via EcdsaK256 service:", error)
       return undefined
     }
   }
 
+  async isUninstalled(
+    accountAddress: AztecAddress,
+    pubkeyIndex: bigint,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<boolean> {
+    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
+    if (!targetAddress) {
+      throw new Error(
+        "No module address available. Call deployModule() first or provide an address.",
+      )
+    }
+    try {
+      const artifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.ecdsaK256Module,
+      )
+      const contract = EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+
+      const result: boolean = await contract.methods
+        .is_uninstalled(accountAddress, pubkeyIndex)
+        .simulate({
+          from: accountAddress,
+        })
+      return result
+    } catch (error) {
+      console.error("Error checking if pubkey is uninstalled via EcdsaK256 service:", error)
+      return false
+    }
+  }
   // ========================
   // Contract Call Methods
   // ========================
@@ -289,7 +322,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   public async getInstallCall(
     pubkeyX: Buffer,
     pubkeyY: Buffer,
-    pubkeyIndex: Fr,
+    pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
     const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
@@ -319,7 +352,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
    * @returns ExecutionPayload for the uninstall call
    */
   public async getUninstallCall(
-    pubkeyIndex: Fr,
+    pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
     const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
@@ -334,7 +367,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     )
     const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
 
-    return contract.methods.uninstall(pubkeyIndex.toBigInt()).request()
+    return contract.methods.uninstall(pubkeyIndex).request()
   }
 }
 

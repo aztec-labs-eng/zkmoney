@@ -27,7 +27,7 @@ export interface ObsidionAuthenticatorService {
   getLatestPubkeyIndex(
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr>
+  ): Promise<bigint>
 
   /**
    * Find the index of a specific pubkey in the authenticator module.
@@ -42,7 +42,7 @@ export interface ObsidionAuthenticatorService {
     pubkeyX: Buffer,
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr | undefined>
+  ): Promise<bigint | undefined>
 
   // Contract call methods for authenticator module
   /**
@@ -56,7 +56,7 @@ export interface ObsidionAuthenticatorService {
   getInstallCall(
     pubkeyX: Buffer,
     pubkeyY: Buffer,
-    pubkeyIndex: Fr,
+    pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload>
 
@@ -66,7 +66,10 @@ export interface ObsidionAuthenticatorService {
    * @param authenticatorAddress - Optional: defaults to service's current module address
    * @returns ExecutionPayload for the uninstall call
    */
-  getUninstallCall(pubkeyIndex: Fr, authenticatorAddress?: AztecAddress): Promise<ExecutionPayload>
+  getUninstallCall(
+    pubkeyIndex: bigint,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<ExecutionPayload>
 }
 
 export interface IDevModeAuthenticatorServiceStorage {

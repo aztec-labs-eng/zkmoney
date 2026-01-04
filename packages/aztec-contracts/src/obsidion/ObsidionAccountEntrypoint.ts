@@ -16,6 +16,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionSelector } from "@aztec/stdlib/abi"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { ValidationMode } from "./authenticators/ValidationMode.js"
 
 /** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */
 export const DEFAULT_CHAIN_ID = 31337
@@ -102,14 +103,19 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       ]
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
-      entrypointHashedArgs = await HashedValues.fromArgs(
-        encodeArguments(abi, [
-          appEncodedCalls,
-          feePaymentMethodOptions,
-          intentHashes,
-          !!cancellable,
-        ]),
-      )
+
+      // Build args based on whether it's lazy (requires init_lazy param)
+      const abiArgs = isLazy
+        ? [
+            appEncodedCalls,
+            feePaymentMethodOptions,
+            intentHashes,
+            !!cancellable,
+            validationMode.needsInitLazy,
+          ]
+        : [appEncodedCalls, feePaymentMethodOptions, intentHashes, !!cancellable]
+
+      entrypointHashedArgs = await HashedValues.fromArgs(encodeArguments(abi, abiArgs))
 
       // Capsule format: [app_hash, intent0, intent1, intent2, intent3]
       capsules.push(
@@ -126,9 +132,13 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
-      entrypointHashedArgs = await HashedValues.fromArgs(
-        encodeArguments(abi, [appEncodedCalls, feePaymentMethodOptions, !!cancellable]),
-      )
+
+      // Build args based on whether it's lazy (requires init_lazy param)
+      const abiArgs = isLazy
+        ? [appEncodedCalls, feePaymentMethodOptions, !!cancellable, validationMode.needsInitLazy]
+        : [appEncodedCalls, feePaymentMethodOptions, !!cancellable]
+
+      entrypointHashedArgs = await HashedValues.fromArgs(encodeArguments(abi, abiArgs))
 
       payloadHash = appEncodedCallsHash
     }
@@ -152,6 +162,13 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       salt: Fr.random(),
     })
 
+    // After creating a lazy tx with init_lazy=true, mark lazy mode as initialized
+    // for subsequent txs. This assumes the tx will succeed (optimistic).
+    // If the tx fails, the user can call switchAuthenticator to re-query the state.
+    if (isLazy && validationMode.needsInitLazy) {
+      validationMode.markLazyInitialized()
+    }
+
     return txRequest
   }
 
@@ -172,36 +189,48 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
   /**
    * Get the ABI for entrypoint or entrypoint_lazy
-   * Both have the same signature: (app_payload, fee_payment_method, cancellable)
+   * - entrypoint: (app_payload, fee_payment_method, cancellable)
+   * - entrypoint_lazy: (app_payload, fee_payment_method, cancellable, init_lazy)
    */
   private getEntrypointAbi(entrypointType: EntrypointType): FunctionAbi {
-    const name = entrypointType === "entrypoint_lazy" ? "entrypoint_lazy" : "entrypoint"
+    const isLazy = entrypointType === "entrypoint_lazy"
+    const name = isLazy ? "entrypoint_lazy" : "entrypoint"
     console.log("getEntrypointAbi: ", name)
+
+    const parameters = isLazy
+      ? [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM, INIT_LAZY_PARAM]
+      : [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM]
+
     return {
       name,
       ...BASE_ABI_PROPS,
-      parameters: [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM],
+      parameters,
     } as unknown as FunctionAbi
   }
 
   /**
    * Get the ABI for entrypoint_with_intent or entrypoint_with_intent_lazy
-   * Both have the same signature: (app_payload, fee_payment_method, intent_hashes, cancellable)
+   * - entrypoint_with_intent: (app_payload, fee_payment_method, intent_hashes, cancellable)
+   * - entrypoint_with_intent_lazy: (app_payload, fee_payment_method, intent_hashes, cancellable, init_lazy)
    */
   private getEntrypointWithIntentAbi(entrypointType: EntrypointType): FunctionAbi {
-    const name =
-      entrypointType === "entrypoint_with_intent_lazy"
-        ? "entrypoint_with_intent_lazy"
-        : "entrypoint_with_intent"
+    const isLazy = entrypointType === "entrypoint_with_intent_lazy"
+    const name = isLazy ? "entrypoint_with_intent_lazy" : "entrypoint_with_intent"
+
+    const parameters = isLazy
+      ? [
+          APP_PAYLOAD_PARAM,
+          FEE_PAYMENT_METHOD_PARAM,
+          INTENT_HASHES_PARAM,
+          CANCELLABLE_PARAM,
+          INIT_LAZY_PARAM,
+        ]
+      : [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, INTENT_HASHES_PARAM, CANCELLABLE_PARAM]
+
     return {
       name,
       ...BASE_ABI_PROPS,
-      parameters: [
-        APP_PAYLOAD_PARAM,
-        FEE_PAYMENT_METHOD_PARAM,
-        INTENT_HASHES_PARAM,
-        CANCELLABLE_PARAM,
-      ],
+      parameters,
     } as unknown as FunctionAbi
   }
 }
@@ -259,6 +288,11 @@ const INTENT_HASHES_PARAM = {
 
 const CANCELLABLE_PARAM = {
   name: "cancellable",
+  type: { kind: "boolean" },
+} as const
+
+const INIT_LAZY_PARAM = {
+  name: "init_lazy",
   type: { kind: "boolean" },
 } as const
 

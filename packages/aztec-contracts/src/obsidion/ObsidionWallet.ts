@@ -291,7 +291,7 @@ export class ObsidionWallet extends BaseWallet {
     console.log("getDeployPayloadPromise")
     const accountContractManager = await ObsidionAccountContractManager.create(secretKey, salt)
     const instance = await accountContractManager.getContractInstance()
-    const contractInstanceFromNode = await this.node.getContract(instance.address)
+    // const contractInstanceFromNode = await this.node.getContract(instance.address)
     const contractClassFromNode = await this.node.getContractClass(instance.currentContractClassId)
 
     const payloads: ExecutionPayload[] = []
@@ -303,10 +303,10 @@ export class ObsidionWallet extends BaseWallet {
       payloads.push(await classRegister.request())
     }
 
-    if (contractInstanceFromNode === undefined) {
-      const instanceRegister = await publishInstance(this, instance)
-      payloads.push(await instanceRegister.request())
-    }
+    // if (contractInstanceFromNode === undefined) {
+    //   const instanceRegister = await publishInstance(this, instance)
+    //   payloads.push(await instanceRegister.request())
+    // }
 
     if (payloads.length > 0) {
       return mergeExecutionPayloads(payloads)

@@ -108,26 +108,16 @@ export class EcdsaK256ModuleContract extends ContractBase {
   public static get artifactForPublic(): ContractArtifact {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
-
-  public static get storage(): ContractStorageLayout<
-    "id_to_public_keys" | "id_to_nullified_public_keys"
-  > {
+  public static get storage(): ContractStorageLayout<"index_to_public_keys"> {
     return {
-      id_to_public_keys: {
+      index_to_public_keys: {
         slot: new Fr(1n),
       },
-      id_to_nullified_public_keys: {
-        slot: new Fr(2n),
-      },
-    } as ContractStorageLayout<"id_to_public_keys" | "id_to_nullified_public_keys">
+    } as ContractStorageLayout<"index_to_public_keys">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
-    /** assert_pubkey_not_nullified(id: field) */
-    assert_pubkey_not_nullified: ((id: FieldLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
     /** get_latest_pubkey_index(account: struct) */
     get_latest_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -147,16 +137,19 @@ export class EcdsaK256ModuleContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** is_uninstalled(account: struct, pubkey_index: field) */
+    is_uninstalled: ((
+      account: AztecAddressLike,
+      pubkey_index: FieldLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** install(pub_key_x: array, pub_key_y: array, pubkey_index: field) */
     install: ((
       pub_key_x: (bigint | number)[],
       pub_key_y: (bigint | number)[],
       pubkey_index: FieldLike,
     ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** is_nullified(id: field) */
-    is_nullified: ((id: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */

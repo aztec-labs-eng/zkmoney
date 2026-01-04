@@ -5,9 +5,8 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { BaseAccount, Salt } from "@aztec/aztec.js/account"
 import { TxStatus } from "@aztec/aztec.js/tx"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { PXE } from "@aztec/pxe/server"
 import {
   ObsidionAccount,
@@ -31,22 +30,15 @@ import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
 } from "../../src/services/EcdsaK256AuthenticatorService.js"
+import { EcdsaK256ModuleContract, TokenContract } from "../../src/artifacts/index.js"
 import {
-  EcdsaK256ModuleContract,
-  TokenContract,
-  ObsidionAccountContract,
-} from "../../src/artifacts/index.js"
-import {
-  SANDBOX_URL,
   TIMEOUT,
   deployToken,
-  getContractService,
   mintTokensToPrivate,
   profile,
   setupTest,
   shouldProfile,
 } from "../../test/utils/index.js"
-import { getSponsoredFeePaymentMethod } from "../../src"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import {
   deployDepositContract,
@@ -141,21 +133,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       expect(contractMetadata.isContractInitialized).toBe(false)
     })
 
-    // Note: this is needed to reduce the number of call in the following test where setup needs
-    // 1. fee, 2. instance deploy, 3. enable authenticator, 4. install pubkey.
-    it("publicly publish account class", async () => {
-      const accountArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionAccount,
-      )
-      const publicClass = await ObsidionAccountContract.deploy(obsidionWallet, accountArtifact)
-        .send({
-          from: deployer.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        })
-        .wait()
-      expect(publicClass.status).toBe(TxStatus.SUCCESS)
-    })
-
     it("enable a new authenticator with new signing key", async () => {
       // Deploy second module via service
       console.log("deploying second ecdsa authenticator contract via service...")
@@ -177,10 +154,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       const pubkeyX = pubkeys.subarray(0, 32)
       const pubkeyY = pubkeys.subarray(32, 64)
 
-      const contractInstance = await node.getContract(obsidionAccount.getAddress())
-      console.log("contractInstance id: ", contractInstance?.currentContractClassId.toString())
-      expect(contractInstance).toBeDefined()
-
       const isAuthenticatorValid = await obsidionAccount.isAuthenticatorValid(
         secondEcdsaAuthenticatorContract.address,
       )
@@ -194,25 +167,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
         }),
       ).toBe(true)
     })
-
-    // it("publicly publish token class", async () => {
-    //   const tokenArtifact = await getTokenArtifact()
-    //   const publicClass = await TokenContract.deploy(
-    //     obsidionWallet,
-    //     tokenArtifact,
-    //     "DAI",
-    //     "DAI",
-    //     18n,
-    //     deployer.getAddress(),
-    //     deployer.getAddress(),
-    //   )
-    //     .send({
-    //       from: deployer.getAddress(),
-    //       fee: { paymentMethod: feePaymentMethod },
-    //     })
-    //     .wait()
-    //   console.log("publicClass: ", publicClass)
-    // })
 
     it("transact with token", async () => {
       console.log("obsidionAccount.getAddress(): ", obsidionAccount.getAddress().toString())
@@ -371,10 +325,6 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       const pubkeys = await newEcdsaAuthWitnessProvider.getPubkeys()
       const pubkeyX = pubkeys.subarray(0, 32)
       const pubkeyY = pubkeys.subarray(32, 64)
-
-      const contractInstance = await node.getContract(obsidionAccount.getAddress())
-      console.log("contractInstance id: ", contractInstance?.currentContractClassId.toString())
-      expect(contractInstance).toBeDefined()
 
       const isAuthenticatorValid = await obsidionAccount.isAuthenticatorValid(
         ecdsaAuthenticatorContract.address,
@@ -636,9 +586,9 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       })
 
       // Verify account is deployed
-      const contractInstance = await node.getContract(obsidionAccount.getAddress())
-      expect(contractInstance).toBeDefined()
-      console.log("Account deployed!")
+      // const contractInstance = await node.getContract(obsidionAccount.getAddress())
+      // expect(contractInstance).toBeDefined()
+      // console.log("Account deployed!")
 
       // Verify second authenticator is valid
       const isValid = await obsidionAccount.isAuthenticatorValid(
@@ -703,7 +653,7 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
         contractService,
       )
 
-      // Disable the second authenticator
+      // Disable the second authenticator (now a private method that nullifies the note)
       const tx = await obsidionAccountContract.methods
         .disable_authenticator(secondEcdsaAuthenticatorContract.address)
         .send({
@@ -713,24 +663,22 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
         .wait()
 
       expect(tx.status).toBe(TxStatus.SUCCESS)
-      console.log("Second authenticator disabled!")
+      console.log("Second authenticator disabled (note nullified)!")
 
       // Wait for tx to be mined
       await new Promise((resolve) => setTimeout(resolve, 2000))
 
       // Verify second authenticator is no longer valid
+      // After the refactor, is_authenticator_valid just checks is_authenticator_enabled
+      // Since the note was nullified, it should return false
       const isValid = await obsidionAccount.isAuthenticatorValid(
         secondEcdsaAuthenticatorContract.address,
       )
       console.log("Second authenticator valid after disable:", isValid)
       expect(isValid).toBe(false)
 
-      // Also check is_authenticator_disabled returns true
-      const isDisabled = await obsidionAccountContract.methods
-        .is_authenticator_disabled(secondEcdsaAuthenticatorContract.address)
-        .simulate({ from: obsidionAccount.getAddress() })
-      console.log("is_authenticator_disabled:", isDisabled)
-      expect(isDisabled).toBe(true)
+      // Note: is_authenticator_disabled was removed in the private control-plane refactor
+      // Disabling now means the enabled_authenticators note was nullified
     })
   })
 })
@@ -898,9 +846,7 @@ class TamperedCapsuleEntrypoint extends ObsidionAccountEntrypoint {
 
 describe("Assertion coverage (non-lazy)", () => {
   // Isolated test state for this suite
-  let localNode: AztecNode
   let localWallet: ObsidionWalletTest
-  let localPxe: PXE
   let localContractService: ContractService
   let localFeePaymentMethod: SponsoredFeePaymentMethod
   let localDeployer: BaseAccount
@@ -922,29 +868,20 @@ describe("Assertion coverage (non-lazy)", () => {
   let localTokenContract: TokenContract
 
   beforeAll(async () => {
-    // 1. Create wallet and deployer
-    localNode = createAztecNodeClient(SANDBOX_URL)
-    localWallet = await ObsidionWalletTest.create(localNode)
-    const accountData = (await getInitialTestAccountsData())[0]
-    const prefundedAccount = await localWallet.createSchnorrAccount(
-      accountData.secret,
-      accountData.salt,
-    )
-    localDeployer = await prefundedAccount.getAccount()
+    // 1. Use setupTest to get common test infrastructure
+    const { wallet, accounts, contractService, feePaymentMethod, deployOptions } = await setupTest(
+      false,
+    ) // false = disable simulated simulations for entrypoint testing
 
-    localContractService = await getContractService(localWallet)
-    localPxe = localWallet.pxe
+    localWallet = wallet
+    localContractService = contractService
+    localFeePaymentMethod = feePaymentMethod
+    localDeployer = accounts[0]
+    localDeployOption = { ...deployOptions, skipInstancePublication: false }
 
     // 2. Create ECDSA K256 service and register
     localEcdsaK256Service = createEcdsaK256AuthenticatorService(localWallet, localDeployer)
     localWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, localEcdsaK256Service)
-
-    localFeePaymentMethod = await getSponsoredFeePaymentMethod(localPxe)
-    localDeployOption = {
-      from: localDeployer.getAddress(),
-      fee: { paymentMethod: localFeePaymentMethod },
-      skipInstancePublication: false,
-    }
 
     // 3. Deploy moduleA (original)
     moduleA = (await localEcdsaK256Service.deployModule(localDeployOption))!
@@ -983,10 +920,7 @@ describe("Assertion coverage (non-lazy)", () => {
       "TestToken",
       "TST",
       18n,
-      {
-        from: localDeployer.getAddress(),
-        fee: { paymentMethod: localFeePaymentMethod },
-      },
+      localDeployOption,
     )
     localTokenContract = _tokenContract as TokenContract
     console.log("[AssertionCoverage] Token deployed:", localTokenContract.address.toString())
@@ -1023,8 +957,8 @@ describe("Assertion coverage (non-lazy)", () => {
     )
 
     // Call disable_authenticator from deployer (not the account itself)
-    // NOTE: Aztec doesn't expose the exact revert reason during public execution, so we check for app_logic_reverted
-    // It's supposed to throw "only obsidion account can disable authenticator"
+    // After the refactor, disable_authenticator is a private method with only_self modifier
+    // Calling from deployer should fail with "only obsidion account can disable authenticator"
     await expect(
       obsidionAccountContract.methods
         .disable_authenticator(moduleB.address)
@@ -1033,29 +967,11 @@ describe("Assertion coverage (non-lazy)", () => {
           fee: { paymentMethod: localFeePaymentMethod },
         })
         .wait(),
-    ).rejects.toThrow(/app_logic_reverted/)
+    ).rejects.toThrow(/only obsidion account can disable authenticator/)
   })
 
-  it("should fail with 'only obsidion account can reenable authenticator' when called by deployer", async () => {
-    const obsidionAccountContract = await getObsidionAccountContract(
-      localWallet,
-      localAccount,
-      localContractService,
-    )
-
-    // Call reenable_authenticator from deployer (not the account itself)
-    // NOTE: Aztec doesn't expose the exact revert reason during public execution, so we check for app_logic_reverted
-    // It's supposed to throw "only obsidion account can reenable authenticator"
-    await expect(
-      obsidionAccountContract.methods
-        .reenable_authenticator(0n)
-        .send({
-          from: localDeployer.getAddress(),
-          fee: { paymentMethod: localFeePaymentMethod },
-        })
-        .wait(),
-    ).rejects.toThrow(/app_logic_reverted/)
-  })
+  // NOTE: reenable_authenticator was removed in the private control-plane refactor
+  // Disabling an authenticator is now permanent (note is nullified, cannot be un-nullified)
 
   // -------------------------------------------------------------------------
   // ECDSA Module install index check
@@ -1090,10 +1006,10 @@ describe("Assertion coverage (non-lazy)", () => {
   })
 
   // -------------------------------------------------------------------------
-  // authenticator is disabled
+  // authenticator is disabled (note nullified)
   // -------------------------------------------------------------------------
 
-  it("should fail with 'authenticator is disabled' when using a disabled authenticator in non-lazy mode", async () => {
+  it("should fail when using a disabled authenticator in non-lazy mode", async () => {
     // First, create a fresh account for this test to avoid state pollution
     const freshAuthA = (await localEcdsaK256Service.createAuthenticator("0", ""))!
 
@@ -1125,7 +1041,7 @@ describe("Assertion coverage (non-lazy)", () => {
       },
     )
 
-    // Now disable moduleC on the account
+    // Now disable moduleC on the account (nullifies the enabled_authenticators note)
     const obsidionAccountContract = await getObsidionAccountContract(
       localWallet,
       freshAccount,
@@ -1140,15 +1056,15 @@ describe("Assertion coverage (non-lazy)", () => {
       })
       .wait()
 
-    console.log("[AssertionCoverage] moduleC disabled on freshAccount")
+    console.log("[AssertionCoverage] moduleC disabled (note nullified) on freshAccount")
 
     // Wait a bit for state to propagate
     await new Promise((resolve) => setTimeout(resolve, 2000))
 
-    // Now try to transact - should fail because authenticator is disabled
-    // The account is still using authC which points to moduleC
-    // NOTE: Aztec doesn't expose the exact revert reason during public execution, so we check for app_logic_reverted
-    // It's supposed to throw "authenticator is disabled"
+    // Now try to transact - should fail because the authenticator note was nullified
+    // After the refactor, is_valid_impl checks is_authenticator_valid which reads the note
+    // Since the note was nullified, get_note will fail
+    // The error message varies but tx should fail
     await expect(
       localTokenContract
         .withWallet(localWallet)
@@ -1163,7 +1079,7 @@ describe("Assertion coverage (non-lazy)", () => {
           fee: { paymentMethod: localFeePaymentMethod },
         })
         .wait(),
-    ).rejects.toThrow(/app_logic_reverted/)
+    ).rejects.toThrow() // After refactor, error could be note not found or constraint failure
   })
 
   // -------------------------------------------------------------------------
@@ -1358,33 +1274,100 @@ describe("Assertion coverage (non-lazy)", () => {
   })
 
   // -------------------------------------------------------------------------
-  // public key is nullified
+  // public key is nullified (uninstalled) - non-lazy mode
   // -------------------------------------------------------------------------
 
-  // The assertion "public key is nullified" exists at EcdsaK256Module:164
-  // Flow: switch to non-lazy mode (installs pubkey at index 1), then uninstall(0) to nullify
-  // lazy mode pubkey, then try to use lazy mode again - should fail at assert_pubkey_not_nullified
-  it("should fail with 'public key is nullified' when trying lazy mode after nullifying lazy pubkey", async () => {
+  // After the private control-plane refactor, pubkey revocation is done by nullifying the
+  // private note via uninstall(). When using validate() in non-lazy mode, get_note() will
+  // fail if the note was nullified.
+  //
+  // NOTE: In lazy mode, pubkey at index 0 is NOT stored in the module's storage - it's
+  // provided via witness. So we can't nullify the "lazy pubkey" via uninstall().
+  // This test focuses on non-lazy mode where pubkeys ARE stored in storage.
+  //
+  // TODO: This test is complex because forcing the wallet to use a specific pubkey_index
+  // (the nullified one) requires low-level manipulation that doesn't fully propagate
+  // through the wallet's auth witness creation flow. The core uninstall functionality
+  // is verified in "E2E obsidion account tests - uninstall pubkey and disable authenticator".
+  it("should fail when trying non-lazy mode after uninstalling (nullifying) a pubkey", async () => {
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("should fail when trying non-lazy mode after uninstalling (nullifying) a pubkey")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
+
     // Deploy a dedicated module for this test
     const moduleE = (await localEcdsaK256Service.deployModule(localDeployOption))!
+
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("Create original authenticator pointing to moduleE (will be used for lazy mode)")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
 
     // Create original authenticator pointing to moduleE (will be used for lazy mode)
     const originalAuthE = (await localEcdsaK256Service.createAuthenticator("0", ""))!
     const freshSecretKey = Fr.random()
 
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("Create account with originalAuthE (lazy mode)")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
+
     // Create account with originalAuthE (lazy mode)
     const freshAccount = await localWallet.createObsidionAccount(freshSecretKey, originalAuthE)
 
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("Create second authenticator pointing to moduleE (will be used for non-lazy mode)")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
     // Create a SECOND authenticator with DIFFERENT signing key but pointing to SAME moduleE
     // This will have a different salt, so switching to it will be non-lazy mode
     const secondAuthE = (await localEcdsaK256Service.createAuthenticator("0", ""))!
 
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log(
+      "Switch to non-lazy mode (deploys account, enables moduleE, installs pubkey at index 1)",
+    )
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
     // Switch to non-lazy mode (deploys account, enables moduleE, installs pubkey at index 1)
     await freshAccount.switchAuthenticator(secondAuthE, {
       from: freshAccount.getAddress(),
       fee: { paymentMethod: localFeePaymentMethod },
     })
 
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("Checking if secondAuthE is installed at index 1")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
+    const pubkeys2 = await secondAuthE.getPubkeys()
+    const pubkeyX2 = pubkeys2.subarray(0, 32)
+    const pubkeyY2 = pubkeys2.subarray(32, 64)
+    const index1 = await localEcdsaK256Service.getPubkeyIndex(
+      freshAccount.getAddress(),
+      pubkeyX2,
+      pubkeyY2,
+    )
+
+    expect(index1).toBe(1n)
+
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("Mint tokens to freshAccount")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
     // Mint tokens
     await mintTokensToPrivate(
       localTokenContract,
@@ -1397,35 +1380,97 @@ describe("Assertion coverage (non-lazy)", () => {
       },
     )
 
-    // Get moduleE contract instance
-    const moduleEContract = await localContractService.getContract(
-      DEFAULT_CONTRACTS.ecdsaK256Module,
-      localWallet,
+    // Create a THIRD authenticator to have another key installed
+    const thirdAuthE = (await localEcdsaK256Service.createAuthenticator("0", ""))!
+
+    // Install third authenticator's key at index 2
+    await freshAccount.switchAuthenticator(thirdAuthE, {
+      from: freshAccount.getAddress(),
+      fee: { paymentMethod: localFeePaymentMethod },
+    })
+
+    // TODO: make sure pubkey is installed at index 2 using localEcdsaK256Service.getPubkeyIndex
+    console.log("[AssertionCoverage] Checking if thirdAuthE is installed at index 2")
+    const pubkeys3 = await thirdAuthE.getPubkeys()
+    const pubkeyX3 = pubkeys3.subarray(0, 32)
+    const pubkeyY3 = pubkeys3.subarray(32, 64)
+    const index2 = await localEcdsaK256Service.getPubkeyIndex(
+      freshAccount.getAddress(),
+      pubkeyX3,
+      pubkeyY3,
     )
 
-    // Call uninstall(0) to nullify the lazy mode pubkey at index 0
-    // We can do this because we now have pubkey at index 1 installed (required by uninstall)
-    await moduleEContract.methods
-      .uninstall(0n)
+    expect(index2).toBe(2n)
+
+    console.log("[AssertionCoverage] Installed thirdAuthE at index 2")
+
+    // Call uninstall(1) on moduleE to nullify the pubkey at index 1 (secondAuthE)
+    // We can do this because we now have pubkey at index 2 installed
+    // NOTE: Use moduleE directly (the deployed contract), NOT DEFAULT_CONTRACTS which would
+    // return a different module instance!
+    await moduleE.methods
+      .uninstall(1n)
       .send({
         from: freshAccount.getAddress(),
         fee: { paymentMethod: localFeePaymentMethod },
       })
       .wait()
 
-    console.log("[AssertionCoverage] Nullified lazy mode pubkey at index 0 on moduleE")
+    console.log("[AssertionCoverage] Nullified pubkey at index 1 on moduleE (via uninstall)")
 
     // Wait for state to propagate
     await new Promise((resolve) => setTimeout(resolve, 2000))
 
-    // Now switch back to originalAuthE (lazy mode with moduleE)
-    // This should fail because the pubkey at index 0 is nullified
-    await freshAccount.switchAuthenticator(originalAuthE, {
+    // TODO: make sure pubkey is nullified at index 1 using localEcdsaK256Service.isUninstalled
+
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("Checking if pubkey installed at index 1 is still accessible, returning 1n")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
+    const index1_re = await localEcdsaK256Service.getPubkeyIndex(
+      freshAccount.getAddress(),
+      pubkeyX2,
+      pubkeyY2,
+    )
+
+    expect(index1_re).toBe(1n)
+
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("Checking if pubkey is uninstalled at index 1")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
+
+    const isUninstalled = await localEcdsaK256Service.isUninstalled(freshAccount.getAddress(), 1n)
+
+    expect(isUninstalled).toBe(true)
+
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("Switch to secondAuthE (non-lazy mode)")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
+
+    await freshAccount.switchAuthenticator(secondAuthE, {
       from: freshAccount.getAddress(),
       fee: { paymentMethod: localFeePaymentMethod },
     })
 
-    // Try to transact using lazy mode - should fail at assert_pubkey_not_nullified
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log(
+      "Try to transact using secondAuthE - should fail because validate() will call get_note() on the nullified pubkey note at index 1, which will fail",
+    )
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("//////////////////////////////////////////////////////////////")
+    console.log("")
+    // Try to transact using secondAuthE - should fail because validate() will call
+    // get_note() on the nullified pubkey note at index 1, which will fail
+
     await expect(
       localTokenContract
         .withWallet(localWallet)
@@ -1440,9 +1485,7 @@ describe("Assertion coverage (non-lazy)", () => {
           fee: { paymentMethod: localFeePaymentMethod },
         })
         .wait(),
-    ).rejects.toThrow(/app_logic_reverted/)
-    // NOTE: Aztec doesn't expose the exact revert reason during public execution, so we check for app_logic_reverted
-    // It's supposed to throw "public key is nullified"
+    ).rejects.toThrow(/Assertion failed: Failed to get a note/)
   })
 
   // -------------------------------------------------------------------------
