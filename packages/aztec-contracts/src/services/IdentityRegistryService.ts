@@ -19,6 +19,12 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 
+/**
+ * ContractProofData describes the data structure required by the Aztec contract's
+ * `verify_proof_with_type` function. This includes collections of vkeys, proofs,
+ * vkey hashes, and public inputs, currently grouped as a–d. The structure can be
+ * extended to support an arbitrary number of subproofs as needed.
+ */
 export interface ContractProofData {
   vkeys: {
     vkey_a: bigint[]
@@ -152,23 +158,18 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async checkOtherUserZkID(address: AztecAddress): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
-    const args = [address.toField()]
-    const valid = await this.simulateIsValidAddress(args, identityRegistry.address)
-    return valid
-  }
-
-  public async checkExistingzkID(account: ObsidionAccount): Promise<boolean> {
+  /**
+   * Checks if the given Aztec address has an associated zkID in the identity registry.
+   * @param {AztecAddress} address - The user's Aztec address to check.
+   * @returns {Promise<boolean>} - Returns true if the address has a zkID, false otherwise.
+   */
+  public async checkExistingzkID(address: AztecAddress): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }
     try {
-      const args = [account.getAddress().toField()]
+      const args = [address.toField()]
       const valid = await this.simulateIsValidAddress(args, identityRegistry.address)
       return valid
     } catch (error) {

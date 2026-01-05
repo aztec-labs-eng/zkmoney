@@ -100,7 +100,7 @@ export class MpkJwtRecoveryModuleService {
     options?: DeployOptions,
   ): Promise<MpkJwtRecoveryModuleContract> {
     const sendOpts =
-      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
+      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress()))
 
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.mpkJwtRecoveryModule,

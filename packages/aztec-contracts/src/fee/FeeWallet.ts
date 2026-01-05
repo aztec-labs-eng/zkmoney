@@ -5,7 +5,7 @@ import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ContractService } from "../services/contractService/ContractService.js"
-import { FPCService } from "../services/FPCService.js"
+import { FPCService, RegisteredFPC } from "../services/FPCService.js"
 import { FeeJuiceBridgingService } from "../services/FeeJuiceBridgingService.js"
 import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import {
@@ -251,14 +251,18 @@ export class FeeWallet {
     return tx
   }
 
-  public async deploySponsoredFPC(): Promise<any> {
+  public async deploySponsoredFPC(): Promise<RegisteredFPC> {
     assert(this.deployAddress, "deploy address not initialised")
     assert(this.accountManager, "account manager not initialised")
     assert(this.deployMethod, "deploy method not initialised")
     assert(this.hasDeployed, "account has not been deployed")
 
-    const tx = await this.fpcService?.deploySponsoredFPC(this.deployAddress)
-    return tx
+    const registeredFPC = await this.fpcService?.deploySponsoredFPC(this.deployAddress)
+    if (!registeredFPC) {
+      throw new Error("Failed to deploy sponsored FPC")
+    }
+
+    return registeredFPC
   }
 
   public async getSponsoredFPCAddress(): Promise<AztecAddress> {

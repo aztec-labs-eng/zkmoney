@@ -146,7 +146,7 @@ export class EmailRegistryService extends EventEmitter {
 
       // Send transaction to register email in contract
       const sendOptions =
-        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress(), false))
+        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress()))
       console.log("sendOptions", sendOptions)
 
       return createAsyncTransaction(
@@ -242,7 +242,7 @@ export class EmailRegistryService extends EventEmitter {
       console.log("Account address:", account.getAddress().toString())
 
       const sendOptions =
-        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress(), false))
+        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress()))
 
       // Decode the new email being registered
       const email = await this.decodeEmail(input)
@@ -316,7 +316,7 @@ export class EmailRegistryService extends EventEmitter {
       const emailHash = await this.getEmailHash(email)
 
       const sendOptions =
-        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress(), false))
+        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress()))
 
       this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
 
@@ -382,7 +382,7 @@ export class EmailRegistryService extends EventEmitter {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress(), false))
+      options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress()))
     console.log("sendOptions", sendOptions)
 
     return createAsyncTransaction(

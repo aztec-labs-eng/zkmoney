@@ -94,7 +94,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
       )
       const defaultOptions = options
         ? options
-        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true)
+        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress())
       const contract = (
         await DevModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
       ).contract

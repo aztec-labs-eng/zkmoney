@@ -108,7 +108,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       )
       const defaultOptions = options
         ? options
-        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true)
+        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress())
       const contract = (
         await WebauthnModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
       ).contract

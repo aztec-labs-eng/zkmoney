@@ -12,6 +12,7 @@ import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { EcdsaK256ModuleContract } from "../artifacts/EcdsaK256Module.js"
 import { ObsidionWallet } from "../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
+import { ContractArtifact } from "@aztec/stdlib/abi"
 
 let contractRegistrationInProgress = false
 let deploymentInProgress: Promise<EcdsaK256ModuleContract | undefined> | null = null
@@ -27,20 +28,21 @@ export interface IEcdsaK256AuthenticatorServiceStorage {
 export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorService {
   private contractService: ContractService = ContractService.getInstance()
   private wallet: ObsidionWallet
-  private deployer: BaseAccount
+  private deployer: BaseAccount | null
   private ecdsaK256ModuleAddress: AztecAddress | undefined
   private authenticator: EcdsaKAuthenticator | undefined
   private storage: IEcdsaK256AuthenticatorServiceStorage
 
   constructor(
     wallet: ObsidionWallet,
-    deployer: BaseAccount,
     storage: IEcdsaK256AuthenticatorServiceStorage,
+    deployer?: BaseAccount,
+    address?: AztecAddress,
   ) {
-    this.deployer = deployer
+    this.deployer = deployer ?? null
     this.wallet = wallet
     this.storage = storage
-
+    this.ecdsaK256ModuleAddress = address ?? undefined
     // Try to register contract with ContractService
     try {
       if (!contractRegistrationInProgress) {
@@ -95,7 +97,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
       )
       const defaultOptions = options
         ? options
-        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true)
+        : await this.wallet.getDefaultPaymentOptions(this.deployer!.getAddress()) // TODO: check if the deployer is allowed
       const contract = (
         await EcdsaK256ModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
       ).contract
@@ -357,12 +359,13 @@ export class EcdsaK256AuthenticatorServiceStorageNode
 
 export const createEcdsaK256AuthenticatorService = (
   wallet: ObsidionWallet,
-  deployer: BaseAccount,
+  deployer?: BaseAccount,
+  address?: AztecAddress,
   browserStorage?: IEcdsaK256AuthenticatorServiceStorage,
 ) => {
   const hasWindow = typeof window !== "undefined"
   if (hasWindow && browserStorage) {
-    return new EcdsaK256AuthenticatorService(wallet, deployer, browserStorage)
+    return new EcdsaK256AuthenticatorService(wallet, browserStorage, deployer, address)
   } else if (hasWindow && !browserStorage) {
     throw new Error("EcdsaK256AuthenticatorServiceStorage not provided")
   } else if (!hasWindow && browserStorage) {
@@ -370,8 +373,9 @@ export const createEcdsaK256AuthenticatorService = (
   } else {
     return new EcdsaK256AuthenticatorService(
       wallet,
-      deployer,
       new EcdsaK256AuthenticatorServiceStorageNode(),
+      deployer,
+      address,
     )
   }
 }

@@ -125,7 +125,7 @@ export class TokenService extends EventEmitter {
 
     try {
       options =
-        options ?? (await this.wallet.getDefaultPaymentOptions(deployerAccount.getAddress(), true))
+        options ?? (await this.wallet.getDefaultPaymentOptions(deployerAccount.getAddress()))
 
       const dripper = await DripperContract.deploy(this.wallet, dripperArtifact)
         .send({
@@ -181,7 +181,7 @@ export class TokenService extends EventEmitter {
 
     try {
       options =
-        options ?? (await this.wallet.getDefaultPaymentOptions(deployerAccount.getAddress(), true))
+        options ?? (await this.wallet.getDefaultPaymentOptions(deployerAccount.getAddress()))
 
       const deploy = await Contract.deploy(
         this.wallet,
@@ -302,8 +302,7 @@ export class TokenService extends EventEmitter {
       ? BigInt(amount)
       : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
 
-    options =
-      options ?? (await this.wallet.getDefaultPaymentOptions(userAccount.getAddress(), false))
+    options = options ?? (await this.wallet.getDefaultPaymentOptions(userAccount.getAddress()))
 
     try {
       return createAsyncTransaction(
@@ -442,7 +441,7 @@ export class TokenService extends EventEmitter {
 
     try {
       const tokenAddress = AztecAddress.fromString(token.address)
-      const options = await this.wallet.getDefaultPaymentOptions(userAccount.getAddress(), isPublic)
+      const options = await this.wallet.getDefaultPaymentOptions(userAccount.getAddress())
 
       if (isPublic) {
         return this.mintTokensPublic(tokenAddress, amount, recipient, userAccount, options)
@@ -743,20 +742,25 @@ export class TokenService extends EventEmitter {
   private async getTokenSymbol(tokenAddress: AztecAddress): Promise<string> {
     const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
 
-    const tokenSymbolFunctionSignature = "symbol()"
-    const tokenSymbolFr = await simulatePublicCall(
-      this.wallet,
-      artifact,
-      tokenSymbolFunctionSignature,
-      tokenAddress,
-      [],
-    )
+    // const tokenSymbolFunctionSignature = "symbol()"
+    // const tokenSymbolFr = await simulatePublicCall(
+    //   this.wallet,
+    //   artifact,
+    //   tokenSymbolFunctionSignature,
+    //   tokenAddress,
+    //   [],
+    // )
 
-    if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
-      throw new Error("Failed to get token symbol")
-    }
-    const pretokenSymbol = tokenSymbolFr[0][0]
-    const tokenSymbol = readFieldCompressedString(pretokenSymbol as Fr)
+    // if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
+    //   throw new Error("Failed to get token symbol")
+    // }
+    // const pretokenSymbol = tokenSymbolFr[0][0]
+    // const tokenSymbol = readFieldCompressedString(pretokenSymbol as Fr)
+    const tokenInstance = await TokenContract.at(tokenAddress, artifact, this.wallet)
+
+    const tokenSymbol = await tokenInstance.methods.symbol().simulate({
+      from: this.account.getAddress(),
+    })
     // Convert hex encoded string to normal characters if it's a hex string
     return tokenSymbol
   }
@@ -1004,8 +1008,7 @@ export class TokenService extends EventEmitter {
 
           //TESTING,
           const options =
-            _options ??
-            (await this.wallet.getDefaultPaymentOptions(userAccount.getAddress(), false))
+            _options ?? (await this.wallet.getDefaultPaymentOptions(userAccount.getAddress()))
           console.log("options in dripToken: ", options)
           console.log("from in options: ", options.from.toString())
           console.log("token address in dripToken: ", tokenAddress.toString())

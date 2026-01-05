@@ -273,7 +273,7 @@ export class FPCService {
   async deploySponsoredFPC(
     deployerAddress: AztecAddress,
     deployOptions?: SendInteractionOptions,
-  ): Promise<RegisteredFPC | DeployMethod<SponsorFPCContract>> {
+  ): Promise<RegisteredFPC> {
     // Get the Sponsored FPC artifact from contract service
     const artifact = await this.contractService.getArtifactForContract("sponsorFPC")
 
