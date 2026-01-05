@@ -16,7 +16,6 @@ import { sendEmptyTxs } from "../utils/helper.js"
 import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -293,15 +292,15 @@ export class FeeJuiceBridgingService {
   async bridgeAndClaim(
     amount: bigint,
     recipient: AztecAddress,
-    claimAccount: BaseAccount,
+    claimAccount: AztecAddress,
     mint?: boolean,
     timeoutSeconds?: number,
     account?: BaseAccount,
   ): Promise<bigint> {
     const bridgeResult = await this.bridge(amount, recipient, mint, timeoutSeconds, account)
-    await this.claim(bridgeResult, recipient, claimAccount.getAddress())
+    await this.claim(bridgeResult, recipient, claimAccount)
 
-    return await this.getL2Balance(recipient, claimAccount.getAddress())
+    return await this.getL2Balance(recipient, claimAccount)
   }
 
   // TODO: Some thoughts, once they have a claim, this is how they are going to have to "claim" le juice

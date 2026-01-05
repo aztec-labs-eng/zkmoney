@@ -35,7 +35,7 @@ describe("Obsidion Deployer FPC contract deployment", () => {
   let wallet: ObsidionWalletTest
   let l1Client: ExtendedViemWalletClient
   let bridgingService: FeeJuiceBridgingService
-  let deployAddress: AztecAddress | undefined
+  let deployAddress: AztecAddress
   let deployMethod: DeployMethod
 
   beforeAll(async () => {
@@ -70,6 +70,9 @@ describe("Obsidion Deployer FPC contract deployment", () => {
     await wallet.registerContract(accountManager.getInstance(), artifact, secretKey)
 
     const account = await accountManager.getAccount()
+    if (!account) {
+      throw new Error("Account not found")
+    }
     deployAddress = account.getAddress()
     console.log("obsidion deployer fpc account: ", deployAddress.toString())
     expect(account).toBeDefined()
@@ -117,11 +120,11 @@ describe("Obsidion Deployer FPC contract deployment", () => {
     console.log("bridge result: ", bridge)
 
     //deploy with the claim!!
-    const tx = deployMethod
+    const tx = await deployMethod
       .send({
-        from: deployMethod?.address!,
+        from: deployAddress,
         fee: {
-          paymentMethod: new FeeJuicePaymentMethodWithClaim(deployAddress!, {
+          paymentMethod: new FeeJuicePaymentMethodWithClaim(deployAddress, {
             claimAmount: bridge.claimAmount,
             claimSecret: bridge.claimSecret,
             messageLeafIndex: bridge.messageLeafIndex,
@@ -136,7 +139,6 @@ describe("Obsidion Deployer FPC contract deployment", () => {
       .wait({
         timeout: TESTNET_TIMEOUT,
       })
-    console.log("tx: ", tx)
     expect(tx).toBeDefined()
   })
 })

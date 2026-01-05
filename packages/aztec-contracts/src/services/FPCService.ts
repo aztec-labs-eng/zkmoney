@@ -35,6 +35,7 @@ export interface RegisteredFPC {
  */
 export class FPCService {
   private static instance: FPCService | null = null
+  private sponsoredFPCAddress: AztecAddress | null = null
 
   private constructor(private wallet: ObsidionWallet, private contractService: ContractService) {}
 
@@ -280,15 +281,15 @@ export class FPCService {
     const deployment = SponsorFPCContract.deploy(this.wallet, artifact)
 
     const sponsorFpc = await deployment.send(deployOptions || { from: deployerAddress }).deployed()
-    const sponsorFpcAddress = sponsorFpc.address
+    this.sponsoredFPCAddress = sponsorFpc.address
 
-    console.log(`Sponsored FPC deployed: ${sponsorFpcAddress.toString()}`)
+    console.log(`Sponsored FPC deployed: ${this.sponsoredFPCAddress.toString()}`)
 
     // Get the contract instance
-    const instance = await this.wallet.node.getContract(sponsorFpcAddress)
+    const instance = await this.wallet.node.getContract(this.sponsoredFPCAddress)
     if (!instance) {
       throw new Error(
-        `Failed to get contract instance for Sponsored FPC at ${sponsorFpcAddress.toString()}`,
+        `Failed to get contract instance for Sponsored FPC at ${this.sponsoredFPCAddress.toString()}`,
       )
     }
 
@@ -300,16 +301,26 @@ export class FPCService {
     await this.wallet.pxe.registerContractClass(artifact)
 
     // Register with contract service for persistent storage
-    await this.contractService.registerFPCAddress(FPCPaymentType.SPONSOR_FPC, sponsorFpcAddress)
+    await this.contractService.registerFPCAddress(
+      FPCPaymentType.SPONSOR_FPC,
+      this.sponsoredFPCAddress,
+    )
 
     // Return the Sponsored FPC details
     return {
-      address: sponsorFpcAddress,
+      address: this.sponsoredFPCAddress,
       assetAddress: AztecAddress.ZERO, // Sponsored FPC doesn't accept any asset
       paymentType: FPCPaymentType.SPONSOR_FPC,
       instance,
       artifact,
     }
+  }
+
+  public async getSponsoredFPCAddress(): Promise<AztecAddress> {
+    if (!this.sponsoredFPCAddress) {
+      throw new Error("Sponsored FPC address not found")
+    }
+    return this.sponsoredFPCAddress
   }
 
   /**

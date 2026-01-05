@@ -66,6 +66,8 @@ export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
       return DEFAULT_CONTRACTS.fpcUSDContract
     case FPCPaymentType.EURC:
       return DEFAULT_CONTRACTS.fpcEURContract
+    case FPCPaymentType.SPONSOR_FPC:
+      return DEFAULT_CONTRACTS.sponsorFPC
     default:
       throw new Error(`Unknown FPC payment type: ${paymentType}`)
   }
