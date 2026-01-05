@@ -239,7 +239,7 @@ export class ObsidionWallet extends BaseWallet {
    * Get an account from the wallet's internal registry by address.
    * Required by BaseWallet abstract class.
    */
-  protected async getAccountFromAddress(address: AztecAddress): Promise<Account> {
+  public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
     const account = this.accounts.get(address.toString())
     if (!account) {
       throw new Error(`Account not found in wallet for address: ${address}`)

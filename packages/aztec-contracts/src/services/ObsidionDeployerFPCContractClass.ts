@@ -37,18 +37,18 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   ) {
     try {
       const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
-      if (address) {
-        classInstance.contractRegistration =
-          classInstance.contractService.registerContractWithAddress(address)
-      } else {
-        classInstance.contractRegistration = classInstance.contractService.registerContractWithName(
-          DEFAULT_CONTRACTS.obsidionDeployerFPC,
-        )
-      }
+      // if (address) {
+      //   classInstance.contractRegistration =
+      //     classInstance.contractService.registerContractWithAddress(address)
+      // } else {
+      //   classInstance.contractRegistration = classInstance.contractService.registerContractWithName(
+      //     DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      //   )
+      // }
 
-      classInstance.contractRegistration.catch((error) => {
-        console.error("Error during ObsidionDeployerFPCContractClass initialization:", error)
-      })
+      // classInstance.contractRegistration.catch((error) => {
+      //   console.error("Error during ObsidionDeployerFPCContractClass initialization:", error)
+      // })
 
       return classInstance
     } catch (error) {

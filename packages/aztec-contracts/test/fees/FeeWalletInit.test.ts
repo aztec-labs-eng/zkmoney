@@ -9,7 +9,6 @@ import {
   TokenContract,
 } from "../../src/index.js"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { createAuthenticator } from "../account/utils.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
