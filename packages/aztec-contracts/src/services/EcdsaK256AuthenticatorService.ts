@@ -187,11 +187,13 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
 
   /**
    * Get the next available pubkey index from the authenticator module.
-   * Scans indices 1-30 and returns the first uninitialized slot.
+   * Scans indices 0-29 and returns the first uninitialized slot.
+   * 
+   * After nuke-lazy refactor: index 0 is now valid (no longer reserved).
    *
    * @param authenticatorAddress - The authenticator module address
    * @param accountAddress - The account address for which to get the pubkey index
-   * @returns The next available pubkey index (>= 1)
+   * @returns The next available pubkey index (>= 0)
    */
   public async getLatestPubkeyIndex(
     accountAddress: AztecAddress,
@@ -217,14 +219,17 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
       return result
     } catch (error) {
       console.error("Error getting latest pubkey index via EcdsaK256 service:", error)
-      // Default to 1 if query fails
-      return 1n
+      // Default to 0 if query fails (first available index)
+      return 0n
     }
   }
 
   /**
    * Find the index of a specific pubkey in the authenticator module.
    * Returns undefined if the pubkey is not installed.
+   * 
+   * After nuke-lazy refactor: the contract returns (found: bool, index: Field).
+   * Index 0 is now a valid pubkey index.
    *
    * @param authenticatorAddress - The authenticator module address
    * @param accountAddress - The account address for which to find the pubkey
@@ -257,18 +262,21 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
       const yArray = Array.from(pubkeyY).map((b) => BigInt(b))
 
-      const result: bigint = await contract.methods
+      // After nuke-lazy: returns (found: bool, index: Field)
+      const result: [boolean, bigint] = await contract.methods
         .get_pubkey_index(accountAddress, xArray, yArray)
         .simulate({
           from: accountAddress,
         })
 
-      // Returns 0 if not found (0 is reserved for lazy, so 0 = not installed)
-      if (result === 0n) {
+      const [found, index] = result
+
+      // Return undefined if not found, otherwise return the index
+      if (!found) {
         return undefined
       }
 
-      return result
+      return index
     } catch (error) {
       console.error("Error getting pubkey index via EcdsaK256 service:", error)
       return undefined

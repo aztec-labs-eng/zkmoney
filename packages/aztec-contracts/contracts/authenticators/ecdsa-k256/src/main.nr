@@ -22,10 +22,8 @@ contract EcdsaK256Module {
 
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::sha256_var;
-    use dep::constants::{INSTALL_KEYS_LEN, PUBKEY_INDEX_INDEX_IN_INSTALL_KEYS, LAZY_VALIDATION_PUBKEY_INDEX};
 
     use dep::ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
-    use dep::parser::{extract_pubkeys_32, u8_32_to_field_array};
 
     use crate::utils::{is_note_nullified, view_note_unconstrained};
 
@@ -39,8 +37,8 @@ contract EcdsaK256Module {
 
     /// Install a public key at the given index for the calling account.
     /// 
-    /// ## Parameters
-    /// - `pubkey_index`: Must be > 0 (index 0 is reserved for lazy validation).
+    /// After nuke-lazy refactor: index 0 is now valid (no longer reserved for lazy).
+    /// First key is typically installed at index 0 via entrypoint_setup.
     #[external("private")]
     fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {
         debug_log("[EcdsaK256Module] install...");
@@ -50,9 +48,6 @@ contract EcdsaK256Module {
         debug_log_format("install.this_address (module): {}", [this_address.to_field()]);
         debug_log_format("install.sender (account): {}", [sender.to_field()]);
         debug_log_format("install.pubkey_index: {}", [pubkey_index]);
-
-        // pubkey_index 0 is reserved for lazy validation.
-        assert(pubkey_index as u32 > LAZY_VALIDATION_PUBKEY_INDEX as u32, "pubkey index has to be greater than LAZY_VALIDATION_PUBKEY_INDEX");
 
         let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
 
@@ -78,7 +73,6 @@ contract EcdsaK256Module {
     /// 
     /// ## Note
     /// This is irreversible. Once uninstalled, the same index cannot be reused.
-    /// Blocks uninstalling index 0 (lazy key) if no other key is installed (index 1).
     #[external("private")]
     fn uninstall(pubkey_index: Field) {
         debug_log("[EcdsaK256Module] uninstall...");
@@ -86,16 +80,6 @@ contract EcdsaK256Module {
         
         debug_log_format("uninstall.sender (account): {}", [sender.to_field()]);
         debug_log_format("uninstall.pubkey_index: {}", [pubkey_index]);
-
-        // Safety check: block uninstalling the lazy-mode pubkey (index 0) if no other pubkey
-        // is installed. This ensures user doesn't lock themselves out.
-        // Check that index 1 exists (will revert if not initialized).
-        // IMPORTANT: Only check this if we're uninstalling index 0, and do NOT read index 1
-        // before we read the note we want to nullify (reading twice fails).
-        if pubkey_index == LAZY_VALIDATION_PUBKEY_INDEX as Field {
-            // Read index 1 to verify it exists - this consumes that note slot for this tx
-            self.storage.index_to_public_keys.at(1).at(sender).get_note();
-        }
 
         // Get the storage slot from the Owned wrapper.
         // This is the slot that PrivateImmutable uses internally.
@@ -117,8 +101,11 @@ contract EcdsaK256Module {
         debug_log("[EcdsaK256Module] uninstall done");
     }
 
-    /// Validate a signature for non-lazy mode.
-    /// Reads the public key from storage at the index specified in the witness.
+    /// Validate a signature by reading the public key from storage.
+    /// 
+    /// This works for both setup and normal entrypoints because:
+    /// - Setup entrypoint calls install() BEFORE validation, so the note exists
+    /// - Normal entrypoint requires the key to already be installed
     #[external("private")]
     fn validate(outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] validate...");
@@ -150,25 +137,6 @@ contract EcdsaK256Module {
         validate_signature(public_key, outer_hash, ecdsa_witness.signature)
     }
 
-    /// Validate a signature for lazy mode.
-    /// Uses the public key from the witness (not from storage).
-    #[external("private")]
-    fn validate_lazy(outer_hash: Field) -> bool {
-        debug_log("[EcdsaK256Module] validate_lazy...");
-        let sender = self.msg_sender().unwrap();
-        debug_log_format("sender: {}", [sender.to_field()]);
-
-        // Load auth witness
-        // Safety: witness is validated below by signature verification
-        let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
-
-        // In lazy mode, pubkey comes from the witness, not storage.
-        // Lazy mode disable is enforced by ObsidionAccount.lazy_mode_enabled.
-        let pubkey_note = ecdsa_witness.to_public_key_note(sender);
-
-        validate_signature(pubkey_note, outer_hash, ecdsa_witness.signature)
-    }
-
     #[contract_library_method]
     fn validate_signature(
         public_key: EcdsaPublicKeyNote,
@@ -198,30 +166,37 @@ contract EcdsaK256Module {
     ////////////////////////////////////////////////////////////////
 
     /// Returns the next available pubkey index for an account.
-    /// Scans indices 1..30 and returns the first uninitialized slot.
-    /// Index 0 is reserved for lazy validation.
+    /// Scans indices 0..30 and returns the first uninitialized slot.
+    /// 
+    /// After nuke-lazy refactor: starts from 0 (was 1 when index 0 was reserved).
     #[external("utility")]
     unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
-        let mut latest_pubkey_index = 1;
-        // Scan indices 1 to 30 to find the first uninitialized slot
-        for i in 1..30 {
+        let mut latest_pubkey_index = 0;
+        // Scan indices 0 to 29 to find the first uninitialized slot
+        for i in 0..30 {
             if (!self.storage.index_to_public_keys.at(i as Field).at(account).is_initialized()) {
                 // Found first uninitialized index
                latest_pubkey_index = i as Field;
                break;
             }
         }
-        // All slots 1-29 are used, return 30
+        // If all slots 0-29 are used, return 30
         latest_pubkey_index
     }
 
-    /// Returns the pubkey index for a specific pubkey, or 0 if not found.
+    /// Returns the pubkey index for a specific pubkey.
     /// Scans indices 0..100 to find a matching pubkey.
-    /// Returns 0 if the pubkey is not installed (0 indicates not found, since 0 is reserved for lazy).
+    /// 
+    /// Returns a struct with found: bool and index: Field.
+    /// If not found, returns { found: false, index: 0 }.
+    /// 
+    /// Note: After nuke-lazy, 0 is a valid index, so we return a struct
+    /// instead of using 0 as sentinel.
     #[external("utility")]
-    unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub Field {
+    unconstrained fn get_pubkey_index(account: AztecAddress, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> pub (bool, Field) {
         debug_log("get_pubkey_index...");
-        let mut _pubkey_index = 0;
+        let mut found = false;
+        let mut pubkey_index = 0;
 
         for i in 0..100 as u16 {
             let is_initialized = self.storage.index_to_public_keys.at(i as Field).at(account).is_initialized();
@@ -232,14 +207,14 @@ contract EcdsaK256Module {
                 let pubkey_note = unsafe { view_note_unconstrained(storage_slot, account) };
                 let is_match = compare_pubkeys(pubkey_note.note, pubkey_x, pubkey_y);
                 if is_match {
-                   _pubkey_index = i as Field;
+                   found = true;
+                   pubkey_index = i as Field;
                    break;
                 }
             }
         }
 
-        // Pubkey not found, return 0 to indicate not installed
-        _pubkey_index
+        (found, pubkey_index)
     }
 
     /// Get the public key note at a specific index for an account.

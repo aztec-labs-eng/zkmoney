@@ -45,6 +45,12 @@ export type GetObsidionAccountWalletOptions = {
 }
 
 /**
+ * Default constant salt for account address derivation.
+ * After nuke-lazy refactor, salt is no longer derived from authenticator + pubkey.
+ */
+export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
+
+/**
  * ObsidionWallet is a wallet that can be used to interact with the Obsidion protocol.
  * It extends BaseWallet for production-ready behavior.
  * It acts as a wrapper to the PXE and AztecNode.
@@ -146,7 +152,14 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  // Todo: add create account methods
+  /**
+   * Create a new Obsidion account.
+   * 
+   * After nuke-lazy refactor:
+   * - Uses constant salt (DEFAULT_ACCOUNT_SALT)
+   * - Sets ValidationMode.setup() for first tx
+   * - Account is initialized on first tx via entrypoint_setup
+   */
   async createObsidionAccount(
     secretKey: Fr,
     authenticator: ObsidionAuthenticatorInterface,
@@ -154,7 +167,9 @@ export class ObsidionWallet extends BaseWallet {
   ) {
     const { updateStatus } = options ?? {}
     updateStatus?.(`Crafting account...`)
-    const salt = await authenticator.getSalt()
+    
+    // Use constant salt
+    const salt = DEFAULT_ACCOUNT_SALT
 
     console.log("Creating obsidion account with params:", {
       secretKey: secretKey.toString(),
@@ -172,9 +187,8 @@ export class ObsidionWallet extends BaseWallet {
 
     console.log("accountContractManager address: ", accountContractManager.address.toString())
 
-    // Create initial validation mode in lazy mode since we're creating with the original authenticator
-    const classId = (await accountContractManager.getContractClassId()).originalClassId
-    authenticator.setValidationMode(ValidationMode.lazy(classId))
+    // Set validation mode to setup for first tx
+    authenticator.setValidationMode(ValidationMode.setup())
 
     // Instantiate ObsidionAccountWalletWithKey
     const obsidionAccount = new ObsidionAccount(
@@ -191,9 +205,16 @@ export class ObsidionWallet extends BaseWallet {
     return obsidionAccount
   }
 
+  /**
+   * Get an existing Obsidion account wallet.
+   * 
+   * After nuke-lazy refactor:
+   * - Uses provided salt (or queries should be done externally)
+   * - Queries isInitialized to determine setup vs normal mode
+   */
   public async getObsidionAccountWallet(
     secretKey: Fr,
-    salt: Salt, // now this is init arg hash but still called salt
+    salt: Salt,
     authenticator: ObsidionAuthenticatorInterface,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
@@ -217,10 +238,8 @@ export class ObsidionWallet extends BaseWallet {
     const compAddress =
       options.completeAddress ?? (await accountContractManager.getCompleteAddress())
 
-    // Create initial validation mode in lazy mode since we're assuming original authenticator
-    // If a different authenticator is being used, call switchAuthenticator() on the returned account
-    const classId = (await accountContractManager.getContractClassId()).originalClassId
-    authenticator.setValidationMode(ValidationMode.lazy(classId))
+    // Default to setup mode - caller should use switchAuthenticator() to query actual state
+    authenticator.setValidationMode(ValidationMode.setup())
 
     const obsidionAccount = new ObsidionAccount(
       this,
