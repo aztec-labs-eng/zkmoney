@@ -4,6 +4,30 @@ mod app_payload;
 mod bool_note;
 mod recovery_payload;
 
+pub struct LazyModeStatus {
+    UN_INITIALIZED: u8,
+    INITIALIZED: u8,
+    NULLIFIED: u8,
+}
+
+pub struct AuthenticatorStatus {
+    DISABLED: u8,
+    ENABLED: u8,
+    NULLIFIED: u8,
+}
+
+pub global LAZY_MODE_STATUS: LazyModeStatus = LazyModeStatus {
+    UN_INITIALIZED: 0,
+    INITIALIZED: 1,
+    NULLIFIED: 2,
+};
+
+pub global AUTHENTICATOR_STATUS: AuthenticatorStatus = AuthenticatorStatus {
+    DISABLED: 0,
+    ENABLED: 1,
+    NULLIFIED: 2,
+};
+
 #[aztec]
 pub contract ObsidionAccount {
     use dep::aztec::{
@@ -46,6 +70,7 @@ pub contract ObsidionAccount {
     use crate::bool_note::{BoolNote, is_note_nullified};
     use crate::app_payload::AppPayload;
     use crate::recovery_payload::RecoveryPayload;
+    use crate::{LAZY_MODE_STATUS, AUTHENTICATOR_STATUS};
  
     #[storage]
     struct Storage<Context> {
@@ -257,6 +282,7 @@ pub contract ObsidionAccount {
     /// 
     /// If `init_lazy` is true, initializes the `lazy_mode_enabled` note (first lazy tx).
     /// Otherwise, reads the note and asserts it exists and is true.
+    /// We don't like this cuz circuit has to prove both branch regardless of the init_lazy value, costing abt 10k gate.
     #[contract_library_method]
     fn assert_lazy_mode_enabled(storage: Storage<&mut PrivateContext>, init_lazy: bool) {
         if init_lazy {
@@ -266,9 +292,9 @@ pub contract ObsidionAccount {
                 MessageDelivery.UNCONSTRAINED_ONCHAIN,
             );
         } else {
-            // Subsequent lazy txs: verify note exists and is true
-            let note = storage.lazy_mode_enabled.get_note();
-            assert(note.boolean, "lazy mode is disabled");
+            // Subsequent lazy txs: verify note exists
+            // Fail if note has been either non-existent or nullified.
+            storage.lazy_mode_enabled.get_note();
         }
     }
 
@@ -345,8 +371,8 @@ pub contract ObsidionAccount {
     /// Enable an authenticator for this account.
     /// Can only be called by the account itself.
     #[external("private")]
-    #[only_self]
     fn enable_authenticator(authenticator: AztecAddress) {
+        assert(self.context.msg_sender().unwrap() == self.address, "only self can enable authenticator");
         // Use authenticator address directly as key
         let key = authenticator.to_field();
         
@@ -364,8 +390,8 @@ pub contract ObsidionAccount {
     /// at the same "slot". To use the authenticator again, you'd need a different mechanism
     /// (e.g., version/index in the key).
     #[external("private")]
-    #[only_self]
     fn disable_authenticator(authenticator: AztecAddress) {
+        assert(self.context.msg_sender().unwrap() == self.address, "only self can disable authenticator");
 
         let key = authenticator.to_field();
         let storage_slot = self.storage.enabled_authenticators.at(key).get_storage_slot();
@@ -383,8 +409,9 @@ pub contract ObsidionAccount {
     /// After calling this, all lazy entrypoints will fail.
     /// Note: This is irreversible.
     #[external("private")]
-    #[only_self]
     fn disable_lazy_mode() {
+        assert(self.context.msg_sender().unwrap() == self.address, "only self can disable lazy mode");
+
         let storage_slot = self.storage.lazy_mode_enabled.get_storage_slot();
         
         let (retrieved_note, note_hash_for_read_request): (RetrievedNote<BoolNote>, NoteHashRead)
@@ -399,30 +426,38 @@ pub contract ObsidionAccount {
     ////////////////////////////////////////////////////////////////
 
 
-    /// Check if an authenticator is valid (enabled and not disabled).
-    /// After the private control-plane refactor, "disabled" means the note was nullified,
-    /// so this is equivalent to `is_authenticator_enabled`.
     #[external("utility")]
-    unconstrained fn is_authenticator_valid(authenticator: AztecAddress) -> pub bool {
+    unconstrained fn get_authenticator_status(authenticator: AztecAddress) -> pub u8 {
         let key = authenticator.to_field();
-        let mut is_enabled = false;
+        let mut authenticator_status = AUTHENTICATOR_STATUS.DISABLED;
         if (self.storage.enabled_authenticators.at(key).is_initialized()) {
-            let enabled_authenticator = self.storage.enabled_authenticators.at(key);
-            let storage_slot = enabled_authenticator.get_storage_slot();
-
+            let storage_slot = self.storage.enabled_authenticators.at(key).get_storage_slot();
             let nullifier_exists = is_note_nullified(storage_slot, self.address);
-            is_enabled = !nullifier_exists; // authenticator is deemed invalid(nullified) if the nullifier exists
+            if (nullifier_exists) {
+                authenticator_status = AUTHENTICATOR_STATUS.NULLIFIED;
+            } else {
+                authenticator_status = AUTHENTICATOR_STATUS.ENABLED;
+            }
         }
 
-        debug_log_format("is_authenticator_valid.is_enabled: {}", [is_enabled as Field]);
-        is_enabled
+        authenticator_status
     }
 
-    /// Check if lazy mode is disabled (unconstrained utility).
-    /// Returns true if the lazy_mode_enabled note does not exist or is not initialized.
+
     #[external("utility")]
-    unconstrained fn is_lazy_mode_disabled() -> pub bool {
-        !self.storage.lazy_mode_enabled.is_initialized()
+    unconstrained fn get_lazy_mode_status() -> pub u8 {
+        let mut lazy_mode_status = LAZY_MODE_STATUS.UN_INITIALIZED;
+        if (self.storage.lazy_mode_enabled.is_initialized()) {
+            let storage_slot = self.storage.lazy_mode_enabled.get_storage_slot();
+            let nullifier_exists = is_note_nullified(storage_slot, self.address);
+            if (nullifier_exists) {
+                lazy_mode_status = LAZY_MODE_STATUS.NULLIFIED;
+            } else {
+                lazy_mode_status = LAZY_MODE_STATUS.INITIALIZED;
+            }
+        }
+        debug_log_format("get_lazy_mode_status.lazy_mode_status: {}", [lazy_mode_status as Field]);
+        lazy_mode_status
     }
 
 

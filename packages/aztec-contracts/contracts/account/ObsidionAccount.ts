@@ -135,14 +135,11 @@ intents_hashes: {
     /** entrypoint_with_intent_lazy(app_payload: struct, fee_payment_method: integer, intent_hashes: array, cancellable: boolean, init_lazy: boolean) */
     entrypoint_with_intent_lazy: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_payment_method: (bigint | number), intent_hashes: FieldLike[], cancellable: boolean, init_lazy: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** is_authenticator_enabled(authenticator: struct) */
-    is_authenticator_enabled: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** get_authenticator_status(authenticator: struct) */
+    get_authenticator_status: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** is_authenticator_valid(authenticator: struct) */
-    is_authenticator_valid: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
-    /** is_lazy_mode_disabled() */
-    is_lazy_mode_disabled: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** get_lazy_mode_status() */
+    get_lazy_mode_status: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

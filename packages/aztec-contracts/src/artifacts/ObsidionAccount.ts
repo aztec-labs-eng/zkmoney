@@ -250,12 +250,12 @@ export class ObsidionAccountContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** is_authenticator_valid(authenticator: struct) */
-    is_authenticator_valid: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+    /** get_authenticator_status(authenticator: struct) */
+    get_authenticator_status: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** is_lazy_mode_disabled() */
-    is_lazy_mode_disabled: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+    /** get_lazy_mode_status() */
+    get_lazy_mode_status: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((

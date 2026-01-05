@@ -1,19 +1,17 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { TxStatus } from "@aztec/aztec.js/tx"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { PXE } from "@aztec/pxe/server"
 import {
   EcdsaKAuthenticator,
+  LazyModeStatus,
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
   ObsidionWalletTest,
 } from "../../src/obsidion"
-import { ContractService } from "../../src/services/contractService"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
@@ -26,18 +24,18 @@ import {
   createAuthenticator,
   deployDepositContract,
   deployEcdsaAuthenticatorContract,
+  getObsidionAccountContract,
 } from "./utils"
+import { ContractService } from "../../src/services/contractService"
 import { setupTest } from "../utils/helper.js"
 
 // pnpm test test/account/lazy.test.ts
 
-let pxe: PXE
-let node: AztecNode
-let contractService: ContractService
 let feePaymentMethod: SponsoredFeePaymentMethod
 let deployOption: DeployOptions
 let deployer: BaseAccount
 let tokenContract: TokenContract
+let contractService: ContractService
 
 // Single ECDSA K256 Service (handles multiple authenticators)
 let ecdsaK256Service: EcdsaK256AuthenticatorService
@@ -62,8 +60,6 @@ beforeAll(async () => {
     deployOptions: _deployOptions,
   } = await setupTest(false)
 
-  node = _node
-  pxe = _pxe
   obsidionWallet = wallet
   deployer = _accounts[0]
   contractService = _contractService
@@ -80,14 +76,14 @@ beforeAll(async () => {
     deployOption,
   )
 
-  const contractMetadata = await pxe.getContractMetadata(ecdsaAuthenticatorContract.address)
+  const contractMetadata = await wallet.pxe.getContractMetadata(ecdsaAuthenticatorContract.address)
   console.log("contractMetadata for ecdsa authenticator contract: ", contractMetadata)
 
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 }, TIMEOUT)
 
 describe("E2E obsidion account setup", () => {
-  it("lazy-deploy obsidion account", async () => {
+  it("create obsidion account", async () => {
     // Create authenticator via service (generates signing key automatically)
     ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
     ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
@@ -101,15 +97,17 @@ describe("E2E obsidion account setup", () => {
       ecdsaAuthWitnessProvider,
     )
 
-    const contractMetadata = await pxe.getContractMetadata(obsidionAccount.getAddress())
+    const contractMetadata = await obsidionWallet.pxe.getContractMetadata(
+      obsidionAccount.getAddress(),
+    )
     console.log("contractMetadata after creation: ", contractMetadata)
     expect(contractMetadata.isContractPublished).toBe(false)
     expect(contractMetadata.isContractInitialized).toBe(false)
 
     // After creation, lazy mode should not be initialized yet
-    const lazyModeDisabled = await obsidionAccount.isLazyModeDisabled()
-    console.log("lazyModeDisabled (before first tx): ", lazyModeDisabled)
-    expect(lazyModeDisabled).toBe(true) // needs init
+    const lazyModeStatus = await obsidionAccount.getLazyModeStatus()
+    console.log("lazyModeStatus (before first tx): ", lazyModeStatus?.toString())
+    expect(lazyModeStatus).toBe(LazyModeStatus.UN_INITIALIZED)
 
     // Verify validation mode includes needsInitLazy=true
     const validationMode = ecdsaAuthWitnessProvider.getValidationMode()
@@ -175,9 +173,9 @@ describe("E2E obsidion account setup", () => {
     expect(balanceAfter).toBe(BigInt(10e18) - BigInt(1e18))
 
     // After first tx, lazy mode should be initialized
-    const lazyModeDisabled = await obsidionAccount.isLazyModeDisabled()
-    console.log("lazyModeDisabled (after first tx): ", lazyModeDisabled)
-    expect(lazyModeDisabled).toBe(false) // now initialized
+    const lazyModeStatus = await obsidionAccount.getLazyModeStatus()
+    console.log("lazyModeStatus (after first tx): ", lazyModeStatus?.toString())
+    expect(lazyModeStatus).toBe(LazyModeStatus.INITIALIZED)
   })
 
   it("subsequent lazy tx (init_lazy=false)", async () => {
@@ -297,7 +295,9 @@ describe("E2E obsidion account setup", () => {
 describe("Lazy mode disable flow", () => {
   let disableTestAccount: ObsidionAccount
   let disableTestAuthenticator: ObsidionAuthenticatorInterface
+  let nonLazyAuthenticator: ObsidionAuthenticatorInterface
   let disableTestSecretKey: Fr
+  let disableTestToken: TokenContract
 
   beforeAll(async () => {
     // Create a fresh account for disable testing
@@ -324,40 +324,201 @@ describe("Lazy mode disable flow", () => {
         fee: { paymentMethod: feePaymentMethod },
       },
     )
+    disableTestToken = testToken as TokenContract
 
     // Verify lazy mode is now initialized
-    const lazyModeDisabled = await disableTestAccount.isLazyModeDisabled()
-    expect(lazyModeDisabled).toBe(false)
+    const lazyModeStatus = await disableTestAccount.getLazyModeStatus()
+    console.log("lazyModeStatus (after first tx): ", lazyModeStatus?.toString())
+    expect(lazyModeStatus).toBe(LazyModeStatus.INITIALIZED)
     console.log("Lazy mode initialized for disable test account")
   }, TIMEOUT)
 
-  it("should disable lazy mode and fail subsequent lazy tx", async () => {
-    // First, verify we can still do lazy txs
-    const validationModeBefore = disableTestAuthenticator.getValidationMode()
-    expect(validationModeBefore.isLazy).toBe(true)
-    console.log("validationMode before disable: isLazy =", validationModeBefore.isLazy)
+  it(
+    "should disable lazy mode and fail subsequent lazy tx",
+    async () => {
+      // First, verify we can still do lazy txs
+      const validationModeBefore = disableTestAuthenticator.getValidationMode()
+      expect(validationModeBefore.isLazy).toBe(true)
+      console.log("validationMode before disable: isLazy =", validationModeBefore.isLazy)
 
-    // Disable lazy mode
-    // Note: disable_lazy_mode requires the account to be deployed first (for now we skip
-    // this test as it requires a separate setup tx to deploy the account and call
-    // disable_lazy_mode in non-lazy mode)
-    console.log("Disabling lazy mode...")
+      // Step 1: Create a NEW authenticator with a DIFFERENT signing key
+      // This will have a different salt, triggering non-lazy mode
+      console.log("Creating non-lazy authenticator with different signing key...")
+      nonLazyAuthenticator = await createAuthenticator(ecdsaK256Service)
 
-    // To call disable_lazy_mode, we need to switch to non-lazy mode first
-    // (can't call it from lazy mode since the account isn't deployed)
-    // This is a complex flow that would require:
-    // 1. Deploy account (switch to non-lazy with needsEnableAuthenticator)
-    // 2. Call disable_lazy_mode
-    // 3. Verify subsequent lazy txs fail
-    //
-    // For now, we just verify the method exists and can be called
-    // The full e2e test requires more setup
+      // Verify the salts are different
+      const originalSalt = await disableTestAuthenticator.getSalt()
+      const newSalt = await nonLazyAuthenticator.getSalt()
+      console.log("originalSalt:", originalSalt.toString())
+      console.log("newSalt:", newSalt.toString())
+      expect(originalSalt.toString()).not.toBe(newSalt.toString())
 
-    // Skip the actual disable for now - the getDisableLazyModeCall method exists
-    // but calling it requires a deployed account
-    console.log("NOTE: Full disable_lazy_mode e2e test requires deployed account")
-    console.log("The disable_lazy_mode method is available via getDisableLazyModeCall()")
+      // Step 2: Switch to the non-lazy authenticator
+      // This will deploy the account and enable the new authenticator
+      console.log("Switching to non-lazy authenticator (will deploy account)...")
+      const setupTxHash = await disableTestAccount.switchAuthenticator(nonLazyAuthenticator, {
+        from: disableTestAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
+      console.log("Setup tx hash:", setupTxHash?.toString())
+
+      // Verify we're now in non-lazy mode
+      const validationModeAfterSwitch = nonLazyAuthenticator.getValidationMode()
+      console.log("validationMode after switch: isLazy =", validationModeAfterSwitch.isLazy)
+      expect(validationModeAfterSwitch.isLazy).toBe(false)
+
+      // Step 3: Call disable_lazy_mode
+      console.log("Disabling lazy mode...")
+      const disableLazyModePayload = await disableTestAccount.getDisableLazyModeCall()
+      const disableTxReceipt = await disableTestAccount.sendTxWithFee(
+        disableLazyModePayload,
+        feePaymentMethod,
+      )
+      console.log("Disable lazy mode tx hash:", disableTxReceipt.txHash.toString())
+      expect(disableTxReceipt.status).toBe(TxStatus.SUCCESS)
+
+      // Verify lazy mode is now NULLIFIED
+      const lazyModeStatusAfterDisable = await disableTestAccount.getLazyModeStatus()
+      console.log("lazyModeStatus after disable:", lazyModeStatusAfterDisable?.toString())
+      expect(lazyModeStatusAfterDisable).toBe(LazyModeStatus.NULLIFIED)
+
+      // Step 4: Switch back to the original authenticator (same salt = lazy mode)
+      console.log("Switching back to original authenticator (lazy mode)...")
+      await disableTestAccount.switchAuthenticator(disableTestAuthenticator, {
+        from: disableTestAccount.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      })
+
+      // The validation mode will be set to lazy because the salt matches
+      const validationModeAfterSwitchBack = disableTestAuthenticator.getValidationMode()
+      console.log(
+        "validationMode after switch back: isLazy =",
+        validationModeAfterSwitchBack.isLazy,
+      )
+      console.log(
+        "validationMode after switch back: needsInitLazy =",
+        validationModeAfterSwitchBack.needsInitLazy,
+      )
+      expect(validationModeAfterSwitchBack.isLazy).toBe(true)
+      // Note: needsInitLazy will be false because the status check returns NULLIFIED,
+      // which means the note existed at some point (not UN_INITIALIZED)
+
+      // Step 5: Try to send a tx with lazy mode - should fail
+      // The lazy entrypoint will call assert_lazy_mode_enabled with init_lazy=false,
+      // which will try to get_note() on the nullified note and fail
+      console.log("Attempting lazy tx after disable (should fail)...")
+      const method = disableTestToken
+        .withWallet(obsidionWallet)
+        .methods.transfer_private_to_private(
+          disableTestAccount.getAddress(),
+          await AztecAddress.random(),
+          1e18,
+          0,
+        )
+
+      await expect(
+        method
+          .send({
+            from: disableTestAccount.getAddress(),
+            fee: { paymentMethod: feePaymentMethod },
+          })
+          .wait(),
+      ).rejects.toThrow(/failed to get a note|Failed to get a note/i)
+
+      console.log("Test passed: Lazy tx correctly failed after disable_lazy_mode")
+    },
+    TIMEOUT,
+  )
+
+  it("should fail with 'only self can disable lazy mode' when called by deployer", async () => {
+    // Get the account contract instance to call disable_lazy_mode
+    const obsidionAccountContract = await getObsidionAccountContract(
+      obsidionWallet,
+      disableTestAccount,
+      contractService,
+    )
+
+    // Try to call disable_lazy_mode from deployer (not the account itself)
+    // This should fail with "only self can disable lazy mode"
+    await expect(
+      obsidionAccountContract.methods
+        .disable_lazy_mode()
+        .send({
+          from: deployer.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+        })
+        .wait(),
+    ).rejects.toThrow(/only self can disable lazy mode/)
   })
+})
+
+// ============================================================================
+// Lazy mode uninitialized tests
+// ============================================================================
+describe("Lazy mode uninitialized failure", () => {
+  it(
+    "should fail when lazy mode was never initialized but init_lazy=false",
+    async () => {
+      // Create a fresh account that has NEVER done a lazy tx
+      const uninitAuthenticator = await createAuthenticator(ecdsaK256Service)
+      const uninitSecretKey = Fr.random()
+
+      const uninitAccount = await obsidionWallet.createObsidionAccount(
+        uninitSecretKey,
+        uninitAuthenticator,
+      )
+
+      // Verify lazy mode is UN_INITIALIZED
+      const lazyModeStatus = await uninitAccount.getLazyModeStatus()
+      console.log("lazyModeStatus (before any tx):", lazyModeStatus?.toString())
+      expect(lazyModeStatus).toBe(LazyModeStatus.UN_INITIALIZED)
+
+      // Get the validation mode - it should have needsInitLazy=true
+      const validationMode = uninitAuthenticator.getValidationMode()
+      console.log("validationMode.needsInitLazy:", validationMode.needsInitLazy)
+      expect(validationMode.needsInitLazy).toBe(true)
+
+      // Now manually override to set needsInitLazy=false (simulating a bug or attack)
+      // This forces the entrypoint to call assert_lazy_mode_enabled with init_lazy=false
+      // which will try to get_note() on a note that was never initialized
+      const { ValidationMode } = await import("../../src/obsidion/authenticators/ValidationMode.js")
+      uninitAuthenticator.setValidationMode(
+        ValidationMode.lazy(validationMode.classId, false), // needsInitLazy = false
+      )
+
+      // Verify the override worked
+      const overriddenMode = uninitAuthenticator.getValidationMode()
+      console.log("overriddenMode.needsInitLazy:", overriddenMode.needsInitLazy)
+      expect(overriddenMode.needsInitLazy).toBe(false)
+
+      // Try to do a lazy tx - this should fail because:
+      // 1. init_lazy=false (we overrode needsInitLazy)
+      // 2. But lazy_mode_enabled note was never initialized
+      // 3. So get_note() in assert_lazy_mode_enabled will fail
+      //
+      // We use deployToken since it's the simplest way to trigger a tx from this account.
+      // The deployment tx itself will fail during proving.
+      await expect(
+        deployToken(
+          obsidionWallet,
+          uninitAccount.getAddress(),
+          uninitAccount.getAddress(),
+          BigInt(10e18),
+          undefined,
+          "UninitTest",
+          "UT",
+          18n,
+          {
+            from: uninitAccount.getAddress(),
+            fee: { paymentMethod: feePaymentMethod },
+          },
+        ),
+      ).rejects.toThrow(/failed to get a note|Failed to get a note/i)
+
+      console.log("Test passed: Uninitialized lazy mode correctly failed with init_lazy=false")
+    },
+    TIMEOUT,
+  )
 })
 
 // ============================================================================

@@ -14,6 +14,8 @@ import {
   ObsidionWalletTest,
   EcdsaKAuthenticator,
   ObsidionAccountEntrypoint,
+  AuthenticatorStatus,
+  LazyModeStatus,
 } from "../../src/obsidion"
 import { SIGNATURE_INDEX } from "../../src/obsidion/authenticators/ObsidionAuthenticatorBase.js"
 import { CAPSULE_SLOT } from "../../src/utils/constants.js"
@@ -111,7 +113,7 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
   }, TIMEOUT)
 
   describe("E2E obsidion account tests of non-lazy mode with a new authenticator", () => {
-    it("lazy-deploy obsidion account", async () => {
+    it("create obsidion account", async () => {
       // Create authenticator via service (generates signing key automatically)
       ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
 
@@ -150,15 +152,19 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       })
       console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
 
+      const authenticatorStatus = await obsidionAccount.getAuthenticatorStatus(
+        secondEcdsaAuthenticatorContract.address,
+      )
+      console.log("authenticatorStatus: ", authenticatorStatus?.toString())
+      expect(authenticatorStatus).toBe(AuthenticatorStatus.ENABLED)
+
+      const lazyModeStatus = await obsidionAccount.getLazyModeStatus()
+      console.log("lazyModeStatus: ", lazyModeStatus?.toString())
+      expect(lazyModeStatus).toBe(LazyModeStatus.INITIALIZED)
+
       const pubkeys = await secondEcdsaAuthWitnessProvider.getPubkeys()
       const pubkeyX = pubkeys.subarray(0, 32)
       const pubkeyY = pubkeys.subarray(32, 64)
-
-      const isAuthenticatorValid = await obsidionAccount.isAuthenticatorValid(
-        secondEcdsaAuthenticatorContract.address,
-      )
-      console.log("isAuthenticatorValid: ", isAuthenticatorValid)
-      expect(isAuthenticatorValid).toBe(true)
 
       expect(
         await arePubkeysEqual(secondEcdsaAuthenticatorContract, obsidionAccount, {
@@ -326,11 +332,11 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       const pubkeyX = pubkeys.subarray(0, 32)
       const pubkeyY = pubkeys.subarray(32, 64)
 
-      const isAuthenticatorValid = await obsidionAccount.isAuthenticatorValid(
+      const isAuthenticatorValid = await obsidionAccount.getAuthenticatorStatus(
         ecdsaAuthenticatorContract.address,
       )
-      console.log("isAuthenticatorValid: ", isAuthenticatorValid)
-      expect(isAuthenticatorValid).toBe(true)
+      console.log("isAuthenticatorValid: ", isAuthenticatorValid?.toString())
+      expect(isAuthenticatorValid).toBe(AuthenticatorStatus.ENABLED)
 
       expect(
         await arePubkeysEqual(ecdsaAuthenticatorContract, obsidionAccount, {
@@ -462,10 +468,10 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
         fee: { paymentMethod: feePaymentMethod },
       })
 
-      const isValid = await obsidionAccount.isAuthenticatorValid(
+      const isValid = await obsidionAccount.getAuthenticatorStatus(
         secondEcdsaAuthenticatorContract.address,
       )
-      expect(isValid).toBe(true)
+      expect(isValid).toBe(AuthenticatorStatus.ENABLED)
     })
   })
 
@@ -591,11 +597,11 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       // console.log("Account deployed!")
 
       // Verify second authenticator is valid
-      const isValid = await obsidionAccount.isAuthenticatorValid(
+      const isValid = await obsidionAccount.getAuthenticatorStatus(
         secondEcdsaAuthenticatorContract.address,
       )
-      console.log("Second authenticator valid:", isValid)
-      expect(isValid).toBe(true)
+      console.log("Second authenticator valid:", isValid?.toString())
+      expect(isValid).toBe(AuthenticatorStatus.ENABLED)
 
       // Verify pubkey is installed at index 1
       const pubkeys = await secondEcdsaAuthWitnessProvider.getPubkeys()
@@ -665,17 +671,14 @@ describe("E2E obsidion account tests of non-lazy mode with a new authenticator",
       expect(tx.status).toBe(TxStatus.SUCCESS)
       console.log("Second authenticator disabled (note nullified)!")
 
-      // Wait for tx to be mined
-      await new Promise((resolve) => setTimeout(resolve, 2000))
-
       // Verify second authenticator is no longer valid
       // After the refactor, is_authenticator_valid just checks is_authenticator_enabled
       // Since the note was nullified, it should return false
-      const isValid = await obsidionAccount.isAuthenticatorValid(
+      const isValid = await obsidionAccount.getAuthenticatorStatus(
         secondEcdsaAuthenticatorContract.address,
       )
-      console.log("Second authenticator valid after disable:", isValid)
-      expect(isValid).toBe(false)
+      console.log("Second authenticator valid after disable:", isValid?.toString())
+      expect(isValid).toBe(AuthenticatorStatus.NULLIFIED)
 
       // Note: is_authenticator_disabled was removed in the private control-plane refactor
       // Disabling now means the enabled_authenticators note was nullified
@@ -946,7 +949,7 @@ describe("Assertion coverage (non-lazy)", () => {
           fee: { paymentMethod: localFeePaymentMethod },
         })
         .wait(),
-    ).rejects.toThrow(/only obsidion account can enable authenticator/)
+    ).rejects.toThrow(/only self can enable authenticator/)
   })
 
   it("should fail with 'only obsidion account can disable authenticator' when called by deployer", async () => {
@@ -967,7 +970,7 @@ describe("Assertion coverage (non-lazy)", () => {
           fee: { paymentMethod: localFeePaymentMethod },
         })
         .wait(),
-    ).rejects.toThrow(/only obsidion account can disable authenticator/)
+    ).rejects.toThrow(/only self can disable authenticator/)
   })
 
   // NOTE: reenable_authenticator was removed in the private control-plane refactor

@@ -21,32 +21,6 @@ pub struct BoolNote {
     pub boolean: bool,
 }
 
-
-// pub fn view_note_constrained(
-//     storage_slot: Field,
-//     owner: AztecAddress,
-// ) -> bool {
-//     let retrieved_note = unsafe { view_note::<BoolNote>(Option::none(), storage_slot) };
-//     let note_hash_read = unsafe { compute_note_hash_read(retrieved_note) };
-    
-//     // Compute the note hash for nullification
-//     let note_hash_for_nullification = unsafe { compute_note_hash_for_nullification_from_note_hash_read(retrieved_note, note_hash_read) };
-        
-//     // Compute the note's nullifier (unconstrained version)
-//     let owner_npk_m = get_public_keys(owner).npk_m;
-//     let owner_npk_m_hash = owner_npk_m.hash();
-//     let secret = unsafe { get_nsk_app(owner_npk_m_hash) };
-//     let nullifier = poseidon2_hash_with_separator(
-//         [note_hash_for_nullification, secret],
-//         GENERATOR_INDEX__NOTE_NULLIFIER,
-//     );
-        
-//     // Check if this nullifier exists
-//     let exists = unsafe { check_nullifier_exists(nullifier) };
-//     exists
-// }
-
-
 pub unconstrained fn is_note_nullified(
     storage_slot: Field,
     owner: AztecAddress,

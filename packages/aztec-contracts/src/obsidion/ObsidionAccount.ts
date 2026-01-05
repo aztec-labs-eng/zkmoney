@@ -26,6 +26,18 @@ import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 // TODO: consider moving part of switchAuthenticator logic to manager or authenticator service.
 // TODO: add lookup validity method for public authwit ( not needed for private authwit in our architecture)
 
+export enum AuthenticatorStatus {
+  DISABLED = 0,
+  ENABLED = 1,
+  NULLIFIED = 2,
+}
+
+export enum LazyModeStatus {
+  UN_INITIALIZED = 0,
+  INITIALIZED = 1,
+  NULLIFIED = 2,
+}
+
 /**
  * Implements {@link Account} with the encryption private key.
  * Equivalent to AccountWithSecretKey class.
@@ -271,7 +283,8 @@ export class ObsidionAccount implements Account {
       console.log("switchAuthenticator - classId:", classId.toString())
 
       // Query if lazy mode needs initialization (first lazy tx)
-      const needsInitLazy = await this.isLazyModeDisabled()
+      const lazyModeStatus = await this.getLazyModeStatus()
+      const needsInitLazy = lazyModeStatus === LazyModeStatus.UN_INITIALIZED
       console.log("switchAuthenticator - needsInitLazy:", needsInitLazy)
 
       // Initialize authenticator with lazy validation mode
@@ -290,8 +303,8 @@ export class ObsidionAccount implements Account {
       }
 
       // Query if authenticator is valid (enabled and not disabled)
-      const authenticatorValid = await this.isAuthenticatorValid(authenticator.getAddress())
-      console.log("switchAuthenticator - authenticatorValid:", authenticatorValid)
+      const authenticatorStatus = await this.getAuthenticatorStatus(authenticator.getAddress())
+      const needsEnableAuthenticator = authenticatorStatus === AuthenticatorStatus.DISABLED
 
       // Get pubkeys for this authenticator
       const pubkeys = await authenticator.getPubkeys()
@@ -304,10 +317,6 @@ export class ObsidionAccount implements Account {
         pubkeyX,
         pubkeyY,
         authenticator.getAddress(),
-      )
-      console.log(
-        "switchAuthenticator - existingPubkeyIndex:",
-        existingPubkeyIndex?.toString() ?? "not found",
       )
 
       let pubkeyIndex: bigint
@@ -325,12 +334,6 @@ export class ObsidionAccount implements Account {
         )
         needsInstallPubkey = true
       }
-
-      const needsEnableAuthenticator = !authenticatorValid
-
-      console.log("switchAuthenticator - pubkeyIndex:", pubkeyIndex.toString())
-      console.log("switchAuthenticator - needsEnableAuthenticator:", needsEnableAuthenticator)
-      console.log("switchAuthenticator - needsInstallPubkey:", needsInstallPubkey)
 
       // Set validation mode on authenticator
       const validationMode = ValidationMode.nonLazy({
@@ -371,17 +374,22 @@ export class ObsidionAccount implements Account {
     const feeExecutionPayload = await feePaymentMethod.getExecutionPayload()
     const finalPayload = mergeExecutionPayloads([feeExecutionPayload, payload])
 
-    const sendTx = async () => {
-      return this.wallet.sendTx(
-        finalPayload,
-        toSendOptions({
-          from: this.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        }),
-      )
-    }
+    try {
+      const sendTx = async () => {
+        return this.wallet.sendTx(
+          finalPayload,
+          toSendOptions({
+            from: this.getAddress(),
+            fee: { paymentMethod: feePaymentMethod },
+          }),
+        )
+      }
 
-    return await new SentTx(this.wallet, sendTx).wait()
+      return await new SentTx(this.wallet, sendTx).wait()
+    } catch (error) {
+      console.error("Error sending tx:", error)
+      throw error
+    }
   }
 
   public async getEnableAuthenticatorCall(
@@ -393,43 +401,67 @@ export class ObsidionAccount implements Account {
       .request()
   }
 
+  // /**
+  //  * Check if an authenticator is valid (enabled and not disabled) on the account contract.
+  //  * Uses unconstrained simulation.
+  //  *
+  //  * @param authenticatorAddress - The authenticator module address to check
+  //  * @returns true if authenticator is enabled and not disabled
+  //  */
+  // public async isAuthenticatorValid(authenticatorAddress: AztecAddress): Promise<boolean> {
+  //   try {
+  //     const contract = await this.manager.getObsidionAccountContract(this.wallet)
+
+  //     const status = await contract.methods
+  //       .get_authenticator_status(authenticatorAddress)
+  //       .simulate({
+  //         from: this.getAddress(),
+  //       })
+
+  //     return status === AuthenticatorStatus.ENABLED
+  //   } catch (error) {
+  //     console.error("Error checking if authenticator is valid:", error)
+  //     return false
+  //   }
+  // }
+
   /**
-   * Check if an authenticator is valid (enabled and not disabled) on the account contract.
-   * Uses unconstrained simulation.
-   *
+   * Get the status of an authenticator.
    * @param authenticatorAddress - The authenticator module address to check
-   * @returns true if authenticator is enabled and not disabled
+   * @returns AuthenticatorStatus or undefined if the status is not initialized
    */
-  public async isAuthenticatorValid(authenticatorAddress: AztecAddress): Promise<boolean> {
+  public async getAuthenticatorStatus(
+    authenticatorAddress?: AztecAddress,
+  ): Promise<AuthenticatorStatus | undefined> {
+    authenticatorAddress = authenticatorAddress ?? this.currentAuthenticator.getAddress()
     try {
       const contract = await this.manager.getObsidionAccountContract(this.wallet)
-
-      return await contract.methods.is_authenticator_valid(authenticatorAddress).simulate({
-        from: this.getAddress(),
-      })
+      const status = await contract.methods
+        .get_authenticator_status(authenticatorAddress)
+        .simulate({
+          from: this.getAddress(),
+        })
+      return Number(status) as AuthenticatorStatus
     } catch (error) {
-      console.error("Error checking if authenticator is valid:", error)
-      return false
+      console.error("Error getting authenticator status:", error)
+      return undefined
     }
   }
 
   /**
-   * Check if lazy mode is disabled (not initialized or explicitly disabled).
-   * Uses unconstrained simulation.
-   *
-   * @returns true if lazy mode needs initialization (first lazy tx) or is disabled
+   * Get the status of lazy mode.
+   * @returns LazyModeStatus or undefined if the status is not initialized
    */
-  public async isLazyModeDisabled(): Promise<boolean> {
+  public async getLazyModeStatus(): Promise<LazyModeStatus | undefined> {
     try {
       const contract = await this.manager.getObsidionAccountContract(this.wallet)
-
-      return await contract.methods.is_lazy_mode_disabled().simulate({
+      const status = await contract.methods.get_lazy_mode_status().simulate({
         from: this.getAddress(),
       })
+      return Number(status) as LazyModeStatus
     } catch (error) {
-      // If the contract doesn't exist yet (not deployed), lazy mode is not initialized
-      console.log("is_lazy_mode_disabled query failed (contract may not exist):", error)
-      return true
+      console.error("Error getting lazy mode status:", error)
+      return undefined
     }
   }
 
