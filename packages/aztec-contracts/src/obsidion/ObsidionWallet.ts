@@ -1,10 +1,5 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  FPCService,
-  ObsidionAuthenticatorService,
-} from "../services/index.js"
+import { DEFAULT_CONTRACTS, FPCService, ObsidionAuthenticatorService } from "../services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
@@ -14,12 +9,10 @@ import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { createPXE as createPXEServer } from "@aztec/pxe/server"
-import {
-  ObsidionAccount,
-  ObsidionAuthenticatorInterface,
-  ObsidionAccountContractManager,
-  ValidationMode,
-} from "../obsidion/index.js"
+import { ObsidionAccount } from "./ObsidionAccount.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
+import { ValidationMode } from "./authenticators/ValidationMode.js"
 import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"

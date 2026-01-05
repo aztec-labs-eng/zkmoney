@@ -21,22 +21,19 @@ import {
 import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { assert } from "ts-essentials"
-import {
-  ObsidionWallet,
-  ContractName,
-  ContractService,
-  QueueStatus,
-  TransactionProgress,
-  TokenService,
-  DEFAULT_CONTRACTS,
-  ObsidionAccount,
-} from "../index.js"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
+import { ContractName } from "./contractService/types.js"
+import { ContractService } from "./contractService/ContractService.js"
+import { DEFAULT_CONTRACTS } from "./contractService/constants.js"
+import { TokenService } from "./TokenService.js"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { BatchCall, DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
+import { QueueStatus, TransactionProgress } from "../utils/enums.js"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the escrow information is not in the contract service, this should be ok for now

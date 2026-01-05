@@ -1,8 +1,6 @@
 import express, { Request, Response, Router } from "express"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { FeeWallet } from "../services/FeeWallet.js"
-import { logger } from "../utils/logger.js"
-import type { BridgeFeeJuiceRequest } from "../types/index.js"
+import { FeeWallet, logger, BridgeFeeJuiceRequest } from "@obsidion/sdk"
 
 const router: Router = express.Router()
 
@@ -46,12 +44,11 @@ router.post("/", async (req: Request, res: Response) => {
 
     logger.log("Bridging tokens from L1 to L2...")
     const bridgeResult = await bridgingService.bridge(
-      {
-        amount,
-        recipient,
-        mint: true, // Only mint for local testing TESTING
-      },
-      feeWallet.getTestAccount().getAddress(), // No account needed since we're not claiming yet
+      amount,
+      recipient,
+      true, // Only mint for local testing TESTING
+      120,
+      feeWallet.getDeployerAccount(), // No account needed since we're not claiming yet
     )
 
     logger.log("Bridge successful, returning claim info to user")
@@ -96,7 +93,7 @@ router.post("/claim", async (req: Request, res: Response) => {
     logger.log("Claiming fee juice on L2...")
 
     const bridgingService = feeWallet.getBridgingService()
-    const claimAddress = feeWallet.getTestAccount().getAddress()
+    const claimAddress = feeWallet.getDeployerAccount().getAddress()
 
     // Parse values
     const recipientAddress = AztecAddress.fromString(recipient)

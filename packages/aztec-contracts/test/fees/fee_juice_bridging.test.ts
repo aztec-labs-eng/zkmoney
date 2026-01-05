@@ -86,7 +86,7 @@ describe("FeeJuiceBridgingService", () => {
       const finalBalance = await bridgingService.bridgeAndClaim(
         FEE_JUICE_AMOUNT,
         deployerAccount.getAddress(),
-        deployerAccount,
+        deployerAccount.getAddress(),
         true, // for local testing
       )
 
@@ -273,7 +273,7 @@ describe("FeeJuiceBridgingService", () => {
       await bridgingService.bridgeAndClaim(
         FEE_JUICE_AMOUNT,
         recipient1,
-        deployerAccount,
+        deployerAccount.getAddress(),
         true,
         undefined,
         deployerAccount,
@@ -283,7 +283,7 @@ describe("FeeJuiceBridgingService", () => {
       await bridgingService.bridgeAndClaim(
         FEE_JUICE_AMOUNT,
         recipient2,
-        deployerAccount,
+        deployerAccount.getAddress(),
         true,
         undefined,
         deployerAccount,

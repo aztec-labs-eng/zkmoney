@@ -2,27 +2,40 @@ import { describe, it, expect, beforeAll } from "vitest"
 import request from "supertest"
 import express, { Express } from "express"
 import bridgeRouter from "../src/routes/bridge.js"
-import { FeeWallet } from "../src/services/FeeWallet.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { FeeWallet, getSponsoredFPCInstance } from "@obsidion/sdk"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n
 
 describe("Bridge API Integration Tests", () => {
   let app: Express
+  let feeWallet: FeeWallet
+  let deployerAccount: BaseAccount
   let deployerAddress: AztecAddress
   let recipientAddress: AztecAddress
 
   beforeAll(async () => {
     // Initialize FeeWallet
-    const feeWallet = FeeWallet.getInstance()
+    feeWallet = FeeWallet.getInstance()
     await feeWallet.initialize()
+    expect(feeWallet.isReady()).toBeTruthy()
+
+    deployerAccount = feeWallet.getDeployerAccount()
+
+    // Register SponsoredFPC for block advancement in tests
+    const sponsoredFPCInstance = await getSponsoredFPCInstance()
+    await feeWallet.getWallet().pxe.registerContract({
+      instance: sponsoredFPCInstance,
+      artifact: SponsoredFPCContractArtifact,
+    })
+
+    //need our base account to have fee juice
+    await feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true, deployerAccount)
 
     // Get test account addresses
-    const testAccount = feeWallet.getTestAccount()
-    const serviceAccount = await feeWallet.getAccount()
-
-    deployerAddress = testAccount.getAddress()
-    recipientAddress = serviceAccount?.address || deployerAddress
+    deployerAddress = feeWallet.getDeployerAccount().getAddress()
 
     // Setup Express app with real routes
     app = express()
@@ -71,7 +84,7 @@ describe("Bridge API Integration Tests", () => {
     it("should claim fee juice on L2", async () => {
       // First bridge some fee juice
       const bridgeResponse = await request(app).post("/fees/api/bridge").send({
-        recipient: recipientAddress.toString(),
+        recipient: deployerAddress.toString(),
         amount: FEE_JUICE_AMOUNT.toString(),
       })
 
@@ -87,7 +100,7 @@ describe("Bridge API Integration Tests", () => {
         claimSecret,
         messageLeafIndex,
         messageHash,
-        recipient: recipientAddress.toString(),
+        recipient: deployerAddress.toString(),
       })
 
       // May fail if message not ready, but we're testing the API structure

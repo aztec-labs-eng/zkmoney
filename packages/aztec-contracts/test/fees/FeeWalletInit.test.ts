@@ -58,7 +58,7 @@ describe("Fee Wallet Initialization", () => {
 
   it(" get some fee juice", async () => {
     // Register the test account with FeeWallet's wallet instance
-    const deployerAccount = await feeWallet.getDeployerAccount()
+    const deployerAccount = feeWallet.getDeployerAccount()
 
     const tx = feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true, deployerAccount)
 

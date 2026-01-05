@@ -8,9 +8,13 @@
  * FPCService and FeeJuiceBridgingService.
  */
 
+// USE_LOCAL_ARTIFACT=true npx tsx deploySponsorFPC.ts
+
+import "dotenv/config"
 import { parseArgs } from "node:util"
-import { FeeWallet } from "../src/services/FeeWallet.js"
+import { FeeWallet, getSponsoredFPCInstance } from "@obsidion/sdk"
 import { RegisteredFPC } from "../../../aztec-contracts/dist/services/FPCService.js"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 const DEFAULT_FEE_JUICE_AMOUNT = 1000000000000000000000n
 
@@ -34,52 +38,51 @@ async function main() {
   // 2. Get services from FeeWallet
   const fpcService = feeWallet.getFPCService()
   const bridgingService = feeWallet.getBridgingService()
-  const feeAccount = await feeWallet.getAccount()
+  const feeAccount = feeWallet.getDeployerAccount()
   if (!feeAccount) {
     throw new Error("Fee account not found")
   }
 
-  const testAccount = feeWallet.getTestAccount()
-  if (!testAccount) {
-    throw new Error("Test account not found")
-  }
+  // register the sponsored FPC contract (Sandbox)
+  const sponsoredFPCInstance = await getSponsoredFPCInstance()
+  await feeWallet.getWallet().pxe.registerContract({
+    instance: sponsoredFPCInstance,
+    artifact: SponsoredFPCContractArtifact,
+  })
 
   // 4. Bridge fee juice to the new account
   console.log("💰 Bridging fee juice to Sponsored FPC...")
-  const bridgeResult = await bridgingService.bridge(
-    {
-      amount: DEFAULT_FEE_JUICE_AMOUNT,
-      recipient: feeAccount.address,
-      mint: true,
-    },
-    testAccount.getAddress(),
+  const bridgeResult = await bridgingService.bridgeAndClaim(
+    DEFAULT_FEE_JUICE_AMOUNT,
+    feeAccount.getAddress(),
+    feeAccount.getAddress(),
+    true,
+    120,
+    feeAccount,
   )
 
-  await bridgingService.claim(bridgeResult, feeAccount.address, testAccount.getAddress())
-
-  const balance = await bridgingService.getL2Balance(feeAccount.address, feeAccount.address)
-  console.log("balance", balance.toString())
+  console.log("balance", bridgeResult.toString())
 
   // Use testAccount to pay for deployment (it has sandbox fee juice)
   const sponsorFpcInstance = (await fpcService.deploySponsoredFPC(
-    testAccount.getAddress(), // This is really stupid that i have to use the test account, must be how its deployed
+    feeAccount.getAddress(),
   )) as RegisteredFPC
 
   // now we bridge for the FPC
   const bridgeResult2 = await bridgingService.bridge(
-    {
-      amount: DEFAULT_FEE_JUICE_AMOUNT,
-      recipient: sponsorFpcInstance.address,
-      mint: true,
-    },
-    testAccount.getAddress(),
+    DEFAULT_FEE_JUICE_AMOUNT,
+    sponsorFpcInstance.address,
+    true,
+    120,
+    feeAccount,
   )
-  await bridgingService.claim(bridgeResult2, sponsorFpcInstance.address, testAccount.getAddress())
+  //claim on behalf of the fee account
+  await bridgingService.claim(bridgeResult2, sponsorFpcInstance.address, feeAccount.getAddress())
 
   //check the balance of the FPC
   const balanceFPC = await bridgingService.getL2Balance(
     sponsorFpcInstance.address,
-    testAccount.getAddress(),
+    feeAccount.getAddress(),
   )
   console.log("balanceFPC", balanceFPC.toString())
 
