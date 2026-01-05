@@ -16,7 +16,6 @@ import { OBSIDION_DEPLOYER_SECRET_KEY } from "./fpcDeployer.js"
 import { NodeContractServiceStorage } from "../services/index.js"
 import { Contract, DeployMethod } from "@aztec/aztec.js/contracts"
 import assert from "assert"
-import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 

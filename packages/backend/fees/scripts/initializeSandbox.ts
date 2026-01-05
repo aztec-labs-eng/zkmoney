@@ -284,44 +284,47 @@ async function main() {
     console.log("DevMode Module already deployed at:", storedDevModuleAddress.toString())
   }
 
+  // Write deployed addresses to a file for the web app to use
+  const deployedAddresses = {
+    obsidionDeployerFPC: feeAccount.getAddress().toString(),
+    sponsorFPC: (await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString() || "",
+    emailRegistry:
+      (await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry))?.toString() || "",
+    identityRegistry:
+      (await contractService.getContractAddress(DEFAULT_CONTRACTS.identityRegistry))?.toString() ||
+      "",
+    WETH: (await contractService.getContractAddress(DEFAULT_CONTRACTS.WETH))?.toString() || "",
+    DAI: (await contractService.getContractAddress(DEFAULT_CONTRACTS.DAI))?.toString() || "",
+    USDC: (await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC))?.toString() || "",
+    tokenDripper:
+      (await contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))?.toString() || "",
+    webauthnModule:
+      (await contractService.getContractAddress(DEFAULT_CONTRACTS.webauthnModule))?.toString() ||
+      "",
+    devModule:
+      (await contractService.getContractAddress(DEFAULT_CONTRACTS.devModule))?.toString() || "",
+  }
+
+  const fs = await import("fs/promises")
+  const path = await import("path")
+  const url = await import("url")
+  const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
+  const outputPath = path.join(__dirname, "../deployed-contracts-sandbox.json")
+  await fs.writeFile(outputPath, JSON.stringify(deployedAddresses, null, 2))
+  console.log(`\n📝 Deployed addresses saved to: ${outputPath}`)
+
   console.log("\n Sandbox initialization complete!")
   console.log("\n Summary:")
-  console.log("  - ObsidionDeployerFPC:", feeAccount.getAddress().toString())
-  console.log(
-    "  - Email Registry:",
-    (await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry))?.toString() ||
-      "N/A",
-  )
-  console.log(
-    "  - Identity Registry:",
-    (await contractService.getContractAddress(DEFAULT_CONTRACTS.identityRegistry))?.toString() ||
-      "N/A",
-  )
-  console.log(
-    "  - WETH:",
-    (await contractService.getContractAddress(DEFAULT_CONTRACTS.WETH))?.toString() || "N/A",
-  )
-  console.log(
-    "  - DAI:",
-    (await contractService.getContractAddress(DEFAULT_CONTRACTS.DAI))?.toString() || "N/A",
-  )
-  console.log(
-    "  - USDC:",
-    (await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC))?.toString() || "N/A",
-  )
-  console.log(
-    "  - Token Dripper:",
-    (await contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))?.toString() || "N/A",
-  )
-  console.log(
-    "  - WebAuthn Module:",
-    (await contractService.getContractAddress(DEFAULT_CONTRACTS.webauthnModule))?.toString() ||
-      "N/A",
-  )
-  console.log(
-    "  - DevMode Module:",
-    (await contractService.getContractAddress(DEFAULT_CONTRACTS.devModule))?.toString() || "N/A",
-  )
+  console.log("  - ObsidionDeployerFPC:", deployedAddresses.obsidionDeployerFPC)
+  console.log("  - Sponsor FPC:", deployedAddresses.sponsorFPC)
+  console.log("  - Email Registry:", deployedAddresses.emailRegistry)
+  console.log("  - Identity Registry:", deployedAddresses.identityRegistry)
+  console.log("  - WETH:", deployedAddresses.WETH)
+  console.log("  - DAI:", deployedAddresses.DAI)
+  console.log("  - USDC:", deployedAddresses.USDC)
+  console.log("  - Token Dripper:", deployedAddresses.tokenDripper)
+  console.log("  - WebAuthn Module:", deployedAddresses.webauthnModule)
+  console.log("  - DevMode Module:", deployedAddresses.devModule)
 
   process.exit(0)
 }

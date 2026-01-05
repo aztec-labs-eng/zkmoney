@@ -702,7 +702,7 @@ describe("TransactionStore", () => {
       await TransactionStore.createEmailPaymentTransaction(
         "queue123",
         "0xtxhash123",
-        "send_email_payment",
+        "Pay To Email",
         token,
         "recipient@example.com",
         "escrow-secret",
