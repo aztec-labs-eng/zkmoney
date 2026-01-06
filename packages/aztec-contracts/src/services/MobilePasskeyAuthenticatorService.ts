@@ -332,16 +332,18 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
 
   /**
    * Get the next available pubkey index from the authenticator module.
-   * Scans indices 1-30 and returns the first uninitialized slot.
+   * Scans indices 0-30 and returns the first uninitialized slot.
+   *
+   * After nuke-lazy refactor: starts from 0 (was 1 when index 0 was reserved).
    *
    * @param accountAddress - The account address for which to get the pubkey index
    * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns The next available pubkey index (>= 1)
+   * @returns The next available pubkey index (>= 0)
    */
   public async getLatestPubkeyIndex(
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr> {
+  ): Promise<bigint> {
     const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
     if (!targetAddress) {
       throw new Error(
@@ -363,17 +365,19 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
         from: accountAddress,
       })
 
-      return new Fr(result)
+      return BigInt(result)
     } catch (error) {
       console.error("[MobilePasskey] Error getting latest pubkey index:", error)
-      // Default to 1 if query fails
-      return new Fr(1)
+      // Default to 0 if query fails
+      return 0n
     }
   }
 
   /**
    * Find the index of a specific pubkey in the authenticator module.
    * Returns undefined if the pubkey is not installed.
+   *
+   * After nuke-lazy refactor: returns (bool, Field) tuple where 0 is valid.
    *
    * @param accountAddress - The account address for which to find the pubkey
    * @param pubkeyX - X coordinate of the pubkey (32 bytes)
@@ -386,7 +390,7 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
     pubkeyX: Buffer,
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr | undefined> {
+  ): Promise<bigint | undefined> {
     const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
     if (!targetAddress) {
       throw new Error(
@@ -414,13 +418,13 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
           from: accountAddress,
         })
 
-      const resultFr = new Fr(result)
-      // Returns 0 if not found (0 is reserved for lazy, so 0 = not installed)
-      if (resultFr.isZero()) {
+      // Result is now (bool, Field) tuple
+      const [found, index] = result as [boolean, bigint]
+      if (!found) {
         return undefined
       }
 
-      return resultFr
+      return index
     } catch (error) {
       console.error("[MobilePasskey] Error getting pubkey index:", error)
       return undefined
@@ -443,7 +447,7 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
   public async getInstallCall(
     pubkeyX: Buffer,
     pubkeyY: Buffer,
-    pubkeyIndex: Fr,
+    pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
     const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
@@ -469,35 +473,9 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
     return contract.methods.install(xArray, yArray, pubkeyIndex).request()
   }
 
-  /**
-   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
-   *
-   * @param pubkeyIndex - The index of the pubkey to uninstall
-   * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns ExecutionPayload for the uninstall call
-   */
-  public async getUninstallCall(
-    pubkeyIndex: Fr,
-    authenticatorAddress?: AztecAddress,
-  ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.webauthnModule,
-    )
-    const contract = await WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
-
-    return contract.methods.uninstall(pubkeyIndex.toBigInt()).request()
-  }
+  // NOTE: getUninstallCall has been removed.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 }
 
 /**

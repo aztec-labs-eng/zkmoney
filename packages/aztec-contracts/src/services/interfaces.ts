@@ -17,17 +17,17 @@ export interface ObsidionAuthenticatorService {
   clearAuthenticator(): void
 
   // Contract query methods for authenticator module
-  // Contract query methods for authenticator module
   /**
    * Get the next available pubkey index from the authenticator module.
+   * After nuke-lazy refactor: starts from 0 (was 1 when index 0 was reserved).
    * @param accountAddress - The account address to query for
    * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns The next available pubkey index (>= 1)
+   * @returns The next available pubkey index (>= 0)
    */
   getLatestPubkeyIndex(
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr>
+  ): Promise<bigint>
 
   /**
    * Find the index of a specific pubkey in the authenticator module.
@@ -42,7 +42,7 @@ export interface ObsidionAuthenticatorService {
     pubkeyX: Buffer,
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr | undefined>
+  ): Promise<bigint | undefined>
 
   // Contract call methods for authenticator module
   /**
@@ -56,17 +56,13 @@ export interface ObsidionAuthenticatorService {
   getInstallCall(
     pubkeyX: Buffer,
     pubkeyY: Buffer,
-    pubkeyIndex: Fr,
+    pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload>
 
-  /**
-   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
-   * @param pubkeyIndex - The index of the pubkey to uninstall
-   * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns ExecutionPayload for the uninstall call
-   */
-  getUninstallCall(pubkeyIndex: Fr, authenticatorAddress?: AztecAddress): Promise<ExecutionPayload>
+  // NOTE: getUninstallCall has been removed from the interface.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 }
 
 export interface IDevModeAuthenticatorServiceStorage {

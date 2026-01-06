@@ -5,14 +5,13 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { IdentityRegistryContract, ContractService, ObsidionWalletTest } from "../../src/index.js"
 import {
-  createAztecNode,
-  getContractService,
-  profile,
-  shouldProfile,
+  IdentityRegistryContract,
+  ContractService,
+  ObsidionWalletTest,
   getSponsoredFeePaymentMethod,
-} from "../utils"
+} from "../../src/index.js"
+import { createAztecNode, getContractService, profile, shouldProfile } from "../utils"
 import {
   bundleProofsFromFixture,
   getCompressedProofFromFixture,

@@ -187,16 +187,18 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
 
   /**
    * Get the next available pubkey index from the authenticator module.
-   * Scans indices 1-30 and returns the first uninitialized slot.
+   * Scans indices 0-29 and returns the first uninitialized slot.
+   *
+   * After nuke-lazy refactor: index 0 is now valid (no longer reserved).
    *
    * @param authenticatorAddress - The authenticator module address
    * @param accountAddress - The account address for which to get the pubkey index
-   * @returns The next available pubkey index (>= 1)
+   * @returns The next available pubkey index (>= 0)
    */
   public async getLatestPubkeyIndex(
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr> {
+  ): Promise<bigint> {
     const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
     if (!targetAddress) {
       throw new Error(
@@ -214,17 +216,20 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
         from: accountAddress,
       })
 
-      return new Fr(result)
+      return result
     } catch (error) {
       console.error("Error getting latest pubkey index via EcdsaK256 service:", error)
-      // Default to 1 if query fails
-      return new Fr(1)
+      // Default to 0 if query fails (first available index)
+      return 0n
     }
   }
 
   /**
    * Find the index of a specific pubkey in the authenticator module.
    * Returns undefined if the pubkey is not installed.
+   *
+   * After nuke-lazy refactor: the contract returns (found: bool, index: Field).
+   * Index 0 is now a valid pubkey index.
    *
    * @param authenticatorAddress - The authenticator module address
    * @param accountAddress - The account address for which to find the pubkey
@@ -237,7 +242,9 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     pubkeyX: Buffer,
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr | undefined> {
+  ): Promise<bigint | undefined> {
+    console.log("[EcdsaK256AuthenticatorService] Getting pubkey index for account:")
+
     const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
     if (!targetAddress) {
       throw new Error(
@@ -249,30 +256,36 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
       const artifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.ecdsaK256Module,
       )
-      const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+      const contract = EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
 
       // Convert pubkey bytes to bigint arrays
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
       const yArray = Array.from(pubkeyY).map((b) => BigInt(b))
 
-      const result = await contract.methods
+      // After nuke-lazy: returns (found: bool, index: Field)
+      const result: [boolean, bigint] = await contract.methods
         .get_pubkey_index(accountAddress, xArray, yArray)
         .simulate({
           from: accountAddress,
         })
 
-      const resultFr = new Fr(result)
-      // Returns 0 if not found (0 is reserved for lazy, so 0 = not installed)
-      if (resultFr.isZero()) {
+      const [found, index] = result
+
+      // Return undefined if not found, otherwise return the index
+      if (!found) {
         return undefined
       }
 
-      return resultFr
+      return index
     } catch (error) {
       console.error("Error getting pubkey index via EcdsaK256 service:", error)
       return undefined
     }
   }
+
+  // NOTE: isUninstalled has been removed.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 
   // ========================
   // Contract Call Methods
@@ -289,7 +302,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   public async getInstallCall(
     pubkeyX: Buffer,
     pubkeyY: Buffer,
-    pubkeyIndex: Fr,
+    pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
     const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
@@ -311,31 +324,9 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     return contract.methods.install(xArray, yArray, pubkeyIndex).request()
   }
 
-  /**
-   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
-   *
-   * @param authenticatorAddress - The authenticator module address
-   * @param pubkeyIndex - The index of the pubkey to uninstall
-   * @returns ExecutionPayload for the uninstall call
-   */
-  public async getUninstallCall(
-    pubkeyIndex: Fr,
-    authenticatorAddress?: AztecAddress,
-  ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.ecdsaK256Module,
-    )
-    const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
-
-    return contract.methods.uninstall(pubkeyIndex.toBigInt()).request()
-  }
+  // NOTE: getUninstallCall has been removed.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 }
 
 /**
