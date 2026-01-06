@@ -17,10 +17,14 @@ contract IdentityRegistry {
             abis::function_selector::FunctionSelector,
             address::AztecAddress,
             traits::{FromField, ToField},
+            contract_class_id::ContractClassId,
+            constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
         },
         state_vars::{Map, PublicMutable},
     };
     use std::verify_proof_with_type;
+    use contract_instance_registry::ContractInstanceRegistry;
+
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
@@ -31,6 +35,17 @@ contract IdentityRegistry {
         admin: PublicMutable<AztecAddress, Context>,
         zkPassportIDtoAddress: Map<Field, PublicMutable<AztecAddress, Context>, Context>,
         addressToZKPassportID: Map<AztecAddress, PublicMutable<Field, Context>, Context>,
+    }
+
+    /// Upgradability methods
+    #[external("public")]
+    fn upgrade_contract(new_contract_class_id: Field) {
+        let sender = self.context.msg_sender().unwrap();
+        let admin = self.storage.admin.read();
+        assert(sender == admin, "only admin can upgrade contract");
+        self.call(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS).update(
+            ContractClassId::from_field(new_contract_class_id),
+        ));
     }
 
     #[external("public")]
