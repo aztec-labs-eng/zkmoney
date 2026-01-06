@@ -8,11 +8,13 @@ pub contract MpkJwtRecoveryModule {
         macros::{functions::{initializer, external, view, only_self}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::{
-            capsules, 
+            capsules,
             debug_log::{debug_log, debug_log_format},
-            auth_witness::get_auth_witness,    
+            auth_witness::get_auth_witness,
         },
-        protocol_types::{hash::poseidon2_hash_with_separator, address::AztecAddress, traits::{ToField, FromField}},
+        protocol_types::{hash::poseidon2_hash_with_separator, address::AztecAddress, traits::{ToField, FromField},
+        contract_class_id::ContractClassId,
+        constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS},
         state_vars::{Map, PublicMutable, PrivateImmutable, Owned},
     };
 
@@ -24,6 +26,7 @@ pub contract MpkJwtRecoveryModule {
             verifyJwt::{JWTInput, verify_jwt},
         },
     };
+    use contract_instance_registry::ContractInstanceRegistry;
 
     use crate::recovery_note::{RecoveryNote, ProposedRecovery, RecoveryConfig};
     use crate::recovery_authwit::{MPKJWTRecoveryParams, get_mpk_jwt_recovery_params};
@@ -35,13 +38,24 @@ pub contract MpkJwtRecoveryModule {
         config: PublicMutable<RecoveryConfig, Context>,
         id_to_recovery_notes: Map<Field, Owned<PrivateImmutable<RecoveryNote, Context>, Context>, Context>,
         id_to_recovery_validity_info: Map<Field, PublicMutable<ProposedRecovery, Context>, Context>,
-        id_to_nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,   
+        id_to_nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,
     }
 
     #[external("public")]
     #[initializer]
     fn constructor(admin: AztecAddress,  email_registry_address: AztecAddress, minimum_delay: u64, maximum_delay: u64, minimum_expiry: u64, maximum_expiry: u64) {
         self.storage.config.write(RecoveryConfig::new(admin, email_registry_address, minimum_delay, maximum_delay, minimum_expiry, maximum_expiry));
+    }
+
+    #[external("public")]
+    fn upgrade_contract(new_contract_class_id: Field) {
+        let sender = self.context.msg_sender().unwrap();
+        let admin = self.storage.config.read().admin;
+        assert(sender == admin, "only admin can upgrade contract");
+
+        self.call(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS).update(
+            ContractClassId::from_field(new_contract_class_id),
+        ));
     }
 
     #[external("public")]
@@ -77,13 +91,13 @@ pub contract MpkJwtRecoveryModule {
     }
 
     /// Uninstall (cancel) a recovery note.
-    /// 
+    ///
     /// NOTE: Unlike authenticator key uninstall (which was removed due to "devil's proof"),
     /// recovery uninstall is intentionally kept because:
     /// 1. Recovery uses public nullification state (verifiable during execution)
     /// 2. It's a safety feature - allows canceling malicious recovery proposals
     /// 3. The delay period gives legitimate users time to cancel
-    /// 
+    ///
     /// This is fundamentally different from authenticator key revocation which cannot
     /// be safely proven in private execution.
     #[external("private")]
@@ -96,11 +110,11 @@ pub contract MpkJwtRecoveryModule {
         let id = get_recovery_id(self.address, sender, recovery_index);
 
         MpkJwtRecoveryModule::at(self.address)._nullify_recovery(id).enqueue(self.context);
-     
+
         debug_log("[MpkJwtRecoveryModule] uninstall done");
     }
 
-    // casual param or via oracle? well, for abstraction purpose, authwit works really well. 
+    // casual param or via oracle? well, for abstraction purpose, authwit works really well.
     // also in execute, normal payload should be used for install on another authmod, so.
     #[external("private")]
     fn propose_recovery(outer_hash: Field) {
@@ -135,7 +149,7 @@ pub contract MpkJwtRecoveryModule {
         );
 
         verify_jwt(jwt);
-        
+
         //3. extract the aud hash from the jwt
         let aud_hash = compute_aud_hash(jwt.payload_json);
         let emailhash = emailHashFromBytes(jwt.email_bytes);
@@ -158,7 +172,7 @@ pub contract MpkJwtRecoveryModule {
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let this_address = self.address;
-        
+
         let id = get_recovery_id(this_address, sender, recovery_index);
         debug_log_format("id: {}", [id as Field]);
 
@@ -178,8 +192,8 @@ pub contract MpkJwtRecoveryModule {
         let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        let this_address = self.address;  
-        
+        let this_address = self.address;
+
         let id = get_recovery_id(this_address, sender, recovery_index);
         debug_log_format("id: {}", [id as Field]);
 
@@ -219,7 +233,7 @@ pub contract MpkJwtRecoveryModule {
         let config = self.storage.config.read();
         assert((config.minimum_delay <= delay as u64) & (delay as u64 <= config.maximum_delay), "invalid delay");
         assert((config.minimum_expiry <= expiry as u64) & (expiry as u64 <= config.maximum_expiry), "invalid expiry");
-        
+
         let valid_from = self.context.timestamp() + delay as u64;
         let valid_until = self.context.timestamp() + expiry as u64;
 
