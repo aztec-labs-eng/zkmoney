@@ -12,10 +12,11 @@ pub contract EmailRegistry {
     use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verify_public_key};
     use crate::jwt::lib::{compute_aud_hash, get_sub_hash};
     use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
+    use contract_instance_registry::ContractInstanceRegistry;
     use dep::aztec::{
         context::PrivateContext,
         macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
-        protocol_types::{address::AztecAddress, traits::{FromField, ToField}},
+        protocol_types::{address::AztecAddress, traits::{FromField, ToField}, contract_class_id::ContractClassId, constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS},
         state_vars::{Map, PrivateImmutable, PublicMutable},
         oracle::debug_log::{debug_log, debug_log_format},
     };
@@ -41,6 +42,19 @@ pub contract EmailRegistry {
     fn constructor(admin: AztecAddress) {
         self.storage.admin.write(admin);
     }
+
+    /// Upgradability methods
+    #[external("public")]
+    fn upgrade_contract(new_contract_class_id: Field) {
+        let sender = self.context.msg_sender().unwrap();
+        let admin = self.storage.admin.read();
+        assert(sender == admin, "only admin can upgrade contract");
+
+        self.call(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS).update(
+            ContractClassId::from_field(new_contract_class_id),
+        ));
+    }
+
 
     //--------------------------JWK--------------------------
 
