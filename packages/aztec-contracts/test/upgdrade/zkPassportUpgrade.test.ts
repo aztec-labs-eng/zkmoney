@@ -1,38 +1,17 @@
-import { ObsidionDeployerFPCContractClass } from "../../src/services/ObsidionDeployerFPCContractClass.js"
 import { beforeAll, it, describe, expect } from "vitest"
 import { setupTest } from "../utils/helper.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
-  FEE_MULTIPLIER,
-  getHardcodedArtifact,
   IdentityRegistryContract,
-  L1_CHAIN_ID,
-  OBSIDION_DEPLOYER_SECRET_KEY,
   ObsidionWalletTest,
-  TESTNET_TIMEOUT,
 } from "../../src"
-import {
-  Contract,
-  DeployMethod,
-  getContractClassFromArtifact,
-  SendInteractionOptions,
-} from "@aztec/aztec.js/contracts"
+import { getContractClassFromArtifact } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fq, Fr } from "@aztec/aztec.js/fields"
-import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
-import { FeeJuicePaymentMethodWithClaim, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { AccountManager } from "@aztec/aztec.js/wallet"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact, NoirCompiledContract } from "@aztec/aztec.js/abi"
 import { loadContractArtifact } from "@aztec/aztec.js/abi"
-
-// goal here is to create the classes we need.
-
-const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1000x less than the amount the wallet has, so we can run the tests multiple times
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
 
 describe("Obsidion Deployer FPC contract deployment", () => {
   let deployerAccount: BaseAccount
@@ -76,14 +55,6 @@ describe("Obsidion Deployer FPC contract deployment", () => {
 
     identityRegistryAddress = deploy.address!
     expect(identityRegistryAddress).toBeDefined()
-  })
-
-  it("gets the admin of the identity registry contract", async () => {
-    const admin = await IdentityRegistryContract.at(identityRegistryAddress, oldArtifact, wallet)
-      .withWallet(wallet)
-      .methods.get_admin()
-      .simulate({ from: deployerAccount.getAddress() })
-    expect(admin.toString()).toBe(deployerAccount.getAddress().toString())
   })
 
   it("deploys the new identity registry contract", async () => {

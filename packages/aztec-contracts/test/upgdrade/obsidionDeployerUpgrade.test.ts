@@ -1,0 +1,184 @@
+import { ObsidionDeployerFPCContractClass } from "../../src/services/ObsidionDeployerFPCContractClass.js"
+import { beforeAll, it, describe, expect } from "vitest"
+import { setupTest } from "../utils/helper.js"
+import { AuthWitnessProvider, BaseAccount } from "@aztec/aztec.js/account"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  FEE_MULTIPLIER,
+  getHardcodedArtifact,
+  L1_CHAIN_ID,
+  OBSIDION_DEPLOYER_SECRET_KEY,
+  ObsidionDeployerFPCContract,
+  ObsidionWalletTest,
+  TESTNET_TIMEOUT,
+} from "../../src"
+import {
+  Contract,
+  DeployMethod,
+  getContractClassFromArtifact,
+  SendInteractionOptions,
+} from "@aztec/aztec.js/contracts"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fq, Fr, GrumpkinScalar } from "@aztec/aztec.js/fields"
+import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
+import { FeeJuicePaymentMethodWithClaim, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { AccountManager } from "@aztec/aztec.js/wallet"
+import { ContractArtifact, NoirCompiledContract } from "@aztec/aztec.js/abi"
+import { loadContractArtifact } from "@aztec/aztec.js/abi"
+import { Schnorr } from "@aztec/foundation/crypto/schnorr"
+import { AuthWitness } from "@aztec/aztec.js/authorization"
+import { CompleteAddress } from "@aztec/stdlib/contract"
+import { DefaultAccountContract } from "@aztec/accounts/defaults"
+
+// Create a custom account contract that uses the new artifact
+class ObsidionDeployerFPCContractClassV2 extends DefaultAccountContract {
+  constructor(private signingPrivateKey: GrumpkinScalar, private artifact: ContractArtifact) {
+    super()
+  }
+
+  async getContractArtifact(): Promise<ContractArtifact> {
+    return this.artifact
+  }
+
+  getAuthWitnessProvider(_address: CompleteAddress): AuthWitnessProvider {
+    return {
+      createAuthWit: async (messageHash: Fr) => new AuthWitness(messageHash, []),
+    }
+  }
+
+  async getInitializationFunctionAndArgs() {
+    const signingPublicKey = await new Schnorr().computePublicKey(this.signingPrivateKey)
+    return {
+      constructorName: "constructor",
+      constructorArgs: [signingPublicKey.x, signingPublicKey.y],
+    }
+  }
+}
+
+// goal here is to create the classes we need.
+
+const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1000x less than the amount the wallet has, so we can run the tests multiple times
+const MNEMONIC = "test test test test test test test test test test test junk"
+const L1_RPC_URL = "http://localhost:8545"
+
+describe("Obsidion Deployer FPC contract deployment", () => {
+  let deployerAccount: BaseAccount
+  let contractService: ContractService
+  let wallet: ObsidionWalletTest
+  let l1Client: ExtendedViemWalletClient
+  let deployAddress: AztecAddress
+  let deployMethod: DeployMethod
+  let account: BaseAccount
+  let feePaymentMethod: SponsoredFeePaymentMethod
+  let oldArtifact: ContractArtifact
+
+  beforeAll(async () => {
+    // delpoy everything first, will use sponsored stuff to deploy first.
+    const {
+      node: _node,
+      pxe: _pxe,
+      wallet: _wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      feePaymentMethod: _feePaymentMethod,
+      deployOptions: _deployOptions,
+    } = await setupTest()
+
+    // create contract service instance
+    contractService = _contractService
+    feePaymentMethod = _feePaymentMethod
+
+    deployerAccount = _accounts[0]
+    wallet = _wallet
+  })
+
+  it("it obsidion deployer fpc contract", async () => {
+    const secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
+    const signingKey = Fq.random()
+
+    const accountContract = await ObsidionDeployerFPCContractClass.create(signingKey, wallet.node)
+
+    const accountManager = await AccountManager.create(wallet, secretKey, accountContract)
+
+    oldArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.obsidionDeployerFPC)
+
+    await wallet.registerContract(accountManager.getInstance(), oldArtifact, secretKey)
+
+    account = await accountManager.getAccount()
+    if (!account) {
+      throw new Error("Account not found")
+    }
+    deployAddress = account.getAddress()
+
+    expect(account).toBeDefined()
+    await wallet.setAccounts([account])
+
+    //check stuff is initialized properly
+    deployMethod = await accountManager.getDeployMethod()
+    expect(deployMethod).toBeDefined()
+
+    //deploy
+    const deployTx = await deployMethod.send({ from: deployerAccount.getAddress() }).deployed()
+
+    await contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionDeployerFPC, deployAddress)
+
+    expect(deployTx).toBeDefined()
+  })
+
+  it("deploys the new obsidion deployer fpc contract", async () => {
+    let newpreartifact = await import(
+      "../../src/artifacts/target/obsidion_deployer_fpc2/obsidion_deployer_fpc-ObsidionDeployerFPC2.json"
+    )
+    const newArtifact = loadContractArtifact(newpreartifact as unknown as NoirCompiledContract)
+    const secretKey = Fr.random()
+    const signingKey = Fq.random()
+
+    const accountContract2 = new ObsidionDeployerFPCContractClassV2(signingKey, newArtifact)
+    const accountManager = await AccountManager.create(wallet, secretKey, accountContract2)
+
+    await wallet.registerContract(accountManager.getInstance(), newArtifact, secretKey)
+
+    const account2 = await accountManager.getAccount()
+    if (!account2) {
+      throw new Error("Account not found")
+    }
+
+    expect(account2).toBeDefined()
+    await wallet.setAccounts([account2])
+
+    //check stuff is initialized properly
+    deployMethod = await accountManager.getDeployMethod()
+    expect(deployMethod).toBeDefined()
+
+    //deploy
+    const deployTx = await deployMethod.send({ from: deployerAccount.getAddress() }).deployed()
+
+    expect(deployTx).toBeDefined()
+  })
+
+  /////////////////////// FAILING ///////////////////////
+  it("upgrades the obsidion deployer fpc contract", async () => {
+    // 1. Load the new artifact
+    let newpreartifact = await import(
+      "../../src/artifacts/target/obsidion_deployer_fpc2/obsidion_deployer_fpc-ObsidionDeployerFPC2.json"
+    )
+    const newArtifact = loadContractArtifact(newpreartifact as unknown as NoirCompiledContract)
+
+    // 2. Register the new contract class (if it has public functions, the PXE needs to know about it)
+    const newContractClass = await getContractClassFromArtifact(newArtifact)
+    await wallet.pxe.registerContractClass(newArtifact)
+
+    // 3. Get the existing contract instance
+    const oldContract = Contract.at(deployAddress, oldArtifact, wallet)
+
+    // 4. Call upgrade on the EXISTING instance to switch to the new class
+    const upgradeTx = await oldContract.methods
+      .upgrade_contract(newContractClass.id)
+      .send({ from: account.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+      .wait()
+
+    expect(upgradeTx).toBeDefined()
+  })
+})
