@@ -26,13 +26,14 @@ pub contract ObsidionAccount {
         messages::message_delivery::MessageDelivery,
         oracle::{
             debug_log::{debug_log, debug_log_format},
-            notes::set_sender_for_tags, 
+            notes::set_sender_for_tags,
         },
         protocol_types::{
             address::AztecAddress,
-            constants::{GENERATOR_INDEX__TX_NULLIFIER},
+            constants::{GENERATOR_INDEX__TX_NULLIFIER, CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS},
             hash::poseidon2_hash_with_separator,
-            traits::{ToField},
+            contract_class_id::ContractClassId,
+            traits::{ToField, FromField},
             traits::Hash,
         },
         state_vars::{Map, SinglePrivateImmutable},
@@ -40,6 +41,7 @@ pub contract ObsidionAccount {
 
     use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
     use dep::authenticator_interface::Authenticator;
+    use contract_instance_registry::ContractInstanceRegistry;
 
     use crate::account_actions::{
         AccountActions,
@@ -54,12 +56,12 @@ pub contract ObsidionAccount {
     use crate::app_payload::AppPayload;
     use crate::recovery_payload::RecoveryPayload;
     use crate::AUTHENTICATOR_STATUS;
- 
+
     #[storage]
     struct Storage<Context> {
         /// Tracks which authenticators are enabled for this account.
         /// Key: authenticator address (as Field). Value: BoolNote with boolean=true if enabled.
-        /// 
+        ///
         /// Note: Disabling authenticators is NOT supported due to fundamental limitations
         /// in private state verification. See private-state-security-analysis.md.
         /// If an authenticator is compromised, users must migrate to a new account.
@@ -69,16 +71,16 @@ pub contract ObsidionAccount {
         /// Normal entrypoints require this to be initialized.
         is_initialized: SinglePrivateImmutable<BoolNote, Context>,
         /// Stores committed `intents_hash` values for verify_private_authwit validation.
-        /// 
+        ///
         /// ## Purpose
-        /// 
+        ///
         /// When `entrypoint_with_intent{,_setup}` runs, the user signs a *single* `outer_hash`
         /// (covers app calls + intents). During execution we then commit a `intents_hash`
         /// (hash of the authorized intent hashes) so `verify_private_authwit` can later check
         /// that the caller's `inner_hash` was included in the authorized intents for this tx.
         ///
         /// ## Why commit in app phase (revertible)
-        /// 
+        ///
         /// We commit `intents_hash` *after* setup ends (inside `after_setup(...)`), so if
         /// the tx reverts during app logic, this commitment is also reverted. This avoids
         /// leaving behind a "dangling authorization" that could be reused in a later tx.
@@ -86,6 +88,20 @@ pub contract ObsidionAccount {
         /// Note: One-shot consumption is ultimately enforced by the consuming contract (e.g. token)
         /// emitting an authwit nullifier after a successful static-call check.
         intents_hashes: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
+    }
+
+    ////////////////////////////////////////////////////////////////
+    ///////////////////////    Upgradeable     /////////////////////
+    ////////////////////////////////////////////////////////////////
+
+    #[external("private")]
+    fn upgrade_contract(new_contract_class_id: Field) {
+
+        assert(self.context.msg_sender().unwrap() == self.address, "only self can upgrade contract");
+
+        self.enqueue(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS).update(
+            ContractClassId::from_field(new_contract_class_id),
+        ));
     }
 
     ////////////////////////////////////////////////////////////////
@@ -108,25 +124,25 @@ pub contract ObsidionAccount {
         execute_calls(self.storage, self.context, app_payload, cancellable, after_setup, false, hashes);
 
         debug_log("entrypoint done!");
-    }    
+    }
 
     /// Account entrypoint with authwit (authorization witness) support.
     /// Requires the account to be initialized via entrypoint_setup first.
-    /// 
+    ///
     /// Use this entrypoint when executing transactions that include calls to contracts
     /// requiring authorization (e.g., token transfers where the token contract calls
     /// verify_private_authwit to verify the account approved the transfer).
-    /// 
+    ///
     /// ## Flow
-    /// 
+    ///
     /// 1. Compute `outer_hash = H(app_payload.hash(), intent_hashes...)`
     /// 2. Verify user's signature on outer_hash (single-signature UX)
     /// 3. Execute calls. If the tx contains authwits, we commit `intents_hash` in app phase
     ///    (inside `after_setup(...)`) before any app-phase call that might invoke verify_private_authwit.
     /// 4. External contracts can static-call `verify_private_authwit(inner_hash)` during execution.
-    /// 
+    ///
     /// ## Parameters
-    /// 
+    ///
     /// - `intent_hashes`: Up to 4 authwit message hashes that this tx authorizes.
     ///   Each is a hash of (consumer, chain_id, version, inner_hash).
     ///   Unused slots should be 0.
@@ -154,11 +170,11 @@ pub contract ObsidionAccount {
     }
 
     /// Setup entrypoint - first transaction for new accounts.
-    /// 
+    ///
     /// Enables the authenticator and installs the initial pubkey BEFORE validation,
     /// then runs normal validation which succeeds because the notes now exist.
     /// Can only be called once - subsequent calls will fail.
-    /// 
+    ///
     /// ## Parameters
     /// - `authenticator_address`: The authenticator module to enable
     /// - `pub_key_x`, `pub_key_y`: The initial public key to install (32 bytes each)
@@ -200,7 +216,7 @@ pub contract ObsidionAccount {
     }
 
     /// Setup entrypoint with authwit support.
-    /// 
+    ///
     /// Same as entrypoint_setup but includes intent hash authorization.
     /// Can only be called once - subsequent calls will fail.
     #[external("private")]
@@ -281,14 +297,14 @@ pub contract ObsidionAccount {
     }
 
     /// Execute after_setup logic.
-    /// 
+    ///
     /// After the private control-plane refactor, this method ONLY commits `intents_hash`
     /// for authwit support. All control-plane checks (authenticator enabled, pubkey not
     /// nullified) are now done in private during validation.
     #[contract_library_method]
     fn execute_after_setup(
         storage: Storage<&mut PrivateContext>,
-        with_authwit: bool, 
+        with_authwit: bool,
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
         // IMPORTANT: This runs after setup ends. Any writes done here are revertible if app logic reverts.
@@ -342,7 +358,7 @@ pub contract ObsidionAccount {
     }
 
     /// No-op validator for setup entrypoints.
-    /// 
+    ///
     /// Used when validation has already been done by `install_and_validate`.
     /// We still need to call `AccountActions._entrypoint()` for fee payment setup,
     /// but we don't want to call the authenticator's validate() again.
@@ -375,11 +391,11 @@ pub contract ObsidionAccount {
     /// 2. Loads capsule data and verifies `message_hash` exists (intent was authorized)
     /// 3. Computes `intents_hash` from the capsuled intent hashes
     /// 4. Verifies this `intents_hash` was committed in `after_setup(...)`
-    /// 
+    ///
     /// ## Security: Partial Replay Resistance
     ///
     /// If a malicious upgraded contract tries to call this with old authorization:
-    /// 
+    ///
     /// - `get_note()` reads from `intents_hashes` (private immutable note)
     /// - The note only exists if this tx's execution committed `intents_hash` in `after_setup(...)`
     /// - Re-use across successful txs is prevented by the consuming contract nullifier
@@ -396,7 +412,7 @@ pub contract ObsidionAccount {
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         debug_log("[ObsidionAccount] verify_private_authwit()...");
-        
+
         // Reconstruct intents_hash from the capsule and inner_hash.
         // This will revert if the message_hash (derived from inner_hash + msg_sender)
         // is not found in the capsule, meaning the intent was never authorized.
@@ -409,7 +425,7 @@ pub contract ObsidionAccount {
         // - The caller's PXE doesn't have access to the note (private state access)
         self.storage.intents_hashes.at(intents_hash).get_note();
 
-        // TODO: can push nullifier for intents_hash as defence-in-depth, 
+        // TODO: can push nullifier for intents_hash as defence-in-depth,
         // in case the calling contract doesn't push nullifier of inner_hash.
         // e.g. destroy_note_unsafe(intents_hash bool note);
 
@@ -419,14 +435,14 @@ pub contract ObsidionAccount {
     /// Enable an authenticator for this account.
     /// Can only be called by the account itself.
     /// Use this to enable additional authenticators after initial setup.
-    /// 
+    ///
     /// Note: Disabling authenticators is NOT supported. See private-state-security-analysis.md.
     #[external("private")]
     fn enable_authenticator(authenticator: AztecAddress) {
         assert(self.context.msg_sender().unwrap() == self.address, "only self can enable authenticator");
         // Use authenticator address directly as key
         // let key = authenticator.to_field();
-        
+
         // Ensure account is initialized
         self.storage.is_initialized.get_note();
 
@@ -444,7 +460,7 @@ pub contract ObsidionAccount {
 
     /// Get the status of an authenticator.
     /// Returns DISABLED if not enabled, ENABLED if enabled.
-    /// 
+    ///
     /// Note: There is no NULLIFIED status - disabling is not supported.
     #[external("utility")]
     unconstrained fn get_authenticator_status(authenticator: AztecAddress) -> pub u8 {
