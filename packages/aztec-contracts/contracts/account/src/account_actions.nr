@@ -114,43 +114,6 @@ impl AccountActions<&mut PrivateContext> {
     }
 }
 
-///
-/// Lazy-validation variant of AccountActions.
-///
-pub struct AccountActionsLazy<Context> {
-    context: Context,
-    witness: ObsidionAuthWitness,
-    outer_hash: Field,
-}
-
-impl AccountActionsLazy<&mut PrivateContext> {
-
-    // name is init but does start validation here unlike AccountActions::init()
-    pub fn init(context: &mut PrivateContext, outer_hash: Field) -> Self {
-        // Safety: witness is immediately validated (is_valid + authenticator signature).
-        let witness: ObsidionAuthWitness = unsafe { get_obsidion_auth_witness(outer_hash) };
-        AccountActionsLazy { context, witness, outer_hash }
-    }
-
-    pub fn _entrypoint(self, _app_payload: AppPayload, fee_payment_method: u8, _cancellable: bool) -> (bool, ObsidionAuthWitness) {
-        debug_log("action_lazy.run_entrypoint()...");
-        let AccountActionsLazy { context, witness, outer_hash } = self;
-
-        assert(witness.is_valid(context), "Invalid computed address from witness in lazy validation");
-        assert(
-            Authenticator::at(witness.authmod_address).validate_lazy(outer_hash).call(context),
-            "Failed in validate_lazy()",
-        );
-
-        // Re-load witness so we can pass it onward to the caller.
-        // Safety: reads client-provided auth witness from oracle.
-        let witness: ObsidionAuthWitness = unsafe { get_obsidion_auth_witness(outer_hash) };
-
-        let is_first_call_setup = set_as_fee_payer(context, fee_payment_method);
-        (is_first_call_setup, witness)
-    }
-}
-
 pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) -> bool {
     let mut is_first_call_setup = false;
     if fee_payment_method == AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE {

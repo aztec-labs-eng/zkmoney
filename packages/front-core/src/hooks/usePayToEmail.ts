@@ -65,7 +65,7 @@ export const usePayToEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
-  const { autoAddEmailRecipient, registryUrl } = useEmailContext()
+  const { autoAddEmailRecipient, registryUrl, emailRegistryAddress } = useEmailContext()
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -74,7 +74,7 @@ export const usePayToEmail = () => {
 
   useEffect(() => {
     const initPayToEmailService = async () => {
-      if (!obsidionWallet || !tokenService || !obsidionAccount) return
+      if (!obsidionWallet || !tokenService || !obsidionAccount || !emailRegistryAddress) return
 
       try {
         // Initialize the PayToEmailService with the user's wallet
@@ -83,6 +83,7 @@ export const usePayToEmail = () => {
           obsidionAccount,
           obsidionWallet.node,
           tokenService,
+          emailRegistryAddress,
         )
 
         // Set a small delay to ensure any internal setup is complete
@@ -354,7 +355,6 @@ export const usePayToEmail = () => {
         partialAddress,
         tokenAddress,
         jwt,
-        emailRegistryAddress,
         obsidionAccount,
         await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
       )
@@ -424,7 +424,6 @@ export const usePayToEmail = () => {
       const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
         escrowSecret,
         partialAddress,
-        emailHash,
         obsidionAccount,
         await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
       )

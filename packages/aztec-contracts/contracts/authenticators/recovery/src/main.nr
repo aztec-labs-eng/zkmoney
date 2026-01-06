@@ -76,10 +76,19 @@ pub contract MpkJwtRecoveryModule {
         debug_log("[MpkJwtRecoveryModule] install done");
     }
 
+    /// Uninstall (cancel) a recovery note.
+    /// 
+    /// NOTE: Unlike authenticator key uninstall (which was removed due to "devil's proof"),
+    /// recovery uninstall is intentionally kept because:
+    /// 1. Recovery uses public nullification state (verifiable during execution)
+    /// 2. It's a safety feature - allows canceling malicious recovery proposals
+    /// 3. The delay period gives legitimate users time to cancel
+    /// 
+    /// This is fundamentally different from authenticator key revocation which cannot
+    /// be safely proven in private execution.
     #[external("private")]
     fn uninstall(recovery_index: Field) {
         debug_log("[MpkJwtRecoveryModule] uninstall...");
-        // Load public key from storage
         let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
         debug_log_format("recovery_index: {}", [recovery_index as Field]);

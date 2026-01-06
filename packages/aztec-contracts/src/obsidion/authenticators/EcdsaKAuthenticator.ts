@@ -2,7 +2,6 @@ import { assert } from "ts-essentials"
 import { Fr } from "@aztec/aztec.js/fields"
 import { padWitness, AUTH_TYPE, padDeploymentArgs } from "../../utils/index.js"
 import { ObsidionAuthenticatorBase, SIGNATURE_INDEX } from "./ObsidionAuthenticatorBase.js"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { Ecdsa } from "@aztec/foundation/crypto/ecdsa"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
@@ -30,24 +29,26 @@ export class EcdsaKAuthenticator extends ObsidionAuthenticatorBase {
     return padDeploymentArgs(signingPublicKey)
   }
 
+  /**
+   * Get the salt for address derivation.
+   * After nuke-lazy: returns constant Fr(1n).
+   * Salt is no longer derived from authenticator + pubkey.
+   */
   async getSalt(): Promise<Fr> {
-    const signingPublicKey = await this.getPubkeys()
-    const args = [this.address.toField(), ...signingPublicKey]
-    const saltHash = await poseidon2HashWithSeparator(args, 83657684)
-    return saltHash
+    return new Fr(1n)
   }
 
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
     console.log("[ECDSA K256] createAuthWit...")
     console.log("messageHash: ", messageHash.toString())
 
-    // Get base witness (indices 0-66)
+    // Get base witness (indices 0-1)
     const baseWitness = await this.createAuthWitBase()
 
     // Create signature
     const signature = await new Ecdsa().constructSignature(messageHash.toBuffer(), this.authKey)
 
-    // Add signature at indices 67-130 (64 bytes)
+    // Add signature at indices 2-65 (64 bytes)
     const signatureBytes = [...signature.r, ...signature.s]
     for (let i = 0; i < 64; i++) {
       baseWitness[SIGNATURE_INDEX + i] = new Fr(signatureBytes[i]!)
