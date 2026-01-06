@@ -14,7 +14,7 @@ import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { createPXE as createPXEServer } from "@aztec/pxe/server"
 import { ObsidionAccount } from "./ObsidionAccount.js"
-import { ObsidionAuthenticatorInterface, ValidationMode } from "./authenticators/index.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/index.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -154,7 +154,7 @@ export class ObsidionWallet extends BaseWallet {
    *
    * After nuke-lazy refactor:
    * - Uses constant salt (DEFAULT_ACCOUNT_SALT)
-   * - Sets ValidationMode.setup() for first tx
+   * - Sets pubkeyIndex to 0 for first tx (setup entrypoint)
    * - Account is initialized on first tx via entrypoint_setup
    */
   async createObsidionAccount(
@@ -184,8 +184,8 @@ export class ObsidionWallet extends BaseWallet {
 
     console.log("accountContractManager address: ", accountContractManager.address.toString())
 
-    // Set validation mode to setup for first tx
-    authenticator.setValidationMode(ValidationMode.setup())
+    // Set pubkey index to 0 for first tx (setup entrypoint installs at index 0)
+    authenticator.setPubkeyIndex(0n)
 
     // Instantiate ObsidionAccountWalletWithKey
     const obsidionAccount = new ObsidionAccount(
@@ -235,9 +235,9 @@ export class ObsidionWallet extends BaseWallet {
     const compAddress =
       options.completeAddress ?? (await accountContractManager.getCompleteAddress())
 
-    // Default to setup mode - caller should use switchAuthenticator() to query actual state
-    // TODO: shouldn't default or this is at least fallback to storage-based mode handling
-    authenticator.setValidationMode(ValidationMode.setup())
+    // Default pubkeyIndex to 0 - caller should use switchAuthenticator() to query actual state
+    // which will set the correct pubkeyIndex based on on-chain state
+    authenticator.setPubkeyIndex(0n)
 
     const obsidionAccount = new ObsidionAccount(
       this,

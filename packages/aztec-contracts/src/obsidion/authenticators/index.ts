@@ -5,7 +5,6 @@ import { MobileWebAuthnAuthenticator } from "./MobileWebAuthnAuthenticator.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { ObsidionAuthenticatorBase } from "./ObsidionAuthenticatorBase.js"
 import { DevAuthenticator } from "./DevAuthenticator.js"
-import { IValidationMode, ValidationMode, NonLazySetupConfig } from "./ValidationMode.js"
 
 export type {
   EcdsaR256PublicKey,
@@ -15,8 +14,6 @@ export type {
 
 export type { PasskeySignFunction, PasskeySignResult } from "./MobileWebAuthnAuthenticator.js"
 
-export type { NonLazySetupConfig }
-
 export {
   EcdsaKAuthenticator,
   EcdsaRAuthenticator,
@@ -25,6 +22,4 @@ export {
   ObsidionAuthenticatorInterface,
   ObsidionAuthenticatorBase,
   DevAuthenticator,
-  IValidationMode,
-  ValidationMode,
 }

@@ -1,9 +1,12 @@
 import { SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
 import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
-import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { ObsidionAccountEntrypoint, SetupParams } from "./ObsidionAccountEntrypoint.js"
+import {
+  ObsidionAccountEntrypoint,
+  ObsidionEntrypointOptions,
+  SetupParams,
+} from "./ObsidionAccountEntrypoint.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
@@ -11,7 +14,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxExecutionRequest, TxHash, TxReceipt } from "@aztec/stdlib/tx"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
-import { ValidationMode } from "./authenticators/ValidationMode.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import {
   CallIntent,
@@ -38,6 +40,11 @@ export enum AuthenticatorStatus {
 /**
  * Implements {@link Account} with the encryption private key.
  * Equivalent to AccountWithSecretKey class.
+ *
+ * Simplified after nuke-lazy refactor:
+ * - isSetup determined by getIsInitializedCached()
+ * - No ValidationMode, authenticator just stores pubkeyIndex
+ *
  * @param wallet - The ObsidionWallet instance
  * @param completeAddress - The complete address of the account
  * @param manager - The ObsidionAccountContractManager instance
@@ -45,11 +52,19 @@ export enum AuthenticatorStatus {
  * @param nodeInfo - The node information containing chain ID and rollup version
  */
 export class ObsidionAccount implements Account {
-  // Mutable reference to allow authenticator switching after install/reinstall
   private entrypoint: ObsidionAccountEntrypoint
   private currentAuthenticator: ObsidionAuthenticatorInterface
   private chainId: Fr
   private version: Fr
+
+  /**
+   * Cache for isInitialized status.
+   * null = not yet queried
+   * true/false = cached result
+   *
+   * This is set after first query and updated to true after successful setup tx.
+   */
+  private isInitializedCache: boolean | null = null
 
   constructor(
     private wallet: ObsidionWallet,
@@ -108,67 +123,49 @@ export class ObsidionAccount implements Account {
     )
   }
 
-  public clearSetupParams(): void {
-    this.currentAuthenticator.setValidationMode(ValidationMode.normal(0n))
-    this.entrypoint.clearSetupParams()
+  /**
+   * Get isInitialized with caching.
+   * First call queries on-chain, subsequent calls use cache.
+   */
+  public async getIsInitializedCached(): Promise<boolean> {
+    if (this.isInitializedCache === null || this.isInitializedCache === false) {
+      this.isInitializedCache = await this.getIsInitialized()
+    }
+    return this.isInitializedCache
   }
 
   public createTxExecutionRequest(
     exec: ExecutionPayload,
     gasSettings: GasSettings,
-    options: DefaultAccountEntrypointOptions,
+    options: ObsidionEntrypointOptions,
   ): Promise<TxExecutionRequest> {
     return (async () => {
-      // make sure that account contract is registered
+      // Make sure that account contract is registered
       await this.manager.ensureContractRegistered()
 
-      // If this is a setup tx, set the setup params on the entrypoint
-      if (this.currentAuthenticator.getValidationMode().isSetup) {
+      // Determine isSetup from cache (or query if first time)
+      const isInitialized = await this.getIsInitializedCached()
+      const isSetup = !isInitialized
+
+      // Build setupParams if this is a setup tx
+      let setupParams: SetupParams | undefined
+      if (isSetup) {
         const pubkeys = await this.currentAuthenticator.getPubkeys()
-        const setupParams: SetupParams = {
+        setupParams = {
           authenticatorAddress: this.currentAuthenticator.getAddress(),
           pubkeyX: pubkeys.subarray(0, 32),
           pubkeyY: pubkeys.subarray(32, 64),
         }
-        this.entrypoint.setSetupParams(setupParams)
       }
 
-      return this.entrypoint.createTxExecutionRequest(exec, gasSettings, options)
+      // Create the tx request with isSetup and setupParams in options
+      return this.entrypoint.createTxExecutionRequest(exec, gasSettings, {
+        ...options,
+        isSetup,
+        setupParams,
+      })
     })()
   }
-  // public createTxExecutionRequest(
-  //   exec: ExecutionPayload,
-  //   gasSettings: GasSettings,
-  //   options: DefaultAccountEntrypointOptions,
-  // ): Promise<TxExecutionRequest> {
-  //   return (async () => {
-  //     await this.manager.ensureContractRegistered()
-
-  //     // Capture setup state BEFORE creating tx
-  //     const wasSetup = this.currentAuthenticator.getValidationMode().isSetup
-
-  //     if (wasSetup) {
-  //       const pubkeys = await this.currentAuthenticator.getPubkeys()
-  //       const setupParams: SetupParams = {
-  //         authenticatorAddress: this.currentAuthenticator.getAddress(),
-  //         pubkeyX: pubkeys.subarray(0, 32),
-  //         pubkeyY: pubkeys.subarray(32, 64),
-  //       }
-  //       this.entrypoint.setSetupParams(setupParams)
-  //     }
-
-  //     // Create the tx request (uses current isSetup=true)
-  //     const txRequest = await this.entrypoint.createTxExecutionRequest(exec, gasSettings, options)
-
-  //     // AFTER creating setup tx, transition to normal mode for FUTURE txs
-  //     if (wasSetup) {
-  //       this.currentAuthenticator.setValidationMode(ValidationMode.normal(0n))
-  //       this.entrypoint.clearSetupParams()
-  //     }
-
-  //     return txRequest
-  //   })()
-  // }
 
   /**
    * Computes an authentication witness from either a message hash or an intent.
@@ -223,14 +220,10 @@ export class ObsidionAccount implements Account {
   /**
    * Switch to a different authenticator.
    *
-   * After nuke-lazy refactor:
-   * - Checks if account is initialized
-   * - If not initialized: sets up setup mode (ValidationMode.setup())
-   * - If initialized: queries for pubkey index (ValidationMode.normal())
-   *
-   * For switching to a new authenticator after initial setup:
-   * - Checks if authenticator is enabled and pubkey is installed
-   * - If not, sends enable/install tx
+   * Simplified after nuke-lazy refactor:
+   * - Checks isInitialized via cached query
+   * - If not initialized: sets pubkeyIndex to 0 (first tx will use setup entrypoint)
+   * - If initialized: queries for pubkey index, executes enable/install if needed
    *
    * @param authenticator - The new authenticator to switch to
    * @param options - Send options (for fee payment)
@@ -240,16 +233,16 @@ export class ObsidionAccount implements Account {
     authenticator: ObsidionAuthenticatorInterface,
     options: SendInteractionOptions,
   ): Promise<TxHash | undefined> {
-    // Check if account is initialized
-    const isInitialized = await this.getIsInitialized()
+    // Check if account is initialized (uses cache)
+    const isInitialized = await this.getIsInitializedCached()
     console.log("switchAuthenticator - isInitialized:", isInitialized)
 
     let txHash: TxHash | undefined
 
     if (!isInitialized) {
-      // First tx: use setup mode
-      console.log("switchAuthenticator - Not initialized, using setup mode")
-      authenticator.setValidationMode(ValidationMode.setup())
+      // First tx: pubkeyIndex = 0 (setup entrypoint will handle install)
+      console.log("switchAuthenticator - Not initialized, setting pubkeyIndex to 0")
+      authenticator.setPubkeyIndex(0n)
     } else {
       // Account is initialized - check if this authenticator is set up
       console.log("switchAuthenticator - Initialized, checking authenticator state...")
@@ -312,13 +305,11 @@ export class ObsidionAccount implements Account {
         }
       }
 
-      // Set normal validation mode with the pubkey index
-      authenticator.setValidationMode(ValidationMode.normal(pubkeyIndex))
+      // Set the pubkey index on authenticator
+      authenticator.setPubkeyIndex(pubkeyIndex)
     }
 
-    // Update both the local reference AND the underlying account
-    // this.currentAuthenticator = authenticator
-    // this.entrypoint.setAuthenticator(authenticator)
+    // Update the authenticator reference
     this.setAuthenticator(authenticator)
 
     return txHash

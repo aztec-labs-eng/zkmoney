@@ -48,12 +48,30 @@ export interface SetupParams {
 }
 
 /**
+ * Extended options for createTxExecutionRequest.
+ * Adds isSetup flag and optional setupParams.
+ */
+export interface ObsidionEntrypointOptions extends DefaultAccountEntrypointOptions {
+  /**
+   * Whether this is a setup transaction (first tx for uninitialized account).
+   * Determined by account via getIsInitializedCached().
+   */
+  isSetup: boolean
+
+  /**
+   * Setup parameters for entrypoint_setup (only needed when isSetup=true).
+   * Contains authenticator address and pubkey to install.
+   */
+  setupParams?: SetupParams
+}
+
+/**
  * Implementation for an entrypoint interface that follows the default entrypoint signature
  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
+ *
+ * Simplified after nuke-lazy: isSetup and setupParams passed directly in options.
  */
 export class ObsidionAccountEntrypoint implements EntrypointInterface {
-  private setupParams?: SetupParams
-
   constructor(
     private address: AztecAddress,
     private authenticator: ObsidionAuthenticatorInterface,
@@ -66,28 +84,18 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   }
 
   /**
-   * Set setup parameters for the next transaction.
-   * Must be called before createTxExecutionRequest when isSetup=true.
+   * Create tx execution request.
+   *
+   * @param exec - Execution payload with calls
+   * @param gasSettings - Gas settings
+   * @param options - Options including isSetup flag and optional setupParams
    */
-  setSetupParams(params: SetupParams): void {
-    this.setupParams = params
-  }
-
-  /**
-   * Clear setup parameters after a transaction.
-   */
-  clearSetupParams(): void {
-    this.setupParams = undefined
-  }
-
   async createTxExecutionRequest(
     exec: ExecutionPayload,
     gasSettings: GasSettings,
-    options: DefaultAccountEntrypointOptions,
+    options: ObsidionEntrypointOptions,
   ): Promise<TxExecutionRequest> {
-    // Get validation mode from authenticator
-    const validationMode = this.authenticator.getValidationMode()
-    const isSetup = validationMode.isSetup
+    const { isSetup, setupParams } = options
 
     // Initial request with calls, authWitnesses and capsules
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
@@ -129,6 +137,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         intentHashes,
         !!cancellable,
         isSetup,
+        setupParams,
       )
 
       entrypointHashedArgs = await HashedValues.fromArgs(encodeArguments(abi, abiArgs))
@@ -150,6 +159,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         feePaymentMethodOptions,
         !!cancellable,
         isSetup,
+        setupParams,
       )
 
       entrypointHashedArgs = await HashedValues.fromArgs(encodeArguments(abi, abiArgs))
@@ -187,19 +197,20 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     feePaymentMethodOptions: any,
     cancellable: boolean,
     isSetup: boolean,
+    setupParams?: SetupParams,
   ): any[] {
     const baseArgs = [appEncodedCalls, feePaymentMethodOptions, cancellable]
 
     if (isSetup) {
-      if (!this.setupParams) {
-        throw new Error("Setup params not set. Call setSetupParams() before creating tx.")
+      if (!setupParams) {
+        throw new Error("Setup params required for setup tx but not provided.")
       }
       // entrypoint_setup: (app_payload, fee_payment_method, cancellable, authenticator_address, pub_key_x, pub_key_y)
       return [
         ...baseArgs,
-        this.setupParams.authenticatorAddress,
-        Array.from(this.setupParams.pubkeyX),
-        Array.from(this.setupParams.pubkeyY),
+        setupParams.authenticatorAddress,
+        Array.from(setupParams.pubkeyX),
+        Array.from(setupParams.pubkeyY),
       ]
     }
 
@@ -216,19 +227,20 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     intentHashes: Fr[],
     cancellable: boolean,
     isSetup: boolean,
+    setupParams?: SetupParams,
   ): any[] {
     const baseArgs = [appEncodedCalls, feePaymentMethodOptions, intentHashes, cancellable]
 
     if (isSetup) {
-      if (!this.setupParams) {
-        throw new Error("Setup params not set. Call setSetupParams() before creating tx.")
+      if (!setupParams) {
+        throw new Error("Setup params required for setup tx but not provided.")
       }
       // entrypoint_setup_with_intent: (app_payload, fee_payment_method, intent_hashes, cancellable, authenticator_address, pub_key_x, pub_key_y)
       return [
         ...baseArgs,
-        this.setupParams.authenticatorAddress,
-        Array.from(this.setupParams.pubkeyX),
-        Array.from(this.setupParams.pubkeyY),
+        setupParams.authenticatorAddress,
+        Array.from(setupParams.pubkeyX),
+        Array.from(setupParams.pubkeyY),
       ]
     }
 

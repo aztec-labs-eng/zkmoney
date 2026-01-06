@@ -4,12 +4,11 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AUTH_TYPE } from "../../utils/types.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
 import { Salt } from "@aztec/aztec.js/account"
-import { IValidationMode, ValidationMode } from "./ValidationMode.js"
 
 /**
  * Simplified witness layout after nuke-lazy refactor.
- * 
- * New layout:
+ *
+ * Layout:
  *   [0]: authmod_address
  *   [1]: pubkey_index
  *   [2+]: signature (64 bytes for ECDSA)
@@ -21,9 +20,16 @@ export const SIGNATURE_INDEX = 2
 /**
  * Abstract base class for Obsidion authenticators.
  * Handles auth witness base creation.
+ *
+ * Simplified after nuke-lazy: no ValidationMode, just pubkeyIndex.
  */
 export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticatorInterface {
-  protected validationMode: ValidationMode = ValidationMode.setup()
+  /**
+   * The pubkey index to use in auth witnesses.
+   * - 0n for setup tx (first key installed at index 0)
+   * - Queried from authenticator contract for subsequent keys
+   */
+  protected pubkeyIndex: bigint = 0n
 
   constructor(protected address: AztecAddress) {}
 
@@ -35,10 +41,18 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
   }
 
   /**
-   * Get the validation mode object
+   * Get the pubkey index for auth witness construction
    */
-  getValidationMode(): IValidationMode {
-    return this.validationMode
+  getPubkeyIndex(): bigint {
+    return this.pubkeyIndex
+  }
+
+  /**
+   * Set the pubkey index. Called by account after querying the authenticator contract.
+   * @param index - The pubkey index to use
+   */
+  setPubkeyIndex(index: bigint): void {
+    this.pubkeyIndex = index
   }
 
   /**
@@ -69,11 +83,11 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
 
   /**
    * Create the base auth witness (indices 0-1).
-   * 
-   * Simplified layout after nuke-lazy:
+   *
+   * Layout:
    *   [0]: authmod_address
    *   [1]: pubkey_index
-   * 
+   *
    * Subclasses add signature starting at index 2.
    */
   protected async createAuthWitBase(): Promise<Fr[]> {
@@ -82,18 +96,10 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
     // [0]: authmod_address
     witness[AUTHMOD_ADDRESS_INDEX] = this.address.toField()
 
-    // [1]: pubkey_index - from validationMode
-    witness[PUBKEY_INDEX_INDEX] = new Fr(this.validationMode.pubkeyIndex)
+    // [1]: pubkey_index
+    witness[PUBKEY_INDEX_INDEX] = new Fr(this.pubkeyIndex)
 
     return witness
-  }
-
-  /**
-   * Set the validation mode. Called by the account after determining setup vs normal mode.
-   * @param validationMode - The validation mode to set
-   */
-  setValidationMode(validationMode: ValidationMode): void {
-    this.validationMode = validationMode
   }
 
   /**
