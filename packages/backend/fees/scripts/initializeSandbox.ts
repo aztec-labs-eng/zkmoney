@@ -278,16 +278,20 @@ async function main() {
       .send({ from: feeAccount.getAddress() })
       .wait()
 
-    await contractService.setContractAddress(DEFAULT_CONTRACTS.devModule, devModule.contract.address)
+    await contractService.setContractAddress(
+      DEFAULT_CONTRACTS.devModule,
+      devModule.contract.address,
+    )
     console.log("✅ DevMode Module deployed at:", devModule.contract.address.toString())
   } else {
     console.log("DevMode Module already deployed at:", storedDevModuleAddress.toString())
   }
 
-  // Write deployed addresses to a file for the web app to use
+  // Write deployed addresses to main registry AND backwards-compatible file
   const deployedAddresses = {
     obsidionDeployerFPC: feeAccount.getAddress().toString(),
-    sponsorFPC: (await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString() || "",
+    sponsorFPC:
+      (await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString() || "",
     emailRegistry:
       (await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry))?.toString() || "",
     identityRegistry:
@@ -308,10 +312,122 @@ async function main() {
   const fs = await import("fs/promises")
   const path = await import("path")
   const url = await import("url")
+  const { computeArtifactHash } = await import("@aztec/stdlib/contract")
+
   const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
-  const outputPath = path.join(__dirname, "../deployed-contracts-sandbox.json")
-  await fs.writeFile(outputPath, JSON.stringify(deployedAddresses, null, 2))
-  console.log(`\n📝 Deployed addresses saved to: ${outputPath}`)
+
+  // 1. Write to backwards-compatible file for ContractService
+  const sandboxFilePath = path.join(
+    __dirname,
+    "../../../aztec-contracts/src/services/contractService/deployed-contracts-sandbox.json",
+  )
+  await fs.writeFile(sandboxFilePath, JSON.stringify(deployedAddresses, null, 2))
+  console.log(`\n📝 Deployed addresses saved to: ${sandboxFilePath}`)
+
+  // 2. Update main registry with sandbox addresses and artifact hashes
+  const registryPath = path.join(__dirname, "../../address-registry/deployed-contracts.json")
+  const registryContent = await fs.readFile(registryPath, "utf8")
+  const registry = JSON.parse(registryContent)
+
+  const version = await contractService.getVersion()
+
+  // Get artifact hashes for all deployed contracts
+  const webauthnArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.webauthnModule,
+  )
+  const devArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule)
+  const emailRegistryArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.emailRegistry,
+  )
+  const identityRegistryArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.identityRegistry,
+  )
+  const usdcArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+  const daiArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
+  const wethArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.WETH)
+  const dripperArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.tokenDripper,
+  )
+  const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.obsidionDeployerFPC,
+  )
+  const sponsorFPCArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.sponsorFPC,
+  )
+
+  // Ensure version exists in registry
+  if (!registry[version]) {
+    registry[version] = {}
+  }
+
+  // Helper to update contract in registry
+  const updateContract = async (name: string, address: string, artifact: any) => {
+    if (!registry[version][name]) {
+      registry[version][name] = {
+        address: { testnet: "", mainnet: "", sandbox: "" },
+        artifactHash: "",
+      }
+    }
+    registry[version][name].address.sandbox = address
+    registry[version][name].artifactHash = (await computeArtifactHash(artifact)).toString()
+  }
+
+  // Update all contracts
+  await updateContract(
+    "obsidionDeployerFPC",
+    deployedAddresses.obsidionDeployerFPC,
+    obsidionDeployerFPCArtifact,
+  )
+  await updateContract("sponsorFPC", deployedAddresses.sponsorFPC, sponsorFPCArtifact)
+  await updateContract("webauthnModule", deployedAddresses.webauthnModule, webauthnArtifact)
+  await updateContract("devModule", deployedAddresses.devModule, devArtifact)
+  await updateContract("emailRegistry", deployedAddresses.emailRegistry, emailRegistryArtifact)
+  await updateContract(
+    "identityRegistry",
+    deployedAddresses.identityRegistry,
+    identityRegistryArtifact,
+  )
+  await updateContract("USDC", deployedAddresses.USDC, usdcArtifact)
+  await updateContract("DAI", deployedAddresses.DAI, daiArtifact)
+  await updateContract("WETH", deployedAddresses.WETH, wethArtifact)
+  await updateContract("tokenDripper", deployedAddresses.tokenDripper, dripperArtifact)
+
+  // Update artifact-only contracts (these are optional, skip if artifacts not available)
+  try {
+    const obsidionAccountArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionAccount,
+    )
+    if (!registry[version].obsidionAccount) {
+      registry[version].obsidionAccount = { artifactHash: "" }
+    }
+    registry[version].obsidionAccount.artifactHash = (
+      await computeArtifactHash(obsidionAccountArtifact)
+    ).toString()
+    console.log(`  - Updated obsidionAccount artifact hash`)
+  } catch (error) {
+    console.log(`  - Skipping obsidionAccount artifact hash (artifact not available)`)
+  }
+
+  try {
+    const escrowArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.accountEscrow,
+    )
+    if (!registry[version].accountEscrow) {
+      registry[version].accountEscrow = { artifactHash: "" }
+    }
+    registry[version].accountEscrow.artifactHash = (
+      await computeArtifactHash(escrowArtifact)
+    ).toString()
+    console.log(`  - Updated accountEscrow artifact hash`)
+  } catch (error) {
+    console.log(`  - Skipping accountEscrow artifact hash (artifact not available)`)
+  }
+
+  // Write updated registry
+  await fs.writeFile(registryPath, JSON.stringify(registry, null, 2))
+  console.log(`\n📝 Main registry updated at: ${registryPath}`)
+  console.log(`   Version: ${version}`)
+  console.log(`   Network: sandbox`)
 
   console.log("\n Sandbox initialization complete!")
   console.log("\n Summary:")

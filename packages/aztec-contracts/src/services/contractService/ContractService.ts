@@ -12,7 +12,6 @@ import {
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
-import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/fpcDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
 import {
   ArtifactOptions,
@@ -83,7 +82,7 @@ export class ContractService {
     pxe?: PXE,
     network?: NetworkType,
     artifactOptions?: ArtifactOptions,
-    addressRegistryURL: string = ADDRESS_REGISTRY_URL,
+    addressRegistryURL?: string,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
     fetchFunction?: FetchFunction,
@@ -99,12 +98,16 @@ export class ContractService {
         throw new Error("First call to getInstance requires pxe parameter")
       }
 
+      // Use local registry for sandbox, remote for other networks
+      const resolvedAddressRegistryURL =
+        addressRegistryURL || (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
+
       ContractService.instance = new ContractService(
         storage,
         node,
         pxe,
         network,
-        addressRegistryURL,
+        resolvedAddressRegistryURL,
         artifactRegistryURL,
         contracts,
         artifactOptions,
@@ -263,9 +266,6 @@ export class ContractService {
 
     console.log(`fetchAddressesForRegistry...`)
 
-    // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
-    if (this.artifactOptions.useHardcodedArtifact && this.network === "sandbox") return
-
     // Create and store the promise to prevent duplicate fetches
     this.fetchAddressPromise = (async () => {
       try {
@@ -289,6 +289,11 @@ export class ContractService {
         for (const contract of this.contracts) {
           const contractData = contractsData[contract]
 
+          if (!contractData) {
+            console.log(`No data found for contract ${contract} in registry`)
+            continue
+          }
+
           // address is a nested object in the registry
           const rawAddress = contractData.address?.[this.network]
           if (rawAddress && typeof rawAddress === "string") {
@@ -303,15 +308,6 @@ export class ContractService {
           const artifactHash = contractData.artifactHash
           if (artifactHash) {
             await this.storage.setArtifactHashCache(contract, artifactHash)
-          }
-
-          // special cases
-          const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
-          if (obsidionDeployerFPCSigningKey) {
-            await this.setMyscContractData(
-              MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-              obsidionDeployerFPCSigningKey,
-            )
           }
         }
       } catch (error) {
@@ -744,6 +740,11 @@ export class ContractService {
     await this.loadContractsIfNeeded()
 
     for (const contract of this.contracts) {
+      // Skip obsidionDeployerFPC - it's not a real contract to register
+      if (contract === DEFAULT_CONTRACTS.obsidionDeployerFPC) {
+        continue
+      }
+
       const cachedAddress = await this.storage.getContractAddress(contract)
       if (cachedAddress) {
         try {
@@ -886,6 +887,7 @@ export class ContractService {
    * Helper to register the obsidion deployer account
    */
   // if instance not provided, which means contract is registered.
+  // This is only for the server, not in the client
   private async registerObsidionDeployerAccount(
     address: AztecAddress,
     instance: ContractInstanceWithAddress,
@@ -898,11 +900,12 @@ export class ContractService {
         console.log(`Account ObsidionDeployerFPC is already registered`)
         return
       }
+      const key = process.env.OBSIDION_DEPLOYER_SECRET_KEY
+      if (!key) {
+        throw new Error("OBSIDION_DEPLOYER_SECRET_KEY is not set")
+      }
 
-      await this.pxe.registerAccount(
-        Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        await computePartialAddress(instance),
-      )
+      await this.pxe.registerAccount(Fr.fromString(key), await computePartialAddress(instance))
       console.log(`Successfully registered obsidion deployer account`)
     } catch (error) {
       console.error(`Error registering obsidion deployer account:`, error)
