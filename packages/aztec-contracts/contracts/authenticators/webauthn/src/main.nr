@@ -22,7 +22,6 @@ contract WebauthnModule {
         protocol_types::{
             address::AztecAddress,
             traits::ToField,
-            hash::poseidon2_hash_with_separator,
         },
         state_vars::{Map, PrivateImmutable, Owned},
     };
@@ -30,7 +29,6 @@ contract WebauthnModule {
     use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
     use dep::sha256::sha256_var;
     use dep::parser::{u8_32_to_field_array, u8_43_to_field_array};
-    use dep::constants::SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR;
 
     use crate::webauthn_authwit::{WebauthnAuthWitness, get_webauthn_auth_witness, AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN};
     use crate::base64::base64_encode_url_safe_no_pad;
@@ -38,13 +36,13 @@ contract WebauthnModule {
 
     #[storage]
     struct Storage<Context> {
-        /// Maps id -> account -> pubkey note.
-        /// Uses `Owned` for account isolation.
+        /// Maps pubkey_index -> account -> pubkey note.
+        /// Uses `Owned` for account isolation, so the key is just `pubkey_index`.
         /// 
         /// Note: Uninstalling (revoking) keys is NOT supported due to the "devil's proof"
         /// problem in private state verification. See private-state-security-analysis.md.
         /// If a key is compromised, users must migrate to a new account.
-        id_to_public_keys: Map<Field, Owned<PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
+        index_to_public_keys: Map<Field, Owned<PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
     }
 
     /// Install a public key at the given index for the calling account.
@@ -54,16 +52,17 @@ contract WebauthnModule {
     #[external("private")]
     fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {
         debug_log("[WebAuthnModule] install...");
-        let sender = self.msg_sender().unwrap();
+        let sender = self.context.msg_sender().unwrap();
 
+        debug_log_format("install.sender (account): {}", [sender.to_field()]);
         debug_log_format("install.pubkey_index: {}", [pubkey_index]);
 
-        let id = get_signing_pubkey_id(self.address, sender, pubkey_index);
         let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
 
         // Initialize the public key in storage.
+        // Key is pubkey_index, Owned provides account isolation via sender.
         // Fails if already initialized at this index for this account.
-        self.storage.id_to_public_keys.at(id).at(sender).initialize(pubkey_note).deliver(
+        self.storage.index_to_public_keys.at(pubkey_index).at(sender).initialize(pubkey_note).deliver(
             MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
 
@@ -90,9 +89,8 @@ contract WebauthnModule {
         debug_log_format("install_and_validate.sender (account): {}", [sender.to_field()]);
 
         // 1. Install at index 0 (setup always uses index 0)
-        let id = get_signing_pubkey_id(self.address, sender, 0);
         let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
-        self.storage.id_to_public_keys.at(id).at(sender).initialize(pubkey_note).deliver(
+        self.storage.index_to_public_keys.at(0).at(sender).initialize(pubkey_note).deliver(
             MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
 
@@ -101,8 +99,13 @@ contract WebauthnModule {
         // 2. Load witness for signature
         // Safety: witness validated below by signature verification
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
+        assert(witness.authmod_address.eq(self.address), "invalid module address");
 
         // 3. Validate using the pubkey we're installing (NOT from storage)
+        // This is safe because:
+        // - The pubkey came from entrypoint_setup parameters (signed by user)
+        // - We're installing this exact key
+        // - Signature verification proves user has the private key
         validate_signature(
             pubkey_note,
             outer_hash,
@@ -122,19 +125,22 @@ contract WebauthnModule {
     fn validate(outer_hash: Field) -> bool {
         debug_log("[WebAuthnModule] validate...");
 
-        let sender = self.msg_sender().unwrap();
-        debug_log_format("sender: {}", [sender.to_field()]);
+        let sender = self.context.msg_sender().unwrap();
+        let this_address = self.context.this_address();
+
+        debug_log_format("validate.this_address (module): {}", [this_address.to_field()]);
+        debug_log_format("validate.sender (account): {}", [sender.to_field()]);
 
         // Load auth witness
         // Safety: witness is validated below by signature verification
         let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
 
-        let id = get_signing_pubkey_id(self.address, sender, witness.pubkey_index);
+        debug_log_format("validate.pubkey_index: {}", [witness.pubkey_index]);
 
         // Read the public key from storage.
         // This will fail if the key was never installed at this index.
         // Note: Keys cannot be uninstalled - see storage comment.
-        let public_key = self.storage.id_to_public_keys.at(id).at(sender).get_note();
+        let public_key = self.storage.index_to_public_keys.at(witness.pubkey_index).at(sender).get_note();
         debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
         debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
 
@@ -219,11 +225,10 @@ contract WebauthnModule {
         let mut latest_pubkey_index = 0;
         // Scan indices 0 to 29 to find the first uninitialized slot
         for i in 0..30 {
-            let id = get_signing_pubkey_id(self.address, account, i as Field);
-            if (!self.storage.id_to_public_keys.at(id).at(account).is_initialized()) {
+            if (!self.storage.index_to_public_keys.at(i as Field).at(account).is_initialized()) {
                 // Found first uninitialized index
-               latest_pubkey_index = i as Field;
-               break;
+                latest_pubkey_index = i as Field;
+                break;
             }
         }
         // If all slots 0-29 are used, return 30
@@ -245,16 +250,16 @@ contract WebauthnModule {
         let mut pubkey_index = 0;
 
         for i in 0..100 as u16 {
-            let id = get_signing_pubkey_id(self.address, account, i as Field);
-            let is_initialized = self.storage.id_to_public_keys.at(id).at(account).is_initialized();
-
+            let is_initialized = self.storage.index_to_public_keys.at(i as Field).at(account).is_initialized();
+     
+            // Check if this slot is initialized
             if (is_initialized) {
-                let pubkey_note = self.storage.id_to_public_keys.at(id).at(account).view_note();
+                let pubkey_note = self.storage.index_to_public_keys.at(i as Field).at(account).view_note();
                 let is_match = compare_pubkeys(pubkey_note, pubkey_x, pubkey_y);
                 if is_match {
-                   found = true;
-                   pubkey_index = i as Field;
-                   break;
+                    found = true;
+                    pubkey_index = i as Field;
+                    break;
                 }
             }
         }
@@ -265,14 +270,7 @@ contract WebauthnModule {
     /// Get the public key note at a specific index for an account.
     #[external("utility")]
     unconstrained fn get_pubkey_note(account: AztecAddress, pubkey_index: Field) -> pub EcdsaPublicKeyNote {
-        let id = get_signing_pubkey_id(self.address, account, pubkey_index);
-        self.storage.id_to_public_keys.at(id).at(account).view_note()
-    }
-
-    // Get the id from account and the pubkey_index
-    #[contract_library_method]
-    fn get_signing_pubkey_id(this: AztecAddress, account: AztecAddress, pubkey_index: Field) -> Field {
-        poseidon2_hash_with_separator([this.to_field(), account.to_field(), pubkey_index], SIGNING_PUBKEY_ID_DOMAIN_SEPARATOR)
+        self.storage.index_to_public_keys.at(pubkey_index).at(account).view_note()
     }
 
     #[contract_library_method]

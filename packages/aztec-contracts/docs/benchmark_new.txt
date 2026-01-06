@@ -1,58 +1,5 @@
 
 
-### entrypoint_lazy
-
-================================================================================
-EXECUTION PROFILE:  [ 'transfer_private_to_private' ]
-================================================================================
-┌─────┬──────────────────────────────────────┬─────────────┐
-│ ID  │ Method                               │ Gate Count  │
-├─────┼──────────────────────────────────────┼─────────────┤
-│   1 │ ObsidionAccount:entrypoint_lazy      │       92832 │
-│   2 │ private_kernel_init                  │       53128 │
-│   3 │ EcdsaK256Module:validate_lazy        │       51235 │
-│   4 │ private_kernel_inner                 │      107186 │
-│   5 │ SponsoredFPC:sponsor_unconditionally │        5609 │
-│   6 │ private_kernel_inner                 │      107186 │
-│   7 │ Token:transfer_private_to_private    │       72778 │
-│   8 │ private_kernel_inner                 │      107186 │
-│   9 │ private_kernel_reset                 │      116309 │
-│  10 │ private_kernel_tail                  │       47219 │
-│  11 │ hiding_kernel                        │       39338 │
-├─────┼──────────────────────────────────────┼─────────────┤
-│     │ TOTAL                                │      800006 │
-└─────┴──────────────────────────────────────┴─────────────┘
-
-
-### entrypoint_with_intent_lazy
-
-
-================================================================================
-EXECUTION PROFILE:  [ 'deposit_private' ]
-================================================================================
-┌─────┬──────────────────────────────────────┬─────────────┐
-│ ID  │ Method                               │ Gate Count  │
-├─────┼──────────────────────────────────────┼─────────────┤
-│   1 │ ObsidionAccount:entrypoint_with_intent_lazy │      139553 │
-│   2 │ private_kernel_init                  │       53128 │
-│   3 │ EcdsaK256Module:validate_lazy        │       51235 │
-│   4 │ private_kernel_inner                 │      107186 │
-│   5 │ SponsoredFPC:sponsor_unconditionally │        5609 │
-│   6 │ private_kernel_inner                 │      107186 │
-│   7 │ Deposit:deposit_private              │        5945 │
-│   8 │ private_kernel_inner                 │      107186 │
-│   9 │ Token:transfer_private_to_private    │       72778 │
-│  10 │ private_kernel_inner                 │      107186 │
-│  11 │ ObsidionAccount:verify_private_authwit │        6419 │
-│  12 │ private_kernel_inner                 │      107186 │
-│  13 │ private_kernel_reset                 │      125079 │
-│  14 │ private_kernel_tail                  │       47219 │
-│  15 │ hiding_kernel                        │       39338 │
-├─────┼──────────────────────────────────────┼─────────────┤
-│     │ TOTAL                                │     1082233 │
-└─────┴──────────────────────────────────────┴─────────────┘
-================================================================================
-
 
 ### entrypoint
 
@@ -104,5 +51,59 @@ EXECUTION PROFILE:  [ 'deposit_private' ]
 │  15 │ hiding_kernel                        │       39338 │
 ├─────┼──────────────────────────────────────┼─────────────┤
 │     │ TOTAL                                │     1031867 │
+└─────┴──────────────────────────────────────┴─────────────┘
+================================================================================
+
+
+### entrypoint_setup
+
+================================================================================
+EXECUTION PROFILE:  [ 'transfer_private_to_private' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ ObsidionAccount:entrypoint_setup     │       95427 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ EcdsaK256Module:install_and_validate │       52852 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ Token:transfer_private_to_private    │       72778 │
+│   8 │ private_kernel_inner                 │      107186 │
+│   9 │ private_kernel_reset                 │      153864 │
+│  10 │ private_kernel_tail                  │       47219 │
+│  11 │ hiding_kernel                        │       39338 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │      841773 │
+└─────┴──────────────────────────────────────┴─────────────┘
+================================================================================
+
+
+### entrypoint_setup_with_intent
+
+================================================================================
+EXECUTION PROFILE:  [ 'deposit_private' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ ObsidionAccount:entrypoint_setup_with_intent │      107061 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ EcdsaK256Module:install_and_validate │       52852 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ Deposit:deposit_private              │        5945 │
+│   8 │ private_kernel_inner                 │      107186 │
+│   9 │ Token:transfer_private_to_private    │       72778 │
+│  10 │ private_kernel_inner                 │      107186 │
+│  11 │ ObsidionAccount:verify_private_authwit │        6419 │
+│  12 │ private_kernel_inner                 │      107186 │
+│  13 │ private_kernel_reset                 │      153864 │
+│  14 │ private_kernel_tail                  │       47219 │
+│  15 │ hiding_kernel                        │       39338 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │     1080143 │
 └─────┴──────────────────────────────────────┴─────────────┘
 ================================================================================

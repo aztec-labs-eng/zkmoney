@@ -37,12 +37,6 @@ export enum AuthenticatorStatus {
   // See private-state-security-analysis.md for details.
 }
 
-export enum AuthenticatorStatus {
-  DISABLED = 0,
-  ENABLED = 1,
-  NULLIFIED = 2,
-}
-
 export enum LazyModeStatus {
   UN_INITIALIZED = 0,
   INITIALIZED = 1,
