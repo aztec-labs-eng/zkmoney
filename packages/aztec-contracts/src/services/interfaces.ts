@@ -17,12 +17,12 @@ export interface ObsidionAuthenticatorService {
   clearAuthenticator(): void
 
   // Contract query methods for authenticator module
-  // Contract query methods for authenticator module
   /**
    * Get the next available pubkey index from the authenticator module.
+   * After nuke-lazy refactor: starts from 0 (was 1 when index 0 was reserved).
    * @param accountAddress - The account address to query for
    * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns The next available pubkey index (>= 1)
+   * @returns The next available pubkey index (>= 0)
    */
   getLatestPubkeyIndex(
     accountAddress: AztecAddress,

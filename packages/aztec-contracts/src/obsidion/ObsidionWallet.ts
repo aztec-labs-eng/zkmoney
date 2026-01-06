@@ -6,7 +6,7 @@ import {
 } from "../services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
+import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { AUTH_TYPE } from "../utils/types.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"

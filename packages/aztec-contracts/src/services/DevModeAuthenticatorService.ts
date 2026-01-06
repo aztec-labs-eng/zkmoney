@@ -165,18 +165,18 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
 
   /**
    * Get the next available pubkey index from the authenticator module.
-   * DevModule doesn't track pubkeys, so this always returns 1.
+   * DevModule doesn't track pubkeys, so this always returns 0.
    *
    * @param accountAddress - The account address for which to get the pubkey index
    * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns The next available pubkey index (always 1 for DevModule)
+   * @returns The next available pubkey index (always 0 for DevModule)
    */
   public async getLatestPubkeyIndex(
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr> {
-    // DevModule doesn't track pubkeys, always return 1
-    return new Fr(1)
+  ): Promise<bigint> {
+    // DevModule doesn't track pubkeys, always return 0
+    return 0n
   }
 
   /**
@@ -194,7 +194,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     pubkeyX: Buffer,
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr | undefined> {
+  ): Promise<bigint | undefined> {
     // DevModule doesn't track pubkeys
     return undefined
   }
@@ -216,7 +216,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
   public async getInstallCall(
     pubkeyX: Buffer,
     pubkeyY: Buffer,
-    pubkeyIndex: Fr,
+    pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
     const targetAddress = authenticatorAddress ?? this.devModuleAddress

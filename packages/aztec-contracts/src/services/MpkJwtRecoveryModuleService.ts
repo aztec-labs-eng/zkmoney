@@ -27,6 +27,7 @@ import {
   MAX_WITNESS_LEN,
   JWK_SERIALIZED_LEN,
 } from "../utils/constants.js"
+import { AuthenticatorStatus } from "../obsidion/ObsidionAccount.js"
 
 /**
  * Witness array layout for recovery auth witness.
@@ -164,18 +165,20 @@ export class MpkJwtRecoveryModuleService {
   /**
    * Get the latest recovery index for an account.
    * This should be called before installing a new recovery note to get the next available index.
+   *
+   * @returns The next available recovery index (>= 0)
    */
-  async getLatestRecoveryIndex(account: AztecAddress): Promise<Fr> {
+  async getLatestRecoveryIndex(account: AztecAddress): Promise<bigint> {
     assert(!account.isZero(), "account address cannot be zero")
     const mod = await this.getModuleContract()
     const res = await mod.methods.get_latest_recovery_index(account).simulate({ from: account })
-    return new Fr(res)
+    return BigInt(res)
   }
 
   /**
    * Check if a recovery note is installed for an account and recovery index.
    */
-  async getRecoveryNote(account: AztecAddress, recoveryIndex: Fr): Promise<RecoveryNote> {
+  async getRecoveryNote(account: AztecAddress, recoveryIndex: bigint): Promise<RecoveryNote> {
     const mod = await this.getModuleContract()
     const recoveryNote = await mod.methods
       .get_recovery_note(account, recoveryIndex)
@@ -259,7 +262,8 @@ export class MpkJwtRecoveryModuleService {
     // Check if recovery module already enabled
     let isModuleEnabled = false
     try {
-      isModuleEnabled = await account.isAuthenticatorEnabled(moduleAddress)
+      isModuleEnabled =
+        (await account.getAuthenticatorStatus(moduleAddress)) === AuthenticatorStatus.ENABLED
     } catch {
       // If simulation fails (e.g., account not deployed), assume not enabled
       isModuleEnabled = false
@@ -305,7 +309,7 @@ export class MpkJwtRecoveryModuleService {
       /** Address of the recovery module contract. */
       recoveryModuleAddress: AztecAddress
       /** Index of this recovery setup. */
-      recoveryIndex: Fr
+      recoveryIndex: bigint
       /** outerHash = RecoveryPayload.hash() - the message hash for auth witness. */
       outerHash: Fr
     } & MpkJwtProposeInputs,
@@ -343,7 +347,7 @@ export class MpkJwtRecoveryModuleService {
     // Build witness array with correct indices
     const witness: Fr[] = new Array(MAX_RECOVERY_WITNESS_LEN).fill(Fr.ZERO)
     witness[RECOVERY_MODULE_ADDRESS_INDEX] = recoveryModuleAddress.toField()
-    witness[RECOVERY_INDEX_INDEX] = recoveryIndex
+    witness[RECOVERY_INDEX_INDEX] = new Fr(recoveryIndex)
     witness[RECOVERY_PARAM_CAPSULE_SLOT_INDEX] = new Fr(MPK_JWT_CAPSULE_SLOT)
 
     const authWitness = new AuthWitness(outerHash, witness)
@@ -381,7 +385,7 @@ export class MpkJwtRecoveryModuleService {
     /** Message hash for auth witness lookup. See design note above. */
     outerHash: Fr
     /** Recovery index from getLatestRecoveryIndex(). */
-    recoveryIndex: Fr
+    recoveryIndex: bigint
     /** Optional setup call to run first (e.g. fee payer setup). */
     setupCall?: FunctionCall
     /** Method-specific inputs (MPK preimage, JWT). */
@@ -459,7 +463,7 @@ export class MpkJwtRecoveryModuleService {
     /** Account address executing recovery. */
     account: ObsidionAccount
     /** Recovery index that was used in propose_recovery. */
-    recoveryIndex: Fr
+    recoveryIndex: bigint
     /** Address of the new authenticator module to enable. */
     newAuthenticatorAddress: AztecAddress
     /** install(...) call payload for the new authenticator module. */
@@ -490,14 +494,9 @@ export class MpkJwtRecoveryModuleService {
       calls.push(isExecCall)
     }
 
-    let isModuleEnabled = false
-    try {
-      isModuleEnabled = await params.account.isAuthenticatorEnabled(params.newAuthenticatorAddress)
-    } catch {
-      // If simulation fails (e.g., account not deployed), assume not enabled
-      isModuleEnabled = false
-    }
-
+    const isModuleEnabled =
+      (await params.account.getAuthenticatorStatus(params.newAuthenticatorAddress)) ===
+      AuthenticatorStatus.ENABLED
     if (!isModuleEnabled && params.newAuthenticatorAddress) {
       // 2. enable_authenticator - public call on account to enable new module
       const enableCall = (

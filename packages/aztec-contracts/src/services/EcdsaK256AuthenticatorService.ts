@@ -188,7 +188,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   /**
    * Get the next available pubkey index from the authenticator module.
    * Scans indices 0-29 and returns the first uninitialized slot.
-   * 
+   *
    * After nuke-lazy refactor: index 0 is now valid (no longer reserved).
    *
    * @param authenticatorAddress - The authenticator module address
@@ -227,7 +227,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   /**
    * Find the index of a specific pubkey in the authenticator module.
    * Returns undefined if the pubkey is not installed.
-   * 
+   *
    * After nuke-lazy refactor: the contract returns (found: bool, index: Field).
    * Index 0 is now a valid pubkey index.
    *
