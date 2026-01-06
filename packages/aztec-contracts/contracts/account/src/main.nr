@@ -409,6 +409,10 @@ pub contract ObsidionAccount {
         // - The caller's PXE doesn't have access to the note (private state access)
         self.storage.intents_hashes.at(intents_hash).get_note();
 
+        // TODO: can push nullifier for intents_hash as defence-in-depth, 
+        // in case the calling contract doesn't push nullifier of inner_hash.
+        // e.g. destroy_note_unsafe(intents_hash bool note);
+
         IS_VALID_SELECTOR
     }
 
