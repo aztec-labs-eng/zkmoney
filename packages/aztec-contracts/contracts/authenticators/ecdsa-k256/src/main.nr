@@ -1,5 +1,4 @@
 use dep::aztec::macros::aztec;
-mod utils;
 
 #[aztec]
 contract EcdsaK256Module {
@@ -18,8 +17,6 @@ contract EcdsaK256Module {
     use dep::sha256::sha256_var;
 
     use dep::ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
-
-    use crate::utils::view_note_unconstrained;
 
     #[storage]
     struct Storage<Context> {
@@ -40,18 +37,11 @@ contract EcdsaK256Module {
     fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {
         debug_log("[EcdsaK256Module] install...");
         let sender = self.context.msg_sender().unwrap();
-        let this_address = self.context.this_address();
 
-        debug_log_format("install.this_address (module): {}", [this_address.to_field()]);
         debug_log_format("install.sender (account): {}", [sender.to_field()]);
         debug_log_format("install.pubkey_index: {}", [pubkey_index]);
 
         let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
-
-        // Debug: log the storage slot that will be used
-        let owned = self.storage.index_to_public_keys.at(pubkey_index);
-        let storage_slot = owned.get_storage_slot();
-        debug_log_format("install.storage_slot (Owned): {}", [storage_slot]);
 
         // Initialize the public key in storage.
         // Key is pubkey_index, Owned provides account isolation via sender.
@@ -93,6 +83,7 @@ contract EcdsaK256Module {
         // 2. Load witness for signature
         // Safety: witness validated below by signature verification
         let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
+        assert(ecdsa_witness.authmod_address.eq(self.address), "invalid module address");
 
         // 3. Validate using the pubkey we're installing (NOT from storage)
         // This is safe because:
@@ -203,9 +194,8 @@ contract EcdsaK256Module {
      
             // Check if this slot is initialized
             if (is_initialized) {
-                let storage_slot = self.storage.index_to_public_keys.at(i as Field).get_storage_slot();
-                let pubkey_note = unsafe { view_note_unconstrained(storage_slot, account) };
-                let is_match = compare_pubkeys(pubkey_note.note, pubkey_x, pubkey_y);
+                let pubkey_note = self.storage.index_to_public_keys.at(i as Field).at(account).view_note();
+                let is_match = compare_pubkeys(pubkey_note, pubkey_x, pubkey_y);
                 if is_match {
                    found = true;
                    pubkey_index = i as Field;

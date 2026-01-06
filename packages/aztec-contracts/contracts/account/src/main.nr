@@ -24,11 +24,6 @@ pub contract ObsidionAccount {
         context::{PrivateContext, note_hash_read::NoteHashRead},
         macros::{functions::{external, view, only_self, nophasecheck}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        note::{
-            note_getter::get_note,
-            lifecycle::destroy_note_unsafe,
-            retrieved_note::RetrievedNote,
-        },
         oracle::{
             debug_log::{debug_log, debug_log_format},
             notes::set_sender_for_tags, 
@@ -40,7 +35,7 @@ pub contract ObsidionAccount {
             traits::{ToField},
             traits::Hash,
         },
-        state_vars::{Map, SinglePrivateImmutable, state_variable::StateVariable},
+        state_vars::{Map, SinglePrivateImmutable},
     };
 
     use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
@@ -308,14 +303,6 @@ pub contract ObsidionAccount {
         }
     }
 
-    /// Assert that the account has been initialized.
-    /// Used by normal entrypoints to ensure setup was called.
-    #[contract_library_method]
-    fn assert_initialized(storage: Storage<&mut PrivateContext>) {
-        // Read the is_initialized note - fails if not initialized
-        storage.is_initialized.get_note();
-    }
-
     /// Initialize the account by creating the is_initialized note.
     /// Note: This will fail if already initialized because SinglePrivateImmutable
     /// emits a nullifier on initialization - calling twice would create a duplicate nullifier.
@@ -364,7 +351,14 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] is_valid_impl_noop (already validated by install_and_validate)");
         true
     }
-    
+
+    // NOTE: this must be at the beginning of entrypoint methods, otherwise it fails with an error below
+    // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
+    #[contract_library_method]
+    fn set_sender(account: AztecAddress) {
+        // Safety: set_sender_for_tags is used to set the sender for note tagging
+        unsafe { set_sender_for_tags(account) };
+    }
 
     ////////////////////////////////////////////////////////////////
     ////////////////////// External methods ////////////////////////
@@ -430,13 +424,8 @@ pub contract ObsidionAccount {
         // let key = authenticator.to_field();
         
         // Ensure account is initialized
-        assert_initialized(self.storage);
+        self.storage.is_initialized.get_note();
 
-        // TODO: only allow trusted authenticators to be enabled. We may need an auth mod registry to exist.
-        // let bool_note = BoolNote { boolean: true };
-        // self.storage.enabled_authenticators.at(key).initialize(bool_note).deliver(
-        //     MessageDelivery.UNCONSTRAINED_ONCHAIN,
-        // );
         enable_authenticator_internal(self.storage, authenticator);
     }
 
@@ -471,19 +460,6 @@ pub contract ObsidionAccount {
 
 
     ////////////////////////////////////////////////////////////////
-    /////////////////////// Helper methods /////////////////////////
-    ////////////////////////////////////////////////////////////////
-
-    // NOTE: this must be at the beginning of entrypoint methods, otherwise it fails with an error below
-    // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
-    #[contract_library_method]
-    fn set_sender(account: AztecAddress) {
-        // Safety: set_sender_for_tags is used to set the sender for note tagging
-        unsafe { set_sender_for_tags(account) };
-    }
-
-
-    ////////////////////////////////////////////////////////////////
     /////////////////////// Recovery methods ///////////////////////
     ////////////////////////////////////////////////////////////////
 
@@ -491,7 +467,7 @@ pub contract ObsidionAccount {
     #[nophasecheck]
     fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
         // Ensure account is initialized
-        assert_initialized(self.storage);
+        self.storage.is_initialized.get_note();
 
         let (recovery_module_address, is_first_call_setup) = lib_entrypoint_recovery(self.context, self.storage, recovery_payload, fee_payment_method, cancellable);
         recovery_payload.propose_recovery(self.context, recovery_module_address, is_first_call_setup);
@@ -501,7 +477,7 @@ pub contract ObsidionAccount {
     #[nophasecheck]
     fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
         // Ensure account is initialized... mb not needed?
-        assert_initialized(self.storage);
+        self.storage.is_initialized.get_note();
 
         let (recovery_module_address, is_first_call_setup) = lib_entrypoint_recovery(self.context, self.storage, recovery_payload, fee_payment_method, cancellable);
         recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
