@@ -29,22 +29,27 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, Point } from "@aztec/aztec.js/fields"
 import { type PublicKey, PublicKeys } from "@aztec/aztec.js/keys"
 import type { Wallet } from "@aztec/aztec.js/wallet"
+
 /**
- * Type-safe interface for contract AccountEscrow;
+ * Type-safe interface for contract SendToEmail;
  */
-export class AccountEscrowContract extends ContractBase {
-  private constructor(instance: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    super(instance, artifact, wallet)
+export class SendToEmailContract extends ContractBase {
+  private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
+    super(address, artifact, wallet)
   }
 
   /**
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
-   * @returns A promise that resolves to a new Contract instance.
+   * @returns A new Contract instance.
    */
-  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return Contract.at(address, artifact, wallet) as AccountEscrowContract
+  public static at(
+    address: AztecAddress,
+    artifact: ContractArtifact,
+    wallet: Wallet,
+  ): SendToEmailContract {
+    return Contract.at(address, artifact, wallet) as SendToEmailContract
   }
 
   /**
@@ -56,12 +61,13 @@ export class AccountEscrowContract extends ContractBase {
     amount: bigint | number,
     emailhash: FieldLike,
     token: AztecAddressLike,
+    email_registry_address: AztecAddressLike,
   ) {
-    return new DeployMethod<AccountEscrowContract>(
+    return new DeployMethod<SendToEmailContract>(
       PublicKeys.default(),
       wallet,
       artifact,
-      (instance, w) => AccountEscrowContract.at(instance.address, artifact, w),
+      (instance, wallet) => SendToEmailContract.at(instance.address, artifact, wallet),
       Array.from(arguments).slice(2),
     )
   }
@@ -76,12 +82,13 @@ export class AccountEscrowContract extends ContractBase {
     amount: bigint | number,
     emailhash: FieldLike,
     token: AztecAddressLike,
+    email_registry_address: AztecAddressLike,
   ) {
-    return new DeployMethod<AccountEscrowContract>(
+    return new DeployMethod<SendToEmailContract>(
       publicKeys,
       wallet,
       artifact,
-      (instance, w) => AccountEscrowContract.at(instance.address, artifact, w),
+      (instance, wallet) => SendToEmailContract.at(instance.address, artifact, wallet),
       Array.from(arguments).slice(3),
     )
   }
@@ -89,15 +96,15 @@ export class AccountEscrowContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof AccountEscrowContract["methods"]>(
+  public static deployWithOpts<M extends keyof SendToEmailContract["methods"]>(
     opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
-    ...args: Parameters<AccountEscrowContract["methods"][M]>
+    ...args: Parameters<SendToEmailContract["methods"][M]>
   ) {
-    return new DeployMethod<AccountEscrowContract>(
+    return new DeployMethod<SendToEmailContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (instance, w) => AccountEscrowContract.at(instance.address, opts.artifact, w),
+      (instance, wallet) => SendToEmailContract.at(instance.address, opts.artifact, wallet),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -117,15 +124,15 @@ export class AccountEscrowContract extends ContractBase {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
-  public static get storage(): ContractStorageLayout<"sts_notes" | "timestamp"> {
+  public static get storage(): ContractStorageLayout<"send_to_email_note" | "timestamp"> {
     return {
-      sts_notes: {
+      send_to_email_note: {
         slot: new Fr(1n),
       },
       timestamp: {
         slot: new Fr(2n),
       },
-    } as ContractStorageLayout<"sts_notes" | "timestamp">
+    } as ContractStorageLayout<"send_to_email_note" | "timestamp">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
@@ -133,29 +140,27 @@ export class AccountEscrowContract extends ContractBase {
     /** check_timestamp() */
     check_timestamp: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
-    /** claim(jwt: struct, email_registry_address: struct) */
-    claim: ((
-      jwt: {
-        header_and_payload: (bigint | number)[]
-        payload_json: (bigint | number)[]
-        signature_limbs: (bigint | number)[]
-        jwt_iat: bigint | number
-        public_key_e: bigint | number
-        public_key_limbs: (bigint | number)[]
-        public_key_redc_limbs: (bigint | number)[]
-        jwk_id: FieldLike
-        jwt_nonce: (bigint | number)[]
-        email_bytes: (bigint | number)[]
-      },
-      email_registry_address: AztecAddressLike,
-    ) => ContractFunctionInteraction) &
+    /** claim(jwt: struct) */
+    claim: ((jwt: {
+      header_and_payload: (bigint | number)[]
+      payload_json: (bigint | number)[]
+      signature_limbs: (bigint | number)[]
+      jwt_iat: bigint | number
+      public_key_e: bigint | number
+      public_key_limbs: (bigint | number)[]
+      public_key_redc_limbs: (bigint | number)[]
+      jwk_id: FieldLike
+      jwt_nonce: (bigint | number)[]
+      email_bytes: (bigint | number)[]
+    }) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** constructor(amount: integer, emailhash: field, token: struct) */
+    /** constructor(amount: integer, emailhash: field, token: struct, email_registry_address: struct) */
     constructor: ((
       amount: bigint | number,
       emailhash: FieldLike,
       token: AztecAddressLike,
+      email_registry_address: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
@@ -175,9 +180,8 @@ export class AccountEscrowContract extends ContractBase {
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** refund_deposit(emailhash: field) */
-    refund_deposit: ((emailhash: FieldLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
+    /** refund_deposit() */
+    refund_deposit: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">

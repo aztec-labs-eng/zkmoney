@@ -16,7 +16,7 @@ import EmailRegistryContractArtifactJson from '../../artifacts/target/email_regi
 import IdentityRegistryContractArtifactJson from '../../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json' with { type: 'json' };
 import TokenContractArtifactJson from '../../artifacts/target/wonderland_token/token_contract-Token.json' with { type: 'json' };
 import DripperContractArtifactJson from '../../artifacts/target/dripper/dripper-Dripper.json' with { type: 'json' };
-import AccountEscrowContractArtifactJson from '../../artifacts/target/account_escrow/account_escrow-AccountEscrow.json' with { type: 'json' };
+import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -118,9 +118,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
   if (contract === DEFAULT_CONTRACTS.ecdsaK256Module) {
     artifactJson = EcdsaK256ModuleContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
-    artifactJson = MpkJwtRecoveryModuleContractArtifactJson
-  }
+  // if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
+  //   artifactJson = MpkJwtRecoveryModuleContractArtifactJson
+  // }
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
       artifactJson = EmailRegistryContractArtifactJson
   }
@@ -150,8 +150,8 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
       // return DripperContractArtifact as ContractArtifact
     // }
   }
-  if (contract === DEFAULT_CONTRACTS.accountEscrow) {
-    artifactJson = AccountEscrowContractArtifactJson
+  if (contract === DEFAULT_CONTRACTS.sendToEmail) {
+    artifactJson = SendToEmailContractArtifactJson
   }
 
 
