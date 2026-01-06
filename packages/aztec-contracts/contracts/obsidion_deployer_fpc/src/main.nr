@@ -21,15 +21,31 @@ pub contract ObsidionDeployerFPC {
             get_nullifier_membership_witness::get_low_nullifier_membership_witness,
             notes::{get_sender_for_tags, set_sender_for_tags},
         },
-        protocol_types::address::AztecAddress,
+        protocol_types::{
+            address::AztecAddress,
+            contract_class_id::ContractClassId,
+            constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
+            traits::FromField,
+        },
         state_vars::{SinglePrivateImmutable, PrivateImmutable},
     };
 
     use crate::public_key_note::PublicKeyNote;
+    use contract_instance_registry::ContractInstanceRegistry;
 
     #[storage]
     struct Storage<Context> {
         signing_public_key: SinglePrivateImmutable<PublicKeyNote, Context>,
+    }
+
+    /// Upgradability methods
+    #[external("private")]
+    fn upgrade_contract(new_contract_class_id: Field) {
+        assert(self.context.msg_sender().unwrap() == self.address, "only self can upgrade contract");
+
+        self.enqueue(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS).update(
+            ContractClassId::from_field(new_contract_class_id),
+        ));
     }
 
     ///////////////////////////////////////
