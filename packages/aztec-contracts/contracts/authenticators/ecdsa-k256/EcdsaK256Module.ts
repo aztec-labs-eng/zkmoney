@@ -114,9 +114,6 @@ export class EcdsaK256ModuleContract extends ContractBase {
     /** install(pub_key_x: array, pub_key_y: array, pubkey_index: field) */
     install: ((pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[], pubkey_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** is_uninstalled(account: struct, pubkey_index: field) */
-    is_uninstalled: ((account: AztecAddressLike, pubkey_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
@@ -126,14 +123,8 @@ export class EcdsaK256ModuleContract extends ContractBase {
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** uninstall(pubkey_index: field) */
-    uninstall: ((pubkey_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
-
-    /** validate_lazy(outer_hash: field) */
-    validate_lazy: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
   };
 
   

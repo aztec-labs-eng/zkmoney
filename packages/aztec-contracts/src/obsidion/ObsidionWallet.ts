@@ -13,12 +13,9 @@ import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { createPXE as createPXEServer } from "@aztec/pxe/server"
-import {
-  ObsidionAccount,
-  ObsidionAuthenticatorInterface,
-  ObsidionAccountContractManager,
-  ValidationMode,
-} from "../obsidion/index.js"
+import { ObsidionAccount } from "./ObsidionAccount.js"
+import { ObsidionAuthenticatorInterface, ValidationMode } from "./authenticators/index.js"
+import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -154,7 +151,7 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Create a new Obsidion account.
-   * 
+   *
    * After nuke-lazy refactor:
    * - Uses constant salt (DEFAULT_ACCOUNT_SALT)
    * - Sets ValidationMode.setup() for first tx
@@ -167,7 +164,7 @@ export class ObsidionWallet extends BaseWallet {
   ) {
     const { updateStatus } = options ?? {}
     updateStatus?.(`Crafting account...`)
-    
+
     // Use constant salt
     const salt = DEFAULT_ACCOUNT_SALT
 
@@ -207,7 +204,7 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Get an existing Obsidion account wallet.
-   * 
+   *
    * After nuke-lazy refactor:
    * - Uses provided salt (or queries should be done externally)
    * - Queries isInitialized to determine setup vs normal mode
@@ -239,6 +236,7 @@ export class ObsidionWallet extends BaseWallet {
       options.completeAddress ?? (await accountContractManager.getCompleteAddress())
 
     // Default to setup mode - caller should use switchAuthenticator() to query actual state
+    // TODO: shouldn't default or this is at least fallback to storage-based mode handling
     authenticator.setValidationMode(ValidationMode.setup())
 
     const obsidionAccount = new ObsidionAccount(

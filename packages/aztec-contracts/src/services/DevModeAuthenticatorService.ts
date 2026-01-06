@@ -240,34 +240,9 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     return contract.methods.install(xArray, yArray, pubkeyIndex).request()
   }
 
-  /**
-   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
-   * DevModule has a no-op uninstall.
-   *
-   * @param pubkeyIndex - The index of the pubkey to uninstall
-   * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns ExecutionPayload for the uninstall call
-   */
-  public async getUninstallCall(
-    pubkeyIndex: Fr,
-    authenticatorAddress?: AztecAddress,
-  ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.devModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule)
-    const contract = await DevModuleContract.at(targetAddress, artifact, this.wallet)
-
-    return contract.methods.uninstall(pubkeyIndex.toBigInt()).request()
-  }
+  // NOTE: getUninstallCall has been removed.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 }
 
 export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthenticatorServiceStorage {

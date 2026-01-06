@@ -22,10 +22,17 @@ import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 
+/**
+ * Authenticator status enum.
+ * After abandon-disable refactor: only DISABLED and ENABLED.
+ * Disabling is not supported - users must migrate accounts if compromised.
+ */
 export enum AuthenticatorStatus {
   DISABLED = 0,
   ENABLED = 1,
-  NULLIFIED = 2,
+  // NOTE: NULLIFIED status has been removed.
+  // Disabling is not supported due to the "devil's proof" problem in private state.
+  // See private-state-security-analysis.md for details.
 }
 
 /**
@@ -101,6 +108,11 @@ export class ObsidionAccount implements Account {
     )
   }
 
+  public clearSetupParams(): void {
+    this.currentAuthenticator.setValidationMode(ValidationMode.normal(0n))
+    this.entrypoint.clearSetupParams()
+  }
+
   public createTxExecutionRequest(
     exec: ExecutionPayload,
     gasSettings: GasSettings,
@@ -124,6 +136,39 @@ export class ObsidionAccount implements Account {
       return this.entrypoint.createTxExecutionRequest(exec, gasSettings, options)
     })()
   }
+  // public createTxExecutionRequest(
+  //   exec: ExecutionPayload,
+  //   gasSettings: GasSettings,
+  //   options: DefaultAccountEntrypointOptions,
+  // ): Promise<TxExecutionRequest> {
+  //   return (async () => {
+  //     await this.manager.ensureContractRegistered()
+
+  //     // Capture setup state BEFORE creating tx
+  //     const wasSetup = this.currentAuthenticator.getValidationMode().isSetup
+
+  //     if (wasSetup) {
+  //       const pubkeys = await this.currentAuthenticator.getPubkeys()
+  //       const setupParams: SetupParams = {
+  //         authenticatorAddress: this.currentAuthenticator.getAddress(),
+  //         pubkeyX: pubkeys.subarray(0, 32),
+  //         pubkeyY: pubkeys.subarray(32, 64),
+  //       }
+  //       this.entrypoint.setSetupParams(setupParams)
+  //     }
+
+  //     // Create the tx request (uses current isSetup=true)
+  //     const txRequest = await this.entrypoint.createTxExecutionRequest(exec, gasSettings, options)
+
+  //     // AFTER creating setup tx, transition to normal mode for FUTURE txs
+  //     if (wasSetup) {
+  //       this.currentAuthenticator.setValidationMode(ValidationMode.normal(0n))
+  //       this.entrypoint.clearSetupParams()
+  //     }
+
+  //     return txRequest
+  //   })()
+  // }
 
   /**
    * Computes an authentication witness from either a message hash or an intent.
@@ -172,16 +217,17 @@ export class ObsidionAccount implements Account {
 
   public setAuthenticator(authenticator: ObsidionAuthenticatorInterface): void {
     this.currentAuthenticator = authenticator
+    this.entrypoint.setAuthenticator(authenticator)
   }
 
   /**
    * Switch to a different authenticator.
-   * 
+   *
    * After nuke-lazy refactor:
    * - Checks if account is initialized
    * - If not initialized: sets up setup mode (ValidationMode.setup())
    * - If initialized: queries for pubkey index (ValidationMode.normal())
-   * 
+   *
    * For switching to a new authenticator after initial setup:
    * - Checks if authenticator is enabled and pubkey is installed
    * - If not, sends enable/install tx
@@ -271,8 +317,9 @@ export class ObsidionAccount implements Account {
     }
 
     // Update both the local reference AND the underlying account
-    this.currentAuthenticator = authenticator
-    this.entrypoint.setAuthenticator(authenticator)
+    // this.currentAuthenticator = authenticator
+    // this.entrypoint.setAuthenticator(authenticator)
+    this.setAuthenticator(authenticator)
 
     return txHash
   }

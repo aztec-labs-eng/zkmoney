@@ -1,6 +1,6 @@
 /**
  * ValidationMode after nuke-lazy refactor.
- * 
+ *
  * Simplified to just track:
  * - isSetup: whether this is the first tx (setup entrypoint)
  * - pubkeyIndex: the pubkey index to use for normal txs
@@ -22,16 +22,13 @@ export interface IValidationMode {
 
 /**
  * Simplified ValidationMode implementation after nuke-lazy refactor.
- * 
+ *
  * Two modes:
  * - Setup: First tx, uses entrypoint_setup, pubkeyIndex = 0
  * - Normal: Subsequent txs, uses entrypoint, pubkeyIndex from query
  */
 export class ValidationMode implements IValidationMode {
-  private constructor(
-    public readonly isSetup: boolean,
-    public readonly pubkeyIndex: bigint,
-  ) {}
+  private constructor(public readonly isSetup: boolean, public readonly pubkeyIndex: bigint) {}
 
   /**
    * Create a ValidationMode for setup (first transaction).
@@ -44,7 +41,7 @@ export class ValidationMode implements IValidationMode {
   /**
    * Create a ValidationMode for normal transactions.
    * Uses entrypoint, pubkeyIndex from query.
-   * 
+   *
    * @param pubkeyIndex - The pubkey index to use (queried from authenticator)
    */
   static normal(pubkeyIndex: bigint): ValidationMode {

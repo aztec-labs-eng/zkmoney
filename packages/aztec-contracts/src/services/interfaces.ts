@@ -60,16 +60,9 @@ export interface ObsidionAuthenticatorService {
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload>
 
-  /**
-   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
-   * @param pubkeyIndex - The index of the pubkey to uninstall
-   * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns ExecutionPayload for the uninstall call
-   */
-  getUninstallCall(
-    pubkeyIndex: bigint,
-    authenticatorAddress?: AztecAddress,
-  ): Promise<ExecutionPayload>
+  // NOTE: getUninstallCall has been removed from the interface.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 }
 
 export interface IDevModeAuthenticatorServiceStorage {

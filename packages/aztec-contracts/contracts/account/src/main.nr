@@ -4,16 +4,17 @@ mod app_payload;
 mod bool_note;
 mod recovery_payload;
 
+/// Authenticator status enum.
+/// After abandon-disable refactor: only DISABLED and ENABLED.
+/// Disabling is not supported - users must migrate accounts if compromised.
 pub struct AuthenticatorStatus {
     DISABLED: u8,
     ENABLED: u8,
-    NULLIFIED: u8,
 }
 
 pub global AUTHENTICATOR_STATUS: AuthenticatorStatus = AuthenticatorStatus {
     DISABLED: 0,
     ENABLED: 1,
-    NULLIFIED: 2,
 };
 
 #[aztec]
@@ -54,7 +55,7 @@ pub contract ObsidionAccount {
         INTENT_HASHES_LEN
     };
 
-    use crate::bool_note::{BoolNote, is_note_nullified};
+    use crate::bool_note::BoolNote;
     use crate::app_payload::AppPayload;
     use crate::recovery_payload::RecoveryPayload;
     use crate::AUTHENTICATOR_STATUS;
@@ -63,7 +64,10 @@ pub contract ObsidionAccount {
     struct Storage<Context> {
         /// Tracks which authenticators are enabled for this account.
         /// Key: authenticator address (as Field). Value: BoolNote with boolean=true if enabled.
-        /// "Disable" = nullify the note (no separate disabled flag).
+        /// 
+        /// Note: Disabling authenticators is NOT supported due to fundamental limitations
+        /// in private state verification. See private-state-security-analysis.md.
+        /// If an authenticator is compromised, users must migrate to a new account.
         enabled_authenticators: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
         /// Tracks if account has been initialized via setup entrypoint.
         /// Once initialized, setup entrypoints cannot be called again.
@@ -101,9 +105,6 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] entrypoint...");
 
         set_sender(self.address);
-
-        // Ensure account is initialized
-        assert_initialized(self.storage);
 
         let actions = AccountActions::init(self.context, app_payload.hash(), is_valid_impl);
         let (after_setup, _witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
@@ -146,9 +147,6 @@ pub contract ObsidionAccount {
 
         set_sender(self.address);
 
-        // Ensure account is initialized
-        assert_initialized(self.storage);
-
         // 1. Compute outer_hash binding the payload and all intents together
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
 
@@ -182,25 +180,24 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] entrypoint_setup...");
         set_sender(self.address);
 
-        // 1. Assert not already initialized
-        assert_not_initialized(self.storage);
-
-        // 2. Mark as initialized (creates the note)
+        // 1. Mark as initialized (creates the note)
+        // Note: initialize() fails if already initialized (nullifier already exists)
         initialize_account(self.storage);
 
-        // 3. Enable authenticator (creates enabled note)
+        // 2. Enable authenticator (creates enabled note)
         enable_authenticator_internal(self.storage, authenticator_address);
 
-        // 4. Install pubkey on authenticator at index 0 (creates pubkey note)
-        Authenticator::at(authenticator_address)
-            .install(pub_key_x, pub_key_y, 0)  // index 0 for first key
+        // 3. Install + validate in one call (saves ~107k gates vs separate install + validate)
+        let is_valid = Authenticator::at(authenticator_address)
+            .install_and_validate(pub_key_x, pub_key_y, app_payload.hash())
             .call(self.context);
+        assert(is_valid, "setup validation failed");
 
-        // 5. NOW run normal validation - will pass because notes exist!
-        let actions = AccountActions::init(self.context, app_payload.hash(), is_valid_impl);
+        // 4. Run _entrypoint for fee payment setup (pass no-op validator since we already validated)
+        let actions = AccountActions::init(self.context, app_payload.hash(), is_valid_impl_noop);
         let (after_setup, _witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        // 6. Execute calls as normal
+        // 5. Execute calls as normal
         let hashes: [Field; INTENT_HASHES_LEN] = [0; INTENT_HASHES_LEN];
         execute_calls(self.storage, self.context, app_payload, cancellable, after_setup, false, hashes);
 
@@ -225,22 +222,27 @@ pub contract ObsidionAccount {
         debug_log("[ObsidionAccount] entrypoint_setup_with_intent...");
         set_sender(self.address);
 
-        // 1-4. Same setup steps as entrypoint_setup
-        assert_not_initialized(self.storage);
+        // 1. Mark as initialized
+        // Note: initialize() fails if already initialized (nullifier already exists)
         initialize_account(self.storage);
-        enable_authenticator_internal(self.storage, authenticator_address);
-        Authenticator::at(authenticator_address)
-            .install(pub_key_x, pub_key_y, 0)
-            .call(self.context);
 
-        // 5. Compute outer_hash with intents (same as entrypoint_with_intent)
+        // 2. Enable authenticator (creates enabled note)
+        enable_authenticator_internal(self.storage, authenticator_address);
+
+        // 3. Compute outer_hash with intents (same as entrypoint_with_intent)
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
 
-        // 6. Normal validation
-        let actions = AccountActions::init(self.context, outer_hash, is_valid_impl);
+        // 4. Install + validate in one call (saves ~107k gates vs separate install + validate)
+        let is_valid = Authenticator::at(authenticator_address)
+            .install_and_validate(pub_key_x, pub_key_y, outer_hash)
+            .call(self.context);
+        assert(is_valid, "setup validation failed");
+
+        // 5. Run _entrypoint for fee payment setup (pass no-op validator since we already validated)
+        let actions = AccountActions::init(self.context, outer_hash, is_valid_impl_noop);
         let (after_setup, _witness) = actions._entrypoint(app_payload, fee_payment_method, cancellable);
 
-        // 7. Execute with authwit support
+        // 6. Execute with authwit support
         execute_calls(self.storage, self.context, app_payload, cancellable, after_setup, true, intent_hashes);
 
         debug_log("entrypoint_setup_with_intent done!");
@@ -276,6 +278,7 @@ pub contract ObsidionAccount {
             execute_after_setup(storage, with_authwit, intent_hashes);
         }
 
+        // Do we need this?
         if cancellable {
            let tx_nullifier = poseidon2_hash_with_separator([app_payload.tx_nonce], GENERATOR_INDEX__TX_NULLIFIER);
            context.push_nullifier(tx_nullifier);
@@ -310,21 +313,12 @@ pub contract ObsidionAccount {
     #[contract_library_method]
     fn assert_initialized(storage: Storage<&mut PrivateContext>) {
         // Read the is_initialized note - fails if not initialized
-        let note = storage.is_initialized.get_note();
-        assert(note.boolean, "account not initialized");
-    }
-
-    /// Assert that the account has NOT been initialized.
-    /// Used by setup entrypoints to prevent double-initialization.
-    #[contract_library_method]
-    fn assert_not_initialized(storage: Storage<&mut PrivateContext>) {
-        // Check if the note exists using unconstrained check
-        // This is a design choice - we use is_initialized() which is unconstrained
-        // but the subsequent initialize() call will fail if note already exists
-        assert(!storage.is_initialized.is_initialized(), "account already initialized");
+        storage.is_initialized.get_note();
     }
 
     /// Initialize the account by creating the is_initialized note.
+    /// Note: This will fail if already initialized because SinglePrivateImmutable
+    /// emits a nullifier on initialization - calling twice would create a duplicate nullifier.
     #[contract_library_method]
     fn initialize_account(storage: Storage<&mut PrivateContext>) {
         let bool_note = BoolNote { boolean: true };
@@ -354,11 +348,21 @@ pub contract ObsidionAccount {
         // Use authenticator address directly as key (no hashing needed for private state)
         let key = witness.authmod_address.to_field();
 
-        // Check if authenticator is enabled. Fails if note doesn't exist (not enabled or disabled).
-        let is_enabled = storage.enabled_authenticators.at(key).get_note().boolean;
-        assert(is_enabled, "authenticator not enabled");
+        // Check if authenticator is enabled. Fails if note doesn't exist (not enabled).
+        storage.enabled_authenticators.at(key).get_note();
 
         Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
+    }
+
+    /// No-op validator for setup entrypoints.
+    /// 
+    /// Used when validation has already been done by `install_and_validate`.
+    /// We still need to call `AccountActions._entrypoint()` for fee payment setup,
+    /// but we don't want to call the authenticator's validate() again.
+    #[contract_library_method]
+    fn is_valid_impl_noop(_context: &mut PrivateContext, _outer_hash: Field, _witness: ObsidionAuthWitness) -> bool {
+        debug_log("[ObsidionAccount] is_valid_impl_noop (already validated by install_and_validate)");
+        true
     }
     
 
@@ -417,59 +421,46 @@ pub contract ObsidionAccount {
     /// Enable an authenticator for this account.
     /// Can only be called by the account itself.
     /// Use this to enable additional authenticators after initial setup.
+    /// 
+    /// Note: Disabling authenticators is NOT supported. See private-state-security-analysis.md.
     #[external("private")]
     fn enable_authenticator(authenticator: AztecAddress) {
         assert(self.context.msg_sender().unwrap() == self.address, "only self can enable authenticator");
         // Use authenticator address directly as key
-        let key = authenticator.to_field();
+        // let key = authenticator.to_field();
         
+        // Ensure account is initialized
+        assert_initialized(self.storage);
+
         // TODO: only allow trusted authenticators to be enabled. We may need an auth mod registry to exist.
-        let bool_note = BoolNote { boolean: true };
-        self.storage.enabled_authenticators.at(key).initialize(bool_note).deliver(
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
-        );
+        // let bool_note = BoolNote { boolean: true };
+        // self.storage.enabled_authenticators.at(key).initialize(bool_note).deliver(
+        //     MessageDelivery.UNCONSTRAINED_ONCHAIN,
+        // );
+        enable_authenticator_internal(self.storage, authenticator);
     }
 
-    /// Disable an authenticator by nullifying its enabled note.
-    /// Can only be called by the account itself.
-    /// 
-    /// Note: This is irreversible. Once disabled, the authenticator cannot be re-enabled
-    /// at the same "slot". To use the authenticator again, you'd need a different mechanism
-    /// (e.g., version/index in the key).
-    #[external("private")]
-    fn disable_authenticator(authenticator: AztecAddress) {
-        assert(self.context.msg_sender().unwrap() == self.address, "only self can disable authenticator");
-
-        let key = authenticator.to_field();
-        let storage_slot = self.storage.enabled_authenticators.at(key).get_storage_slot();
-        
-        let (retrieved_note, note_hash_for_read_request): (RetrievedNote<BoolNote>, NoteHashRead)
-            = get_note(self.context, Option::none(), storage_slot);
-        
-        // Nullify the note (emits a nullifier)
-        destroy_note_unsafe(self.context, retrieved_note, note_hash_for_read_request);
-    }
+    // NOTE: disable_authenticator has been removed.
+    // Disabling is not supported due to the "devil's proof" problem in private state.
+    // See private-state-security-analysis.md for details.
+    // If an authenticator is compromised, users must migrate to a new account.
 
     ////////////////////////////////////////////////////////////////
     ///////////////////////// View methods /////////////////////////
     ////////////////////////////////////////////////////////////////
 
-
+    /// Get the status of an authenticator.
+    /// Returns DISABLED if not enabled, ENABLED if enabled.
+    /// 
+    /// Note: There is no NULLIFIED status - disabling is not supported.
     #[external("utility")]
     unconstrained fn get_authenticator_status(authenticator: AztecAddress) -> pub u8 {
         let key = authenticator.to_field();
-        let mut authenticator_status = AUTHENTICATOR_STATUS.DISABLED;
-        if (self.storage.enabled_authenticators.at(key).is_initialized()) {
-            let storage_slot = self.storage.enabled_authenticators.at(key).get_storage_slot();
-            let nullifier_exists = is_note_nullified(storage_slot, self.address);
-            if (nullifier_exists) {
-                authenticator_status = AUTHENTICATOR_STATUS.NULLIFIED;
-            } else {
-                authenticator_status = AUTHENTICATOR_STATUS.ENABLED;
-            }
+        if self.storage.enabled_authenticators.at(key).is_initialized() {
+            AUTHENTICATOR_STATUS.ENABLED
+        } else {
+            AUTHENTICATOR_STATUS.DISABLED
         }
-
-        authenticator_status
     }
 
     /// Check if the account has been initialized.
@@ -499,6 +490,9 @@ pub contract ObsidionAccount {
     #[external("private")]
     #[nophasecheck]
     fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
+        // Ensure account is initialized
+        assert_initialized(self.storage);
+
         let (recovery_module_address, is_first_call_setup) = lib_entrypoint_recovery(self.context, self.storage, recovery_payload, fee_payment_method, cancellable);
         recovery_payload.propose_recovery(self.context, recovery_module_address, is_first_call_setup);
     }
@@ -506,6 +500,9 @@ pub contract ObsidionAccount {
     #[external("private")]
     #[nophasecheck]
     fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_payment_method: u8, cancellable: bool) {
+        // Ensure account is initialized... mb not needed?
+        assert_initialized(self.storage);
+
         let (recovery_module_address, is_first_call_setup) = lib_entrypoint_recovery(self.context, self.storage, recovery_payload, fee_payment_method, cancellable);
         recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
     }
@@ -535,8 +532,7 @@ pub contract ObsidionAccount {
         let key = recovery_module_address.to_field();
 
         // 1. check if recovery module is installed
-        let is_enabled = storage.enabled_authenticators.at(key).get_note().boolean;
-        assert(is_enabled, "authenticator not enabled");
+        storage.enabled_authenticators.at(key).get_note();
 
         (recovery_module_address, is_first_call_setup)
     }

@@ -6,12 +6,6 @@ contract EcdsaK256Module {
     use dep::aztec::{
         macros::{functions::{external, view, internal, only_self}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        context::note_hash_read::NoteHashRead,
-        note::{
-            note_getter::get_note,
-            lifecycle::destroy_note_unsafe,
-            retrieved_note::RetrievedNote,
-        },
         oracle::debug_log::{debug_log, debug_log_format},
         protocol_types::{
             address::AztecAddress,
@@ -25,13 +19,16 @@ contract EcdsaK256Module {
 
     use dep::ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
 
-    use crate::utils::{is_note_nullified, view_note_unconstrained};
+    use crate::utils::view_note_unconstrained;
 
     #[storage]
     struct Storage<Context> {
         /// Maps pubkey_index -> account -> pubkey note.
         /// Uses `Owned` for account isolation, so the key is just `pubkey_index`.
-        /// "Uninstall" = nullify the private note (no separate nullified flag).
+        /// 
+        /// Note: Uninstalling (revoking) keys is NOT supported due to the "devil's proof"
+        /// problem in private state verification. See private-state-security-analysis.md.
+        /// If a key is compromised, users must migrate to a new account.
         index_to_public_keys: Map<Field, Owned<PrivateImmutable<EcdsaPublicKeyNote, Context>, Context>, Context>,
     }
 
@@ -66,39 +63,43 @@ contract EcdsaK256Module {
         debug_log("[EcdsaK256Module] install done");
     }
 
-    /// Uninstall (revoke) a public key by nullifying its private note.
+    // NOTE: uninstall has been removed.
+    // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+    // See private-state-security-analysis.md for details.
+    // If a key is compromised, users must migrate to a new account.
+
+    /// Install a pubkey at index 0 AND validate signature in a single call.
     /// 
-    /// ## Parameters
-    /// - `pubkey_index`: The index of the pubkey to uninstall.
+    /// This saves one kernel call (~107k gates) compared to separate install() + validate().
+    /// Only used by entrypoint_setup where the first key is always installed at index 0.
     /// 
-    /// ## Note
-    /// This is irreversible. Once uninstalled, the same index cannot be reused.
+    /// Security: The pubkey comes from signed entrypoint parameters, and the signature
+    /// verification proves the user has the corresponding private key.
     #[external("private")]
-    fn uninstall(pubkey_index: Field) {
-        debug_log("[EcdsaK256Module] uninstall...");
-        let sender = self.msg_sender().unwrap();
-        
-        debug_log_format("uninstall.sender (account): {}", [sender.to_field()]);
-        debug_log_format("uninstall.pubkey_index: {}", [pubkey_index]);
+    fn install_and_validate(pub_key_x: [u8; 32], pub_key_y: [u8; 32], outer_hash: Field) -> bool {
+        debug_log("[EcdsaK256Module] install_and_validate...");
+        let sender = self.context.msg_sender().unwrap();
 
-        // Get the storage slot from the Owned wrapper.
-        // This is the slot that PrivateImmutable uses internally.
-        let owned = self.storage.index_to_public_keys.at(pubkey_index);
-        let storage_slot = owned.get_storage_slot();
-        debug_log_format("uninstall.storage_slot: {}", [storage_slot]);
+        debug_log_format("install_and_validate.sender (account): {}", [sender.to_field()]);
 
-        // Retrieve the note using the same approach as PrivateImmutable.get_note() internally:
-        // Call get_note(context, owner, storage_slot) - this returns (RetrievedNote, NoteHashRead)
-        // which we need for destroy_note_unsafe.
-        let (retrieved_note, note_hash_for_read_request): (RetrievedNote<EcdsaPublicKeyNote>, NoteHashRead)
-            = get_note(self.context, Option::some(sender), storage_slot);
+        // 1. Install at index 0 (setup always uses index 0)
+        let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
+        self.storage.index_to_public_keys.at(0).at(sender).initialize(pubkey_note).deliver(
+            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+        );
 
-        debug_log("uninstall: get_note succeeded, destroying note...");
+        debug_log("[EcdsaK256Module] install done, validating...");
 
-        // Nullify the note (emits a nullifier, making the key unusable)
-        destroy_note_unsafe(self.context, retrieved_note, note_hash_for_read_request);
+        // 2. Load witness for signature
+        // Safety: witness validated below by signature verification
+        let ecdsa_witness: EcdsaAuthWitness = unsafe { get_ecdsa_auth_witness(outer_hash) };
 
-        debug_log("[EcdsaK256Module] uninstall done");
+        // 3. Validate using the pubkey we're installing (NOT from storage)
+        // This is safe because:
+        // - The pubkey came from entrypoint_setup parameters (signed by user)
+        // - We're installing this exact key
+        // - Signature verification proves user has the private key
+        validate_signature(pubkey_note, outer_hash, ecdsa_witness.signature)
     }
 
     /// Validate a signature by reading the public key from storage.
@@ -128,9 +129,8 @@ contract EcdsaK256Module {
         debug_log_format("validate.storage_slot (Owned): {}", [storage_slot]);
 
         // Read the public key from storage.
-        // This will fail if:
-        // - The key was never installed at this index
-        // - The key was uninstalled (note nullified)
+        // This will fail if the key was never installed at this index.
+        // Note: Keys cannot be uninstalled - see storage comment.
         let public_key = self.storage.index_to_public_keys.at(ecdsa_witness.pubkey_index).at(sender).get_note();
 
         debug_log("calling validate_signature...");
@@ -223,29 +223,9 @@ contract EcdsaK256Module {
         self.storage.index_to_public_keys.at(pubkey_index).at(account).view_note()
     }
 
-    /// Check if a public key at the given index has been uninstalled (nullified).
-    /// 
-    /// ## Parameters
-    /// - `account`: The account address that owns the public key.
-    /// - `pubkey_index`: The index of the public key to check.
-    /// 
-    /// ## Returns
-    /// - `true` if the public key has been uninstalled, `false` otherwise.
-    #[external("utility")]
-    unconstrained fn is_uninstalled(account: AztecAddress, pubkey_index: Field) -> pub bool {
-        debug_log_format("is_uninstalled.account: {}", [account.to_field()]);
-        debug_log_format("is_uninstalled.pubkey_index: {}", [pubkey_index]);
-
-        let is_initialized = self.storage.index_to_public_keys.at(pubkey_index).at(account).is_initialized();
-        debug_log_format("is_uninstalled.is_initialized: {}", [is_initialized.to_field()]);
-        assert(is_initialized, "Public key is not initialized");
-
-        let storage_slot = self.storage.index_to_public_keys.at(pubkey_index).get_storage_slot();
-        debug_log_format("is_uninstalled.storage_slot: {}", [storage_slot]);
-        let nullifier_exists = is_note_nullified(storage_slot, account);
-        debug_log_format("is_uninstalled.nullifier_exists: {}", [nullifier_exists.to_field()]);
-        nullifier_exists
-    }
+    // NOTE: is_uninstalled has been removed.
+    // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+    // See private-state-security-analysis.md for details.
 
     #[contract_library_method]
     fn compare_pubkeys(pubkey_note: EcdsaPublicKeyNote, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> bool {

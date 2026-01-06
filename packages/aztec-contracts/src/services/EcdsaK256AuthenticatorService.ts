@@ -283,34 +283,10 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     }
   }
 
-  async isUninstalled(
-    accountAddress: AztecAddress,
-    pubkeyIndex: bigint,
-    authenticatorAddress?: AztecAddress,
-  ): Promise<boolean> {
-    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-    try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.ecdsaK256Module,
-      )
-      const contract = EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+  // NOTE: isUninstalled has been removed.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 
-      const result: boolean = await contract.methods
-        .is_uninstalled(accountAddress, pubkeyIndex)
-        .simulate({
-          from: accountAddress,
-        })
-      return result
-    } catch (error) {
-      console.error("Error checking if pubkey is uninstalled via EcdsaK256 service:", error)
-      return false
-    }
-  }
   // ========================
   // Contract Call Methods
   // ========================
@@ -348,31 +324,9 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     return contract.methods.install(xArray, yArray, pubkeyIndex).request()
   }
 
-  /**
-   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
-   *
-   * @param authenticatorAddress - The authenticator module address
-   * @param pubkeyIndex - The index of the pubkey to uninstall
-   * @returns ExecutionPayload for the uninstall call
-   */
-  public async getUninstallCall(
-    pubkeyIndex: bigint,
-    authenticatorAddress?: AztecAddress,
-  ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.ecdsaK256Module,
-    )
-    const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
-
-    return contract.methods.uninstall(pubkeyIndex).request()
-  }
+  // NOTE: getUninstallCall has been removed.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 }
 
 /**

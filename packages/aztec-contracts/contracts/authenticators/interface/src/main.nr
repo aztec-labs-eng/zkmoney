@@ -17,6 +17,10 @@ pub contract Authenticator {
     #[external("private")]
     fn validate(outer_hash: Field) -> bool {}
 
+    /// Combined install + validate for setup entrypoints.
+    /// Saves one kernel call (~107k gates) by installing at index 0 and validating in one call.
     #[external("private")]
-    fn validate_lazy(outer_hash: Field) -> bool {}
+    fn install_and_validate(pub_key_x: [u8; 32], pub_key_y: [u8; 32], outer_hash: Field) -> bool {}
+
+    // NOTE: validate_lazy has been removed as part of the nuke-lazy refactor.
 }

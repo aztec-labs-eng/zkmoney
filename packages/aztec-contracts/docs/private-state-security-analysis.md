@@ -48,10 +48,11 @@ spent.
 | Proof Type               | Constrained? | Mechanism                                 |
 | ------------------------ | ------------ | ----------------------------------------- |
 | Note exists              | ✅ Yes       | Merkle membership proof in note hash tree |
+| Note does NOT exist      | ❌ No        | Same problems as nullifier non-membership |
 | Nullifier exists         | ✅ Yes       | Merkle membership proof in nullifier tree |
 | Nullifier does NOT exist | ❌ No        | See explanation below                     |
 
-**Key insight**: You cannot constrain "this nullifier doesn't exist" for two reasons:
+**Key insight**: You cannot constrain "this nullifier doesn't exist" for several reasons:
 
 1. **ZK circuits can't prove failure**: A membership proof works by providing a valid Merkle path.
    If the nullifier doesn't exist, you can't provide a path. But the circuit can't distinguish
@@ -61,6 +62,17 @@ spent.
 2. **Tree changes between proof and inclusion**: Even if you could prove non-membership at block N,
    by the time your transaction is included (block N+k), someone else might have added that
    nullifier. Your "doesn't exist" proof becomes stale.
+
+3. **Private functions read from historical state**: A private function always reads from a tree
+   root of some _previous_ block, not the current one. After you submit your tx, it will end up
+   somewhere in the middle of a block, and there will have been other txs earlier in that block. A
+   private function cannot see the nullifiers that were emitted earlier in the block, so it cannot
+   be sure that someone hasn't already used that nullifier earlier in the same block.
+
+4. **Transaction ordering uncertainty**: Even if you're in cahoots with the sequencer and get
+   included as the first tx in a block (reading from the previous block's nullifier tree root), a
+   private function cannot be _sure_ where your tx will end up. The sequencer could reorder, or
+   network conditions could change. This edge case doesn't help because you can't rely on it.
 
 ### Why Membership Proofs Work But Non-Membership Doesn't
 
@@ -91,6 +103,63 @@ INVALID! Because:
 - By block N+5, X exists
 - Your proof is stale/wrong
 ```
+
+### Counter-Argument: "But Only I Can Emit This Nullifier"
+
+**Question**: If I'm the only one who knows the `nsk` (nullifier secret key), and therefore the only
+one who can emit a specific nullifier, why do I need to worry about non-membership proofs becoming
+stale? If it doesn't exist now and I'm not emitting it, it won't exist when my tx lands.
+
+**Answer**: You're correct _in practice_, but the protocol cannot verify this claim:
+
+1. **The circuit doesn't know you're the only emitter**: The ZK circuit is general-purpose. It has
+   no way to verify your claim that "only I can emit this nullifier." Even if it's logically true
+   (because you control `nsk`), there's no constraint that proves it.
+
+2. **Protocol must be designed for the general case**: The kernel circuit validates all nullifier
+   read requests against a historical tree root. It cannot special-case "trust the prover's claim
+   that they're the only one who could emit this."
+
+3. **Simply not implemented**: Aztec's protocol does not expose a
+   `push_nullifier_non_membership_request` function. The only constrained nullifier check is
+   `push_nullifier_read_request` which proves _existence_. Non-membership proofs would require:
+   - A different circuit structure (indexed Merkle tree non-membership)
+   - Validation against _current_ state (not historical)
+   - Which is impossible in private execution (you don't know current state)
+
+### How the Kernel Enforces This
+
+The private kernel reset circuit validates nullifier read requests in `reset_output_validator.nr`:
+
+```noir
+// From aztec-packages/noir-projects/noir-protocol-circuits/.../reset_output_validator.nr
+fn validate_validation_requests(...) {
+    let tree_snapshots = self.previous_kernel.constants.anchor_block_header.state.partial;
+
+    // nullifier_read_requests validated against HISTORICAL root
+    ReadRequestValidator {
+        read_requests: validation_requests.nullifier_read_requests,
+        tree_root: tree_snapshots.nullifier_tree.root,  // ← anchor block's root
+        // ...
+    }.validate();
+}
+```
+
+Key points:
+
+1. **Historical root**: The `tree_root` comes from
+   `anchor_block_header.state.partial.nullifier_tree.root` — this is a snapshot from a previous
+   block, not the current state.
+
+2. **Only membership is validated**: `validate_settled_read_requests` performs a Merkle membership
+   check (`check_membership`). There is no non-membership validation path.
+
+3. **Membership against historical root is safe**: Because the nullifier tree is append-only, if a
+   nullifier existed at the anchor block, it still exists now. The historical proof remains valid.
+
+4. **Non-membership would be unsafe**: If you proved "X not in tree at anchor block," by the time
+   your tx is included, X might have been added. The protocol avoids this by simply not implementing
+   it.
 
 ### How `push_nullifier_read_request` Works
 
@@ -505,17 +574,132 @@ But:
 4. **Account ivsk unlikely to be shared**: Unlike app ivsks, account ivsk has no reason to be shared
    with third parties
 
-### Open Questions
+---
 
-1. Are there any public functions that would be valuable for an attacker to call using a "disabled"
-   authenticator? => public token balance? but our wallet will be designed to have user have public
-   balance by auto-shielding. some registration at identity/email? voting? what if the account is
-   admin of a important contract ( admin methods are typically public )?
+## Final Decision: No-Disable Approach
 
-2. Should we document the theoretical attack and explicitly accept the risk?
+After analyzing the fundamental limitations of private state verification (the "devil's proof"
+problem), we've decided to **remove the disable feature entirely** rather than provide a false sense
+of security.
 
-3. For high-security accounts, should we offer a `PrivateMutable` option (expensive but guaranteed
-   fresh)?
+### Rationale
+
+The core problem: to verify "authenticator is enabled," we need to prove "disable nullifier doesn't
+exist," which is impossible in private execution. Any "disable" feature would be bypassable by an
+attacker with sufficient key access, giving users false confidence.
+
+### What We Support
+
+```
+Obsidion accounts support:
+✅ Multiple authenticators and signing keys
+✅ Adding new authenticators at any time
+❌ Disabling/revoking authenticators (not supported)
+```
+
+### Security Model
+
+| Attacker Has             | What They Can Do                                           | Severity    |
+| ------------------------ | ---------------------------------------------------------- | ----------- |
+| Signing key only         | Sign messages, but can't construct proofs (no note access) | 🟢 Low      |
+| Signing key + ivsk       | Sign + find notes, construct proofs, but can't nullify     | 🟡 Medium   |
+| Signing key + ivsk + nsk | Full control over account                                  | 🔴 Critical |
+
+**Key insight**: Without `nsk`, an attacker cannot spend funds or perform any action requiring
+nullification. The damage is limited to:
+
+- Calling public functions as the user (voting, public state interactions)
+- Creating new notes (spam/griefing)
+- Potential reputation damage if account is tied to identity
+
+### User Education Requirements
+
+Users MUST understand:
+
+1. **Never share ivsk or app-siloed ivsk for account/module contracts**
+
+   - Unlike app ivsks (for tokens, DEXs), account/module ivsks give attackers the ability to read
+     authenticator state and construct proofs
+   - Treat account ivsk with the same care as a seed phrase
+
+2. **Minimize public executions**
+
+   - Public function calls leak privacy and expand the attack surface
+   - Wallet UI should show a warning popup before any public method call: _"This action will be
+     visible on-chain and may leak privacy. Continue?"_
+   - Design apps to use private execution wherever possible (e.g., auto-shielding)
+
+3. **Full account migration on incident**
+
+   - If signing key or authenticator is compromised, user MUST migrate entire account
+   - No partial recovery is possible
+   - Create new account → transfer all assets → abandon old account
+   - This is similar to seed phrase compromise in traditional wallets
+
+### Required Testing
+
+We MUST have comprehensive tests verifying that `ivsk` and `nsk` actually serve as defense layers:
+
+```
+Test Suite: Key Compromise Scenarios
+├── test_signing_key_only_cannot_construct_proof()
+│   └── Verify: attacker with only signing key cannot execute any transaction
+├── test_signing_key_plus_ivsk_cannot_spend()
+│   └── Verify: attacker can construct proofs but token transfers fail (no nsk)
+├── test_signing_key_plus_ivsk_public_function_access()
+│   └── Verify: attacker CAN call public functions (document this risk)
+├── test_malicious_authenticator_upgrade()
+│   └── Verify: upgraded authenticator without ivsk cannot access account state
+├── test_buggy_authenticator_isolation()
+│   └── Verify: authenticator bugs don't leak ivsk or nsk
+└── test_full_compromise_vs_partial()
+    └── Verify: clear difference in capabilities between partial and full key compromise
+```
+
+### User-Facing Documentation
+
+```markdown
+## Authenticator Security
+
+Obsidion accounts support multiple authenticators and signing keys for flexible authentication.
+**Disabling authenticators is not supported** due to fundamental limitations in private blockchain
+verification.
+
+### If You Suspect Compromise
+
+**Your funds are safe if the attacker doesn't have your nullifier secret key (nsk).**
+
+However, you should immediately:
+
+1. Create a new Obsidion account
+2. Transfer all assets to the new account
+3. Stop using the compromised account
+
+### Key Hierarchy
+
+| Key                      | If Compromised Alone                      | Action              |
+| ------------------------ | ----------------------------------------- | ------------------- |
+| Signing key              | Cannot do damage (can't construct proofs) | Rotate if possible  |
+| Signing key + ivsk       | Limited damage (can't spend funds)        | Migrate account     |
+| All keys (including nsk) | Full control                              | Migrate immediately |
+
+**Important**: Never share your account's `ivsk` with anyone or any application. Unlike app-specific
+viewing keys, your account's viewing key enables attackers to construct proofs using your
+authenticators.
+```
+
+### Why This Is Acceptable
+
+1. **Honest security model**: No false sense of security from a "disable" button that doesn't
+   actually protect against sophisticated attackers
+
+2. **Defense in depth**: Key hierarchy (signing key → ivsk → nsk) provides meaningful security
+   layers
+
+3. **Industry precedent**: Similar to how seed phrase compromise requires full wallet migration in
+   traditional crypto wallets
+
+4. **Simplicity**: Fewer code paths, fewer potential bugs, clearer mental model for users
 
 ---
 
