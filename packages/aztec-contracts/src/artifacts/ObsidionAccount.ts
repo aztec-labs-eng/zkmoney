@@ -110,19 +110,19 @@ export class ObsidionAccountContract extends ContractBase {
   }
 
   public static get storage(): ContractStorageLayout<
-    "enabled_authenticators" | "lazy_mode_enabled" | "intents_hashes"
+    "enabled_authenticators" | "is_initialized" | "intents_hashes"
   > {
     return {
       enabled_authenticators: {
         slot: new Fr(1n),
       },
-      lazy_mode_enabled: {
+      is_initialized: {
         slot: new Fr(2n),
       },
       intents_hashes: {
         slot: new Fr(3n),
       },
-    } as ContractStorageLayout<"enabled_authenticators" | "lazy_mode_enabled" | "intents_hashes">
+    } as ContractStorageLayout<"enabled_authenticators" | "is_initialized" | "intents_hashes">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
@@ -272,6 +272,10 @@ export class ObsidionAccountContract extends ContractBase {
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+
+    /** upgrade_contract(new_contract_class_id: field) */
+    upgrade_contract: ((new_contract_class_id: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) &

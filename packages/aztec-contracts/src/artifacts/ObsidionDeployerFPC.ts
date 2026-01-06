@@ -133,7 +133,7 @@ export class ObsidionDeployerFPCContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** entrypoint(app_payload: struct, fee_payload: struct, cancellable: boolean) */
+    /** entrypoint(app_payload: struct, fee_payment_method: integer, cancellable: boolean) */
     entrypoint: ((
       app_payload: {
         function_calls: {
@@ -141,21 +141,12 @@ export class ObsidionDeployerFPCContract extends ContractBase {
           function_selector: FunctionSelectorLike
           target_address: AztecAddressLike
           is_public: boolean
+          hide_msg_sender: boolean
           is_static: boolean
         }[]
         tx_nonce: FieldLike
       },
-      fee_payload: {
-        function_calls: {
-          args_hash: FieldLike
-          function_selector: FunctionSelectorLike
-          target_address: AztecAddressLike
-          is_public: boolean
-          is_static: boolean
-        }[]
-        tx_nonce: FieldLike
-        is_fee_payer: boolean
-      },
+      fee_payment_method: bigint | number,
       cancellable: boolean,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -196,8 +187,16 @@ export class ObsidionDeployerFPCContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** public_dispatch(selector: field) */
+    public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+
+    /** upgrade_contract(new_contract_class_id: field) */
+    upgrade_contract: ((new_contract_class_id: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) &

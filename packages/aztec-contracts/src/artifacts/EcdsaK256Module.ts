@@ -108,16 +108,23 @@ export class EcdsaK256ModuleContract extends ContractBase {
   public static get artifactForPublic(): ContractArtifact {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
-  public static get storage(): ContractStorageLayout<"index_to_public_keys"> {
+
+  public static get storage(): ContractStorageLayout<"admin" | "index_to_public_keys"> {
     return {
-      index_to_public_keys: {
+      admin: {
         slot: new Fr(1n),
       },
-    } as ContractStorageLayout<"index_to_public_keys">
+      index_to_public_keys: {
+        slot: new Fr(2n),
+      },
+    } as ContractStorageLayout<"admin" | "index_to_public_keys">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
+    /** constructor() */
+    constructor: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+
     /** get_latest_pubkey_index(account: struct) */
     get_latest_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -145,6 +152,14 @@ export class EcdsaK256ModuleContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** install_and_validate(pub_key_x: array, pub_key_y: array, outer_hash: field) */
+    install_and_validate: ((
+      pub_key_x: (bigint | number)[],
+      pub_key_y: (bigint | number)[],
+      outer_hash: FieldLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((
       message_ciphertext: FieldLike[],
@@ -163,6 +178,10 @@ export class EcdsaK256ModuleContract extends ContractBase {
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+
+    /** upgrade_contract(new_contract_class_id: field) */
+    upgrade_contract: ((new_contract_class_id: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) &

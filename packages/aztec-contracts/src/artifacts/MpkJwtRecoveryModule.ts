@@ -239,5 +239,9 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
       email_registry_address: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
+
+    /** upgrade_contract(new_contract_class_id: field) */
+    upgrade_contract: ((new_contract_class_id: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
   }
 }

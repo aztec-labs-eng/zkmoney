@@ -109,22 +109,21 @@ export class WebauthnModuleContract extends ContractBase {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
-  public static get storage(): ContractStorageLayout<"public_keys" | "pubkey_index"> {
+  public static get storage(): ContractStorageLayout<"index_to_public_keys" | "admin"> {
     return {
-      public_keys: {
+      index_to_public_keys: {
         slot: new Fr(1n),
       },
-      pubkey_index: {
+      admin: {
         slot: new Fr(2n),
       },
-    } as ContractStorageLayout<"public_keys" | "pubkey_index">
+    } as ContractStorageLayout<"index_to_public_keys" | "admin">
   }
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
-    /** assert_pubkey_not_nullified(id: field) */
-    assert_pubkey_not_nullified: ((id: FieldLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
+    /** constructor() */
+    constructor: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** get_latest_pubkey_index(account: struct) */
     get_latest_pubkey_index: ((account: AztecAddressLike) => ContractFunctionInteraction) &
@@ -153,8 +152,12 @@ export class WebauthnModuleContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** is_nullified(id: field) */
-    is_nullified: ((id: FieldLike) => ContractFunctionInteraction) &
+    /** install_and_validate(pub_key_x: array, pub_key_y: array, outer_hash: field) */
+    install_and_validate: ((
+      pub_key_x: (bigint | number)[],
+      pub_key_y: (bigint | number)[],
+      outer_hash: FieldLike,
+    ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
@@ -176,16 +179,12 @@ export class WebauthnModuleContract extends ContractBase {
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
-    /** uninstall(pubkey_index: field) */
-    uninstall: ((pubkey_index: FieldLike) => ContractFunctionInteraction) &
+    /** upgrade_contract(new_contract_class_id: field) */
+    upgrade_contract: ((new_contract_class_id: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** validate_lazy(outer_hash: field) */
-    validate_lazy: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
   }
 }
