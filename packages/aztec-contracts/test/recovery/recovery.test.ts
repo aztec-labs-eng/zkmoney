@@ -9,6 +9,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 
 import {
+  AuthenticatorStatus,
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
   ObsidionWalletTest,
@@ -96,7 +97,7 @@ const MAX_EXPIRY = 10000n // 10000 seconds
 
 // Store installArgs at module level for use in propose test
 let storedInstallArgs: RecoveryInstallArgs
-let storedRecoveryIndex: Fr
+let storedRecoveryIndex: bigint
 let secondEcdsaAuthenticatorContract: EcdsaK256ModuleContract
 
 async function computeEmailHash(email: string): Promise<Fr> {
@@ -277,7 +278,7 @@ describe("E2E Recovery Module Tests", () => {
         obsidionAccount.getAddress(),
       )
       console.log("Recovery index:", recoveryIndex.toString())
-      expect(recoveryIndex.toBigInt()).toBe(0n)
+      expect(recoveryIndex).toBe(0n)
     })
   })
 
@@ -313,7 +314,7 @@ describe("E2E Recovery Module Tests", () => {
       )
 
       // Store for propose test
-      storedRecoveryIndex = new Fr(recoveryIndex.toBigInt())
+      storedRecoveryIndex = recoveryIndex
 
       // Deploy a second authenticator for recovery target
       secondEcdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
@@ -365,10 +366,10 @@ describe("E2E Recovery Module Tests", () => {
       expect(contractInstance).toBeDefined()
 
       // verify module enabling and installation.
-      const isModuleEnabled = await obsidionAccount.isAuthenticatorValid(
+      const authStatus = await obsidionAccount.getAuthenticatorStatus(
         recoveryModuleContract.address,
       )
-      expect(isModuleEnabled).toBe(true)
+      expect(authStatus).toBe(AuthenticatorStatus.ENABLED)
 
       // Verify recovery note was installed with correct values
       const recoveryNote: RecoveryNote = await recoveryModuleService.getRecoveryNote(
@@ -474,7 +475,7 @@ describe("E2E Recovery Module Tests", () => {
         const latestIndex = await mod.methods
           .get_latest_recovery_index(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
-        const wrongEmailRecoveryIndex = new Fr(latestIndex)
+        const wrongEmailRecoveryIndex = latestIndex
 
         console.log("  wrongEmailRecoveryIndex:", wrongEmailRecoveryIndex.toString())
 
@@ -683,11 +684,11 @@ describe("E2E Recovery Module Tests", () => {
         expect(txReceipt.status).toBe(TxStatus.SUCCESS)
 
         // Verify the new authenticator is now enabled on the account
-        const isNewAuthEnabled = await obsidionAccount.isAuthenticatorValid(
+        const authStatus = await obsidionAccount.getAuthenticatorStatus(
           secondEcdsaAuthenticatorContract.address,
         )
-        console.log("New authenticator enabled:", isNewAuthEnabled)
-        expect(isNewAuthEnabled).toBe(true)
+        console.log("New authenticator enabled:", authStatus)
+        expect(authStatus).toBe(AuthenticatorStatus.ENABLED)
 
         // Verify the recovery note data is still accessible
         // (it should exist but the install args contain the new auth info)
@@ -725,7 +726,7 @@ describe("E2E Recovery Module Tests", () => {
         const latestIndex = await mod.methods
           .get_latest_recovery_index(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
-        const earlyExecRecoveryIndex = new Fr(latestIndex)
+        const earlyExecRecoveryIndex = latestIndex
 
         console.log("  earlyExecRecoveryIndex:", earlyExecRecoveryIndex.toString())
 
@@ -842,7 +843,7 @@ describe("E2E Recovery Module Tests", () => {
         const latestIndex = await mod.methods
           .get_latest_recovery_index(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
-        const expiryTestRecoveryIndex = new Fr(latestIndex)
+        const expiryTestRecoveryIndex = latestIndex
 
         console.log("  expiryTestRecoveryIndex:", expiryTestRecoveryIndex.toString())
 
@@ -949,7 +950,7 @@ describe("E2E Recovery Module Tests", () => {
 
   describe.skip("Recovery Cancellation", () => {
     // Store recovery index for cancellation tests
-    let cancelTestRecoveryIndex: Fr
+    let cancelTestRecoveryIndex: bigint
 
     it(
       "installs new recovery note for cancellation test",
@@ -959,7 +960,7 @@ describe("E2E Recovery Module Tests", () => {
         const latestIndex = await mod.methods
           .get_latest_recovery_index(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
-        cancelTestRecoveryIndex = new Fr(latestIndex)
+        cancelTestRecoveryIndex = latestIndex
 
         console.log("=== Install Note for Cancellation Test ===")
         console.log("  cancelTestRecoveryIndex:", cancelTestRecoveryIndex.toString())

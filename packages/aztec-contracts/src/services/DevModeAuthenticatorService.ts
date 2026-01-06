@@ -165,18 +165,18 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
 
   /**
    * Get the next available pubkey index from the authenticator module.
-   * DevModule doesn't track pubkeys, so this always returns 1.
+   * DevModule doesn't track pubkeys, so this always returns 0.
    *
    * @param accountAddress - The account address for which to get the pubkey index
    * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns The next available pubkey index (always 1 for DevModule)
+   * @returns The next available pubkey index (always 0 for DevModule)
    */
   public async getLatestPubkeyIndex(
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr> {
-    // DevModule doesn't track pubkeys, always return 1
-    return new Fr(1)
+  ): Promise<bigint> {
+    // DevModule doesn't track pubkeys, always return 0
+    return 0n
   }
 
   /**
@@ -194,7 +194,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     pubkeyX: Buffer,
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
-  ): Promise<Fr | undefined> {
+  ): Promise<bigint | undefined> {
     // DevModule doesn't track pubkeys
     return undefined
   }
@@ -216,7 +216,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
   public async getInstallCall(
     pubkeyX: Buffer,
     pubkeyY: Buffer,
-    pubkeyIndex: Fr,
+    pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
     const targetAddress = authenticatorAddress ?? this.devModuleAddress
@@ -240,34 +240,9 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     return contract.methods.install(xArray, yArray, pubkeyIndex).request()
   }
 
-  /**
-   * Create an uninstall call payload to uninstall a pubkey from the authenticator module.
-   * DevModule has a no-op uninstall.
-   *
-   * @param pubkeyIndex - The index of the pubkey to uninstall
-   * @param authenticatorAddress - Optional: defaults to service's current module address
-   * @returns ExecutionPayload for the uninstall call
-   */
-  public async getUninstallCall(
-    pubkeyIndex: Fr,
-    authenticatorAddress?: AztecAddress,
-  ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.devModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule)
-    const contract = await DevModuleContract.at(targetAddress, artifact, this.wallet)
-
-    return contract.methods.uninstall(pubkeyIndex.toBigInt()).request()
-  }
+  // NOTE: getUninstallCall has been removed.
+  // Uninstalling (revoking) keys is not supported due to the "devil's proof" problem.
+  // See private-state-security-analysis.md for details.
 }
 
 export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthenticatorServiceStorage {

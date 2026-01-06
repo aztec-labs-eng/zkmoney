@@ -6,19 +6,16 @@ import {
 } from "../services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { publishContractClass, publishInstance } from "@aztec/aztec.js/deployment"
+import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { AUTH_TYPE } from "../utils/types.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { createPXE as createPXEServer } from "@aztec/pxe/server"
-import {
-  ObsidionAccount,
-  ObsidionAuthenticatorInterface,
-  ObsidionAccountContractManager,
-  ValidationMode,
-} from "../obsidion/index.js"
+import { ObsidionAccount } from "./ObsidionAccount.js"
+import { ObsidionAuthenticatorInterface } from "./authenticators/index.js"
+import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -43,6 +40,12 @@ export type GetObsidionAccountWalletOptions = {
   completeAddress?: CompleteAddress
   register?: boolean
 }
+
+/**
+ * Default constant salt for account address derivation.
+ * After nuke-lazy refactor, salt is no longer derived from authenticator + pubkey.
+ */
+export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
 
 /**
  * ObsidionWallet is a wallet that can be used to interact with the Obsidion protocol.
@@ -146,7 +149,14 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  // Todo: add create account methods
+  /**
+   * Create a new Obsidion account.
+   *
+   * After nuke-lazy refactor:
+   * - Uses constant salt (DEFAULT_ACCOUNT_SALT)
+   * - Sets pubkeyIndex to 0 for first tx (setup entrypoint)
+   * - Account is initialized on first tx via entrypoint_setup
+   */
   async createObsidionAccount(
     secretKey: Fr,
     authenticator: ObsidionAuthenticatorInterface,
@@ -154,7 +164,9 @@ export class ObsidionWallet extends BaseWallet {
   ) {
     const { updateStatus } = options ?? {}
     updateStatus?.(`Crafting account...`)
-    const salt = await authenticator.getSalt()
+
+    // Use constant salt
+    const salt = DEFAULT_ACCOUNT_SALT
 
     console.log("Creating obsidion account with params:", {
       secretKey: secretKey.toString(),
@@ -172,9 +184,8 @@ export class ObsidionWallet extends BaseWallet {
 
     console.log("accountContractManager address: ", accountContractManager.address.toString())
 
-    // Create initial validation mode in lazy mode since we're creating with the original authenticator
-    const classId = (await accountContractManager.getContractClassId()).originalClassId
-    authenticator.setValidationMode(ValidationMode.lazy(classId))
+    // Set pubkey index to 0 for first tx (setup entrypoint installs at index 0)
+    authenticator.setPubkeyIndex(0n)
 
     // Instantiate ObsidionAccountWalletWithKey
     const obsidionAccount = new ObsidionAccount(
@@ -191,9 +202,16 @@ export class ObsidionWallet extends BaseWallet {
     return obsidionAccount
   }
 
+  /**
+   * Get an existing Obsidion account wallet.
+   *
+   * After nuke-lazy refactor:
+   * - Uses provided salt (or queries should be done externally)
+   * - Queries isInitialized to determine setup vs normal mode
+   */
   public async getObsidionAccountWallet(
     secretKey: Fr,
-    salt: Salt, // now this is init arg hash but still called salt
+    salt: Salt,
     authenticator: ObsidionAuthenticatorInterface,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
@@ -217,10 +235,9 @@ export class ObsidionWallet extends BaseWallet {
     const compAddress =
       options.completeAddress ?? (await accountContractManager.getCompleteAddress())
 
-    // Create initial validation mode in lazy mode since we're assuming original authenticator
-    // If a different authenticator is being used, call switchAuthenticator() on the returned account
-    const classId = (await accountContractManager.getContractClassId()).originalClassId
-    authenticator.setValidationMode(ValidationMode.lazy(classId))
+    // Default pubkeyIndex to 0 - caller should use switchAuthenticator() to query actual state
+    // which will set the correct pubkeyIndex based on on-chain state
+    authenticator.setPubkeyIndex(0n)
 
     const obsidionAccount = new ObsidionAccount(
       this,
