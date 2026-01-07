@@ -171,7 +171,7 @@ impl Payload {
         recovery_module_address: AztecAddress,
         is_first_call_setup: bool,
         account_address: AztecAddress,
-    ) {
+    ) -> AztecAddress {
         debug_log("[Payload] execute_recovery...");
         debug_log_format("recovery_module_address: {}", [recovery_module_address.to_field()]);
         debug_log_format("is_first_call_setup: {}", [is_first_call_setup as Field]);
@@ -207,7 +207,8 @@ impl Payload {
             load(self.function_calls[enable_authenticator_call_index].args_hash) 
         };
         let authenticator_address = AztecAddress::from_field(args[0]);
-        ObsidionAccount::at(context.this_address()).enable_authenticator(authenticator_address).call(context);
+        // ObsidionAccount::at(context.this_address()).enable_authenticator(authenticator_address).call(context);
+        // enable_authenticator(self.storage, authenticator_address);
 
         // Validate the new authmod address and install pubkey
         let install_call_index = base_call_index + 2;
@@ -224,6 +225,8 @@ impl Payload {
         }
         let pubkey_index = args[64];
         Authenticator::at(new_authmod_address).install(pub_key_x, pub_key_y, pubkey_index).call(context);
+
+        authenticator_address
     }
 }
 

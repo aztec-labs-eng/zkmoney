@@ -37,6 +37,8 @@ import {
   setupFetchInterceptor,
   restoreFetch,
   setupTest,
+  profileTxRequest,
+  shouldProfile,
 } from "../utils/index.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
 import {
@@ -445,6 +447,11 @@ describe("E2E Recovery Module Tests", () => {
       })
       console.log("  capsules count:", txRequest.capsules.length)
 
+      // Profile if enabled
+      if (shouldProfile()) {
+        await profileTxRequest(pxe, txRequest, "entrypoint_propose_recovery")
+      }
+
       console.log("\nProving and sending propose recovery tx...")
 
       // Prove and send the transaction
@@ -665,6 +672,11 @@ describe("E2E Recovery Module Tests", () => {
           "  functionSelector:",
           txRequest.firstCallArgsHash.toString().substring(0, 10) + "...",
         )
+
+        // Profile if enabled
+        if (shouldProfile()) {
+          await profileTxRequest(pxe, txRequest, "entrypoint_execute_recovery")
+        }
 
         console.log("\nProving and sending execute recovery tx...")
 
