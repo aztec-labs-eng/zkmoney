@@ -1,6 +1,5 @@
 import express from "express"
-import { readFileSync } from "fs"
-import { ContractInfoByVersion } from "../index.js"
+import registryRouter from "./routes/registry.js"
 
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
 // rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry/
@@ -9,20 +8,20 @@ function serve() {
   // Start Express server
   const app = express()
 
-  // Endpoint to expose the contract address
-  app.get(`/*`, (req, res) => {
-    // fetch deployed contracts from deployed-contracts.json
-    const deployedContracts = JSON.parse(
-      readFileSync("deployed-contracts.json", "utf8"),
-    ) as ContractInfoByVersion
+  // Middleware to parse JSON request bodies
+  app.use(express.json())
 
-    res.json(deployedContracts)
-  })
+  // Use the registry router
+  app.use("/", registryRouter)
 
   // Start listening on port 8081
   const PORT = 8081
   app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`)
+    console.log(`V1 API: http://localhost:${PORT}/`)
+    console.log(`V2 API: http://localhost:${PORT}/v2`)
+    console.log(`V2 Network API: http://localhost:${PORT}/v2/:network`)
+    console.log(`V2 Verify Artifact API: POST http://localhost:${PORT}/v2/verify-artifact`)
   })
 }
 

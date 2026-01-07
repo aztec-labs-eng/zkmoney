@@ -48,6 +48,7 @@ app.use(async (req, res, next) => {
 })
 
 // POST endpoint to store contract artifact
+//  TODO: This is going to need protection?
 app.post("/artifacts", async (req: Request, res: Response) => {
   console.log("")
   console.log("POST endpoint to store contract artifact: ", req.body.name)

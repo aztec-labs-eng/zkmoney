@@ -57,7 +57,9 @@ contract IdentityRegistry {
     // TESTING
     #[external("public")]
     fn set_update_delay(new_delay: u64) {
-        // TODO: include Auth
+        let sender = self.context.msg_sender().unwrap();
+        let admin = self.storage.admin.read();
+        assert(sender == admin, "only admin can upgrade contract");
         self.call(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
             .set_update_delay(new_delay));
     }
@@ -65,6 +67,9 @@ contract IdentityRegistry {
     #[external("public")]
     #[view]
     fn get_update_delay() -> u64 {
+        let sender = self.context.msg_sender().unwrap();
+        let admin = self.storage.admin.read();
+        assert(sender == admin, "only admin can read the update delay");
         // TODO: include auth
         self.view(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
             .get_update_delay())

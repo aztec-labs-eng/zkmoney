@@ -10,84 +10,23 @@ import {
   TESTNET_TIMEOUT,
   AccountEscrowContract,
   ContractService,
-  ContractName,
   ObsidionAccountContract,
   DEFAULT_CONTRACTS,
   TokenService,
   ObsidionWallet,
-  EcdsaR256ModuleContract,
   NodeContractServiceStorage,
 } from "@obsidion/sdk"
 import { getObsidionDeployerFPCWallet } from "../aztec-contracts/dist/services/ObsidionDeployerFPCContractClass.js"
 import dotenv from "dotenv"
-import { computeArtifactHash, computePartialAddress } from "@aztec/stdlib/contract"
-import { type ExtendedViemWalletClient } from "@aztec/ethereum"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
+import { computeArtifactHash } from "@aztec/stdlib/contract"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr, GrumpkinScalar } from "@aztec/foundation/fields"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec/aztec.js/fields"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { deriveKeys } from "@aztec/stdlib/keys"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { DeployContractOptions } from "./address-registry/utils/types.js"
 dotenv.config()
-
-const artifactRegistryURL = "https://registry.obsidion.xyz/artifacts"
-
-type DeployContractOptions = {
-  deployerOfDeployerFPC?: AccountWithSecretKey
-  l1Clients?: ExtendedViemWalletClient
-  uploadArtifacts?: boolean
-  onlyUploadArtifacts?: boolean
-  includes?: Exclude<ContractName, "tokenDripper" | "WETH" | "DAI" | "USDC">[]
-  deployLocalTokens?: boolean
-  tokenAddresses?: {
-    USDC: string
-    DAI: string
-    WETH: string
-    tokenDripper: string
-  }
-}
-
-type ContractAddressByNetwork = {
-  testnet: string
-  mainnet: string
-}
-
-type ContractAddressAndArtifactHash = {
-  address: ContractAddressByNetwork
-  artifactHash: string
-}
-
-type ContractInfo = {
-  obsidionDeployerFPC: {
-    address: ContractAddressByNetwork
-    artifactHash: string
-    signingKey: {
-      testnet: string
-      mainnet: string
-    }
-  }
-  webauthnModule: ContractAddressAndArtifactHash
-  devModule: ContractAddressAndArtifactHash
-  ecdsaR256Module: ContractAddressAndArtifactHash
-  emailRegistry: ContractAddressAndArtifactHash
-  identityRegistry: ContractAddressAndArtifactHash
-  USDC: ContractAddressAndArtifactHash
-  DAI: ContractAddressAndArtifactHash
-  WETH: ContractAddressAndArtifactHash
-  tokenDripper: ContractAddressAndArtifactHash
-  obsidionAccount: {
-    artifactHash: string
-  }
-  accountEscrow: {
-    artifactHash: string
-  }
-}
-
-export type ContractInfoByVersion = {
-  [version: string]: ContractInfo
-}
 
 export async function deployContracts(
   obsidionWallet: ObsidionWallet,
@@ -117,9 +56,6 @@ export async function deployContracts(
   )
   const devModuleArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.devModule,
-  )
-  const ecdsaR256ModuleArtifact = await contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.ecdsaR256Module,
   )
   const escrowArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.accountEscrow,
@@ -158,9 +94,6 @@ export async function deployContracts(
       }
       if (options?.includes?.includes(DEFAULT_CONTRACTS.devModule)) {
         await uploadArtifactsToServer(devModuleArtifact)
-      }
-      if (options?.includes?.includes(DEFAULT_CONTRACTS.ecdsaR256Module)) {
-        await uploadArtifactsToServer(ecdsaR256ModuleArtifact)
       }
       if (options?.includes?.includes(DEFAULT_CONTRACTS.accountEscrow)) {
         await uploadArtifactsToServer(escrowArtifact)
@@ -306,25 +239,25 @@ export async function deployContracts(
     }
   }
 
-  let ecdsaR256ModuleAddress: string
-  if (options?.includes?.includes(DEFAULT_CONTRACTS.ecdsaR256Module)) {
-    try {
-      console.log("Deploying EcdsaR256Module...")
-      const ecdsaR256Module = await EcdsaR256ModuleContract.deploy(
-        obsidionWallet,
-        ecdsaR256ModuleArtifact,
-      )
-        .send({ from: obsidionDeployerFPC.getAddress() })
-        .wait({
-          timeout,
-        })
-      ecdsaR256ModuleAddress = ecdsaR256Module.contract.address.toString() as string
-      console.log("EcdsaR256Module deployed at:", ecdsaR256ModuleAddress)
-    } catch (error) {
-      console.error("Error deploying ecdsa r256 module:", error)
-      throw error
-    }
-  }
+  // let ecdsaR256ModuleAddress: string
+  // if (options?.includes?.includes(DEFAULT_CONTRACTS.ecdsaR256Module)) {
+  //   try {
+  //     console.log("Deploying EcdsaR256Module...")
+  //     const ecdsaR256Module = await EcdsaR256ModuleContract.deploy(
+  //       obsidionWallet,
+  //       ecdsaR256ModuleArtifact,
+  //     )
+  //       .send({ from: obsidionDeployerFPC.getAddress() })
+  //       .wait({
+  //         timeout,
+  //       })
+  //     ecdsaR256ModuleAddress = ecdsaR256Module.contract.address.toString() as string
+  //     console.log("EcdsaR256Module deployed at:", ecdsaR256ModuleAddress)
+  //   } catch (error) {
+  //     console.error("Error deploying ecdsa r256 module:", error)
+  //     throw error
+  //   }
+  // }
 
   // Deploy the identity registry contract
   let identityRegistryAddress: string
