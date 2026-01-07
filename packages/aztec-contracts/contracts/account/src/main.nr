@@ -438,8 +438,10 @@ pub contract ObsidionAccount {
     #[nophasecheck]
     fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_method: u8, cancellable: bool) {
         let (recovery_module_address, is_first_call_setup) = lib_entrypoint_recovery(self.context, self.storage, recovery_payload, fee_method, cancellable);
-        let new_authenticator_address = recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
-        _enable_authenticator(self.storage, new_authenticator_address);
+        let (enable_authenticator, new_authenticator_address) = recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
+        if enable_authenticator {
+            _enable_authenticator(self.storage, new_authenticator_address);
+        }
     }
 
     ////////////////////////////////////////////////////////////////

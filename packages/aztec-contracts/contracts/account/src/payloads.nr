@@ -163,15 +163,15 @@ impl Payload {
     /// Flow:
     /// 1. If `is_first_call_setup`, execute call[0] as setup
     /// 2. Check recovery is executable via recovery module
-    /// 3. Enable the new authenticator on the account
-    /// 4. Install the new public key on the authenticator
+    /// 3. Install the new public key on the authenticator
+    /// (4). Enable the new authenticator on the account if its new.
     pub fn execute_recovery(
         self,
         context: &mut PrivateContext,
         recovery_module_address: AztecAddress,
         is_first_call_setup: bool,
         account_address: AztecAddress,
-    ) -> AztecAddress {
+    ) -> (bool,AztecAddress) {
         debug_log("[Payload] execute_recovery...");
         debug_log_format("recovery_module_address: {}", [recovery_module_address.to_field()]);
         debug_log_format("is_first_call_setup: {}", [is_first_call_setup as Field]);
@@ -201,14 +201,14 @@ impl Payload {
         // Validate the recovery module address
         assert(returned_recovery_module_address.eq(recovery_module_address), "recovery module address mismatch");
 
-        // Enable the new authenticator
+        // see if payloads contains enable_authenticator call
+        // empty => skip enable_authenticator call
+        // non-empty => enable_authenticator call
         let enable_authenticator_call_index = base_call_index + 1;
-        let args: [Field; ENABLED_AUTHENTICATOR_ARGS_LENGTH] = unsafe { 
-            load(self.function_calls[enable_authenticator_call_index].args_hash) 
-        };
-        let authenticator_address = AztecAddress::from_field(args[0]);
-        // ObsidionAccount::at(context.this_address()).enable_authenticator(authenticator_address).call(context);
-        // enable_authenticator(self.storage, authenticator_address);
+        let mut enable_authenticator = false;
+        if !self.function_calls[enable_authenticator_call_index].target_address.is_zero() {
+            enable_authenticator = true;
+        }
 
         // Validate the new authmod address and install pubkey
         let install_call_index = base_call_index + 2;
@@ -226,7 +226,7 @@ impl Payload {
         let pubkey_index = args[64];
         Authenticator::at(new_authmod_address).install(pub_key_x, pub_key_y, pubkey_index).call(context);
 
-        authenticator_address
+        (enable_authenticator, new_authmod_address)
     }
 }
 
