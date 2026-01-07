@@ -136,6 +136,9 @@ export class IdentityRegistryContract extends ContractBase {
     get_address_from_zkID: ((zkID: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
+    /** get_update_delay() */
+    get_update_delay: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+
     /** get_zkID_from_address(address: struct) */
     get_zkID_from_address: ((address: AztecAddressLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
@@ -166,6 +169,10 @@ export class IdentityRegistryContract extends ContractBase {
 
     /** remove_zkID_with_address() */
     remove_zkID_with_address: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+
+    /** set_update_delay(new_delay: integer) */
+    set_update_delay: ((new_delay: bigint | number) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">

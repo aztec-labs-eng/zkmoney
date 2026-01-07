@@ -37,6 +37,12 @@ contract IdentityRegistry {
         addressToZKPassportID: Map<AztecAddress, PublicMutable<Field, Context>, Context>,
     }
 
+    #[external("public")]
+    #[initializer]
+    fn constructor(admin: AztecAddress) {
+        self.storage.admin.write(admin);
+    }
+
     /// Upgradability methods
     #[external("public")]
     fn upgrade_contract(new_contract_class_id: Field) {
@@ -48,10 +54,20 @@ contract IdentityRegistry {
         ));
     }
 
+    // TESTING
     #[external("public")]
-    #[initializer]
-    fn constructor(admin: AztecAddress) {
-        self.storage.admin.write(admin);
+    fn set_update_delay(new_delay: u64) {
+        // TODO: include Auth
+        self.call(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
+            .set_update_delay(new_delay));
+    }
+
+    #[external("public")]
+    #[view]
+    fn get_update_delay() -> u64 {
+        // TODO: include auth
+        self.view(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS)
+            .get_update_delay())
     }
 
     #[external("public")]

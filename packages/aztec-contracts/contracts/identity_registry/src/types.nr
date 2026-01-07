@@ -5,7 +5,7 @@ use dep::aztec::protocol_types::traits::{Deserialize, Serialize};
 
 //compressed evm, 456
 
-pub global VKEY_SIZE: u32 = 115;
+pub global VKEY_SIZE: u32 = 115; //127
 pub global PROOF_SIZE: u32 = 508;
 pub global PUBLIC_INPUT_A_SIZE: u32 = 2;
 pub global PUBLIC_INPUT_B_SIZE: u32 = 2;
