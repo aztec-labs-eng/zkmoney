@@ -484,6 +484,11 @@ export class MpkJwtRecoveryModuleService {
 
     const mod = await this.getModuleContract()
 
+    console.log("[buildExecuteRecoveryTxRequest] Building execute recovery tx...")
+    console.log("  recoveryModuleAddress:", mod.address.toString())
+    console.log("  recoveryIndex:", params.recoveryIndex.toString())
+    console.log("  newAuthenticatorAddress:", params.newAuthenticatorAddress.toString())
+
     const calls: FunctionCall[] = []
 
     // Build the call sequence that matches recovery_payload.nr::execute_recovery():
@@ -491,6 +496,7 @@ export class MpkJwtRecoveryModuleService {
     const isExecPayload = await mod.methods.is_recovery_executable(params.recoveryIndex).request()
     const isExecCall = isExecPayload.calls[0]
     if (isExecCall) {
+      console.log("  Added is_recovery_executable call")
       calls.push(isExecCall)
     }
 

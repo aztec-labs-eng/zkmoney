@@ -224,10 +224,10 @@ flowchart TD
 ### Why this replaced lazy mode
 
 Lazy mode was originally designed for privacy - to avoid publicly deploying the account contract.
-The key insight was that with the "nullifiable private immutable" pattern:
+But as described in 5, by giving up disable/uninstall, we can keep all the states private:
 
-- Enable/disable authenticators = create/nullify private notes
-- Install/uninstall pubkeys = create/nullify private notes
+- Enable authenticators = create private notes
+- Install pubkeys = create private notes
 - **No public states/methods needed at all**
 
 This eliminated the need for public deployment, making lazy mode unnecessary. Setup entrypoints
@@ -241,13 +241,13 @@ The account tracks initialization via `is_initialized` (a `SinglePrivateImmutabl
 - Normal entrypoints implicitly require initialization (via `enabled_authenticators` check)
 - The note is created atomically with authenticator enable and pubkey install
 
-### Salt is constant
+### Salt is now constant
 
 After removing lazy mode, salt is no longer derived from authenticator + pubkeys. All accounts use a
 constant salt (`Fr(1n)`), meaning:
 
 - No salt backup required
-- Address is determined solely by secret key, which is only known to user.
+- Address is determined solely by secret key.
 
 ---
 

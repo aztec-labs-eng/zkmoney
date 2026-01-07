@@ -151,13 +151,14 @@ pub contract MpkJwtRecoveryModule {
 
     #[external("private")]
     fn is_recovery_executable(recovery_index: Field) -> pub (bool, AztecAddress, AztecAddress) {
-        debug_log("[MpkJwtRecoveryModule] execute_recovery...");
+        debug_log("[MpkJwtRecoveryModule] is_recovery_executable...");
         debug_log_format("recovery_index: {}", [recovery_index as Field]);
 
         let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let this_address = self.address;
+        debug_log_format("this_address (recovery_module): {}", [this_address.to_field()]);
         
         let id = get_recovery_id(this_address, sender, recovery_index);
         debug_log_format("id: {}", [id as Field]);
@@ -166,8 +167,11 @@ pub contract MpkJwtRecoveryModule {
         MpkJwtRecoveryModule::at(this_address)._assert_recovery_executable(id).enqueue(self.context);
 
         let recovery_note = self.storage.id_to_recovery_notes.at(id).at(sender).get_note();
-        debug_log("[MpkJwtRecoveryModule] execute_recovery done");
-        (true, recovery_note.new_authmod_address, recovery_note.new_authmod_address)
+        debug_log_format("new_authmod_address: {}", [recovery_note.new_authmod_address.to_field()]);
+        debug_log("[MpkJwtRecoveryModule] is_recovery_executable done");
+        // Return: (is_executable, new_authmod_address, recovery_module_address)
+        // BUG FIX: Was returning new_authmod_address twice instead of this_address
+        (true, recovery_note.new_authmod_address, this_address)
     }
 
     #[external("private")]

@@ -1,4 +1,4 @@
-//! # Account Actions - Single-Signature Authwit Flow
+//! # Utils - Single-Signature Authwit Flow
 //!
 //! This module implements the authorization witness (authwit) flow for ObsidionAccount.
 //! 
@@ -41,23 +41,24 @@
 use dep::aztec::{
     authwit::{
         auth::compute_authwit_message_hash, 
-        account::{AccountFeePaymentMethodOptions, AccountFeePaymentMethodOptionsEnum}
+        account::AccountFeePaymentMethodOptions
     },
     context::PrivateContext,
     oracle::{
         debug_log::{debug_log, debug_log_format},
+        notes::set_sender_for_tags
     },
     protocol_types::{
-        constants::GENERATOR_INDEX__COMBINED_PAYLOAD,
+        constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
         hash::poseidon2_hash_with_separator,
+        address::AztecAddress,
         traits::Hash,
     },
 };
 
 use dep::aztec::oracle::capsules;
-use dep::authenticator_interface::Authenticator;
 use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
-use crate::app_payload::AppPayload;
+use crate::payloads::AppPayload;
 
 /// Capsule slot for storing authwit-related data.
 /// The capsule is populated by the account entrypoint and read by verify_private_authwit.
@@ -79,57 +80,44 @@ pub global INTENT_HASHES_LEN: u32 = 4;
 /// TODO: should be keccak256("obsidion_account_authwit_intents")
 global GENERATOR_INDEX__COMBINED_INTENTS: Field = 1235;
 
-pub struct AccountActions<Context> {
-    context: Context,
-    witness: ObsidionAuthWitness,
-    outer_hash: Field,
-    is_valid_impl: fn(&mut PrivateContext, Field, ObsidionAuthWitness) -> bool,
+// NOTE: this must be at the beginning of entrypoint methods, otherwise it fails with an error below
+// "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
+pub fn set_sender(account: AztecAddress) {
+    // Safety: set_sender_for_tags is used to set the sender for note tagging
+    unsafe { set_sender_for_tags(account) };
 }
 
-/**
- * An implementation of the Account Action struct for the private context.
- *
- * Implements logic to verify authorization and execute payloads.
- */
-impl AccountActions<&mut PrivateContext> {
-    pub fn init(context: &mut PrivateContext, outer_hash: Field, is_valid_impl: fn(&mut PrivateContext, Field, ObsidionAuthWitness) -> bool) -> Self {
-        // Safety: witness is immediately validated (is_valid + authenticator signature).
-        let witness: ObsidionAuthWitness = unsafe { get_obsidion_auth_witness(outer_hash) };
-        AccountActions { context, witness, outer_hash, is_valid_impl }
-    }
-
-    pub fn _entrypoint(self, _app_payload: AppPayload, fee_payment_method: u8, _cancellable: bool) -> (bool, ObsidionAuthWitness) {
-        debug_log("action._entrypoint()...");
-
-        let AccountActions { context, witness, outer_hash, is_valid_impl } = self;
-
-        assert(is_valid_impl(context, outer_hash, witness));
-
-        // Re-load witness so we can pass it onward to the caller even if the validation call consumed it.
-        // Safety: reads client-provided auth witness from oracle.
-        let witness: ObsidionAuthWitness = unsafe { get_obsidion_auth_witness(outer_hash) };
-
-        let is_first_call_setup = set_as_fee_payer(context, fee_payment_method);
-        (is_first_call_setup, witness)
-    }
+pub fn get_witness(outer_hash: Field) -> ObsidionAuthWitness {
+    // Safety: reads client-provided auth witness from oracle.
+    unsafe { get_obsidion_auth_witness(outer_hash) }
 }
 
 pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) -> bool {
-    let mut is_first_call_setup = false;
+    let mut is_first_call_setup = true;
+
     if fee_payment_method == AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE {
+        is_first_call_setup = false;
         context.set_as_fee_payer();
         context.end_setup();
     }
+
     if fee_payment_method == AccountFeePaymentMethodOptions.FEE_JUICE_WITH_CLAIM {
         context.set_as_fee_payer();
-        is_first_call_setup = true;
     }
 
-    if fee_payment_method == AccountFeePaymentMethodOptions.EXTERNAL {
-        is_first_call_setup = true;
-    }
+    // if fee_payment_method == AccountFeePaymentMethodOptions.EXTERNAL => true
 
     is_first_call_setup
+}
+
+pub fn push_tx_nullifier_if_cancellable(context: &mut PrivateContext, cancellable: bool, tx_nonce: Field) {
+    if cancellable {
+        let tx_nullifier = poseidon2_hash_with_separator(
+            [tx_nonce],
+            GENERATOR_INDEX__TX_NULLIFIER,
+        );
+        context.push_nullifier(tx_nullifier);
+    }
 }
 
 

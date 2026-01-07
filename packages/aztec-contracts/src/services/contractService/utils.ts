@@ -106,7 +106,6 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
     artifactJson = ObsidionAccountContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.obsidionDeployerFPC) {
-    console.log("loading obsidion deployer fpc artifact")
       artifactJson = ObsidionDeployerFPCContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.webauthnModule) {
@@ -118,9 +117,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
   if (contract === DEFAULT_CONTRACTS.ecdsaK256Module) {
     artifactJson = EcdsaK256ModuleContractArtifactJson
   }
-  // if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
-  //   artifactJson = MpkJwtRecoveryModuleContractArtifactJson
-  // }
+  if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
+    artifactJson = MpkJwtRecoveryModuleContractArtifactJson
+  }
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
       artifactJson = EmailRegistryContractArtifactJson
   }
