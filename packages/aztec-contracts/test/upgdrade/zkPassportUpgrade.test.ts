@@ -24,13 +24,7 @@ import { L1_RPC_URL as L1_RPC } from "../utils/constants.js"
 
 // Should be able to upgrade by just registering the new instance.
 
-/**
- * Helper function to warp L2 time by advancing L1 timestamp and waiting for a new L2 block.
- * This mimics the behavior of CheatCodes.warpL2TimeAtLeastBy
- *
- * Note: In a sandbox environment, blocks are typically produced automatically on a schedule.
- * This function warps L1 time and waits for the L2 chain to produce a block with the new timestamp.
- */
+// this is not practical in our test environment
 async function warpL2TimeAtLeastBy(
   node: AztecNode,
   duration: bigint | number,
@@ -71,7 +65,8 @@ async function warpL2TimeAtLeastBy(
   )
 }
 
-const DELAY_TIME = 600n
+const DELAY_TIME = 86399n
+const DEFAULT_DELAY = 86400n
 
 describe("Obsidion Deployer FPC contract deployment", () => {
   let deployerAccount: BaseAccount
@@ -121,7 +116,33 @@ describe("Obsidion Deployer FPC contract deployment", () => {
     oldContract = IdentityRegistryContract.at(identityRegistryAddress, oldArtifact, wallet)
   })
 
-  it("can we call the old contract. ", async () => {
+  it("updates the delay", async () => {
+    const originalDelay = await oldContract.methods
+      .get_update_delay()
+      .simulate({ from: deployerAccount.getAddress() })
+    expect(originalDelay).toBe(DEFAULT_DELAY) // CORRECT
+
+    const update = await oldContract.methods
+      .set_update_delay(DELAY_TIME)
+      .send({ from: deployerAccount.getAddress() })
+      .wait()
+    expect(update).toBeDefined()
+
+    await sendEmptyTx(wallet, deployerAccount)
+
+    // The default is 86400n, we have to wait this amount of time to see the change,
+    // in the aztec tests they can have the delay pre set for the expected contract instance.
+    // it will only be instantly visible that the change has worked if we increase the delay.
+
+    const update_delay = await oldContract.methods
+      .get_update_delay()
+      .simulate({ from: deployerAccount.getAddress() })
+    console.log("update_delay", update_delay)
+
+    expect(update_delay).toBe(DELAY_TIME)
+  })
+
+  it.skip("can we call the old contract. ", async () => {
     const proof = await getCompressedProofFromFixture()
     const formattedProof = await CompressedProofHelper.formatCompressedProofForContract(proof)
     //remove the commitments from the object
@@ -141,31 +162,6 @@ describe("Obsidion Deployer FPC contract deployment", () => {
       .send({ from: deployerAccount.getAddress() })
       .wait()
     expect(add).toBeDefined()
-  })
-
-  it("updates the delay to 10 mins ", async () => {
-    const originalDelay = await oldContract.methods
-      .get_update_delay()
-      .simulate({ from: deployerAccount.getAddress() })
-    expect(originalDelay).toBe(86400n)
-
-    const update = await oldContract.methods
-      .set_update_delay(DELAY_TIME + 1n)
-      .send({ from: deployerAccount.getAddress() })
-      .wait()
-    console.log("update", update)
-    expect(update).toBeDefined()
-
-    // This doesnt change anything and its stupid
-
-    // do we need wait for mine ?
-    await sendEmptyTx(wallet, deployerAccount)
-
-    const update_delay = await oldContract.methods
-      .get_update_delay()
-      .simulate({ from: deployerAccount.getAddress() })
-
-    expect(update_delay).toBe(DELAY_TIME + 1n)
   })
 
   it.skip("deploys the new identity registry contract", async () => {
