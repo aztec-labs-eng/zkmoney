@@ -80,7 +80,6 @@ export class PublicFeePaymentMethod implements FeePaymentMethod {
           if (!privateReturnValues) {
             throw new Error("getPrivateReturnValues() returned null or undefined")
           }
-          console.log("nested: ", privateReturnValues.nested)
           if (!privateReturnValues.nested || privateReturnValues.nested.length === 0) {
             throw new Error("privateReturnValues.nested is empty or undefined")
           }

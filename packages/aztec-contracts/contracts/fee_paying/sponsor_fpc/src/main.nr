@@ -4,7 +4,7 @@ use dep::aztec::macros::aztec;
 pub contract SponsorFPC {
     use dep::aztec::{
         macros::{
-            functions::{external, initializer, nophasecheck},
+            functions::{external, initializer, nophasecheck, view},
             storage::storage,
         },
         messages::message_delivery::MessageDelivery,
@@ -44,12 +44,14 @@ pub contract SponsorFPC {
     }
 
     #[external("private")]
+    #[nophasecheck]
     fn fee_entrypoint_public(max_fee: u128, nonce: Field) {
         self.context.set_as_fee_payer();
         self.context.end_setup();
     }
 
     #[external("private")]
+    #[view]
     fn get_accepted_asset() -> AztecAddress {
         self.context.this_address()
     }

@@ -260,6 +260,8 @@ export class FeeJuiceBridgingService {
     claimAddress: AztecAddress,
     noVerifyBalance: boolean = false,
   ): Promise<void> {
+    await this.initialize()
+
     this.logger.info(`Claiming ${bridgeResult.claimAmount} fee juice for ${recipient.toString()}`)
 
     const tx = await this.feeJuiceContract!.methods.claim(

@@ -12,7 +12,6 @@ import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import { EcdsaK256ModuleContract } from "../artifacts/EcdsaK256Module.js"
 import { ObsidionWallet } from "../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { ContractArtifact } from "@aztec/stdlib/abi"
 
 let contractRegistrationInProgress = false
 let deploymentInProgress: Promise<EcdsaK256ModuleContract | undefined> | null = null
@@ -90,6 +89,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     options?: DeployOptions,
   ): Promise<EcdsaK256ModuleContract | undefined> {
     console.debug("deployEcdsaK256Module...")
+    assert(this.deployer, "Deployer not initialized")
 
     try {
       const artifact = await this.contractService.getArtifactForContract(
@@ -97,7 +97,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
       )
       const defaultOptions = options
         ? options
-        : await this.wallet.getDefaultPaymentOptions(this.deployer!.getAddress()) // TODO: check if the deployer is allowed
+        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress()) // TODO: check if the deployer is allowed
       const contract = (
         await EcdsaK256ModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
       ).contract
