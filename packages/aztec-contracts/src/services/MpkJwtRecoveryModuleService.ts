@@ -242,23 +242,7 @@ export class MpkJwtRecoveryModuleService {
     const payloads: ExecutionPayload[] = []
     const moduleAddress = await this.getModuleAddress()
 
-    // 1. Check if account is deployed, if not get deploy payload
-    const contractInstanceFromNode = await this.wallet.node.getContract(account.getAddress())
-
-    if (!contractInstanceFromNode) {
-      console.log("buildRecoverySetupPayload: Account not deployed, adding deploy payload")
-
-      const deployPayload = await this.wallet.getDeployPayloadPromise(
-        account.getSecretKey(),
-        account.getSalt(),
-      )
-
-      if (deployPayload) {
-        payloads.push(deployPayload)
-      }
-    }
-
-    // 2. Check if recovery module is enabled, if not add enable_authenticator call
+    // 1. Check if recovery module is enabled, if not add enable_authenticator call
     // Check if recovery module already enabled
     let isModuleEnabled = false
     try {
@@ -275,7 +259,7 @@ export class MpkJwtRecoveryModuleService {
       payloads.push(enablePayload)
     }
 
-    // 3. Add install call for recovery note
+    // 2. Add install call for recovery note
     console.log("buildRecoverySetupPayload: Adding install recovery note call")
     const installPayload = await this.getInstallCall(installArgs)
     payloads.push(installPayload)
@@ -501,7 +485,7 @@ export class MpkJwtRecoveryModuleService {
     const isModuleEnabled =
       (await params.account.getAuthenticatorStatus(params.newAuthenticatorAddress)) ===
       AuthenticatorStatus.ENABLED
-    
+
     if (!isModuleEnabled) {
       // Put marker with non-zero target_address to signal "enable needed"
       const enableMarker = FunctionCall.from({

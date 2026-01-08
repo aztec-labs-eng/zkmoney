@@ -52,7 +52,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
   describe("buildProposeArtifacts", () => {
     it("builds recovery auth witness + capsules with expected shape", async () => {
       const recoveryModuleAddress = await AztecAddress.random()
-      const recoveryIndex = new Fr(7)
+      const recoveryIndex = 7n
       const outerHash = new Fr(12345)
 
       const res = await service.buildProposeArtifacts({
@@ -71,7 +71,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
 
     it("auth witness contains correct module address, recovery index, and capsule slot", async () => {
       const recoveryModuleAddress = await AztecAddress.random()
-      const recoveryIndex = new Fr(42)
+      const recoveryIndex = 42n
       const outerHash = new Fr(99999)
 
       const res = await service.buildProposeArtifacts({
@@ -84,7 +84,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
 
       const witness = res.authWitnesses[0]!.witness
       expect(witness[0].toString()).toBe(recoveryModuleAddress.toField().toString())
-      expect(witness[1].toString()).toBe(recoveryIndex.toString())
+      expect(witness[1].toBigInt()).toBe(recoveryIndex)
       expect(witness[2].toBigInt()).toBe(MPK_JWT_CAPSULE_SLOT)
     })
 
@@ -92,7 +92,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
       const recoveryModuleAddress = await AztecAddress.random()
       const res = await service.buildProposeArtifacts({
         recoveryModuleAddress,
-        recoveryIndex: new Fr(1),
+        recoveryIndex: 1n,
         outerHash: new Fr(1),
         mpkWithSaltPreimage: new Fr(1),
         jwtInput: makeDummyJwtInput(),
@@ -119,7 +119,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
       await expect(
         service.buildProposeArtifacts({
           recoveryModuleAddress: AztecAddress.ZERO,
-          recoveryIndex: new Fr(1),
+          recoveryIndex: 1n,
           outerHash: new Fr(1),
           mpkWithSaltPreimage: new Fr(1),
           jwtInput: makeDummyJwtInput(),
@@ -131,7 +131,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
       await expect(
         service.buildProposeArtifacts({
           recoveryModuleAddress: await AztecAddress.random(),
-          recoveryIndex: new Fr(1),
+          recoveryIndex: 1n,
           outerHash: Fr.ZERO,
           mpkWithSaltPreimage: new Fr(1),
           jwtInput: makeDummyJwtInput(),
@@ -143,7 +143,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
   describe("validateInstallArgs", () => {
     it("validates and returns install args", async () => {
       const args: RecoveryInstallArgs = {
-        recoveryIndex: new Fr(1),
+        recoveryIndex: 1n,
         mpkHash: new Fr(123),
         emailHash: new Fr(456),
         delay: new Fr(100),
@@ -157,7 +157,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
 
     it("throws when mpkHash is zero", async () => {
       const args: RecoveryInstallArgs = {
-        recoveryIndex: new Fr(1),
+        recoveryIndex: 1n,
         mpkHash: Fr.ZERO,
         emailHash: new Fr(456),
         delay: new Fr(100),
@@ -170,7 +170,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
 
     it("throws when emailHash is zero", async () => {
       const args: RecoveryInstallArgs = {
-        recoveryIndex: new Fr(1),
+        recoveryIndex: 1n,
         mpkHash: new Fr(123),
         emailHash: Fr.ZERO,
         delay: new Fr(100),
@@ -183,7 +183,7 @@ describe("MpkJwtRecoveryModuleService (unit)", async () => {
 
     it("throws when newAuthmodAddress is zero", async () => {
       const args: RecoveryInstallArgs = {
-        recoveryIndex: new Fr(1),
+        recoveryIndex: 1n,
         mpkHash: new Fr(123),
         emailHash: new Fr(456),
         delay: new Fr(100),

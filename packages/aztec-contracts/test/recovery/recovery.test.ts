@@ -627,9 +627,7 @@ describe("E2E Recovery Module Tests", () => {
         }
 
         // Get the public key from the new authenticator
-        const pubkeys = await newRecoveryAuthenticator.getPubkeys()
-        const pubkeyX = pubkeys.subarray(0, 32)
-        const pubkeyY = pubkeys.subarray(32, 64)
+        const [pubkeyX, pubkeyY] = await newRecoveryAuthenticator.getPubkeys()
 
         const latestEcdsaPubkeyIndex = await ecdsaK256Service.getLatestPubkeyIndex(
           obsidionAccount.getAddress(),
@@ -807,9 +805,7 @@ describe("E2E Recovery Module Tests", () => {
           throw new Error("Failed to create recovery authenticator")
         }
 
-        const pubkeys = await newRecoveryAuthenticator.getPubkeys()
-        const pubkeyX = pubkeys.subarray(0, 32)
-        const pubkeyY = pubkeys.subarray(32, 64)
+        const [pubkeyX, pubkeyY] = await newRecoveryAuthenticator.getPubkeys()
 
         const latestEcdsaPubkeyIndex = await ecdsaK256Service.getLatestPubkeyIndex(
           obsidionAccount.getAddress(),
@@ -940,10 +936,10 @@ describe("E2E Recovery Module Tests", () => {
         )
 
         const newRecoveryAuth = await ecdsaK256Service.createAuthenticator("3", "")
-        const pubkeys = await newRecoveryAuth!.getPubkeys()
+        const [pubkeyX, pubkeyY] = await newRecoveryAuth!.getPubkeys()
         const newAuthInstallCall = await ecdsaK256Service.getInstallCall(
-          pubkeys.subarray(0, 32),
-          pubkeys.subarray(32, 64),
+          pubkeyX,
+          pubkeyY,
           latestEcdsaPubkeyIndex,
           secondEcdsaAuthenticatorContract.address,
         )
@@ -1061,10 +1057,10 @@ describe("E2E Recovery Module Tests", () => {
         )
 
         const newRecoveryAuth = await ecdsaK256Service.createAuthenticator("4", "")
-        const pubkeys = await newRecoveryAuth!.getPubkeys()
+        const [pubkeyX, pubkeyY] = await newRecoveryAuth!.getPubkeys()
         const newAuthInstallCall = await ecdsaK256Service.getInstallCall(
-          pubkeys.subarray(0, 32),
-          pubkeys.subarray(32, 64),
+          pubkeyX,
+          pubkeyY,
           latestEcdsaPubkeyIndex,
           ecdsaAuthMod.address,
         )

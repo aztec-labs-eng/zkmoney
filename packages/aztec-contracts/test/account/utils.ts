@@ -43,7 +43,7 @@ export async function deployAccountWithFeePayload(
   salt: Salt,
   feePaymentMethod: SponsoredFeePaymentMethod,
 ) {
-  const deployPayload = await wallet.getDeployPayloadPromise(secretKey, salt)
+  const deployPayload = await wallet.getDeployPayloadPromise(secretKey)
 
   if (!deployPayload) {
     return

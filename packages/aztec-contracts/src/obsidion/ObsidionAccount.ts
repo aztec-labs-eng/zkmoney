@@ -1,13 +1,12 @@
 import { SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   ObsidionAccountEntrypoint,
   ObsidionEntrypointOptions,
   SetupParams,
 } from "./ObsidionAccountEntrypoint.js"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fq, Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -99,6 +98,10 @@ export class ObsidionAccount implements Account {
     return this.version
   }
 
+  async getEncryptionSecret(): Promise<Fq> {
+    return await this.manager.getEncryptionSecret()
+  }
+
   /** Returns the complete address of the account that implements this wallet. */
   public getCompleteAddress() {
     return this.completeAddress
@@ -107,26 +110,6 @@ export class ObsidionAccount implements Account {
   /** Returns the address of the account that implements this wallet. */
   public getAddress() {
     return this.completeAddress.address
-  }
-
-  /** Returns the encryption private key associated with this account. */
-  public getSecretKey() {
-    return this.manager.getSecretKey()
-  }
-
-  public getSalt() {
-    return this.manager.getSalt()
-  }
-
-  /** Returns the encryption secret, the secret of the encryption point—the point that others use to encrypt messages to this account
-   * note - this ensures that the address secret always corresponds to an address point with y being positive
-   * dev - this is also referred to as the address secret, which decrypts payloads encrypted to an address point
-   */
-  public async getEncryptionSecret() {
-    return computeAddressSecret(
-      await this.getCompleteAddress().getPreaddress(),
-      deriveMasterIncomingViewingSecretKey(this.getSecretKey()),
-    )
   }
 
   /**
@@ -156,11 +139,11 @@ export class ObsidionAccount implements Account {
       // Build setupParams if this is a setup tx
       let setupParams: SetupParams | undefined
       if (isSetup) {
-        const pubkeys = await this.currentAuthenticator.getPubkeys()
+        const [pubkeyX, pubkeyY] = await this.currentAuthenticator.getPubkeys()
         setupParams = {
           authenticatorAddress: this.currentAuthenticator.getAddress(),
-          pubkeyX: pubkeys.subarray(0, 32),
-          pubkeyY: pubkeys.subarray(32, 64),
+          pubkeyX,
+          pubkeyY,
         }
       }
 
@@ -267,9 +250,7 @@ export class ObsidionAccount implements Account {
       const needsEnableAuthenticator = authenticatorStatus === AuthenticatorStatus.DISABLED
 
       // Get pubkeys for this authenticator
-      const pubkeys = await authenticator.getPubkeys()
-      const pubkeyX = pubkeys.subarray(0, 32)
-      const pubkeyY = pubkeys.subarray(32, 64)
+      const [pubkeyX, pubkeyY] = await authenticator.getPubkeys()
 
       // Check if this specific pubkey is already installed
       const existingPubkeyIndex = await authService.getPubkeyIndex(
@@ -351,10 +332,7 @@ export class ObsidionAccount implements Account {
         )
       }
 
-      const pubkeys = await authenticator.getPubkeys()
-      const pubkeyX = pubkeys.subarray(0, 32)
-      const pubkeyY = pubkeys.subarray(32, 64)
-
+      const [pubkeyX, pubkeyY] = await authenticator.getPubkeys()
       const installCall = await authService.getInstallCall(
         pubkeyX,
         pubkeyY,
@@ -408,30 +386,6 @@ export class ObsidionAccount implements Account {
       .enable_authenticator(authenticatorAddress)
       .request()
   }
-
-  // /**
-  //  * Check if an authenticator is valid (enabled and not disabled) on the account contract.
-  //  * Uses unconstrained simulation.
-  //  *
-  //  * @param authenticatorAddress - The authenticator module address to check
-  //  * @returns true if authenticator is enabled and not disabled
-  //  */
-  // public async isAuthenticatorValid(authenticatorAddress: AztecAddress): Promise<boolean> {
-  //   try {
-  //     const contract = await this.manager.getObsidionAccountContract(this.wallet)
-
-  //     const status = await contract.methods
-  //       .get_authenticator_status(authenticatorAddress)
-  //       .simulate({
-  //         from: this.getAddress(),
-  //       })
-
-  //     return status === AuthenticatorStatus.ENABLED
-  //   } catch (error) {
-  //     console.error("Error checking if authenticator is valid:", error)
-  //     return false
-  //   }
-  // }
 
   /**
    * Get the status of an authenticator.

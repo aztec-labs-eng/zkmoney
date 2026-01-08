@@ -1,14 +1,7 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  ObsidionAuthenticatorService,
-} from "../services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { publishContractClass } from "@aztec/aztec.js/deployment"
-import { FEE_MULTIPLIER } from "../utils/constants.js"
-import { AUTH_TYPE } from "../utils/types.js"
 import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
@@ -25,11 +18,18 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { FunctionCall } from "@aztec/stdlib/abi"
-import { createTxFromPublicCalls } from "../utils/index.js"
+import { createTxFromPublicCalls, isNodeJS } from "../utils/index.js"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { getStubAccountContractArtifact, createStubAccount } from "@aztec/accounts/stub/lazy"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  ObsidionAuthenticatorService,
+} from "../services/index.js"
+import { FEE_MULTIPLIER } from "../utils/constants.js"
+import { AUTH_TYPE } from "../utils/types.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -40,12 +40,6 @@ export type GetObsidionAccountWalletOptions = {
   completeAddress?: CompleteAddress
   register?: boolean
 }
-
-/**
- * Default constant salt for account address derivation.
- * After nuke-lazy refactor, salt is no longer derived from authenticator + pubkey.
- */
-export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
 
 /**
  * ObsidionWallet is a wallet that can be used to interact with the Obsidion protocol.
@@ -111,13 +105,8 @@ export class ObsidionWallet extends BaseWallet {
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
-    // Check for React Native or browser environments first, since process can be polyfilled
-    // TODO: this is ugly, need to find a better way to detect the environment
-    const isReactNative = typeof navigator !== "undefined" && navigator.product === "ReactNative"
-    const isBrowser = typeof window !== "undefined" && !isReactNative
-    const isNodeJS = !isReactNative && !isBrowser
 
-    const pxe = isNodeJS
+    const pxe = isNodeJS()
       ? await createPXEServer(node, pxeConfig, options)
       : await createPXELazy(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)
@@ -165,22 +154,14 @@ export class ObsidionWallet extends BaseWallet {
     const { updateStatus } = options ?? {}
     updateStatus?.(`Crafting account...`)
 
-    // Use constant salt
-    const salt = DEFAULT_ACCOUNT_SALT
-
     console.log("Creating obsidion account with params:", {
       secretKey: secretKey.toString(),
-      salt: salt?.toString(),
       authenticator: {
         type: authenticator.constructor.name,
       },
     })
 
-    const accountContractManager = await ObsidionAccountContractManager.create(
-      secretKey,
-      salt,
-      true,
-    )
+    const accountContractManager = await ObsidionAccountContractManager.create(secretKey, true)
 
     console.log("accountContractManager address: ", accountContractManager.address.toString())
 
@@ -211,13 +192,11 @@ export class ObsidionWallet extends BaseWallet {
    */
   public async getObsidionAccountWallet(
     secretKey: Fr,
-    salt: Salt,
     authenticator: ObsidionAuthenticatorInterface,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
     console.log("Getting obsidion account wallet with params:", {
       secretKey: secretKey.toString(),
-      salt: salt.toString(),
       authenticator: {
         type: authenticator.constructor.name,
       },
@@ -226,7 +205,6 @@ export class ObsidionWallet extends BaseWallet {
 
     const accountContractManager = await ObsidionAccountContractManager.create(
       secretKey,
-      salt,
       options.register ?? false,
     )
 
@@ -301,14 +279,10 @@ export class ObsidionWallet extends BaseWallet {
     }))
   }
 
-  public async getDeployPayloadPromise(
-    secretKey: Fr,
-    salt: Salt,
-  ): Promise<ExecutionPayload | undefined> {
+  public async getDeployPayloadPromise(secretKey: Fr): Promise<ExecutionPayload | undefined> {
     console.log("getDeployPayloadPromise")
-    const accountContractManager = await ObsidionAccountContractManager.create(secretKey, salt)
+    const accountContractManager = await ObsidionAccountContractManager.create(secretKey)
     const instance = await accountContractManager.getContractInstance()
-    // const contractInstanceFromNode = await this.node.getContract(instance.address)
     const contractClassFromNode = await this.node.getContractClass(instance.currentContractClassId)
 
     const payloads: ExecutionPayload[] = []
@@ -319,11 +293,6 @@ export class ObsidionWallet extends BaseWallet {
       const classRegister = await publishContractClass(this, artifact)
       payloads.push(await classRegister.request())
     }
-
-    // if (contractInstanceFromNode === undefined) {
-    //   const instanceRegister = await publishInstance(this, instance)
-    //   payloads.push(await instanceRegister.request())
-    // }
 
     if (payloads.length > 0) {
       return mergeExecutionPayloads(payloads)

@@ -43,12 +43,13 @@ export class WebAuthnAuthenticator extends ObsidionAuthenticatorBase {
     return AUTH_TYPE.WEB_AUTHN
   }
 
-  async getPubkeys(): Promise<Buffer> {
-    return this.getAuthKey().publicKey
+  async getPubkeys(): Promise<[Buffer<ArrayBufferLike>, Buffer<ArrayBufferLike>]> {
+    const publicKey = this.getAuthKey().publicKey
+    return [publicKey.subarray(0, 32), publicKey.subarray(32, 64)]
   }
 
   async getInstallKeys(): Promise<Fr[]> {
-    const signingPublicKey = await this.getPubkeys()
+    const signingPublicKey = this.getAuthKey().publicKey
     return padDeploymentArgs(signingPublicKey)
   }
 

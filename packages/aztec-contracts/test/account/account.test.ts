@@ -184,9 +184,7 @@ describe("Account setup flow (nuke-lazy)", () => {
       expect(authStatus).toBe(AuthenticatorStatus.ENABLED)
 
       // Verify pubkey is installed at index 0
-      const pubkeys = await ecdsaAuthWitnessProvider.getPubkeys()
-      const pubkeyX = pubkeys.subarray(0, 32)
-      const pubkeyY = pubkeys.subarray(32, 64)
+      const [pubkeyX, pubkeyY] = await ecdsaAuthWitnessProvider.getPubkeys()
 
       const installedIndex = await ecdsaK256Service.getPubkeyIndex(
         obsidionAccount.getAddress(),
@@ -306,9 +304,7 @@ describe("Authenticator switching after setup", () => {
       expect(authStatus).toBe(AuthenticatorStatus.ENABLED)
 
       // Verify pubkey is installed
-      const pubkeys = await secondAuthenticator.getPubkeys()
-      const pubkeyX = pubkeys.subarray(0, 32)
-      const pubkeyY = pubkeys.subarray(32, 64)
+      const [pubkeyX, pubkeyY] = await secondAuthenticator.getPubkeys()
 
       const installedIndex = await ecdsaK256Service.getPubkeyIndex(
         obsidionAccount.getAddress(),

@@ -5,7 +5,6 @@ import { padDeploymentArgs, padWitness, AUTH_TYPE } from "../../utils/index.js"
 import { toBytes, stringToHex } from "viem"
 import { ObsidionAuthenticatorBase, SIGNATURE_INDEX } from "./ObsidionAuthenticatorBase.js"
 import { assert } from "ts-essentials"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { type SignReturnType } from "webauthn-p256"
 
 export type WebauthnData = {
@@ -66,29 +65,16 @@ export class MobileWebAuthnAuthenticator extends ObsidionAuthenticatorBase {
     return AUTH_TYPE.WEB_AUTHN
   }
 
-  async getPubkeys(): Promise<Buffer> {
-    return this.getAuthKey().publicKey
+  async getPubkeys(): Promise<[Buffer<ArrayBufferLike>, Buffer<ArrayBufferLike>]> {
+    return [
+      this.getAuthKey().publicKey.subarray(0, 32),
+      this.getAuthKey().publicKey.subarray(32, 64),
+    ]
   }
 
   async getInstallKeys(): Promise<Fr[]> {
-    const signingPublicKey = await this.getPubkeys()
+    const signingPublicKey = this.getAuthKey().publicKey
     return padDeploymentArgs(signingPublicKey)
-  }
-
-  async getSalt(): Promise<Fr> {
-    const signingPublicKey = await this.getPubkeys()
-    console.log("[MobileWebAuthn] signingPublicKey length:", signingPublicKey.length)
-
-    // Log the signing public key (64 bytes total: 32 bytes x + 32 bytes y)
-    if (signingPublicKey.length !== 64) {
-      console.warn(
-        `[MobileWebAuthn] WARNING: Expected 64-byte public key, got ${signingPublicKey.length} bytes`,
-      )
-    }
-
-    const args = [this.address.toField(), ...signingPublicKey]
-    const saltHash = await poseidon2HashWithSeparator(args, 83657684)
-    return saltHash
   }
 
   /**
