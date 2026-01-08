@@ -18,7 +18,7 @@ import { ObsidionRecoveryEntrypoint } from "../obsidion/recovery/ObsidionRecover
 import { RecoveryPayload } from "../obsidion/recovery/RecoveryPayload.js"
 import { CapsuleBuilder } from "../obsidion/recovery/CapsuleBuilder.js"
 import type { RecoveryInstallArgs, RecoveryMethodArtifacts } from "../obsidion/recovery/types.js"
-import { FunctionCall } from "@aztec/stdlib/abi"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { ObsidionAccount } from "../obsidion/index.js"
 import { type JwtInput, serializeJwtInputToFields } from "../email/utils.js"
 import {
@@ -450,11 +450,12 @@ export class MpkJwtRecoveryModuleService {
    * The recovery payload contains:
    * 1. (Optional) Setup call (e.g., fee payer)
    * 2. is_recovery_executable check on the module
-   * 3. enable_authenticator on the account (public call)
+   * 3. Marker slot for enable_authenticator (non-zero target = enable, zero = skip)
    * 4. install on the new authenticator module (private call)
    *
-   * NOTE: Full E2E is blocked until Noir selector constants are finalized.
-   * The call order and selectors in recovery_payload.nr must match this builder.
+   * Note: The enable_authenticator call is NOT executed from the payload. Instead,
+   * the Noir contract checks if the marker slot has a non-zero target_address and
+   * calls _enable_authenticator internally if needed.
    *
    * @param params - Parameters for building the execute recovery transaction
    * @returns TxExecutionRequest ready for proving and sending
@@ -483,35 +484,39 @@ export class MpkJwtRecoveryModuleService {
     )
 
     const mod = await this.getModuleContract()
-
-    console.log("[buildExecuteRecoveryTxRequest] Building execute recovery tx...")
-    console.log("  recoveryModuleAddress:", mod.address.toString())
-    console.log("  recoveryIndex:", params.recoveryIndex.toString())
-    console.log("  newAuthenticatorAddress:", params.newAuthenticatorAddress.toString())
-
     const calls: FunctionCall[] = []
 
-    // Build the call sequence that matches recovery_payload.nr::execute_recovery():
+    // Build the call sequence that matches payloads.nr::execute_recovery():
     // 1. is_recovery_executable - validates the proposal is ready
     const isExecPayload = await mod.methods.is_recovery_executable(params.recoveryIndex).request()
     const isExecCall = isExecPayload.calls[0]
     if (isExecCall) {
-      console.log("  Added is_recovery_executable call")
       calls.push(isExecCall)
     }
 
+    // 2. Marker slot for enable_authenticator decision
+    // The Noir contract only checks target_address.is_zero() at this slot:
+    // - Non-zero target = call _enable_authenticator internally
+    // - Zero target = skip enabling (authenticator already enabled)
     const isModuleEnabled =
       (await params.account.getAuthenticatorStatus(params.newAuthenticatorAddress)) ===
       AuthenticatorStatus.ENABLED
-    if (!isModuleEnabled && params.newAuthenticatorAddress) {
-      // 2. enable_authenticator - public call on account to enable new module
-      const enableCall = (
-        await params.account.getEnableAuthenticatorCall(params.newAuthenticatorAddress)
-      ).calls[0]
-      if (enableCall) {
-        calls.push(enableCall)
-      }
+    
+    if (!isModuleEnabled) {
+      // Put marker with non-zero target_address to signal "enable needed"
+      const enableMarker = FunctionCall.from({
+        name: "enable_authenticator_marker",
+        to: params.newAuthenticatorAddress, // Non-zero = enable
+        selector: FunctionSelector.empty(),
+        type: FunctionType.PUBLIC,
+        hideMsgSender: false,
+        isStatic: false,
+        args: [],
+        returnTypes: [],
+      })
+      calls.push(enableMarker)
     } else {
+      // Zero target = skip enabling
       calls.push(FunctionCall.empty())
     }
 

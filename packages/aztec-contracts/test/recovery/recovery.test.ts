@@ -726,6 +726,152 @@ describe("E2E Recovery Module Tests", () => {
     )
 
     it(
+      "executes recovery with already-enabled authenticator (skips enable)",
+      async () => {
+        // This tests the conditional enable_authenticator logic:
+        // - secondEcdsaAuthenticatorContract was enabled in the previous test
+        // - Installing a new recovery note targeting the SAME authenticator
+        // - Execute should succeed by SKIPPING the _enable_authenticator call
+
+        console.log("\n=== Execute Recovery (Already Enabled Authenticator) Test ===")
+
+        // Verify the authenticator is already enabled from previous test
+        const initialStatus = await obsidionAccount.getAuthenticatorStatus(
+          secondEcdsaAuthenticatorContract.address,
+        )
+        console.log("  Initial authenticator status:", initialStatus)
+        expect(initialStatus).toBe(AuthenticatorStatus.ENABLED)
+
+        // Get a new recovery index
+        const mod = await recoveryModuleService.getModuleContract()
+        const latestIndex = await mod.methods
+          .get_latest_recovery_index(obsidionAccount.getAddress())
+          .simulate({ from: obsidionAccount.getAddress() })
+        const alreadyEnabledRecoveryIndex = latestIndex
+
+        console.log("  recoveryIndex:", alreadyEnabledRecoveryIndex.toString())
+        console.log(
+          "  targetAuthenticator (already enabled):",
+          secondEcdsaAuthenticatorContract.address.toString(),
+        )
+
+        // Compute email hash
+        const emailHash = await computeEmailHash(TEST_EMAIL)
+
+        // Install a new recovery note targeting the ALREADY ENABLED authenticator
+        const installArgs: RecoveryInstallArgs = {
+          recoveryIndex: alreadyEnabledRecoveryIndex,
+          mpkHash: storedInstallArgs.mpkHash,
+          emailHash,
+          delay: new Fr(MIN_DELAY + 1n),
+          expiry: new Fr(MIN_EXPIRY + 100n),
+          newAuthmodAddress: secondEcdsaAuthenticatorContract.address, // Already enabled!
+        }
+
+        const installPayload = await recoveryModuleService.getInstallCall(installArgs)
+        const installTx = await obsidionAccount.sendTxWithFee(installPayload, feePaymentMethod)
+        expect(installTx.status).toBe(TxStatus.SUCCESS)
+        console.log("  Installed recovery note targeting already-enabled authenticator")
+
+        // Propose recovery
+        const outerHash = Fr.random()
+        const feeSetupCall = (await feePaymentMethod.getExecutionPayload()).calls[0]
+
+        const proposeTxRequest = await recoveryModuleService.buildProposeRecoveryTxRequest({
+          account: obsidionAccount.getAddress(),
+          outerHash,
+          recoveryIndex: alreadyEnabledRecoveryIndex,
+          setupCall: feeSetupCall,
+          methodInputs: {
+            mpkWithSaltPreimage: TEST_MPK_PREIMAGE,
+            jwtInput: processedJwt,
+          },
+        })
+
+        const proposeProvenTx = await pxe.proveTx(proposeTxRequest)
+        const proposeTx = await proposeProvenTx.toTx()
+        await node.sendTx(proposeTx)
+        const proposeTxHash = await proposeTx.getTxHash()
+
+        const proposeSentTx = new SentTx(node, async () => proposeTxHash)
+        const proposeReceipt = await proposeSentTx.wait({ timeout: 120 })
+        expect(proposeReceipt.status).toBe(TxStatus.SUCCESS)
+        console.log("  Propose tx successful")
+
+        // Wait a moment for delay to pass (MIN_DELAY + 1 = 2 seconds)
+        await new Promise((resolve) => setTimeout(resolve, 3000))
+
+        // Create a new keypair to install
+        const newRecoveryAuthenticator = await ecdsaK256Service.createAuthenticator("5", "")
+        if (!newRecoveryAuthenticator) {
+          throw new Error("Failed to create recovery authenticator")
+        }
+
+        const pubkeys = await newRecoveryAuthenticator.getPubkeys()
+        const pubkeyX = pubkeys.subarray(0, 32)
+        const pubkeyY = pubkeys.subarray(32, 64)
+
+        const latestEcdsaPubkeyIndex = await ecdsaK256Service.getLatestPubkeyIndex(
+          obsidionAccount.getAddress(),
+          secondEcdsaAuthenticatorContract.address,
+        )
+
+        console.log("  New pubkeyX:", pubkeyX.toString("hex"))
+        console.log("  New pubkeyY:", pubkeyY.toString("hex"))
+        console.log("  pubkeyIndex:", latestEcdsaPubkeyIndex.toString())
+
+        // Build install call for the new key on the already-enabled authenticator
+        const newAuthenticatorInstallCall = await ecdsaK256Service.getInstallCall(
+          pubkeyX,
+          pubkeyY,
+          latestEcdsaPubkeyIndex,
+          secondEcdsaAuthenticatorContract.address,
+        )
+
+        const execFeeCall = (await feePaymentMethod.getExecutionPayload()).calls[0]
+
+        // Execute recovery - should succeed WITHOUT trying to re-enable
+        console.log("  Building execute recovery tx (should skip enable_authenticator)...")
+        const execTxRequest = await recoveryModuleService.buildExecuteRecoveryTxRequest({
+          account: obsidionAccount,
+          recoveryIndex: alreadyEnabledRecoveryIndex,
+          newAuthenticatorAddress: secondEcdsaAuthenticatorContract.address,
+          newAuthenticatorInstallCall,
+          setupCall: execFeeCall,
+        })
+
+        // Profile if enabled
+        if (shouldProfile()) {
+          await profileTxRequest(pxe, execTxRequest, "entrypoint_execute_recovery_skip_enable")
+        }
+
+        console.log("  Proving and sending execute recovery tx...")
+        const execProvenTx = await pxe.proveTx(execTxRequest)
+        const execTx = await execProvenTx.toTx()
+        await node.sendTx(execTx)
+        const execTxHash = await execTx.getTxHash()
+
+        console.log("  Execute recovery tx sent:", execTxHash.toString())
+
+        const execSentTx = new SentTx(node, async () => execTxHash)
+        const execReceipt = await execSentTx.wait({ timeout: 120 })
+
+        console.log("  Execute tx status:", execReceipt.status)
+        expect(execReceipt.status).toBe(TxStatus.SUCCESS)
+
+        // Verify authenticator is still enabled (wasn't disabled/re-enabled)
+        const finalStatus = await obsidionAccount.getAuthenticatorStatus(
+          secondEcdsaAuthenticatorContract.address,
+        )
+        console.log("  Final authenticator status:", finalStatus)
+        expect(finalStatus).toBe(AuthenticatorStatus.ENABLED)
+
+        console.log("=== Execute Recovery (Already Enabled Authenticator) Test PASSED ===")
+      },
+      TIMEOUT,
+    )
+
+    it(
       "rejects execution before delay expires",
       async () => {
         // 1. Install a new recovery note

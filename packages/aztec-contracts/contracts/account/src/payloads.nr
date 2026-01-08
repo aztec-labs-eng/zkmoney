@@ -205,10 +205,7 @@ impl Payload {
         // empty => skip enable_authenticator call
         // non-empty => enable_authenticator call
         let enable_authenticator_call_index = base_call_index + 1;
-        let mut enable_authenticator = false;
-        if !self.function_calls[enable_authenticator_call_index].target_address.is_zero() {
-            enable_authenticator = true;
-        }
+        let enable_authenticator = !self.function_calls[enable_authenticator_call_index].target_address.is_zero();
 
         // Validate the new authmod address and install pubkey
         let install_call_index = base_call_index + 2;
