@@ -1,7 +1,8 @@
 import express, { Request, Response, Router } from "express"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { logger, BridgeFeeJuiceRequest } from "@obsidion/sdk"
+import { logger, BridgeFeeJuiceRequest, BridgeResult } from "@obsidion/sdk"
 import { FeeWallet } from "../wallet/FeeWallet.js"
+import { Fr } from "@aztec/aztec.js/fields"
 
 const router: Router = express.Router()
 
@@ -98,9 +99,9 @@ router.post("/claim", async (req: Request, res: Response) => {
 
     // Parse values
     const recipientAddress = AztecAddress.fromString(recipient)
-    const bridgeResult = {
+    const bridgeResult: BridgeResult = {
       claimAmount: BigInt(claimAmount),
-      claimSecret: claimSecret,
+      claimSecret: Fr.fromString(claimSecret),
       messageHash: req.body.messageHash || "0x00",
       messageLeafIndex: BigInt(messageLeafIndex),
     }
