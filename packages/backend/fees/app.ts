@@ -3,8 +3,7 @@ import type { Express } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
 import bridgeRouter from "./src/routes/bridge.js"
-import { logger } from "./src/utils/logger.js"
-import { AZTEC_NODE_URL } from "./src/utils/constants.js"
+import { logger } from "@obsidion/sdk"
 
 dotenv.config()
 
@@ -40,7 +39,6 @@ app.get("/fees/api/health", (req, res) => {
 
 app.listen(PORT, () => {
   logger.log(`Fees service running on port ${PORT}`)
-  logger.log("AZTEC_NODE_URL:", AZTEC_NODE_URL)
 })
 
 export default app
