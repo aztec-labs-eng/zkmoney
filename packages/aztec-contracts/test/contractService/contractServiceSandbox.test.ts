@@ -88,8 +88,6 @@ describe("Contract Service Sandbox Integration", () => {
     // Initialize FPCService for wallet.getDefaultPaymentOptions()
     const fpcservice = FPCService.getInstance(wallet, contractService)
 
-    // await fpcservice.registerExistingFPC(FPCPaymentType.SPONSOR_FPC, sponsorFPCAddress!)
-
     // Register all contracts in PXE (including sponsorFPC)
     await contractService.registerAllContracts()
     console.log("✅ All contracts registered in PXE")

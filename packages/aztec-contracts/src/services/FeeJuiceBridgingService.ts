@@ -305,8 +305,6 @@ export class FeeJuiceBridgingService {
     return await this.getL2Balance(recipient, claimAccount)
   }
 
-  // TODO: Some thoughts, once they have a claim, this is how they are going to have to "claim" le juice
-
   /**
    * Create a fee payment method that includes the claim
    * This allows claiming fee juice as part of a deployment transaction

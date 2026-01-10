@@ -147,7 +147,7 @@ describe("FPCService Integration Test", () => {
       console.log("USDC FPC deployed at:", usdcFPCAddress.toString())
 
       // Verify we can retrieve it from the service (uses ContractService storage)
-      const retrievedAddress = await fpcService.getFPCAddress(FPCPaymentType.USDC)
+      const retrievedAddress = await contractService.getFPCContractAddress(FPCPaymentType.USDC)
       expect(retrievedAddress).toEqual(usdcFPCAddress)
 
       // Verify full details

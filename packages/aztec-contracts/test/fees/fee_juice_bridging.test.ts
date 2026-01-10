@@ -88,6 +88,8 @@ describe("FeeJuiceBridgingService", () => {
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
         true, // for local testing
+        undefined,
+        deployerAccount, // this is needed for testing
       )
 
       console.log("Deployer L2 balance after:", finalBalance.toString())

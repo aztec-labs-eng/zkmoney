@@ -4,7 +4,7 @@ import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { FPCContract } from "../artifacts/FPC.js"
 import { ContractService, FPCPaymentType, DEFAULT_CONTRACTS } from "./index.js"
-import { DeployMethod, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PrivateFeePaymentMethod } from "../fee/private_fee_payment_method.js"
@@ -122,58 +122,6 @@ export class FPCService {
   }
 
   /**
-   * Register an existing FPC contract
-   *
-   * @param paymentType - Payment type identifier
-   * @param fpcAddress - Address of the existing FPC
-   * @param assetAddress - Asset (token) address this FPC accepts
-   */
-  async registerExistingFPC(
-    paymentType: FPCPaymentType,
-    fpcAddress: AztecAddress,
-    assetAddress: AztecAddress,
-  ): Promise<RegisteredFPC> {
-    // Get the FPC artifact
-    const artifact = await this.contractService.getArtifactForContract("fpcContract")
-
-    // Get the contract instance
-    const instance = await this.wallet.node.getContract(fpcAddress)
-    if (!instance) {
-      throw new Error(`Failed to get contract instance for FPC at ${fpcAddress.toString()}`)
-    }
-
-    // Register with PXE
-    await this.wallet.pxe.registerContract({
-      instance,
-      artifact,
-    })
-    await this.wallet.pxe.registerContractClass(artifact)
-
-    // Register with contract service for persistent storage
-    await this.contractService.registerFPCAddress(paymentType, fpcAddress)
-
-    // Return the FPC details
-    return {
-      address: fpcAddress,
-      assetAddress,
-      paymentType,
-      instance,
-      artifact,
-    }
-  }
-
-  /**
-   * Get FPC address by payment type
-   * Delegates to ContractService for persistent storage lookup
-   *
-   * @param paymentType - Payment type identifier (e.g., USDC, EURC)
-   * @returns FPC address or undefined if not found
-   */
-  async getFPCAddress(paymentType: FPCPaymentType): Promise<AztecAddress | undefined> {
-    return await this.contractService.getFPCContractAddress(paymentType)
-  }
-
-  /**
    * Get full FPC details by payment type
    * Fetches address from ContractService, then loads instance and artifact
    *
@@ -232,33 +180,6 @@ export class FPCService {
   ): Promise<AztecAddress | undefined> {
     const fpc = await this.getFPC(paymentType, sender)
     return fpc?.assetAddress
-  }
-
-  /**
-   * Get FPC contract instance
-   *
-   * @param paymentType - Payment type identifier
-   * @returns FPC contract instance or undefined if not found
-   */
-  async getFPCContract(paymentType: FPCPaymentType): Promise<FPCContract | undefined> {
-    const fpcAddress = await this.getFPCAddress(paymentType)
-    if (!fpcAddress) {
-      return undefined
-    }
-
-    const artifact = await this.contractService.getArtifactForContract("fpcContract")
-    return FPCContract.at(fpcAddress, artifact, this.wallet)
-  }
-
-  /**
-   * Check if an FPC is registered for a payment type
-   *
-   * @param paymentType - Payment type identifier
-   * @returns True if FPC exists in ContractService storage
-   */
-  async hasFPC(paymentType: FPCPaymentType): Promise<boolean> {
-    const address = await this.getFPCAddress(paymentType)
-    return address !== undefined
   }
 
   /**
@@ -324,6 +245,7 @@ export class FPCService {
   /**
    * Get default gas settings
    * Helper for creating fee payment methods
+   * This could also live in the wallet itself
    *
    * @returns Gas settings with current base fees * 1.5
    */
@@ -370,7 +292,7 @@ export class FPCService {
     sender: AztecAddress,
     gasSettings?: GasSettings,
   ): Promise<SendInteractionOptions> {
-    const fpcAddress = await this.getFPCAddress(fpcPaymentType)
+    const fpcAddress = await this.contractService.getFPCContractAddress(fpcPaymentType)
     if (!fpcAddress) {
       throw new Error(`FPC address not found for payment type: ${fpcPaymentType}`)
     }
