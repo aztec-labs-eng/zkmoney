@@ -1,10 +1,9 @@
 import express, { Request, Response, Router } from "express"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { FeeWallet, logger, BridgeFeeJuiceRequest } from "@obsidion/sdk"
+import { logger, BridgeFeeJuiceRequest } from "@obsidion/sdk"
+import { FeeWallet } from "../wallet/FeeWallet.js"
 
 const router: Router = express.Router()
-
-const feeWallet = FeeWallet.getInstance()
 
 // This is a POC of what it will be like to bridge fee juice to users, without them needing to use a L1 wallet.
 
@@ -31,6 +30,7 @@ router.post("/", async (req: Request, res: Response) => {
     }
 
     logger.log("Bridging fee juice:", request)
+    const feeWallet = FeeWallet.getInstance()
 
     const bridgingService = feeWallet.getBridgingService()
 
@@ -91,6 +91,7 @@ router.post("/claim", async (req: Request, res: Response) => {
     }
 
     logger.log("Claiming fee juice on L2...")
+    const feeWallet = FeeWallet.getInstance()
 
     const bridgingService = feeWallet.getBridgingService()
     const claimAddress = feeWallet.getDeployerAccount().getAddress()
