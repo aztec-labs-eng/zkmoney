@@ -43,7 +43,6 @@ export class FeeWallet {
   private bridgingService: FeeJuiceBridgingService | null = null
   private accountManager: AccountManager | null = null
   private obsidionDeployerFPC: AccountWithSecretKey | null = null
-  private obsidionDeployerFPCSigningKey: string | null = null
   private isInitialized = false
   private signingKey: Fq | null = null
   private secretKey: Fr | null = null
@@ -347,16 +346,6 @@ export class FeeWallet {
       throw new Error("FeeWallet not initialized. Call initialize() first.")
     }
     return this.obsidionDeployerFPC
-  }
-
-  /**
-   * Get the ObsidionDeployerFPC signing key
-   */
-  public getDeployerSigningKey(): string {
-    if (!this.obsidionDeployerFPCSigningKey) {
-      throw new Error("FeeWallet not initialized. Call initialize() first.")
-    }
-    return this.obsidionDeployerFPCSigningKey
   }
 
   /**
