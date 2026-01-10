@@ -10,9 +10,10 @@ import { Fr, GrumpkinScalar } from "@aztec/aztec.js/fields"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
-import { ContractService, DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "../services/index.js"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/fpcDeployer.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { ContractService } from "./contractService/ContractService.js"
+import { DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "./contractService/constants.js"
 
 /// TODO: From next deployment, we will have constant signing keys as
 /// validation in this contract isn't actually needed anymore.

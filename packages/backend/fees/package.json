@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "main": "app.ts",
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./app": "./app.ts"
+  },
   "scripts": {
     "start": "tsx app.ts",
     "dev": "tsx --watch app.ts",
@@ -23,7 +27,7 @@
     "@types/express": "^5.0.0",
     "@types/supertest": "^6.0.2",
     "supertest": "^7.1.4",
-    "tsx": "^4.19.3",
+    "tsx": "^4.21.0",
     "typescript": "5.7.3",
     "vite-node": "^3.1.1",
     "vitest": "^2.1.5"

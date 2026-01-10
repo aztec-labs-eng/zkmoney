@@ -12,7 +12,8 @@
 
 import "dotenv/config"
 import { parseArgs } from "node:util"
-import { FeeWallet, getSponsoredFPCInstance } from "@obsidion/sdk"
+import { getSponsoredFPCInstance } from "@obsidion/sdk"
+import { FeeWallet } from "../src/wallet/FeeWallet.js"
 import { RegisteredFPC } from "../../../aztec-contracts/dist/services/FPCService.js"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 

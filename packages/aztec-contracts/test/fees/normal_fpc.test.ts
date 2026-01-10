@@ -68,7 +68,7 @@ import { createPXE, getPXEConfig } from "@aztec/pxe/server"
 // c58ede90841ccf2bf1b14cd2526f4bc000f541227a11e,C:0x142bccf1025e0169e3e9e4ea81bf159cf4c4d799d5e122733d824bd04af03fb2,C:0x2309978bb8171340cc8bfc79cc6733d2728dc459732acc1707c4cf695fd7bdac,C:0x
 // 2734c38a3cb3d0415ef682b72e008ef8af451c192afd827407beb2bc343763f7" aztec start --local-network
 
-// 0x0bb86e5dd8491180ce8cb20633a22ecb7818b6a1c0d7b40ed03b581743c7f06a
+// SPONSOR FPC: 0x12f8ae11011ebdc78d5911380ad64e8a3d43ab0d853eb7fdba0412e7561f3b3b
 
 // goal here is to create the classes we need.
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1000x less than the amount the wallet has, so we can run the tests multiple times

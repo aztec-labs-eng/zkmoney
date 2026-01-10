@@ -283,8 +283,6 @@ export class FPCService {
     const sponsorFpc = await deployment.send(deployOptions || { from: deployerAddress }).deployed()
     this.sponsoredFPCAddress = sponsorFpc.address
 
-    console.log(`Sponsored FPC deployed: ${this.sponsoredFPCAddress.toString()}`)
-
     // Get the contract instance
     const instance = await this.wallet.node.getContract(this.sponsoredFPCAddress)
     if (!instance) {

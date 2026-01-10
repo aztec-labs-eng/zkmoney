@@ -9,14 +9,17 @@
  */
 
 import { parseArgs } from "node:util"
-import { FeeWallet, getSponsoredFPCInstance } from "@obsidion/sdk"
+import { getSponsoredFPCInstance } from "@obsidion/sdk"
+import { FeeWallet } from "../src/wallet/FeeWallet.js"
 import { RegisteredFPC } from "../../../aztec-contracts/dist/services/FPCService.js"
 import { FPCPaymentType } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 const DEFAULT_FEE_JUICE_AMOUNT = 1000000000000000000000n
-const USDC_TOKEN_ADDRESS = AztecAddress.fromString("0x1234567890123456789012345678901234567890")
+const USDC_TOKEN_ADDRESS = AztecAddress.fromString(
+  "0x12b4a5dee6fb74a123282bd396634ef352fea2e970eb82ad2067089061b3a999",
+)
 
 // just an example of a deploying a FPC for USDC, ideally we would have
 // a pre funded address with fee juiceto deploy the FPC

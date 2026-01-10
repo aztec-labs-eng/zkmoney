@@ -3,20 +3,21 @@ import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { AccountManager } from "@aztec/aztec.js/wallet"
-import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { ContractService } from "../services/contractService/ContractService.js"
-import { FPCService, RegisteredFPC } from "../services/FPCService.js"
-import { FeeJuiceBridgingService } from "../services/FeeJuiceBridgingService.js"
-import { ObsidionDeployerFPCContractClass } from "../services/ObsidionDeployerFPCContractClass.js"
 import {
+  NodeContractServiceStorage,
+  TESTNET_TIMEOUT,
+  OBSIDION_DEPLOYER_SECRET_KEY,
+  ObsidionDeployerFPCContractClass,
+  ContractService,
+  FPCService,
+  RegisteredFPC,
+  FeeJuiceBridgingService,
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
-} from "../services/contractService/constants.js"
-import { OBSIDION_DEPLOYER_SECRET_KEY } from "./fpcDeployer.js"
-import { NodeContractServiceStorage } from "../services/index.js"
-import { Contract, DeployMethod } from "@aztec/aztec.js/contracts"
+  ObsidionWallet,
+} from "@obsidion/sdk"
+import { DeployMethod } from "@aztec/aztec.js/contracts"
 import assert from "assert"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 export const SANDBOX_URL = "http://localhost:8080"
@@ -94,8 +95,6 @@ export class FeeWallet {
       // 2. Initialize ContractService
       const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
       const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
-
-      ContractService.resetInstance()
 
       this.contractService = ContractService.getInstance(
         storage,

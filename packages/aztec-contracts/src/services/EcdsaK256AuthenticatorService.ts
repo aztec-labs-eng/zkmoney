@@ -8,7 +8,8 @@ import {
   EcdsaKAuthenticator,
   ObsidionAuthenticatorInterface,
 } from "../obsidion/authenticators/index.js"
-import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
+import { ContractService } from "./contractService/ContractService.js"
+import { DEFAULT_CONTRACTS } from "./contractService/constants.js"
 import { EcdsaK256ModuleContract } from "../artifacts/EcdsaK256Module.js"
 import { ObsidionWallet } from "../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
