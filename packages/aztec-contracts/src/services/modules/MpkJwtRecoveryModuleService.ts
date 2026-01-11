@@ -11,23 +11,23 @@ import {
   AccountFeePaymentMethodOptions,
   DefaultAccountEntrypointOptions,
 } from "@aztec/entrypoints/account"
-import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { MpkJwtRecoveryModuleContract } from "../artifacts/MpkJwtRecoveryModule.js"
-import { ObsidionRecoveryEntrypoint } from "../obsidion/recovery/ObsidionRecoveryEntrypoint.js"
-import { RecoveryPayload } from "../obsidion/recovery/RecoveryPayload.js"
-import { CapsuleBuilder } from "../obsidion/recovery/CapsuleBuilder.js"
-import type { RecoveryInstallArgs, RecoveryMethodArtifacts } from "../obsidion/recovery/types.js"
+import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { MpkJwtRecoveryModuleContract } from "../../artifacts/MpkJwtRecoveryModule.js"
+import { ObsidionRecoveryEntrypoint } from "../../obsidion/recovery/ObsidionRecoveryEntrypoint.js"
+import { RecoveryPayload } from "../../obsidion/recovery/RecoveryPayload.js"
+import { CapsuleBuilder } from "../../obsidion/recovery/CapsuleBuilder.js"
+import type { RecoveryInstallArgs, RecoveryMethodArtifacts } from "../../obsidion/recovery/types.js"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-import { ObsidionAccount } from "../obsidion/index.js"
-import { type JwtInput, serializeJwtInputToFields } from "../email/utils.js"
+import { ObsidionAccount } from "../../obsidion/index.js"
+import { type JwtInput, serializeJwtInputToFields } from "../../email/utils.js"
 import {
   MPK_JWT_CAPSULE_SLOT,
   MAX_RECOVERY_WITNESS_LEN,
   MAX_WITNESS_LEN,
   JWK_SERIALIZED_LEN,
-} from "../utils/constants.js"
-import { MODULE_ID } from "../utils/types.js"
+} from "../../utils/constants.js"
+import { MODULE_ID } from "../../utils/types.js"
 
 /**
  * Witness array layout for recovery auth witness.

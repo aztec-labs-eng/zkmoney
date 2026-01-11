@@ -19,7 +19,7 @@ import {
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../../src/services/EcdsaK256AuthenticatorService.js"
+} from "../../src/services/modules/EcdsaK256AuthenticatorService.js"
 import {
   DepositContract,
   EcdsaK256ModuleContract,

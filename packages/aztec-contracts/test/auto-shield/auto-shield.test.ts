@@ -27,8 +27,8 @@ import { TokenContract, AutoShielderContract } from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../../src/services/EcdsaK256AuthenticatorService.js"
-import { AutoShielderService } from "../../src/services/AutoShielderService.js"
+} from "../../src/services/modules/EcdsaK256AuthenticatorService.js"
+import { AutoShielderService } from "../../src/services/modules/AutoShielderService.js"
 import { EcdsaK256ModuleContract } from "../../src/artifacts/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import {

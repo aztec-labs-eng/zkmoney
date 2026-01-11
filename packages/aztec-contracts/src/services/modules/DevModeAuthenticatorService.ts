@@ -7,10 +7,10 @@ import { IDevModeAuthenticatorServiceStorage, ObsidionAuthenticatorService } fro
 import {
   DevAuthenticator,
   ObsidionAuthenticatorInterface,
-} from "../obsidion/authenticators/index.js"
-import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import { DevModuleContract } from "../artifacts/DevModule.js"
-import { ObsidionWallet } from "../obsidion/index.js"
+} from "../../obsidion/authenticators/index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import { DevModuleContract } from "../../artifacts/DevModule.js"
+import { ObsidionWallet } from "../../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 
 let deploymentInProgress: Promise<DevModuleContract | undefined> | null = null

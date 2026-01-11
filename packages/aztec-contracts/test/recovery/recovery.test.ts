@@ -18,8 +18,8 @@ import { ContractService, DEFAULT_CONTRACTS, RecoveryNote } from "../../src/inde
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../../src/services/EcdsaK256AuthenticatorService.js"
-import { MpkJwtRecoveryModuleService } from "../../src/services/MpkJwtRecoveryModuleService.js"
+} from "../../src/services/modules/EcdsaK256AuthenticatorService.js"
+import { MpkJwtRecoveryModuleService } from "../../src/services/modules/MpkJwtRecoveryModuleService.js"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
 import {
   EcdsaK256ModuleContract,

@@ -4,11 +4,11 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { AutoShielderContract } from "../artifacts/AutoShielder.js"
-import type { ObsidionAccount } from "../obsidion/index.js"
-import { MODULE_ID } from "../utils/types.js"
+import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
+import type { ObsidionAccount } from "../../obsidion/index.js"
+import { MODULE_ID } from "../../utils/types.js"
 
 /**
  * Domain separator for token shielder key computation.
