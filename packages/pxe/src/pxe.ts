@@ -1084,6 +1084,8 @@ export class PXE {
    * @param scope - The account address scope for the note
    */
   public async addNoteFromBackup(noteDao: NoteDao, scope: AztecAddress): Promise<void> {
+    // Ensure scope is added first (outside transaction) to populate in-memory Maps
+    await this.noteDataProvider.addScope(scope);
     await this.noteDataProvider.addNotes([noteDao], scope);
     this.log.info(`Added note from backup to scope ${scope.toString()}`);
   }
