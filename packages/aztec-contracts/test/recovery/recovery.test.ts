@@ -9,7 +9,6 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 
 import {
-  AuthenticatorStatus,
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
   ObsidionWalletTest,
@@ -368,10 +367,8 @@ describe("E2E Recovery Module Tests", () => {
       expect(contractInstance).toBeDefined()
 
       // verify module enabling and installation.
-      const authStatus = await obsidionAccount.getAuthenticatorStatus(
-        recoveryModuleContract.address,
-      )
-      expect(authStatus).toBe(AuthenticatorStatus.ENABLED)
+      const authStatus = await obsidionAccount.getModuleStatus(recoveryModuleContract.address)
+      expect(authStatus).toBe(true)
 
       // Verify recovery note was installed with correct values
       const recoveryNote: RecoveryNote = await recoveryModuleService.getRecoveryNote(
@@ -694,11 +691,11 @@ describe("E2E Recovery Module Tests", () => {
         expect(txReceipt.status).toBe(TxStatus.SUCCESS)
 
         // Verify the new authenticator is now enabled on the account
-        const authStatus = await obsidionAccount.getAuthenticatorStatus(
+        const authStatus = await obsidionAccount.getModuleStatus(
           secondEcdsaAuthenticatorContract.address,
         )
         console.log("New authenticator enabled:", authStatus)
-        expect(authStatus).toBe(AuthenticatorStatus.ENABLED)
+        expect(authStatus).toBe(true)
 
         // Verify the recovery note data is still accessible
         // (it should exist but the install args contain the new auth info)
@@ -734,11 +731,11 @@ describe("E2E Recovery Module Tests", () => {
         console.log("\n=== Execute Recovery (Already Enabled Authenticator) Test ===")
 
         // Verify the authenticator is already enabled from previous test
-        const initialStatus = await obsidionAccount.getAuthenticatorStatus(
+        const initialStatus = await obsidionAccount.getModuleStatus(
           secondEcdsaAuthenticatorContract.address,
         )
         console.log("  Initial authenticator status:", initialStatus)
-        expect(initialStatus).toBe(AuthenticatorStatus.ENABLED)
+        expect(initialStatus).toBe(true)
 
         // Get a new recovery index
         const mod = await recoveryModuleService.getModuleContract()
@@ -856,11 +853,11 @@ describe("E2E Recovery Module Tests", () => {
         expect(execReceipt.status).toBe(TxStatus.SUCCESS)
 
         // Verify authenticator is still enabled (wasn't disabled/re-enabled)
-        const finalStatus = await obsidionAccount.getAuthenticatorStatus(
+        const finalStatus = await obsidionAccount.getModuleStatus(
           secondEcdsaAuthenticatorContract.address,
         )
         console.log("  Final authenticator status:", finalStatus)
-        expect(finalStatus).toBe(AuthenticatorStatus.ENABLED)
+        expect(finalStatus).toBe(true)
 
         console.log("=== Execute Recovery (Already Enabled Authenticator) Test PASSED ===")
       },

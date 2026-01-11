@@ -407,14 +407,14 @@ pub contract ObsidionAccount {
     #[external("private")]
     #[nophasecheck]
     fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_method: u8, cancellable: bool) {
-        let (recovery_module_address, is_first_call_setup) = lib_entrypoint(self.context, self.storage, recovery_payload, fee_method, cancellable, MODULE_ID.RECOVERY);
+        let (recovery_module_address, is_first_call_setup) = lib_recovery_entrypoint(self.context, self.storage, recovery_payload, fee_method, cancellable);
         recovery_payload.propose_recovery(self.context, recovery_module_address, is_first_call_setup);
     }
 
     #[external("private")]
     #[nophasecheck]
     fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_method: u8, cancellable: bool) {
-        let (recovery_module_address, is_first_call_setup) = lib_entrypoint(self.context, self.storage, recovery_payload, fee_method, cancellable, MODULE_ID.RECOVERY);
+        let (recovery_module_address, is_first_call_setup) = lib_recovery_entrypoint(self.context, self.storage, recovery_payload, fee_method, cancellable);
         let (enable_module, new_module_address) = recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
         if enable_module {
             _enable_module(self.storage, new_module_address, MODULE_ID.AUTH);
@@ -422,9 +422,35 @@ pub contract ObsidionAccount {
     }
 
     ////////////////////////////////////////////////////////////////
-    ///////////////// Delegate entrypoint methods //////////////////
+    //////////////////// Entrypoint helper methods ///////////////////
     ////////////////////////////////////////////////////////////////
 
+    #[contract_library_method]
+    fn lib_recovery_entrypoint(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, payload: Payload, fee_method: u8, cancellable: bool) -> (AztecAddress, bool) {
+        set_sender(context.this_address());
+
+        // 1. check if account is initialized
+        storage.is_initialized.get_note();
+
+        // 2. get witness
+        let witness = get_witness(payload.hash());
+
+        // 3. check if module is enabeld and id is correct
+        let module_note = storage.enabled_modules.at(witness.module_address).get_note();
+        assert(module_note.module_id == MODULE_ID.RECOVERY, "module id mismatch");
+
+        // 4. push tx nullifier if cancellable
+        push_tx_nullifier_if_cancellable(context, cancellable, payload.tx_nonce);
+
+        // 5. set fee payer
+        let is_first_call_setup = set_as_fee_payer(context, fee_method);
+
+        (witness.module_address, is_first_call_setup)
+    }
+
+    ////////////////////////////////////////////////////////////////
+    ////////////////////// Delegate methods ////////////////////////
+    ////////////////////////////////////////////////////////////////
 
     // feels like this should have greater restrictions over who can execute
     // cuz unlike recovery mod, this allows for whatever execution
@@ -445,33 +471,6 @@ pub contract ObsidionAccount {
         };
 
         delegate_payload.execute_calls(self.context);
-    }
-
-    ////////////////////////////////////////////////////////////////
-    //////////////////// Entrypoint helper methods ///////////////////
-    ////////////////////////////////////////////////////////////////
-
-    #[contract_library_method]
-    fn lib_entrypoint(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, payload: Payload, fee_method: u8, cancellable: bool, module_id: u8) -> (AztecAddress, bool) {
-        set_sender(context.this_address());
-
-        // 1. check if account is initialized
-        storage.is_initialized.get_note();
-
-        // 2. get witness
-        let witness = get_witness(payload.hash());
-
-        // 3. check if module is enabeld and id is correct
-        let module_note = storage.enabled_modules.at(witness.module_address).get_note();
-        assert(module_note.module_id == module_id, "module id mismatch");
-
-        // 4. push tx nullifier if cancellable
-        push_tx_nullifier_if_cancellable(context, cancellable, payload.tx_nonce);
-
-        // 5. set fee payer
-        let is_first_call_setup = set_as_fee_payer(context, fee_method);
-
-        (witness.module_address, is_first_call_setup)
     }
 
 }

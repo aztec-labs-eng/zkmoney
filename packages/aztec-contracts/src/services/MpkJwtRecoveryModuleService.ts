@@ -254,7 +254,7 @@ export class MpkJwtRecoveryModuleService {
 
     if (!isModuleEnabled) {
       console.log("buildRecoverySetupPayload: Recovery module not enabled, adding enable call")
-      const enablePayload = await account.getEnableModuleCall(moduleAddress, MODULE_ID.AUTH)
+      const enablePayload = await account.getEnableModuleCall(moduleAddress, MODULE_ID.RECOVERY)
       payloads.push(enablePayload)
     }
 
