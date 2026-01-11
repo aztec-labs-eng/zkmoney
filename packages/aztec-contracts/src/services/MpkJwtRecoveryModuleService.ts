@@ -27,7 +27,7 @@ import {
   MAX_WITNESS_LEN,
   JWK_SERIALIZED_LEN,
 } from "../utils/constants.js"
-import { AuthenticatorStatus } from "../obsidion/ObsidionAccount.js"
+import { MODULE_ID } from "../utils/types.js"
 
 /**
  * Witness array layout for recovery auth witness.
@@ -246,8 +246,7 @@ export class MpkJwtRecoveryModuleService {
     // Check if recovery module already enabled
     let isModuleEnabled = false
     try {
-      isModuleEnabled =
-        (await account.getAuthenticatorStatus(moduleAddress)) === AuthenticatorStatus.ENABLED
+      isModuleEnabled = (await account.getModuleStatus(moduleAddress)) === true
     } catch {
       // If simulation fails (e.g., account not deployed), assume not enabled
       isModuleEnabled = false
@@ -255,7 +254,7 @@ export class MpkJwtRecoveryModuleService {
 
     if (!isModuleEnabled) {
       console.log("buildRecoverySetupPayload: Recovery module not enabled, adding enable call")
-      const enablePayload = await account.getEnableAuthenticatorCall(moduleAddress)
+      const enablePayload = await account.getEnableModuleCall(moduleAddress, MODULE_ID.AUTH)
       payloads.push(enablePayload)
     }
 
@@ -483,8 +482,7 @@ export class MpkJwtRecoveryModuleService {
     // - Non-zero target = call _enable_authenticator internally
     // - Zero target = skip enabling (authenticator already enabled)
     const isModuleEnabled =
-      (await params.account.getAuthenticatorStatus(params.newAuthenticatorAddress)) ===
-      AuthenticatorStatus.ENABLED
+      (await params.account.getModuleStatus(params.newAuthenticatorAddress)) === true
 
     if (!isModuleEnabled) {
       // Put marker with non-zero target_address to signal "enable needed"

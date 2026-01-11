@@ -24,19 +24,6 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { MODULE_ID } from "../utils/types.js"
 
-/**
- * Authenticator status enum.
- * After abandon-disable refactor: only DISABLED and ENABLED.
- * Disabling is not supported - users must migrate accounts if compromised.
- */
-export enum AuthenticatorStatus {
-  DISABLED = 0,
-  ENABLED = 1,
-  // NOTE: NULLIFIED status has been removed.
-  // Disabling is not supported due to the "devil's proof" problem in private state.
-  // See private-state-security-analysis.md for details.
-}
-
 export enum LazyModeStatus {
   UN_INITIALIZED = 0,
   INITIALIZED = 1,
@@ -397,7 +384,7 @@ export class ObsidionAccount implements Account {
   /**
    * Get the status of an authenticator.
    * @param authenticatorAddress - The authenticator module address to check
-   * @returns AuthenticatorStatus or undefined if error
+   * @returns true if module is enabled, false if not enabled, undefined if error
    */
   public async getModuleStatus(moduleAddress?: AztecAddress): Promise<boolean | undefined> {
     moduleAddress = moduleAddress ?? this.currentAuthenticator.getAddress()

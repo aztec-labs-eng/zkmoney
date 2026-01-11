@@ -34,7 +34,6 @@ import {
   deployEcdsaAuthenticatorContract,
 } from "./utils"
 import { setupTest } from "../utils/helper.js"
-import { AuthenticatorStatus } from "../../src/obsidion/ObsidionAccount.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
@@ -180,8 +179,10 @@ describe("Account setup flow (nuke-lazy)", () => {
       expect(isInitialized).toBe(true)
 
       // Verify authenticator is enabled
-      const authStatus = await obsidionAccount.getAuthenticatorStatus()
-      expect(authStatus).toBe(AuthenticatorStatus.ENABLED)
+      const authStatus = await obsidionAccount.getModuleStatus(
+        ecdsaAuthWitnessProvider.getAddress(),
+      )
+      expect(authStatus).toBe(true)
 
       // Verify pubkey is installed at index 0
       const [pubkeyX, pubkeyY] = await ecdsaAuthWitnessProvider.getPubkeys()
@@ -298,10 +299,8 @@ describe("Authenticator switching after setup", () => {
       console.log("Switch authenticator tx hash:", txHash?.toString())
 
       // Verify authenticator is now enabled
-      const authStatus = await obsidionAccount.getAuthenticatorStatus(
-        secondAuthenticator.getAddress(),
-      )
-      expect(authStatus).toBe(AuthenticatorStatus.ENABLED)
+      const authStatus = await obsidionAccount.getModuleStatus(secondAuthenticator.getAddress())
+      expect(authStatus).toBe(true)
 
       // Verify pubkey is installed
       const [pubkeyX, pubkeyY] = await secondAuthenticator.getPubkeys()

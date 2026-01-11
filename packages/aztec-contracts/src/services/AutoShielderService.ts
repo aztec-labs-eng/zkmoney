@@ -8,7 +8,6 @@ import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
 import type { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { AutoShielderContract } from "../artifacts/AutoShielder.js"
 import type { ObsidionAccount } from "../obsidion/index.js"
-import { AuthenticatorStatus } from "../obsidion/ObsidionAccount.js"
 import { MODULE_ID } from "../utils/types.js"
 
 /**
