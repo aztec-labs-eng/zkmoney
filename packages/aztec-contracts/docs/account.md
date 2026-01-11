@@ -96,7 +96,7 @@ Right now we effectively have two module categories, with a third planned:
 
 ### Contract-side delegation model (authenticator modules)
 
-The account checks authenticator enabled (`enabled_authenticators` private note) then calls
+The account checks authenticator enabled (`enabled_modules` private note) then calls
 `Authenticator.validate(outer_hash)`.
 
 For setup entrypoints, the account first enables the authenticator and installs the pubkey, then
@@ -106,11 +106,11 @@ calls `Authenticator.install_and_validate(pubkey_x, pubkey_y, outer_hash)`.
 
 All control-plane state is private:
 
-| state                    | type                                           | purpose                                       |
-| ------------------------ | ---------------------------------------------- | --------------------------------------------- |
-| `enabled_authenticators` | `Map<Field, SinglePrivateImmutable<BoolNote>>` | allowlist of installed/enabled authenticators |
-| `is_initialized`         | `SinglePrivateImmutable<BoolNote>`             | tracks if account setup has been completed    |
-| `intents_hashes`         | `Map<Field, SinglePrivateImmutable<BoolNote>>` | committed authwit intents for verification    |
+| state             | type                                           | purpose                                       |
+| ----------------- | ---------------------------------------------- | --------------------------------------------- |
+| `enabled_modules` | `Map<Field, SinglePrivateImmutable<BoolNote>>` | allowlist of installed/enabled authenticators |
+| `is_initialized`  | `SinglePrivateImmutable<BoolNote>`             | tracks if account setup has been completed    |
+| `intents_hashes`  | `Map<Field, SinglePrivateImmutable<BoolNote>>` | committed authwit intents for verification    |
 
 This design means **no public deployment is ever required**, even when adding new authenticators or
 signing keys. The account contract remains private.
@@ -121,25 +121,92 @@ signing keys. The account contract remains private.
 - utility reads: `get_authenticator_status`, `get_is_initialized`
 
 **Note**: Disabling authenticators is NOT supported. See
-[Section 5: Security Model](#5-security-model-why-disable-is-not-supported).
+[Section 5: State Management](#5-state-management-from-lazy-mode-to-private-only).
 
 ---
 
-## 5) Security model: why disable is not supported
+## 5) State management: from lazy mode to private-only
 
-### The "Devil's Proof" problem
+This section explains why Obsidion accounts use a "private-only, add-only" state model - no public
+deployment, no disable/revoke capability. Understanding this requires context on what we tried
+before and the trade-offs we evaluated.
 
-Aztec's private execution cannot securely prove the non-existence of a nullifier. This creates a
-fundamental limitation for "disable" features:
+### Previous approach: lazy mode
 
-1. **Enable is provable**: We can prove a note EXISTS by reading it with `get_note()`. The note
-   content and existence is verified in the circuit.
-2. **Disable is NOT provable**: We cannot prove a nullifier EXISTS (which would mean the note is
-   disabled) because the check is unconstrained.
+Early designs used approaches that required public state (to track disabled/revoked modules). This
+meant accounts needed to be publicly deployed before transacting, creating two problems:
 
-For `enabled_authenticators`, we want to verify: "Is this authenticator ENABLED?"
+1. **Privacy leak at creation**: Public deployment reveals account existence on-chain
+2. **UX friction**: Users must deploy before their first transaction
 
-The state model would be:
+**Lazy mode** was our workaround to defer public deployment:
+
+- **Counterfactual accounts**: Account can transact immediately after creation without deployment
+- **Address-as-commitment**: Instead of reading stored pubkeys, validation reconstructs the account
+  address from pubkeys passed via witness and compares it to `context.this_address()`. Since
+  constructor args (including initial pubkeys) are part of address derivation, this proves the
+  pubkeys are correct without any on-chain state.
+- **Deferred deployment**: Public deployment only happens when the user first rotates keys or
+  enables a new authenticator (operations that require public state)
+
+However, lazy mode added significant complexity:
+
+- Salt must be backed up (derived from authenticator + pubkeys, not constant)
+- Two code paths: lazy validation (address-as-commitment) vs normal validation (read stored state)
+
+This, on top of leakiness due to the need of public deployment, led us to re-evaluate our approach
+entirely.
+
+### Re-evaluation: comparing approaches
+
+We evaluated four approaches for managing `enabled_modules` (account) and `index_to_pubkeys` (auth
+modules) with the goal of enabling rotation while preserving privacy and keeping costs/UX
+acceptable.
+
+| Aspect                        | 1. Private Mutable | 2. Private Immutable + Public Mutable | 3. Private Immutable + Delayed Public Mutable | 4. Private Immutable (No Disable) |
+| ----------------------------- | ------------------ | ------------------------------------- | --------------------------------------------- | --------------------------------- |
+| **Gas Cost (Read)**           | ❌ ~10x baseline   | Moderate (enqueued public call)       | Cheap (private read of shared state)          | Cheapest (baseline)               |
+| **Privacy**                   | ✅ Full            | ❌ Leaky                              | ⚠️ Leaky ( private read but states visible )  | ✅ Full                           |
+| **Tx Linkability**            | ✅ None            | ❌ High                               | ✅ None                                       | ✅ None                           |
+| **Requires Public Deploy**    | ✅ No Need         | ⚠️ Yes (or lazy mode)                 | ⚠️ Yes (or lazy mode)                         | ✅ No Need                        |
+| **Disable/Revoke**            | ✅ Yes             | ✅ Yes                                | ✅ Yes (delayed)                              | ❌ No                             |
+| **Network Congestion Risk**   | ✅ None            | ✅ None                               | ❌ High                                       | ✅ None                           |
+| **Rotation Latency**          | Immediate          | Immediate                             | Delayed                                       | Immediate (add-only)              |
+| **Implementation Complexity** | Low                | High (lazy mode needed)               | High (lazy mode + delay logic)                | Low                               |
+
+**Why approaches 1-3 were rejected:**
+
+1. **Private Mutable**: ~10x read cost is prohibitive for entrypoints that run every transaction.
+
+2. **Private Immutable + Public Mutable**: Every read requires an enqueued public call to check
+   disabled state. The public disabled-by-ID state (even hashed) makes transactions from the same
+   account linkable. Requires public deployment or lazy mode to avoid privacy leak at account
+   creation.
+
+3. **Private Immutable + Delayed Public Mutable**: Public state still reveals disabled modules. The
+   delay mechanism (~10 min) creates UX problems: transactions can expire if network is congested,
+   and rotation requires waiting the delay period. With Aztec's initial mainnet targeting ~2
+   txs/block at 30s block time, congestion-induced expiry is a real concern. Also requires public
+   deployment or lazy mode.
+
+### Why we chose approach 4 (no disable)
+
+**Approach 4** offers the best trade-off: cheapest gas, full privacy, no public deployment, no
+congestion risk, and lowest implementation complexity. The cost is giving up disable/revoke, but
+this is acceptable because:
+
+1. **Key hierarchy provides defense in depth**: Attackers need both ivsk AND signing key to do
+   damage. Without nsk, they can't spend funds.
+2. **Controlled wallet environment**: We don't expose wallet-connect style interactions where
+   malicious apps could phish users into enabling rogue authenticators.
+
+#### Side note: "disable" in private state is fundamentally unreliable anyway
+
+Even if we wanted to support disable (approach 1) only with private immutable, there's a fundamental
+limitation called **the "Devil's Proof" problem**: Aztec's private execution cannot securely prove
+the non-existence of a nullifier.
+
+For `enabled_modules`, verifying "Is this authenticator ENABLED?" would require:
 
 - Enable: Create note with `boolean = true`
 - Disable: Nullify that note (emit its nullifier)
@@ -151,9 +218,10 @@ To prove "authenticator is ENABLED", we need:
 2. Nullifier DOESN'T exist → ❌ CANNOT prove (non-membership impossible in private)
 
 A malicious/compromised PXE can simply lie about the nullifier check result. Since nullifier
-existence checks are unconstrained oracles, there's no cryptographic proof.
+existence checks are unconstrained oracles, there's no cryptographic proof. So even approach 1
+(Private Mutable) would give users a false sense of security around "disable".
 
-### What we support
+### Outcome A: security model (disable not supported)
 
 ```
 Obsidion accounts support:
@@ -162,7 +230,7 @@ Obsidion accounts support:
 ❌ Disabling/revoking authenticators (not supported)
 ```
 
-### Attack surface by key compromise
+#### Attack surface by key compromise
 
 | Attacker Has             | What They Can Do                                           | Severity    |
 | ------------------------ | ---------------------------------------------------------- | ----------- |
@@ -173,7 +241,7 @@ Obsidion accounts support:
 **Key insight**: Without `nsk` (nullifier secret key), an attacker cannot spend funds or perform any
 action requiring nullification. If a user suspects compromise, they must migrate to a new account.
 
-### User education requirements
+#### User education requirements
 
 Users MUST understand:
 
@@ -184,16 +252,27 @@ Users MUST understand:
 
 For detailed analysis, see `docs/private-state-security-analysis.md`.
 
----
+### Outcome B: setup entrypoints (replacing lazy mode)
 
-## 6) Setup entrypoints: first transaction flow
+By choosing approach 4, we eliminated the need for public state entirely:
 
-### How setup works
+- Enable authenticators = create private notes
+- Install pubkeys = create private notes
+- **No public states/methods needed at all**
+
+This means:
+
+- No public deployment ever required → no privacy leak
+- No lazy mode complexity → simpler codebase
+- Salt can be constant (`Fr(1n)`) → no backup needed
+- Single code path → fewer bugs
+
+#### How setup entrypoints work
 
 New accounts use **setup entrypoints** for their first transaction. The setup entrypoint:
 
 1. Marks the account as initialized (creates `is_initialized` note)
-2. Enables the authenticator (creates `enabled_authenticators` note)
+2. Enables the authenticator (creates `enabled_modules` note)
 3. Installs the pubkey AND validates signature in one call (`install_and_validate`)
 4. Executes the app payload as normal
 
@@ -204,7 +283,7 @@ This approach is:
   validate
 - **Simple**: No salt backup needed, no lazy mode complexity
 
-### Entrypoint selection
+#### Entrypoint selection
 
 ```mermaid
 flowchart TD
@@ -221,27 +300,16 @@ flowchart TD
   hasIntents2 -->|yes| ep4[entrypoint_with_intent]
 ```
 
-### Why this replaced lazy mode
+#### Initialization status
 
-Lazy mode was originally designed for privacy - to avoid publicly deploying the account contract.
-But as described in 5, by giving up disable/uninstall, we can keep all the states private:
-
-- Enable authenticators = create private notes
-- Install pubkeys = create private notes
-- **No public states/methods needed at all**
-
-This eliminated the need for public deployment, making lazy mode unnecessary. Setup entrypoints
-provide a cleaner, simpler model.
-
-### Initialization status
-
-The account tracks initialization via `is_initialized` (a `SinglePrivateImmutable<BoolNote>`):
+The account tracks initialization via `is_account_initialized` (a
+`SinglePrivateImmutable<BoolNote>`):
 
 - Setup entrypoints assert not initialized, then create the note
-- Normal entrypoints implicitly require initialization (via `enabled_authenticators` check)
+- Normal entrypoints implicitly require initialization (via `enabled_modules` check)
 - The note is created atomically with authenticator enable and pubkey install
 
-### Salt is now constant
+#### Salt is now constant
 
 After removing lazy mode, salt is no longer derived from authenticator + pubkeys. All accounts use a
 constant salt (`Fr(1n)`), meaning:
@@ -251,7 +319,7 @@ constant salt (`Fr(1n)`), meaning:
 
 ---
 
-## 7) Aztec phases (setup vs app) and why we have `execute_after_setup`
+## 6) Aztec phases (setup vs app) and why we have `execute_after_setup`
 
 ### What phases mean in practice
 
@@ -329,7 +397,7 @@ end
 
 ---
 
-## 8) Why we have 4 entrypoints (circuit cost rationale)
+## 7) Why we have 4 entrypoints (circuit cost rationale)
 
 In zk circuits, large `if/else` chains are expensive because the circuit must account for all
 potential branches. So we split the 2×2 matrix into separate entrypoints:
@@ -393,7 +461,7 @@ Observations:
 
 ---
 
-## 9) Cheap private authwit via `intents_hashes`
+## 8) Cheap private authwit via `intents_hashes`
 
 ### Single-signature binding
 
@@ -502,7 +570,7 @@ Account-->>Consumer: IS_VALID_SELECTOR
 
 ---
 
-## 10) ABI / layout coupling (Noir ↔ TS)
+## 9) ABI / layout coupling (Noir ↔ TS)
 
 This account relies on multiple cross-language layout contracts:
 
@@ -515,7 +583,7 @@ This account relies on multiple cross-language layout contracts:
 - **Auth witness layout**: witness indices must match between TS and Noir parsers.
   - TS: `src/obsidion/authenticators/ObsidionAuthenticatorBase.ts`
   - Noir: `contracts/libs/authwit/src/lib.nr` and module witness parsers
-- **Capsule layout**: TS must write the capsule format the account expects (section 9).
+- **Capsule layout**: TS must write the capsule format the account expects (section 8).
 
 ### Practical versioning rule
 
@@ -528,7 +596,7 @@ If you change any of the following, you must update and re-verify the TS encodin
 
 ---
 
-## 11) Auth witness layout (TypeScript ↔ Noir) — indices and semantics
+## 10) Auth witness layout (TypeScript ↔ Noir) — indices and semantics
 
 ### Simplified witness layout
 
@@ -592,12 +660,12 @@ protected async createAuthWitBase(): Promise<Fr[]> {
 
 ---
 
-## 12) Transaction construction (TypeScript) — end-to-end data flow
+## 11) Transaction construction (TypeScript) — end-to-end data flow
 
 This section is the "how a tx gets built" spec for engineers touching the wallet/entrypoint stack.
 The authoritative implementation is `src/obsidion/ObsidionAccountEntrypoint.ts`.
 
-### 12.1 Inputs and outputs
+### 11.1 Inputs and outputs
 
 - **Inputs**:
   - `ExecutionPayload exec`: `{ calls, authWitnesses, capsules, extraHashedArgs, ... }`
@@ -608,7 +676,7 @@ The authoritative implementation is `src/obsidion/ObsidionAccountEntrypoint.ts`.
   - `TxExecutionRequest`:
     `{ firstCallArgsHash, origin, functionSelector, txContext, argsOfCalls, authWitnesses, capsules, salt }`
 
-### 12.2 Core construction steps (what we do and why)
+### 11.2 Core construction steps (what we do and why)
 
 1. **Determine if setup**:
 
@@ -660,7 +728,7 @@ The authoritative implementation is `src/obsidion/ObsidionAccountEntrypoint.ts`.
    - `txContext = (chainId, version, gasSettings)`
    - `salt = Fr.random()` (request salt; not deployment salt)
 
-### 12.3 Diagram: tx build pipeline (TS)
+### 11.3 Diagram: tx build pipeline (TS)
 
 ```mermaid
 sequenceDiagram
@@ -689,7 +757,7 @@ EntrypointTS->>Auth: createAuthWit(payloadHash)
 EntrypointTS->>PXE: submit TxExecutionRequest (includes authWitnesses + capsules)
 ```
 
-### 12.4 Important invariants (construction-time)
+### 11.4 Important invariants (construction-time)
 
 | invariant                                                    | why it matters                                              |
 | ------------------------------------------------------------ | ----------------------------------------------------------- |
@@ -700,11 +768,11 @@ EntrypointTS->>PXE: submit TxExecutionRequest (includes authWitnesses + capsules
 
 ---
 
-## 13) Authenticator switching and setup transactions (TypeScript)
+## 12) Authenticator switching and setup transactions (TypeScript)
 
 This section explains the engineering decisions behind `ObsidionAccount.switchAuthenticator(...)`.
 
-### 13.1 Decision flow
+### 12.1 Decision flow
 
 ```mermaid
 flowchart TD
@@ -727,7 +795,7 @@ flowchart TD
   setPubkeyIndex --> done
 ```
 
-### 13.2 What happens in each case
+### 12.2 What happens in each case
 
 **Case 1: Account not initialized (first tx)**
 
@@ -746,7 +814,7 @@ flowchart TD
 - Query for pubkey index
 - Set `pubkeyIndex` on authenticator
 
-### 13.3 Why setup tx is separate (not injected into every tx)
+### 12.3 Why setup tx is separate (not injected into every tx)
 
 `ObsidionAccountEntrypoint` explicitly does **not** inject enable/install calls into every tx; setup
 is executed as a separate transaction from `switchAuthenticator`.
@@ -756,7 +824,7 @@ upgrades".
 
 ---
 
-## 14) Recovery (MPK + JWT)
+## 13) Recovery (MPK + JWT)
 
 The account supports recovery via recovery modules installed/enabled as authenticators. Today's
 implementation is MPK+JWT recovery with entrypoints:
@@ -798,7 +866,7 @@ Recovery is treated as a modular authenticator flow: the account verifies the re
 installed/enabled, then delegates to it. This matches the overall modular architecture:
 
 - Recovery modules are "just another authenticator" from the account's perspective.
-- The account keeps a private allowlist of enabled authenticators (`enabled_authenticators`).
+- The account keeps a private allowlist of enabled authenticators (`enabled_modules`).
 
 ### Why recovery entrypoints require initialization
 
@@ -809,7 +877,7 @@ Recovery entrypoints check `is_initialized.get_note()` because:
 
 ---
 
-## 15) Spec-by-example (tests are the executable documentation)
+## 14) Spec-by-example (tests are the executable documentation)
 
 This repo already encodes most invariants and edge cases as e2e tests; treat them as the "ground
 truth" spec.
@@ -832,7 +900,7 @@ truth" spec.
 
 ---
 
-## 16) Gotchas / invariants checklist
+## 15) Gotchas / invariants checklist
 
 ### Setup/app phase
 
@@ -866,7 +934,7 @@ truth" spec.
 ### Initialization
 
 - Setup entrypoints can only be called once (second call fails due to nullifier collision).
-- Normal entrypoints require account to be initialized (checked via `enabled_authenticators`).
+- Normal entrypoints require account to be initialized (checked via `enabled_modules`).
 
 ### TypeScript pitfall: isInitialized caching
 
@@ -875,7 +943,7 @@ queries. After successful setup tx, update the cache to `true`.
 
 ---
 
-## 17) References
+## 16) References
 
 - [Aztec Documentation](https://docs.aztec.network/)
 - `docs/nuke-lazy.md` - Lazy mode removal rationale
