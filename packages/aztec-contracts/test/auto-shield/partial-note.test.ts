@@ -14,11 +14,11 @@ import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { loadContractArtifact, NoirCompiledContract } from "@aztec/aztec.js/abi"
-import { DepositContract, TokenContract } from "../src/artifacts/index.js"
-import { setupTest, deployToken, getTokenArtifact, TIMEOUT } from "./utils/index.js"
-import { shouldProfile } from "./utils/testFlags.js"
-import { profile } from "./utils/profiler.js"
-import { ObsidionWalletTest } from "../src/obsidion/ObsidionWalletTest.js"
+import { DepositContract, TokenContract } from "../../src/artifacts/index.js"
+import { setupTest, deployToken, getTokenArtifact, TIMEOUT } from "../utils/index.js"
+import { shouldProfile } from "../utils/testFlags.js"
+import { profile } from "../utils/profiler.js"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 
 // pnpm test test/partial-note.test.ts
 
@@ -84,7 +84,7 @@ describe("Partial Note - Commitment Transfer", () => {
     // Deploy Deposit contract
     console.log("Deploying Deposit contract...")
     const pre_artifact = await import(
-      "../src/artifacts/target/deposit/deposit_contract-Deposit.json"
+      "../../src/artifacts/target/deposit/deposit_contract-Deposit.json"
     )
     const depositArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
@@ -108,7 +108,7 @@ describe("Partial Note - Commitment Transfer", () => {
       // Get contract instances
       const tokenAsUser = TokenContract.at(tokenContract.address, tokenArtifact, wallet)
       const pre_artifact = await import(
-        "../src/artifacts/target/deposit/deposit_contract-Deposit.json"
+        "../../src/artifacts/target/deposit/deposit_contract-Deposit.json"
       )
       const depositArtifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
       const depositAsUser = DepositContract.at(depositContract.address, depositArtifact, wallet)

@@ -60,10 +60,7 @@ const getDripperArtifact = async () => {
   return artifact
 }
 
-export const setupTest = async (
-  // disable this if you test obsidion account's entrypoint logic
-  simulatedSimulations: boolean = true,
-): Promise<{
+export interface TestSetupResult {
   node: AztecNode
   pxe: PXE
   wallet: ObsidionWalletTest
@@ -71,7 +68,12 @@ export const setupTest = async (
   contractService: ContractService
   feePaymentMethod: SponsoredFeePaymentMethod
   deployOptions: DeployOptions
-}> => {
+}
+
+export const setupTest = async (
+  // disable this if you test obsidion account's entrypoint logic
+  simulatedSimulations: boolean = true,
+): Promise<TestSetupResult> => {
   const node = createAztecNodeClient(SANDBOX_URL)
   const wallet = await ObsidionWalletTest.create(node)
   if (simulatedSimulations) {
@@ -124,6 +126,61 @@ export const setupTest = async (
     feePaymentMethod,
     deployOptions: {
       from: accounts[0].getAddress(),
+      fee: { paymentMethod: feePaymentMethod },
+    },
+  }
+}
+
+/**
+ * Setup an additional PXE that shares the same node.
+ * Useful for two-PXE testing scenarios (e.g., user PXE + admin PXE).
+ *
+ * @param node - The shared AztecNode from the primary setup
+ * @param simulatedSimulations - Whether to enable simulated simulations
+ * @param dataDirectory - Optional unique data directory (defaults to pxe-{timestamp})
+ */
+export const setupAdditionalPXE = async (
+  node: AztecNode,
+  simulatedSimulations: boolean = true,
+  dataDirectory?: string,
+): Promise<{
+  wallet: ObsidionWalletTest
+  deployer: AccountWithSecretKey
+  feePaymentMethod: SponsoredFeePaymentMethod
+  deployOptions: DeployOptions
+}> => {
+  // Create a new PXE with a unique data directory
+  const wallet = await ObsidionWalletTest.create(node, {
+    dataDirectory: dataDirectory ?? `pxe-${Date.now()}`,
+  })
+
+  if (simulatedSimulations) {
+    wallet.enableSimulatedSimulations()
+  }
+
+  // Get initial test accounts - use the same accounts data for consistency
+  const accountsData = await getInitialTestAccountsData()
+  const deployerData = accountsData[0]
+  const deployer = await (
+    await wallet.createSchnorrAccount(deployerData.secret, deployerData.salt)
+  ).getAccount()
+  await wallet.setAccounts([deployer])
+
+  // Register sponsored FPC
+  const sponsoredFPCInstance = await getSponsoredFPCInstance()
+  await wallet.pxe.registerContract({
+    instance: sponsoredFPCInstance,
+    artifact: SponsoredFPCContractArtifact,
+  })
+
+  const feePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
+  return {
+    wallet,
+    deployer,
+    feePaymentMethod,
+    deployOptions: {
+      from: deployer.getAddress(),
       fee: { paymentMethod: feePaymentMethod },
     },
   }

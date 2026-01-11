@@ -58,17 +58,6 @@ pub contract AutoShielder {
         debug_log("[Auto Shielder] uninstall done");
     }
 
-    // expose shield_with_commitment
-    // let account call shield_with_commitment.
-    // so func calls are
-    // 1. transfer_public_to_public
-    // 2. shield_with_commitment on this module
-
-    // in this module
-    // 1. initialize_transfer_commitment
-    // 2. transfer_public_to_commitment
-    // 3. transfer_private_to_private to account. 
-
     #[external("private")]
     fn execute_auto_shield(account: AztecAddress, token: AztecAddress, amount: u128) {
         let sender = self.context.msg_sender().unwrap();
@@ -97,7 +86,6 @@ pub contract AutoShielder {
 
         calls[0] = transfer_public_to_commitment_call;
 
-        // lastly
         ObsidionAccount::at(account).execute_from_delegator(calls).call(self.context);
     }
 

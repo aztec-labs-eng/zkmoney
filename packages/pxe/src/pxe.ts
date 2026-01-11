@@ -1068,10 +1068,24 @@ export class PXE {
     const sanitizedFilter = await new PrivateEventFilterValidator(this.syncDataProvider).validate(filter);
 
     this.log.error(
-      `Getting private events for ${sanitizedFilter.contractAddress.toString()} from ${sanitizedFilter.fromBlock} to ${sanitizedFilter.toBlock}`,
+      `Getting private events for ${sanitizedFilter.contractAddress.toString()} from ${sanitizedFilter.fromBlock} to ${
+        sanitizedFilter.toBlock
+      }`,
     );
 
     return this.privateEventDataProvider.getPrivateEvents(eventSelector, sanitizedFilter);
+  }
+
+  /**
+   * Adds a note directly to the PXE without on-chain validation.
+   * Used for cross-PXE note sharing (e.g., backup restore, admin workflows).
+   *
+   * @param noteDao - The note to add
+   * @param scope - The account address scope for the note
+   */
+  public async addNoteFromBackup(noteDao: NoteDao, scope: AztecAddress): Promise<void> {
+    await this.noteDataProvider.addNotes([noteDao], scope);
+    this.log.info(`Added note from backup to scope ${scope.toString()}`);
   }
 
   /**

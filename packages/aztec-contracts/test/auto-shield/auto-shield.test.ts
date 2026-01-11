@@ -16,23 +16,21 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { PXE } from "@aztec/pxe/server"
 import { TxStatus } from "@aztec/stdlib/tx"
 
 import {
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
   ObsidionWalletTest,
-} from "../src/obsidion/index.js"
-import { ContractService, TokenContract, AutoShielderContract } from "../src/index.js"
+} from "../../src/obsidion/index.js"
+import { TokenContract, AutoShielderContract } from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../src/services/EcdsaK256AuthenticatorService.js"
-import { AutoShielderService } from "../src/services/AutoShielderService.js"
-import { EcdsaK256ModuleContract } from "../src/artifacts/index.js"
-import { AUTH_TYPE } from "../src/utils/types.js"
+} from "../../src/services/EcdsaK256AuthenticatorService.js"
+import { AutoShielderService } from "../../src/services/AutoShielderService.js"
+import { EcdsaK256ModuleContract } from "../../src/artifacts/index.js"
+import { AUTH_TYPE } from "../../src/utils/types.js"
 import {
   TIMEOUT,
   setupTest,
@@ -40,8 +38,8 @@ import {
   getTokenArtifact,
   shouldProfile,
   profile,
-} from "./utils/index.js"
-import { deployEcdsaAuthenticatorContract, createAuthenticator } from "./account/utils.js"
+} from "../utils/index.js"
+import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
 
 // pnpm test test/auto-shield.test.ts
 
