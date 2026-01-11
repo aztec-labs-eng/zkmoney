@@ -2,7 +2,7 @@ use dep::aztec::{
     protocol_types::{address::AztecAddress, traits::FromField},
     oracle::auth_witness::get_auth_witness,
 };
-use dep::constants::{MAX_WITNESS_LEN, AUTHMOD_ADDRESS_INDEX, PUBKEY_INDEX_INDEX};
+use dep::constants::{MAX_WITNESS_LEN, MODULE_ADDRESS_INDEX, PUBKEY_INDEX_INDEX};
 use dep::obsidion_authwit::ObsidionAuthWitness;
 
 pub global SIGNATURE_LEN: u32 = 64;
@@ -69,7 +69,7 @@ impl WebauthnAuthWitness {
         }
 
         Self {
-            authmod_address: obsidion_authwit.authmod_address,
+            authmod_address: obsidion_authwit.module_address,
             pubkey_index: obsidion_authwit.pubkey_index,
             signature,
             authenticator_data,

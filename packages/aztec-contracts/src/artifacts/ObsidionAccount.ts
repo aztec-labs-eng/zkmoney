@@ -127,11 +127,14 @@ export class ObsidionAccountContract extends ContractBase {
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
-    /** enable_authenticator(authenticator: struct) */
-    enable_authenticator: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+    /** enable_module(module_address: struct, module_id: integer) */
+    enable_module: ((
+      module_address: AztecAddressLike,
+      module_id: bigint | number,
+    ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** entrypoint(app_payload: struct, fee_payment_method: integer, cancellable: boolean) */
+    /** entrypoint(app_payload: struct, fee_method: integer, cancellable: boolean) */
     entrypoint: ((
       app_payload: {
         function_calls: {
@@ -144,12 +147,12 @@ export class ObsidionAccountContract extends ContractBase {
         }[]
         tx_nonce: FieldLike
       },
-      fee_payment_method: bigint | number,
+      fee_method: bigint | number,
       cancellable: boolean,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** entrypoint_execute_recovery(recovery_payload: struct, fee_payment_method: integer, cancellable: boolean) */
+    /** entrypoint_execute_recovery(recovery_payload: struct, fee_method: integer, cancellable: boolean) */
     entrypoint_execute_recovery: ((
       recovery_payload: {
         function_calls: {
@@ -162,12 +165,12 @@ export class ObsidionAccountContract extends ContractBase {
         }[]
         tx_nonce: FieldLike
       },
-      fee_payment_method: bigint | number,
+      fee_method: bigint | number,
       cancellable: boolean,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** entrypoint_propose_recovery(recovery_payload: struct, fee_payment_method: integer, cancellable: boolean) */
+    /** entrypoint_propose_recovery(recovery_payload: struct, fee_method: integer, cancellable: boolean) */
     entrypoint_propose_recovery: ((
       recovery_payload: {
         function_calls: {
@@ -180,12 +183,12 @@ export class ObsidionAccountContract extends ContractBase {
         }[]
         tx_nonce: FieldLike
       },
-      fee_payment_method: bigint | number,
+      fee_method: bigint | number,
       cancellable: boolean,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** entrypoint_setup(app_payload: struct, fee_payment_method: integer, cancellable: boolean, authenticator_address: struct, pub_key_x: array, pub_key_y: array) */
+    /** entrypoint_setup(app_payload: struct, fee_method: integer, cancellable: boolean, auth_module_address: struct, pub_key_x: array, pub_key_y: array) */
     entrypoint_setup: ((
       app_payload: {
         function_calls: {
@@ -198,15 +201,15 @@ export class ObsidionAccountContract extends ContractBase {
         }[]
         tx_nonce: FieldLike
       },
-      fee_payment_method: bigint | number,
+      fee_method: bigint | number,
       cancellable: boolean,
-      authenticator_address: AztecAddressLike,
+      auth_module_address: AztecAddressLike,
       pub_key_x: (bigint | number)[],
       pub_key_y: (bigint | number)[],
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** entrypoint_setup_with_intent(app_payload: struct, fee_payment_method: integer, intent_hashes: array, cancellable: boolean, authenticator_address: struct, pub_key_x: array, pub_key_y: array) */
+    /** entrypoint_setup_with_intent(app_payload: struct, fee_method: integer, intent_hashes: array, cancellable: boolean, auth_module_address: struct, pub_key_x: array, pub_key_y: array) */
     entrypoint_setup_with_intent: ((
       app_payload: {
         function_calls: {
@@ -219,16 +222,16 @@ export class ObsidionAccountContract extends ContractBase {
         }[]
         tx_nonce: FieldLike
       },
-      fee_payment_method: bigint | number,
+      fee_method: bigint | number,
       intent_hashes: FieldLike[],
       cancellable: boolean,
-      authenticator_address: AztecAddressLike,
+      auth_module_address: AztecAddressLike,
       pub_key_x: (bigint | number)[],
       pub_key_y: (bigint | number)[],
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** entrypoint_with_intent(app_payload: struct, fee_payment_method: integer, intent_hashes: array, cancellable: boolean) */
+    /** entrypoint_with_intent(app_payload: struct, fee_method: integer, intent_hashes: array, cancellable: boolean) */
     entrypoint_with_intent: ((
       app_payload: {
         function_calls: {
@@ -241,18 +244,32 @@ export class ObsidionAccountContract extends ContractBase {
         }[]
         tx_nonce: FieldLike
       },
-      fee_payment_method: bigint | number,
+      fee_method: bigint | number,
       intent_hashes: FieldLike[],
       cancellable: boolean,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** get_authenticator_status(authenticator: struct) */
-    get_authenticator_status: ((authenticator: AztecAddressLike) => ContractFunctionInteraction) &
+    /** execute_from_delegator(calls: array) */
+    execute_from_delegator: ((
+      calls: {
+        args_hash: FieldLike
+        function_selector: FunctionSelectorLike
+        target_address: AztecAddressLike
+        is_public: boolean
+        hide_msg_sender: boolean
+        is_static: boolean
+      }[],
+    ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** get_is_initialized() */
-    get_is_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+    /** get_is_account_initialized() */
+    get_is_account_initialized: (() => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** get_module_status(module_address: struct) */
+    get_module_status: ((module_address: AztecAddressLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((

@@ -11,6 +11,7 @@ import ObsidionDeployerFPCContractArtifactJson from '../../artifacts/target/obsi
 import WebauthnModuleContractArtifactJson from '../../artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json' with { type: 'json' };
 import DevModuleContractArtifactJson from '../../artifacts/target/dev/dev_authenticator-DevModule.json' with { type: 'json' };
 import MpkJwtRecoveryModuleContractArtifactJson from '../../artifacts/target/recovery/recovery_authenticator-MpkJwtRecoveryModule.json' with { type: 'json' };
+import AutoShielderContractArtifactJson from '../../artifacts/target/auto_shielder/auto_shielder-AutoShielder.json' with { type: 'json' };
 import EcdsaK256ModuleContractArtifactJson from '../../artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json' with { type: 'json' };
 import EmailRegistryContractArtifactJson from '../../artifacts/target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
 import IdentityRegistryContractArtifactJson from '../../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json' with { type: 'json' };
@@ -119,6 +120,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
   }
   if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
     artifactJson = MpkJwtRecoveryModuleContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.autoShielder) {  
+    artifactJson = AutoShielderContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
       artifactJson = EmailRegistryContractArtifactJson

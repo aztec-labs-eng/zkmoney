@@ -22,9 +22,7 @@ use dep::aztec::{
     },
 };
 use std::meta::derive;
-use crate::ObsidionAccount;
-use dep::recovery_authenticator::MpkJwtRecoveryModule;
-use dep::authenticator_interface::Authenticator;
+use dep::module_interface::Module;
 
 /// Maximum number of function calls per payload.
 pub global ACCOUNT_MAX_CALLS: u32 = 5;
@@ -45,7 +43,7 @@ global IS_RECOVERY_EXECUTABLE_ARGS_LENGTH: u32 = 1;
 /// recovery flows (propose/execute recovery).
 #[derive(Serialize)]
 pub struct Payload {
-    function_calls: [FunctionCall; ACCOUNT_MAX_CALLS],
+    pub function_calls: [FunctionCall; ACCOUNT_MAX_CALLS],
     /// A nonce that enables transaction cancellation. When the cancellable flag is enabled,
     /// this nonce is used to compute a nullifier that is then emitted. This guarantees that
     /// we can cancel the transaction by using the same nonce.
@@ -154,7 +152,7 @@ impl Payload {
             load(self.function_calls[propose_recovery_call_index].args_hash) 
         };
 
-        MpkJwtRecoveryModule::at(recovery_module_address).propose_recovery(args[0]).call(context);
+        Module::at(recovery_module_address).propose_recovery(args[0]).call(context);
         debug_log("[Payload] propose_recovery done");
     }
 
@@ -189,11 +187,11 @@ impl Payload {
         };
         debug_log_format("recovery_index (args[0]): {}", [args[0]]);
 
-        let (is_executable, new_authmod_address, returned_recovery_module_address) = 
-            MpkJwtRecoveryModule::at(recovery_module_address).is_recovery_executable(args[0]).call(context);
+        let (is_executable, new_auth_module_address, returned_recovery_module_address) = 
+            Module::at(recovery_module_address).is_recovery_executable(args[0]).call(context);
 
         debug_log_format("is_executable: {}", [is_executable as Field]);
-        debug_log_format("new_authmod_address: {}", [new_authmod_address.to_field()]);
+        debug_log_format("new_auth_module_address: {}", [new_auth_module_address.to_field()]);
         debug_log_format("returned_recovery_module_address: {}", [returned_recovery_module_address.to_field()]);
 
         // Validate the recovery is executable
@@ -204,12 +202,12 @@ impl Payload {
         // see if payloads contains enable_authenticator call
         // empty => skip enable_authenticator call
         // non-empty => enable_authenticator call
-        let enable_authenticator_call_index = base_call_index + 1;
-        let enable_authenticator = !self.function_calls[enable_authenticator_call_index].target_address.is_zero();
+        let enable_module_call_index = base_call_index + 1;
+        let enable_module = !self.function_calls[enable_module_call_index].target_address.is_zero();
 
         // Validate the new authmod address and install pubkey
         let install_call_index = base_call_index + 2;
-        assert(new_authmod_address.eq(self.function_calls[install_call_index].target_address), "new authmod address mismatch");
+        assert(new_auth_module_address.eq(self.function_calls[install_call_index].target_address), "new authmod address mismatch");
 
         let args: [Field; INSTALL_ARGS_LENGTH] = unsafe { 
             load(self.function_calls[install_call_index].args_hash) 
@@ -221,9 +219,9 @@ impl Payload {
             pub_key_y[i] = args[i + 32] as u8;
         }
         let pubkey_index = args[64];
-        Authenticator::at(new_authmod_address).install(pub_key_x, pub_key_y, pubkey_index).call(context);
+        Module::at(new_auth_module_address).install(pub_key_x, pub_key_y, pubkey_index).call(context);
 
-        (enable_authenticator, new_authmod_address)
+        (enable_module, new_auth_module_address)
     }
 }
 
@@ -236,3 +234,4 @@ impl Payload {
 // Doesn't add any overhead, 
 pub type AppPayload = Payload;
 pub type RecoveryPayload = Payload;
+pub type DelegatePayload = Payload;

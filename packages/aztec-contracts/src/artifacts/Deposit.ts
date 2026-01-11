@@ -127,6 +127,16 @@ export class DepositContract extends ContractBase {
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
+    /** complete_shield(from: struct, commitment: field, amount: integer, nonce: field, asset: struct) */
+    complete_shield: ((
+      from: AztecAddressLike,
+      commitment: FieldLike,
+      amount: bigint | number,
+      nonce: FieldLike,
+      asset: AztecAddressLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** deposit_private(from: struct, amount: integer, nonce: field, asset: struct) */
     deposit_private: ((
       from: AztecAddressLike,
@@ -135,22 +145,6 @@ export class DepositContract extends ContractBase {
       asset: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
-
-    /** get_everything() */
-    get_everything: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** get_private_immutable() */
-    get_private_immutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** get_private_mutable() */
-    get_private_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** get_private_mutable_no_emit() */
-    get_private_mutable_no_emit: (() => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** get_shared_mutable() */
-    get_shared_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((
@@ -161,6 +155,19 @@ export class DepositContract extends ContractBase {
         first_nullifier_in_tx: FieldLike
         recipient: AztecAddressLike
       },
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** public_dispatch(selector: field) */
+    public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** shield_with_commitment(to: struct, amount: integer, nonce: field, asset: struct) */
+    /** shield_with_commitment(to: struct, amount: integer, asset: struct) */
+    shield_with_commitment: ((
+      to: AztecAddressLike,
+      amount: bigint | number,
+      asset: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 

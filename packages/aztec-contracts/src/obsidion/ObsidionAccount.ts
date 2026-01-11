@@ -22,6 +22,7 @@ import {
 import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
+import { MODULE_ID } from "../utils/types.js"
 
 /**
  * Authenticator status enum.
@@ -246,8 +247,8 @@ export class ObsidionAccount implements Account {
       }
 
       // Query if authenticator is enabled
-      const authenticatorStatus = await this.getAuthenticatorStatus(authenticator.getAddress())
-      const needsEnableAuthenticator = authenticatorStatus === AuthenticatorStatus.DISABLED
+      const moduleEnabled = await this.getModuleStatus(authenticator.getAddress())
+      const needsEnableModule = moduleEnabled === false
 
       // Get pubkeys for this authenticator
       const [pubkeyX, pubkeyY] = await authenticator.getPubkeys()
@@ -277,11 +278,11 @@ export class ObsidionAccount implements Account {
       }
 
       // Execute setup tx if needed (enable authenticator and/or install pubkey)
-      if (needsEnableAuthenticator || needsInstallPubkey) {
+      if (needsEnableModule || needsInstallPubkey) {
         console.log("switchAuthenticator - Need to enable/install, executing setup tx...")
         const setupPayload = await this.createEnableInstallPayload(
           authenticator,
-          needsEnableAuthenticator,
+          needsEnableModule,
           needsInstallPubkey,
           pubkeyIndex,
         )
@@ -308,16 +309,19 @@ export class ObsidionAccount implements Account {
    */
   private async createEnableInstallPayload(
     authenticator: ObsidionAuthenticatorInterface,
-    needsEnableAuthenticator: boolean,
+    needsEnableModule: boolean,
     needsInstallPubkey: boolean,
     pubkeyIndex: bigint,
   ): Promise<ExecutionPayload | undefined> {
     const calls: ExecutionPayload[] = []
 
     // Enable authenticator if needed
-    if (needsEnableAuthenticator) {
-      console.log("Setup: Adding enable_authenticator call")
-      const enablePayload = await this.getEnableAuthenticatorCall(authenticator.getAddress())
+    if (needsEnableModule) {
+      console.log("Setup: Adding enable_module call")
+      const enablePayload = await this.getEnableModuleCall(
+        authenticator.getAddress(),
+        MODULE_ID.AUTH,
+      )
       calls.push(enablePayload)
     }
 
@@ -378,12 +382,15 @@ export class ObsidionAccount implements Account {
     }
   }
 
-  public async getEnableAuthenticatorCall(
+  public async getEnableModuleCall(
     authenticatorAddress: AztecAddress,
+    moduleId: number,
   ): Promise<ExecutionPayload> {
     const obsidionAccountContract = await this.manager.getObsidionAccountContract(this.wallet)
+
+    // TODO: validate module id by calling the module contract?
     return await obsidionAccountContract.methods
-      .enable_authenticator(authenticatorAddress)
+      .enable_module(authenticatorAddress, moduleId)
       .request()
   }
 
@@ -392,18 +399,13 @@ export class ObsidionAccount implements Account {
    * @param authenticatorAddress - The authenticator module address to check
    * @returns AuthenticatorStatus or undefined if error
    */
-  public async getAuthenticatorStatus(
-    authenticatorAddress?: AztecAddress,
-  ): Promise<AuthenticatorStatus | undefined> {
-    authenticatorAddress = authenticatorAddress ?? this.currentAuthenticator.getAddress()
+  public async getModuleStatus(moduleAddress?: AztecAddress): Promise<boolean | undefined> {
+    moduleAddress = moduleAddress ?? this.currentAuthenticator.getAddress()
     try {
       const contract = await this.manager.getObsidionAccountContract(this.wallet)
-      const status = await contract.methods
-        .get_authenticator_status(authenticatorAddress)
-        .simulate({
-          from: this.getAddress(),
-        })
-      return Number(status) as AuthenticatorStatus
+      return await contract.methods.get_module_status(moduleAddress).simulate({
+        from: this.getAddress(),
+      })
     } catch (error) {
       console.error("Error getting authenticator status:", error)
       return undefined
@@ -417,10 +419,9 @@ export class ObsidionAccount implements Account {
   public async getIsInitialized(): Promise<boolean> {
     try {
       const contract = await this.manager.getObsidionAccountContract(this.wallet)
-      const result = await contract.methods.get_is_initialized().simulate({
+      return await contract.methods.get_is_account_initialized().simulate({
         from: this.getAddress(),
       })
-      return Boolean(result)
     } catch (error) {
       console.error("Error getting initialization status:", error)
       return false

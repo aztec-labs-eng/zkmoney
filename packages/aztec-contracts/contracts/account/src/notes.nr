@@ -9,6 +9,9 @@ pub struct BoolNote {
     pub boolean: bool,
 }
 
-// NOTE: is_note_nullified has been removed.
-// Disabling/nullification checking is not supported due to the "devil's proof" problem.
-// See private-state-security-analysis.md for details.
+/// Module note for tracking module status.
+#[derive(Eq, Serialize, Packable, Deserialize)]
+#[note]
+pub struct ModuleNote {
+    pub module_id: u8
+}

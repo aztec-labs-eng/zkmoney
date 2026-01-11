@@ -1,25 +1,12 @@
 use dep::aztec::macros::aztec;
 mod utils;
 mod payloads;
-mod bool_note;
-
-/// Authenticator status enum.
-/// After abandon-disable refactor: only DISABLED and ENABLED.
-/// Disabling is not supported - users must migrate accounts if compromised.
-pub struct AuthenticatorStatus {
-    DISABLED: u8,
-    ENABLED: u8,
-}
-
-pub global AUTHENTICATOR_STATUS: AuthenticatorStatus = AuthenticatorStatus {
-    DISABLED: 0,
-    ENABLED: 1,
-};
+mod notes;
 
 #[aztec]
 pub contract ObsidionAccount {
     use dep::aztec::{
-        authwit::{auth::IS_VALID_SELECTOR},
+        authwit::{auth::IS_VALID_SELECTOR, entrypoint::function_call::FunctionCall},
         context::{PrivateContext, note_hash_read::NoteHashRead},
         macros::{functions::{external, view, nophasecheck}, storage::storage},
         messages::message_delivery::MessageDelivery,
@@ -31,7 +18,8 @@ pub contract ObsidionAccount {
     };
 
     use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
-    use dep::authenticator_interface::Authenticator;
+    use dep::module_interface::Module;
+    use dep::constants::MODULE_ID;
 
     use crate::utils::{
         compute_intents_hash,
@@ -44,21 +32,20 @@ pub contract ObsidionAccount {
         INTENT_HASHES_LEN
     };
 
-    use crate::bool_note::BoolNote;
-    use crate::payloads::{AppPayload, RecoveryPayload};
-    use crate::AUTHENTICATOR_STATUS;
+    use crate::notes::{BoolNote, ModuleNote};
+    use crate::payloads::{Payload, AppPayload, RecoveryPayload, DelegatePayload};
 
     global empty_hashes: [Field; INTENT_HASHES_LEN] = [0; INTENT_HASHES_LEN];
  
     #[storage]
     struct Storage<Context> {
-        /// Tracks which authenticators are enabled for this account.
-        /// Key: authenticator address (as Field). Value: BoolNote with boolean=true if enabled.
+        /// Tracks which modules are enabled for this account.
+        /// Key: module address (as Field). Value: ModuleNote with module_id=module_id if enabled.
         /// 
-        /// Note: Disabling authenticators is NOT supported due to fundamental limitations
+        /// Note: Disabling modules is NOT supported due to fundamental limitations
         /// in private state verification. See private-state-security-analysis.md.
-        /// If an authenticator is compromised, users must migrate to a new account.
-        enabled_authenticators: Map<AztecAddress, SinglePrivateImmutable<BoolNote, Context>, Context>,
+        /// If a module is compromised, users must migrate to a new account.
+        enabled_modules: Map<AztecAddress, SinglePrivateImmutable<ModuleNote, Context>, Context>,
         /// Tracks if account has been initialized via setup entrypoint.
         /// Once initialized, setup entrypoints cannot be called again.
         /// Normal entrypoints require this to be initialized.
@@ -164,7 +151,7 @@ pub contract ObsidionAccount {
         app_payload: AppPayload,
         fee_method: u8,
         cancellable: bool,
-        authenticator_address: AztecAddress,
+        auth_module_address: AztecAddress,
         pub_key_x: [u8; 32],
         pub_key_y: [u8; 32],
     ) {
@@ -176,10 +163,10 @@ pub contract ObsidionAccount {
         initialize_account(self.storage);
 
         // 2. Enable authenticator (creates enabled note)
-        _enable_authenticator(self.storage, authenticator_address);
+        _enable_module(self.storage, auth_module_address, MODULE_ID.AUTH);
 
         // 3. Install + validate in one call (saves ~107k gates vs separate install + validate)
-        let is_valid = Authenticator::at(authenticator_address)
+        let is_valid = Module::at(auth_module_address)
             .install_and_validate(pub_key_x, pub_key_y, app_payload.hash())
             .call(self.context);
         assert(is_valid, "entrypoint_setup validation failed");
@@ -201,7 +188,7 @@ pub contract ObsidionAccount {
         fee_method: u8,
         intent_hashes: [Field; INTENT_HASHES_LEN],
         cancellable: bool,
-        authenticator_address: AztecAddress,
+        auth_module_address: AztecAddress,
         pub_key_x: [u8; 32],
         pub_key_y: [u8; 32],
     ) {
@@ -212,14 +199,14 @@ pub contract ObsidionAccount {
         // Note: initialize() fails if already initialized (nullifier already exists)
         initialize_account(self.storage);
 
-        // 2. Enable authenticator (creates enabled note)
-        _enable_authenticator(self.storage, authenticator_address);
+        // 2. Enable module (creates enabled note)
+        _enable_module(self.storage, auth_module_address, MODULE_ID.AUTH);
 
         // 3. Compute outer_hash with intents (same as entrypoint_with_intent)
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
 
         // 4. Install + validate in one call (saves ~107k gates vs separate install + validate)
-        let is_valid = Authenticator::at(authenticator_address)
+        let is_valid = Module::at(auth_module_address)
             .install_and_validate(pub_key_x, pub_key_y, outer_hash)
             .call(self.context);
         assert(is_valid, "entrypoint_setup_with_intent validation failed");
@@ -271,7 +258,7 @@ pub contract ObsidionAccount {
     /// Execute after_setup logic.
     /// 
     /// After the private control-plane refactor, this method ONLY commits `intents_hash`
-    /// for authwit support. All control-plane checks (authenticator enabled, pubkey not
+    /// for authwit support. All control-plane checks (module enabled, pubkey not
     /// nullified) are now done in private during validation.
     #[contract_library_method]
     fn execute_after_setup(
@@ -302,11 +289,11 @@ pub contract ObsidionAccount {
         );
     }
 
-    /// Internal helper to enable an authenticator 
+    /// Internal helper to enable a module 
     #[contract_library_method]
-    fn _enable_authenticator(storage: Storage<&mut PrivateContext>, authenticator: AztecAddress) {
-        let bool_note = BoolNote { boolean: true };
-        storage.enabled_authenticators.at(authenticator).initialize(bool_note).deliver(
+    fn _enable_module(storage: Storage<&mut PrivateContext>, module_address: AztecAddress, module_id: u8) {
+        let module_note = ModuleNote { module_id };
+        storage.enabled_modules.at(module_address).initialize(module_note).deliver(
             MessageDelivery.UNCONSTRAINED_ONCHAIN,
         );
     }
@@ -319,9 +306,10 @@ pub contract ObsidionAccount {
         let witness = get_witness(outer_hash);
 
         // Check if authenticator is enabled. Fails if note doesn't exist (not enabled).
-        storage.enabled_authenticators.at(witness.authmod_address).get_note();
+        let module_note = storage.enabled_modules.at(witness.module_address).get_note();
+        assert(module_note.module_id == MODULE_ID.AUTH, "module not enabled");
 
-        Authenticator::at(witness.authmod_address).validate(outer_hash).call(context)
+        Module::at(witness.module_address).validate(outer_hash).call(context)
     }
 
     ////////////////////////////////////////////////////////////////
@@ -380,46 +368,35 @@ pub contract ObsidionAccount {
         IS_VALID_SELECTOR
     }
 
-    /// Enable an authenticator for this account.
+    /// Enable a module for this account.
     /// Can only be called by the account itself.
-    /// Use this to enable additional authenticators after initial setup.
+    /// Use this to enable additional modules after initial setup.
     /// 
-    /// Note: Disabling authenticators is NOT supported. See private-state-security-analysis.md.
+    /// Note: Disabling modules is NOT supported. See private-state-security-analysis.md.
     #[external("private")]
-    fn enable_authenticator(authenticator: AztecAddress) {
-        assert(self.context.msg_sender().unwrap() == self.address, "only self can enable authenticator");
+    fn enable_module(module_address: AztecAddress, module_id: u8) {
+        assert(self.context.msg_sender().unwrap() == self.address, "only self can enable module");
         
         // Ensure account is initialized
         self.storage.is_initialized.get_note();
 
-        _enable_authenticator(self.storage, authenticator);
+        _enable_module(self.storage, module_address, module_id);
     }
-
-    // NOTE: disable_authenticator has been removed.
-    // Disabling is not supported due to the "devil's proof" problem in private state.
-    // See private-state-security-analysis.md for details.
-    // If an authenticator is compromised, users must migrate to a new account.
 
     ////////////////////////////////////////////////////////////////
     ///////////////////////// View methods /////////////////////////
     ////////////////////////////////////////////////////////////////
 
-    /// Get the status of an authenticator.
-    /// Returns DISABLED if not enabled, ENABLED if enabled.
-    /// 
-    /// Note: There is no NULLIFIED status - disabling is not supported.
+    /// Check if a module is enabled.
+    /// Returns true if enabled, false if not enabled.
     #[external("utility")]
-    unconstrained fn get_authenticator_status(authenticator: AztecAddress) -> pub u8 {
-        if self.storage.enabled_authenticators.at(authenticator).is_initialized() {
-            AUTHENTICATOR_STATUS.ENABLED
-        } else {
-            AUTHENTICATOR_STATUS.DISABLED
-        }
+    unconstrained fn get_module_status(module_address: AztecAddress) -> pub bool {
+        self.storage.enabled_modules.at(module_address).is_initialized()
     }
 
     /// Check if the account has been initialized.
     #[external("utility")]
-    unconstrained fn get_is_initialized() -> pub bool {
+    unconstrained fn get_is_account_initialized() -> pub bool {
         self.storage.is_initialized.is_initialized()
     }
 
@@ -430,43 +407,71 @@ pub contract ObsidionAccount {
     #[external("private")]
     #[nophasecheck]
     fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_method: u8, cancellable: bool) {
-        let (recovery_module_address, is_first_call_setup) = lib_entrypoint_recovery(self.context, self.storage, recovery_payload, fee_method, cancellable);
+        let (recovery_module_address, is_first_call_setup) = lib_entrypoint(self.context, self.storage, recovery_payload, fee_method, cancellable, MODULE_ID.RECOVERY);
         recovery_payload.propose_recovery(self.context, recovery_module_address, is_first_call_setup);
     }
 
     #[external("private")]
     #[nophasecheck]
     fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_method: u8, cancellable: bool) {
-        let (recovery_module_address, is_first_call_setup) = lib_entrypoint_recovery(self.context, self.storage, recovery_payload, fee_method, cancellable);
-        let (enable_authenticator, new_authenticator_address) = recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
-        if enable_authenticator {
-            _enable_authenticator(self.storage, new_authenticator_address);
+        let (recovery_module_address, is_first_call_setup) = lib_entrypoint(self.context, self.storage, recovery_payload, fee_method, cancellable, MODULE_ID.RECOVERY);
+        let (enable_module, new_module_address) = recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
+        if enable_module {
+            _enable_module(self.storage, new_module_address, MODULE_ID.AUTH);
         }
     }
 
     ////////////////////////////////////////////////////////////////
-    //////////////////// Recovery helper methods ///////////////////
+    ///////////////// Delegate entrypoint methods //////////////////
+    ////////////////////////////////////////////////////////////////
+
+
+    // feels like this should have greater restrictions over who can execute
+    // cuz unlike recovery mod, this allows for whatever execution
+    // mb delegator should have entrypoint to execute the delegate call
+    // admin -> delegator -> account?
+    #[external("private")]
+    fn execute_from_delegator(calls: [FunctionCall; 5]) {
+        // 1. check if account is initialized
+        self.storage.is_initialized.get_note();
+
+        // 2. check if module is enabeld and id is correct
+        let module_note = self.storage.enabled_modules.at(self.context.msg_sender().unwrap()).get_note();
+        assert(module_note.module_id == MODULE_ID.DELEGATE, "module id mismatch");
+
+        let delegate_payload = DelegatePayload {
+            function_calls: calls,
+            tx_nonce: 0,
+        };
+
+        delegate_payload.execute_calls(self.context);
+    }
+
+    ////////////////////////////////////////////////////////////////
+    //////////////////// Entrypoint helper methods ///////////////////
     ////////////////////////////////////////////////////////////////
 
     #[contract_library_method]
-    fn lib_entrypoint_recovery(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, recovery_payload: RecoveryPayload, fee_method: u8, cancellable: bool) -> (AztecAddress, bool) {
+    fn lib_entrypoint(context: &mut PrivateContext, storage: Storage<&mut PrivateContext>, payload: Payload, fee_method: u8, cancellable: bool, module_id: u8) -> (AztecAddress, bool) {
         set_sender(context.this_address());
 
         // 1. check if account is initialized
         storage.is_initialized.get_note();
 
         // 2. get witness
-        let witness = get_witness(recovery_payload.hash());
+        let witness = get_witness(payload.hash());
 
-        // 3. check if recovery module is installed
-        storage.enabled_authenticators.at(witness.authmod_address).get_note();
+        // 3. check if module is enabeld and id is correct
+        let module_note = storage.enabled_modules.at(witness.module_address).get_note();
+        assert(module_note.module_id == module_id, "module id mismatch");
 
         // 4. push tx nullifier if cancellable
-        push_tx_nullifier_if_cancellable(context, cancellable, recovery_payload.tx_nonce);
+        push_tx_nullifier_if_cancellable(context, cancellable, payload.tx_nonce);
 
         // 5. set fee payer
         let is_first_call_setup = set_as_fee_payer(context, fee_method);
 
-        (witness.authmod_address, is_first_call_setup)
+        (witness.module_address, is_first_call_setup)
     }
+
 }
