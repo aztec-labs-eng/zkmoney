@@ -81,7 +81,7 @@ export class ContractService {
     pxe?: PXE,
     network?: NetworkType,
     artifactOptions?: ArtifactOptions,
-    addressRegistryURL: string = ADDRESS_REGISTRY_URL,
+    addressRegistryURL?: string,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
     contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
     fetchFunction?: FetchFunction,
@@ -97,12 +97,17 @@ export class ContractService {
         throw new Error("First call to getInstance requires pxe parameter")
       }
 
+      // Use local registry for sandbox, remote for other networks
+      const resolvedAddressRegistryURL =
+        addressRegistryURL ||
+        (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
+
       ContractService.instance = new ContractService(
         storage,
         node,
         pxe,
         network,
-        addressRegistryURL,
+        resolvedAddressRegistryURL,
         artifactRegistryURL,
         contracts,
         artifactOptions,
@@ -267,28 +272,28 @@ export class ContractService {
     // Create and store the promise to prevent duplicate fetches
     this.fetchAddressPromise = (async () => {
       try {
-        const response = await this.fetch(this.addressRegistryURL)
+        const response = await this.fetch(`${this.addressRegistryURL}/v2/${this.network}`)
 
         if (!response.ok) {
           throw new Error(`Failed to fetch registry: ${response.statusText}`)
         }
 
         const data = await response.json()
-        const contractsData = data[await this.storage.getLocalVersion()]
-        if (!contractsData) {
-          // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
-          console.log(
-            `No data found for version ${await this.storage.getLocalVersion()} in registry`,
-          )
-          return
-        }
+
+        // The new /v2/:network endpoint returns { contractName: { address, artifactHash, version } }
+        // No need to filter by version - the server handles that
 
         // Set the contract addresses into map
         for (const contract of this.contracts) {
-          const contractData = contractsData[contract]
+          const contractData = data[contract]
 
-          // address is a nested object in the registry
-          const rawAddress = contractData.address?.[this.network]
+          if (!contractData) {
+            console.log(`No data found for contract ${contract} in registry`)
+            continue
+          }
+
+          // address is a string in the new format (already filtered by network)
+          const rawAddress = contractData.address
           if (rawAddress && typeof rawAddress === "string") {
             try {
               const address = AztecAddress.fromString(rawAddress)
@@ -301,15 +306,6 @@ export class ContractService {
           const artifactHash = contractData.artifactHash
           if (artifactHash) {
             await this.storage.setArtifactHashCache(contract, artifactHash)
-          }
-
-          // special cases
-          const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
-          if (obsidionDeployerFPCSigningKey) {
-            await this.setMyscContractData(
-              MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-              obsidionDeployerFPCSigningKey,
-            )
           }
         }
       } catch (error) {

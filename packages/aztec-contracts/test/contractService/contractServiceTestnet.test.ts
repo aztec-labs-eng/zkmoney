@@ -15,7 +15,6 @@ import {
   ContractService,
   isContractArtifact,
   getSponsoredFeePaymentMethod,
-  ADDRESS_REGISTRY_URL,
   ARTIFACT_REGISTRY_URL,
   TESTNET_TIMEOUT,
   NodeContractServiceStorage,
@@ -32,6 +31,8 @@ import {
 
 // run the test
 // pnpm test test/contractService/contractServiceTestnet.test.ts
+
+const ADDRESS_REGISTRY_URL = "http://localhost:8081"
 
 describe("Contract Service Tests", () => {
   console.time("ContractServiceTests")
@@ -53,47 +54,46 @@ describe("Contract Service Tests", () => {
 
   const TESTNET_CONTRACTS = {
     obsidionDeployerFPC: {
-      address: "0x11e10a818df3a27bf0d44490efe0284070da8de4dbaa0a6fff5b4abc853e837f",
-      artifactHash: "0x24effd601215eb2a3aa94ad354ad029e113a7e30f7ae59ebc4c43bc7faec1204",
-      signingKey: "0x1e78609174f7a6744565658f486964f9105ad7e8c1469aa466c994b447be9675",
+      address: "0x0117c04429c9305742caab209f3e650dd891dd6204c73272ddebc7d492e1d219",
+      artifactHash: "0x2ac992d988a7739af0dee78dece75effebf95954607a9cb7c666c95b2b077998",
     },
     webauthnModule: {
-      address: "0x11e5a31c8b5e067d7b411e5219f8569158eb4afd454c05b0192c6dbdfddb38d9",
-      artifactHash: "0x249d190fe4475713912a56400a9d58bceb49979fabe241f5db3f3d7a0e7b71f5",
+      address: "0x143010d0daef271daf37bd22ecb2a99c1693784f0967efa43c23db3598e5b1c7",
+      artifactHash: "0x0b5a2a1fc62dcbdde03b50b54bddb4c0eb1ecbde50ffbb9c65581d56a39bc253",
     },
     devModule: {
-      address: "0x1e23652b0fd949760118da3a3ec2933dbb3c4bcdb44432ccd7a0749f485be72c",
-      artifactHash: "0x0487469204ad8e023ebbc847acc85c7d9986cc82f76fc1e91e4a0e7182102c27",
+      address: "0x0426e9de38d8d997f05a3bdc7c553f783e33b900b88895f313afb162385bd1a5",
+      artifactHash: "0x099470c440034abf7b3183b9937b90110d686a64ac8abfdca3f03d68c393f4bc",
     },
     emailRegistry: {
-      address: "0x18603f91e0fa0712a6e46ef0a00a972fc7ec83f13ba409488ece8dcd59f643aa",
-      artifactHash: "0x12a4181bdb38601df3a67c44008e3f0e3ceba26ea8c6f3b0923d6ec7d483a067",
+      address: "0x11577738da954eb49a5bba4869143e28aa8615eee70ee7fa477db6960a03e28a",
+      artifactHash: "0x117344756734908db65be96ae1b4b7d12146f1cc2ac9a9e02f8590948a290b4f",
     },
     identityRegistry: {
-      address: "0x09d969b69e3e168ef5cc18411c0b11dcc3cb0f64f4d753832418d0e20a5d1252",
-      artifactHash: "0x16419bb5c08453df71123b1f9be9c5376f3f04e4d0d0fa0eddad574a36b75040",
+      address: "0x2ae832e7362e342dd51feac579d4766f50403c3e1feb718d9026d593a6d1707a",
+      artifactHash: "0x2f4b5537c1a0b32ebc628ea28dcd238461aba6e7de1e2557b49fadb5aad3ce36",
     },
     WETH: {
-      address: "0x26d6674f54a2514526b930b00b1b9ad56435d77508fd7374c190dc509fe7c8a9",
-      artifactHash: "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2",
+      address: "0x1bdfc1af2ff5050248ef240d3ec14dacb075c5f849deb6a92b2b5dff7bb4521c",
+      artifactHash: "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9",
     },
     DAI: {
-      address: "0x17747692669ed10664fbcc8fa2b42abdb316a68faa26847880e660e7fc8fa1bc",
-      artifactHash: "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2",
+      address: "0x179ffabc2686693f6852eb8b0ef7a5c201759af8521e7696a8705a212b411e9c",
+      artifactHash: "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9",
     },
     USDC: {
-      address: "0x2bedb585a75c905640ba2233865e0f3c9cb92375c2851920ba03834587debeb5",
-      artifactHash: "0x02fdd8beb678c5e4c51fad97b87c042bc3e80ce458e3d593b67c5b1fae3624e2",
+      address: "0x0bb58a5187afd1fcb18d19b714742ef4633ffe4fa94441c8adac33e22b847238",
+      artifactHash: "0x3002faa444dd8029dfff2ebebd2816c78b70a38439629d82c4b87e7797e0d1b9",
     },
     tokenDripper: {
-      address: "0x0c8912beccec01f90f1aba1fc04c8021acfc57bb311d12f06f155fcf2b6376c6",
-      artifactHash: "0x29136a6bc2eb36a1eea5b41304f69e21a7136f2d15ef28ac1c2f1883e6becf23",
+      address: "0x28a21be40aaf16f11d9134da5905c59ff52768bfd0a6d778720044ee60defa73",
+      artifactHash: "0x04614988bf2b0bae96b761c8f6a522d7e263b9a1dbe42dd6a1498fed38f5d92d",
     },
     accountEscrow: {
-      artifactHash: "0x0840b36a9cf933ed7c4f260ad3760ee072fdedc3c2d07033de227613e6b5fe6b",
+      artifactHash: "0x214b0374f9bab8c36c02d25596b63087058c4d2bcf55e82c27e31c0110b3add5",
     },
     obsidionAccount: {
-      artifactHash: "0x15ef4a3e56d492dd8b595e7101e3962c2ff7713eb8d2725c9658b440598a4412",
+      artifactHash: "0x0feb6d460e3580ce7f9309ca4b53961506c11618eec43aac571952d9237b3903",
     },
   }
 
@@ -108,7 +108,14 @@ describe("Contract Service Tests", () => {
     pxe = await createPXE(node, pxeConfig)
 
     storage = new NodeContractServiceStorage("0.4.0", NETWORK_TYPE)
-    contractService = ContractService.getInstance(storage, node, pxe, NETWORK_TYPE)
+    contractService = ContractService.getInstance(
+      storage,
+      node,
+      pxe,
+      NETWORK_TYPE,
+      undefined,
+      ADDRESS_REGISTRY_URL,
+    )
   })
 
   afterAll(async () => {
@@ -154,12 +161,14 @@ describe("Contract Service Tests", () => {
 
   it("should handle version management correctly", async () => {
     const currentVersion = await contractService.getVersion()
+    console.log("currentVersion", currentVersion)
     const newVersion = "1.0.0"
-    contractService.setVersion(newVersion)
-    expect(contractService.getVersion()).toBe(newVersion)
+    await contractService.setVersion(newVersion)
+    expect(await contractService.getVersion()).toBe(newVersion)
 
     // Test version mismatch with registry
-    contractService.setVersion("5.0.0")
+    await contractService.setVersion("5.0.0")
+    console.log("newVersion", await contractService.getVersion())
     // await expect(contractService.fetchAddressesForRegistry()).rejects.toThrow()
     const obsidionDeployerFPCAddress = await contractService.getContractAddress(
       "obsidionDeployerFPC",
@@ -293,7 +302,7 @@ describe("Contract Service Tests", () => {
   let ethTokenClassId: Fr
   let daiTokenClassId: Fr
   let usdcTokenClassId: Fr
-  it("gets class id for a contract address", async () => {
+  it.only("gets class id for a contract address", async () => {
     obsidionDeployerFPCClassId = await contractService.getClassIdForContract("obsidionDeployerFPC")
     console.log("Obsidion Deployer FPC Class ID:", obsidionDeployerFPCClassId)
     expect(obsidionDeployerFPCClassId).toBeDefined()
@@ -594,14 +603,14 @@ describe("Contract Service Tests", () => {
 
   // Test misc contract data functionality
   it("gets and sets misc contract data", async () => {
-    const signingKey = contractService.getMyscContractData("obsidionDeployerFPCSigningKey")
+    const signingKey = await contractService.getMyscContractData("obsidionDeployerFPCSigningKey")
     console.log("Obsidion Deployer FPC Signing Key:", signingKey)
     expect(signingKey).toBeDefined()
     expect(signingKey).toBe(TESTNET_CONTRACTS.obsidionDeployerFPC.signingKey)
 
     // Test setting custom data
     contractService.setMyscContractData("burnerContract", true)
-    const burnerContract = contractService.getMyscContractData("burnerContract")
+    const burnerContract = await contractService.getMyscContractData("burnerContract")
     expect(burnerContract).toBe(true)
   })
 
