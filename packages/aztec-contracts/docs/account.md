@@ -1044,6 +1044,35 @@ These notes are **read-only** (no nullification). The server cannot:
 - Access other private state (would need ivsk)
 - Spend funds (would need nsk for token notes)
 
+**How notes are shared (current: manual, future: on-chain delivery):**
+
+| Method            | Status  | Description                                                               |
+| ----------------- | ------- | ------------------------------------------------------------------------- |
+| Manual PXE import | Current | User exports notes, sends to server, server calls `pxe.addNoteFromBackup` |
+| On-chain delivery | Planned | Notes delivered on-chain when enabling delegator module (auto-discovery)  |
+
+The current manual approach uses `pxe.addNoteFromBackup(noteDao, scope)` which directly adds notes
+to the server's PXE without on-chain validation. This is safe because the notes are read-only and
+the server cannot forge valid notes (note hashes are cryptographically committed on-chain).
+
+### Why non-auth modules can have public states
+
+Obsidion uses a private-only state model for authenticator modules (`enabled_modules`,
+`index_to_pubkeys`) because **auth modules are invoked on every user transaction**. Any public state
+access would leak information with every tx, creating high linkability.
+
+However, **delegation and recovery modules can safely use public states** because:
+
+1. **Infrequent usage**: These modules are not called in every tx - only when enabling/installing,
+   or when the server executes on behalf of the user
+2. **Limited leakage**: The information leaked (e.g., "user X enabled auto-shield for token Y") is
+   not sensitive and doesn't link regular transactions
+3. **Simplified architecture**: Public state enables the admin server to verify enablement without
+   importing user notes for every check
+
+This is why `AutoShielder.is_token_shield_enabled` is public while account's `enabled_modules` is
+private.
+
 ### Current limitations
 
 This is an initial implementation with known limitations:
@@ -1061,6 +1090,7 @@ See `packages/backend/auto-shielder/future-improvements.md` for planned enhancem
 - Token allowlist with min/max amounts
 - Request queue with concurrency control
 - Automatic balance verification before shield
+- On-chain note delivery for automatic discovery
 
 ### Test coverage
 
