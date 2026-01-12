@@ -14,6 +14,7 @@ export async function computeDomainSeparator() {
     "MpkJwtRecoveryModule",
     "AutoShielder",
     "mpkHash",
+    "mpkPreimage",
     "mpkJwtRecoveryCapsuleSlot",
   ]
 

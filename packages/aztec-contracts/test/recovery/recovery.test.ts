@@ -76,6 +76,7 @@ let emailRegistryService: EmailRegistryService
 let obsidionWallet: ObsidionWalletTest
 let obsidionAccount: ObsidionAccount
 let secretKey: Fr
+let mpkPreimage: Fr
 
 // JWT and Email test data
 let jwt: string
@@ -84,7 +85,6 @@ let publicKeyRegistry: PublicKeyRegistry
 
 // Recovery test data
 const TEST_EMAIL = "test@example.com"
-const TEST_MPK_PREIMAGE = Fr.random()
 const GOOGLE_CLIENT_ID = "obsidion-wallet.apps.googleusercontent.com"
 const BACKEND_URL = "http://localhost:5010/email"
 
@@ -257,6 +257,8 @@ describe("E2E Recovery Module Tests", () => {
         ecdsaAuthWitnessProvider,
       )
 
+      mpkPreimage = await recoveryModuleService.computeMpkPreimage(secretKey)
+
       console.log("Obsidion account created:", obsidionAccount.getAddress().toString())
       console.log("Account is in lazy mode - can transact without switchAuthenticator")
       expect(obsidionAccount.getAddress()).toBeDefined()
@@ -302,7 +304,8 @@ describe("E2E Recovery Module Tests", () => {
     it("builds recovery setup payload (deploy + enable + install)", async () => {
       // Use the email hash computed directly from email bytes (matching contract's emailHashFromBytes)
       const emailHash = await computeEmailHash(TEST_EMAIL)
-      const mpkHash = await recoveryModuleService.computeMpkHash(TEST_MPK_PREIMAGE)
+
+      const mpkHash = await recoveryModuleService.computeMpkHash(mpkPreimage)
       const recoveryIndex = await recoveryModuleService.getLatestRecoveryIndex(
         obsidionAccount.getAddress(),
       )
@@ -403,7 +406,7 @@ describe("E2E Recovery Module Tests", () => {
       console.log("  recoveryModuleAddress:", recoveryModuleContract.address.toString())
       console.log("  outerHash:", outerHash.toString())
       console.log("  recoveryIndex:", storedRecoveryIndex.toString())
-      console.log("  mpkPreimage:", TEST_MPK_PREIMAGE.toString())
+      console.log("  mpkPreimage:", mpkPreimage.toString())
       console.log("  jwtInput email_bytes length:", processedJwt.email_bytes.length)
       console.log("  jwtInput jwt_iat:", processedJwt.jwt_iat)
 
@@ -421,7 +424,7 @@ describe("E2E Recovery Module Tests", () => {
           recoveryIndex: storedRecoveryIndex,
           setupCall: feeSetupCall, // Fee call goes at function_calls[0]
           methodInputs: {
-            mpkWithSaltPreimage: TEST_MPK_PREIMAGE,
+            mpkWithSaltPreimage: mpkPreimage,
             jwtInput: processedJwt,
           },
         })
@@ -503,7 +506,7 @@ describe("E2E Recovery Module Tests", () => {
           recoveryIndex: wrongEmailRecoveryIndex,
           setupCall: feeSetupCall,
           methodInputs: {
-            mpkWithSaltPreimage: TEST_MPK_PREIMAGE, // Correct MPK
+            mpkWithSaltPreimage: mpkPreimage, // Correct MPK
             jwtInput: processedJwt, // Valid JWT but email won't match stored hash
           },
         })
@@ -563,7 +566,7 @@ describe("E2E Recovery Module Tests", () => {
           recoveryIndex: storedRecoveryIndex,
           setupCall: feeSetupCall,
           methodInputs: {
-            mpkWithSaltPreimage: TEST_MPK_PREIMAGE,
+            mpkWithSaltPreimage: mpkPreimage,
             jwtInput: processedJwt,
           },
         })
@@ -771,7 +774,7 @@ describe("E2E Recovery Module Tests", () => {
           recoveryIndex: alreadyEnabledRecoveryIndex,
           setupCall: feeSetupCall,
           methodInputs: {
-            mpkWithSaltPreimage: TEST_MPK_PREIMAGE,
+            mpkWithSaltPreimage: mpkPreimage,
             jwtInput: processedJwt,
           },
         })
@@ -902,7 +905,7 @@ describe("E2E Recovery Module Tests", () => {
           recoveryIndex: earlyExecRecoveryIndex,
           setupCall: feeSetupCall,
           methodInputs: {
-            mpkWithSaltPreimage: TEST_MPK_PREIMAGE,
+            mpkWithSaltPreimage: mpkPreimage,
             jwtInput: processedJwt,
           },
         })
@@ -1020,7 +1023,7 @@ describe("E2E Recovery Module Tests", () => {
           recoveryIndex: expiryTestRecoveryIndex,
           setupCall: feeSetupCall,
           methodInputs: {
-            mpkWithSaltPreimage: TEST_MPK_PREIMAGE,
+            mpkWithSaltPreimage: mpkPreimage,
             jwtInput: processedJwt,
           },
         })
@@ -1204,7 +1207,7 @@ describe("E2E Recovery Module Tests", () => {
           recoveryIndex: cancelTestRecoveryIndex, // This was cancelled!
           setupCall: feeSetupCall,
           methodInputs: {
-            mpkWithSaltPreimage: TEST_MPK_PREIMAGE,
+            mpkWithSaltPreimage: mpkPreimage,
             jwtInput: processedJwt,
           },
         })

@@ -40,6 +40,7 @@ const RECOVERY_INDEX_INDEX = 1
 const RECOVERY_PARAM_CAPSULE_SLOT_INDEX = 2
 const RECOVERY_ID_DOMAIN_SEPARATOR = 0x258b034f // 629867343 == keccak256("MpkJwtRecoveryModule")[0:4]
 const MPK_HASH_DOMAIN_SEPARATOR = 0xaf305fd9 // 2939183065 == keccak256("mpkHash")[0:4]
+const MPK_PREIMAGE_DOMAIN_SEPARATOR = 0x0c70284f // 208676943 == keccak256("mpkPreimage")[0:4]
 
 export type MpkJwtProposeInputs = {
   /** The MPK preimage that hashes (with domain separator) to the on-chain mpk_hash. */
@@ -604,5 +605,9 @@ export class MpkJwtRecoveryModuleService {
 
   async computeMpkHash(mpkPreimage: Fr): Promise<Fr> {
     return await poseidon2HashWithSeparator([mpkPreimage.toBigInt()], MPK_HASH_DOMAIN_SEPARATOR)
+  }
+
+  async computeMpkPreimage(mpkHash: Fr): Promise<Fr> {
+    return await poseidon2HashWithSeparator([mpkHash.toBigInt()], MPK_PREIMAGE_DOMAIN_SEPARATOR)
   }
 }
