@@ -2,9 +2,9 @@ import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { ContractName } from "@obsidion/sdk"
 
-const artifactRegistryURL = "https://registry.obsidion.xyz/artifacts"
+export const artifactRegistryURL = "https://registry.obsidion.xyz/artifacts"
 
-type DeployContractOptions = {
+export type DeployContractOptions = {
   deployerOfDeployerFPC?: AccountWithSecretKey
   l1Clients?: ExtendedViemWalletClient
   uploadArtifacts?: boolean
@@ -19,45 +19,40 @@ type DeployContractOptions = {
   }
 }
 
-type ContractAddressByNetwork = {
-  testnet: string
-  mainnet: string
-}
+// type ContractAddressAndArtifactHash = {
+//   address: ContractAddressByNetwork
+//   artifactHash: string
+// }
 
-type ContractAddressAndArtifactHash = {
-  address: ContractAddressByNetwork
-  artifactHash: string
-}
+// // type ContractInfo = {
+// //   obsidionDeployerFPC: {
+// //     address: ContractAddressByNetwork
+// //     artifactHash: string
+// //     signingKey: {
+// //       testnet: string
+// //       mainnet: string
+// //     }
+// //   }
+// //   webauthnModule: ContractAddressAndArtifactHash
+// //   devModule: ContractAddressAndArtifactHash
+// //   ecdsaR256Module: ContractAddressAndArtifactHash
+// //   emailRegistry: ContractAddressAndArtifactHash
+// //   identityRegistry: ContractAddressAndArtifactHash
+// //   USDC: ContractAddressAndArtifactHash
+// //   DAI: ContractAddressAndArtifactHash
+// //   WETH: ContractAddressAndArtifactHash
+// //   tokenDripper: ContractAddressAndArtifactHash
+// //   obsidionAccount: {
+// //     artifactHash: string
+// //   }
+// //   accountEscrow: {
+// //     artifactHash: string
+// //   }
+// // }
 
-type ContractInfo = {
-  obsidionDeployerFPC: {
-    address: ContractAddressByNetwork
-    artifactHash: string
-    signingKey: {
-      testnet: string
-      mainnet: string
-    }
-  }
-  webauthnModule: ContractAddressAndArtifactHash
-  devModule: ContractAddressAndArtifactHash
-  ecdsaR256Module: ContractAddressAndArtifactHash
-  emailRegistry: ContractAddressAndArtifactHash
-  identityRegistry: ContractAddressAndArtifactHash
-  USDC: ContractAddressAndArtifactHash
-  DAI: ContractAddressAndArtifactHash
-  WETH: ContractAddressAndArtifactHash
-  tokenDripper: ContractAddressAndArtifactHash
-  obsidionAccount: {
-    artifactHash: string
-  }
-  accountEscrow: {
-    artifactHash: string
-  }
-}
-
-export type ContractInfoByVersion = {
-  [version: string]: ContractInfo
-}
+// export type ContractInfoByVersion = {
+//   [version: string]: ContractInfo
+// }
 
 //////////////////////////////// NEW VERSION ///////////////////////////////
 
@@ -66,7 +61,14 @@ export type Network = "testnet" | "mainnet" | "sandbox"
 
 export type UpgradeStatus = "scheduled" | "active" | "superseded"
 
+type ContractAddressByNetwork = {
+  testnet: string
+  mainnet: string
+  sandbox: string
+}
+
 export type ContractVersion = {
+  contractName: keyof ContractRegistry
   version: `${number}.${number}.${number}`
   artifactHash: string
   scheduledAt: number // Unix timestamp when upgrade was scheduled
@@ -78,6 +80,11 @@ export type ContractVersion = {
 export type UpgradeableContract = {
   address: ContractAddressByNetwork
   versions: ContractVersion[] // Sorted by effectiveAt ascending
+}
+
+export type UpgradeableContractWithName = {
+  contract: UpgradeableContract
+  contractName: keyof ContractRegistry
 }
 
 export type ContractRegistry = {
@@ -93,4 +100,35 @@ export type ContractRegistry = {
   tokenDripper: UpgradeableContract
   obsidionAccount: UpgradeableContract
   accountEscrow: UpgradeableContract
+}
+
+export type ContractInfo = {
+  address: string
+  artifactHash: string
+  version: string
+}
+
+export type ContractInfoWithName = ContractInfo & {
+  contractName: keyof ContractRegistry
+}
+
+export type VerifyArtifactResult = {
+  upToDate: boolean
+  currentVersion?: string
+  currentArtifactHash?: string
+  latestVersion?: string
+  latestArtifactHash?: string
+}
+
+export type ErrorCode =
+  | "NOT_FOUND"
+  | "VALIDATION_ERROR"
+  | "SERVER_ERROR"
+  | "NO_ACTIVE_VERSION"
+  | "FILE_ERROR"
+
+export type AppError = {
+  message: string
+  code: ErrorCode
+  statusCode: 400 | 404 | 422 | 500
 }
