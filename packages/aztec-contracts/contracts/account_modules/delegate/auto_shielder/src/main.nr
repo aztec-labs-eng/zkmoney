@@ -16,7 +16,7 @@ pub contract AutoShielder {
 
     global INITIALIZE_TRANSFER_COMMITMENT_SELECTOR: FunctionSelector = FunctionSelector::from_field(0xa116fff5);
     global TRANSFER_PUBLIC_TO_COMMITMENT_SELECTOR: FunctionSelector = FunctionSelector::from_field(0xd427610c);
-    global TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR: u32 = 1;
+    global TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR: u32 = 0x6c513c0a; // keccak256("AutoShielder")[0:4]
 
     global EMPTY_FUNCTION_CALL: FunctionCall = FunctionCall {
         args_hash: 0,

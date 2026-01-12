@@ -12,7 +12,7 @@ import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
  * Domain separator for token shielder key computation.
  * Must match the contract constant TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR.
  */
-const TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR = 1
+const TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR = 0x6c513c0a // keccak256("AutoShielder")[0:4]
 
 /**
  * Storage slot constants from ObsidionAccount contract.

@@ -28,7 +28,7 @@ pub contract MpkJwtRecoveryModule {
     use crate::recovery_note::{RecoveryNote, ProposedRecovery, RecoveryConfig};
     use crate::recovery_authwit::{MPKJWTRecoveryParams, get_mpk_jwt_recovery_params};
 
-    global RECOVERY_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("recovery_authenticator");
+    global RECOVERY_ID_DOMAIN_SEPARATOR: u32 = 0x258b034f; // keccak256("MpkJwtRecoveryModule")[0:4]
 
     #[storage]
     struct Storage<Context> {
@@ -289,6 +289,11 @@ pub contract MpkJwtRecoveryModule {
     // get the id from account and the recovery_index
     #[contract_library_method]
     fn get_recovery_id(this: AztecAddress, account: AztecAddress, recovery_index: Field) -> Field {
-        poseidon2_hash_with_separator([this.to_field(), account.to_field(), recovery_index], RECOVERY_ID_DOMAIN_SEPARATOR)
+        debug_log_format("get_recovery_id inputs - this: {}", [this.to_field()]);
+        debug_log_format("get_recovery_id inputs - account: {}", [account.to_field()]);
+        debug_log_format("get_recovery_id inputs - recovery_index: {}", [recovery_index]);
+        let id = poseidon2_hash_with_separator([this.to_field(), account.to_field(), recovery_index], RECOVERY_ID_DOMAIN_SEPARATOR);
+        debug_log_format("recovery_id: {}", [id as Field]);
+        id
     }
 }

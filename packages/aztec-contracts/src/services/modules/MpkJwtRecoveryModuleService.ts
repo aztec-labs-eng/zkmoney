@@ -28,6 +28,7 @@ import {
   JWK_SERIALIZED_LEN,
 } from "../../utils/constants.js"
 import { MODULE_ID } from "../../utils/types.js"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 
 /**
  * Witness array layout for recovery auth witness.
@@ -37,6 +38,8 @@ import { MODULE_ID } from "../../utils/types.js"
 const RECOVERY_MODULE_ADDRESS_INDEX = 0
 const RECOVERY_INDEX_INDEX = 1
 const RECOVERY_PARAM_CAPSULE_SLOT_INDEX = 2
+const RECOVERY_ID_DOMAIN_SEPARATOR = 0x258b034f // 629867343 == keccak256("MpkJwtRecoveryModule")[0:4]
+const MPK_HASH_DOMAIN_SEPARATOR = 0xaf305fd9 // 2939183065 == keccak256("mpkHash")[0:4]
 
 export type MpkJwtProposeInputs = {
   /** The MPK preimage that hashes (with domain separator) to the on-chain mpk_hash. */
@@ -187,6 +190,21 @@ export class MpkJwtRecoveryModuleService {
   }
 
   /**
+   * Check if a recovery note is nullified.
+   *
+   * @param account - The account to check
+   * @param recoveryIndex - The recovery index to check
+   * @returns True if the recovery note is nullified
+   */
+  async isRecoveryNoteNullified(account: AztecAddress, recoveryIndex: bigint): Promise<boolean> {
+    const mod = await this.getModuleContract()
+    const id = await this.computeRecoveryId(account, recoveryIndex)
+    const isNullified = await mod.methods.is_nullified(id).simulate({ from: account })
+    console.log("isNullified: ", isNullified)
+    return isNullified
+  }
+
+  /**
    * Validate and normalize install args for the recovery module.
    *
    * @param args - Install arguments to validate
@@ -276,6 +294,11 @@ export class MpkJwtRecoveryModuleService {
   async getUninstallCall(args: { recoveryIndex: Fr }) {
     const mod = await this.getModuleContract()
     return await mod.methods.uninstall(args.recoveryIndex).request()
+  }
+
+  async getCancelCall(recoveryIndex: bigint): Promise<ExecutionPayload> {
+    const mod = await this.getModuleContract()
+    return await mod.methods.cancel_recovery(recoveryIndex).request()
   }
 
   /**
@@ -548,6 +571,21 @@ export class MpkJwtRecoveryModuleService {
     }
   }
 
+  private async computeRecoveryId(account: AztecAddress, recoveryIndex: bigint): Promise<Fr> {
+    const mod = await this.getModuleContract()
+    console.log("computeRecoveryId inputs:")
+    console.log("  mod.address (this): ", mod.address.toString())
+    console.log("  account: ", account.toString())
+    console.log("  recoveryIndex: ", recoveryIndex.toString())
+    console.log("  RECOVERY_ID_DOMAIN_SEPARATOR: ", RECOVERY_ID_DOMAIN_SEPARATOR)
+    const id = await poseidon2HashWithSeparator(
+      [mod.address.toField(), account.toField(), recoveryIndex],
+      RECOVERY_ID_DOMAIN_SEPARATOR,
+    )
+    console.log("  recoveryId: ", id.toString())
+    return id
+  }
+
   private async getNodeParams(): Promise<{
     l1ChainId: number
     rollupVersion: number
@@ -562,5 +600,9 @@ export class MpkJwtRecoveryModuleService {
       rollupVersion: nodeInfo.rollupVersion,
       gasSettings,
     }
+  }
+
+  async computeMpkHash(mpkPreimage: Fr): Promise<Fr> {
+    return await poseidon2HashWithSeparator([mpkPreimage.toBigInt()], MPK_HASH_DOMAIN_SEPARATOR)
   }
 }

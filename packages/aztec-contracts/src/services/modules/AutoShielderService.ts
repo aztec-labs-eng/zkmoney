@@ -14,7 +14,7 @@ import { MODULE_ID } from "../../utils/types.js"
  * Domain separator for token shielder key computation.
  * Must match the contract constant TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR.
  */
-const TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR = 1
+const TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR = 0x6c513c0a // keccak256("AutoShielder")[0:4]
 
 /**
  * Service for interacting with the AutoShielder module contract.

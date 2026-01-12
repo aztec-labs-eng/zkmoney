@@ -16,7 +16,7 @@ use dep::email_registry::jwt::verifyJwt::{JWTInput, JWT_PAYLOAD_JSON_MAX_LEN};
 use dep::constants::MAX_WITNESS_LEN;
 
 
-pub global MPK_JWT_CAPSULE_SLOT: Field = 123456; // keccak256("mpk_jwt_recovery_capsule");
+pub global MPK_JWT_CAPSULE_SLOT: Field = 0x42f0dc5a; // 1123986106 == keccak256("mpkJwtRecoveryCapsuleSlot")[0:4]
 pub global MAX_RECOVERY_WITNESS_LEN: u32 = 3;
 pub global RECOVERY_MODULE_ADDRESS_INDEX: u32 = 0;
 pub global RECOVERY_INDEX_INDEX: u32 = 1;
@@ -51,7 +51,7 @@ pub global MAX_MPK_JWT_RECOVERY_PARAMS_LEN: Field = 4;
 pub global MPK_WITH_SALT_PREIMAGE_LEN: u32 = 1;
 pub global JWK_LEN: u32 = 2235;
 pub global MPKJWT_RECOVERY_PARAMS_LEN: u32 = 2;
-pub global RECOVERY_ID_DOMAIN_SEPARATOR: Field = 0; // keccak256("recovery_authenticator");
+pub global MPK_HASH_DOMAIN_SEPARATOR: Field = 0xaf305fd9; // 2939183065 == keccak256("mpkHash")[0:4]
 
 pub struct MPKJWTRecoveryParams {
     pub recovery_module_address: AztecAddress,
@@ -83,7 +83,7 @@ impl MPKJWTRecoveryParams {
     }
 
     pub fn assert_mpk_hash(self, mpk_hash: Field) {
-        let hashed_mpk_with_salt_preimage = poseidon2_hash_with_separator([self.mpk_with_salt_preimage], RECOVERY_ID_DOMAIN_SEPARATOR);
+        let hashed_mpk_with_salt_preimage = poseidon2_hash_with_separator([self.mpk_with_salt_preimage], MPK_HASH_DOMAIN_SEPARATOR);
         assert(mpk_hash == hashed_mpk_with_salt_preimage, "invalid mpk hash");
     }
 }

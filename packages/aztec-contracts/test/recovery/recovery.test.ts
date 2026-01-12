@@ -14,7 +14,7 @@ import {
   ObsidionWalletTest,
   RecoveryInstallArgs,
 } from "../../src/obsidion/index.js"
-import { ContractService, DEFAULT_CONTRACTS, RecoveryNote } from "../../src/index.js"
+import { ContractService, DEFAULT_CONTRACTS, RecoveryNote, sendEmptyTx } from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
@@ -50,7 +50,6 @@ import {
 } from "../../src/email/index.js"
 import { TxStatus, TxExecutionRequest } from "@aztec/stdlib/tx"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { FunctionCall } from "@aztec/stdlib/abi"
 
 // pnpm test test/recovery/recovery.test.ts
@@ -106,12 +105,6 @@ async function computeEmailHash(email: string): Promise<Fr> {
   const emailFields = bytesToFields(emailBytes)
   const hash = poseidon2Hash(emailFields)
   return new Fr(hash)
-}
-
-async function computeMpkHash(mpkPreimage: Fr): Promise<Fr> {
-  // Matches Noir: poseidon2_hash_with_separator([mpk_preimage], RECOVERY_ID_DOMAIN_SEPARATOR)
-  // For now, use simple hash (domain separator = 0)
-  return await poseidon2HashWithSeparator([mpkPreimage.toBigInt()], 0)
 }
 
 describe("E2E Recovery Module Tests", () => {
@@ -309,7 +302,7 @@ describe("E2E Recovery Module Tests", () => {
     it("builds recovery setup payload (deploy + enable + install)", async () => {
       // Use the email hash computed directly from email bytes (matching contract's emailHashFromBytes)
       const emailHash = await computeEmailHash(TEST_EMAIL)
-      const mpkHash = await computeMpkHash(TEST_MPK_PREIMAGE)
+      const mpkHash = await recoveryModuleService.computeMpkHash(TEST_MPK_PREIMAGE)
       const recoveryIndex = await recoveryModuleService.getLatestRecoveryIndex(
         obsidionAccount.getAddress(),
       )
@@ -978,7 +971,7 @@ describe("E2E Recovery Module Tests", () => {
       TIMEOUT * 2, // Longer timeout for this test
     )
 
-    it.skip(
+    it(
       "rejects execution after expiry",
       async () => {
         // Now that the contract uses the note's expiry (not config.maximum_expiry),
@@ -1099,7 +1092,7 @@ describe("E2E Recovery Module Tests", () => {
     )
   })
 
-  describe.skip("Recovery Cancellation", () => {
+  describe("Recovery Cancellation", () => {
     // Store recovery index for cancellation tests
     let cancelTestRecoveryIndex: bigint
 
@@ -1161,36 +1154,32 @@ describe("E2E Recovery Module Tests", () => {
         console.log("=== Cancel Recovery Test ===")
         console.log("  cancelTestRecoveryIndex:", cancelTestRecoveryIndex.toString())
 
-        const mod = await recoveryModuleService.getModuleContract()
+        // const mod = await recoveryModuleService.getModuleContract()
 
-        // Build cancel_recovery call
-        const cancelPayload = await mod.methods.cancel_recovery(cancelTestRecoveryIndex).request()
+        // // Build cancel_recovery call
+        // const cancelPayload = await mod.methods.cancel_recovery(cancelTestRecoveryIndex).request()
+        const cancelPayload = await recoveryModuleService.getCancelCall(cancelTestRecoveryIndex)
 
-        console.log(
-          "Cancel payload created:",
-          cancelPayload.calls.map((c) => c.name),
+        const isNullifiedBefore = await recoveryModuleService.isRecoveryNoteNullified(
+          obsidionAccount.getAddress(),
+          cancelTestRecoveryIndex,
         )
+        console.log("isNullifiedBefore: ", isNullifiedBefore)
+        expect(isNullifiedBefore).toBe(false)
 
         // Send via account
         const tx = await obsidionAccount.sendTxWithFee(cancelPayload, feePaymentMethod)
         console.log("Cancel recovery tx status:", tx.status)
         expect(tx.status).toBe(TxStatus.SUCCESS)
 
-        // Verify the recovery is now nullified
-        // Compute recovery ID: poseidon2_hash([module_address, account_address, recovery_index])
-        const recoveryId = await poseidon2HashWithSeparator(
-          [
-            recoveryModuleContract.address.toField(),
-            obsidionAccount.getAddress().toField(),
-            cancelTestRecoveryIndex,
-          ],
-          0, // RECOVERY_ID_DOMAIN_SEPARATOR (number, not bigint)
+        await sendEmptyTx(obsidionWallet, deployer)
+
+        const isNullifiedAfter = await recoveryModuleService.isRecoveryNoteNullified(
+          obsidionAccount.getAddress(),
+          cancelTestRecoveryIndex,
         )
-        const isNullified = await mod.methods
-          .is_nullified(recoveryId)
-          .simulate({ from: obsidionAccount.getAddress() })
-        console.log("Recovery nullified:", isNullified)
-        expect(isNullified).toBe(true)
+        console.log("isNullifiedAfter: ", isNullifiedAfter)
+        expect(isNullifiedAfter).toBe(true)
 
         console.log("=== Cancel Recovery Test PASSED ===")
       },
@@ -1224,7 +1213,7 @@ describe("E2E Recovery Module Tests", () => {
         const provenTx = await pxe.proveTx(txRequest)
         const tx = await provenTx.toTx()
         await node.sendTx(tx)
-        const txHash = await tx.getTxHash()
+        const txHash = tx.getTxHash()
 
         const sentTx = new SentTx(node, async () => txHash)
 
