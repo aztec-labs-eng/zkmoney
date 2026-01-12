@@ -28,7 +28,4 @@ pub contract Module {
 
     #[external("private")]
     fn is_recovery_executable(recovery_index: Field) -> (bool, AztecAddress, AztecAddress) {}
-
-    #[external("private")]
-    fn is_delegate_executable(delegate_index: Field) -> bool {}
 }
