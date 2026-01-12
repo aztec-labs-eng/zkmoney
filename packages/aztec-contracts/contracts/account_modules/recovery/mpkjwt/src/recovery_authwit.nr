@@ -1,6 +1,6 @@
 
 use dep::aztec::{
-    protocol_types::{address::AztecAddress, contract_class_id::ContractClassId, traits::{FromField, ToField}},
+    protocol_types::{address::AztecAddress, traits::{FromField}},
     oracle::{
         capsules,
         auth_witness::get_auth_witness,
@@ -11,9 +11,7 @@ use aztec::protocol_types::{
     traits::Deserialize,
     hash::poseidon2_hash_with_separator,
 };
-use dep::parser::{u8_64_to_field_array, u8_256_to_field_array};
-use dep::email_registry::jwt::verifyJwt::{JWTInput, JWT_PAYLOAD_JSON_MAX_LEN};
-use dep::constants::MAX_WITNESS_LEN;
+use dep::email_registry::jwt::verifyJwt::{JWTInput};
 
 
 pub global MPK_JWT_CAPSULE_SLOT: Field = 0x42f0dc5a; // 1123986106 == keccak256("mpkJwtRecoveryCapsuleSlot")[0:4]

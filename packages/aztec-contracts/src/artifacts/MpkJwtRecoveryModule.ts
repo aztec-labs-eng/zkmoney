@@ -127,29 +127,23 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
   }
 
   public static get storage(): ContractStorageLayout<
-    | "config"
-    | "id_to_recovery_notes"
-    | "id_to_recovery_validity_info"
-    | "id_to_nullified_recovery_notes"
+    "config" | "recovery_notes" | "nullified_recovery_notes" | "recovery_validity_info"
   > {
     return {
       config: {
         slot: new Fr(1n),
       },
-      id_to_recovery_notes: {
+      recovery_notes: {
         slot: new Fr(7n),
       },
-      id_to_recovery_validity_info: {
+      nullified_recovery_notes: {
         slot: new Fr(8n),
       },
-      id_to_nullified_recovery_notes: {
+      recovery_validity_info: {
         slot: new Fr(9n),
       },
     } as ContractStorageLayout<
-      | "config"
-      | "id_to_recovery_notes"
-      | "id_to_recovery_validity_info"
-      | "id_to_nullified_recovery_notes"
+      "config" | "recovery_notes" | "nullified_recovery_notes" | "recovery_validity_info"
     >
   }
 
@@ -199,8 +193,8 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** is_nullified(id: field) */
-    is_nullified: ((id: FieldLike) => ContractFunctionInteraction) &
+    /** is_nullified(recovery_slot: field) */
+    is_nullified: ((recovery_slot: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
     /** is_recovery_executable(recovery_index: field) */

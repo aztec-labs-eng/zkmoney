@@ -38,7 +38,7 @@ import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 const RECOVERY_MODULE_ADDRESS_INDEX = 0
 const RECOVERY_INDEX_INDEX = 1
 const RECOVERY_PARAM_CAPSULE_SLOT_INDEX = 2
-const RECOVERY_ID_DOMAIN_SEPARATOR = 0x258b034f // 629867343 == keccak256("MpkJwtRecoveryModule")[0:4]
+const RECOVERY_SLOT_DOMAIN_SEPARATOR = 0x258b034f // 629867343 == keccak256("MpkJwtRecoveryModule")[0:4]
 const MPK_HASH_DOMAIN_SEPARATOR = 0xaf305fd9 // 2939183065 == keccak256("mpkHash")[0:4]
 const MPK_PREIMAGE_DOMAIN_SEPARATOR = 0x0c70284f // 208676943 == keccak256("mpkPreimage")[0:4]
 
@@ -199,9 +199,8 @@ export class MpkJwtRecoveryModuleService {
    */
   async isRecoveryNoteNullified(account: AztecAddress, recoveryIndex: bigint): Promise<boolean> {
     const mod = await this.getModuleContract()
-    const id = await this.computeRecoveryId(account, recoveryIndex)
-    const isNullified = await mod.methods.is_nullified(id).simulate({ from: account })
-    console.log("isNullified: ", isNullified)
+    const recoverySlot = await this.computeRecoverySlot(account, recoveryIndex)
+    const isNullified = await mod.methods.is_nullified(recoverySlot).simulate({ from: account })
     return isNullified
   }
 
@@ -572,19 +571,13 @@ export class MpkJwtRecoveryModuleService {
     }
   }
 
-  private async computeRecoveryId(account: AztecAddress, recoveryIndex: bigint): Promise<Fr> {
+  private async computeRecoverySlot(account: AztecAddress, recoveryIndex: bigint): Promise<Fr> {
     const mod = await this.getModuleContract()
-    console.log("computeRecoveryId inputs:")
-    console.log("  mod.address (this): ", mod.address.toString())
-    console.log("  account: ", account.toString())
-    console.log("  recoveryIndex: ", recoveryIndex.toString())
-    console.log("  RECOVERY_ID_DOMAIN_SEPARATOR: ", RECOVERY_ID_DOMAIN_SEPARATOR)
-    const id = await poseidon2HashWithSeparator(
+    const recoverySlot = await poseidon2HashWithSeparator(
       [mod.address.toField(), account.toField(), recoveryIndex],
-      RECOVERY_ID_DOMAIN_SEPARATOR,
+      RECOVERY_SLOT_DOMAIN_SEPARATOR,
     )
-    console.log("  recoveryId: ", id.toString())
-    return id
+    return recoverySlot
   }
 
   private async getNodeParams(): Promise<{

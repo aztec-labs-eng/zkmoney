@@ -4,12 +4,12 @@
 /* eslint-disable */
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { type AbiType, type AztecAddressLike, type ContractArtifact, EventSelector, decodeFromAbi, type EthAddressLike, type FieldLike, type FunctionSelectorLike, loadContractArtifact, loadContractArtifactForPublic, type NoirCompiledContract, type U128Like, type WrappedFieldLike } from '@aztec/aztec.js/abi';
-import { Contract, ContractBase, ContractFunctionInteraction, type ContractInstanceWithAddress, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
+import { Contract, ContractBase, ContractFunctionInteraction, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-import MpkJwtRecoveryModuleContractArtifactJson from 'target/recovery_authenticator-MpkJwtRecoveryModule.json' with { type: 'json' };
+import MpkJwtRecoveryModuleContractArtifactJson from 'target/mpk_jwt_recovery_module-MpkJwtRecoveryModule.json' with { type: 'json' };
 export const MpkJwtRecoveryModuleContractArtifact = loadContractArtifact(MpkJwtRecoveryModuleContractArtifactJson as NoirCompiledContract);
 
 
@@ -20,10 +20,10 @@ export const MpkJwtRecoveryModuleContractArtifact = loadContractArtifact(MpkJwtR
 export class MpkJwtRecoveryModuleContract extends ContractBase {
   
   private constructor(
-    instance: ContractInstanceWithAddress,
+    address: AztecAddress,
     wallet: Wallet,
   ) {
-    super(instance, MpkJwtRecoveryModuleContractArtifact, wallet);
+    super(address, MpkJwtRecoveryModuleContractArtifact, wallet);
   }
   
 
@@ -32,13 +32,13 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
-   * @returns A promise that resolves to a new Contract instance.
+   * @returns A new Contract instance.
    */
-  public static async at(
+  public static at(
     address: AztecAddress,
     wallet: Wallet,
-  ) {
-    return Contract.at(address, MpkJwtRecoveryModuleContract.artifact, wallet) as Promise<MpkJwtRecoveryModuleContract>;
+  ): MpkJwtRecoveryModuleContract {
+    return Contract.at(address, MpkJwtRecoveryModuleContract.artifact, wallet) as MpkJwtRecoveryModuleContract;
   }
 
   
@@ -46,14 +46,14 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
    * Creates a tx to deploy a new instance of this contract.
    */
   public static deploy(wallet: Wallet, admin: AztecAddressLike, email_registry_address: AztecAddressLike, minimum_delay: (bigint | number), maximum_delay: (bigint | number), minimum_expiry: (bigint | number), maximum_expiry: (bigint | number)) {
-    return new DeployMethod<MpkJwtRecoveryModuleContract>(PublicKeys.default(), wallet, MpkJwtRecoveryModuleContractArtifact, MpkJwtRecoveryModuleContract.at, Array.from(arguments).slice(1));
+    return new DeployMethod<MpkJwtRecoveryModuleContract>(PublicKeys.default(), wallet, MpkJwtRecoveryModuleContractArtifact, (instance, wallet) => MpkJwtRecoveryModuleContract.at(instance.address, wallet), Array.from(arguments).slice(1));
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
    */
   public static deployWithPublicKeys(publicKeys: PublicKeys, wallet: Wallet, admin: AztecAddressLike, email_registry_address: AztecAddressLike, minimum_delay: (bigint | number), maximum_delay: (bigint | number), minimum_expiry: (bigint | number), maximum_expiry: (bigint | number)) {
-    return new DeployMethod<MpkJwtRecoveryModuleContract>(publicKeys, wallet, MpkJwtRecoveryModuleContractArtifact, MpkJwtRecoveryModuleContract.at, Array.from(arguments).slice(2));
+    return new DeployMethod<MpkJwtRecoveryModuleContract>(publicKeys, wallet, MpkJwtRecoveryModuleContractArtifact, (instance, wallet) => MpkJwtRecoveryModuleContract.at(instance.address, wallet), Array.from(arguments).slice(2));
   }
 
   /**
@@ -67,7 +67,7 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       MpkJwtRecoveryModuleContractArtifact,
-      MpkJwtRecoveryModuleContract.at,
+      (instance, wallet) => MpkJwtRecoveryModuleContract.at(instance.address, wallet),
       Array.from(arguments).slice(1),
       opts.method ?? 'constructor',
     );
@@ -90,21 +90,21 @@ export class MpkJwtRecoveryModuleContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'config' | 'id_to_recovery_notes' | 'id_to_recovery_validity_info' | 'id_to_nullified_recovery_notes'> {
+  public static get storage(): ContractStorageLayout<'config' | 'recovery_notes' | 'nullified_recovery_notes' | 'recovery_validity_info'> {
       return {
         config: {
       slot: new Fr(1n),
     },
-id_to_recovery_notes: {
+recovery_notes: {
       slot: new Fr(7n),
     },
-id_to_recovery_validity_info: {
+nullified_recovery_notes: {
       slot: new Fr(8n),
     },
-id_to_nullified_recovery_notes: {
+recovery_validity_info: {
       slot: new Fr(9n),
     }
-      } as ContractStorageLayout<'config' | 'id_to_recovery_notes' | 'id_to_recovery_validity_info' | 'id_to_nullified_recovery_notes'>;
+      } as ContractStorageLayout<'config' | 'recovery_notes' | 'nullified_recovery_notes' | 'recovery_validity_info'>;
     }
     
 
@@ -132,8 +132,8 @@ id_to_nullified_recovery_notes: {
     /** install(recovery_index: field, mpk_hash: field, email_hash: field, delay: field, expiry: field, new_authmod_address: struct) */
     install: ((recovery_index: FieldLike, mpk_hash: FieldLike, email_hash: FieldLike, delay: FieldLike, expiry: FieldLike, new_authmod_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
-    /** is_nullified(id: field) */
-    is_nullified: ((id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
+    /** is_nullified(recovery_slot: field) */
+    is_nullified: ((recovery_slot: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;
 
     /** is_recovery_executable(recovery_index: field) */
     is_recovery_executable: ((recovery_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, 'selector'>;

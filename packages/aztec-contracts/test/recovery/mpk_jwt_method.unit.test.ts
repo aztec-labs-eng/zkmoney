@@ -13,7 +13,7 @@ import {
   JWK_SERIALIZED_LEN,
 } from "../../src/utils/constants.js"
 import type { RecoveryInstallArgs } from "../../src/obsidion/recovery/types.js"
-import { MpkJwtRecoveryModuleService } from "../../src/services/MpkJwtRecoveryModuleService.js"
+import { MpkJwtRecoveryModuleService } from "../../src/services/modules/MpkJwtRecoveryModuleService.js"
 import { setupTest } from "../utils/helper.js"
 
 function makeDummyJwtInput() {
