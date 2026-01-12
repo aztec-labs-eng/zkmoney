@@ -86,13 +86,13 @@ architecture buys us:
 
 ### What "module" means in Obsidion today (and next)
 
-Right now we effectively have two module categories, with a third planned:
+Right now we have three module categories:
 
-| module type            | today?  | responsibility                                                             | typical interface surface                                                                     |
-| ---------------------- | ------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| authenticator          | yes     | validate `outer_hash` for tx authorization                                 | `validate(...)`, `install_and_validate(...)`, plus key lifecycle (e.g. `install`)             |
-| recovery               | yes     | recovery flows (MPK+JWT), implemented as an authenticator-style module     | `propose_recovery`, `execute_recovery`, `is_recovery_executable`, plus enable/install actions |
-| delegation / execution | planned | allow a third party to execute a pre-authorized "program" for this account | likely "authorize + execute" and revocation/nullification APIs                                |
+| module type            | today? | responsibility                                                            | typical interface surface                                                                     |
+| ---------------------- | ------ | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| authenticator          | yes    | validate `outer_hash` for tx authorization                                | `validate(...)`, `install_and_validate(...)`, plus key lifecycle (e.g. `install`)             |
+| recovery               | yes    | recovery flows (MPK+JWT), implemented as an authenticator-style module    | `propose_recovery`, `execute_recovery`, `is_recovery_executable`, plus enable/install actions |
+| delegation / execution | yes    | allow a third party to execute pre-authorized operations for this account | `install`, `uninstall`, `execute_*` (e.g., `execute_auto_shield`)                             |
 
 ### Contract-side delegation model (authenticator modules)
 
@@ -106,11 +106,11 @@ calls `Authenticator.install_and_validate(pubkey_x, pubkey_y, outer_hash)`.
 
 All control-plane state is private:
 
-| state             | type                                           | purpose                                       |
-| ----------------- | ---------------------------------------------- | --------------------------------------------- |
-| `enabled_modules` | `Map<Field, SinglePrivateImmutable<BoolNote>>` | allowlist of installed/enabled authenticators |
-| `is_initialized`  | `SinglePrivateImmutable<BoolNote>`             | tracks if account setup has been completed    |
-| `intents_hashes`  | `Map<Field, SinglePrivateImmutable<BoolNote>>` | committed authwit intents for verification    |
+| state                    | type                                           | purpose                                       |
+| ------------------------ | ---------------------------------------------- | --------------------------------------------- |
+| `enabled_modules`        | `Map<Field, SinglePrivateImmutable<BoolNote>>` | allowlist of installed/enabled authenticators |
+| `is_account_initialized` | `SinglePrivateImmutable<BoolNote>`             | tracks if account setup has been completed    |
+| `intents_hashes`         | `Map<Field, SinglePrivateImmutable<BoolNote>>` | committed authwit intents for verification    |
 
 This design means **no public deployment is ever required**, even when adding new authenticators or
 signing keys. The account contract remains private.
@@ -153,6 +153,8 @@ However, lazy mode added significant complexity:
 
 - Salt must be backed up (derived from authenticator + pubkeys, not constant)
 - Two code paths: lazy validation (address-as-commitment) vs normal validation (read stored state)
+- Mode swtich handling in ts: detecting if the authenticator uses lazy-mode module and signing
+  pubkeys.
 
 This, on top of leakiness due to the need of public deployment, led us to re-evaluate our approach
 entirely.
@@ -165,14 +167,14 @@ acceptable.
 
 | Aspect                        | 1. Private Mutable | 2. Private Immutable + Public Mutable | 3. Private Immutable + Delayed Public Mutable | 4. Private Immutable (No Disable) |
 | ----------------------------- | ------------------ | ------------------------------------- | --------------------------------------------- | --------------------------------- |
-| **Gas Cost (Read)**           | ❌ ~10x baseline   | Moderate (enqueued public call)       | Cheap (private read of shared state)          | Cheapest (baseline)               |
-| **Privacy**                   | ✅ Full            | ❌ Leaky                              | ⚠️ Leaky ( private read but states visible )  | ✅ Full                           |
+| **Gas Cost (Read)**           | ❌ ~10x baseline   | ⚠️ Moderate (enqueued public call)    | ⚠️ Cheap (private read of public state)       | ✅ Cheapest (baseline)            |
+| **Privacy**                   | ✅ Full            | ❌ Leaky                              | ⚠️ Leaky ( states are still public )          | ✅ Full                           |
 | **Tx Linkability**            | ✅ None            | ❌ High                               | ✅ None                                       | ✅ None                           |
 | **Requires Public Deploy**    | ✅ No Need         | ⚠️ Yes (or lazy mode)                 | ⚠️ Yes (or lazy mode)                         | ✅ No Need                        |
 | **Disable/Revoke**            | ✅ Yes             | ✅ Yes                                | ✅ Yes (delayed)                              | ❌ No                             |
 | **Network Congestion Risk**   | ✅ None            | ✅ None                               | ❌ High                                       | ✅ None                           |
-| **Rotation Latency**          | Immediate          | Immediate                             | Delayed                                       | Immediate (add-only)              |
-| **Implementation Complexity** | Low                | High (lazy mode needed)               | High (lazy mode + delay logic)                | Low                               |
+| **Rotation Latency**          | ✅ Immediate       | ✅ Immediate                          | ❌ Delayed                                    | ✅ Immediate (add-only)           |
+| **Implementation Complexity** | ✅ Low             | ❌ High (lazy mode needed)            | ❌ High (lazy mode + delay logic)             | ✅ Low                            |
 
 **Why approaches 1-3 were rejected:**
 
@@ -271,7 +273,7 @@ This means:
 
 New accounts use **setup entrypoints** for their first transaction. The setup entrypoint:
 
-1. Marks the account as initialized (creates `is_initialized` note)
+1. Marks the account as initialized (creates `is_account_initialized` note)
 2. Enables the authenticator (creates `enabled_modules` note)
 3. Installs the pubkey AND validates signature in one call (`install_and_validate`)
 4. Executes the app payload as normal
@@ -870,14 +872,205 @@ installed/enabled, then delegates to it. This matches the overall modular archit
 
 ### Why recovery entrypoints require initialization
 
-Recovery entrypoints check `is_initialized.get_note()` because:
+Recovery entrypoints check `is_account_initialized.get_note()` because:
 
 - Recovery only makes sense for accounts that have been set up
 - The account must have at least one authenticator enabled to recover from
 
 ---
 
-## 14) Spec-by-example (tests are the executable documentation)
+## 14) Delegation modules (AutoShielder)
+
+Delegation modules allow trusted third parties (e.g., Obsidion servers) to execute specific
+operations on behalf of user accounts. This enables automation features like auto-shielding public
+tokens to private balances, auto-claiming bridge deposits, airdrops, and reward distributions.
+
+### Why delegation modules?
+
+Some operations benefit from server-side automation:
+
+1. **Auto-shield**: Users receive public tokens (from bridges, exchanges) and want them
+   automatically converted to private tokens without manual intervention
+2. **Auto-claim**: Claim pending rewards, airdrops, or bridge deposits as they become available
+3. **Scheduled operations**: Execute pre-authorized actions at specific times or conditions
+
+These operations share a pattern: the server needs to execute calls in the user's account context
+(so `msg_sender` is the user's account address), but **without** requiring the user's signing keys
+or decryption keys.
+
+### Security model
+
+**What the server CAN do:**
+
+- Execute pre-authorized public operations (e.g., `transfer_public_to_commitment`)
+- Call any function where `msg_sender` being the user's account is sufficient authorization
+
+**What the server CANNOT do:**
+
+- Access user's private notes (no ivsk/nsk)
+- Sign transactions as the user
+- Execute operations the user hasn't explicitly enabled
+
+**User retains control:**
+
+- User must explicitly install the delegation module
+- User must install auto-shield for each specific token
+- User can uninstall at any time
+
+### How it works
+
+```mermaid
+sequenceDiagram
+    participant User as User PXE
+    participant Server as Obsidion Server
+    participant Module as AutoShielder
+    participant Account as ObsidionAccount
+    participant Token as Token Contract
+
+    Note over User: Setup (one-time)
+    User->>Account: enable_module(AutoShielder, DELEGATE)
+    User->>Module: install(token_address)
+    User->>Server: Export notes (is_account_initialized, enabled_modules)
+
+    Note over Server: Auto-shield execution
+    Server->>Module: execute_auto_shield(account, token, amount)
+    Module->>Token: initialize_transfer_commitment(account, account)
+    Token-->>Module: commitment
+    Module->>Account: execute_from_delegator([transfer_public_to_commitment])
+    Account->>Account: verify module enabled with DELEGATE type
+    Account->>Token: transfer_public_to_commitment(account, commitment, amount)
+    Token-->>Account: tokens shielded to private balance
+```
+
+### Account-side: `execute_from_delegator`
+
+The account contract provides a dedicated entry point for delegation modules:
+
+```noir
+#[external("private")]
+fn execute_from_delegator(calls: [FunctionCall; 5]) {
+    // 1. Verify account is initialized
+    self.storage.is_account_initialized.get_note();
+
+    // 2. Verify caller is an enabled DELEGATE module
+    let module_note = self.storage.enabled_modules
+        .at(self.context.msg_sender().unwrap())
+        .get_note();
+    assert(module_note.module_id == MODULE_ID.DELEGATE, "module id mismatch");
+
+    // 3. Execute calls in account's context
+    delegate_payload.execute_calls(self.context);
+}
+```
+
+Key security properties:
+
+- Only enabled delegation modules can call this function
+- Module must be explicitly enabled with `MODULE_ID.DELEGATE` type
+- Calls execute with `msg_sender = account address`
+
+### AutoShielder module
+
+The first delegation module is `AutoShielder`, which shields public tokens to private balances.
+
+**Contract storage:**
+
+```noir
+struct Storage<Context> {
+    admin: PublicMutable<AztecAddress, Context>,
+    is_token_shield_enabled: Map<Field, PublicMutable<bool, Context>, Context>,
+}
+```
+
+**Key functions:**
+
+| Function                   | Caller | Description                             |
+| -------------------------- | ------ | --------------------------------------- |
+| `install(token)`           | User   | Enable auto-shield for a specific token |
+| `uninstall(key)`           | User   | Disable auto-shield                     |
+| `execute_auto_shield(...)` | Admin  | Execute shield operation for user       |
+
+**Why public state is acceptable here:**
+
+Unlike `enabled_modules` in the account (which we keep private), the AutoShielder's
+`is_token_shield_enabled` is public because:
+
+1. The admin server needs to verify the user has enabled auto-shield before executing
+2. The operation itself is public (transferring from public to commitment)
+3. No privacy leak: observers only see "user X enabled auto-shield for token Y"
+
+### TypeScript integration
+
+**User-side setup (`AutoShielderService`):**
+
+```typescript
+// Build setup payload (enable module + install for token)
+const setupPayload = await autoShielderService.buildSetupPayload(account, tokenAddress)
+await account.sendTxWithFee(setupPayload, feePaymentMethod)
+
+// Export notes for server
+const isInitializedNote = await wallet.getNotes({
+  contractAddress: account.getAddress(),
+  storageSlot: IS_INITIALIZED_SLOT,
+})
+const enabledModuleNote = await wallet.getNotes({
+  contractAddress: account.getAddress(),
+  storageSlot: computeMapSlot(ENABLED_MODULES_SLOT, moduleAddress),
+})
+```
+
+**Server-side execution (`AutoShielderAdminService`):**
+
+```typescript
+// Import user's notes (required for private execution context)
+await adminService.importUserNotes(userAddress, isInitializedNote, enabledModuleNote)
+
+// Execute auto-shield
+await adminService.executeAutoShield(userAddress, tokenAddress, amount)
+```
+
+### Note sharing requirement
+
+The server needs specific notes to execute on behalf of the user:
+
+| Note                     | Purpose                                               |
+| ------------------------ | ----------------------------------------------------- |
+| `is_account_initialized` | Prove account is set up                               |
+| `enabled_modules`        | Prove AutoShielder module is enabled for this account |
+
+These notes are **read-only** (no nullification). The server cannot:
+
+- Modify these notes (would need nsk)
+- Access other private state (would need ivsk)
+- Spend funds (would need nsk for token notes)
+
+### Current limitations
+
+This is an initial implementation with known limitations:
+
+1. **Public operations only**: No support for operations requiring private state access
+2. **Manual note export**: Users must explicitly export and send notes to server
+3. **Single admin**: AutoShielder has one admin address (the server)
+4. **No revocation delay**: Uninstall takes effect immediately
+
+### Future improvements
+
+See `packages/backend/auto-shielder/future-improvements.md` for planned enhancements:
+
+- Rate limiting per user
+- Token allowlist with min/max amounts
+- Request queue with concurrency control
+- Automatic balance verification before shield
+
+### Test coverage
+
+- `test/auto-shield/auto-shield.test.ts` - Basic auto-shield flow (single PXE)
+- `test/auto-shield/auto-shield-two-pxe.test.ts` - Two-PXE flow (user + admin)
+- `test/auto-shield/auto-shield-server.test.ts` - Full HTTP server integration
+
+---
+
+## 15) Spec-by-example (tests are the executable documentation)
 
 This repo already encodes most invariants and edge cases as e2e tests; treat them as the "ground
 truth" spec.
@@ -898,9 +1091,22 @@ truth" spec.
   - propose recovery (JWT + MPK preimage)
   - execute recovery (enable + install new auth/key)
 
+### Auto-shield (delegation) tests
+
+- `test/auto-shield/auto-shield.test.ts`
+  - basic auto-shield flow (single PXE)
+  - enable module + install for token
+  - execute auto-shield
+- `test/auto-shield/auto-shield-two-pxe.test.ts`
+  - two-PXE flow (user PXE + admin PXE)
+  - note export/import between PXEs
+- `test/auto-shield/auto-shield-server.test.ts`
+  - full HTTP server integration test
+  - request/response serialization
+
 ---
 
-## 15) Gotchas / invariants checklist
+## 16) Gotchas / invariants checklist
 
 ### Setup/app phase
 
@@ -943,7 +1149,7 @@ queries. After successful setup tx, update the cache to `true`.
 
 ---
 
-## 16) References
+## 17) References
 
 - [Aztec Documentation](https://docs.aztec.network/)
 - `docs/nuke-lazy.md` - Lazy mode removal rationale
