@@ -29,7 +29,6 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, Point } from "@aztec/aztec.js/fields"
 import { type PublicKey, PublicKeys } from "@aztec/aztec.js/keys"
 import type { Wallet } from "@aztec/aztec.js/wallet"
-
 /**
  * Type-safe interface for contract AutoShielder;
  */
@@ -56,7 +55,7 @@ export class AutoShielderContract extends ContractBase {
       PublicKeys.default(),
       wallet,
       artifact,
-      (instance, wallet) => AutoShielderContract.at(instance.address, artifact, wallet),
+      (instance, w) => AutoShielderContract.at(instance.address, artifact, w),
       Array.from(arguments).slice(2),
     )
   }
@@ -74,7 +73,7 @@ export class AutoShielderContract extends ContractBase {
       publicKeys,
       wallet,
       artifact,
-      (instance, wallet) => AutoShielderContract.at(instance.address, artifact, wallet),
+      (instance, w) => AutoShielderContract.at(instance.address, artifact, w),
       Array.from(arguments).slice(3),
     )
   }
@@ -90,7 +89,7 @@ export class AutoShielderContract extends ContractBase {
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (instance, wallet) => AutoShielderContract.at(instance.address, opts.artifact, wallet),
+      (instance, w) => AutoShielderContract.at(instance.address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
