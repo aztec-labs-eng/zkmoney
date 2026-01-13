@@ -45,6 +45,7 @@ export class ContractService {
   private contracts: ContractName[]
   private artifactOptions: ArtifactOptions
   private fetch: FetchFunction
+  private classIdToArtifactHashCache: Map<string, string> = new Map()
   // Singleton instance
   private static instance: ContractService | null = null
 
@@ -308,6 +309,22 @@ export class ContractService {
             await this.storage.setArtifactHashCache(contract, artifactHash)
           }
         }
+
+        // Fetch and cache classIDs for all contracts that have addresses in parallel
+        // We cache the currentContractClassId to detect when contracts are upgraded
+        await Promise.all(
+          this.contracts.map(async (contract) => {
+            const address = await this.storage.getContractAddress(contract)
+            if (address) {
+              try {
+                const classId = await this.getCurrentClassIdForContractAddress(address)
+                await this.storage.setContractClassId(contract, classId)
+              } catch (error) {
+                console.error(`Failed to cache classID for ${contract}:`, error)
+              }
+            }
+          }),
+        )
       } catch (error) {
         console.error("Error fetching contract registry:", error)
         // Clear the promise on error so it can be retried
@@ -363,10 +380,18 @@ export class ContractService {
   }
 
   /**
-   * Get a contract instance for a specific contract by name
+   * Get a contract instance for a specific contract by name.
+   * Automatically verifies the contract's classID and refreshes data if an upgrade is detected.
    */
   public async getContract(contract: ContractName, account: BaseWallet): Promise<ContractBase> {
     try {
+      // Verify classID before proceeding - detect if contract has been upgraded
+      const isValid = await this.verifyContractClassId(contract)
+      if (!isValid) {
+        // Contract has been upgraded, refresh data
+        await this.refreshContractData(contract)
+      }
+
       // Get the contract address
       const contractAddress = await this.getContractAddress(contract)
 
@@ -451,7 +476,8 @@ export class ContractService {
   private async getClassIdForContractAddress(address: AztecAddress): Promise<Fr> {
     try {
       const instance = await this.getContractInstanceWithAddress(address)
-      const classId = instance?.originalContractClassId || undefined
+      // With upgradability, the current class ID is the source of truth.
+      const classId = instance?.currentContractClassId || undefined
 
       if (!classId) {
         throw new Error(`Could not get class ID for contract at ${address}`)
@@ -462,6 +488,104 @@ export class ContractService {
       console.error(`Failed to get class ID for contract at ${address}:`, error)
       throw error
     }
+  }
+
+  /**
+   * Get the current (potentially upgraded) class ID for a contract address.
+   * This differs from getClassIdForContractAddress which returns the original class ID.
+   */
+  private async getCurrentClassIdForContractAddress(address: AztecAddress): Promise<Fr> {
+    try {
+      const instance = await this.getContractInstanceWithAddress(address)
+      const classId = instance?.currentContractClassId || undefined
+
+      if (!classId) {
+        throw new Error(`Could not get current class ID for contract at ${address}`)
+      }
+
+      return classId
+    } catch (error) {
+      console.error(`Failed to get current class ID for contract at ${address}:`, error)
+      throw error
+    }
+  }
+
+  // TODO: Make sure we handle all these errors properly.
+  /**
+   * Verify that the cached classID matches the current classID from the node.
+   * Returns true if they match or if no cached classID exists (first load).
+   * Returns false if there's a mismatch (contract has been upgraded).
+   *
+   * @param contract - Contract name to verify
+   * @param forced - If true, bypasses cache and always fetches fresh from node
+   */
+  private async verifyContractClassId(
+    contract: ContractName,
+    forced: boolean = false,
+  ): Promise<boolean> {
+    try {
+      // Get cached classID
+      const cachedClassId = await this.storage.getContractClassId(contract)
+
+      // If not forced and no cache exists, populate cache and return true
+      if (!forced && !cachedClassId) {
+        const address = await this.getContractAddress(contract)
+        if (!address) return false
+
+        const classId = await this.getCurrentClassIdForContractAddress(address)
+        await this.storage.setContractClassId(contract, classId)
+        return true
+      }
+
+      // Get current classID from node (bypass instance cache to get fresh data)
+      const address = await this.storage.getContractAddress(contract)
+      if (!address) return false
+
+      // Fetch fresh instance from node to check for upgrades
+      const instance = await this.node.getContract(address)
+      if (!instance) {
+        console.warn(`Could not get contract instance for ${contract} at ${address.toString()}.`)
+        return false // TODO: need a better way to handle this
+        // if no instance, then the contract probs doesnt exist
+      }
+
+      const currentClassId = instance.currentContractClassId
+      console.log("Current classId:", currentClassId?.toString())
+
+      // If no cached classID (forced=true path), just cache the current one and return true
+      if (!cachedClassId) {
+        await this.storage.setContractClassId(contract, currentClassId)
+        return true
+      }
+
+      // Compare using Fr.equals() method
+      if (!cachedClassId.equals(currentClassId)) {
+        console.warn(
+          `Contract ${contract} has been upgraded! ` +
+            `Cached: ${cachedClassId.toString()}, Current: ${currentClassId.toString()}`,
+        )
+        return false // Mismatch detected
+      }
+
+      return true // Match
+    } catch (error) {
+      console.error(`Error verifying classID for ${contract}:`, error)
+      return true // On error, assume valid to avoid breaking transactions
+    }
+  }
+
+  /**
+   * Refresh contract data for a specific contract due to upgrade detection.
+   * Clears cached data and refetches from registry.
+   */
+  private async refreshContractData(contract: ContractName): Promise<void> {
+    console.log(`Refreshing contract data for ${contract} due to upgrade detection`)
+
+    // Clear cached data for this contract
+    await this.storage.removeContract(contract)
+
+    // Refetch from registry (this will also re-cache the classID)
+    await this.fetchAddressesForRegistry()
   }
 
   // TODO: how to optionally load hardcoded artifacts?
@@ -672,15 +796,30 @@ export class ContractService {
   }
 
   // patch: to use old artifact registry and fetch artifact by artifact hash instead of class id.
-  private async getArtifactHashByClassId(classId: Fr): Promise<string> {
+  // forced: if true, will bypass the cache and fetch from the node.
+  private async getArtifactHashByClassId(classId: Fr, forced: boolean = false): Promise<string> {
     try {
-      // TODO: artifact hash should be cached too. so that we don't have to fetch it from the node every time.
+      let classIdKey = classId.toString()
+
+      if (!forced) {
+        // Check cache first
+        const cachedHash = this.classIdToArtifactHashCache.get(classIdKey)
+        if (cachedHash) {
+          return cachedHash
+        }
+      }
+
+      // Fetch from node if not cached
       const contractClass = await this.node.getContractClass(classId)
       if (!contractClass || !contractClass.artifactHash) {
         throw new Error(`Could not get contract class or artifact hash for class ID ${classId}`)
       }
-      const artifactHash = contractClass.artifactHash
-      return artifactHash.toString()
+      const artifactHash = contractClass.artifactHash.toString()
+
+      // Cache the result
+      this.classIdToArtifactHashCache.set(classIdKey, artifactHash)
+
+      return artifactHash
     } catch (error) {
       console.error(`Error getting artifact hash for class ID ${classId}:`, error)
       throw error

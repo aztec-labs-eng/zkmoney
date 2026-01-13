@@ -1,6 +1,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { Fr } from "@aztec/aztec.js/fields"
 import { ContractName, IContractServiceStorage, MyscContractData, NetworkType } from "./types.js"
 
 // NodeContractServiceStorage.ts
@@ -11,6 +12,7 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private myscContractData = new Map<NetworkType, MyscContractData>()
+  private classIdCache = new Map<NetworkType, Map<ContractName, Fr>>()
 
   constructor(private version: string, private network: NetworkType = "testnet") {}
 
@@ -48,12 +50,30 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     return this.instanceCache.get(this.network)!
   }
 
+  private ensureClassIdCache(): Map<ContractName, Fr> {
+    if (!this.classIdCache.has(this.network)) {
+      this.classIdCache.set(this.network, new Map())
+    }
+    return this.classIdCache.get(this.network)!
+  }
+
   //--- Artifact Hash Cache –––
   async getArtifactHashCache(): Promise<Map<ContractName, string>> {
     return this.artifactHashCache
   }
   async setArtifactHashCache(name: ContractName, hash: string): Promise<void> {
     this.artifactHashCache.set(name, hash)
+  }
+
+  //––– Contract ClassID Cache –––
+  async getContractClassIdCache(): Promise<Map<ContractName, Fr>> {
+    return this.ensureClassIdCache()
+  }
+  async getContractClassId(name: ContractName): Promise<Fr | null> {
+    return this.ensureClassIdCache().get(name) ?? null
+  }
+  async setContractClassId(name: ContractName, classId: Fr): Promise<void> {
+    this.ensureClassIdCache().set(name, classId)
   }
 
   //––– Artifact cache –––
@@ -103,6 +123,7 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     this.ensureArtifactCache().delete(name)
     this.ensureAddressMap().delete(name)
     this.ensureInstanceCache().delete(address)
+    this.ensureClassIdCache().delete(name)
     this.myscContractData.delete(this.network)
   }
 
@@ -113,6 +134,7 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     this.ensureArtifactCache().clear()
     this.ensureAddressMap().clear()
     this.ensureInstanceCache().clear()
+    this.ensureClassIdCache().clear()
     this.myscContractData.delete(this.network)
   }
 
@@ -122,6 +144,7 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     this.artifactCache = new Map()
     this.contractAddressMap = new Map()
     this.instanceCache = new Map()
+    this.classIdCache = new Map()
     this.myscContractData = new Map()
   }
 }

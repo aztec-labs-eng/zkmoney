@@ -1,6 +1,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
+import { Fr } from "@aztec/aztec.js/fields"
 import { DEFAULT_CONTRACTS_NAME } from "./constants.js"
 
 export interface MyscContractData {
@@ -37,6 +38,9 @@ export interface IContractServiceStorage {
   setMyscContractData(data: MyscContractData): Promise<void>
   getArtifactHashCache(): Promise<Map<ContractName, string>>
   setArtifactHashCache(name: ContractName, hash: string): Promise<void>
+  getContractClassIdCache(): Promise<Map<ContractName, Fr>>
+  getContractClassId(name: ContractName): Promise<Fr | null>
+  setContractClassId(name: ContractName, classId: Fr): Promise<void>
   removeContract(name: ContractName): Promise<void>
   clearContractAddressMap(): Promise<void>
   clear(): Promise<void>
