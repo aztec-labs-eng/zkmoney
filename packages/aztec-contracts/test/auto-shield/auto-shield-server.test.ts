@@ -73,14 +73,16 @@ async function computeMapSlot(baseSlot: Fr, key: Fr): Promise<Fr> {
 }
 
 /**
- * Check if server is ready.
+ * Check if server is available (responding to requests).
+ * Server will be "initializing" until module is registered.
  */
 async function checkServerReady(): Promise<boolean> {
   try {
     const response = await fetch(`${SERVER_URL}/health`)
     if (response.ok) {
       const data = await response.json()
-      return data.status === "ready"
+      // Accept both "initializing" and "ready" - module will be registered later in test
+      return data.status === "ready" || data.status === "initializing"
     }
   } catch {
     // Server not available
@@ -89,18 +91,35 @@ async function checkServerReady(): Promise<boolean> {
 }
 
 /**
- * Wait for server to be ready (with retries).
+ * Wait for server to be available (with retries).
  */
 async function waitForServer(maxAttempts = 10, delayMs = 2000): Promise<boolean> {
   for (let i = 0; i < maxAttempts; i++) {
     if (await checkServerReady()) {
-      console.log("Server is ready!")
+      console.log("Server is available!")
       return true
     }
     console.log(`Waiting for server... (attempt ${i + 1}/${maxAttempts})`)
     await new Promise((resolve) => setTimeout(resolve, delayMs))
   }
   return false
+}
+
+/**
+ * Register module with server.
+ */
+async function registerModuleWithServer(
+  moduleAddress: string,
+): Promise<{ success: boolean; error?: string }> {
+  const response = await fetch(`${SERVER_URL}/register-module`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      moduleAddress,
+    }),
+  })
+
+  return (await response.json()) as { success: boolean; error?: string }
 }
 
 /**
@@ -248,6 +267,14 @@ describe("Auto-Shield Server Test", () => {
           autoShielderContract.address,
         )
         console.log("AutoShielder deployed at:", autoShielderContract.address.toString())
+
+        // Register module with server
+        console.log("\nRegistering module with server...")
+        const registerResult = await registerModuleWithServer(
+          autoShielderContract.address.toString(),
+        )
+        console.log("Module registration result:", registerResult)
+        expect(registerResult.success).toBe(true)
       },
       LONG_TIMEOUT,
     )

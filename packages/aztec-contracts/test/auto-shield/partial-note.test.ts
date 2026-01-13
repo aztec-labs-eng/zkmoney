@@ -64,6 +64,10 @@ describe("Partial Note - Commitment Transfer", () => {
 
     tokenContract = tokenResult.contract as TokenContract
     console.log("Token deployed at:", tokenContract.address.toString())
+    // console.log(
+    //   "transfer_public_to_private selector:",
+    //   (await tokenContract.methods.transfer_public_to_private.selector()).toString(),
+    // )
 
     // Mint tokens to user's PUBLIC balance
     console.log("Minting tokens to user's public balance...")

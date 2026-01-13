@@ -91,6 +91,7 @@ export interface SerializedContractInstance {
 export class AutoShielderAdminService {
   private contractService: ContractService = ContractService.getInstance()
   private moduleContract: AutoShielderContract | undefined
+  private registrationPromise: Promise<void> | null = null
 
   constructor(
     private wallet: ObsidionWallet,
@@ -101,7 +102,7 @@ export class AutoShielderAdminService {
     try {
       if (!contractRegistrationInProgress) {
         contractRegistrationInProgress = true
-        this.contractService
+        this.registrationPromise = this.contractService
           .registerContractWithName(DEFAULT_CONTRACTS.autoShielder)
           .catch((error) => {
             console.error("Failed to register AutoShielder module during initialization:", error)
@@ -333,6 +334,11 @@ export class AutoShielderAdminService {
       // Register contracts (module is already registered in constructor)
       await this.registerContracts(tokenInstance, userAccountInstance)
 
+      if (this.registrationPromise) {
+        await this.registrationPromise
+        this.registrationPromise = null
+      }
+
       // Import notes
       await this.importUserNotes(userAddress, isInitializedNote, enabledModuleNote)
 
@@ -358,7 +364,6 @@ export class AutoShielderAdminService {
   private async deserializeContractInstance(
     data: SerializedContractInstance,
   ): Promise<ContractInstanceWithAddress> {
-    // Use dynamic import to get ContractInstanceWithAddress type
     const { PublicKeys } = await import("@aztec/stdlib/keys")
 
     return {

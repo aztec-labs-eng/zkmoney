@@ -73,8 +73,11 @@ const getAdmin = async (wallet: ObsidionWallet) => {
 interface ServerState {
   node: AztecNode
   wallet: ObsidionWallet
+  contractService: ContractService
   deployer: AccountWithSecretKey
   feePaymentMethod: SponsoredFeePaymentMethod
+  autoShielderService: AutoShielderAdminService | null
+  moduleAddress: AztecAddress | null
   isReady: boolean
 }
 
@@ -98,7 +101,8 @@ async function initializeServer(): Promise<ServerState> {
   // Initialize ContractService
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
   ContractService.resetInstance()
-  ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
+
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
     useHardcodedArtifact: true,
     useLocalArtifactForToken: true,
   })
@@ -114,20 +118,63 @@ async function initializeServer(): Promise<ServerState> {
   const feePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   // Set FPC on ContractService
-  await ContractService.getInstance().setContractAddress(
+  contractService.setContractAddress(
     DEFAULT_CONTRACTS.obsidionDeployerFPC,
     sponsoredFPCInstance.address,
   )
 
   console.log("Auto-Shield Server initialized!")
   console.log(`Admin deployer: ${deployer.getAddress().toString()}`)
+  console.log("Waiting for module registration...")
 
   return {
     node,
     wallet,
     deployer,
+    contractService,
     feePaymentMethod,
-    isReady: true,
+    autoShielderService: null,
+    moduleAddress: null,
+    isReady: false, // Not ready until module is registered
+  }
+}
+
+/**
+ * Register the AutoShielder module.
+ * This should be called once before processing any auto-shield requests.
+ */
+async function registerModule(
+  moduleAddress: AztecAddress,
+): Promise<{ success: boolean; error?: string }> {
+  if (!serverState) {
+    return { success: false, error: "Server not initialized" }
+  }
+
+  try {
+    console.log("\n=== Registering AutoShielder Module ===")
+    console.log(`Module address: ${moduleAddress.toString()}`)
+
+    // Register module address with ContractService
+    serverState.contractService.setContractAddress(DEFAULT_CONTRACTS.autoShielder, moduleAddress)
+    console.log("Module registered with ContractService")
+
+    // Create the AutoShielderAdminService
+    serverState.autoShielderService = new AutoShielderAdminService(
+      serverState.wallet,
+      serverState.deployer,
+      moduleAddress,
+    )
+    serverState.moduleAddress = moduleAddress
+    serverState.isReady = true
+
+    console.log("AutoShielder module registration complete!")
+    return { success: true }
+  } catch (error) {
+    console.error("Error registering module:", error)
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
   }
 }
 
@@ -135,8 +182,8 @@ async function initializeServer(): Promise<ServerState> {
  * Handle auto-shield request.
  */
 async function handleAutoShield(request: AutoShieldRequest): Promise<AutoShieldResponse> {
-  if (!serverState?.isReady) {
-    return { success: false, error: "Server not ready" }
+  if (!serverState?.isReady || !serverState.autoShielderService || !serverState.moduleAddress) {
+    return { success: false, error: "Server not ready - module not registered" }
   }
 
   console.log("\n=== Processing Auto-Shield Request ===")
@@ -146,14 +193,15 @@ async function handleAutoShield(request: AutoShieldRequest): Promise<AutoShieldR
   console.log(`Amount: ${request.amount}`)
 
   try {
-    const moduleAddress = AztecAddress.fromString(request.moduleAddress)
+    const requestModuleAddress = AztecAddress.fromString(request.moduleAddress)
 
-    // Create the admin service - it will fetch the module instance on-chain
-    const adminService = new AutoShielderAdminService(
-      serverState.wallet,
-      serverState.deployer,
-      moduleAddress,
-    )
+    // Validate that the module address matches the registered one
+    if (!requestModuleAddress.equals(serverState.moduleAddress)) {
+      return {
+        success: false,
+        error: `Module address mismatch. Expected ${serverState.moduleAddress.toString()}, got ${requestModuleAddress.toString()}`,
+      }
+    }
 
     // Create deploy options
     const deployOptions = {
@@ -161,8 +209,11 @@ async function handleAutoShield(request: AutoShieldRequest): Promise<AutoShieldR
       fee: { paymentMethod: serverState.feePaymentMethod },
     }
 
-    // Process the request
-    const response = await adminService.processAutoShieldRequest(request, deployOptions)
+    // Process the request using the initialized service
+    const response = await serverState.autoShielderService.processAutoShieldRequest(
+      request,
+      deployOptions,
+    )
     console.log(`Result: ${response.success ? "SUCCESS" : "FAILED"}`)
     if (response.txHash) {
       console.log(`TxHash: ${response.txHash}`)
@@ -208,7 +259,42 @@ app.get("/health", async (req: Request, res: Response) => {
   res.json({
     status: serverState?.isReady ? "ready" : "initializing",
     deployer: serverState?.deployer?.getAddress().toString() ?? null,
+    moduleAddress: serverState?.moduleAddress?.toString() ?? null,
   })
+})
+
+// Register module endpoint (localhost only)
+app.post("/register-module", async (req: Request, res: Response) => {
+  // Only allow localhost
+  const host = req.hostname
+  if (host !== "localhost" && host !== "127.0.0.1" && host !== "::1") {
+    res.status(403).json({
+      success: false,
+      error: "Module registration only allowed from localhost",
+    })
+    return
+  }
+
+  try {
+    const { moduleAddress } = req.body
+
+    if (!moduleAddress) {
+      res.status(400).json({
+        success: false,
+        error: "Missing moduleAddress",
+      })
+      return
+    }
+
+    const address = AztecAddress.fromString(moduleAddress)
+    const result = await registerModule(address)
+    res.status(result.success ? 200 : 400).json(result)
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+    })
+  }
 })
 
 // Auto-shield endpoint

@@ -109,8 +109,6 @@ EXECUTION PROFILE:  [ 'deposit_private' ]
 ================================================================================
 
 
-### execute_auto_shield
-
 ================================================================================
 EXECUTION PROFILE:  [ 'execute_auto_shield' ]
 ================================================================================
@@ -121,15 +119,14 @@ EXECUTION PROFILE:  [ 'execute_auto_shield' ]
 │   2 │ private_kernel_init                  │       53128 │
 │   3 │ SponsoredFPC:sponsor_unconditionally │        5609 │
 │   4 │ private_kernel_inner                 │      107186 │
-│   5 │ AutoShielder:execute_auto_shield     │        7213 │
+│   5 │ AutoShielder:execute_auto_shield     │        7057 │
 │   6 │ private_kernel_inner                 │      107186 │
-│   7 │ Token:initialize_transfer_commitment │       23147 │
+│   7 │ ObsidionAccount:execute_from_delegator │       45637 │
 │   8 │ private_kernel_inner                 │      107186 │
-│   9 │ ObsidionAccount:execute_from_delegator │       45637 │
+│   9 │ Token:transfer_public_to_private     │       24783 │
 │  10 │ private_kernel_inner                 │      107186 │
 │  11 │ private_kernel_reset                 │      116309 │
 │  12 │ private_kernel_tail                  │       94439 │
 │  13 │ hiding_kernel                        │       41148 │
 ├─────┼──────────────────────────────────────┼─────────────┤
-│     │ TOTAL                                │      869815 │
-└─────┴──────────────────────────────────────┴─────────────┘
+│     │ TOTAL                                │      871295 │
