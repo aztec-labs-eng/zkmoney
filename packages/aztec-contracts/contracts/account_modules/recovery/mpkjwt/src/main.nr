@@ -95,7 +95,7 @@ pub contract MpkJwtRecoveryModule {
 
         let recovery_slot = get_recovery_slot(self.address, sender, recovery_index);
 
-        MpkJwtRecoveryModule::at(self.address)._nullify_recovery(recovery_slot).enqueue(self.context);
+        self.enqueue_self._nullify_recovery(recovery_slot);
      
         debug_log("[MpkJwtRecoveryModule] uninstall done");
     }
@@ -118,7 +118,8 @@ pub contract MpkJwtRecoveryModule {
         assert(params.recovery_module_address.eq(this_address), "invalid module address");
 
         let recovery_slot = get_recovery_slot(this_address, sender, params.recovery_index);
-        MpkJwtRecoveryModule::at(this_address)._assert_recovery_note_not_nullified(recovery_slot).enqueue(self.context);
+ 
+        self.enqueue_self._assert_recovery_note_not_nullified(recovery_slot);
 
         let recovery_note = self.storage.recovery_notes.at(recovery_slot).at(sender).get_note();
         let jwt = params.jwk_param;
@@ -143,8 +144,8 @@ pub contract MpkJwtRecoveryModule {
         // 4. validate email hash matches the one stored in recovery note
         assert(emailhash == recovery_note.email_hash, "invalid email hash");
 
-        MpkJwtRecoveryModule::at(this_address)._is_valid_jwk_id_and_aud(jwt.jwk_id, aud_hash).enqueue(self.context);
-        MpkJwtRecoveryModule::at(this_address)._store_validity_info(recovery_slot, recovery_note.delay, recovery_note.expiry).enqueue(self.context);
+        self.enqueue_self._is_valid_jwk_id_and_aud(jwt.jwk_id, aud_hash);
+        self.enqueue_self._store_validity_info(recovery_slot, recovery_note.delay, recovery_note.expiry);
 
         debug_log("[MpkJwtRecoveryModule] propose_recovery done");
     }
@@ -163,8 +164,8 @@ pub contract MpkJwtRecoveryModule {
         let recovery_slot = get_recovery_slot(this_address, sender, recovery_index);
         debug_log_format("recovery_slot: {}", [recovery_slot as Field]);
 
-        MpkJwtRecoveryModule::at(this_address)._assert_recovery_note_not_nullified(recovery_slot).enqueue(self.context);
-        MpkJwtRecoveryModule::at(this_address)._assert_recovery_executable(recovery_slot).enqueue(self.context);
+        self.enqueue_self._assert_recovery_note_not_nullified(recovery_slot);
+        self.enqueue_self._assert_recovery_executable(recovery_slot);
 
         let recovery_note = self.storage.recovery_notes.at(recovery_slot).at(sender).get_note();
         debug_log_format("new_authmod_address: {}", [recovery_note.new_authmod_address.to_field()]);
@@ -187,7 +188,7 @@ pub contract MpkJwtRecoveryModule {
         let recovery_slot = get_recovery_slot(this_address, sender, recovery_index);
         debug_log_format("recovery_slot: {}", [recovery_slot as Field]);
 
-        MpkJwtRecoveryModule::at(this_address)._nullify_recovery(recovery_slot).enqueue(self.context);
+        self.enqueue_self._nullify_recovery(recovery_slot);
 
         debug_log("[MpkJwtRecoveryModule] cancel_recovery done");
     }
@@ -197,7 +198,7 @@ pub contract MpkJwtRecoveryModule {
     #[only_self]
     fn _nullify_recovery(recovery_slot: Field) {
         self.storage.nullified_recovery_notes.at(recovery_slot).write(true);
-        debug_log("[MpkJwtRecoveryModule] nullify_recovery done");
+        debug_log("[MpkJwtRecoveryModule] _nullify_recovery done");
     }
 
     #[external("public")]
