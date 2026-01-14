@@ -1,4 +1,4 @@
-import { Fr } from '@aztec/foundation/fields';
+import { Fr } from '@aztec/foundation/curves/bn254';
 import type { PrivateExecutionStep } from '@aztec/stdlib/kernel';
 import { pack, Decoder } from 'msgpackr';
 
@@ -69,11 +69,12 @@ export const foreignCallHandler = async (name: string, _inputs: string[][]): Pro
 };
 
 /**
- * Parse Client IVC proof from msgpack-encoded native response.
+ * Parse Chonk proof from msgpack-encoded native response.
  * Native RN bindings use snake_case (mega_proof, goblin_proof, etc.)
  * Note: This differs from WASM bb.js which uses camelCase
+ * (Previously called parseClientIvcProof - renamed with ClientIvc → Chonk)
  */
-export function parseClientIvcProof(proofMsgpack: Uint8Array): Fr[] {
+export function parseChonkProof(proofMsgpack: Uint8Array): Fr[] {
   const decoder = new Decoder({ useRecords: false });
   const data = decoder.decode(Buffer.from(proofMsgpack));
 
@@ -81,7 +82,7 @@ export function parseClientIvcProof(proofMsgpack: Uint8Array): Fr[] {
   const goblinProof = data.goblin_proof;
 
   if (!megaProof || !goblinProof) {
-    console.error('[parseClientIvcProof] Keys found:', Object.keys(data));
+    console.error('[parseChonkProof] Keys found:', Object.keys(data));
     throw new Error('Invalid proof structure: missing mega_proof or goblin_proof');
   }
 

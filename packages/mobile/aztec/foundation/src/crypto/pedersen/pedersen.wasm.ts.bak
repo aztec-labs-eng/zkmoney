@@ -1,6 +1,6 @@
 // HTTP-based implementation for React Native - calls bb-server instead of using @aztec/bb.js
 import { Buffer } from 'buffer';
-import { Fr } from '../../fields/fields.js';
+import { Fr } from '../../curves/bn254/field.js';
 import { type Fieldable, serializeToFields } from '../../serialize/serialize.js';
 import { getBBClient } from '../bb-client.js';
 

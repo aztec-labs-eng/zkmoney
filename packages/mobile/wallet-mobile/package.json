@@ -20,7 +20,7 @@
     "build:pxe": "pnpm --prefix ../aztec/pxe build",
     "build:rn-prover": "pnpm --prefix ../obsidion/aztec-react-native-prover build",
     "build:sqlite-store": "pnpm --prefix ../obsidion/aztec-sqlite-store build",
-    "build:simulator": "pnpm --prefix ../aztec/simulator build",
+    "build:simulator": "pnpm --prefix ../obsidion/aztec-react-native-simulator build",
     "build:acvm_rn_js": "pnpm --prefix ../noir/acvm_rn_js build",
     "build:noirc_abi_rn": "pnpm --prefix ../noir/noirc_abi_rn build",
     "build:keys": "pnpm --prefix ../obsidion/react-native-keys build"
@@ -32,7 +32,6 @@
     "@aztec/noir-acvm_js": "workspace:*",
     "@aztec/noir-noirc_abi": "workspace:*",
     "@aztec/pxe": "workspace:*",
-    "@aztec/simulator": "workspace:*",
     "@aztec/stdlib": "3.0.0-devnet.20251212",
     "@babel/runtime": "^7.28.4",
     "@expo/metro-runtime": "~3.2.0",

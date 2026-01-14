@@ -11,6 +11,7 @@ import { createLogger } from "@aztec/foundation/log"
 import { isBrowserEnvironment } from "src/utils"
 import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
 import type { AztecAsyncKVStore } from "@aztec/kv-store"
+import type { CircuitSimulator } from "@aztec/simulator/client"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
@@ -26,6 +27,7 @@ interface AztecContextProps {
   initializePXE: (
     prover?: PrivateKernelProver,
     store?: AztecAsyncKVStore,
+    simulator?: CircuitSimulator,
   ) => Promise<PXE | undefined>
 }
 
@@ -65,6 +67,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
   const initializePXE = async (
     customProver?: PrivateKernelProver,
     customStore?: AztecAsyncKVStore,
+    customSimulator?: CircuitSimulator,
   ) => {
     // if (pxe) return // Already initialized
 
@@ -115,6 +118,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
           },
           prover: customProver,
           store: customStore,
+          simulator: customSimulator,
         })
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)

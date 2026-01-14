@@ -4,10 +4,13 @@
 import { hash } from 'ohash';
 import { Encoder } from 'msgpackr';
 
-import type { Key, Value } from './interfaces/common.js';
-import type { AztecAsyncMultiMap } from './interfaces/multi_map.js';
+import type { AztecAsyncMultiMap } from '@aztec/kv-store/interfaces';
 import { OPSqliteAztecMap } from './map.js';
 import { ensureBuffers } from './utils.js';
+
+/** The key type for use with the kv-store */
+type Key = string | number | Uint8Array | Array<string | number>;
+type Value = NonNullable<any>;
 
 const SHARED_ENCODER = new Encoder();
 
@@ -63,5 +66,19 @@ export class OPSqliteAztecMultiMap<K extends Key, V extends Value>
       const unpacked = SHARED_ENCODER.unpack(bytes);
       yield ensureBuffers(unpacked);
     }
+  }
+
+  /**
+   * Gets the number of values at the given key.
+   * @param key - The key to get the number of values from
+   * @returns The number of values at the given key
+   */
+  async getValueCountAsync(key: K): Promise<number> {
+    const norm = this.normalizeKey(key);
+    const { rows } = await this.db.execute(
+      'SELECT COUNT(*) as count FROM data WHERE container=? AND key=? AND slot GLOB ?',
+      [this.container, norm, `multimap:${this.name}:slot:${norm}:*`],
+    );
+    return Number(rows?.[0]?.count ?? 0);
   }
 }

@@ -228,7 +228,6 @@ The `pnpm.overrides` in `package.json` ensures all `@aztec/*` imports resolve to
   "pnpm": {
     "overrides": {
       "@aztec/foundation": "workspace:*",
-      "@aztec/simulator": "workspace:*",
       "@aztec/pxe": "workspace:*",
       "@aztec/bb.js": "workspace:*",
       "@aztec/noir-acvm_js": "workspace:*",

@@ -1,5 +1,5 @@
-import { sha256Trunc } from '@aztec/foundation/crypto';
-import { MerkleTreeCalculator, SiblingPath } from '@aztec/foundation/trees';
+import { sha256Trunc } from '../crypto/index.js';
+import { MerkleTreeCalculator, SiblingPath } from './index.js';
 
 import { UnbalancedMerkleTreeCalculator } from './unbalanced_merkle_tree_calculator.js';
 

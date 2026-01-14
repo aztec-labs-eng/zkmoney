@@ -18,7 +18,7 @@ import {
 
 // Import React Native native prover and SQLite store
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@aztec/simulator/client"
+import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 
@@ -70,7 +70,7 @@ function AppInner() {
           storeLogger,
         )
 
-        await initializePXE(prover, store)
+        await initializePXE(prover, store, simulator)
         console.log("✅ [App.tsx] PXE initialized with native prover and SQLite store")
       }
     }

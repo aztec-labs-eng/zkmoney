@@ -1,5 +1,5 @@
 import { sha256Trunc } from '../crypto/index.js';
-import { Fr } from '../fields/index.js';
+import { Fr } from '../curves/bn254/index.js';
 import { MerkleTreeCalculator } from './merkle_tree_calculator.js';
 import { computeUnbalancedMerkleTreeRoot, findLeafLevelAndIndex } from './unbalanced_merkle_tree.js';
 

@@ -1,5 +1,5 @@
 // import type { Fr } from '@aztec/foundation/fields';
-import type { Fr } from '../../fields/index.js';
+import type { Fr } from '../../curves/bn254/index.js';
 
 /**
  * Interface to represent a signature.

@@ -1,5 +1,5 @@
-import { Fr, type GrumpkinScalar, Point } from '../../fields/index.js';
-import { Buffer } from 'buffer';
+import { Fr } from '../../curves/bn254/index.js';
+import { GrumpkinScalar, Point } from '../../curves/grumpkin/index.js';
 import { BarretenbergNative } from '@aztec/bb.js';
 
 /**

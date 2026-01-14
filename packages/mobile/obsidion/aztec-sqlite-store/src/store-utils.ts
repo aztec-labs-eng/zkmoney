@@ -3,10 +3,12 @@
  */
 import type { EthAddress } from '@aztec/foundation/eth-address';
 import type { Logger } from '@aztec/foundation/log';
+import type { AztecAsyncSingleton, AztecSingleton, AztecAsyncKVStore, AztecKVStore } from '@aztec/kv-store/interfaces';
 
-import type { AztecAsyncSingleton, AztecSingleton } from './interfaces/singleton.js';
-import type { AztecAsyncKVStore, AztecKVStore } from './interfaces/store.js';
-import { isSyncStore } from './interfaces/utils.js';
+/** Check if store supports sync getters */
+function isSyncStore(store: AztecKVStore | AztecAsyncKVStore): store is AztecAsyncKVStore {
+  return (store as AztecKVStore).syncGetters === true;
+}
 
 /**
  * Clears the store if the rollup address does not match the one stored in the database.

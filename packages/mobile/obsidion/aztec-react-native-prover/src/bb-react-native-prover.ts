@@ -13,7 +13,7 @@ import type {
   PrivateKernelTailCircuitPublicInputs,
 } from '@aztec/stdlib/kernel';
 import type { PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
-import { ClientIvcProofWithPublicInputs } from '@aztec/stdlib/proofs';
+import { ChonkProofWithPublicInputs } from '@aztec/stdlib/proofs';
 import { Encoder } from 'msgpackr';
 import { ungzip } from 'pako';
 
@@ -50,7 +50,7 @@ import {
   convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
   convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
 } from './noir-protocol-circuits-types/execution/client.js';
-import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array, parseClientIvcProof } from './utils.js';
+import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array, parseChonkProof } from './utils.js';
 
 /**
  * React Native Private Kernel Prover
@@ -342,7 +342,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   // Client IVC Proof Generation
   // ============================================================================
 
-  public async createClientIvcProof(executionSteps: PrivateExecutionStep[]): Promise<ClientIvcProofWithPublicInputs> {
+  public async createChonkProof(executionSteps: PrivateExecutionStep[]): Promise<ChonkProofWithPublicInputs> {
     const t0 = Date.now();
 
     await this.ensureCRSInitialized();
@@ -354,11 +354,11 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const [proofMsgpack] = await this.api.acirProveAztecClient(rawStepsMessagePack);
     const tProve = Date.now();
 
-    const frFields = parseClientIvcProof(proofMsgpack);
+    const frFields = parseChonkProof(proofMsgpack);
     const tParse = Date.now();
 
     console.log(
-      `[Perf][Proof] createClientIvcProof: total=${tParse - t0}ms (crs=${tCrs - t0}, prep=${tPrepare - tCrs}, prove=${tProve - tPrepare}, parse=${tParse - tProve})`,
+      `[Perf][Proof] createChonkProof: total=${tParse - t0}ms (crs=${tCrs - t0}, prep=${tPrepare - tCrs}, prove=${tProve - tPrepare}, parse=${tParse - tProve})`,
     );
 
     // SHOULD OPTIMIZE:
@@ -370,7 +370,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     // - prepare steps for native: 0.3 secs
     // - call native prover: bridge / in-rust overhead: 0.5 secs
 
-    return new ClientIvcProofWithPublicInputs(frFields);
+    return new ChonkProofWithPublicInputs(frFields);
   }
 
   public async computeGateCountForCircuit(bytecode: Buffer): Promise<number> {

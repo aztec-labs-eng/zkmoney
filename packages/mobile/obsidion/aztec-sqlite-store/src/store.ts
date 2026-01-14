@@ -4,14 +4,16 @@
 import { open } from '@op-engineering/op-sqlite';
 type SQLiteDB = ReturnType<typeof open>;
 
-import type { AztecAsyncCounter } from './interfaces/counter.js';
-import type { Key, StoreSize, Value } from './interfaces/common.js';
-import type { AztecAsyncKVStore } from './interfaces/store.js';
+import type { AztecAsyncCounter, AztecAsyncKVStore, StoreSize } from '@aztec/kv-store/interfaces';
 import { OPSqliteAztecMap } from './map.js';
 import { OPSqliteAztecMultiMap } from './multi_map.js';
 import { OPSqliteAztecSet } from './set.js';
 import { OPSqliteAztecArray } from './array.js';
 import { OPSqliteAztecSingleton } from './singleton.js';
+
+/** The key type for use with the kv-store */
+type Key = string | number | Uint8Array | Array<string | number>;
+type Value = NonNullable<any>;
 
 const CREATE_TABLE = `
 CREATE TABLE IF NOT EXISTS data (
