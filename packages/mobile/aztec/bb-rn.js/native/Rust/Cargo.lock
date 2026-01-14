@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "bbrn"
-version = "3.0.0-devnet.2"
+version = "3.0.0-devnet.20251212"
 dependencies = [
  "acir",
  "acvm",
