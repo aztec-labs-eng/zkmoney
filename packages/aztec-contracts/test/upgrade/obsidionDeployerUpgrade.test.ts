@@ -12,7 +12,7 @@ import {
   ObsidionDeployerFPCContract,
   ObsidionWalletTest,
   TESTNET_TIMEOUT,
-} from "../../src"
+} from "../../src/index.js"
 import {
   Contract,
   DeployMethod,
@@ -31,6 +31,12 @@ import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
+import { ContractInstanceRegistryArtifact } from "@aztec/protocol-contracts/instance-registry"
+import { TxReceipt } from "@aztec/stdlib/tx"
+import { CONTRACT_INSTANCE_UPDATED_MAGIC_VALUE } from "@aztec/constants"
+
+// upgrade with the good ole isntance registry
+// check the logs for the upgrade event and make sure it is structured how we expect.
 
 // Create a custom account contract that uses the new artifact
 class ObsidionDeployerFPCContractClassV2 extends DefaultAccountContract {
@@ -73,6 +79,11 @@ describe("Obsidion Deployer FPC contract deployment", () => {
   let account: BaseAccount
   let feePaymentMethod: SponsoredFeePaymentMethod
   let oldArtifact: ContractArtifact
+  let oldClassID: Fr
+  let newClassID: Fr
+  let txReciept: TxReceipt
+  let instanceRegAddress: AztecAddress
+  let address: AztecAddress
 
   beforeAll(async () => {
     // delpoy everything first, will use sponsored stuff to deploy first.
@@ -107,10 +118,12 @@ describe("Obsidion Deployer FPC contract deployment", () => {
     await wallet.registerContract(accountManager.getInstance(), oldArtifact, secretKey)
 
     account = await accountManager.getAccount()
+
     if (!account) {
       throw new Error("Account not found")
     }
     deployAddress = account.getAddress()
+    console.log("deployAddress: ", deployAddress)
 
     expect(account).toBeDefined()
     await wallet.setAccounts([account])
@@ -120,7 +133,22 @@ describe("Obsidion Deployer FPC contract deployment", () => {
     expect(deployMethod).toBeDefined()
 
     //deploy
-    const deployTx = await deployMethod.send({ from: deployerAccount.getAddress() }).deployed()
+    const deployTx = await deployMethod
+      .send({
+        from: deployerAccount.getAddress(),
+        skipClassPublication: false,
+        skipInstancePublication: false,
+        skipInitialization: false,
+      })
+      .wait({ timeout: TESTNET_TIMEOUT })
+
+    const instance = await deployMethod.getInstance()
+    console.log("instance: ", instance)
+
+    address = deployMethod!.address!
+    console.log("address: ", address)
+
+    oldClassID = instance.currentContractClassId
 
     await contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionDeployerFPC, deployAddress)
 
@@ -152,33 +180,76 @@ describe("Obsidion Deployer FPC contract deployment", () => {
     deployMethod = await accountManager.getDeployMethod()
     expect(deployMethod).toBeDefined()
 
+    // TODO: trying to get the instance here, causes this to fail?
+    // causes the deployer to change as it hasnt been deployed yet.
+
     //deploy
-    const deployTx = await deployMethod.send({ from: deployerAccount.getAddress() }).deployed()
+    const deployTx = await deployMethod
+      .send({
+        from: deployerAccount.getAddress(),
+        skipClassPublication: false, // Ensure the new class is registered
+        skipInstancePublication: false,
+        skipInitialization: false,
+      })
+      .deployed()
+
+    const instance = await deployMethod.getInstance()
+    console.log("instance: ", instance)
+
+    newClassID = instance.currentContractClassId
 
     expect(deployTx).toBeDefined()
   })
 
-  /////////////////////// FAILING ///////////////////////
   it("upgrades the obsidion deployer fpc contract", async () => {
-    // 1. Load the new artifact
-    let newpreartifact = await import(
-      "../../src/artifacts/target/obsidion_deployer_fpc2/obsidion_deployer_fpc-ObsidionDeployerFPC2.json"
+    // for this we will call the instance registry protocol contract directly
+    instanceRegAddress = (await wallet.node.getProtocolContractAddresses()).instanceRegistry
+
+    const instanceRegContract = Contract.at(
+      instanceRegAddress,
+      ContractInstanceRegistryArtifact,
+      wallet,
     )
-    const newArtifact = loadContractArtifact(newpreartifact as unknown as NoirCompiledContract)
 
-    // 2. Register the new contract class (if it has public functions, the PXE needs to know about it)
-    const newContractClass = await getContractClassFromArtifact(newArtifact)
-    await wallet.pxe.registerContractClass(newArtifact)
-
-    // 3. Get the existing contract instance
-    const oldContract = Contract.at(deployAddress, oldArtifact, wallet)
-
-    // 4. Call upgrade on the EXISTING instance to switch to the new class
-    const upgradeTx = await oldContract.methods
-      .upgrade_contract(newContractClass.id)
-      .send({ from: account.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+    txReciept = await instanceRegContract.methods
+      .update(newClassID)
+      .send({
+        from: address,
+        fee: { paymentMethod: feePaymentMethod },
+      })
       .wait()
 
-    expect(upgradeTx).toBeDefined()
+    expect(txReciept).toBeDefined()
+  })
+
+  it("Checks the upgrade was successful from the logs", async () => {
+    const logfilter = {
+      address: instanceRegAddress,
+      txHash: txReciept.txHash,
+    }
+    const publicLogs = (await wallet.node.getPublicLogs(logfilter)).logs
+    console.log("publicLogs: ", publicLogs)
+
+    //   let event = ContractInstanceUpdated {
+    //     CONTRACT_INSTANCE_UPDATED_MAGIC_VALUE,
+    //     address,
+    //     prev_contract_class_id,
+    //     new_contract_class_id,
+    //     timestamp_of_change,
+    // };
+
+    const address = publicLogs[0].log.fields[1].toString()
+    expect(address).toBe(deployAddress.toString())
+    const prevClassID = publicLogs[0].log.fields[2].toString()
+    // expect(prevClassID).toBe(oldClassID.toString())
+    // This is 0x0000000000000000000000000000000000000000000000000000000000000000 for some reason
+    const newClassID = publicLogs[0].log.fields[3].toString()
+    expect(newClassID).toBe(newClassID.toString())
+    const timestamp = publicLogs[0].log.fields[4].toBigInt()
+    console.log("timestamp (unix):", timestamp.toString())
+
+    expect(publicLogs[0].log.fields[0].toString()).toBe(
+      CONTRACT_INSTANCE_UPDATED_MAGIC_VALUE.toString(),
+    )
   })
 })

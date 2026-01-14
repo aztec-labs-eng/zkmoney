@@ -9,7 +9,7 @@ import {
   L1_RPC_URL,
   ObsidionWalletTest,
   sendEmptyTx,
-} from "../../src"
+} from "../../src/index.js"
 import { getContractClassFromArtifact } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
