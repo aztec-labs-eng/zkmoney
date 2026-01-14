@@ -157,13 +157,6 @@ export class ObsidionDeployerFPCContract extends ContractBase {
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 
-    /** fee_entrypoint_public(max_fee: integer, nonce: field) */
-    fee_entrypoint_public: ((
-      max_fee: bigint | number,
-      nonce: FieldLike,
-    ) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
     /** get_accepted_asset() */
     get_accepted_asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
@@ -192,10 +185,6 @@ export class ObsidionDeployerFPCContract extends ContractBase {
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** upgrade_contract(new_contract_class_id: field) */
-    upgrade_contract: ((new_contract_class_id: FieldLike) => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) &

@@ -38,16 +38,6 @@ pub contract ObsidionDeployerFPC {
         signing_public_key: SinglePrivateImmutable<PublicKeyNote, Context>,
     }
 
-    /// Upgradability methods
-    #[external("private")]
-    fn upgrade_contract(new_contract_class_id: Field) {
-        assert(self.context.msg_sender().unwrap() == self.address, "only self can upgrade contract");
-
-        self.enqueue(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS).update(
-            ContractClassId::from_field(new_contract_class_id),
-        ));
-    }
-
     ///////////////////////////////////////
     ///////  Account Contract Logic  //////
     ///////////////////////////////////////
@@ -162,12 +152,12 @@ pub contract ObsidionDeployerFPC {
         self.context.end_setup();
     }
 
-    #[external("private")]
-    #[nophasecheck]
-    fn fee_entrypoint_public(max_fee: u128, nonce: Field) {
-        self.context.set_as_fee_payer();
-        self.context.end_setup();
-    }
+    // #[external("private")]
+    // #[nophasecheck]
+    // fn fee_entrypoint_public(max_fee: u128, nonce: Field) {
+    //     self.context.set_as_fee_payer();
+    //     self.context.end_setup();
+    // }
 
     #[external("private")]
     fn get_accepted_asset() -> AztecAddress {
