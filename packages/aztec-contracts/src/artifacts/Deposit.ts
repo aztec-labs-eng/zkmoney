@@ -29,20 +29,19 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, Point } from "@aztec/aztec.js/fields"
 import { type PublicKey, PublicKeys } from "@aztec/aztec.js/keys"
 import type { Wallet } from "@aztec/aztec.js/wallet"
-
 /**
  * Type-safe interface for contract Deposit;
  */
 export class DepositContract extends ContractBase {
-  private constructor(instance: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    super(instance, artifact, wallet)
+  private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
+    super(address, artifact, wallet)
   }
 
   /**
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
-   * @returns A promise that resolves to a new Contract instance.
+   * @returns A new Contract instance.
    */
   public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     return Contract.at(address, artifact, wallet) as DepositContract
@@ -57,7 +56,7 @@ export class DepositContract extends ContractBase {
       wallet,
       artifact,
       (instance, w) => DepositContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -74,7 +73,7 @@ export class DepositContract extends ContractBase {
       wallet,
       artifact,
       (instance, w) => DepositContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 
@@ -109,24 +108,16 @@ export class DepositContract extends ContractBase {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
 
-  public static get storage(): ContractStorageLayout<
-    "shared_mutable" | "private_immutable" | "private_mutable"
-  > {
-    return {
-      shared_mutable: {
-        slot: new Fr(1n),
-      },
-      private_immutable: {
-        slot: new Fr(5n),
-      },
-      private_mutable: {
-        slot: new Fr(6n),
-      },
-    } as ContractStorageLayout<"shared_mutable" | "private_immutable" | "private_mutable">
-  }
-
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
+    /** complete_shield(commitment: field, amount: integer, asset: struct) */
+    complete_shield: ((
+      commitment: FieldLike,
+      amount: bigint | number,
+      asset: AztecAddressLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
     /** deposit_private(from: struct, amount: integer, nonce: field, asset: struct) */
     deposit_private: ((
       from: AztecAddressLike,
@@ -135,22 +126,6 @@ export class DepositContract extends ContractBase {
       asset: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
-
-    /** get_everything() */
-    get_everything: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** get_private_immutable() */
-    get_private_immutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** get_private_mutable() */
-    get_private_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
-
-    /** get_private_mutable_no_emit() */
-    get_private_mutable_no_emit: (() => ContractFunctionInteraction) &
-      Pick<ContractMethod, "selector">
-
-    /** get_shared_mutable() */
-    get_shared_mutable: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((
@@ -161,6 +136,18 @@ export class DepositContract extends ContractBase {
         first_nullifier_in_tx: FieldLike
         recipient: AztecAddressLike
       },
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** public_dispatch(selector: field) */
+    public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
+
+    /** shield_with_commitment(to: struct, amount: integer, asset: struct) */
+    shield_with_commitment: ((
+      to: AztecAddressLike,
+      amount: bigint | number,
+      asset: AztecAddressLike,
     ) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
 

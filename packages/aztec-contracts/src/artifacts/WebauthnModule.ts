@@ -29,7 +29,6 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, Point } from "@aztec/aztec.js/fields"
 import { type PublicKey, PublicKeys } from "@aztec/aztec.js/keys"
 import type { Wallet } from "@aztec/aztec.js/wallet"
-
 /**
  * Type-safe interface for contract WebauthnModule;
  */
@@ -42,7 +41,7 @@ export class WebauthnModuleContract extends ContractBase {
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
-   * @returns A promise that resolves to a new Contract instance.
+   * @returns A new Contract instance.
    */
   public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     return Contract.at(address, artifact, wallet) as WebauthnModuleContract
@@ -57,7 +56,7 @@ export class WebauthnModuleContract extends ContractBase {
       wallet,
       artifact,
       (instance, w) => WebauthnModuleContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -74,7 +73,7 @@ export class WebauthnModuleContract extends ContractBase {
       wallet,
       artifact,
       (instance, w) => WebauthnModuleContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 

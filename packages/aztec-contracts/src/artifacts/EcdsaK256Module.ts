@@ -29,20 +29,19 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, Point } from "@aztec/aztec.js/fields"
 import { type PublicKey, PublicKeys } from "@aztec/aztec.js/keys"
 import type { Wallet } from "@aztec/aztec.js/wallet"
-
 /**
  * Type-safe interface for contract EcdsaK256Module;
  */
 export class EcdsaK256ModuleContract extends ContractBase {
-  private constructor(instance: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    super(instance, artifact, wallet)
+  private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
+    super(address, artifact, wallet)
   }
 
   /**
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
-   * @returns A promise that resolves to a new Contract instance.
+   * @returns A new Contract instance.
    */
   public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     return Contract.at(address, artifact, wallet) as EcdsaK256ModuleContract
@@ -57,7 +56,7 @@ export class EcdsaK256ModuleContract extends ContractBase {
       wallet,
       artifact,
       (instance, w) => EcdsaK256ModuleContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(1),
+      Array.from(arguments).slice(2),
     )
   }
 
@@ -74,7 +73,7 @@ export class EcdsaK256ModuleContract extends ContractBase {
       wallet,
       artifact,
       (instance, w) => EcdsaK256ModuleContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(2),
+      Array.from(arguments).slice(3),
     )
   }
 

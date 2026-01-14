@@ -25,8 +25,8 @@ export class DevAuthenticator extends ObsidionAuthenticatorBase {
     return AUTH_TYPE.DEV
   }
 
-  async getPubkeys(): Promise<Buffer> {
-    return Buffer.alloc(64)
+  async getPubkeys(): Promise<[Buffer<ArrayBufferLike>, Buffer<ArrayBufferLike>]> {
+    return [Buffer.alloc(32), Buffer.alloc(32)]
   }
 
   async getInstallKeys(): Promise<Fr[]> {

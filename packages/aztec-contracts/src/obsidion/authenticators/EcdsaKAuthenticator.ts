@@ -20,12 +20,13 @@ export class EcdsaKAuthenticator extends ObsidionAuthenticatorBase {
     return AUTH_TYPE.ECDSA_K256
   }
 
-  async getPubkeys(): Promise<Buffer> {
-    return await new Ecdsa().computePublicKey(this.getAuthKey())
+  async getPubkeys(): Promise<[Buffer<ArrayBufferLike>, Buffer<ArrayBufferLike>]> {
+    const publicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
+    return [publicKey.subarray(0, 32), publicKey.subarray(32, 64)]
   }
 
   async getInstallKeys(): Promise<Fr[]> {
-    const signingPublicKey = await this.getPubkeys()
+    const signingPublicKey = await new Ecdsa().computePublicKey(this.getAuthKey())
     return padDeploymentArgs(signingPublicKey)
   }
 

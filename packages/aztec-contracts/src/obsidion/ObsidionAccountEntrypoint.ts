@@ -104,7 +104,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       "[ObsidionAccountEntrypoint] exec.calls: ",
       calls.map((c) => c.name),
     )
-    console.log("[ObsidionAccountEntrypoint] isSetup:", isSetup)
 
     // Global tx options
     const { cancellable, txNonce, feePaymentMethodOptions } = options

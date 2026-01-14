@@ -29,20 +29,19 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, Point } from "@aztec/aztec.js/fields"
 import { type PublicKey, PublicKeys } from "@aztec/aztec.js/keys"
 import type { Wallet } from "@aztec/aztec.js/wallet"
-
 /**
  * Type-safe interface for contract EmailRegistry;
  */
 export class EmailRegistryContract extends ContractBase {
-  private constructor(instance: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    super(instance, artifact, wallet)
+  private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
+    super(address, artifact, wallet)
   }
 
   /**
    * Creates a contract instance.
    * @param address - The deployed contract's address.
    * @param wallet - The wallet to use when interacting with the contract.
-   * @returns A promise that resolves to a new Contract instance.
+   * @returns A new Contract instance.
    */
   public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     return Contract.at(address, artifact, wallet) as EmailRegistryContract
@@ -51,7 +50,7 @@ export class EmailRegistryContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, admin: AztecAddress) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, admin: AztecAddressLike) {
     return new DeployMethod<EmailRegistryContract>(
       PublicKeys.default(),
       wallet,
@@ -68,7 +67,7 @@ export class EmailRegistryContract extends ContractBase {
     publicKeys: PublicKeys,
     wallet: Wallet,
     artifact: ContractArtifact,
-    admin: AztecAddress,
+    admin: AztecAddressLike,
   ) {
     return new DeployMethod<EmailRegistryContract>(
       publicKeys,

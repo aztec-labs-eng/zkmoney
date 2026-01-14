@@ -1,0 +1,15 @@
+[package]
+name = "ecdsa_k256_authenticator"
+type = "contract"
+authors = ["porco"]
+compiler_version = ">=0.25.0"
+
+[dependencies]
+aztec = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = "v3.0.0-devnet.20251212", directory = 'noir-projects/aztec-nr/aztec' }
+sha256 = { tag = "v0.2.1", git = "https://github.com/noir-lang/sha256" }
+ecdsa_public_key_note = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = "v3.0.0-devnet.20251212", directory = 'noir-projects/noir-contracts/contracts/libs/ecdsa_public_key_note' }
+address_note = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = "v3.0.0-devnet.20251212", directory = 'noir-projects/aztec-nr/address-note' }
+contract_instance_registry = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v3.0.0-devnet.20251212", directory = "noir-projects/noir-contracts/contracts/protocol/contract_instance_registry" }
+parser = { path = '../../libs/parser' }
+constants = { path = '../../libs/constants' }
+ecdsa_authwit = { path = '../../libs/ecdsa-authwit' }

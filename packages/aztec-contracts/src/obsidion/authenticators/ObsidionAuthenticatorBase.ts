@@ -3,7 +3,6 @@ import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AUTH_TYPE } from "../../utils/types.js"
 import { ObsidionAuthenticatorInterface } from "./interfaces.js"
-import { Salt } from "@aztec/aztec.js/account"
 
 /**
  * Simplified witness layout after nuke-lazy refactor.
@@ -58,7 +57,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
   /**
    * Get public keys as Buffer - must be implemented by subclasses
    */
-  abstract getPubkeys(): Promise<Buffer>
+  abstract getPubkeys(): Promise<[Buffer<ArrayBufferLike>, Buffer<ArrayBufferLike>]>
 
   /**
    * Get the auth type - must be implemented by subclasses
@@ -74,12 +73,6 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
    * Get install keys for the authenticator module
    */
   abstract getInstallKeys(): Promise<Fr[]>
-
-  /**
-   * Get the salt for address derivation.
-   * After nuke-lazy: this is a constant.
-   */
-  abstract getSalt(): Promise<Salt>
 
   /**
    * Create the base auth witness (indices 0-1).

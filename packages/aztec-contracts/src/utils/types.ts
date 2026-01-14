@@ -10,6 +10,12 @@ export enum AUTH_TYPE {
   ECDSA_R256 = 6,
 }
 
+export enum MODULE_ID {
+  AUTH = 0,
+  RECOVERY = 1,
+  DELEGATE = 2,
+}
+
 export interface EmailParams {
   emailRegistryAddr: AztecAddress
   processedJwt: JwtInput

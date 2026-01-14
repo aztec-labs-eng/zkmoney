@@ -1,13 +1,12 @@
 import { SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { computeAddressSecret, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   ObsidionAccountEntrypoint,
   ObsidionEntrypointOptions,
   SetupParams,
 } from "./ObsidionAccountEntrypoint.js"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fq, Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -23,19 +22,7 @@ import {
 import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
-
-/**
- * Authenticator status enum.
- * After abandon-disable refactor: only DISABLED and ENABLED.
- * Disabling is not supported - users must migrate accounts if compromised.
- */
-export enum AuthenticatorStatus {
-  DISABLED = 0,
-  ENABLED = 1,
-  // NOTE: NULLIFIED status has been removed.
-  // Disabling is not supported due to the "devil's proof" problem in private state.
-  // See private-state-security-analysis.md for details.
-}
+import { MODULE_ID } from "../utils/types.js"
 
 export enum LazyModeStatus {
   UN_INITIALIZED = 0,
@@ -99,6 +86,10 @@ export class ObsidionAccount implements Account {
     return this.version
   }
 
+  async getEncryptionSecret(): Promise<Fq> {
+    return await this.manager.getEncryptionSecret()
+  }
+
   /** Returns the complete address of the account that implements this wallet. */
   public getCompleteAddress() {
     return this.completeAddress
@@ -107,26 +98,6 @@ export class ObsidionAccount implements Account {
   /** Returns the address of the account that implements this wallet. */
   public getAddress() {
     return this.completeAddress.address
-  }
-
-  /** Returns the encryption private key associated with this account. */
-  public getSecretKey() {
-    return this.manager.getSecretKey()
-  }
-
-  public getSalt() {
-    return this.manager.getSalt()
-  }
-
-  /** Returns the encryption secret, the secret of the encryption point—the point that others use to encrypt messages to this account
-   * note - this ensures that the address secret always corresponds to an address point with y being positive
-   * dev - this is also referred to as the address secret, which decrypts payloads encrypted to an address point
-   */
-  public async getEncryptionSecret() {
-    return computeAddressSecret(
-      await this.getCompleteAddress().getPreaddress(),
-      deriveMasterIncomingViewingSecretKey(this.getSecretKey()),
-    )
   }
 
   /**
@@ -156,11 +127,11 @@ export class ObsidionAccount implements Account {
       // Build setupParams if this is a setup tx
       let setupParams: SetupParams | undefined
       if (isSetup) {
-        const pubkeys = await this.currentAuthenticator.getPubkeys()
+        const [pubkeyX, pubkeyY] = await this.currentAuthenticator.getPubkeys()
         setupParams = {
           authenticatorAddress: this.currentAuthenticator.getAddress(),
-          pubkeyX: pubkeys.subarray(0, 32),
-          pubkeyY: pubkeys.subarray(32, 64),
+          pubkeyX,
+          pubkeyY,
         }
       }
 
@@ -263,13 +234,11 @@ export class ObsidionAccount implements Account {
       }
 
       // Query if authenticator is enabled
-      const authenticatorStatus = await this.getAuthenticatorStatus(authenticator.getAddress())
-      const needsEnableAuthenticator = authenticatorStatus === AuthenticatorStatus.DISABLED
+      const moduleEnabled = await this.getModuleStatus(authenticator.getAddress())
+      const needsEnableModule = moduleEnabled === false
 
       // Get pubkeys for this authenticator
-      const pubkeys = await authenticator.getPubkeys()
-      const pubkeyX = pubkeys.subarray(0, 32)
-      const pubkeyY = pubkeys.subarray(32, 64)
+      const [pubkeyX, pubkeyY] = await authenticator.getPubkeys()
 
       // Check if this specific pubkey is already installed
       const existingPubkeyIndex = await authService.getPubkeyIndex(
@@ -296,11 +265,11 @@ export class ObsidionAccount implements Account {
       }
 
       // Execute setup tx if needed (enable authenticator and/or install pubkey)
-      if (needsEnableAuthenticator || needsInstallPubkey) {
+      if (needsEnableModule || needsInstallPubkey) {
         console.log("switchAuthenticator - Need to enable/install, executing setup tx...")
         const setupPayload = await this.createEnableInstallPayload(
           authenticator,
-          needsEnableAuthenticator,
+          needsEnableModule,
           needsInstallPubkey,
           pubkeyIndex,
         )
@@ -327,16 +296,19 @@ export class ObsidionAccount implements Account {
    */
   private async createEnableInstallPayload(
     authenticator: ObsidionAuthenticatorInterface,
-    needsEnableAuthenticator: boolean,
+    needsEnableModule: boolean,
     needsInstallPubkey: boolean,
     pubkeyIndex: bigint,
   ): Promise<ExecutionPayload | undefined> {
     const calls: ExecutionPayload[] = []
 
     // Enable authenticator if needed
-    if (needsEnableAuthenticator) {
-      console.log("Setup: Adding enable_authenticator call")
-      const enablePayload = await this.getEnableAuthenticatorCall(authenticator.getAddress())
+    if (needsEnableModule) {
+      console.log("Setup: Adding enable_module call")
+      const enablePayload = await this.getEnableModuleCall(
+        authenticator.getAddress(),
+        MODULE_ID.AUTH,
+      )
       calls.push(enablePayload)
     }
 
@@ -351,10 +323,7 @@ export class ObsidionAccount implements Account {
         )
       }
 
-      const pubkeys = await authenticator.getPubkeys()
-      const pubkeyX = pubkeys.subarray(0, 32)
-      const pubkeyY = pubkeys.subarray(32, 64)
-
+      const [pubkeyX, pubkeyY] = await authenticator.getPubkeys()
       const installCall = await authService.getInstallCall(
         pubkeyX,
         pubkeyY,
@@ -400,56 +369,30 @@ export class ObsidionAccount implements Account {
     }
   }
 
-  public async getEnableAuthenticatorCall(
+  public async getEnableModuleCall(
     authenticatorAddress: AztecAddress,
+    moduleId: number,
   ): Promise<ExecutionPayload> {
     const obsidionAccountContract = await this.manager.getObsidionAccountContract(this.wallet)
+
+    // TODO: validate module id by calling the module contract?
     return await obsidionAccountContract.methods
-      .enable_authenticator(authenticatorAddress)
+      .enable_module(authenticatorAddress, moduleId)
       .request()
   }
-
-  // /**
-  //  * Check if an authenticator is valid (enabled and not disabled) on the account contract.
-  //  * Uses unconstrained simulation.
-  //  *
-  //  * @param authenticatorAddress - The authenticator module address to check
-  //  * @returns true if authenticator is enabled and not disabled
-  //  */
-  // public async isAuthenticatorValid(authenticatorAddress: AztecAddress): Promise<boolean> {
-  //   try {
-  //     const contract = await this.manager.getObsidionAccountContract(this.wallet)
-
-  //     const status = await contract.methods
-  //       .get_authenticator_status(authenticatorAddress)
-  //       .simulate({
-  //         from: this.getAddress(),
-  //       })
-
-  //     return status === AuthenticatorStatus.ENABLED
-  //   } catch (error) {
-  //     console.error("Error checking if authenticator is valid:", error)
-  //     return false
-  //   }
-  // }
 
   /**
    * Get the status of an authenticator.
    * @param authenticatorAddress - The authenticator module address to check
-   * @returns AuthenticatorStatus or undefined if error
+   * @returns true if module is enabled, false if not enabled, undefined if error
    */
-  public async getAuthenticatorStatus(
-    authenticatorAddress?: AztecAddress,
-  ): Promise<AuthenticatorStatus | undefined> {
-    authenticatorAddress = authenticatorAddress ?? this.currentAuthenticator.getAddress()
+  public async getModuleStatus(moduleAddress?: AztecAddress): Promise<boolean | undefined> {
+    moduleAddress = moduleAddress ?? this.currentAuthenticator.getAddress()
     try {
       const contract = await this.manager.getObsidionAccountContract(this.wallet)
-      const status = await contract.methods
-        .get_authenticator_status(authenticatorAddress)
-        .simulate({
-          from: this.getAddress(),
-        })
-      return Number(status) as AuthenticatorStatus
+      return await contract.methods.get_module_status(moduleAddress).simulate({
+        from: this.getAddress(),
+      })
     } catch (error) {
       console.error("Error getting authenticator status:", error)
       return undefined
@@ -463,10 +406,9 @@ export class ObsidionAccount implements Account {
   public async getIsInitialized(): Promise<boolean> {
     try {
       const contract = await this.manager.getObsidionAccountContract(this.wallet)
-      const result = await contract.methods.get_is_initialized().simulate({
+      return await contract.methods.get_is_account_initialized().simulate({
         from: this.getAddress(),
       })
-      return Boolean(result)
     } catch (error) {
       console.error("Error getting initialization status:", error)
       return false
