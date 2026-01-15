@@ -3,7 +3,6 @@ import {
   AccountStorage,
   AddressBookStorage,
   BalanceStorage,
-  ConnectionStorage,
   EmailStorage,
   IdentityStorage,
   LastJwkIdUpdateStorage,
@@ -33,7 +32,6 @@ export const useStorage = (env: string, _storageAdapter: IStorageAdapter) => {
       EmailStorage.get(_storageAdapter)
       TokenStorage.get(_storageAdapter)
       AddressBookStorage.get(_storageAdapter)
-      ConnectionStorage.get(_storageAdapter)
       IdentityStorage.get(_storageAdapter)
       UserPreferencesStorage.get(_storageAdapter)
       LastJwkIdUpdateStorage.get(_storageAdapter)

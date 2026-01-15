@@ -20,7 +20,6 @@ import {
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
-import { UseCommunicator } from "./useAccount"
 
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
@@ -33,7 +32,7 @@ export type LoadAssetsOptions = {
 
 let bypassLoadingCheckCounter = 0
 
-export const useAsset = (useCommunicator: UseCommunicator) => {
+export const useAsset = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
 
@@ -504,10 +503,10 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     return allTokens
   }
 
-  useCommunicator({
-    tokenService,
-    loadAssets,
-  })
+  // useCommunicator({
+  //   tokenService,
+  //   loadAssets,
+  // })
 
   return {
     // services

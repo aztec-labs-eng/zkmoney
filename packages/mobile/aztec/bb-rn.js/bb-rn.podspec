@@ -46,7 +46,7 @@ Pod::Spec.new do |s|
   
   # Dependencies
   s.dependency "React"
-  s.dependency "react-native-nitro-modules"
+  s.dependency "NitroModules"
   
   # Use install_modules_dependencies helper (React Native 0.71+)
   if defined?(install_modules_dependencies()) != nil

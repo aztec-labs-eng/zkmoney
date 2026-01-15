@@ -266,8 +266,8 @@ export const useContractService = (
     }
 
     // email payment / account escrow
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.accountEscrow)) {
-      await contractService.removeContract(DEFAULT_CONTRACTS.accountEscrow)
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.sendToEmail)) {
+      await contractService.removeContract(DEFAULT_CONTRACTS.sendToEmail)
       await contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, false)
     }
 

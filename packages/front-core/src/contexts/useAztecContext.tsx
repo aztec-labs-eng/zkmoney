@@ -1,6 +1,6 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 
-import type { ExtendedViemWalletClient } from "@aztec/ethereum"
+import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { L1_CHAIN_ID, ObsidionWallet } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"

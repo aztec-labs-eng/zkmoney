@@ -9,7 +9,7 @@ import {
   DEFAULT_CONTRACTS,
   SubCircuitProof,
   CompressedProofHelper,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { getEstTime, IdentityStorage, TransactionService } from "src/backend"
@@ -213,7 +213,7 @@ export const useIdentityRegistry = () => {
   )
 
   const checkExistingZkID = useCallback(
-    async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
+    async (obsidionAccount?: ObsidionAccount) => {
       //   try {
       //     if (!identityRegistryService || !obsidionAccount || !obsidionWallet) {
       //       setZkIDAdded(false)
@@ -244,7 +244,7 @@ export const useIdentityRegistry = () => {
   )
 
   const addZkIDtoRegistry = useCallback(
-    async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
+    async (obsidionAccount?: ObsidionAccount) => {
       // let newQueueId: string | undefined
       // try {
       //   if (!obsidionAccount) return false
@@ -322,7 +322,7 @@ export const useIdentityRegistry = () => {
   )
 
   const removeZkIDWithAddress = useCallback(
-    async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
+    async (obsidionAccount?: ObsidionAccount) => {
       //   let newQueueId: string | undefined
       //   try {
       //     if (!obsidionAccount) return false
@@ -394,7 +394,7 @@ export const useIdentityRegistry = () => {
   )
 
   const removeZkIDWithProof = useCallback(
-    async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
+    async (obsidionAccount?: ObsidionAccount) => {
       //   let newQueueId: string | undefined
       //   try {
       //     if (!obsidionAccount) return false

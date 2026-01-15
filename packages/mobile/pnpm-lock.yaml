@@ -577,6 +577,9 @@ importers:
       '@obsidion/aztec-react-native-prover':
         specifier: workspace:*
         version: link:../obsidion/aztec-react-native-prover
+      '@obsidion/aztec-react-native-simulator':
+        specifier: workspace:*
+        version: link:../obsidion/aztec-react-native-simulator
       '@obsidion/aztec-sqlite-store':
         specifier: workspace:*
         version: link:../obsidion/aztec-sqlite-store

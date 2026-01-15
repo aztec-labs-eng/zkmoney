@@ -18,7 +18,7 @@ dotenv.config()
 // VERSION=2.0.3 aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io --rollup-version 1714840162
 // for the pxe running for the deployment
 
-const NODE_URL = "https://devnet.aztec-labs.com"
+const NODE_URL = "https://next.devnet.aztec-labs.com"
 const L1_RPC_URL = process.env.L1_RPC_URL || "https://ethereum-sepolia.gateway.tatum.io"
 const NETWORK_NAME = "testnet"
 

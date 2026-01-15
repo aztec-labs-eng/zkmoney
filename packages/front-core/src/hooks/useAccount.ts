@@ -1,30 +1,18 @@
 import { useEffect, useState } from "react"
-
-import {
-  AccountStorage,
-  NetworkStorage,
-  RpcQueueRequest,
-  ExtraSimulateTxParams,
-  ExtraParams,
-  ObsidionRpcService,
-} from "src/backend"
+import { AccountStorage, NetworkStorage } from "src/backend"
 import {
   TESTNET_TIMEOUT,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   ObsidionWallet,
   AUTH_TYPE,
   ObsidionAuthenticatorService,
-  TokenService,
 } from "@obsidion/sdk"
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
-import { BridgeInterface } from "@obsidion/bridge"
-import { LoadAssetsOptions } from "./useAsset"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
-import { PXE } from "@aztec/pxe/server"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
@@ -36,32 +24,10 @@ export type UseAuthenticator = () => {
   ) => Promise<ObsidionAuthenticatorService | undefined>
 }
 
-export type UseCommunicator = (params: {
-  account?: ObsidionAccountWithSecretKey | undefined
-  accountExists?: boolean | undefined
-  tokenService?: TokenService | null
-  switchAccount?: (index: number) => Promise<void>
-  loadAssets?: (options: LoadAssetsOptions) => Promise<void>
-}) => {
-  obsidionRpcService: ObsidionRpcService | null
-  loadBridge: (obsidionRpcService?: ObsidionRpcService) => Promise<void>
-  getConnectionForRequest: (requestId: string) => string | undefined
-  handleSendResponseToHost: (
-    connectionString: string,
-    requestId: string,
-    result: any,
-    _bridge?: BridgeInterface,
-  ) => Promise<boolean>
-  getBridge: (connectionString: string) => BridgeInterface | undefined
-}
-
-export const useAccount = (
-  useAuthenticator: UseAuthenticator,
-  useCommunicator: UseCommunicator,
-) => {
+export const useAccount = (useAuthenticator: UseAuthenticator) => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
-  const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccountWithSecretKey | undefined>()
+  const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccount | undefined>()
 
   // hooks
   const { obsidionWallet } = useAztecContext()
@@ -117,12 +83,10 @@ export const useAccount = (
       console.log("secretKey in getAccountContract: ", secretKey?.toString())
       if (!isDefined(secretKey, "secretKey")) return
 
-      const salt = await authenticator.getSalt()
-      console.log("salt in getAccountContract: ", salt.toString())
       const obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
         authenticator,
-        salt,
+
         {
           completeAddress: await CompleteAddress.fromString(currentAccount.completeAddress),
           register: true,
@@ -180,7 +144,7 @@ export const useAccount = (
     authType: AUTH_TYPE,
     updateStatus: (status: string) => void,
     accountName?: string,
-  ): Promise<ObsidionAccountWithSecretKey> => {
+  ): Promise<ObsidionAccount> => {
     updateStatus(
       `${isImport ? "Recovering" : "Creating"} ${
         authType === AUTH_TYPE.DEV ? "signer" : "passkey"
@@ -199,7 +163,7 @@ export const useAccount = (
     const authenticatorService = await getAuthenticatorService(authType, obsidionWallet)
     assert(authenticatorService, "authenticatorService not found")
 
-    let obsidionAccount: ObsidionAccountWithSecretKey
+    let obsidionAccount: ObsidionAccount
     if (isImport) {
       const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
       assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
@@ -210,18 +174,15 @@ export const useAccount = (
       const obsidionAuthenticator = await authenticatorService.getAuthenticator()
       assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
-      const salt = await recoveredAuthenticator.authenticator.getSalt()
-
       obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
         obsidionAuthenticator,
-        salt, // TODO: use secret key as salt?
         {
           register: true,
         },
       )
 
-      await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
+      await storeAccount(obsidionAccount, accountName, authType, latestIndex)
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {
@@ -237,12 +198,10 @@ export const useAccount = (
 
         assert(obsidionAuthenticator, "obsidionAuthenticator not found")
 
-        const salt = await obsidionAuthenticator.getSalt()
         obsidionAccount = await obsidionWallet.createObsidionAccount(
           secretKey,
           obsidionAuthenticator,
           {
-            salt: salt,
             timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
           },
         )
@@ -250,7 +209,7 @@ export const useAccount = (
         console.log("Account created at:", obsidionAccount.getAddress().toString())
 
         // Now, create and set up the account
-        await storeAccount(obsidionAccount, accountName, salt.toString(), authType, latestIndex)
+        await storeAccount(obsidionAccount, accountName, authType, latestIndex)
         // setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
@@ -261,9 +220,8 @@ export const useAccount = (
   }
 
   const storeAccount = async (
-    obsidionAccount: ObsidionAccountWithSecretKey,
+    obsidionAccount: ObsidionAccount,
     accountName: string,
-    salt: string,
     authType: AUTH_TYPE,
     latestIndex: number,
   ) => {
@@ -280,7 +238,6 @@ export const useAccount = (
           credentialId: authKey.credentialId,
           pubkey: authKey.publicKey.toString("hex"),
         },
-        salt,
       )
     } else if (authType === AUTH_TYPE.DEV) {
       console.log("addDevAccount...")
@@ -288,7 +245,7 @@ export const useAccount = (
       await AccountStorage.get().addDevAccount(
         accountName,
         obsidionAccount.getCompleteAddress().toString(),
-        obsidionAccount.getSecretKey().toString(),
+        authKey.toString(),
       )
     } else if (authType === AUTH_TYPE.ECDSA_R256) {
       console.log("addEcdsaR256Account...")
@@ -299,7 +256,6 @@ export const useAccount = (
           publicKeyX: authKey.publicKeyX,
           publicKeyY: authKey.publicKeyY,
         },
-        salt,
       )
     }
 
@@ -313,185 +269,6 @@ export const useAccount = (
 
     // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
-
-  const { obsidionRpcService, getConnectionForRequest, handleSendResponseToHost, getBridge } =
-    useCommunicator({
-      account: obsidionAccount,
-      accountExists: accountExists,
-      switchAccount: switchAccount,
-    })
-
-  useEffect(() => {
-    if (!obsidionRpcService || !obsidionAccount) return
-
-    // Handler for queue updates
-    const handleQueueUpdate = async (queue: RpcQueueRequest[]) => {
-      if (queue.length === 0) {
-        return
-      }
-
-      const latestRequest = queue[queue.length - 1]
-
-      let extraParams: ExtraParams | null = null
-
-      switch (latestRequest.rpcRequest.method) {
-        // if method is aztec_call, handle it (this is the non-popup version)
-        case "aztec_call":
-          extraParams = {
-            account: obsidionAccount,
-            pxe: obsidionWallet?.pxe as PXE,
-          } as ExtraSimulateTxParams
-          break
-        default:
-          break
-      }
-
-      if (!extraParams) {
-        const error = new Error("extraParams is null")
-        console.error("extraParams is null for method:", latestRequest.rpcRequest.method)
-
-        // Get connection string and request ID for error response
-        const requestId = latestRequest.requestId as string
-        const connectionString = getConnectionForRequest(requestId)
-        if (connectionString) {
-          const errorResponse = {
-            code: -32601,
-            message: `Method not supported: ${latestRequest.rpcRequest.method}`,
-          }
-          try {
-            await handleSendResponseToHost(connectionString, requestId, {
-              error: errorResponse,
-            })
-            console.log("Error response sent to app for unsupported method")
-          } catch (sendError) {
-            console.error("Failed to send error response:", sendError)
-          }
-        }
-        latestRequest.promise.reject(error)
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
-        return
-      }
-
-      try {
-        // Get connection string for this request
-        const requestId = latestRequest.requestId as string
-        console.log("requestId: ", requestId)
-        const connectionString = getConnectionForRequest(requestId)
-        console.log("connectionString: ", connectionString)
-        if (!connectionString) {
-          console.error("No connection found for request:", requestId)
-          const error = new Error("No connection found for request")
-          latestRequest.promise.reject(error)
-          obsidionRpcService.removeFromQueue(latestRequest.requestId)
-          return
-        }
-
-        // Validate that the bridge still exists before processing
-        const bridge = getBridge(connectionString)
-        if (!bridge) {
-          console.error("Bridge no longer exists for connection:", connectionString)
-          const error = new Error(`Bridge disconnected for connection: ${connectionString}`)
-          latestRequest.promise.reject(error)
-          obsidionRpcService.removeFromQueue(latestRequest.requestId)
-          return
-        }
-
-        console.log(
-          "Executing method:",
-          latestRequest.rpcRequest.method,
-          "with current account:",
-          obsidionAccount.getAddress().toString(),
-        )
-
-        const methodResult = await obsidionRpcService.executeMethod(
-          latestRequest.rpcRequest.method,
-          latestRequest.rpcRequest.params,
-          extraParams,
-        )
-
-        console.log("methodResult: ", methodResult)
-
-        const responseSent = await handleSendResponseToHost(
-          connectionString,
-          requestId,
-          methodResult,
-        )
-        console.log("responseSent: ", responseSent)
-        if (!responseSent) {
-          throw new Error(
-            `Failed to send response - no bridge found for connection: ${connectionString}`,
-          )
-        }
-
-        // Also resolve the promise
-        latestRequest.promise.resolve(methodResult)
-      } catch (error) {
-        console.log("error: ", error)
-
-        const message = error instanceof Error ? error.message : String(error)
-        console.log("message: ", message)
-
-        // Create error response with specific error codes for different types of errors
-        let errorCode = -32000 // Default generic error
-        let errorMessage = message
-
-        // Handle specific error types
-        if (message.includes("Account address mismatch")) {
-          errorCode = -32601 // Method not found/not applicable
-          errorMessage =
-            "Account mismatch: This connection was made with a different account. Please switch to the correct account or reconnect."
-        } else if (message.includes("Caller account doesn't match")) {
-          errorCode = -32601
-          errorMessage =
-            "Account mismatch: The connected account doesn't match the current wallet account."
-        }
-
-        const errorResponse = {
-          code: errorCode,
-          message: errorMessage,
-        }
-
-        // Get connection string and request ID
-        const requestId = latestRequest.requestId as string
-        const connectionString = getConnectionForRequest(requestId)
-        if (!connectionString) {
-          console.error("No connection found for request:", requestId)
-        } else {
-          // Send error response to app via the bridge
-          try {
-            await handleSendResponseToHost(connectionString, requestId, {
-              error: errorResponse,
-            })
-            console.log("Error response sent to app:", errorResponse)
-          } catch (sendError) {
-            console.error("Failed to send error response:", sendError)
-          }
-        }
-
-        latestRequest.promise.reject(error)
-      } finally {
-        obsidionRpcService.removeFromQueue(latestRequest.requestId)
-      }
-    }
-
-    // Subscribe to the 'queueUpdated' event
-    obsidionRpcService.on("queueUpdated", handleQueueUpdate)
-
-    // Initialize with the current queue state
-    handleQueueUpdate(obsidionRpcService.queue)
-
-    // Cleanup the event listener on unmount or when rpcService changes
-    return () => {
-      obsidionRpcService.off("queueUpdated", handleQueueUpdate)
-    }
-  }, [
-    obsidionRpcService,
-    obsidionAccount,
-    obsidionWallet,
-    getConnectionForRequest,
-    handleSendResponseToHost,
-    getBridge,
-  ])
 
   return {
     showUnlockModal,

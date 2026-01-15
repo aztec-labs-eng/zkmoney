@@ -36,6 +36,7 @@
     "@babel/runtime": "^7.28.4",
     "@expo/metro-runtime": "~3.2.0",
     "@noble/curves": "^1.7.0",
+    "@obsidion/aztec-react-native-simulator": "workspace:*",
     "@obsidion/aztec-react-native-prover": "workspace:*",
     "@obsidion/aztec-sqlite-store": "workspace:*",
     "@obsidion/front-core": "workspace:*",

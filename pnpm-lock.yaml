@@ -357,6 +357,9 @@ importers:
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
+      '@aztec/simulator':
+        specifier: 3.0.0-devnet.20251212
+        version: 3.0.0-devnet.20251212(typescript@5.7.3)(zod@3.25.76)
       '@aztec/stdlib':
         specifier: 3.0.0-devnet.20251212
         version: 3.0.0-devnet.20251212(typescript@5.7.3)

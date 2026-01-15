@@ -11,11 +11,10 @@ import {
   EmailProvider,
   IdentityProvider,
   useContractServiceContext,
-  ObsidionBridgeProvider,
 } from "./"
 import { IStorageAdapter } from "src/backend"
 import { IContractServiceStorage } from "@obsidion/sdk"
-import { UseAuthenticator, UseCommunicator } from "src/hooks"
+import { UseAuthenticator } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
@@ -98,20 +97,22 @@ export const ObsidionAppProvider = ({
   registryUrl,
   googleClientId,
   useAuthenticator,
-  useCommunicator,
-}: {
+}: // useCommunicator,
+{
   children: ReactNode
   registryUrl: string
   googleClientId: string
   useAuthenticator: UseAuthenticator
-  useCommunicator: UseCommunicator
+  // useCommunicator: UseCommunicator
 }) => {
   const { contractService } = useContractServiceContext()
   if (!contractService) return null
 
   return (
-    <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
-      <AssetProvider useCommunicator={useCommunicator}>
+    // <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
+    //   <AssetProvider useCommunicator={useCommunicator}>
+    <AccountProvider useAuthenticator={useAuthenticator}>
+      <AssetProvider>
         <UserPreferencesProvider>
           <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
             <IdentityProvider>{children}</IdentityProvider>
