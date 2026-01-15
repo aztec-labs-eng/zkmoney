@@ -166,5 +166,9 @@ export class AutoShielderContract extends ContractBase {
 
     /** uninstall(key: field) */
     uninstall: ((key: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">
+
+    /** upgrade_contract(new_contract_class_id: field) */
+    upgrade_contract: ((new_contract_class_id: FieldLike) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
   }
 }

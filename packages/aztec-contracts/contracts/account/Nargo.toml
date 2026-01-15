@@ -10,5 +10,4 @@ module_interface = { path = '../account_modules/interface' }
 obsidion_authwit = { path = '../libs/authwit' }
 constants = { path = '../libs/constants' }
 parser = { path = '../libs/parser' }
-recovery_authenticator = { path = '../authenticators/recovery' }
-contract_instance_registry = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v3.0.0-devnet.20251212", directory = "noir-projects/noir-contracts/contracts/protocol/contract_instance_registry" }
+recovery_authenticator = { path = '../account_modules/recovery/mpkjwt' }

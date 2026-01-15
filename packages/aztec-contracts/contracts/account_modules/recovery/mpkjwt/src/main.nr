@@ -36,15 +36,9 @@ pub contract MpkJwtRecoveryModule {
     #[storage]
     struct Storage<Context> {
         config: PublicMutable<RecoveryConfig, Context>,
-<<<<<<< HEAD:packages/aztec-contracts/contracts/authenticators/recovery/src/main.nr
-        id_to_recovery_notes: Map<Field, Owned<PrivateImmutable<RecoveryNote, Context>, Context>, Context>,
-        id_to_recovery_validity_info: Map<Field, PublicMutable<ProposedRecovery, Context>, Context>,
-        id_to_nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,
-=======
         recovery_notes: Map<Field, Owned<PrivateImmutable<RecoveryNote, Context>, Context>, Context>,
-        nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,   
+        nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,
         recovery_validity_info: Map<Field, PublicMutable<ProposedRecovery, Context>, Context>,
->>>>>>> pr/v3.0.0-devnet.20251212:packages/aztec-contracts/contracts/account_modules/recovery/mpkjwt/src/main.nr
     }
 
     #[external("public")]
@@ -115,13 +109,8 @@ pub contract MpkJwtRecoveryModule {
 
         let recovery_slot = get_recovery_slot(self.address, sender, recovery_index);
 
-<<<<<<< HEAD:packages/aztec-contracts/contracts/authenticators/recovery/src/main.nr
-        MpkJwtRecoveryModule::at(self.address)._nullify_recovery(id).enqueue(self.context);
-
-=======
         self.enqueue_self._nullify_recovery(recovery_slot);
-     
->>>>>>> pr/v3.0.0-devnet.20251212:packages/aztec-contracts/contracts/account_modules/recovery/mpkjwt/src/main.nr
+
         debug_log("[MpkJwtRecoveryModule] uninstall done");
     }
 
@@ -143,7 +132,7 @@ pub contract MpkJwtRecoveryModule {
         assert(params.recovery_module_address.eq(this_address), "invalid module address");
 
         let recovery_slot = get_recovery_slot(this_address, sender, params.recovery_index);
- 
+
         self.enqueue_self._assert_recovery_note_not_nullified(recovery_slot);
 
         let recovery_note = self.storage.recovery_notes.at(recovery_slot).at(sender).get_note();
@@ -184,16 +173,10 @@ pub contract MpkJwtRecoveryModule {
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let this_address = self.address;
-<<<<<<< HEAD:packages/aztec-contracts/contracts/authenticators/recovery/src/main.nr
-
-        let id = get_recovery_id(this_address, sender, recovery_index);
-        debug_log_format("id: {}", [id as Field]);
-=======
         debug_log_format("this_address (recovery_module): {}", [this_address.to_field()]);
-        
+
         let recovery_slot = get_recovery_slot(this_address, sender, recovery_index);
         debug_log_format("recovery_slot: {}", [recovery_slot as Field]);
->>>>>>> pr/v3.0.0-devnet.20251212:packages/aztec-contracts/contracts/account_modules/recovery/mpkjwt/src/main.nr
 
         self.enqueue_self._assert_recovery_note_not_nullified(recovery_slot);
         self.enqueue_self._assert_recovery_executable(recovery_slot);
@@ -214,17 +197,10 @@ pub contract MpkJwtRecoveryModule {
         let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-<<<<<<< HEAD:packages/aztec-contracts/contracts/authenticators/recovery/src/main.nr
         let this_address = self.address;
 
-        let id = get_recovery_id(this_address, sender, recovery_index);
-        debug_log_format("id: {}", [id as Field]);
-=======
-        let this_address = self.address;  
-        
         let recovery_slot = get_recovery_slot(this_address, sender, recovery_index);
         debug_log_format("recovery_slot: {}", [recovery_slot as Field]);
->>>>>>> pr/v3.0.0-devnet.20251212:packages/aztec-contracts/contracts/account_modules/recovery/mpkjwt/src/main.nr
 
         self.enqueue_self._nullify_recovery(recovery_slot);
 

@@ -20,7 +20,6 @@ pub contract ObsidionAccount {
     use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
     use dep::module_interface::Module;
     use dep::constants::MODULE_ID;
-    use contract_instance_registry::ContractInstanceRegistry;
 
     use crate::utils::{
         compute_intents_hash,
@@ -69,20 +68,6 @@ pub contract ObsidionAccount {
         /// Note: One-shot consumption is ultimately enforced by the consuming contract (e.g. token)
         /// emitting an authwit nullifier after a successful static-call check.
         intents_hashes: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
-    }
-
-    ////////////////////////////////////////////////////////////////
-    ///////////////////////    Upgradeable     /////////////////////
-    ////////////////////////////////////////////////////////////////
-
-    #[external("private")]
-    fn upgrade_contract(new_contract_class_id: Field) {
-
-        assert(self.context.msg_sender().unwrap() == self.address, "only self can upgrade contract");
-
-        self.enqueue(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS).update(
-            ContractClassId::from_field(new_contract_class_id),
-        ));
     }
 
     ////////////////////////////////////////////////////////////////

@@ -37,6 +37,10 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   ) {
     try {
       const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
+      // TODO: The code below assumes that the contract has already been deployed,
+      // fails it is has not, perhaps I should make a new creation method which assumes the opposite.
+      // This means this must be commented out in the obsidionDeployerUpgrade test.
+
       if (address) {
         classInstance.contractRegistration =
           classInstance.contractService.registerContractWithAddress(address)

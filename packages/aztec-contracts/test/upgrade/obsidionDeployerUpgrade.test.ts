@@ -97,6 +97,9 @@ describe("Obsidion Deployer FPC contract deployment", () => {
       deployOptions: _deployOptions,
     } = await setupTest()
 
+    // Note: In line 115 in the setupTest function, the setContractAddress
+    // for the obsidionDeployerFPC, may need to be commented out for this test to pass.
+
     // create contract service instance
     contractService = _contractService
     feePaymentMethod = _feePaymentMethod
@@ -248,8 +251,8 @@ describe("Obsidion Deployer FPC contract deployment", () => {
     const timestamp = publicLogs[0].log.fields[4].toBigInt()
     console.log("timestamp (unix):", timestamp.toString())
 
-    expect(publicLogs[0].log.fields[0].toString()).toBe(
-      CONTRACT_INSTANCE_UPDATED_MAGIC_VALUE.toString(),
+    expect(publicLogs[0].log.fields[0].toBigInt()).toBe(
+      BigInt(CONTRACT_INSTANCE_UPDATED_MAGIC_VALUE),
     )
   })
 })

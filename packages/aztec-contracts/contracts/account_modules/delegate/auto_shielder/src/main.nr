@@ -5,7 +5,14 @@ pub contract AutoShielder {
     use dep::aztec::{
         macros::{functions::{initializer, external, view, only_self}, storage::storage},
         oracle::{execution_cache::store, debug_log::{debug_log, debug_log_format}},
-        protocol_types::{abis::function_selector::FunctionSelector, hash::poseidon2_hash_with_separator, address::AztecAddress, traits::{ToField, FromField, Empty, Hash}},
+        protocol_types::{
+            abis::function_selector::FunctionSelector,
+            hash::poseidon2_hash_with_separator,
+            address::AztecAddress,
+            traits::{ToField, FromField, Empty, Hash},
+            contract_class_id::ContractClassId,
+            constants::CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS,
+        },
         state_vars::{Map, PublicMutable},
         hash::hash_calldata_array,
         authwit::entrypoint::function_call::FunctionCall,
@@ -13,6 +20,8 @@ pub contract AutoShielder {
 
     use dep::obsidion_account::ObsidionAccount;
     use dep::token_contract::Token;
+    use contract_instance_registry::ContractInstanceRegistry;
+
 
     global INITIALIZE_TRANSFER_COMMITMENT_SELECTOR: FunctionSelector = FunctionSelector::from_field(0xa116fff5);
     global TRANSFER_PUBLIC_TO_COMMITMENT_SELECTOR: FunctionSelector = FunctionSelector::from_field(0xd427610c);
@@ -39,6 +48,18 @@ pub contract AutoShielder {
         self.storage.admin.write(admin);
     }
 
+    ////////////// Upgradeable //////////////
+    #[external("public")]
+    fn upgrade_contract(new_contract_class_id: Field) {
+        let sender = self.context.msg_sender().unwrap();
+        let admin = self.storage.admin.read();
+        assert(sender == admin, "only admin can upgrade contract");
+
+        self.call(ContractInstanceRegistry::at(CONTRACT_INSTANCE_REGISTRY_CONTRACT_ADDRESS).update(
+            ContractClassId::from_field(new_contract_class_id),
+        ));
+    }
+
     #[external("private")]
     fn install(token: AztecAddress) {
         debug_log("[Auto Shielder] install...");
@@ -54,7 +75,7 @@ pub contract AutoShielder {
         debug_log("[MpkJwtRecoveryModule] uninstall...");
         let sender = self.msg_sender().unwrap();
         self.enqueue_self.disable_token_shield(key);
-     
+
         debug_log("[Auto Shielder] uninstall done");
     }
 
