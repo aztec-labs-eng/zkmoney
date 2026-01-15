@@ -183,6 +183,8 @@ export class ObsidionWallet extends BaseWallet {
     return obsidionAccount
   }
 
+  private getObsidionAccountPromise: Promise<ObsidionAccount> | null = null
+
   /**
    * Get an existing Obsidion account wallet.
    *
@@ -195,68 +197,165 @@ export class ObsidionWallet extends BaseWallet {
     authenticator: ObsidionAuthenticatorInterface,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
-    console.log("Getting obsidion account wallet with params:", {
-      secretKey: secretKey.toString(),
-      authenticator: {
-        type: authenticator.constructor.name,
-      },
-      options: options,
-    })
+    if (this.getObsidionAccountPromise) {
+      return await this.getObsidionAccountPromise
+    }
 
-    const accountContractManager = await ObsidionAccountContractManager.create(
-      secretKey,
-      options.register ?? false,
-    )
+    this.getObsidionAccountPromise = (async () => {
+      try {
+        console.log("Getting obsidion account wallet with params:", {
+          secretKey: secretKey.toString(),
+          authenticator: {
+            type: authenticator.constructor.name,
+          },
+          options: options,
+        })
 
-    console.log("accountContractManager address: ", accountContractManager.address.toString())
+        const accountContractManager = await ObsidionAccountContractManager.create(
+          secretKey,
+          options.register ?? false,
+        )
 
-    const compAddress =
-      options.completeAddress ?? (await accountContractManager.getCompleteAddress())
+        console.log("accountContractManager address: ", accountContractManager.address.toString())
 
-    // Default pubkeyIndex to 0 - caller should use switchAuthenticator() to query actual state
-    // which will set the correct pubkeyIndex based on on-chain state
-    authenticator.setPubkeyIndex(0n)
+        const compAddress =
+          options.completeAddress ?? (await accountContractManager.getCompleteAddress())
 
-    const obsidionAccount = new ObsidionAccount(
-      this,
-      compAddress,
-      accountContractManager,
-      authenticator,
-      await this.aztecNode.getNodeInfo(),
-    )
+        // Default pubkeyIndex to 0 - caller should use switchAuthenticator() to query actual state
+        // which will set the correct pubkeyIndex based on on-chain state
+        authenticator.setPubkeyIndex(0n)
 
-    console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
+        const obsidionAccount = new ObsidionAccount(
+          this,
+          compAddress,
+          accountContractManager,
+          authenticator,
+          await this.aztecNode.getNodeInfo(),
+        )
 
-    this.addAccount(accountContractManager.address, obsidionAccount)
-    return obsidionAccount
+        console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
+
+        this.addAccount(accountContractManager.address, obsidionAccount)
+
+        // wait 0.5 secs
+        await new Promise((resolve) => setTimeout(resolve, 500))
+
+        return obsidionAccount
+      } catch (error) {
+        this.getObsidionAccountPromise = null
+        throw error
+      }
+    })()
+
+    return await this.getObsidionAccountPromise
   }
 
   async getDefaultPaymentOptions(
     from: AztecAddress,
     IsSentByObsidionDeployer: boolean,
   ): Promise<SendInteractionOptions> {
+    console.log("[getDefaultPaymentOptions] ═══════════════════════════════════════════")
+    console.log("[getDefaultPaymentOptions] from:", from.toString())
+    console.log("[getDefaultPaymentOptions] IsSentByObsidionDeployer:", IsSentByObsidionDeployer)
+
     const contractServiceInstance = ContractService.getInstance()
     const fpcAddress = await contractServiceInstance.getContractAddress(
       DEFAULT_CONTRACTS.obsidionDeployerFPC,
     )
+    console.log("[getDefaultPaymentOptions] fpcAddress:", fpcAddress?.toString() ?? "undefined")
     assert(fpcAddress, "FPC address not found")
 
+    console.log("[getDefaultPaymentOptions] Getting current base fees from node...")
+    const baseFees = await this.node.getCurrentBaseFees()
+    console.log("[getDefaultPaymentOptions] baseFees:", baseFees?.toString?.() ?? "NO_TOSTRING")
+    console.log("[getDefaultPaymentOptions] baseFees type:", typeof baseFees)
+    console.log(
+      "[getDefaultPaymentOptions] baseFees.feePerDaGas:",
+      baseFees?.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
+    )
+    console.log(
+      "[getDefaultPaymentOptions] baseFees.feePerDaGas type:",
+      typeof baseFees?.feePerDaGas,
+    )
+    console.log(
+      "[getDefaultPaymentOptions] baseFees.feePerL2Gas:",
+      baseFees?.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
+    )
+    console.log(
+      "[getDefaultPaymentOptions] baseFees.feePerL2Gas type:",
+      typeof baseFees?.feePerL2Gas,
+    )
+
+    console.log("[getDefaultPaymentOptions] Multiplying by FEE_MULTIPLIER:", FEE_MULTIPLIER)
+    const multipliedFees = baseFees.mul(FEE_MULTIPLIER)
+    console.log(
+      "[getDefaultPaymentOptions] multipliedFees:",
+      multipliedFees?.toString?.() ?? "NO_TOSTRING",
+    )
+    console.log(
+      "[getDefaultPaymentOptions] multipliedFees.feePerDaGas:",
+      multipliedFees?.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
+    )
+    console.log(
+      "[getDefaultPaymentOptions] multipliedFees.feePerDaGas type:",
+      typeof multipliedFees?.feePerDaGas,
+    )
+    console.log(
+      "[getDefaultPaymentOptions] multipliedFees.feePerL2Gas:",
+      multipliedFees?.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
+    )
+    console.log(
+      "[getDefaultPaymentOptions] multipliedFees.feePerL2Gas type:",
+      typeof multipliedFees?.feePerL2Gas,
+    )
+
+    console.log("[getDefaultPaymentOptions] Creating GasSettings.default...")
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: (await this.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+      maxFeesPerGas: multipliedFees,
     })
+    console.log("[getDefaultPaymentOptions] gasSettings created")
+    console.log(
+      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas:",
+      gasSettings.maxFeesPerGas?.toString?.() ?? "NO_TOSTRING",
+    )
+    console.log(
+      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas.feePerDaGas:",
+      gasSettings.maxFeesPerGas?.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
+    )
+    console.log(
+      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas.feePerDaGas type:",
+      typeof gasSettings.maxFeesPerGas?.feePerDaGas,
+    )
+    console.log(
+      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas.feePerL2Gas:",
+      gasSettings.maxFeesPerGas?.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
+    )
+    console.log(
+      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas.feePerL2Gas type:",
+      typeof gasSettings.maxFeesPerGas?.feePerL2Gas,
+    )
+
     // if the tx is sent by the obsidion deployer, e.g. deployment, use the fee juice payment method
     // otherwise, use the obsidion fee juice payment method
+    console.log(
+      "[getDefaultPaymentOptions] Creating paymentMethod, IsSentByObsidionDeployer:",
+      IsSentByObsidionDeployer,
+    )
     const paymentMethod = !IsSentByObsidionDeployer
       ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
       : undefined
+    console.log("[getDefaultPaymentOptions] paymentMethod created:", !!paymentMethod)
 
     from = IsSentByObsidionDeployer ? fpcAddress : from
+    console.log("[getDefaultPaymentOptions] final from:", from.toString())
 
     const options: SendInteractionOptions = {
       from,
       fee: { paymentMethod, gasSettings },
     }
 
+    console.log("[getDefaultPaymentOptions] Returning options")
+    console.log("[getDefaultPaymentOptions] ═══════════════════════════════════════════")
     return options
   }
 

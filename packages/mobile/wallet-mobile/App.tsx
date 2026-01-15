@@ -26,7 +26,7 @@ import { createLogger } from "@aztec/foundation/log"
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
 
 // Import hooks
-import { useAuthenticator, useCommunicator } from "./src/hooks"
+import { useAuthenticator } from "./src/hooks"
 
 // Import screens
 import { HomeScreen } from "./src/screens/HomeScreen"
@@ -86,7 +86,6 @@ function AppInner() {
       registryUrl={EMAIL_REGISTRY_URL}
       googleClientId={""}
       useAuthenticator={useAuthenticator}
-      useCommunicator={useCommunicator}
     >
       <NavigationContainer>
         <Tab.Navigator
@@ -134,18 +133,20 @@ export default function App() {
   console.log("🚀 [App.tsx] App starting...")
   try {
     const envValue = "production"
-    // const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
-    // const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
-    const useHardcodedArtifact = true
-    const useLocalArtifactForToken = true
+
+    // Contract service options for mobile - use hardcoded artifacts and addresses
+    const contractServiceOptions = {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: true,
+      useHardcodedAddresses: true,
+    }
 
     return (
       <ObsidionCoreProvider
         env={envValue || "development"}
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
-        useHardcodedArtifact={useHardcodedArtifact}
-        useLocalArtifactForToken={useLocalArtifactForToken}
+        contractServiceOptions={contractServiceOptions}
         useWindowDimensions={useWindowDimensions}
         useThemeSystem={useThemeSystem}
       >

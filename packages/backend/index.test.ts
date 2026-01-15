@@ -8,7 +8,7 @@ import { sepolia } from "viem/chains"
 import { privateKeyToAccount } from "viem/accounts"
 import dotenv from "dotenv"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { ContractName, DEFAULT_CONTRACTS, ObsidionWallet } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS, ObsidionWallet } from "@obsidion/sdk"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -16,7 +16,7 @@ dotenv.config()
 
 // pnpm test index.test.ts
 
-// VERSION=2.0.3 aztec start --port 8081 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io --rollup-version 1714840162
+// aztec start --pxe  --port 8081 --pxe.nodeUrl=https://next.devnet.aztec-labs.com --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io --rollup-version 1714840162
 // for the pxe running for the deployment
 
 const NODE_URL = "https://next.devnet.aztec-labs.com"
@@ -26,7 +26,9 @@ const NETWORK_NAME = "testnet"
 describe("Backend", async () => {
   it("should be able to deploy contracts on testnet", async () => {
     const node = createAztecNodeClient(NODE_URL)
-    const obsidionWallet = await ObsidionWallet.create(node)
+    const obsidionWallet = await ObsidionWallet.create(node, {
+      proverEnabled: true,
+    })
 
     const privateKey = process.env.L1_PRIVATE_KEY
     if (!privateKey) {
@@ -43,16 +45,16 @@ describe("Backend", async () => {
 
     await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.6.0", "0.6.0", {
       l1Clients,
-      uploadArtifacts: true,
+      uploadArtifacts: false,
       onlyUploadArtifacts: false,
       includes: [
-        DEFAULT_CONTRACTS.obsidionDeployerFPC,
-        DEFAULT_CONTRACTS.webauthnModule,
-        DEFAULT_CONTRACTS.devModule,
-        DEFAULT_CONTRACTS.identityRegistry,
-        DEFAULT_CONTRACTS.emailRegistry,
-        DEFAULT_CONTRACTS.sendToEmail,
-        DEFAULT_CONTRACTS.obsidionAccount,
+        // DEFAULT_CONTRACTS.obsidionDeployerFPC,
+        // DEFAULT_CONTRACTS.webauthnModule,
+        // DEFAULT_CONTRACTS.devModule,
+        // DEFAULT_CONTRACTS.identityRegistry,
+        // DEFAULT_CONTRACTS.emailRegistry,
+        // DEFAULT_CONTRACTS.sendToEmail,
+        // DEFAULT_CONTRACTS.obsidionAccount,
       ],
       deployLocalTokens: true,
       // tokenAddresses: {
@@ -66,7 +68,9 @@ describe("Backend", async () => {
 
   it.skip("should be able to deploy contracts with cli wallet", async () => {
     const node = createAztecNodeClient(NODE_URL)
-    const obsidionWallet = await ObsidionWallet.create(node)
+    const obsidionWallet = await ObsidionWallet.create(node, {
+      proverEnabled: true,
+    })
 
     const deployerWallet = await AccountManager.create(
       obsidionWallet,

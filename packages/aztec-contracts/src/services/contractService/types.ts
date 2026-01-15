@@ -8,18 +8,23 @@ export interface MyscContractData {
   burnerContract: boolean
 }
 
-export interface ArtifactOptions {
+// FetchFunction type for pluggable fetch method
+export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+
+export interface ContractServiceOptions {
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
+  useHardcodedAddresses: boolean
   dirPath?: string
+  fetchFunction?: FetchFunction
 }
+
+/** @deprecated Use ContractServiceOptions instead */
+export type ArtifactOptions = ContractServiceOptions
 
 export type NetworkType = "testnet" | "sandbox" | "mainnet"
 
 export type NetworkMap<T> = Record<NetworkType, Record<string, T>>
-
-// FetchFunction type for pluggable fetch method
-export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {

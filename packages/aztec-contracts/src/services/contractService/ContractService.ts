@@ -15,7 +15,7 @@ import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
 import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/fpcDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
 import {
-  ArtifactOptions,
+  ContractServiceOptions,
   ContractName,
   IContractServiceStorage,
   NetworkType,
@@ -27,7 +27,7 @@ import {
   MYSC_CONTRACTS_DATA,
   networks,
 } from "./constants.js"
-import { getHardcodedArtifact } from "./utils.js"
+import { getHardcodedArtifact, getHardcodedAddresses } from "./utils.js"
 import { type PXE } from "@aztec/pxe/server"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
@@ -42,8 +42,7 @@ export class ContractService {
   private storage: IContractServiceStorage
   private addressRegistryURL: string
   private artifactRegistryURL: string
-  private contracts: ContractName[]
-  private artifactOptions: ArtifactOptions
+  private options: ContractServiceOptions
   private fetch: FetchFunction
   // Singleton instance
   private static instance: ContractService | null = null
@@ -55,36 +54,36 @@ export class ContractService {
    * @param node - Aztec node instance
    * @param pxe - PXE instance
    * @param network - Network type (testnet, sandbox, mainnet)
-   * @param artifactOptions - Artifact configuration options
+   * @param options - Contract service options (includes artifact/address config and fetch function)
    * @param addressRegistryURL - URL for the address registry
    * @param artifactRegistryURL - URL for the artifact registry
-   * @param contracts - List of contract names to manage
-   * @param fetchFunction - Custom fetch function (useful for different environments like React Native)
    *
    * @example
    * // Browser/Node.js (uses global fetch)
-   * const service = ContractService.getInstance(node, pxe, network)
+   * const service = ContractService.getInstance(storage, node, pxe, network, {
+   *   useHardcodedArtifact: false,
+   *   useLocalArtifactForToken: false,
+   *   useHardcodedAddresses: false,
+   * })
    *
    * @example
-   * // React Native with custom fetch
+   * // React Native with custom fetch and hardcoded addresses
    * import { fetch } from 'react-native-fetch-api'
-   * const service = ContractService.getInstance(node, pxe, network, undefined, undefined, undefined, undefined, fetch)
-   *
-   * @example
-   * // Testing with mock fetch
-   * const mockFetch = jest.fn()
-   * const service = ContractService.getInstance(node, pxe, network, undefined, undefined, undefined, undefined, mockFetch)
+   * const service = ContractService.getInstance(storage, node, pxe, network, {
+   *   useHardcodedArtifact: true,
+   *   useLocalArtifactForToken: true,
+   *   useHardcodedAddresses: true,
+   *   fetchFunction: fetch,
+   * })
    */
   public static getInstance(
     storage?: IContractServiceStorage,
     node?: AztecNode,
     pxe?: PXE,
     network?: NetworkType,
-    artifactOptions?: ArtifactOptions,
+    options?: ContractServiceOptions,
     addressRegistryURL: string = ADDRESS_REGISTRY_URL,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
-    contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
-    fetchFunction?: FetchFunction,
   ): ContractService {
     if (!ContractService.instance) {
       if (!storage) {
@@ -104,9 +103,7 @@ export class ContractService {
         network,
         addressRegistryURL,
         artifactRegistryURL,
-        contracts,
-        artifactOptions,
-        fetchFunction,
+        options,
       )
       console.log("ContractService instance created")
     }
@@ -127,9 +124,7 @@ export class ContractService {
     network: NetworkType = "testnet",
     addressRegistryURL: string,
     artifactRegistryURL: string,
-    contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
-    artifactOptions?: ArtifactOptions,
-    fetchFunction?: FetchFunction,
+    options?: ContractServiceOptions,
   ) {
     this.storage = storage
     this.node = node
@@ -137,13 +132,13 @@ export class ContractService {
     this.network = network
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
-    this.contracts = contracts
-    this.artifactOptions = artifactOptions || {
+    this.options = options || {
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
+      useHardcodedAddresses: false,
     }
     // Use provided fetch function or default to global fetch
-    this.fetch = fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
+    this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
   }
 
   /**
@@ -169,10 +164,6 @@ export class ContractService {
     return this.artifactRegistryURL
   }
 
-  public getContracts(): ContractName[] {
-    return this.contracts
-  }
-
   public async getVersion(): Promise<string> {
     return await this.storage.getLocalVersion()
   }
@@ -196,26 +187,26 @@ export class ContractService {
     this.artifactRegistryURL = url
   }
 
-  public setContracts(contracts: ContractName[]): void {
-    this.contracts = contracts
-  }
-
   public async setVersion(version: string): Promise<void> {
     await this.storage.setLocalVersion(version)
   }
 
   /**
-   * Get the current artifact options
+   * Get the current options
    */
-  public getArtifactOptions(): ArtifactOptions {
-    return { ...this.artifactOptions }
+  public getOptions(): ContractServiceOptions {
+    return { ...this.options }
   }
 
   /**
-   * Set the artifact options
+   * Set the options
    */
-  public setArtifactOptions(options: ArtifactOptions): void {
-    this.artifactOptions = { ...options }
+  public setOptions(options: ContractServiceOptions): void {
+    this.options = { ...options }
+    // Update fetch function if provided
+    if (options.fetchFunction) {
+      this.fetch = options.fetchFunction
+    }
     // Clear artifact cache when options change
     this.clearArtifactCache()
   }
@@ -252,7 +243,7 @@ export class ContractService {
   private fetchAddressPromise: Promise<void> | null = null
 
   /**
-   * Fetch registry data from the Obsidion registry
+   * Fetch registry data from the Obsidion registry or use hardcoded addresses
    */
   public async fetchAddressesForRegistry(): Promise<void> {
     if (this.fetchAddressPromise) {
@@ -262,7 +253,14 @@ export class ContractService {
     console.log(`fetchAddressesForRegistry...`)
 
     // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
-    if (this.artifactOptions.useHardcodedArtifact && this.network === "sandbox") return
+    if (this.options.useHardcodedArtifact && this.network === "sandbox") return
+
+    // Use hardcoded addresses if option is enabled
+    if (this.options.useHardcodedAddresses) {
+      console.log(`Using hardcoded addresses for network ${this.network}`)
+      await this.loadHardcodedAddresses()
+      return
+    }
 
     // Create and store the promise to prevent duplicate fetches
     this.fetchAddressPromise = (async () => {
@@ -284,8 +282,9 @@ export class ContractService {
         }
 
         // Set the contract addresses into map
-        for (const contract of this.contracts) {
+        for (const contract of DEFAULT_CONTRACTS_NAME) {
           const contractData = contractsData[contract]
+          if (!contractData) continue
 
           // address is a nested object in the registry
           const rawAddress = contractData.address?.[this.network]
@@ -327,6 +326,35 @@ export class ContractService {
   }
 
   /**
+   * Load hardcoded addresses from the local JSON file
+   */
+  private async loadHardcodedAddresses(): Promise<void> {
+    const version = await this.storage.getLocalVersion()
+    const hardcodedAddresses = getHardcodedAddresses(this.network, version)
+
+    for (const [contractName, data] of hardcodedAddresses) {
+      // Only set address if it's not zero
+      if (!data.address.equals(AztecAddress.ZERO)) {
+        await this.storage.setContractAddress(contractName, data.address)
+      }
+
+      if (data.artifactHash) {
+        await this.storage.setArtifactHashCache(contractName, data.artifactHash)
+      }
+
+      // Handle signing key for obsidionDeployerFPC
+      if (data.signingKey) {
+        await this.setMyscContractData(
+          MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
+          data.signingKey,
+        )
+      }
+    }
+
+    console.log(`Loaded ${hardcodedAddresses.size} hardcoded addresses for ${this.network}`)
+  }
+
+  /**
    * Register a local contract address directly in the contract map
    * This is useful during tests when contracts are deployed on-the-fly
    * and need to be immediately available to other services
@@ -339,9 +367,9 @@ export class ContractService {
 
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
-    const hasContract = this.contracts
-      .filter((contract) => contract !== "obsidionAccount" && contract !== "sendToEmail")
-      .every(async (contract) => await this.storage.getContractAddress(contract))
+    const hasContract = DEFAULT_CONTRACTS_NAME.filter(
+      (contract) => contract !== "obsidionAccount" && contract !== "sendToEmail",
+    ).every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {
       // console.log(`Contract address map is empty, loading addresses first...`)
@@ -514,9 +542,9 @@ export class ContractService {
     }
 
     // if useHardcodedArtifact is true, load the artifact from the local path
-    if (this.artifactOptions.useHardcodedArtifact) {
+    if (this.options.useHardcodedArtifact) {
       console.log("using hardcoded artifact for contract", contract)
-      const artifact = await getHardcodedArtifact(contract, this.artifactOptions)
+      const artifact = await getHardcodedArtifact(contract, this.options)
       if (!artifact) {
         throw new Error(`No hardcoded artifact found for contract ${contract}`)
       }
@@ -584,8 +612,8 @@ export class ContractService {
         }
 
         // If useHardcodedArtifact and contract name found, use getHardcodedArtifact
-        if (this.artifactOptions.useHardcodedArtifact && contractName) {
-          const artifact = await getHardcodedArtifact(contractName, this.artifactOptions)
+        if (this.options.useHardcodedArtifact && contractName) {
+          const artifact = await getHardcodedArtifact(contractName, this.options)
           if (!artifact) {
             throw new Error(`No hardcoded artifact found for contract at address ${addressKey}`)
           }
@@ -698,7 +726,7 @@ export class ContractService {
     // Make sure addresses are loaded
     await this.loadContractsIfNeeded()
 
-    for (const contract of this.contracts) {
+    for (const contract of DEFAULT_CONTRACTS_NAME) {
       const cachedAddress = await this.storage.getContractAddress(contract)
       if (cachedAddress) {
         try {

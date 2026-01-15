@@ -13,7 +13,7 @@ import {
   useContractServiceContext,
 } from "./"
 import { IStorageAdapter } from "src/backend"
-import { IContractServiceStorage } from "@obsidion/sdk"
+import { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
 import { UseAuthenticator } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
@@ -28,8 +28,7 @@ export const ObsidionCoreProvider = ({
   env,
   storageAdapter,
   contractServiceStorage,
-  useHardcodedArtifact,
-  useLocalArtifactForToken,
+  contractServiceOptions,
   useWindowDimensions,
   useThemeSystem,
 }: {
@@ -37,8 +36,7 @@ export const ObsidionCoreProvider = ({
   env: string
   storageAdapter: IStorageAdapter
   contractServiceStorage: IContractServiceStorage
-  useHardcodedArtifact: boolean
-  useLocalArtifactForToken: boolean
+  contractServiceOptions: ContractServiceOptions
   useWindowDimensions: UseWindowDimensions
   useThemeSystem: UseThemeSystem
 }) => {
@@ -47,8 +45,7 @@ export const ObsidionCoreProvider = ({
       <StorageProvider env={env} storageAdapter={storageAdapter}>
         <ObsidionCoreProviderInner
           contractServiceStorage={contractServiceStorage}
-          useHardcodedArtifact={useHardcodedArtifact}
-          useLocalArtifactForToken={useLocalArtifactForToken}
+          contractServiceOptions={contractServiceOptions}
         >
           {children}
         </ObsidionCoreProviderInner>
@@ -60,23 +57,17 @@ export const ObsidionCoreProvider = ({
 const ObsidionCoreProviderInner = ({
   children,
   contractServiceStorage,
-  useHardcodedArtifact,
-  useLocalArtifactForToken,
+  contractServiceOptions,
 }: {
   children: ReactNode
   contractServiceStorage: IContractServiceStorage
-  useHardcodedArtifact: boolean
-  useLocalArtifactForToken: boolean
+  contractServiceOptions: ContractServiceOptions
 }) => {
   const { storageAdapter } = useStorageContext()
   if (!storageAdapter) return null
   return (
     <AztecProvider>
-      <ContractServiceProvider
-        storage={contractServiceStorage}
-        useHardcodedArtifact={useHardcodedArtifact}
-        useLocalArtifactForToken={useLocalArtifactForToken}
-      >
+      <ContractServiceProvider storage={contractServiceStorage} options={contractServiceOptions}>
         {children}
       </ContractServiceProvider>
     </AztecProvider>

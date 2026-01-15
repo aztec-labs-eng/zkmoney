@@ -48,17 +48,17 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
     storage: IWebAuthnAuthenticatorServiceStorage,
     webauthnAPI: IWebAuthnAPI,
     secureKeysAPI: ISecureKeysMSKAPI,
-    options: {
-      wallet?: ObsidionWallet
-      deployer?: BaseAccount
-    },
+    wallet: ObsidionWallet,
+    deployer: BaseAccount,
+    moduleAddress?: AztecAddress,
   ) {
     this.storage = storage
     this.webauthnAPI = webauthnAPI
     this.secureKeysAPI = secureKeysAPI
 
-    this.wallet = options.wallet
-    this.deployer = options.deployer
+    this.wallet = wallet
+    this.deployer = deployer
+    this.webauthnModuleAddress = moduleAddress
 
     // Try to get ContractService singleton instance
     try {
@@ -485,16 +485,16 @@ export const createMobilePasskeyAuthenticatorService = (options: {
   storage: IWebAuthnAuthenticatorServiceStorage
   webauthnAPI: IWebAuthnAPI
   secureKeysAPI: ISecureKeysMSKAPI
-  wallet?: ObsidionWallet
-  deployer?: BaseAccount
+  wallet: ObsidionWallet
+  deployer: BaseAccount
+  moduleAddress?: AztecAddress
 }) => {
   return new MobilePasskeyAuthenticatorService(
     options.storage,
     options.webauthnAPI,
     options.secureKeysAPI,
-    {
-      wallet: options.wallet,
-      deployer: options.deployer,
-    },
+    options.wallet,
+    options.deployer,
+    options.moduleAddress,
   )
 }

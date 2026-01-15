@@ -84,14 +84,33 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
    * Subclasses add signature starting at index 2.
    */
   protected async createAuthWitBase(): Promise<Fr[]> {
+    console.log("[AuthWitBase] ═══════════════════════════════════════════")
+    console.log("[AuthWitBase] createAuthWitBase starting...")
+    console.log("[AuthWitBase] address:", this.address.toString())
+    console.log("[AuthWitBase] pubkeyIndex:", this.pubkeyIndex?.toString?.() ?? "undefined")
+    console.log("[AuthWitBase] pubkeyIndex type:", typeof this.pubkeyIndex)
+    
     const witness: Fr[] = new Array(SIGNATURE_INDEX).fill(Fr.ZERO)
+    console.log("[AuthWitBase] Created witness array with length:", witness.length)
 
     // [0]: authmod_address
-    witness[AUTHMOD_ADDRESS_INDEX] = this.address.toField()
+    const addressField = this.address.toField()
+    console.log("[AuthWitBase] addressField:", addressField.toString())
+    witness[AUTHMOD_ADDRESS_INDEX] = addressField
 
     // [1]: pubkey_index
-    witness[PUBKEY_INDEX_INDEX] = new Fr(this.pubkeyIndex)
+    console.log("[AuthWitBase] Creating Fr for pubkeyIndex:", this.pubkeyIndex)
+    try {
+      const pubkeyIndexField = new Fr(this.pubkeyIndex)
+      console.log("[AuthWitBase] pubkeyIndexField:", pubkeyIndexField.toString())
+      witness[PUBKEY_INDEX_INDEX] = pubkeyIndexField
+    } catch (frError: any) {
+      console.error("[AuthWitBase] ERROR creating Fr from pubkeyIndex:", frError?.message ?? frError)
+      throw frError
+    }
 
+    console.log("[AuthWitBase] Base witness created successfully")
+    console.log("[AuthWitBase] ═══════════════════════════════════════════")
     return witness
   }
 

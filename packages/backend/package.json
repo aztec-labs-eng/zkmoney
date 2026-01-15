@@ -9,7 +9,7 @@
     "build": "pnpm clean && pnpm build:sdk",
     "build:sdk": "pnpm --prefix ../aztec-contracts build",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "deploy": "vite-node --config vite.config.ts --env-file=.env ./index.ts",
+    "deploy": "rm -rf pxe-* && vitest run index.test.ts",
     "test": "vitest run"
   },
   "dependencies": {

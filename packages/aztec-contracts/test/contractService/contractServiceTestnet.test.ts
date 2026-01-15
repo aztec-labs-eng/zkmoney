@@ -170,38 +170,43 @@ describe("Contract Service Tests", () => {
     contractService.setVersion(currentVersion)
   })
 
-  it("should handle artifact options management correctly", async () => {
+  it("should handle options management correctly", async () => {
     // Test default options
-    const defaultOptions = contractService.getArtifactOptions()
+    const defaultOptions = contractService.getOptions()
     expect(defaultOptions.useHardcodedArtifact).toBe(false)
     expect(defaultOptions.useLocalArtifactForToken).toBe(false)
+    expect(defaultOptions.useHardcodedAddresses).toBe(false)
     expect(defaultOptions.dirPath).toBeUndefined()
 
     // Test setting new options
     const newOptions = {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
+      useHardcodedAddresses: true,
       dirPath: "/custom/path",
     }
-    contractService.setArtifactOptions(newOptions)
+    contractService.setOptions(newOptions)
 
-    const updatedOptions = contractService.getArtifactOptions()
+    const updatedOptions = contractService.getOptions()
     expect(updatedOptions.useHardcodedArtifact).toBe(true)
     expect(updatedOptions.useLocalArtifactForToken).toBe(true)
+    expect(updatedOptions.useHardcodedAddresses).toBe(true)
     expect(updatedOptions.dirPath).toBe("/custom/path")
 
     // Test that artifact cache is cleared when options change
     const consoleSpy = vi.spyOn(console, "log")
-    contractService.setArtifactOptions({
+    contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
+      useHardcodedAddresses: false,
     })
     consoleSpy.mockRestore()
 
     // Reset to default
-    contractService.setArtifactOptions({
+    contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
+      useHardcodedAddresses: false,
     })
   })
 
@@ -363,9 +368,10 @@ describe("Contract Service Tests", () => {
     contractService.clearArtifactCache()
 
     // Set artifact options to use hardcoded artifacts
-    contractService.setArtifactOptions({
+    contractService.setOptions({
       useHardcodedArtifact: true,
       useLocalArtifactForToken: false,
+      useHardcodedAddresses: false,
     })
 
     const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
@@ -413,9 +419,10 @@ describe("Contract Service Tests", () => {
     expect(tokenDripperArtifact).toHaveProperty("functions")
 
     // Reset to default options
-    contractService.setArtifactOptions({
+    contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
+      useHardcodedAddresses: false,
     })
   })
 
@@ -426,9 +433,10 @@ describe("Contract Service Tests", () => {
       contractService.clearArtifactCache()
 
       // Set options to use hardcoded artifacts with local token artifacts
-      contractService.setArtifactOptions({
+      contractService.setOptions({
         useHardcodedArtifact: true,
         useLocalArtifactForToken: true,
+        useHardcodedAddresses: false,
       })
 
       // Test that token contracts use local artifacts
@@ -449,9 +457,10 @@ describe("Contract Service Tests", () => {
       expect(tokenDripperArtifact).toHaveProperty("functions")
 
       // Reset to default options
-      contractService.setArtifactOptions({
+      contractService.setOptions({
         useHardcodedArtifact: false,
         useLocalArtifactForToken: false,
+        useHardcodedAddresses: false,
       })
     },
   )

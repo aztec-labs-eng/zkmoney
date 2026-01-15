@@ -178,52 +178,6 @@ export class FpcDeployer {
     return balance
   }
 
-  // private async waitForMessageInclusion(
-  //   feeJuiceAddress: AztecAddress,
-  //   messageHash: string,
-  //   claimSecret: Fr,
-  //   interval = 5000,
-  // ) {
-  //   if (this.obsidionDeployerFPC && !this.isTestnet) {
-  //     await sendEmptyTxs(this.wallet, this.obsidionDeployerFPC, 2)
-  //   }
-
-  //   let witness
-  //   while (!witness) {
-  //     await new Promise((resolve) => setTimeout(resolve, interval))
-  //     try {
-  //       witness = await this.wallet.node.getL1ToL2MessageMembershipWitness(
-  //         feeJuiceAddress,
-  //         Fr.fromHexString(messageHash),
-  //         claimSecret,
-  //       )
-  //     } catch (err) {
-  //       this.logger.info(`Error getting witness: ${err}`)
-  //     }
-  //     if (!witness) {
-  //       this.logger.info(`No L1->L2 message found, checking again in ${interval / 1000}s...`)
-  //     }
-  //   }
-  //   this.logger.info("Message included on L2")
-  // }
-
-  // private async waitForStateRootChange() {
-  //   if (this.isTestnet) {
-  //     // if devnet, wait 2 block, i.e. 80 seconds
-  //     // if devnet, wait until block number increases by 2
-  //     const initialBlock = await this.pxe.getBlockNumber()
-  //     this.logger.info(`Initial block: ${initialBlock}`)
-  //     const targetBlock = initialBlock + 2
-  //     let currentBlock = initialBlock
-
-  //     while (currentBlock < targetBlock) {
-  //       await new Promise((resolve) => setTimeout(resolve, 10000))
-  //       currentBlock = await this.pxe.getBlockNumber()
-  //       this.logger.info(`Waiting for blocks: current=${currentBlock}, target=${targetBlock}`)
-  //     }
-  //   }
-  // }
-
   private async fundObsdionAccount() {
     console.log("fundObsdionAccount...")
     if (!this.obsidionDeployerFPC) {
@@ -293,7 +247,7 @@ export class FpcDeployer {
 
     this.logger.info("deploying account along with claim...")
 
-    this.feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddress, this.wallet)
+    this.feeJuiceContract = FeeJuiceContract.at(feeJuiceAddress, this.wallet)
 
     let tx
     if (this.isTestnet && !this.deployer) {

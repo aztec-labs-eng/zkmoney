@@ -107,6 +107,7 @@ export async function deployContracts(
     {
       useHardcodedArtifact: process.env.USE_HARDCODED_ARTIFACT === "true",
       useLocalArtifactForToken: process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true",
+      useHardcodedAddresses: false,
     },
   )
 
@@ -234,12 +235,12 @@ export async function deployContracts(
       } = await getDeployedObsidionDeployerFPC(obsidionWallet, currentVersion, networkName)
       obsidionDeployerFPC = _obsidionDeployerFPC
       obsidionDeployerFPCSigningKey = _obsidionDeployerFPCSigningKey
-
-      contractService.setContractAddress(
-        DEFAULT_CONTRACTS.obsidionDeployerFPC,
-        _obsidionDeployerFPC.getAddress(),
-      )
     }
+
+    contractService.setContractAddress(
+      DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      obsidionDeployerFPC.getAddress(),
+    )
 
     console.log("Deployer:", obsidionDeployerFPC.getAddress().toString())
     console.log("Deployer signing key:", obsidionDeployerFPCSigningKey)
@@ -316,7 +317,7 @@ export async function deployContracts(
   }
 
   // Deploy the email registry contract
-  let emailRegistryAddress: string
+  let emailRegistryAddress: string | undefined
   if (options?.includes?.includes(DEFAULT_CONTRACTS.emailRegistry)) {
     try {
       // Deploy the email registry contract
@@ -353,6 +354,20 @@ export async function deployContracts(
       const emailHash = Fr.random()
       let amount = 0
 
+      if (!emailRegistryAddress) {
+        // try to fetch the address from json file
+        const existingDeployedAddress = readFileSync(
+          "./address-registry/deployed-contracts.json",
+          "utf8",
+        )
+        const existingDeployedAddressData = JSON.parse(existingDeployedAddress)
+        emailRegistryAddress =
+          existingDeployedAddressData[newVersion].emailRegistry.address[networkName]
+        if (!emailRegistryAddress) {
+          throw new Error("Email registry address is not set")
+        }
+      }
+
       const escrow = SendToEmailContract.deployWithPublicKeys(
         pubKeys,
         obsidionWallet,
@@ -360,7 +375,7 @@ export async function deployContracts(
         amount,
         emailHash,
         AztecAddress.ZERO,
-        AztecAddress.fromString(emailRegistryAddress!), // todo: fix this
+        AztecAddress.fromString(emailRegistryAddress), // todo: fix this
       )
 
       console.log("checking escrow registration")
@@ -375,6 +390,8 @@ export async function deployContracts(
       await escrow.send({ from: obsidionDeployerFPC.getAddress() }).wait({
         timeout,
       })
+
+      console.log("sendToEmail deployed")
     } catch (error) {
       console.error("Error deploying account escrow:", error)
       throw error

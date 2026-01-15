@@ -8,6 +8,8 @@ import {
   createMobilePasskeyAuthenticatorService,
   AUTH_TYPE,
   ObsidionWallet,
+  DEFAULT_CONTRACTS,
+  ContractService,
 } from "@obsidion/sdk"
 import {
   useAztecContext,
@@ -56,12 +58,23 @@ export const useAuthenticator = () => {
   // Initialize MobilePasskey authenticator service (replaces EcdsaR256)
   useEffect(() => {
     const initMobilePasskeyAuthenticatorService = async () => {
-      if (mobilePasskeyAuthenticatorService) return
-      if (currentNetwork?.type === NETWORK.SANDBOX) {
-        if (!obsidionDeployer) return
-      } else {
-        if (!contractService) return
-      }
+      if (
+        mobilePasskeyAuthenticatorService ||
+        !contractService ||
+        !obsidionWallet ||
+        !obsidionDeployer
+      )
+        return
+
+      // if (currentNetwork?.type === NETWORK.SANDBOX) {
+      //   if (!obsidionDeployer) return
+      // } else {
+      //   if (!contractService) return
+      // }
+
+      const webauthnModuleAddress = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.webauthnModule,
+      )
 
       const service = createMobilePasskeyAuthenticatorService({
         storage: new PasskeyAuthenticatorServiceStorageMobile(),
@@ -69,12 +82,19 @@ export const useAuthenticator = () => {
         secureKeysAPI: SecureKeys,
         wallet: obsidionWallet,
         deployer: obsidionDeployer,
+        moduleAddress: webauthnModuleAddress,
       })
       setMobilePasskeyAuthenticatorService(service)
     }
 
     initMobilePasskeyAuthenticatorService()
-  }, [obsidionDeployer, contractService, currentNetwork, mobilePasskeyAuthenticatorService])
+  }, [
+    obsidionWallet,
+    obsidionDeployer,
+    contractService,
+    currentNetwork,
+    mobilePasskeyAuthenticatorService,
+  ])
 
   // Initialize the authenticator service based on current account
   useEffect(() => {
@@ -114,6 +134,12 @@ export const useAuthenticator = () => {
       obsidionDeployer = await getObsidionDeployer(obsidionWallet)
     }
 
+    if (!obsidionDeployer) {
+      obsidionDeployer = await getObsidionDeployer(obsidionWallet)
+    }
+
+    const contractService = ContractService.getInstance()
+
     if (authType === AUTH_TYPE.WEB_AUTHN) {
       // Use MobilePasskey authenticator (passkey + MSK)
       service =
@@ -124,6 +150,7 @@ export const useAuthenticator = () => {
           secureKeysAPI: SecureKeys,
           wallet: obsidionWallet,
           deployer: obsidionDeployer,
+          moduleAddress: await contractService.getContractAddress(DEFAULT_CONTRACTS.webauthnModule),
         })
     } else if (authType === AUTH_TYPE.DEV) {
       // Use DEV mode authenticator

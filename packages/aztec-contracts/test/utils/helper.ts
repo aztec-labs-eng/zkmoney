@@ -99,6 +99,7 @@ export const setupTest = async (
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
     useHardcodedArtifact: isLocalArtifact,
     useLocalArtifactForToken: isLocalArtifact,
+    useHardcodedAddresses: false,
   })
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -199,6 +200,7 @@ export const getContractService = async (
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
     useHardcodedArtifact: isLocalArtifact,
     useLocalArtifactForToken: isLocalArtifact,
+    useHardcodedAddresses: false,
   })
 
   if (obsidionDeployerFPC) {

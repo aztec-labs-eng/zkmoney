@@ -5,7 +5,9 @@ import {
   CONTRACT_SERVICE_VERSION,
   ContractName,
   ContractService,
+  ContractServiceOptions,
   DEFAULT_CONTRACTS,
+  DEFAULT_CONTRACTS_NAME,
   getObsidionDeployerFPCWallet,
   IContractServiceStorage,
   MYSC_CONTRACTS_DATA,
@@ -33,8 +35,7 @@ interface ResetConfirmationState {
 
 export const useContractService = (
   storage: IContractServiceStorage,
-  useHardcodedArtifact: boolean,
-  useLocalArtifactForToken: boolean,
+  options: ContractServiceOptions,
 ) => {
   const { storageAdapter } = useStorageContext()
   const { obsidionWallet, currentNetwork } = useAztecContext()
@@ -59,10 +60,7 @@ export const useContractService = (
             obsidionWallet.node,
             obsidionWallet.pxe,
             network.type as any,
-            {
-              useHardcodedArtifact,
-              useLocalArtifactForToken,
-            },
+            options,
           ),
         )
       } catch (err) {
@@ -157,8 +155,7 @@ export const useContractService = (
       // Determine what contracts have changed
       const contractsChanged: ContractName[] = []
 
-      const contracts = contractService.getContracts()
-      for (const contract of contracts) {
+      for (const contract of DEFAULT_CONTRACTS_NAME) {
         const contractData = contractsData[contract]
         // address is a nested object in the registry
         const rawAddress = contractData.address?.[contractService.getActiveNetwork()]

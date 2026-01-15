@@ -19,25 +19,59 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
      * Gas settings used to compute the maximum fee the user is willing to pay
      */
     protected gasSettings: GasSettings,
-  ) {}
+  ) {
+    console.log("[ObsidionFeeJuicePaymentMethod] ═══════════════════════════════════════════")
+    console.log("[ObsidionFeeJuicePaymentMethod] Constructor called")
+    console.log("[ObsidionFeeJuicePaymentMethod] sender:", sender.toString())
+    console.log("[ObsidionFeeJuicePaymentMethod] gasSettings:", gasSettings?.toString?.() ?? "NO_TOSTRING")
+    console.log("[ObsidionFeeJuicePaymentMethod] gasSettings type:", typeof gasSettings)
+    if (gasSettings) {
+      console.log("[ObsidionFeeJuicePaymentMethod] gasSettings.gasLimits:", JSON.stringify(gasSettings.gasLimits))
+      console.log("[ObsidionFeeJuicePaymentMethod] gasSettings.maxFeesPerGas:", gasSettings.maxFeesPerGas?.toString?.() ?? "NO_TOSTRING")
+      if (gasSettings.maxFeesPerGas) {
+        console.log("[ObsidionFeeJuicePaymentMethod] maxFeesPerGas.feePerDaGas:", gasSettings.maxFeesPerGas.feePerDaGas?.toString?.() ?? "NO_TOSTRING")
+        console.log("[ObsidionFeeJuicePaymentMethod] maxFeesPerGas.feePerDaGas type:", typeof gasSettings.maxFeesPerGas.feePerDaGas)
+        console.log("[ObsidionFeeJuicePaymentMethod] maxFeesPerGas.feePerL2Gas:", gasSettings.maxFeesPerGas.feePerL2Gas?.toString?.() ?? "NO_TOSTRING")
+        console.log("[ObsidionFeeJuicePaymentMethod] maxFeesPerGas.feePerL2Gas type:", typeof gasSettings.maxFeesPerGas.feePerL2Gas)
+      }
+    }
+    console.log("[ObsidionFeeJuicePaymentMethod] ═══════════════════════════════════════════")
+  }
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
-    return new ExecutionPayload(
+    console.log("[ObsidionFeeJuicePaymentMethod] getExecutionPayload called")
+    console.log("[ObsidionFeeJuicePaymentMethod] Computing fee limit...")
+    
+    const feeLimit = this.gasSettings.getFeeLimit()
+    console.log("[ObsidionFeeJuicePaymentMethod] feeLimit:", feeLimit?.toString?.() ?? "NO_TOSTRING")
+    console.log("[ObsidionFeeJuicePaymentMethod] feeLimit type:", typeof feeLimit)
+    console.log("[ObsidionFeeJuicePaymentMethod] feeLimit === undefined:", feeLimit === undefined)
+    
+    const randomNonce = Fr.random()
+    console.log("[ObsidionFeeJuicePaymentMethod] randomNonce:", randomNonce.toString())
+    
+    const selector = await FunctionSelector.fromSignature("fee_entrypoint_private(u128,Field)")
+    console.log("[ObsidionFeeJuicePaymentMethod] selector:", selector.toString())
+    
+    const payload = new ExecutionPayload(
       [
         {
           name: "fee_entrypoint_private",
           to: this.sender,
-          selector: await FunctionSelector.fromSignature("fee_entrypoint_private(u128,Field)"),
+          selector,
           type: FunctionType.PRIVATE,
           isStatic: false,
           hideMsgSender: false,
-          args: [this.gasSettings.getFeeLimit(), Fr.random()],
+          args: [feeLimit, randomNonce],
           returnTypes: [],
         },
       ] as FunctionCall[],
       [],
       [],
     )
+    
+    console.log("[ObsidionFeeJuicePaymentMethod] ExecutionPayload created")
+    return payload
   }
 
   getAsset() {
@@ -49,6 +83,8 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
   }
 
   getGasSettings(): GasSettings | undefined {
+    console.log("[ObsidionFeeJuicePaymentMethod] getGasSettings called")
+    console.log("[ObsidionFeeJuicePaymentMethod] returning gasSettings:", this.gasSettings?.toString?.() ?? "NO_TOSTRING")
     return this.gasSettings
   }
 }
