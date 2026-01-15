@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "noirc_abi_rn"
-version = "0.1.0"
+version = "3.0.0-devnet.20251212"
 dependencies = [
  "acir",
  "acir_field",

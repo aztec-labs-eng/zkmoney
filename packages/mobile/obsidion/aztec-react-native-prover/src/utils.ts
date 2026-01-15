@@ -72,29 +72,68 @@ export const foreignCallHandler = async (name: string, _inputs: string[][]): Pro
  * Parse Chonk proof from msgpack-encoded native response.
  * Native RN bindings use snake_case (mega_proof, goblin_proof, etc.)
  * Note: This differs from WASM bb.js which uses camelCase
- * (Previously called parseClientIvcProof - renamed with ClientIvc → Chonk)
+ *
+ * Supports two formats:
+ * 1. Flat format: eccvm_proof and ipa_proof at same level in goblinProof
+ * 2. Nested format: eccvm_proof contains pre_ipa_proof and ipa_proof
  */
 export function parseChonkProof(proofMsgpack: Uint8Array): Fr[] {
   const decoder = new Decoder({ useRecords: false });
   const data = decoder.decode(Buffer.from(proofMsgpack));
 
-  const megaProof = data.mega_proof;
-  const goblinProof = data.goblin_proof;
+  // Support both snake_case (native) and camelCase (WASM) formats
+  const megaProof = data.mega_proof ?? data.megaProof;
+  const goblinProof = data.goblin_proof ?? data.goblinProof;
 
   if (!megaProof || !goblinProof) {
-    console.error('[parseChonkProof] Keys found:', Object.keys(data));
-    throw new Error('Invalid proof structure: missing mega_proof or goblin_proof');
+    throw new Error(`Invalid proof structure: missing mega_proof or goblin_proof. Keys: ${Object.keys(data)}`);
   }
 
-  const eccvmProof = goblinProof.eccvm_proof;
+  const mergeProof = goblinProof.merge_proof ?? goblinProof.mergeProof;
+  if (!mergeProof) {
+    throw new Error('Invalid proof structure: missing merge_proof');
+  }
+
+  const translatorProof = goblinProof.translator_proof ?? goblinProof.translatorProof;
+  if (!translatorProof) {
+    throw new Error('Invalid proof structure: missing translator_proof');
+  }
+
+  // Handle two possible eccvm/ipa proof structures
+  let eccvmProofFields: Uint8Array[];
+  let ipaProofFields: Uint8Array[];
+
+  const eccvmProof = goblinProof.eccvm_proof ?? goblinProof.eccvmProof;
+  const ipaProofDirect = goblinProof.ipa_proof ?? goblinProof.ipaProof;
+
+  if (ipaProofDirect && Array.isArray(ipaProofDirect)) {
+    // Format 1: eccvm_proof and ipa_proof at same level (flat)
+    if (!eccvmProof || !Array.isArray(eccvmProof)) {
+      throw new Error('Invalid proof structure: eccvm_proof should be an array in flat format');
+    }
+    eccvmProofFields = eccvmProof;
+    ipaProofFields = ipaProofDirect;
+  } else if (eccvmProof && typeof eccvmProof === 'object' && !Array.isArray(eccvmProof)) {
+    // Format 2: eccvm_proof is an object with nested fields
+    const preIpaProof = eccvmProof.pre_ipa_proof ?? eccvmProof.preIpaProof;
+    const ipaProofNested = eccvmProof.ipa_proof ?? eccvmProof.ipaProof;
+
+    if (!preIpaProof || !ipaProofNested) {
+      throw new Error(`Invalid proof structure: missing nested eccvm fields. Keys: ${Object.keys(eccvmProof)}`);
+    }
+    eccvmProofFields = preIpaProof;
+    ipaProofFields = ipaProofNested;
+  } else {
+    throw new Error('Invalid proof structure: unexpected eccvm_proof format');
+  }
 
   // Flatten all proof components
   const allFields: Uint8Array[] = [
     ...megaProof,
-    ...goblinProof.merge_proof,
-    ...eccvmProof.pre_ipa_proof,
-    ...eccvmProof.ipa_proof,
-    ...goblinProof.translator_proof,
+    ...mergeProof,
+    ...eccvmProofFields,
+    ...ipaProofFields,
+    ...translatorProof,
   ];
 
   // Convert Uint8Array fields to Fr (each field is 32 bytes)

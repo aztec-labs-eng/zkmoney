@@ -208,18 +208,33 @@ export class ObsidionWallet extends BaseWallet {
           authenticator: {
             type: authenticator.constructor.name,
           },
-          options: options,
+          options: options.completeAddress?.toString() ?? "undefined",
+          register: options.register ?? false,
         })
 
-        const accountContractManager = await ObsidionAccountContractManager.create(
-          secretKey,
-          options.register ?? false,
-        )
+        // For existing accounts, use the stored CompleteAddress to avoid re-deriving
+        // the address from the current artifact (which may have changed)
+        let accountContractManager: ObsidionAccountContractManager
+        let compAddress: CompleteAddress
+
+        if (options.completeAddress) {
+          // Existing account: use stored CompleteAddress (has correct address from original artifact)
+          accountContractManager = await ObsidionAccountContractManager.createFromCompleteAddress(
+            secretKey,
+            options.completeAddress,
+            options.register ?? false,
+          )
+          compAddress = options.completeAddress
+        } else {
+          // New account or no stored address: derive from current artifact
+          accountContractManager = await ObsidionAccountContractManager.create(
+            secretKey,
+            options.register ?? false,
+          )
+          compAddress = await accountContractManager.getCompleteAddress()
+        }
 
         console.log("accountContractManager address: ", accountContractManager.address.toString())
-
-        const compAddress =
-          options.completeAddress ?? (await accountContractManager.getCompleteAddress())
 
         // Default pubkeyIndex to 0 - caller should use switchAuthenticator() to query actual state
         // which will set the correct pubkeyIndex based on on-chain state

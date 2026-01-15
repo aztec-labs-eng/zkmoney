@@ -812,6 +812,7 @@ export type PrivateKernelInitInputType = {
   private_call: PrivateCallDataWithoutPublicInputs;
   is_private_only: boolean;
   first_nullifier_hint: Field;
+  revertible_counter_hint: u32;
   app_public_inputs: PrivateCircuitPublicInputs;
 };
 

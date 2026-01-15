@@ -18,7 +18,7 @@ export function useFaucet(tokenService: TokenService | null) {
       if (!tokenService) {
         throw new Error("Token Service not available")
       }
-      
+
       console.log("[useFaucet] Starting transaction tracking...")
       const newQueueId = await transactionService.startTrackingTx(
         FaucetActionEnum.FAUCET,
@@ -58,10 +58,10 @@ export function useFaucet(tokenService: TokenService | null) {
         console.log("[useFaucet] - token:", JSON.stringify(token))
         console.log("[useFaucet] - amount:", asset.amount)
         console.log("[useFaucet] - isPublic: false")
-        
+
         const result = await tokenService.dripToken(token, asset.amount, false)
         console.log("[useFaucet] dripToken returned, getting txHash...")
-        
+
         const txHash = (await result.txHash).toString()
         console.log("[useFaucet] txHash:", txHash)
 

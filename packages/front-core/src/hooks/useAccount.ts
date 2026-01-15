@@ -28,6 +28,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
   // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccount | undefined>()
+  const [callingGetAccountContract, setCallingGetAccountContract] = useState<boolean>(false)
 
   // hooks
   const { obsidionWallet } = useAztecContext()
@@ -55,6 +56,13 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
   }, [obsidionWallet, obsidionAccount, showUnlockModal, authenticatorService])
 
   const getAccountContract = async (authService?: ObsidionAuthenticatorService) => {
+    setCallingGetAccountContract(true)
+
+    if (callingGetAccountContract) {
+      console.log("callingGetAccountContract is true, returning")
+      return
+    }
+
     console.log("getAccountContract...")
     const currentAccount = await AccountStorage.get().getCurrentAccount()
 
@@ -83,12 +91,17 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       console.log("secretKey in getAccountContract: ", secretKey?.toString())
       if (!isDefined(secretKey, "secretKey")) return
 
+      // Pass the stored completeAddress so we don't re-derive the address from the
+      // current artifact (which may have changed since the account was created)
+      const storedCompleteAddress = currentAccount.completeAddress
+        ? await CompleteAddress.fromString(currentAccount.completeAddress)
+        : undefined
+
       const obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
         authenticator,
-
         {
-          completeAddress: await CompleteAddress.fromString(currentAccount.completeAddress),
+          completeAddress: storedCompleteAddress,
           register: true,
         },
       )
@@ -101,6 +114,8 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     } catch (error) {
       console.error("Failed to get obsidion account: ", error)
       return
+    } finally {
+      setCallingGetAccountContract(false)
     }
   }
 
@@ -210,7 +225,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
         // Now, create and set up the account
         await storeAccount(obsidionAccount, accountName, authType, latestIndex)
-        // setObsidionAccount(obsidionAccount)
+        setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
         console.error("Failed to create obsidion account:", error)
