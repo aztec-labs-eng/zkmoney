@@ -26,7 +26,12 @@ use bb_rs::barretenberg_api::{
     },
     aes::{aes_encrypt_buffer_cbc, aes_decrypt_buffer_cbc},
     blake2s::{blake2s, blake2s_to_field},
-    bn254::bn254_fr_sqrt,
+    bn254::{
+        bn254_fr_sqrt, bn254_fq_sqrt, G2Point,
+        ecc_bn254_g1__mul, ecc_bn254_g1__add, ecc_bn254_g1__neg,
+        ecc_bn254_g1__eq, ecc_bn254_g1__is_on_curve,
+        ecc_bn254_g2__mul, ecc_bn254_g2__add, ecc_bn254_g2__neg, ecc_bn254_g2__eq,
+    },
     ecdsa::{
         ecdsa__compute_public_key, ecdsa__construct_signature_, 
         ecdsa__recover_public_key_from_signature_, ecdsa__verify_signature_,
@@ -38,7 +43,7 @@ use bb_rs::barretenberg_api::{
         ecc_grumpkin__get_random_scalar_mod_circuit_modulus, 
         ecc_grumpkin__reduce512_buffer_mod_circuit_modulus,
     },
-    models::{Fr, Point},
+    models::{Fr, Fq, Point},
     pedersen::{pedersen_commit, pedersen_hash, pedersen_hashes, pedersen_hash_buffer},
     poseidon2::{poseidon2_hash, poseidon2_hashes, poseidon2_permutation},
     schnorr::{
@@ -658,4 +663,171 @@ pub extern "C" fn bb_ecc_secp256k1_reduce512_buffer_mod_circuit_modulus(
     let Some(input_arr) = to_array::<64>(input) else { return false; };
     let result = unsafe { ecc_secp256k1__reduce512_buffer_mod_circuit_modulus(&input_arr) };
     write_fixed(&result.to_buffer(), out, 32)
+}
+
+// ========== BN254 Fq (base field) ==========
+
+#[no_mangle]
+pub extern "C" fn bb_bn254_fq_sqrt(
+    input_ptr: *const c_uchar, input_len: usize, out: *mut c_uchar,
+) -> bool {
+    if input_len != 32 { return false; }
+    let Some(input_buf) = slice_from_ptr(input_ptr, 32) else { return false; };
+    let Some(input_arr) = to_array::<32>(input_buf) else { return false; };
+    let fq = Fq::from_buffer(input_arr);
+    
+    let result = match unsafe { bn254_fq_sqrt(&fq) } {
+        Some(sqrt) => { let mut out = vec![1u8]; out.extend_from_slice(&sqrt.to_buffer()); out }
+        None => vec![0u8],
+    };
+    // Output: 1 byte flag + optional 32 bytes
+    if out.is_null() { return false; }
+    unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), out, result.len()); }
+    true
+}
+
+// ========== BN254 G1 ECC ==========
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g1_mul(
+    point_ptr: *const c_uchar, point_len: usize,
+    scalar_ptr: *const c_uchar, scalar_len: usize,
+    out: *mut c_uchar,
+) -> bool {
+    if point_len != 64 || scalar_len != 32 { return false; }
+    let Some(point_buf) = slice_from_ptr(point_ptr, 64) else { return false; };
+    let Some(scalar_buf) = slice_from_ptr(scalar_ptr, 32) else { return false; };
+    let Some(point_arr) = to_array::<64>(point_buf) else { return false; };
+    let Some(scalar_arr) = to_array::<32>(scalar_buf) else { return false; };
+    
+    let point = Point::from_buffer(point_arr);
+    let scalar = Fr::from_buffer(scalar_arr);
+    let result = unsafe { ecc_bn254_g1__mul(&point, &scalar) };
+    write_fixed(&result.to_buffer(), out, 64)
+}
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g1_add(
+    point_a_ptr: *const c_uchar, point_a_len: usize,
+    point_b_ptr: *const c_uchar, point_b_len: usize,
+    out: *mut c_uchar,
+) -> bool {
+    if point_a_len != 64 || point_b_len != 64 { return false; }
+    let Some(a_buf) = slice_from_ptr(point_a_ptr, 64) else { return false; };
+    let Some(b_buf) = slice_from_ptr(point_b_ptr, 64) else { return false; };
+    let Some(a_arr) = to_array::<64>(a_buf) else { return false; };
+    let Some(b_arr) = to_array::<64>(b_buf) else { return false; };
+    
+    let point_a = Point::from_buffer(a_arr);
+    let point_b = Point::from_buffer(b_arr);
+    let result = unsafe { ecc_bn254_g1__add(&point_a, &point_b) };
+    write_fixed(&result.to_buffer(), out, 64)
+}
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g1_neg(
+    point_ptr: *const c_uchar, point_len: usize, out: *mut c_uchar,
+) -> bool {
+    if point_len != 64 { return false; }
+    let Some(point_buf) = slice_from_ptr(point_ptr, 64) else { return false; };
+    let Some(point_arr) = to_array::<64>(point_buf) else { return false; };
+    
+    let point = Point::from_buffer(point_arr);
+    let result = unsafe { ecc_bn254_g1__neg(&point) };
+    write_fixed(&result.to_buffer(), out, 64)
+}
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g1_eq(
+    point_a_ptr: *const c_uchar, point_a_len: usize,
+    point_b_ptr: *const c_uchar, point_b_len: usize,
+) -> bool {
+    if point_a_len != 64 || point_b_len != 64 { return false; }
+    let Some(a_buf) = slice_from_ptr(point_a_ptr, 64) else { return false; };
+    let Some(b_buf) = slice_from_ptr(point_b_ptr, 64) else { return false; };
+    let Some(a_arr) = to_array::<64>(a_buf) else { return false; };
+    let Some(b_arr) = to_array::<64>(b_buf) else { return false; };
+    
+    let point_a = Point::from_buffer(a_arr);
+    let point_b = Point::from_buffer(b_arr);
+    unsafe { ecc_bn254_g1__eq(&point_a, &point_b) }
+}
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g1_is_on_curve(
+    point_ptr: *const c_uchar, point_len: usize,
+) -> bool {
+    if point_len != 64 { return false; }
+    let Some(point_buf) = slice_from_ptr(point_ptr, 64) else { return false; };
+    let Some(point_arr) = to_array::<64>(point_buf) else { return false; };
+    
+    let point = Point::from_buffer(point_arr);
+    unsafe { ecc_bn254_g1__is_on_curve(&point) }
+}
+
+// ========== BN254 G2 ECC ==========
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g2_mul(
+    point_ptr: *const c_uchar, point_len: usize,
+    scalar_ptr: *const c_uchar, scalar_len: usize,
+    out: *mut c_uchar,
+) -> bool {
+    if point_len != 128 || scalar_len != 32 { return false; }
+    let Some(point_buf) = slice_from_ptr(point_ptr, 128) else { return false; };
+    let Some(scalar_buf) = slice_from_ptr(scalar_ptr, 32) else { return false; };
+    let Some(point_arr) = to_array::<128>(point_buf) else { return false; };
+    let Some(scalar_arr) = to_array::<32>(scalar_buf) else { return false; };
+    
+    let point = G2Point::from_buffer(point_arr);
+    let scalar = Fr::from_buffer(scalar_arr);
+    let result = unsafe { ecc_bn254_g2__mul(&point, &scalar) };
+    write_fixed(&result.to_buffer(), out, 128)
+}
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g2_add(
+    point_a_ptr: *const c_uchar, point_a_len: usize,
+    point_b_ptr: *const c_uchar, point_b_len: usize,
+    out: *mut c_uchar,
+) -> bool {
+    if point_a_len != 128 || point_b_len != 128 { return false; }
+    let Some(a_buf) = slice_from_ptr(point_a_ptr, 128) else { return false; };
+    let Some(b_buf) = slice_from_ptr(point_b_ptr, 128) else { return false; };
+    let Some(a_arr) = to_array::<128>(a_buf) else { return false; };
+    let Some(b_arr) = to_array::<128>(b_buf) else { return false; };
+    
+    let point_a = G2Point::from_buffer(a_arr);
+    let point_b = G2Point::from_buffer(b_arr);
+    let result = unsafe { ecc_bn254_g2__add(&point_a, &point_b) };
+    write_fixed(&result.to_buffer(), out, 128)
+}
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g2_neg(
+    point_ptr: *const c_uchar, point_len: usize, out: *mut c_uchar,
+) -> bool {
+    if point_len != 128 { return false; }
+    let Some(point_buf) = slice_from_ptr(point_ptr, 128) else { return false; };
+    let Some(point_arr) = to_array::<128>(point_buf) else { return false; };
+    
+    let point = G2Point::from_buffer(point_arr);
+    let result = unsafe { ecc_bn254_g2__neg(&point) };
+    write_fixed(&result.to_buffer(), out, 128)
+}
+
+#[no_mangle]
+pub extern "C" fn bb_ecc_bn254_g2_eq(
+    point_a_ptr: *const c_uchar, point_a_len: usize,
+    point_b_ptr: *const c_uchar, point_b_len: usize,
+) -> bool {
+    if point_a_len != 128 || point_b_len != 128 { return false; }
+    let Some(a_buf) = slice_from_ptr(point_a_ptr, 128) else { return false; };
+    let Some(b_buf) = slice_from_ptr(point_b_ptr, 128) else { return false; };
+    let Some(a_arr) = to_array::<128>(a_buf) else { return false; };
+    let Some(b_arr) = to_array::<128>(b_buf) else { return false; };
+    
+    let point_a = G2Point::from_buffer(a_arr);
+    let point_b = G2Point::from_buffer(b_arr);
+    unsafe { ecc_bn254_g2__eq(&point_a, &point_b) }
 }

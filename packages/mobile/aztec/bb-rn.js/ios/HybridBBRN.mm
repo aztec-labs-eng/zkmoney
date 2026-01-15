@@ -8,11 +8,11 @@ namespace margelo::nitro::bbrn {
 // Helper: Create ArrayBuffer from Rust-allocated memory (takes ownership)
 static std::shared_ptr<ArrayBuffer> makeBufferFromRust(uint8_t* ptr, size_t len) {
   if (ptr == nullptr || len == 0) {
-    return ArrayBuffer::makeBuffer(nullptr, 0);
+    return ArrayBuffer::allocate(0);
   }
   
   // Copy data and free Rust buffer
-  auto buffer = ArrayBuffer::makeBuffer(len);
+  auto buffer = ArrayBuffer::allocate(len);
   std::memcpy(buffer->data(), ptr, len);
   bb_free_buffer(ptr, len);
   return buffer;
@@ -20,7 +20,7 @@ static std::shared_ptr<ArrayBuffer> makeBufferFromRust(uint8_t* ptr, size_t len)
 
 // Helper: Create ArrayBuffer with fixed size output
 static std::shared_ptr<ArrayBuffer> makeBufferWithSize(size_t size) {
-  return ArrayBuffer::makeBuffer(size);
+  return ArrayBuffer::allocate(size);
 }
 
 // ============================================================================

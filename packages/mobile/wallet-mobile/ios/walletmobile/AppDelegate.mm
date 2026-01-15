@@ -5,9 +5,7 @@
 #import <React/RCTBridge+Private.h>
 
 // Import JSI modules to ensure they're registered
-@interface BBRN : NSObject
-@end
-
+// Note: BBRN is now a Nitro HybridObject (auto-linked, no forward decl needed)
 @interface ACVMRN : NSObject
 @end
 

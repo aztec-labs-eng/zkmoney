@@ -4,7 +4,7 @@
 // import { mapTuple } from '@aztec/foundation/serialize';
 
 import { toBufferBE } from '../../bigint-buffer/index.js';
-import { randomBytes } from '../../crypto/index.js';
+import { randomBytes } from '../random/index.js';
 import { Fr } from '../../curves/bn254/index.js';
 import { mapTuple } from '../../serialize/index.js';
 

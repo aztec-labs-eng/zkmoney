@@ -20,7 +20,8 @@
       "@aztec/noir-noirc_abi": "workspace:*",
       "@aztec/bb.js": "workspace:*",
       "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
-      "@obsidion/sdk": "workspace:../obsidion/aztec-contracts-mobile"
+      "@obsidion/sdk": "workspace:../obsidion/aztec-contracts-mobile",
+      "zod": "3.23.8"
     }
   }
 }

@@ -19,10 +19,7 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/obsidionlabs/obsidion-wallet.git", :tag => "#{s.version}" }
 
   s.source_files = [
-    # Legacy (keep for now, can remove after Nitro is stable)
-    "ios/BBRN.h",
-    "ios/BBRN.mm",
-    # Nitro HybridObject implementation
+    # Nitro HybridObject implementation (legacy BBRN.mm removed)
     "ios/HybridBBRN.hpp",
     "ios/HybridBBRN.mm",
     # Nitrogen generated specs
@@ -44,19 +41,9 @@ Pod::Spec.new do |s|
 
   s.vendored_frameworks = 'native/Frameworks/BBRN.xcframework'
   
-  # Dependencies
+  # Dependencies (Nitro only - no TurboModule deps needed)
   s.dependency "React"
   s.dependency "NitroModules"
-  
-  # Use install_modules_dependencies helper (React Native 0.71+)
-  if defined?(install_modules_dependencies()) != nil
-    install_modules_dependencies(s)
-  else
-    # Old React Native versions
-    s.dependency "React-Core"
-    s.dependency "React-callinvoker"
-    s.dependency "ReactCommon/turbomodule/core"
-  end
   
   # C++20 for JSI and Nitro
   s.pod_target_xcconfig = {

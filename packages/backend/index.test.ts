@@ -2,14 +2,15 @@ import { describe, it } from "vitest"
 import { deployContracts } from "./index.js"
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { deriveSigningKey } from "@aztec/stdlib/keys"
-import { createEthereumChain, createExtendedL1Client } from "@aztec/ethereum"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { createEthereumChain } from "@aztec/ethereum/chain"
 import { sepolia } from "viem/chains"
 import { privateKeyToAccount } from "viem/accounts"
 import dotenv from "dotenv"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { ObsidionWallet } from "@obsidion/sdk"
+import { ContractName, DEFAULT_CONTRACTS, ObsidionWallet } from "@obsidion/sdk"
 import { AccountManager } from "@aztec/aztec.js/wallet"
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 dotenv.config()
 
@@ -40,21 +41,20 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.5.0", "0.5.0", {
+    await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.6.0", "0.6.0", {
       l1Clients,
       uploadArtifacts: true,
-      onlyUploadArtifacts: true,
+      onlyUploadArtifacts: false,
       includes: [
-        // "obsidionDeployerFPC",
-        // "webauthnModule",
-        // "devModule",
-        // "identityRegistry",
-        // "emailRegistry",
-        // "obsidionAccount",
-        // "accountEscrow",
-        "ecdsaR256Module",
+        DEFAULT_CONTRACTS.obsidionDeployerFPC,
+        DEFAULT_CONTRACTS.webauthnModule,
+        DEFAULT_CONTRACTS.devModule,
+        DEFAULT_CONTRACTS.identityRegistry,
+        DEFAULT_CONTRACTS.emailRegistry,
+        DEFAULT_CONTRACTS.sendToEmail,
+        DEFAULT_CONTRACTS.obsidionAccount,
       ],
-      deployLocalTokens: false,
+      deployLocalTokens: true,
       // tokenAddresses: {
       //   WETH: "0x2925b0b7212440baaace46ab05821ed589fad263fb5ff2243dd65eaaab84ab34",
       //   DAI: "0x264f3d1dbe34e6428d5e958bb379bd290548ece1a2cd0a419127f4d9a16d2917",
@@ -113,7 +113,6 @@ describe("Backend", async () => {
         "obsidionAccount",
         "emailRegistry",
         "identityRegistry",
-        "accountEscrow",
         "webauthnModule",
         "devModule",
       ],
