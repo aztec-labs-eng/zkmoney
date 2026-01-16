@@ -3,14 +3,20 @@ import {
   ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
+import {
+  computeAddressSecret,
+  deriveKeys,
+  deriveMasterIncomingViewingSecretKey,
+} from "@aztec/stdlib/keys"
 import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { deriveKeys, PublicKeys } from "@aztec/stdlib/keys"
-import type { Salt } from "@aztec/aztec.js/account"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { Wallet } from "@aztec/aztec.js/wallet"
+
+// RANDOM THOUGHT: we can allow for infinite account creation from a secret key by incrementing the salt value
+export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
 
 /**
  * Unified manager for Obsidion account contracts. ( sort of like Account Manager + AccountContract )
@@ -19,8 +25,7 @@ import { Wallet } from "@aztec/aztec.js/wallet"
  * - Contract instance creation/retrieval
  * - Artifact provision through ContractService
  * - Complete address derivation
- * - Salt
- * - Secret key (TODO: integrate salt backup service? )
+ * - Secret key
  */
 export class ObsidionAccountContractManager {
   private contractService: ContractService = ContractService.getInstance()
@@ -28,10 +33,9 @@ export class ObsidionAccountContractManager {
   private instance: ContractInstanceWithAddress | null = null
   private completeAddress: CompleteAddress | null = null
   private readonly secretKey: Fr
-  private readonly salt: Salt
 
-  public static async create(secretKey: Fr, salt: Salt, register: boolean = false) {
-    const manager = new ObsidionAccountContractManager(secretKey, salt)
+  public static async create(secretKey: Fr, register: boolean = false) {
+    const manager = new ObsidionAccountContractManager(secretKey)
 
     // Pre-compute instance
     await manager.getContractInstance()
@@ -48,9 +52,8 @@ export class ObsidionAccountContractManager {
     return manager
   }
 
-  private constructor(secretKey: Fr, salt: Salt) {
+  private constructor(secretKey: Fr) {
     this.secretKey = secretKey
-    this.salt = salt
   }
 
   get address(): AztecAddress {
@@ -67,13 +70,11 @@ export class ObsidionAccountContractManager {
   async getObsidionAccountContract(wallet: Wallet): Promise<ObsidionAccountContract> {
     const artifact = await this.getContractArtifact()
     await this.ensureContractRegistered()
-    return await ObsidionAccountContract.at(this.address, artifact, wallet)
+    return ObsidionAccountContract.at(this.address, artifact, wallet)
   }
 
   async getContractInstance(): Promise<ContractInstanceWithAddress> {
     if (this.instance) return this.instance
-
-    const { publicKeys } = await deriveKeys(this.secretKey)
 
     // TODO: original class id should be fetched using the correct v1 artifact.
     // getContractInstanceFromInstantiationParams() doesn't work that way now.
@@ -81,9 +82,8 @@ export class ObsidionAccountContractManager {
       await this.getContractArtifact(),
       {
         // TODO: make sure that this salt is the original salt of the account
-        salt: new Fr(this.salt),
-        publicKeys,
-        deployer: AztecAddress.ZERO,
+        salt: DEFAULT_ACCOUNT_SALT,
+        publicKeys: (await deriveKeys(this.secretKey)).publicKeys,
       },
     )
     return this.instance
@@ -105,22 +105,20 @@ export class ObsidionAccountContractManager {
     }
   }
 
-  async getPublicKeys(): Promise<PublicKeys> {
-    const instance = await this.getContractInstance()
-    return instance.publicKeys
-  }
-
-  getSecretKey(): Fr {
-    return this.secretKey
-  }
-
-  getSalt(): Salt {
-    return this.salt
-  }
-
   public async ensureContractRegistered(): Promise<void> {
     if (this.contractRegistration) {
       await this.contractRegistration
     }
+  }
+
+  /** Returns the encryption secret, the secret of the encryption point—the point that others use to encrypt messages to this account
+   * note - this ensures that the address secret always corresponds to an address point with y being positive
+   * dev - this is also referred to as the address secret, which decrypts payloads encrypted to an address point
+   */
+  public async getEncryptionSecret() {
+    return computeAddressSecret(
+      await (await this.getCompleteAddress()).getPreaddress(),
+      deriveMasterIncomingViewingSecretKey(this.secretKey),
+    )
   }
 }

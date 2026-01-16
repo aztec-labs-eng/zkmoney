@@ -63,6 +63,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const { autoAddEmailRecipients } = useUserPreferencesContext()
+  const [emailRegistryAddress, setEmailRegistryAddress] = useState<AztecAddress | null>(null)
 
   // Use TransactionService
   const transactionService = TransactionService.getInstance()
@@ -168,6 +169,17 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
     },
     [],
   )
+
+  //get email registry address
+  useEffect(() => {
+    const getEmailRegistryAddress = async () => {
+      if (!emailRegistryService) return
+      const address = emailRegistryService.emailRegistryAddress
+      if (!address) return
+      setEmailRegistryAddress(address)
+    }
+    getEmailRegistryAddress()
+  }, [emailRegistryService])
 
   // Callback for handling Google login success for adding/changing email
   const handleAddEmailSuccess = useCallback(
@@ -773,6 +785,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
     isProcessing,
     error,
     success,
+    emailRegistryAddress,
     handleAddEmailSuccess,
     handleUnlinkEmailSuccess,
     handleRemoveEmailSuccess,

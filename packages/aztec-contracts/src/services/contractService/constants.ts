@@ -10,13 +10,14 @@ export const DEFAULT_CONTRACTS = {
   devModule: "devModule",
   ecdsaK256Module: "ecdsaK256Module",
   mpkJwtRecoveryModule: "mpkJwtRecoveryModule",
+  autoShielder: "autoShielder",
   emailRegistry: "emailRegistry",
   identityRegistry: "identityRegistry",
   WETH: "WETH",
   DAI: "DAI",
   USDC: "USDC",
   tokenDripper: "tokenDripper",
-  accountEscrow: "accountEscrow",
+  sendToEmail: "sendToEmail",
   sponsorFPC: "sponsorFPC",
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
@@ -30,13 +31,14 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.devModule,
   DEFAULT_CONTRACTS.ecdsaK256Module,
   DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
+  DEFAULT_CONTRACTS.autoShielder,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.WETH,
+  DEFAULT_CONTRACTS.sendToEmail,
   DEFAULT_CONTRACTS.DAI,
   DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.tokenDripper,
-  DEFAULT_CONTRACTS.accountEscrow,
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.fpcContract,
   DEFAULT_CONTRACTS.fpcUSDContract,
@@ -47,7 +49,6 @@ export const MYSC_CONTRACTS_DATA = {
   obsidionDeployerFPCSigningKey: "obsidionDeployerFPCSigningKey",
   burnerContract: "burnerContract",
 } as const
-
 /**
  * FPC Payment Types - specifies which FPC contract to use for fee payments
  */

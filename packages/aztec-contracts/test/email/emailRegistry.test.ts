@@ -1,6 +1,5 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 import {
@@ -9,12 +8,8 @@ import {
   generateJwks,
   generateJwt,
   loadKeyPairs,
-  createAztecNode,
-  SANDBOX_URL,
-  getContractService,
   setupTest,
 } from "../utils"
-import { getSponsoredFeePaymentMethod } from "../../src"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"

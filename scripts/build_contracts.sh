@@ -33,7 +33,8 @@ echo "Using version: $VERSION"
 #   2) Compile the contract with aztec compile
 #   3) Remove codegenCache.json if it exists
 #   4) Run aztec codegen to generate artifacts in .../src/artifacts
-#   5) Copy all target folders to a central target directory within the artifacts folder
+#   5) Transform artifacts to make them injectable (artifact passed as parameter)
+#   6) Copy all target folders to a central target directory within the artifacts folder
 # -----------------------------------------------
 
 # Parse command line arguments - more flexible parsing
@@ -103,6 +104,13 @@ should_skip() {
 REPO_ROOT=$(git rev-parse --show-toplevel)
 ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
 COMPILED_TARGET_DIR="$ARTIFACTS_DIR/target"
+TRANSFORM_SCRIPT="$REPO_ROOT/scripts/transform-artifact.js"
+
+# Check if transform script exists
+if [[ ! -f "$TRANSFORM_SCRIPT" ]]; then
+  echo "ERROR: Transform script not found at: $TRANSFORM_SCRIPT"
+  exit 1
+fi
 
 # Create target directory in artifacts folder
 mkdir -p "$COMPILED_TARGET_DIR"
@@ -155,18 +163,40 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
     rm codegenCache.json
   fi
 
-  # 4) Generate artifacts using aztec codegen
+  # 4) Generate artifacts using aztec codegen and transform
   if should_skip "$CONTRACT_DIR"; then
     echo "Skipping aztec codegen for: $CONTRACT_DIR"
   else
     # Run codegen with error handling - if it fails, log the error but continue
     echo "Running codegen for: $CONTRACT_DIR"
-    if !aztec codegen ./ -o $ARTIFACTS_DIR; then
+    if aztec codegen ./ -o "$ARTIFACTS_DIR"; then
+      # Find the generated TS file and transform it
+      # Extract contract class name from JSON filename in target/
+      # Pattern: package_name-ContractName.json -> ContractName.ts
+      for JSON_FILE in ./target/*.json; do
+        if [[ -f "$JSON_FILE" ]]; then
+          JSON_BASENAME=$(basename "$JSON_FILE")
+          # Extract ContractName from "package_name-ContractName.json"
+          CONTRACT_CLASS_NAME="${JSON_BASENAME##*-}"
+          CONTRACT_CLASS_NAME="${CONTRACT_CLASS_NAME%.json}"
+          GENERATED_TS="$ARTIFACTS_DIR/${CONTRACT_CLASS_NAME}.ts"
+          
+          if [[ -f "$GENERATED_TS" ]]; then
+            echo "Transforming artifact: ${CONTRACT_CLASS_NAME}.ts"
+            if node "$TRANSFORM_SCRIPT" "$GENERATED_TS"; then
+              echo "Successfully transformed: ${CONTRACT_CLASS_NAME}.ts"
+            else
+              echo "WARNING: Transform failed for ${CONTRACT_CLASS_NAME}.ts"
+            fi
+          fi
+        fi
+      done
+    else
       echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
     fi
   fi
 
-  # 5) Copy target folder contents to the central target directory
+  # 6) Copy target folder contents to the central target directory
   if [ -d "./target" ]; then
     # Create a contract-specific directory in the target folder
     CONTRACT_OUTPUT_DIR="$COMPILED_TARGET_DIR/$CONTRACT_NAME"

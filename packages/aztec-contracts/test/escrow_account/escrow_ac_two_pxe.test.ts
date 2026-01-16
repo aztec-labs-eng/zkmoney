@@ -1,5 +1,7 @@
 //same as the happy path, but use two pxes
 
+// TODO: This has not been Updated, 02/01/2026
+
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
@@ -7,7 +9,7 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 import {
-  AccountEscrowContract,
+  SendToEmailContract,
   EmailRegistryContract,
   encodeJwtInput,
   prepareJwtFromGoogle,
@@ -71,7 +73,7 @@ describe("Account Escrow Contract Happy Path", () => {
   let mint_amount: bigint
   let paymentMethod1: SponsoredFeePaymentMethod
   let paymentMethod2: SponsoredFeePaymentMethod
-  let escrowContract: AccountEscrowContract
+  let escrowContract: SendToEmailContract
   let send_amount: bigint
   let escrowSecret: Fr
   let escrowPartialAddress: PartialAddress | undefined
@@ -135,8 +137,8 @@ describe("Account Escrow Contract Happy Path", () => {
     pxe2 = setup2.pxe
     paymentMethod2 = setup2.feePaymentMethod
 
-    aztecWallet1 = await ObsidionWalletTest.createWithPXE(pxe1, node)
-    aztecWallet2 = await ObsidionWalletTest.createWithPXE(pxe2, node)
+    aztecWallet1 = new ObsidionWalletTest(pxe1, node)
+    aztecWallet2 = new ObsidionWalletTest(pxe2, node)
 
     const accountData = await getInitialTestAccountsData()
 
@@ -247,15 +249,16 @@ describe("Account Escrow Contract Happy Path", () => {
     const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
     send_amount = 1000n
 
-    const artifact = await contractService.getArtifactForContract("accountEscrow")
+    const artifact = await contractService.getArtifactForContract("sendToEmail")
     // Initialize the deployment method
-    const deployMethod = AccountEscrowContract.deployWithPublicKeys(
+    const deployMethod = SendToEmailContract.deployWithPublicKeys(
       escrowPublicKeys,
       aztecWallet1,
       artifact,
       send_amount,
       preEmailHash1,
       token.address,
+      emailRegistryAddress,
     )
 
     // Register the not-yet-deployed contract
@@ -298,7 +301,7 @@ describe("Account Escrow Contract Happy Path", () => {
   it("sender can claim the money from the escrow contract", async () => {
     //this is all in the same pxe so we do not need to register the contract again
 
-    const accountEscrowArtifact = await contractService.getArtifactForContract("accountEscrow")
+    const accountEscrowArtifact = await contractService.getArtifactForContract("sendToEmail")
 
     if (!escrowPartialAddress) {
       throw new Error("Escrow partial address is undefined")
@@ -336,7 +339,7 @@ describe("Account Escrow Contract Happy Path", () => {
     //for some intuition, these makes the paylink more desirable with all of it in there.
 
     console.log("escrowContract.address", escrowContract.address)
-    const escrowInstanceReceiver = await AccountEscrowContract.at(
+    const escrowInstanceReceiver = await SendToEmailContract.at(
       escrowContract.address,
       accountEscrowArtifact,
       aztecWallet2,
@@ -345,7 +348,7 @@ describe("Account Escrow Contract Happy Path", () => {
     console.log("claim...")
     const claimMethod = await escrowInstanceReceiver
       .withWallet(aztecWallet2)
-      .methods.claim(encodeJwtInput(processedJwt), emailRegistryAddress)
+      .methods.claim(encodeJwtInput(processedJwt))
       .send({ from: receiver.getAddress(), fee: { paymentMethod: paymentMethod2 } })
       .wait()
     expect(claimMethod).toBeDefined()

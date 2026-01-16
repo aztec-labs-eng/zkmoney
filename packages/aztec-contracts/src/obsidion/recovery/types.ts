@@ -8,7 +8,7 @@ import { Capsule } from "@aztec/stdlib/tx"
  */
 export type RecoveryInstallArgs = {
   /** Index for this recovery setup (auto-incremented per account). */
-  recoveryIndex: Fr
+  recoveryIndex: bigint
   /** Hash of the MPK (master password key) with salt. */
   mpkHash: Fr
   /** Hash of the email address used for JWT verification. */

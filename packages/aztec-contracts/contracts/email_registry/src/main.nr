@@ -4,7 +4,6 @@
 
 // Idea is to make this a router contract, maybe that can be more private?
 
-// mod test;
 pub mod jwt;
 use dep::aztec::macros::aztec;
 

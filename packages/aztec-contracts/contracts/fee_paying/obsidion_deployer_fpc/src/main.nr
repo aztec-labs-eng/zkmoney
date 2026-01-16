@@ -140,12 +140,14 @@ pub contract ObsidionDeployerFPC {
     ///////////////////////////////////////
 
     #[external("private")]
+    #[nophasecheck]
     fn fee_entrypoint_private(max_fee: u128, nonce: Field) {
         self.context.set_as_fee_payer();
         self.context.end_setup();
     }
 
     #[external("private")]
+    #[nophasecheck]
     fn fee_entrypoint_public(max_fee: u128, nonce: Field) {
         self.context.set_as_fee_payer();
         self.context.end_setup();

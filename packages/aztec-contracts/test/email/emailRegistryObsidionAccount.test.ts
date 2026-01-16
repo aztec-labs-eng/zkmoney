@@ -12,7 +12,6 @@ import {
   loadKeyPairs,
   createAztecNode,
   getContractService,
-  getSponsoredFeePaymentMethod,
 } from "../utils"
 import {
   ContractService,
@@ -20,6 +19,7 @@ import {
   EcdsaKAuthenticator,
   EmailRegistryContract,
   EmailTransactionResult,
+  getSponsoredFeePaymentMethod,
   ObsidionAccount,
   ObsidionWalletTest,
 } from "../../src"

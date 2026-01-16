@@ -37,7 +37,7 @@ export class EmailRegistryService extends EventEmitter {
   private admin: BaseAccount
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
-  private emailRegistryAddress: AztecAddress | undefined
+  public emailRegistryAddress: AztecAddress | undefined
   private emailRegistryContract: EmailRegistryContract | undefined
   private contractRegistrationPromise: Promise<void> | null = null
 
@@ -495,17 +495,11 @@ export class EmailRegistryService extends EventEmitter {
     const hashFields = await this.fetchGooglePublicKeys()
     const emailRegistry = await this.getEmailRegistry()
 
-    console.log("1")
-
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
       let valid = false
 
-      console.log("2")
-
       valid = await this.simulatePublicIsValidJwk(hash)
-
-      console.log("3")
 
       if (!valid) {
         const tx = emailRegistry
@@ -513,15 +507,11 @@ export class EmailRegistryService extends EventEmitter {
           .methods.add_jwk(hash)
           .send({ from: this.admin.getAddress(), ...options })
 
-        console.log("4")
         await tx.wait({
           timeout: TESTNET_TIMEOUT,
         })
 
-        console.log("5")
         await this.emailRegistryStoreClient.addJwtToBackend(hash.toString())
-
-        console.log("6")
 
         console.log(`Added JWK ID: ${hash.toString()}`)
       }
