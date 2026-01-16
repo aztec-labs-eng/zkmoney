@@ -9,8 +9,6 @@ import type {
   PasskeyGetResult,
 } from "react-native-passkey"
 
-const LOG_PREFIX = "[PasskeyAPIMobile]"
-
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "ios-passkey-domain-server.vercel.app"
 const PASSKEY_RP_NAME = "Obsidion Wallet"
@@ -33,8 +31,6 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     _secretKey: string,
     name: string,
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
-    console.log(`${LOG_PREFIX} ➡️ createNewWebauthnCredential() called`)
-
     const username = `OBSIDION:MOBILE:${getFormattedDate()}:${name.toUpperCase()}`
     const challenge = generateRandomChallenge()
 
@@ -66,25 +62,15 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       timeout: 60000,
     }
 
-    console.log(`${LOG_PREFIX} Creating passkey with request:`, JSON.stringify(request, null, 2))
+    const result: PasskeyCreateResult = await Passkey.createPlatformKey(request)
 
-    try {
-      const result: PasskeyCreateResult = await Passkey.createPlatformKey(request)
-      console.log(`${LOG_PREFIX} ✅ Passkey created`)
-      console.log(`${LOG_PREFIX} credentialId:`, result.id)
+    // Parse the attestationObject to extract the public key
+    const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
 
-      // Parse the attestationObject to extract the public key
-      const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
-      console.log(`${LOG_PREFIX} Extracted public key, length:`, pubkey.length)
-
-      return {
-        userId: username,
-        credentialId: result.id,
-        pubkey,
-      }
-    } catch (error) {
-      console.error(`${LOG_PREFIX} ❌ createNewWebauthnCredential failed:`, error)
-      throw error
+    return {
+      userId: username,
+      credentialId: result.id,
+      pubkey,
     }
   }
 
@@ -95,8 +81,6 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async recoverWebauthnCredential(
     credentialId?: string,
   ): Promise<{ publicKey: string; id: string; userHandle: string }> {
-    console.log(`${LOG_PREFIX} ➡️ recoverWebauthnCredential() called`)
-
     const firstPair = await this.guessPublicKeys(credentialId)
     credentialId = credentialId ?? firstPair.signature.raw.id
     const secondPair = await this.guessPublicKeys(credentialId)
@@ -107,11 +91,8 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       throw new Error(`Failed to recover public key: found ${inter.length} matches, expected 1`)
     }
 
-    const publicKey = inter[0]
-    console.log(`${LOG_PREFIX} ✅ Recovered public key`)
-
     return {
-      publicKey: publicKey as string,
+      publicKey: inter[0] as string,
       id: credentialId,
       userHandle: firstPair.userHandle,
     }
@@ -124,13 +105,9 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async guessPublicKeys(
     credentialId?: string,
   ): Promise<{ signature: SignReturnType; publicKeys: string[]; userHandle: string }> {
-    console.log(`${LOG_PREFIX} ➡️ guessPublicKeys() called`)
-
     const challenge = generateRandomChallenge()
     const signature = await this.sign(challenge, credentialId)
-
     const publicKeys = await this.recoverSecp256r1PublicKeys(signature)
-    console.log(`${LOG_PREFIX} Recovered ${publicKeys.length} possible public keys`)
 
     return {
       signature,
@@ -150,20 +127,10 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     challenge: string,
     credentialId?: string,
   ): Promise<SignReturnType & { userHandle: string }> {
-    console.log(`${LOG_PREFIX} ═══════════════════════════════════════════`)
-    console.log(`${LOG_PREFIX} ➡️ sign() called`)
-    console.log(`${LOG_PREFIX} Input challenge (raw):`, challenge)
-    console.log(`${LOG_PREFIX} Input challenge length:`, challenge.length)
-    console.log(`${LOG_PREFIX} Input credentialId:`, credentialId)
-
     // Convert hex challenge to base64url - WebAuthn expects base64url encoded challenges
     // This matches how webauthn-p256's getCredentialSignRequestOptions handles it
     const challengeBytes = hexToBytes(challenge)
-    console.log(`${LOG_PREFIX} Challenge bytes length:`, challengeBytes.length)
-    console.log(`${LOG_PREFIX} Challenge bytes (hex):`, bytesToHex(challengeBytes))
-
     const challengeBase64Url = base64UrlEncode(challengeBytes)
-    console.log(`${LOG_PREFIX} Challenge (base64url):`, challengeBase64Url)
 
     const request: PasskeyGetRequest = {
       challenge: challengeBase64Url,
@@ -172,115 +139,47 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       timeout: 60000,
       allowCredentials: credentialId ? [{ type: "public-key", id: credentialId }] : undefined,
     }
-    console.log(`${LOG_PREFIX} Passkey request:`, JSON.stringify(request, null, 2))
 
-    try {
-      const result: PasskeyGetResult = await Passkey.getPlatformKey(request)
-      console.log(`${LOG_PREFIX} ✅ Passkey assertion successful`)
-      console.log(`${LOG_PREFIX} Result id:`, result.id)
-      console.log(`${LOG_PREFIX} Result rawId:`, result.rawId)
-      console.log(`${LOG_PREFIX} Result type:`, result.type)
+    const result: PasskeyGetResult = await Passkey.getPlatformKey(request)
 
-      // Parse the response
-      console.log(`${LOG_PREFIX} --- Parsing clientDataJSON ---`)
-      console.log(`${LOG_PREFIX} clientDataJSON (base64):`, result.response.clientDataJSON)
-      const clientDataJSON = base64UrlDecode(result.response.clientDataJSON)
-      console.log(`${LOG_PREFIX} clientDataJSON bytes length:`, clientDataJSON.length)
-      const clientDataJSONString = new TextDecoder().decode(clientDataJSON)
-      console.log(`${LOG_PREFIX} clientDataJSON (decoded):`, clientDataJSONString)
+    // Parse the response
+    const clientDataJSON = base64UrlDecode(result.response.clientDataJSON)
+    const clientDataJSONString = new TextDecoder().decode(clientDataJSON)
 
-      // Parse the clientDataJSON to see the challenge inside
-      try {
-        const parsedClientData = JSON.parse(clientDataJSONString)
-        console.log(`${LOG_PREFIX} clientDataJSON.type:`, parsedClientData.type)
-        console.log(`${LOG_PREFIX} clientDataJSON.challenge:`, parsedClientData.challenge)
-        console.log(`${LOG_PREFIX} clientDataJSON.origin:`, parsedClientData.origin)
+    const authenticatorDataBytes = base64UrlDecode(result.response.authenticatorData)
+    const signatureBytes = base64UrlDecode(result.response.signature)
 
-        // Decode the challenge from clientDataJSON and compare
-        const challengeFromClientData = base64UrlDecode(parsedClientData.challenge)
-        console.log(
-          `${LOG_PREFIX} Challenge from clientDataJSON (hex):`,
-          bytesToHex(challengeFromClientData),
-        )
-        console.log(
-          `${LOG_PREFIX} Challenge match:`,
-          bytesToHex(challengeFromClientData) === bytesToHex(challengeBytes),
-        )
-      } catch (e) {
-        console.log(`${LOG_PREFIX} Failed to parse clientDataJSON:`, e)
-      }
+    // Parse ASN.1 DER signature and normalize to low-S
+    const parsedSig = parseAsn1Signature(signatureBytes)
 
-      console.log(`${LOG_PREFIX} --- Parsing authenticatorData ---`)
-      const authenticatorData = result.response.authenticatorData
-      console.log(`${LOG_PREFIX} authenticatorData (base64):`, authenticatorData)
-      const authenticatorDataBytes = base64UrlDecode(authenticatorData)
-      console.log(`${LOG_PREFIX} authenticatorData bytes length:`, authenticatorDataBytes.length)
-      console.log(`${LOG_PREFIX} authenticatorData (hex):`, bytesToHex(authenticatorDataBytes))
+    // Serialize signature to compact hex format (r || s)
+    const rHex = parsedSig.r.toString(16).padStart(64, "0")
+    const sHex = parsedSig.s.toString(16).padStart(64, "0")
+    const signature = `0x${rHex}${sHex}` as `0x${string}`
 
-      console.log(`${LOG_PREFIX} --- Parsing signature ---`)
-      console.log(`${LOG_PREFIX} signature (base64):`, result.response.signature)
-      const signatureBytes = base64UrlDecode(result.response.signature)
-      console.log(`${LOG_PREFIX} signature bytes length:`, signatureBytes.length)
-      console.log(`${LOG_PREFIX} signature (hex - raw DER):`, bytesToHex(signatureBytes))
+    const challengeIndex = clientDataJSONString.indexOf('"challenge"')
+    const typeIndex = clientDataJSONString.indexOf('"type"')
 
-      // Parse ASN.1 DER signature and normalize to low-S
-      console.log(`${LOG_PREFIX} --- Parsing ASN.1 DER signature ---`)
-      const parsedSig = parseAsn1Signature(signatureBytes)
-      console.log(`${LOG_PREFIX} Parsed r:`, parsedSig.r.toString(16))
-      console.log(`${LOG_PREFIX} Parsed s:`, parsedSig.s.toString(16))
+    // Decode userHandle
+    const userHandle = result.response.userHandle
+      ? "0x" + bytesToHex(base64UrlDecode(result.response.userHandle))
+      : "0x"
 
-      // Serialize signature to compact hex format (r || s)
-      const rHex = parsedSig.r.toString(16).padStart(64, "0")
-      const sHex = parsedSig.s.toString(16).padStart(64, "0")
-      const signature = `0x${rHex}${sHex}` as `0x${string}`
-      console.log(`${LOG_PREFIX} Final signature (compact):`, signature)
-      console.log(`${LOG_PREFIX} Final signature length:`, signature.length)
-
-      const challengeIndex = clientDataJSONString.indexOf('"challenge"')
-      const typeIndex = clientDataJSONString.indexOf('"type"')
-      console.log(`${LOG_PREFIX} challengeIndex:`, challengeIndex)
-      console.log(`${LOG_PREFIX} typeIndex:`, typeIndex)
-
-      // Decode userHandle
-      console.log(`${LOG_PREFIX} --- Parsing userHandle ---`)
-      console.log(`${LOG_PREFIX} userHandle (base64):`, result.response.userHandle)
-      const userHandle = result.response.userHandle
-        ? "0x" + bytesToHex(base64UrlDecode(result.response.userHandle))
-        : "0x"
-      console.log(`${LOG_PREFIX} userHandle (hex):`, userHandle)
-
-      const returnValue = {
-        signature,
-        webauthn: {
-          authenticatorData: `0x${bytesToHex(authenticatorDataBytes)}` as `0x${string}`,
-          clientDataJSON: clientDataJSONString,
-          challengeIndex,
-          typeIndex,
-          userVerificationRequired: true,
-        },
-        raw: {
-          id: result.id,
-          rawId: result.rawId,
-          type: result.type || "public-key",
-        } as any,
-        userHandle,
-      }
-
-      console.log(`${LOG_PREFIX} --- Final return value ---`)
-      console.log(`${LOG_PREFIX} signature:`, returnValue.signature)
-      console.log(`${LOG_PREFIX} authenticatorData:`, returnValue.webauthn.authenticatorData)
-      console.log(
-        `${LOG_PREFIX} clientDataJSON length:`,
-        returnValue.webauthn.clientDataJSON.length,
-      )
-      console.log(`${LOG_PREFIX} challengeIndex:`, returnValue.webauthn.challengeIndex)
-      console.log(`${LOG_PREFIX} typeIndex:`, returnValue.webauthn.typeIndex)
-      console.log(`${LOG_PREFIX} ═══════════════════════════════════════════`)
-
-      return returnValue
-    } catch (error) {
-      console.error(`${LOG_PREFIX} ❌ sign failed:`, error)
-      throw new Error("Passkey assertion failed", { cause: error })
+    return {
+      signature,
+      webauthn: {
+        authenticatorData: `0x${bytesToHex(authenticatorDataBytes)}` as `0x${string}`,
+        clientDataJSON: clientDataJSONString,
+        challengeIndex,
+        typeIndex,
+        userVerificationRequired: true,
+      },
+      raw: {
+        id: result.id,
+        rawId: result.rawId,
+        type: result.type || "public-key",
+      } as any,
+      userHandle,
     }
   }
 
@@ -376,53 +275,37 @@ function hexToBytes(hex: string): Uint8Array {
 }
 
 async function sha256(data: Uint8Array): Promise<Uint8Array> {
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data)
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data.buffer as ArrayBuffer)
   return new Uint8Array(hashBuffer)
 }
 
 function parseAsn1Signature(bytes: Uint8Array): { r: bigint; s: bigint } {
   // ASN.1 DER format: 30 <len> 02 <r_len> <r> 02 <s_len> <s>
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] Input bytes:`, bytesToHex(bytes))
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] Input length:`, bytes.length)
-
-  // More robust ASN.1 DER parsing
   // bytes[0] = 0x30 (SEQUENCE tag)
   // bytes[1] = total length
   // bytes[2] = 0x02 (INTEGER tag for R)
   // bytes[3] = length of R
   const r_len = bytes[3]
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] R length from DER:`, r_len)
 
   // R value starts at index 4, but may have leading zero if high bit is set
   const r_start = r_len === 33 ? 5 : 4
-  const r_end = 4 + r_len
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] R start:`, r_start, "R end:", r_end)
 
   // After R: 0x02 (INTEGER tag for S), then S length
   const s_len_offset = 4 + r_len
   const s_len = bytes[s_len_offset + 1]
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] S length from DER:`, s_len)
 
   // S value starts after the length byte, may have leading zero
   const s_start = s_len === 33 ? s_len_offset + 3 : s_len_offset + 2
-  const s_end = s_len_offset + 2 + s_len
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] S start:`, s_start, "S end:", s_end)
 
   const rBytes = bytes.slice(r_start, r_start + 32)
   const sBytes = bytes.slice(s_start, s_start + 32)
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] R bytes:`, bytesToHex(rBytes))
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] S bytes:`, bytesToHex(sBytes))
 
   const r = BigInt("0x" + bytesToHex(rBytes))
   const s = BigInt("0x" + bytesToHex(sBytes))
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] R (BigInt):`, r.toString(16))
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] S (BigInt):`, s.toString(16))
 
   // Normalize to low-S form
   const n = p256.CURVE.n
   const normalizedS = s > n / 2n ? n - s : s
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] S normalized:`, normalizedS.toString(16))
-  console.log(`${LOG_PREFIX} [parseAsn1Signature] S was high:`, s > n / 2n)
 
   return { r, s: normalizedS }
 }

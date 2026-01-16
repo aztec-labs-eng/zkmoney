@@ -269,109 +269,31 @@ export class ObsidionWallet extends BaseWallet {
     from: AztecAddress,
     IsSentByObsidionDeployer: boolean,
   ): Promise<SendInteractionOptions> {
-    console.log("[getDefaultPaymentOptions] ═══════════════════════════════════════════")
-    console.log("[getDefaultPaymentOptions] from:", from.toString())
-    console.log("[getDefaultPaymentOptions] IsSentByObsidionDeployer:", IsSentByObsidionDeployer)
-
     const contractServiceInstance = ContractService.getInstance()
     const fpcAddress = await contractServiceInstance.getContractAddress(
       DEFAULT_CONTRACTS.obsidionDeployerFPC,
     )
-    console.log("[getDefaultPaymentOptions] fpcAddress:", fpcAddress?.toString() ?? "undefined")
     assert(fpcAddress, "FPC address not found")
 
-    console.log("[getDefaultPaymentOptions] Getting current base fees from node...")
     const baseFees = await this.node.getCurrentBaseFees()
-    console.log("[getDefaultPaymentOptions] baseFees:", baseFees?.toString?.() ?? "NO_TOSTRING")
-    console.log("[getDefaultPaymentOptions] baseFees type:", typeof baseFees)
-    console.log(
-      "[getDefaultPaymentOptions] baseFees.feePerDaGas:",
-      baseFees?.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
-    )
-    console.log(
-      "[getDefaultPaymentOptions] baseFees.feePerDaGas type:",
-      typeof baseFees?.feePerDaGas,
-    )
-    console.log(
-      "[getDefaultPaymentOptions] baseFees.feePerL2Gas:",
-      baseFees?.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
-    )
-    console.log(
-      "[getDefaultPaymentOptions] baseFees.feePerL2Gas type:",
-      typeof baseFees?.feePerL2Gas,
-    )
-
-    console.log("[getDefaultPaymentOptions] Multiplying by FEE_MULTIPLIER:", FEE_MULTIPLIER)
     const multipliedFees = baseFees.mul(FEE_MULTIPLIER)
-    console.log(
-      "[getDefaultPaymentOptions] multipliedFees:",
-      multipliedFees?.toString?.() ?? "NO_TOSTRING",
-    )
-    console.log(
-      "[getDefaultPaymentOptions] multipliedFees.feePerDaGas:",
-      multipliedFees?.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
-    )
-    console.log(
-      "[getDefaultPaymentOptions] multipliedFees.feePerDaGas type:",
-      typeof multipliedFees?.feePerDaGas,
-    )
-    console.log(
-      "[getDefaultPaymentOptions] multipliedFees.feePerL2Gas:",
-      multipliedFees?.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
-    )
-    console.log(
-      "[getDefaultPaymentOptions] multipliedFees.feePerL2Gas type:",
-      typeof multipliedFees?.feePerL2Gas,
-    )
 
-    console.log("[getDefaultPaymentOptions] Creating GasSettings.default...")
     const gasSettings = GasSettings.default({
       maxFeesPerGas: multipliedFees,
     })
-    console.log("[getDefaultPaymentOptions] gasSettings created")
-    console.log(
-      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas:",
-      gasSettings.maxFeesPerGas?.toString?.() ?? "NO_TOSTRING",
-    )
-    console.log(
-      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas.feePerDaGas:",
-      gasSettings.maxFeesPerGas?.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
-    )
-    console.log(
-      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas.feePerDaGas type:",
-      typeof gasSettings.maxFeesPerGas?.feePerDaGas,
-    )
-    console.log(
-      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas.feePerL2Gas:",
-      gasSettings.maxFeesPerGas?.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
-    )
-    console.log(
-      "[getDefaultPaymentOptions] gasSettings.maxFeesPerGas.feePerL2Gas type:",
-      typeof gasSettings.maxFeesPerGas?.feePerL2Gas,
-    )
 
     // if the tx is sent by the obsidion deployer, e.g. deployment, use the fee juice payment method
     // otherwise, use the obsidion fee juice payment method
-    console.log(
-      "[getDefaultPaymentOptions] Creating paymentMethod, IsSentByObsidionDeployer:",
-      IsSentByObsidionDeployer,
-    )
     const paymentMethod = !IsSentByObsidionDeployer
       ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
       : undefined
-    console.log("[getDefaultPaymentOptions] paymentMethod created:", !!paymentMethod)
 
     from = IsSentByObsidionDeployer ? fpcAddress : from
-    console.log("[getDefaultPaymentOptions] final from:", from.toString())
 
-    const options: SendInteractionOptions = {
+    return {
       from,
       fee: { paymentMethod, gasSettings },
     }
-
-    console.log("[getDefaultPaymentOptions] Returning options")
-    console.log("[getDefaultPaymentOptions] ═══════════════════════════════════════════")
-    return options
   }
 
   /**

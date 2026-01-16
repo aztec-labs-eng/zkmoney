@@ -11,7 +11,7 @@ export const tokens: Token[] = [
       public: 0,
     },
     fiatValue: 7524.0,
-    address: "0x1bdfc1af2ff5050248ef240d3ec14dacb075c5f849deb6a92b2b5dff7bb4521c",
+    address: "0x18239f7f28e6d03a59abf84e80e9fd63f09d4b1b07c5e2f07501eaa9189e2edc",
     decimals: 18,
   },
   {
@@ -24,7 +24,7 @@ export const tokens: Token[] = [
       public: 0,
     },
     fiatValue: 2224.0,
-    address: "0x179ffabc2686693f6852eb8b0ef7a5c201759af8521e7696a8705a212b411e9c",
+    address: "0x019a5d30902d543cae6f66f6ab0f1425c9a1fafac0fb9a789a9a0c05cf1bf343",
     decimals: 18,
   },
   {
@@ -37,7 +37,7 @@ export const tokens: Token[] = [
       public: 10440.0,
     },
     fiatValue: 10442.8,
-    address: "0x0bb58a5187afd1fcb18d19b714742ef4633ffe4fa94441c8adac33e22b847238",
+    address: "0x1d2d6f81c818f033ca8b57c83cf3a322293f0c8a7230caf48a8a89012fdb9283",
     decimals: 6,
   },
   {
@@ -61,14 +61,14 @@ export const recentWallets: Contact[] = [
     name: "Niall",
     email: "niall@obsidion.io",
     phone: "+353 87 123 4567",
-    address: "0x1dd712303e81139c9ad77f15cd3a88a87946c5f821b78350bb9238122d9fe997",
+    address: "0x1d2d6f81c818f033ca8b57c83cf3a322293f0c8a7230caf48a8a89012fdb9283",
     favourite: true,
   },
   {
     name: "Porco",
     email: "porco@obsidion.io",
     phone: "+353 87 123 4567",
-    address: "0x1479cb92088e36d957a903e63190b4df481379d0ed2cb9ceeee9359132d44f46",
+    address: "0x019a5d30902d543cae6f66f6ab0f1425c9a1fafac0fb9a789a9a0c05cf1bf343",
     favourite: false,
   },
 ]

@@ -219,31 +219,15 @@ export class TokenService extends EventEmitter {
     tokenAddress: AztecAddress,
     decimals?: number,
   ): Promise<bigint> {
-    console.log("[parseAmount] ═══════════════════════════════════════════")
-    console.log("[parseAmount] Input amount:", amount, "type:", typeof amount)
-    console.log("[parseAmount] tokenAddress:", tokenAddress.toString())
-    console.log("[parseAmount] decimals provided:", decimals)
-
     // If decimals not provided, fetch from token contract
     if (decimals === undefined) {
-      console.log("[parseAmount] Fetching decimals from token contract...")
       decimals = await this.getTokenDecimals(tokenAddress)
-      console.log("[parseAmount] Fetched decimals:", decimals)
     }
 
     try {
-      console.log("[parseAmount] Calling parseUnits with:", amount.toString(), decimals)
       // Convert from human-readable format to raw token units
-      const result = parseUnits(amount.toString(), decimals)
-      console.log("[parseAmount] parseUnits result:", result?.toString?.() ?? "NO_TOSTRING")
-      console.log("[parseAmount] parseUnits result type:", typeof result)
-      console.log("[parseAmount] parseUnits result === undefined:", result === undefined)
-      console.log("[parseAmount] parseUnits result === null:", result === null)
-      console.log("[parseAmount] ═══════════════════════════════════════════")
-      return result
-    } catch (error: any) {
-      console.error("[parseAmount] ERROR:", error?.message ?? error)
-      console.error("[parseAmount] ERROR stack:", error?.stack)
+      return parseUnits(amount.toString(), decimals)
+    } catch {
       throw new Error(`Invalid amount format: ${amount}`)
     }
   }
@@ -990,14 +974,6 @@ export class TokenService extends EventEmitter {
     _options?: SendInteractionOptions,
     userAccount: ObsidionAccount | Account = this.account,
   ) {
-    console.log("[dripToken] ═══════════════════════════════════════════")
-    console.log("[dripToken] Starting dripToken...")
-    console.log("[dripToken] token:", JSON.stringify(token))
-    console.log("[dripToken] amount (string):", amount, "type:", typeof amount)
-    console.log("[dripToken] isPublic:", isPublic)
-    console.log("[dripToken] _options provided:", !!_options)
-    console.log("[dripToken] userAccount address:", userAccount.getAddress().toString())
-
     await this.ensureContractsRegistered()
 
     if (amount === "0") {
@@ -1005,86 +981,27 @@ export class TokenService extends EventEmitter {
     }
 
     const tokenAddress = AztecAddress.fromString(token.address)
-    console.log("[dripToken] tokenAddress:", tokenAddress.toString())
 
     const dripperContract: DripperContract = (await this.contractService.getContract(
       DEFAULT_CONTRACTS.tokenDripper,
       this.wallet,
     )) as DripperContract
-    console.log("[dripToken] dripperContract address:", dripperContract.address.toString())
 
     // Get the token decimals for parsing the amount
     const tokenInfo = await this.fetchTokenInformation(token)
-    console.log("[dripToken] tokenInfo:", JSON.stringify(tokenInfo))
 
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
     // Parse the amount to raw token units if needed
-    console.log("[dripToken] Calling parseAmount with:", amount, tokenInfo.decimals)
     const rawAmount = await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
-    console.log("[dripToken] rawAmount:", rawAmount?.toString?.() ?? "NO_TOSTRING")
-    console.log("[dripToken] rawAmount type:", typeof rawAmount)
-    console.log("[dripToken] rawAmount === undefined:", rawAmount === undefined)
-    console.log("[dripToken] rawAmount === null:", rawAmount === null)
 
     try {
       return createAsyncTransaction(
         async () => {
-          console.log("[dripToken] Inside createAsyncTransaction callback...")
           this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
 
-          console.log("[dripToken] Getting payment options...")
           const options =
             _options ??
             (await this.wallet.getDefaultPaymentOptions(userAccount.getAddress(), false))
-
-          console.log("[dripToken] ═══ OPTIONS DEBUG ═══")
-          console.log("[dripToken] options.from:", options.from?.toString?.() ?? "undefined")
-          console.log("[dripToken] options.from type:", typeof options.from)
-          console.log("[dripToken] options.fee:", !!options.fee)
-
-          if (options.fee) {
-            console.log("[dripToken] options.fee.paymentMethod:", !!options.fee.paymentMethod)
-            console.log("[dripToken] options.fee.gasSettings:", !!options.fee.gasSettings)
-
-            if (options.fee.gasSettings) {
-              const gs = options.fee.gasSettings
-              console.log("[dripToken] gasSettings.gasLimits:", JSON.stringify(gs.gasLimits))
-              console.log(
-                "[dripToken] gasSettings.teardownGasLimits:",
-                JSON.stringify(gs.teardownGasLimits),
-              )
-
-              // Deep inspect maxFeesPerGas
-              if (gs.maxFeesPerGas) {
-                const mfpg = gs.maxFeesPerGas
-                console.log(
-                  "[dripToken] maxFeesPerGas.feePerDaGas:",
-                  mfpg.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
-                )
-                console.log("[dripToken] maxFeesPerGas.feePerDaGas type:", typeof mfpg.feePerDaGas)
-                console.log(
-                  "[dripToken] maxFeesPerGas.feePerDaGas === undefined:",
-                  mfpg.feePerDaGas === undefined,
-                )
-                console.log(
-                  "[dripToken] maxFeesPerGas.feePerL2Gas:",
-                  mfpg.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
-                )
-                console.log("[dripToken] maxFeesPerGas.feePerL2Gas type:", typeof mfpg.feePerL2Gas)
-                console.log(
-                  "[dripToken] maxFeesPerGas.feePerL2Gas === undefined:",
-                  mfpg.feePerL2Gas === undefined,
-                )
-              } else {
-                console.log("[dripToken] maxFeesPerGas is undefined/null!")
-              }
-            }
-          }
-          console.log("[dripToken] ═══ END OPTIONS DEBUG ═══")
-
-          console.log("[dripToken] tokenAddress for drip:", tokenAddress.toString())
-          console.log("[dripToken] rawAmount for drip:", rawAmount?.toString?.() ?? "NO_TOSTRING")
-          console.log("[dripToken] rawAmount type for drip:", typeof rawAmount)
 
           this.emit(
             "status",
@@ -1092,27 +1009,11 @@ export class TokenService extends EventEmitter {
             TransactionProgress.PROVING_AND_SENDING,
           )
 
-          console.log("[dripToken] About to call drip method, isPublic:", isPublic)
-          let dripTx
-          try {
-            if (isPublic) {
-              console.log("[dripToken] Calling drip_to_public...")
-              dripTx = dripperContract.methods.drip_to_public(tokenAddress, rawAmount).send(options)
-            } else {
-              console.log("[dripToken] Calling drip_to_private...")
-              dripTx = dripperContract.methods
-                .drip_to_private(tokenAddress, rawAmount)
-                .send(options)
-            }
-            console.log("[dripToken] drip method.send() returned, getting txHash...")
-          } catch (sendError: any) {
-            console.error("[dripToken] ERROR in .send():", sendError?.message ?? sendError)
-            console.error("[dripToken] ERROR stack:", sendError?.stack)
-            throw sendError
-          }
+          const dripTx = isPublic
+            ? dripperContract.methods.drip_to_public(tokenAddress, rawAmount).send(options)
+            : dripperContract.methods.drip_to_private(tokenAddress, rawAmount).send(options)
 
           const txHash = (await dripTx.getTxHash()).toString()
-          console.log("[dripToken] txHash:", txHash)
 
           return {
             tx: dripTx,
@@ -1126,19 +1027,15 @@ export class TokenService extends EventEmitter {
           }
         },
         async ({ tx, txHash }) => {
-          console.log("[dripToken] Waiting for tx to be mined...")
           this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
           })
-          console.log("[dripToken] Tx mined successfully!")
           this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
           return { txHash }
         },
       )
     } catch (error: any) {
-      console.error("[dripToken] ERROR in createAsyncTransaction:", error?.message ?? error)
-      console.error("[dripToken] ERROR stack:", error?.stack)
       this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
       throw error
     }

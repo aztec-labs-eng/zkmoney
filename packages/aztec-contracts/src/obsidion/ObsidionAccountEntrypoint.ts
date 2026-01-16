@@ -95,76 +95,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     gasSettings: GasSettings,
     options: ObsidionEntrypointOptions,
   ): Promise<TxExecutionRequest> {
-    console.log("[Entrypoint] ═══════════════════════════════════════════")
-    console.log("[Entrypoint] createTxExecutionRequest starting...")
-    console.log("[Entrypoint] gasSettings:", gasSettings?.toString?.() ?? "NO_TOSTRING")
-    console.log("[Entrypoint] gasSettings type:", typeof gasSettings)
-
-    // Debug gasSettings in detail
-    if (gasSettings) {
-      console.log("[Entrypoint] gasSettings.gasLimits:", JSON.stringify(gasSettings.gasLimits))
-      console.log(
-        "[Entrypoint] gasSettings.teardownGasLimits:",
-        JSON.stringify(gasSettings.teardownGasLimits),
-      )
-      console.log(
-        "[Entrypoint] gasSettings.maxFeesPerGas:",
-        gasSettings.maxFeesPerGas?.toString?.() ?? "NO_TOSTRING",
-      )
-      if (gasSettings.maxFeesPerGas) {
-        console.log(
-          "[Entrypoint] gasSettings.maxFeesPerGas.feePerDaGas:",
-          gasSettings.maxFeesPerGas.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
-        )
-        console.log(
-          "[Entrypoint] gasSettings.maxFeesPerGas.feePerDaGas type:",
-          typeof gasSettings.maxFeesPerGas.feePerDaGas,
-        )
-        console.log(
-          "[Entrypoint] gasSettings.maxFeesPerGas.feePerDaGas === undefined:",
-          gasSettings.maxFeesPerGas.feePerDaGas === undefined,
-        )
-        console.log(
-          "[Entrypoint] gasSettings.maxFeesPerGas.feePerL2Gas:",
-          gasSettings.maxFeesPerGas.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
-        )
-        console.log(
-          "[Entrypoint] gasSettings.maxFeesPerGas.feePerL2Gas type:",
-          typeof gasSettings.maxFeesPerGas.feePerL2Gas,
-        )
-        console.log(
-          "[Entrypoint] gasSettings.maxFeesPerGas.feePerL2Gas === undefined:",
-          gasSettings.maxFeesPerGas.feePerL2Gas === undefined,
-        )
-      }
-      console.log(
-        "[Entrypoint] gasSettings.maxPriorityFeesPerGas:",
-        gasSettings.maxPriorityFeesPerGas?.toString?.() ?? "NO_TOSTRING",
-      )
-      if (gasSettings.maxPriorityFeesPerGas) {
-        console.log(
-          "[Entrypoint] gasSettings.maxPriorityFeesPerGas.feePerDaGas:",
-          gasSettings.maxPriorityFeesPerGas.feePerDaGas?.toString?.() ?? "NO_TOSTRING",
-        )
-        console.log(
-          "[Entrypoint] gasSettings.maxPriorityFeesPerGas.feePerDaGas type:",
-          typeof gasSettings.maxPriorityFeesPerGas.feePerDaGas,
-        )
-        console.log(
-          "[Entrypoint] gasSettings.maxPriorityFeesPerGas.feePerL2Gas:",
-          gasSettings.maxPriorityFeesPerGas.feePerL2Gas?.toString?.() ?? "NO_TOSTRING",
-        )
-        console.log(
-          "[Entrypoint] gasSettings.maxPriorityFeesPerGas.feePerL2Gas type:",
-          typeof gasSettings.maxPriorityFeesPerGas.feePerL2Gas,
-        )
-      }
-    }
-
     const { isSetup, setupParams } = options
-    console.log("[Entrypoint] isSetup:", isSetup)
-    console.log("[Entrypoint] setupParams:", !!setupParams)
-
     // Initial request with calls, authWitnesses and capsules
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
 
@@ -172,48 +103,32 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       "[Entrypoint] exec.calls: ",
       calls.map((c) => c.name),
     )
-    console.log("[Entrypoint] authWitnesses.length:", authWitnesses.length)
-    console.log("[Entrypoint] capsules.length:", capsules.length)
-    console.log("[Entrypoint] extraHashedArgs.length:", extraHashedArgs.length)
 
     // Global tx options
     const { cancellable, txNonce, feePaymentMethodOptions } = options
-    console.log("[Entrypoint] cancellable:", cancellable)
-    console.log("[Entrypoint] txNonce:", txNonce?.toString?.() ?? "undefined")
-    console.log("[Entrypoint] feePaymentMethodOptions:", feePaymentMethodOptions)
 
     // Encode the calls for the app
-    console.log("[Entrypoint] Creating EncodedAppEntrypointCalls...")
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
-    console.log("[Entrypoint] EncodedAppEntrypointCalls created")
 
     // Obtain the entrypoint hashed args, built from the app and fee encoded calls
-    console.log("[Entrypoint] Getting appEncodedCallsHash...")
     const appEncodedCallsHash = await appEncodedCalls.hash()
-    console.log("[Entrypoint] appEncodedCallsHash:", appEncodedCallsHash.toString())
 
     // Determine entrypoint type based on conditions
     const hasIntents = authWitnesses.length > 0
     const entrypointType = this.getEntrypointType(hasIntents, isSetup)
-    console.log("[Entrypoint] hasIntents:", hasIntents)
-    console.log("[Entrypoint] entrypointType:", entrypointType)
 
     let payloadHash: Fr
     let entrypointHashedArgs: HashedValues
     let abi: FunctionAbi
 
     if (hasIntents) {
-      console.log("[Entrypoint] Processing with intents...")
       const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
-      console.log("[Entrypoint] rawIntentHashes.length:", rawIntentHashes.length)
       const intentHashes = [
         ...rawIntentHashes,
         ...Array(INTENT_HASHES_LEN - rawIntentHashes.length).fill(Fr.ZERO),
       ]
-      console.log("[Entrypoint] intentHashes prepared, length:", intentHashes.length)
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
-      console.log("[Entrypoint] Got ABI for:", abi.name)
 
       const abiArgs = this.buildArgsWithIntent(
         appEncodedCalls,
@@ -223,37 +138,22 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         isSetup,
         setupParams,
       )
-      console.log("[Entrypoint] abiArgs built, length:", abiArgs.length)
 
-      console.log("[Entrypoint] Encoding arguments...")
-      try {
-        const encodedArgs = encodeArguments(abi, abiArgs)
-        console.log("[Entrypoint] Arguments encoded successfully")
-        entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
-        console.log("[Entrypoint] HashedValues created")
-      } catch (encodeError: any) {
-        console.error("[Entrypoint] ERROR encoding arguments:", encodeError?.message ?? encodeError)
-        console.error("[Entrypoint] ERROR stack:", encodeError?.stack)
-        throw encodeError
-      }
+      const encodedArgs = encodeArguments(abi, abiArgs)
+      entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
 
       // Capsule format: [app_hash, intent0, intent1, intent2, intent3]
       capsules.push(
         new Capsule(this.address, new Fr(CAPSULE_SLOT), [appEncodedCallsHash, ...intentHashes]),
       )
-      console.log("[Entrypoint] Capsule pushed")
 
       // Payload hash binds the tx app call hash and the intent hashes into one signature challenge.
-      console.log("[Entrypoint] Computing combined payload hash...")
       payloadHash = await poseidon2HashWithSeparator(
         [appEncodedCallsHash, ...intentHashes],
         GeneratorIndex.COMBINED_PAYLOAD,
       )
-      console.log("[Entrypoint] payloadHash:", payloadHash.toString())
     } else {
-      console.log("[Entrypoint] Processing without intents...")
       abi = this.getEntrypointAbi(entrypointType)
-      console.log("[Entrypoint] Got ABI for:", abi.name)
 
       const abiArgs = this.buildArgs(
         appEncodedCalls,
@@ -262,47 +162,15 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         isSetup,
         setupParams,
       )
-      console.log("[Entrypoint] abiArgs built, length:", abiArgs.length)
-
-      console.log("[Entrypoint] Encoding arguments...")
-      try {
-        const encodedArgs = encodeArguments(abi, abiArgs)
-        console.log("[Entrypoint] Arguments encoded successfully")
-        entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
-        console.log("[Entrypoint] HashedValues created")
-      } catch (encodeError: any) {
-        console.error("[Entrypoint] ERROR encoding arguments:", encodeError?.message ?? encodeError)
-        console.error("[Entrypoint] ERROR stack:", encodeError?.stack)
-        throw encodeError
-      }
-
+      const encodedArgs = encodeArguments(abi, abiArgs)
+      entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
       payloadHash = appEncodedCallsHash
-      console.log("[Entrypoint] payloadHash (from appEncodedCallsHash):", payloadHash.toString())
     }
 
-    console.log("[Entrypoint] Creating auth witness for payloadHash...")
     const combinedPayloadAuthWitness = await this.authenticator.createAuthWit(payloadHash)
 
-    console.log(
-      "[Entrypoint] combinedPayloadAuthWitness requestHash: ",
-      combinedPayloadAuthWitness.requestHash.toString(),
-    )
-    console.log(
-      "[Entrypoint] combinedPayloadAuthWitness witness length:",
-      combinedPayloadAuthWitness.witness.length,
-    )
-
-    // Assemble the tx request
-    console.log("[Entrypoint] Assembling TxExecutionRequest...")
-    console.log("[Entrypoint] entrypointHashedArgs.hash:", entrypointHashedArgs.hash.toString())
-    console.log("[Entrypoint] origin:", this.address.toString())
-    console.log("[Entrypoint] chainId:", this.chainId)
-    console.log("[Entrypoint] version:", this.version)
-
-    console.log("[Entrypoint] Creating TxContext with gasSettings...")
     try {
       const txContext = new TxContext(this.chainId, this.version, gasSettings)
-      console.log("[Entrypoint] TxContext created successfully")
 
       const txRequest = TxExecutionRequest.from({
         firstCallArgsHash: entrypointHashedArgs.hash,
@@ -315,8 +183,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         salt: Fr.random(),
       })
 
-      console.log("[Entrypoint] TxExecutionRequest created successfully")
-      console.log("[Entrypoint] ═══════════════════════════════════════════")
       return txRequest
     } catch (txError: any) {
       console.error("[Entrypoint] ERROR creating TxExecutionRequest:", txError?.message ?? txError)

@@ -207,7 +207,7 @@ pub extern "C" fn noirc_abi_encode_jsi(
     let inputs_slice = unsafe { std::slice::from_raw_parts(inputs_msgpack, inputs_len) };
     
     // Log sizes for debugging
-    eprintln!("[noirc_abi_rn] abi_encode: abi_len={}, inputs_len={}", abi_len, inputs_len);
+    // eprintln!("[noirc_abi_rn] abi_encode: abi_len={}, inputs_len={}", abi_len, inputs_len);
     
     // 1. Deserialize ABI from MessagePack
     let abi: Abi = match rmp_serde::from_slice(abi_slice) {
@@ -220,7 +220,7 @@ pub extern "C" fn noirc_abi_encode_jsi(
     
     // Log ABI parameter names
     let param_names: Vec<_> = abi.parameters.iter().map(|p| p.name.as_str()).collect();
-    eprintln!("[noirc_abi_rn] abi_encode: ABI params={:?}", param_names);
+    // eprintln!("[noirc_abi_rn] abi_encode: ABI params={:?}", param_names);
 
     // 2. Deserialize inputs from MessagePack (handles binary blobs!)
     let inputs_raw: rmpv::Value = match rmpv::decode::read_value(&mut &inputs_slice[..]) {
@@ -243,7 +243,7 @@ pub extern "C" fn noirc_abi_encode_jsi(
     // Log input keys for debugging
     if let serde_json::Value::Object(ref map) = json_value {
         let input_keys: Vec<_> = map.keys().collect();
-        eprintln!("[noirc_abi_rn] abi_encode: input keys={:?}", input_keys);
+        // eprintln!("[noirc_abi_rn] abi_encode: input keys={:?}", input_keys);
     }
     
     // Convert serde_json::Value to JsonTypes (via serde)

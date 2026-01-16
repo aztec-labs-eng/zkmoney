@@ -8,24 +8,17 @@ import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
 export function useFaucet(tokenService: TokenService | null) {
   const getFaucet = useCallback(
     async (tokenType: string): Promise<Token | undefined> => {
-      console.log("[useFaucet] ═══════════════════════════════════════════")
-      console.log("[useFaucet] getFaucet starting...")
-      console.log("[useFaucet] tokenType:", tokenType)
-      console.log("[useFaucet] tokenService available:", !!tokenService)
-
       const transactionService = TransactionService.getInstance()
 
       if (!tokenService) {
         throw new Error("Token Service not available")
       }
 
-      console.log("[useFaucet] Starting transaction tracking...")
       const newQueueId = await transactionService.startTrackingTx(
         FaucetActionEnum.FAUCET,
         await getEstTime(150000),
         tokenService,
       )
-      console.log("[useFaucet] newQueueId:", newQueueId)
 
       try {
         // Store the last transaction hash for the faucet operations
@@ -35,16 +28,11 @@ export function useFaucet(tokenService: TokenService | null) {
 
         assert(asset, "No Asset found")
 
-        console.log("[useFaucet] asset found:", JSON.stringify(asset))
-        console.log("[useFaucet] asset.amount:", asset.amount, "type:", typeof asset.amount)
-
-        console.log("[useFaucet] Getting contract address for:", tokenType)
         const address = await ContractService.getInstance().getContractAddress(
           tokenType as ContractName,
         )
 
         assert(address, "No address found for the asset")
-        console.log("[useFaucet] Contract address:", address.toString())
 
         const token = {
           address: address.toString(),
@@ -52,20 +40,10 @@ export function useFaucet(tokenService: TokenService | null) {
           symbol: asset.symbol,
           decimals: asset.decimals,
         }
-        console.log("[useFaucet] Token object:", JSON.stringify(token))
-
-        console.log("[useFaucet] Calling tokenService.dripToken...")
-        console.log("[useFaucet] - token:", JSON.stringify(token))
-        console.log("[useFaucet] - amount:", asset.amount)
-        console.log("[useFaucet] - isPublic: false")
 
         const result = await tokenService.dripToken(token, asset.amount, false)
-        console.log("[useFaucet] dripToken returned, getting txHash...")
-
         const txHash = (await result.txHash).toString()
-        console.log("[useFaucet] txHash:", txHash)
 
-        console.log("[useFaucet] Adding token to storage...")
         await TokenStorage.get().addToken(token)
 
         const receivedTokens: TokenInTxService[] = []
@@ -83,20 +61,12 @@ export function useFaucet(tokenService: TokenService | null) {
           token: receivedTokens[0],
         })
 
-        console.log("[useFaucet] Waiting for txPromise...")
         await result.txPromise
-        console.log("[useFaucet] txPromise resolved!")
 
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
-        console.log("[useFaucet] Transaction completed successfully!")
-        console.log("[useFaucet] ═══════════════════════════════════════════")
 
         return token
       } catch (error: any) {
-        console.error("[useFaucet] ═══════════════════════════════════════════")
-        console.error("[useFaucet] ERROR in getFaucet:", error?.message ?? error)
-        console.error("[useFaucet] ERROR stack:", error?.stack)
-        console.error("[useFaucet] ═══════════════════════════════════════════")
         transactionService.completeTransaction(
           newQueueId,
           QueueStatus.FAILED,
