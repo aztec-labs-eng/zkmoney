@@ -8,13 +8,11 @@ import {
   EcdsaKAuthenticator,
   ObsidionAuthenticatorInterface,
 } from "../../obsidion/authenticators/index.js"
-import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
 import { ObsidionWallet } from "../../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-
-let contractRegistrationInProgress = false
-let deploymentInProgress: Promise<EcdsaK256ModuleContract | undefined> | null = null
+import { ServiceBase } from "../ServiceBase.js"
 
 /**
  * Storage interface for EcdsaK256 authenticator service
@@ -24,11 +22,11 @@ export interface IEcdsaK256AuthenticatorServiceStorage {
   setEcdsaK256KeyForCurrentAccount(key: Buffer | undefined): Promise<void>
 }
 
-export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorService {
-  private contractService: ContractService = ContractService.getInstance()
-  private wallet: ObsidionWallet
+export class EcdsaK256AuthenticatorService
+  extends ServiceBase
+  implements ObsidionAuthenticatorService
+{
   private deployer: BaseAccount
-  private ecdsaK256ModuleAddress: AztecAddress | undefined
   private authenticator: EcdsaKAuthenticator | undefined
   private storage: IEcdsaK256AuthenticatorServiceStorage
 
@@ -37,23 +35,9 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     deployer: BaseAccount,
     storage: IEcdsaK256AuthenticatorServiceStorage,
   ) {
+    super(DEFAULT_CONTRACTS.ecdsaK256Module, wallet)
     this.deployer = deployer
-    this.wallet = wallet
     this.storage = storage
-
-    // Try to register contract with ContractService
-    try {
-      if (!contractRegistrationInProgress) {
-        contractRegistrationInProgress = true
-        this.contractService
-          .registerContractWithName(DEFAULT_CONTRACTS.ecdsaK256Module)
-          .catch((error) => {
-            console.error("Failed to register ECDSA K256 module during initialization:", error)
-          })
-      }
-    } catch (error) {
-      console.log("ContractService not yet initialized, will try to fetch later if needed")
-    }
   }
 
   /**
@@ -66,51 +50,9 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
    * @returns The deployed contract
    */
   public async deployModule(options?: DeployOptions): Promise<EcdsaK256ModuleContract | undefined> {
-    // If deployment already in progress, wait for it
-    if (deploymentInProgress) {
-      console.log("ECDSA K256 module deployment already in progress, waiting...")
-      return deploymentInProgress
-    }
-
-    // Start deployment and store the promise globally
-    deploymentInProgress = this._deployModuleInternal(options)
-
-    try {
-      const contract = await deploymentInProgress
-      return contract
-    } finally {
-      // Clear the global deployment promise when done
-      deploymentInProgress = null
-    }
-  }
-
-  private async _deployModuleInternal(
-    options?: DeployOptions,
-  ): Promise<EcdsaK256ModuleContract | undefined> {
-    console.debug("deployEcdsaK256Module...")
-
-    try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.ecdsaK256Module,
-      )
-      const defaultOptions = options
-        ? options
-        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true)
-      const contract = (
-        await EcdsaK256ModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
-      ).contract
-
-      // Update internal address and store in ContractService
-      this.ecdsaK256ModuleAddress = contract.address
-      await this.contractService.setContractAddress(
-        DEFAULT_CONTRACTS.ecdsaK256Module,
-        contract.address,
-      )
-
-      return contract
-    } catch (error) {
-      console.error("Error deploying ECDSA K256 module: ", error)
-    }
+    return (await this.deployContract(this.deployer, [], options)) as
+      | EcdsaK256ModuleContract
+      | undefined
   }
 
   public async getAuthenticator(): Promise<EcdsaKAuthenticator | undefined> {
@@ -118,17 +60,18 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
       return this.authenticator
     }
 
-    if (!this.ecdsaK256ModuleAddress) {
+    try {
+      const contractAddress = await this.getContractAddress()
+      const authKey = await this.storage.getEcdsaK256KeyForCurrentAccount()
+      if (!authKey) {
+        return undefined
+      }
+
+      this.authenticator = new EcdsaKAuthenticator(contractAddress, authKey)
+      return this.authenticator
+    } catch {
       return undefined
     }
-
-    const authKey = await this.storage.getEcdsaK256KeyForCurrentAccount()
-    if (!authKey) {
-      return undefined
-    }
-
-    this.authenticator = new EcdsaKAuthenticator(this.ecdsaK256ModuleAddress, authKey)
-    return this.authenticator
   }
 
   public clearAuthenticator() {
@@ -144,19 +87,16 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
 
   // Only used in create flow - always generates a fresh key
   public async createAuthenticator(
-    addressIndex: string,
     secretKey: string,
-    _updateStatus?: (status: string) => void,
+    address: string,
+    updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
-    assert(
-      this.ecdsaK256ModuleAddress,
-      "No ECDSA K256 module address found. Call deployModule() first.",
-    )
+    const contractAddress = await this.getContractAddress()
 
     // Always generate fresh key for create flow
     const authKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
-    this.authenticator = new EcdsaKAuthenticator(this.ecdsaK256ModuleAddress, authKey)
+    this.authenticator = new EcdsaKAuthenticator(contractAddress, authKey)
     await this.storage.setEcdsaK256KeyForCurrentAccount(authKey)
     return this.authenticator
   }
@@ -165,17 +105,14 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   public async recoverAuthenticator(): Promise<
     { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
   > {
-    assert(
-      this.ecdsaK256ModuleAddress,
-      "No ECDSA K256 module address found. Call deployModule() first.",
-    )
+    const contractAddress = await this.getContractAddress()
 
     const authKey = await this.storage.getEcdsaK256KeyForCurrentAccount()
     if (!authKey) {
       return undefined
     }
 
-    this.authenticator = new EcdsaKAuthenticator(this.ecdsaK256ModuleAddress, authKey)
+    this.authenticator = new EcdsaKAuthenticator(contractAddress, authKey)
     return {
       authenticator: this.authenticator,
     }
@@ -199,18 +136,8 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint> {
-    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
     try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.ecdsaK256Module,
-      )
-      const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+      const contract = (await this.getContract(authenticatorAddress)) as EcdsaK256ModuleContract
 
       const result = await contract.methods.get_latest_pubkey_index(accountAddress).simulate({
         from: accountAddress,
@@ -245,18 +172,8 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
   ): Promise<bigint | undefined> {
     console.log("[EcdsaK256AuthenticatorService] Getting pubkey index for account:")
 
-    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
     try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.ecdsaK256Module,
-      )
-      const contract = EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+      const contract = (await this.getContract(authenticatorAddress)) as EcdsaK256ModuleContract
 
       // Convert pubkey bytes to bigint arrays
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
@@ -305,17 +222,7 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.ecdsaK256ModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.ecdsaK256Module,
-    )
-    const contract = await EcdsaK256ModuleContract.at(targetAddress, artifact, this.wallet)
+    const contract = (await this.getContract(authenticatorAddress)) as EcdsaK256ModuleContract
 
     // Convert pubkey bytes to Fr arrays
     const xArray = Array.from(pubkeyX).map((b) => BigInt(b))

@@ -11,21 +11,20 @@ import {
   ObsidionAuthenticatorInterface,
 } from "../../obsidion/authenticators/index.js"
 import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
-import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../../obsidion/index.js"
+import { ServiceBase } from "../ServiceBase.js"
 
 let webAuthnLoginInProgress = false
-let deploymentInProgress: Promise<WebauthnModuleContract | undefined> | null = null
-let contractRegistrationInProgress = false
 
-export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorService {
-  private contractService: ContractService = ContractService.getInstance()
-  private webauthnModuleAddress: AztecAddress | undefined
+export class WebAuthnAuthenticatorService
+  extends ServiceBase
+  implements ObsidionAuthenticatorService
+{
+  private deployer: BaseAccount | undefined
   private authenticator: WebAuthnAuthenticator | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
-  private wallet: ObsidionWallet | undefined
-  private deployer: BaseAccount | undefined
   private webauthnAPI: IWebAuthnAPI
   private eventHandler: IEventHandler
 
@@ -33,32 +32,14 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     storage: IWebAuthnAuthenticatorServiceStorage,
     webauthnAPI: IWebAuthnAPI,
     eventHandler: IEventHandler,
-    options: {
-      wallet?: ObsidionWallet
-      deployer?: BaseAccount
-      userWallet?: BaseAccount
-    },
+    wallet: ObsidionWallet,
+    deployer?: BaseAccount,
   ) {
+    super(DEFAULT_CONTRACTS.webauthnModule, wallet)
     this.storage = storage
     this.webauthnAPI = webauthnAPI
     this.eventHandler = eventHandler
-
-    this.wallet = options.wallet
-    this.deployer = options.deployer
-
-    // Try to get ContractService singleton instance
-    try {
-      if (!contractRegistrationInProgress) {
-        contractRegistrationInProgress = true
-        this.contractService
-          .registerContractWithName(DEFAULT_CONTRACTS.webauthnModule)
-          .catch((error: any) => {
-            console.error("Failed to register contracts during initialization:", error)
-          })
-      }
-    } catch (error) {
-      console.log("ContractService not yet initialized, will try to fetch later if needed")
-    }
+    this.deployer = deployer
   }
 
   /**
@@ -71,59 +52,13 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
    * @returns The deployed contract
    */
   public async deployModule(options?: DeployOptions): Promise<WebauthnModuleContract | undefined> {
-    // If deployment already in progress, wait for it
-    if (deploymentInProgress) {
-      console.log("WebAuthn module deployment already in progress, waiting...")
-      return deploymentInProgress
-    }
-
-    // Start deployment and store the promise globally
-    deploymentInProgress = this._deployModuleInternal(options)
-
-    try {
-      const contract = await deploymentInProgress
-      return contract
-    } finally {
-      // Clear the global deployment promise when done
-      deploymentInProgress = null
-    }
-  }
-
-  private async _deployModuleInternal(
-    options?: DeployOptions,
-  ): Promise<WebauthnModuleContract | undefined> {
-    console.debug("deployWebAuthnModule...")
-
     if (!this.deployer) {
       throw new Error("Deployer not initialized")
     }
 
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.webauthnModule,
-      )
-      const defaultOptions = options
-        ? options
-        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true)
-      const contract = (
-        await WebauthnModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
-      ).contract
-
-      // Update internal address and store in ContractService
-      this.webauthnModuleAddress = contract.address
-      await this.contractService.setContractAddress(
-        DEFAULT_CONTRACTS.webauthnModule,
-        contract.address,
-      )
-
-      return contract
-    } catch (error) {
-      console.error("Error deploying webauthn module: ", error)
-    }
+    return (await this.deployContract(this.deployer, [], options)) as
+      | WebauthnModuleContract
+      | undefined
   }
 
   public async getAuthenticator(): Promise<WebAuthnAuthenticator | undefined> {
@@ -131,20 +66,22 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
       return this.authenticator
     }
 
-    if (!this.webauthnModuleAddress) {
+    try {
+      const contractAddress = await this.getContractAddress()
+
+      const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
+      if (!webauthnCredential) {
+        return undefined
+      }
+
+      return new WebAuthnAuthenticator(
+        contractAddress,
+        webauthnCredential.credentialId,
+        Buffer.from(webauthnCredential.pubkey, "hex"),
+      )
+    } catch {
       return undefined
     }
-
-    const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
-    if (!webauthnCredential) {
-      return undefined
-    }
-
-    return new WebAuthnAuthenticator(
-      this.webauthnModuleAddress,
-      webauthnCredential.credentialId,
-      Buffer.from(webauthnCredential.pubkey, "hex"),
-    )
   }
 
   public clearAuthenticator() {
@@ -198,10 +135,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     address: string,
     _updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
-    assert(
-      this.webauthnModuleAddress,
-      "No WebAuthn module address found. Call deployModule() first.",
-    )
+    const contractAddress = await this.getContractAddress()
 
     // Create new WebAuthn account
     const webauthnCredential = await this.webauthnAPI.createNewWebauthnCredential(
@@ -216,7 +150,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     }
 
     this.authenticator = new WebAuthnAuthenticator(
-      this.webauthnModuleAddress,
+      contractAddress,
       webauthnCredential.credentialId,
       webauthnCredential.pubkey,
     )
@@ -228,17 +162,14 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
   public async recoverAuthenticator(): Promise<
     { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
   > {
-    assert(
-      this.webauthnModuleAddress,
-      "No WebAuthn module address found. Call deployModule() first.",
-    )
+    const contractAddress = await this.getContractAddress()
 
     const credential = await this.webauthnAPI.recoverWebauthnCredential()
 
     assert(credential.publicKey, "No pubkey found")
 
     this.authenticator = new WebAuthnAuthenticator(
-      this.webauthnModuleAddress,
+      contractAddress,
       credential.id,
       Buffer.from(hexToBytes(credential.publicKey as `0x${string}`)),
     )
@@ -271,22 +202,8 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint> {
-    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
     try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.webauthnModule,
-      )
-      const contract = WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+      const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
 
       const result = await contract.methods.get_latest_pubkey_index(accountAddress).simulate({
         from: accountAddress,
@@ -318,22 +235,8 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint | undefined> {
-    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
     try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.webauthnModule,
-      )
-      const contract = WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+      const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
 
       // Convert pubkey bytes to bigint arrays
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
@@ -377,21 +280,7 @@ export class WebAuthnAuthenticatorService implements ObsidionAuthenticatorServic
     pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.webauthnModule,
-    )
-    const contract = WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+    const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
 
     // Convert pubkey bytes to bigint arrays
     const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
@@ -482,7 +371,7 @@ export const createWebAuthnAuthenticatorService = (
     browserStorage?: IWebAuthnAuthenticatorServiceStorage
     webauthnAPI?: IWebAuthnAPI
   },
-  wallet?: ObsidionWallet,
+  wallet: ObsidionWallet,
   deployer?: BaseAccount,
 ) => {
   if (typeof window !== "undefined" && options.browserStorage && options.webauthnAPI) {
@@ -490,20 +379,16 @@ export const createWebAuthnAuthenticatorService = (
       options.browserStorage,
       options.webauthnAPI,
       new EventHandlerBrowser(),
-      {
-        wallet,
-        deployer,
-      },
+      wallet,
+      deployer,
     )
   } else if (typeof window === "undefined" && options.webauthnData) {
     return new WebAuthnAuthenticatorService(
       new WebAuthnAuthenticatorServiceStorageNode(options.webauthnData),
       new WebAuthnAPINode(),
       new EventHandlerNode(),
-      {
-        wallet,
-        deployer,
-      },
+      wallet,
+      deployer,
     )
   } else {
     throw new Error("Invalid options")

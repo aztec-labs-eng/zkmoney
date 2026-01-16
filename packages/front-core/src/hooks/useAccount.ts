@@ -205,7 +205,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         const secretKey = Fr.random()
         console.log("secretKey in createSecretKey: ", secretKey.toString())
 
-        const obsidionAuthenticator = await (authenticatorService as any).createAuthenticator(
+        const obsidionAuthenticator = await authenticatorService.createAuthenticator(
           secretKey.toString(),
           accountName,
           updateStatus,

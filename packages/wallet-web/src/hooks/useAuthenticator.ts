@@ -7,6 +7,8 @@ import {
   createDevModeAuthenticatorService,
   AUTH_TYPE,
   ObsidionWallet,
+  ContractService,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import {
   useAztecContext,
@@ -36,6 +38,7 @@ export const useAuthenticator = () => {
   >(undefined)
 
   useEffect(() => {
+    if (!obsidionWallet) return
     const initWebAuthnService = async () => {
       if (webAuthnAuthenticatorService) return
       if (currentNetwork?.type === NETWORK.SANDBOX) {
@@ -53,6 +56,8 @@ export const useAuthenticator = () => {
         obsidionDeployer,
       )
       setWebAuthnService(service)
+
+      obsidionWallet.registerAuthenticatorService(AUTH_TYPE.WEB_AUTHN, service)
     }
     const initDevModeAuthenticatorService = async () => {
       if (devModeAuthenticatorService) return
@@ -61,17 +66,19 @@ export const useAuthenticator = () => {
       } else {
         if (!contractService) return
       }
-      const service = createDevModeAuthenticatorService({
-        wallet: obsidionWallet,
-        deployer: obsidionDeployer,
-        browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
-      })
+      const service = createDevModeAuthenticatorService(
+        obsidionWallet,
+        obsidionDeployer,
+        new DevModeAuthenticatorServiceStorageBrowser(),
+      )
       setDevModeAuthenticatorService(service)
+      obsidionWallet.registerAuthenticatorService(AUTH_TYPE.DEV, service)
     }
 
     initWebAuthnService()
     initDevModeAuthenticatorService()
   }, [
+    obsidionWallet,
     obsidionDeployer,
     contractService,
     currentNetwork,
@@ -130,11 +137,16 @@ export const useAuthenticator = () => {
     } else if (authType === AUTH_TYPE.DEV) {
       service =
         devModeAuthenticatorService ??
-        createDevModeAuthenticatorService({
-          wallet: obsidionWallet,
-          deployer: obsidionDeployer,
-          browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
-        })
+        // createDevModeAuthenticatorService({
+        //   wallet: obsidionWallet,
+        //   deployer: obsidionDeployer,
+        //   browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
+        // })
+        createDevModeAuthenticatorService(
+          obsidionWallet,
+          obsidionDeployer,
+          new DevModeAuthenticatorServiceStorageBrowser(),
+        )
     }
     setAuthenticatorService(service)
     return service

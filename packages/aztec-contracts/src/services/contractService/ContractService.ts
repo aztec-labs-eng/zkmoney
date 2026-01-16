@@ -410,7 +410,7 @@ export class ContractService {
       const artifact = await this.getArtifactForContract(contract)
 
       // Create the contract instance
-      return (await Contract.at(contractAddress, artifact, account)) as unknown as ContractBase
+      return Contract.at(contractAddress, artifact, account) as unknown as ContractBase
     } catch (error) {
       console.error(`Error getting contract ${contract}:`, error)
       throw error
@@ -422,7 +422,7 @@ export class ContractService {
     account: BaseWallet,
     artifact: ContractArtifact,
   ): Promise<any> {
-    return (await Contract.at(contractAddress, artifact, account)) as unknown as ContractBase
+    return Contract.at(contractAddress, artifact, account) as unknown as ContractBase
   }
 
   // maybe not needed

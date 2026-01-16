@@ -19,7 +19,13 @@ export class DevModeAuthenticatorServiceStorageBrowser
     return await AccountStorage.get().getDevKeyForCurrentAccount()
   }
 
-  setDevKeyForCurrentAccount(key: string) {
-    throw new Error("Not implemented")
+  async setDevKeyForCurrentAccount(key: string) {
+    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    if (!currentAccount) return
+    await AccountStorage.get().addDevAccount(
+      currentAccount.name,
+      currentAccount.completeAddress,
+      key,
+    )
   }
 }

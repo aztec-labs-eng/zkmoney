@@ -8,43 +8,28 @@ import {
   DevAuthenticator,
   ObsidionAuthenticatorInterface,
 } from "../../obsidion/authenticators/index.js"
-import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { DevModuleContract } from "../../artifacts/DevModule.js"
 import { ObsidionWallet } from "../../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
+import { ServiceBase } from "../ServiceBase.js"
 
-let deploymentInProgress: Promise<DevModuleContract | undefined> | null = null
-let contractRegistrationInProgress = false
-
-export class DevModeAuthenticatorService implements ObsidionAuthenticatorService {
-  private contractService: ContractService = ContractService.getInstance()
-  private wallet: ObsidionWallet | undefined
+export class DevModeAuthenticatorService
+  extends ServiceBase
+  implements ObsidionAuthenticatorService
+{
   private deployer: BaseAccount | undefined
-  private devModuleAddress: AztecAddress | undefined
   private authenticator: DevAuthenticator | undefined
   private storage: IDevModeAuthenticatorServiceStorage
 
   constructor(
     storage: IDevModeAuthenticatorServiceStorage,
-    options: { wallet?: ObsidionWallet; deployer?: BaseAccount },
+    wallet: ObsidionWallet,
+    deployer?: BaseAccount,
   ) {
+    super(DEFAULT_CONTRACTS.devModule, wallet)
     this.storage = storage
-    this.deployer = options.deployer
-    this.wallet = options.wallet
-
-    // Try to get ContractService singleton instance
-    try {
-      if (!contractRegistrationInProgress) {
-        contractRegistrationInProgress = true
-        this.contractService
-          .registerContractWithName(DEFAULT_CONTRACTS.devModule)
-          .catch((error) => {
-            console.error("Failed to register contracts during initialization:", error)
-          })
-      }
-    } catch (error) {
-      console.log("ContractService not yet initialized, will try to fetch later if needed")
-    }
+    this.deployer = deployer
   }
 
   /**
@@ -57,56 +42,11 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
    * @returns The deployed contract
    */
   public async deployModule(options?: DeployOptions): Promise<DevModuleContract | undefined> {
-    // If deployment already in progress, wait for it
-    if (deploymentInProgress) {
-      console.log("Dev module deployment already in progress, waiting...")
-      return deploymentInProgress
-    }
-
-    // Start deployment and store the promise globally
-    deploymentInProgress = this._deployModuleInternal(options)
-
-    try {
-      const contract = await deploymentInProgress
-      return contract
-    } finally {
-      // Clear the global deployment promise when done
-      deploymentInProgress = null
-    }
-  }
-
-  private async _deployModuleInternal(
-    options?: DeployOptions,
-  ): Promise<DevModuleContract | undefined> {
-    console.debug("deployDevModule...")
-
     if (!this.deployer) {
-      throw new Error("Deployer not initialized")
+      throw new Error("Deployer not set")
     }
 
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.devModule,
-      )
-      const defaultOptions = options
-        ? options
-        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true)
-      const contract = (
-        await DevModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
-      ).contract
-
-      // Update internal address and store in ContractService
-      this.devModuleAddress = contract.address
-      await this.contractService.setContractAddress(DEFAULT_CONTRACTS.devModule, contract.address)
-
-      return contract
-    } catch (error) {
-      console.error("Error deploying dev module: ", error)
-    }
+    return (await this.deployContract(this.deployer, [], options)) as DevModuleContract | undefined
   }
 
   public async getAuthenticator(): Promise<DevAuthenticator | undefined> {
@@ -114,11 +54,10 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
       return this.authenticator
     }
 
-    if (!this.devModuleAddress) {
-      return undefined
-    }
-
-    return new DevAuthenticator(this.devModuleAddress, Buffer.from([]))
+    const contractAddress = await this.getContractAddress()
+    const devKey = await this.storage.getDevKeyForCurrentAccount()
+    if (!devKey) return
+    return new DevAuthenticator(contractAddress, Buffer.from(devKey))
   }
 
   public clearAuthenticator() {
@@ -133,13 +72,15 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
 
   // only used in create flow
   public async createAuthenticator(
-    addressIndex: string,
     secretKey: string,
-    _updateStatus?: (status: string) => void,
+    address: string,
+    updateStatus?: (status: string) => void,
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
-    assert(this.devModuleAddress, "No dev module address found. Call deployModule() first.")
+    const contractAddress = await this.getContractAddress()
 
-    this.authenticator = new DevAuthenticator(this.devModuleAddress, Buffer.from([]))
+    await this.storage.setDevKeyForCurrentAccount(secretKey)
+
+    this.authenticator = new DevAuthenticator(contractAddress, Buffer.from(secretKey))
     return this.authenticator
   }
 
@@ -147,12 +88,12 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
   public async recoverAuthenticator(): Promise<
     { authenticator: ObsidionAuthenticatorInterface; secretkey?: string } | undefined
   > {
-    assert(this.devModuleAddress, "No dev module address found. Call deployModule() first.")
+    const contractAddress = await this.getContractAddress()
 
     const devKey = await this.storage.getDevKeyForCurrentAccount()
     assert(devKey, "No dev key found")
 
-    this.authenticator = new DevAuthenticator(this.devModuleAddress, Buffer.from([]))
+    this.authenticator = new DevAuthenticator(contractAddress, Buffer.from([]))
     return {
       authenticator: this.authenticator,
       secretkey: devKey,
@@ -219,19 +160,7 @@ export class DevModeAuthenticatorService implements ObsidionAuthenticatorService
     pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.devModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule)
-    const contract = await DevModuleContract.at(targetAddress, artifact, this.wallet)
+    const contract = (await this.getContract(authenticatorAddress)) as DevModuleContract
 
     // Convert pubkey bytes to bigint arrays
     const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
@@ -261,30 +190,28 @@ export class DevModeAuthenticatorServiceStorageNode implements IDevModeAuthentic
     return this.devKey
   }
 
-  setDevKeyForCurrentAccount(key: string) {
+  async setDevKeyForCurrentAccount(key: string) {
     this.devKey = key
   }
 }
 
-export const createDevModeAuthenticatorService = (options: {
-  browserStorage?: IDevModeAuthenticatorServiceStorage
-  wallet?: ObsidionWallet
-  deployer?: BaseAccount
-}) => {
+export const createDevModeAuthenticatorService = (
+  wallet: ObsidionWallet,
+  deployer?: BaseAccount,
+  browserStorage?: IDevModeAuthenticatorServiceStorage,
+) => {
   const hasWindow = typeof window !== "undefined"
-  if (hasWindow && options.browserStorage) {
-    return new DevModeAuthenticatorService(options.browserStorage, {
-      wallet: options.wallet,
-      deployer: options.deployer,
-    })
-  } else if (hasWindow && !options.browserStorage) {
+  if (hasWindow && browserStorage) {
+    return new DevModeAuthenticatorService(browserStorage, wallet, deployer)
+  } else if (hasWindow && !browserStorage) {
     throw new Error("DevModeAuthenticatorServiceStorageBrowser not provided")
-  } else if (!hasWindow && options.browserStorage) {
+  } else if (!hasWindow && browserStorage) {
     throw new Error("DevModeAuthenticatorServiceStorageBrowser can't be used in node environment")
   } else {
-    return new DevModeAuthenticatorService(new DevModeAuthenticatorServiceStorageNode(), {
-      wallet: options.wallet,
-      deployer: options.deployer,
-    })
+    return new DevModeAuthenticatorService(
+      new DevModeAuthenticatorServiceStorageNode(),
+      wallet,
+      deployer,
+    )
   }
 }

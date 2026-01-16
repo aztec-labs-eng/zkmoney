@@ -67,7 +67,7 @@ export interface ObsidionAuthenticatorService {
 
 export interface IDevModeAuthenticatorServiceStorage {
   getDevKeyForCurrentAccount(): Promise<string | undefined>
-  setDevKeyForCurrentAccount(key: string): void
+  setDevKeyForCurrentAccount(key: string): Promise<void>
 }
 
 export interface IWebAuthnAuthenticatorServiceStorage {

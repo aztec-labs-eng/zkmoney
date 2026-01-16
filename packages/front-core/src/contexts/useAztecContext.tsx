@@ -98,7 +98,8 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         // Create browser-compatible PXE using client/lazy (imported at top)
         // Workaround: Browser environments have proving issues, so we disable it
         // Mobile environments work fine, so we enable proving in production
-        const proverEnabled = isBrowserEnvironment() ? false : isProd
+        // const proverEnabled = isBrowserEnvironment() ? false : isProd
+        const proverEnabled = isProd
 
         const pxeConfig = Object.assign(getPXEConfig(), {
           proverEnabled,

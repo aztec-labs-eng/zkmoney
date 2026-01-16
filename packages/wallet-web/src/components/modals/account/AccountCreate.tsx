@@ -6,7 +6,7 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   FEE_MULTIPLIER,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   PublicKeyRegistry,
   encodeJwtInput,
   prepareJwtFromGoogle,
@@ -178,7 +178,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       }
     }
 
-    let obsidionAccount: ObsidionAccountWithSecretKey | null = null
+    let obsidionAccount: ObsidionAccount | null = null
     try {
       // 2. Create account
       obsidionAccount = await createAccount(
@@ -217,6 +217,7 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
           cancellable: false,
           txNonce: Fr.random(),
           feePaymentMethodOptions: 0,
+          isSetup: false,
         }
 
         const executionPayload = await emailRegistry
@@ -229,8 +230,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
         })
 
         // Get the account and create the TxExecutionRequest
-        const account = await obsidionWallet.getAccountFromAddress(obsidionAccount.getAddress())
-        const emailTxRequest = await account.createTxExecutionRequest(
+
+        const emailTxRequest = await obsidionAccount.createTxExecutionRequest(
           executionPayload,
           gasSettings,
           options, // DefaultAccountEntrypointOptions

@@ -8,7 +8,6 @@ import {
   serializePublicKey,
   type SignReturnType,
   PublicKeyCredential,
-  CreateCredentialParameters,
   serializeSignature,
   base64UrlToBytes,
   bytesToBase64Url,
@@ -81,7 +80,7 @@ export class WebAuthnAPIBrowser implements IWebAuthnAPI {
       // 	support: "required", // Or "required".
       // },
       // },
-    } as CreateCredentialParameters)
+    } as unknown as Parameters<typeof createWebAuthnCredential>[0])
 
     return {
       userId: username,
@@ -110,7 +109,7 @@ export class WebAuthnAPIBrowser implements IWebAuthnAPI {
 
   async guessPublicKeys(credentialId?: string) {
     const random = bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-    const signature = await this.sign({
+    const signature = await this.signInternal({
       hash: random,
       credentialId,
     })
@@ -136,7 +135,9 @@ export class WebAuthnAPIBrowser implements IWebAuthnAPI {
     })
   }
 
-  private async sign(parameters: SignParameters): Promise<SignReturnType & { userHandle: string }> {
+  private async signInternal(
+    parameters: SignParameters,
+  ): Promise<SignReturnType & { userHandle: string }> {
     const { getFn = window.navigator.credentials.get.bind(window.navigator.credentials), ...rest } =
       parameters
     const options = getCredentialSignRequestOptions(rest)

@@ -13,14 +13,12 @@ import {
   ObsidionAuthenticatorInterface,
 } from "../../obsidion/authenticators/index.js"
 import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
-import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../../obsidion/index.js"
 import { IWebAuthnAPI } from "./WebAuthnAuthenticatorService.js"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-
-let deploymentInProgress: Promise<WebauthnModuleContract | undefined> | null = null
-let contractRegistrationInProgress = false
+import { ServiceBase } from "../ServiceBase.js"
 
 /**
  * MobilePasskeyAuthenticatorService - Passkey-based authenticator for mobile (iOS)
@@ -34,13 +32,13 @@ let contractRegistrationInProgress = false
  * - Always reads the secret key from the iOS Keychain via secureKeysAPI.loadMasterSecret()
  * - Uses AUTH_TYPE.WEB_AUTHN and WebAuthnAuthenticator under the hood
  */
-export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorService {
-  private contractService: ContractService = ContractService.getInstance()
-  private webauthnModuleAddress: AztecAddress | undefined
+export class MobilePasskeyAuthenticatorService
+  extends ServiceBase
+  implements ObsidionAuthenticatorService
+{
+  private deployer: BaseAccount
   private authenticator: MobileWebAuthnAuthenticator | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
-  private wallet: ObsidionWallet | undefined
-  private deployer: BaseAccount | undefined
   private webauthnAPI: IWebAuthnAPI
   private secureKeysAPI: ISecureKeysMSKAPI
 
@@ -52,32 +50,11 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
     deployer: BaseAccount,
     moduleAddress?: AztecAddress,
   ) {
+    super(DEFAULT_CONTRACTS.webauthnModule, wallet, moduleAddress)
     this.storage = storage
     this.webauthnAPI = webauthnAPI
     this.secureKeysAPI = secureKeysAPI
-
-    this.wallet = wallet
     this.deployer = deployer
-    this.webauthnModuleAddress = moduleAddress
-
-    // Try to get ContractService singleton instance
-    try {
-      if (!contractRegistrationInProgress) {
-        contractRegistrationInProgress = true
-        this.contractService
-          .registerContractWithName(DEFAULT_CONTRACTS.webauthnModule)
-          .catch((error: any) => {
-            console.error(
-              "[MobilePasskey] Failed to register contracts during initialization:",
-              error,
-            )
-          })
-      }
-    } catch (error) {
-      console.log(
-        "[MobilePasskey] ContractService not yet initialized, will try to fetch later if needed",
-      )
-    }
   }
 
   /**
@@ -90,59 +67,9 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
    * @returns The deployed contract
    */
   public async deployModule(options?: DeployOptions): Promise<WebauthnModuleContract | undefined> {
-    // If deployment already in progress, wait for it
-    if (deploymentInProgress) {
-      console.log("[MobilePasskey] WebAuthn module deployment already in progress, waiting...")
-      return deploymentInProgress
-    }
-
-    // Start deployment and store the promise globally
-    deploymentInProgress = this._deployModuleInternal(options)
-
-    try {
-      const contract = await deploymentInProgress
-      return contract
-    } finally {
-      // Clear the global deployment promise when done
-      deploymentInProgress = null
-    }
-  }
-
-  private async _deployModuleInternal(
-    options?: DeployOptions,
-  ): Promise<WebauthnModuleContract | undefined> {
-    console.debug("[MobilePasskey] deployWebAuthnModule...")
-
-    if (!this.deployer) {
-      throw new Error("Deployer not initialized")
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.webauthnModule,
-      )
-      const defaultOptions = options
-        ? options
-        : await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true)
-      const contract = (
-        await WebauthnModuleContract.deploy(this.wallet, artifact).send(defaultOptions).wait()
-      ).contract
-
-      // Update internal address and store in ContractService
-      this.webauthnModuleAddress = contract.address
-      await this.contractService.setContractAddress(
-        DEFAULT_CONTRACTS.webauthnModule,
-        contract.address,
-      )
-
-      return contract
-    } catch (error) {
-      console.error("[MobilePasskey] Error deploying webauthn module: ", error)
-    }
+    return (await this.deployContract(this.deployer, [], options)) as
+      | WebauthnModuleContract
+      | undefined
   }
 
   public async getAuthenticator(): Promise<MobileWebAuthnAuthenticator | undefined> {
@@ -150,27 +77,29 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
       return this.authenticator
     }
 
-    if (!this.webauthnModuleAddress) {
+    try {
+      const contractAddress = await this.getContractAddress()
+
+      const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
+      if (!webauthnCredential) {
+        console.log("[MobilePasskey] No webauthn data found for current account")
+        return undefined
+      }
+
+      // Create sign function that uses the webauthnAPI
+      const signFunction = this.createSignFunction()
+
+      this.authenticator = new MobileWebAuthnAuthenticator(
+        contractAddress,
+        webauthnCredential.credentialId,
+        Buffer.from(webauthnCredential.pubkey, "hex"),
+        signFunction,
+      )
+
+      return this.authenticator
+    } catch {
       return undefined
     }
-
-    const webauthnCredential = await this.storage.getWebAuthnCredentialForCurrentAccount()
-    if (!webauthnCredential) {
-      console.log("[MobilePasskey] No webauthn data found for current account")
-      return undefined
-    }
-
-    // Create sign function that uses the webauthnAPI
-    const signFunction = this.createSignFunction()
-
-    this.authenticator = new MobileWebAuthnAuthenticator(
-      this.webauthnModuleAddress,
-      webauthnCredential.credentialId,
-      Buffer.from(webauthnCredential.pubkey, "hex"),
-      signFunction,
-    )
-
-    return this.authenticator
   }
 
   /**
@@ -225,10 +154,7 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
   ): Promise<ObsidionAuthenticatorInterface | undefined> {
     console.log("[MobilePasskey] ➡️ createAuthenticator() called")
 
-    assert(
-      this.webauthnModuleAddress,
-      "No WebAuthn module address found. Call deployModule() first.",
-    )
+    const contractAddress = await this.getContractAddress()
 
     try {
       // 1. Store the MSK in the iOS Keychain if it doesn't exist
@@ -263,7 +189,7 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
       // 3. Create and cache the authenticator with sign function
       const signFunction = this.createSignFunction()
       this.authenticator = new MobileWebAuthnAuthenticator(
-        this.webauthnModuleAddress,
+        contractAddress,
         webauthnCredential.credentialId,
         webauthnCredential.pubkey,
         signFunction,
@@ -293,10 +219,7 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
   > {
     console.log("[MobilePasskey] ➡️ recoverAuthenticator() called")
 
-    assert(
-      this.webauthnModuleAddress,
-      "No WebAuthn module address found. Call deployModule() first.",
-    )
+    const contractAddress = await this.getContractAddress()
 
     try {
       const credential = await this.webauthnAPI.recoverWebauthnCredential()
@@ -305,7 +228,7 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
 
       const signFunction = this.createSignFunction()
       this.authenticator = new MobileWebAuthnAuthenticator(
-        this.webauthnModuleAddress,
+        contractAddress,
         credential.id,
         Buffer.from(hexToBytes(credential.publicKey as `0x${string}`)),
         signFunction,
@@ -344,22 +267,8 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
     accountAddress: AztecAddress,
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint> {
-    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
     try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.webauthnModule,
-      )
-      const contract = await WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+      const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
 
       const result = await contract.methods.get_latest_pubkey_index(accountAddress).simulate({
         from: accountAddress,
@@ -391,22 +300,8 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
     pubkeyY: Buffer,
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint | undefined> {
-    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
     try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.webauthnModule,
-      )
-      const contract = await WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+      const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
 
       // Convert pubkey bytes to bigint arrays
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
@@ -450,21 +345,7 @@ export class MobilePasskeyAuthenticatorService implements ObsidionAuthenticatorS
     pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
-    const targetAddress = authenticatorAddress ?? this.webauthnModuleAddress
-    if (!targetAddress) {
-      throw new Error(
-        "No module address available. Call deployModule() first or provide an address.",
-      )
-    }
-
-    if (!this.wallet) {
-      throw new Error("Wallet not initialized")
-    }
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.webauthnModule,
-    )
-    const contract = await WebauthnModuleContract.at(targetAddress, artifact, this.wallet)
+    const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
 
     // Convert pubkey bytes to bigint arrays
     const xArray = Array.from(pubkeyX).map((b) => BigInt(b))

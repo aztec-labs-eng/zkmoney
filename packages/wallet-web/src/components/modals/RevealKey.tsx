@@ -22,11 +22,11 @@ export function RevealKey(
 
   const confirmRevealKey = () => {
     if (!obsidionAccount) return
-    const key = obsidionAccount.getSecretKey().toString()
-    if (key) {
-      setSecretKey(key)
-      setShowSecretKey(true)
-    }
+    // const key = obsidionAccount.getSecretKey().toString()
+    // if (key) {
+    //   setSecretKey(key)
+    //   setShowSecretKey(true)
+    // }
   }
 
   const closeModal = () => {

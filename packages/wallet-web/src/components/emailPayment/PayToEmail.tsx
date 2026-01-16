@@ -28,6 +28,7 @@ import {
   useFaucet,
 } from "@obsidion/front-core"
 import { AssetDropdown, FaucetModal } from "src/components"
+import type { BlockNumber } from "@aztec/foundation/branded-types"
 import { copyToClipboard, getEmailRegistryURL, GOOGLE_CLIENT_ID } from "src/utils"
 
 export function PayToEmail() {
@@ -531,7 +532,7 @@ export function PayToEmail() {
       setEmailSending(true)
       setEmailError(null)
       if (!aztecNode) return
-      const networkId = (await (await aztecNode.getBlock(1))?.hash())?.toString() || ""
+      const networkId = (await (await aztecNode.getBlock(1 as BlockNumber))?.hash())?.toString() || ""
 
       const result = await sendPaylinkEmail(email, paylink, txHash, networkId)
 

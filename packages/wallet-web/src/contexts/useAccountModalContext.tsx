@@ -19,7 +19,7 @@ import {
   EmailStorage,
 } from "@obsidion/front-core"
 import {
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
   JwtInput,
   EmailRegistryService,
   QueueStatus,
@@ -30,7 +30,7 @@ import { TxExecutionRequest } from "@aztec/stdlib/tx"
 interface AccountCreateModalContextProps {
   showAccountCreateModal: () => void
   registerEmailInBackground: (
-    obsidionAccount: ObsidionAccountWithSecretKey,
+    obsidionAccount: ObsidionAccount,
     processedJwt: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
@@ -121,7 +121,7 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
 
   const registerEmailInBackground = useCallback(
     async (
-      obsidionAccount: ObsidionAccountWithSecretKey,
+      obsidionAccount: ObsidionAccount,
       processedJwt: JwtInput,
       preEmailHash: bigint,
       subHash: bigint,
