@@ -373,7 +373,8 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     return new ChonkProofWithPublicInputs(frFields);
   }
 
-  public async computeGateCountForCircuit(bytecode: Buffer): Promise<number> {
+  public async computeGateCountForCircuit(bytecode: Buffer, _circuitName?: string): Promise<number> {
+    await this.ensureCRSInitialized();
     const packedSteps = new Encoder({ useRecords: false }).pack([
       {
         functionName: 'gates',
@@ -383,7 +384,9 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
       },
     ]);
     const countsBuf = await this.api.acirGatesAztecClient(packedSteps);
-    const counts = parseBigEndianU32Array(countsBuf);
-    return counts[0] ?? 0;
+    // Buffer format from C++: [4-byte byte_length][4-byte gate_count]
+    // Parse both u32 values and return the second one (actual gate count)
+    const counts = parseBigEndianU32Array(new Uint8Array(countsBuf));
+    return counts[1] ?? 0;
   }
 }

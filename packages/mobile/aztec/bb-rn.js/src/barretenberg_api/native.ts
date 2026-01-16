@@ -309,7 +309,11 @@ export class BarretenbergApiNative {
   }
 
   async acirGatesAztecClient(ivcInputsBuf: Uint8Array): Promise<Uint8Array> {
-    const gatesAB = await bbrn.chonkGates(toAB(ivcInputsBuf.buffer));
+    // IMPORTANT: Create a copy to ensure we pass only the actual data, not the entire underlying buffer.
+    // The msgpack Encoder may return a Uint8Array view into a larger reused buffer, so passing
+    // .buffer directly would include stale/garbage data outside the view's bounds.
+    const inputCopy = new Uint8Array(ivcInputsBuf);
+    const gatesAB = await bbrn.chonkGates(inputCopy.buffer);
     return new Uint8Array(gatesAB);
   }
 

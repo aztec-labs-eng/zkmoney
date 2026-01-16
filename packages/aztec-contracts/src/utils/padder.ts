@@ -5,26 +5,9 @@ import { assert } from "ts-essentials"
 export type Witness = (Fr | number)[]
 
 export function padWitness(witness: Witness): Witness {
-  console.log("[padWitness] ═══════════════════════════════════════════")
-  console.log("[padWitness] Input witness length:", witness.length)
-  
-  // Check for undefined values in the witness
-  for (let i = 0; i < witness.length; i++) {
-    const val = witness[i]
-    if (val === undefined) {
-      console.error("[padWitness] UNDEFINED value at index:", i)
-    } else if (val === null) {
-      console.error("[padWitness] NULL value at index:", i)
-    }
-  }
-  
   if (witness.length < MAX_WITNESS_LEN) {
-    console.log("[padWitness] Padding from", witness.length, "to", MAX_WITNESS_LEN)
     witness = [...witness, ...new Array<Fr>(MAX_WITNESS_LEN - witness.length).fill(Fr.ZERO)]
   }
-  
-  console.log("[padWitness] Final witness length:", witness.length)
-  console.log("[padWitness] ═══════════════════════════════════════════")
   return witness
 }
 

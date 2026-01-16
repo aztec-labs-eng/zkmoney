@@ -352,7 +352,9 @@ export class PrivateKernelExecutionProver {
       this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);
       chonkProof = proofWithPublicInputs.removePublicInputs();
     } else {
-      chonkProof = ChonkProof.random();
+      // Use empty() instead of random() to avoid Buffer polyfill issue on React Native
+      // where subarray() returns Uint8Array instead of Buffer
+      chonkProof = ChonkProof.empty();
     }
 
     return {
