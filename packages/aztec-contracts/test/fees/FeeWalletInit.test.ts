@@ -1,18 +1,22 @@
 import { FeeWallet } from "../../../backend/fees/src/wallet/FeeWallet"
 import { it, describe, expect } from "vitest"
 import {
+  AUTH_TYPE,
+  ContractService,
+  CONTRACT_SERVICE_VERSION,
   createEcdsaK256AuthenticatorService,
   DEFAULT_CONTRACTS,
+  FPCService,
   getSponsoredFPCInstance,
+  NodeContractServiceStorage,
   ObsidionAccountContract,
   ObsidionFeeJuicePaymentMethod,
-  TokenContract,
 } from "../../src/index.js"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { createAuthenticator } from "../account/utils.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { deployToken } from "../utils/index.js"
+import { deployToken, setupAdditionalPXE } from "../utils/index.js"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -27,9 +31,12 @@ const TOKEN_AMOUNT = 1000000000000000000000000n
 describe("Fee Wallet Initialization", () => {
   let feeWallet: FeeWallet
   let ecdsaK256AuthAddress: AztecAddress
+  let ecdsaK256ModuleInstance: ContractInstanceWithAddress
+  let ecdsaK256ModuleArtifact: ContractArtifact
   let sponsoredFPCAddress: AztecAddress
   let FPCInstance: ContractInstanceWithAddress
   let FPCArtifact: ContractArtifact
+  let contractService: any // Using 'any' due to dist/src module type mismatch
 
   it(" initialize the fee wallet", async () => {
     feeWallet = FeeWallet.getInstance()
@@ -82,11 +89,17 @@ describe("Fee Wallet Initialization", () => {
   })
 
   // Disappointingly, this only works with one pxe running, cannot create multiple pxe instances and test this.
-  it.skip(" deploys the authenticator contract and publishes ObsidionAccount class", async () => {
+  it(" deploys the authenticator contract and publishes ObsidionAccount class", async () => {
+    contractService = feeWallet.getContractService()
+    expect(contractService).toBeDefined()
+
     // TODO: should we make this a method on the FeeWallet class?
     const ecdsaK256Service = createEcdsaK256AuthenticatorService(
       feeWallet.getWallet() as any,
       feeWallet.getDeployerAccount(),
+      undefined, // address
+      undefined, // browserStorage
+      contractService as any, // pass FeeWallet's ContractService instance (cast needed due to dist/src module split)
     )
     const deployOption = {
       from: feeWallet.getDeployerAccount().getAddress(),
@@ -102,6 +115,20 @@ describe("Fee Wallet Initialization", () => {
     const ecdsaAuthenticatorContract = await ecdsaK256Service.deployModule(deployOption)
     expect(ecdsaAuthenticatorContract).toBeDefined()
     ecdsaK256AuthAddress = ecdsaAuthenticatorContract!.address
+
+    // Capture the ECDSA module instance and artifact for registration on other PXEs
+    ecdsaK256ModuleInstance = (await feeWallet
+      .getWallet()
+      .pxe.getContractInstance(ecdsaK256AuthAddress))!
+    ecdsaK256ModuleArtifact = await feeWallet
+      .getContractService()
+      .getArtifactForContract(DEFAULT_CONTRACTS.ecdsaK256Module)
+
+    //set the address in the contract service
+    await contractService.setContractAddress(
+      DEFAULT_CONTRACTS.ecdsaK256Module,
+      ecdsaK256AuthAddress,
+    )
 
     //deploy an obsidion account class
     const accountArtifact = await feeWallet
@@ -127,78 +154,88 @@ describe("Fee Wallet Initialization", () => {
 
     console.log("ecdsaSigningKey: ", ecdsaSigningKey)
     expect(ecdsaSigningKey).toBeDefined()
+  })
+
+  it(" in a new pxe, users can create account and deploy token", async () => {
+    // Create a truly separate PXE with its own storage
+    const userSetup = await setupAdditionalPXE(feeWallet.getWallet().node)
+    const userWallet = userSetup.wallet
+
+    // Create a new ContractService for the user's PXE
+    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+    const userStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+    const userContractService = ContractService.getInstance(
+      userStorage,
+      userWallet.node,
+      userWallet.pxe,
+      "sandbox",
+      {
+        useHardcodedArtifact: isLocalArtifact,
+        useLocalArtifactForToken: isLocalArtifact,
+      },
+    )
+
+    // Set the already-deployed ecdsaK256Module address in the user's ContractService
+    await userContractService.setContractAddress(
+      DEFAULT_CONTRACTS.ecdsaK256Module,
+      ecdsaK256AuthAddress,
+    )
+
+    // Register the ECDSA K256 module contract on user's PXE
+    await userWallet.pxe.registerContract({
+      instance: ecdsaK256ModuleInstance,
+      artifact: ecdsaK256ModuleArtifact,
+    })
+
+    // Register FeeWallet's SponsoredFPC on the user's PXE
+    // (FPCInstance and FPCArtifact are captured from the previous test)
+    await userWallet.pxe.registerContract({
+      instance: FPCInstance,
+      artifact: FPCArtifact,
+    })
+
+    // Set the sponsorFPC address (used for default payment method)
+    await userContractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
+
+    // Initialize FPCService for the user's wallet
+    FPCService.getInstance(userWallet, userContractService)
+
+    const ecdsaK256Service = createEcdsaK256AuthenticatorService(
+      userWallet,
+      undefined, // no deployer, already deployed
+      ecdsaK256AuthAddress, // pass the deployed address
+      undefined,
+      userContractService,
+    )
+    userWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
 
     const secretKey = Fr.random()
-    const obsidionAccount = await feeWallet
-      .getWallet()
-      .createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
+    const ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
+    console.log("secretKey: ", secretKey.toString())
 
-    const contractMetadata = await feeWallet
-      .getWallet()
-      .pxe.getContractMetadata(obsidionAccount.getAddress())
-    console.log("contractMetadata after creation: ", contractMetadata)
-    expect(contractMetadata.isContractPublished).toBe(false)
-    expect(contractMetadata.isContractInitialized).toBe(false)
+    // Create obsidion account - pass the user's ContractService
+    const obsidionAccount = await userWallet.createObsidionAccount(
+      secretKey,
+      ecdsaAuthWitnessProvider,
+      undefined,
+      // userContractService,
+    )
+    expect(obsidionAccount).toBeDefined()
 
-    //register the obsidion account in fee wallet pxe as sender
-    await feeWallet.getWallet().pxe.registerSender(obsidionAccount.getAddress())
+    const options = await userWallet.getDefaultPaymentOptions(obsidionAccount.getAddress())
+    console.log("options: ", options)
 
-    const paymentMethod = await feeWallet
-      .getWallet()
-      .getDefaultPaymentOptions(feeWallet.getDeployerAccount().getAddress())
-
-    //deploy the token with fee wallet
     const token = await deployToken(
-      feeWallet.getWallet(),
-      feeWallet.getDeployerAccount().getAddress(),
-      feeWallet.getDeployerAccount().getAddress(),
+      userWallet,
+      obsidionAccount.getAddress(),
+      obsidionAccount.getAddress(),
       TOKEN_AMOUNT,
       undefined,
       "Test Token",
       "TT",
       18n,
-      paymentMethod,
+      options,
     )
     expect(token).toBeDefined()
-    const tokenContract = token.contract as TokenContract
-
-    //send tokens to the obsidion account
-    const sendTx = await tokenContract
-      .withWallet(feeWallet.getWallet())
-      .methods.transfer_private_to_private(
-        feeWallet.getDeployerAccount().getAddress(),
-        obsidionAccount.getAddress(),
-        TOKEN_AMOUNT,
-        0,
-      )
-      .send(paymentMethod)
-      .wait()
-    console.log("sendTx: ", sendTx)
-    expect(sendTx.status).toBe(TxStatus.SUCCESS)
-
-    const balanceBefore = await tokenContract
-      .withWallet(feeWallet.getWallet())
-      .methods.balance_of_private(obsidionAccount.getAddress())
-      .simulate({ from: obsidionAccount.getAddress() })
-    console.log("balanceBefore: ", balanceBefore)
-
-    // obsidionwallet payment method
-    const paymentOptions = await feeWallet
-      .getWallet()
-      .getDefaultPaymentOptions(obsidionAccount.getAddress())
-
-    //send tokens to the obsidion account
-    const sendTx2 = await tokenContract
-      .withWallet(feeWallet.getWallet())
-      .methods.transfer_private_to_private(
-        obsidionAccount.getAddress(),
-        feeWallet.getDeployerAccount().getAddress(),
-        1000n,
-        0,
-      )
-      .send(paymentOptions)
-      .wait()
-    console.log("sendTx2: ", sendTx2)
-    expect(sendTx2.status).toBe(TxStatus.SUCCESS)
   })
 })

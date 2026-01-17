@@ -6,6 +6,7 @@ import { profile, shouldProfile } from "../../test/utils/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
+  FeeJuiceBridgingService,
   FPC,
   FPCPaymentType,
   FPCService,
@@ -392,47 +393,104 @@ describe("Normal FPC contract deployment", () => {
 
   describe("deploying multiple FPC contracts", () => {
     it("should deploy the USDC FPC contract", async () => {
+      // this is a full e2e flow of using a private fpc to pay for transaction
+
+      //deploy usdc token
+      const usdc = await deployToken(
+        wallet,
+        deployerAccount.getAddress(),
+        recipientAccount.getAddress(),
+        INITIAL_BALANCE,
+        undefined,
+        "USDC",
+        "USDC",
+        18n,
+        options,
+      )
+      expect(usdc).toBeDefined()
+
+      //deploy usdc fpc
+      const usdcFPC = await fpcService.deployFPC(
+        usdc.contract.address,
+        recipientAccount.getAddress(),
+        FPCPaymentType.USDC,
+        options,
+      )
+      expect(usdcFPC).toBeDefined()
+
+      fpcService = FPCService.getInstance(wallet, contractService)
+
+      const l1Client = FeeJuiceBridgingService.createL1ClientFromMnemonic(
+        MNEMONIC,
+        0,
+        L1_RPC_URL,
+        L1_CHAIN_ID.LOCAL,
+      )
+
+      //fund usdc fpc with fee juice
+      // Initialize bridging service
+      const feebridgingService = FeeJuiceBridgingService.getInstance(
+        wallet,
+        l1Client,
+        L1_RPC_URL,
+        L1_CHAIN_ID.LOCAL,
+      )
+
+      //bridge fee juice to usdc fpc
+      const bridgeResult = await feebridgingService.bridgeAndClaim(
+        FEE_JUICE_AMOUNT,
+        usdcFPC.address,
+        recipientAccount.getAddress(),
+        true,
+        undefined,
+        recipientAccount,
+      )
+      expect(bridgeResult).toBeDefined()
+
+      //check the balance of the fpc
+      const fpcBalance = await feebridgingService.getL2Balance(
+        usdcFPC.address,
+        recipientAccount.getAddress(),
+      )
+      expect(fpcBalance).toBe(FEE_JUICE_AMOUNT)
+
+      //send transaction with this fpc as the payment method
       const sendoptions = await fpcService.createFeePaymentMethod(
         Visibility.PRIVATE,
         FPCPaymentType.USDC,
         recipientAccount.getAddress(),
       )
 
-      //deploy usdc token
-      const usdc = await deployToken(
-        wallet,
-        recipientAccount.getAddress(),
-        recipientAccount.getAddress(),
-        INITIAL_BALANCE,
-        undefined,
-        "USDC",
-        "USDC",
-        18n,
-        sendoptions,
-      )
-      expect(usdc).toBeDefined()
-    })
+      const transferMethod = usdc.contract
+        .withWallet(wallet)
+        .methods.transfer_private_to_public(
+          recipientAccount.getAddress(),
+          recipientAccount.getAddress(),
+          TRANSFER_AMOUNT,
+          0,
+        )
+        .send(sendoptions)
+        .wait()
+      expect(transferMethod).toBeDefined()
 
-    it("should deploy the EURC FPC contract using a public fee payment method", async () => {
-      const sendoptions = await fpcService.createFeePaymentMethod(
+      //now a public to public transfer
+      const publicPayment = await fpcService.createFeePaymentMethod(
         Visibility.PUBLIC,
         FPCPaymentType.USDC,
         recipientAccount.getAddress(),
       )
 
-      //deploy eurc token
-      const eurc = await deployToken(
-        wallet,
-        recipientAccount.getAddress(),
-        recipientAccount.getAddress(),
-        INITIAL_BALANCE,
-        undefined,
-        "EURC",
-        "EURC",
-        18n,
-        sendoptions,
-      )
-      expect(eurc).toBeDefined()
+      const publicTransferMethod = usdc.contract
+        .withWallet(wallet)
+        .methods.transfer_public_to_public(
+          recipientAccount.getAddress(),
+          deployerAccount.getAddress(),
+          TRANSFER_AMOUNT,
+          0,
+        )
+        .send(publicPayment)
+        .wait()
+      expect(publicTransferMethod).toBeDefined()
     })
   })
 })

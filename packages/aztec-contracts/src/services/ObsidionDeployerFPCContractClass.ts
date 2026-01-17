@@ -10,7 +10,6 @@ import { Fr, GrumpkinScalar } from "@aztec/aztec.js/fields"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
-import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/fpcDeployer.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ContractService } from "./contractService/ContractService.js"
 import { DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "./contractService/constants.js"
@@ -158,6 +157,7 @@ async function _getObsidionDeployerFPCWallet(
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<BaseAccount> {
+  const secretKey = getSecretKey()
   const contractService = ContractService.getInstance()
 
   if (!address || !signingPrivateKey) {
@@ -202,7 +202,7 @@ async function _getObsidionDeployerFPCWallet(
       )
     }
     completeAddress = await CompleteAddress.fromSecretKeyAndInstance(
-      Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+      Fr.fromString(secretKey),
       contractInstance,
     )
   }
@@ -217,4 +217,13 @@ async function _getObsidionDeployerFPCWallet(
 
   obsidionDeployerFPCAccount = new BaseAccount(accInterface)
   return obsidionDeployerFPCAccount
+}
+
+function getSecretKey(): string {
+  const secretKey = process.env.OBSIDION_DEPLOYER_FPC_SECRET_KEY
+  // if not found, throw exception
+  if (!secretKey) {
+    throw new Error("OBSIDION_DEPLOYER_FPC_SECRET_KEY environment variable not set")
+  }
+  return secretKey
 }

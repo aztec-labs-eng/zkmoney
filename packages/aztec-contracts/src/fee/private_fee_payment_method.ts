@@ -82,27 +82,8 @@ export class PrivateFeePaymentMethod implements FeePaymentMethod {
           skipFeeEnforcement: true,
         })
         .then((simulationResult: any) => {
-          const privateReturnValues = simulationResult.getPrivateReturnValues()
-
-          if (!privateReturnValues) {
-            throw new Error("getPrivateReturnValues() returned null or undefined")
-          }
-
-          if (!privateReturnValues.nested || privateReturnValues.nested.length === 0) {
-            throw new Error("privateReturnValues.nested is empty or undefined")
-          }
-          // When called through an account entrypoint, return values are at nested[1]
-          // (nested[0] is the account entrypoint itself)
-          // Try nested[1] first, fallback to nested[0] if needed
-          const rawReturnValues =
-            privateReturnValues.nested[1]?.values || privateReturnValues.nested[0]?.values
-
-          if (!rawReturnValues) {
-            throw new Error("rawReturnValues is null or undefined at both nested[0] and nested[1]")
-          }
-          const decoded = decodeFromAbi(abi.returnTypes, rawReturnValues)
-
-          return decoded
+          const rawReturnValues = simulationResult.getPrivateReturnValues().nested[0].values
+          return decodeFromAbi(abi.returnTypes, rawReturnValues!)
         })
         .catch((error: any) => {
           console.error("Error in getAsset simulation: ", error)

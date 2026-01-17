@@ -264,6 +264,8 @@ export class FPCService {
    * @returns Sponsored fee payment method
    */
   async createSponsoredFeePaymentMethod(sender: AztecAddress): Promise<SendInteractionOptions> {
+    // The assumption here is that the sponsor fpc has already been registered in the client,
+    // this avoids having to register it here everytime a transaction is made.
     const fpcAddress = await this.contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
     if (!fpcAddress) {
       throw new Error("Sponsored FPC address not found")

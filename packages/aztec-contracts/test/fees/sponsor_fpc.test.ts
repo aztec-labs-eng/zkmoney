@@ -1,18 +1,10 @@
 // Deployment Test for the Sponsor FPC contract
 
-import { ObsidionDeployerFPCContractClass } from "../../src/services/ObsidionDeployerFPCContractClass.js"
-import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import {
-  createAccountWithoutSecretKey,
-  deployToken,
-  getTokenArtifact,
-  setupTest,
-} from "../utils/helper.js"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { beforeAll, it, describe, expect } from "vitest"
+import { deployToken, setupTest } from "../utils/helper.js"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
-  DEFAULT_CONTRACTS,
-  FEE_MULTIPLIER,
   FPC,
   L1_CHAIN_ID,
   ObsidionFeeJuicePaymentMethod,

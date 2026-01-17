@@ -24,12 +24,6 @@ import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { getStubAccountContractArtifact, createStubAccount } from "@aztec/accounts/stub/lazy"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  ObsidionAuthenticatorService,
-} from "../services/index.js"
-import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { AUTH_TYPE } from "../utils/types.js"
 
 export type CreateObsidionAccountWalletOptions = {

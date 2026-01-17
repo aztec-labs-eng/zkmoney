@@ -76,23 +76,41 @@ export class PublicFeePaymentMethod implements FeePaymentMethod {
           skipFeeEnforcement: true,
         })
         .then((simulationResult: any) => {
-          const privateReturnValues = simulationResult.getPrivateReturnValues()
-          if (!privateReturnValues) {
-            throw new Error("getPrivateReturnValues() returned null or undefined")
-          }
-          if (!privateReturnValues.nested || privateReturnValues.nested.length === 0) {
-            throw new Error("privateReturnValues.nested is empty or undefined")
-          }
-          // When called through an account entrypoint, return values are at nested[1]
-          // (nested[0] is the account entrypoint itself)
-          // Try nested[1] first, fallback to nested[0] if needed
-          const rawReturnValues =
-            privateReturnValues.nested[1]?.values || privateReturnValues.nested[0]?.values
-          if (!rawReturnValues) {
-            throw new Error("rawReturnValues is null or undefined at both nested[0] and nested[1]")
-          }
-          const decoded = decodeFromAbi(abi.returnTypes, rawReturnValues)
-          return decoded
+          // const privateReturnValues = simulationResult.getPrivateReturnValues()
+          // console.log("privateReturnValues: public: ", JSON.stringify(privateReturnValues, null, 2))
+          // console.log(
+          //   "privateReturnValues.nested: public: ",
+          //   JSON.stringify(privateReturnValues.nested, null, 2),
+          // )
+          // if (!privateReturnValues) {
+          //   throw new Error("getPrivateReturnValues() returned null or undefined")
+          // }
+          // if (!privateReturnValues.nested || privateReturnValues.nested.length === 0) {
+          //   throw new Error("privateReturnValues.nested is empty or undefined")
+          // }
+          // // When called through an account entrypoint, return values are at nested[1]
+          // // (nested[0] is the account entrypoint itself)
+          // // Try nested[1] first, fallback to nested[0] if needed
+          // const rawReturnValues =
+          //   privateReturnValues.nested[1]?.values || privateReturnValues.nested[0]?.values
+          // console.log("rawReturnValues: public: ", JSON.stringify(rawReturnValues, null, 2))
+          // if (!rawReturnValues) {
+          //   throw new Error("rawReturnValues is null or undefined at both nested[0] and nested[1]")
+          // }
+
+          // for now i am going to keep the commented code above included, the reason for this is the whole
+          // thing is flaky, sometimes nested[0]?.value is null, this throws an exception.
+          // however, when logged i have never experienced this to be the case ( it being null ), so i am not sure
+          // what is causing this flakyness.
+
+          // It would be nice if the return for rawReturnValues, was checked before decodeFromABI is called.
+          // maybe it is a race condition?
+          // const rawReturnValues = privateReturnValues.nested[0].values
+          // const decoded = decodeFromAbi(abi.returnTypes, rawReturnValues)
+          // return decoded
+
+          const rawReturnValues = simulationResult.getPrivateReturnValues().nested[0].values
+          return decodeFromAbi(abi.returnTypes, rawReturnValues!)
         })
         .catch((error: any) => {
           console.error("Error in getAsset simulation: ", error)

@@ -52,7 +52,7 @@ export class AutoShielderService {
    */
   async deployModule(admin: AztecAddress, options?: DeployOptions): Promise<AutoShielderContract> {
     const sendOpts =
-      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
+      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress()))
 
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.autoShielder,

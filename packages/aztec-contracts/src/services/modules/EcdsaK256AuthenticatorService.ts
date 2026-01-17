@@ -25,7 +25,7 @@ export interface IEcdsaK256AuthenticatorServiceStorage {
 }
 
 export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorService {
-  private contractService: ContractService = ContractService.getInstance()
+  private contractService: ContractService
   private wallet: ObsidionWallet
   private deployer: BaseAccount | null
   private ecdsaK256ModuleAddress: AztecAddress | undefined
@@ -37,7 +37,9 @@ export class EcdsaK256AuthenticatorService implements ObsidionAuthenticatorServi
     storage: IEcdsaK256AuthenticatorServiceStorage,
     deployer?: BaseAccount,
     address?: AztecAddress,
+    contractService?: ContractService, // included in the constructor to be explicit
   ) {
+    this.contractService = contractService ?? ContractService.getInstance()
     this.deployer = deployer ?? null
     this.wallet = wallet
     this.storage = storage
@@ -353,10 +355,17 @@ export const createEcdsaK256AuthenticatorService = (
   deployer?: BaseAccount,
   address?: AztecAddress,
   browserStorage?: IEcdsaK256AuthenticatorServiceStorage,
+  contractService?: ContractService,
 ) => {
   const hasWindow = typeof window !== "undefined"
   if (hasWindow && browserStorage) {
-    return new EcdsaK256AuthenticatorService(wallet, browserStorage, deployer, address)
+    return new EcdsaK256AuthenticatorService(
+      wallet,
+      browserStorage,
+      deployer,
+      address,
+      contractService,
+    )
   } else if (hasWindow && !browserStorage) {
     throw new Error("EcdsaK256AuthenticatorServiceStorage not provided")
   } else if (!hasWindow && browserStorage) {
@@ -367,6 +376,7 @@ export const createEcdsaK256AuthenticatorService = (
       new EcdsaK256AuthenticatorServiceStorageNode(),
       deployer,
       address,
+      contractService,
     )
   }
 }

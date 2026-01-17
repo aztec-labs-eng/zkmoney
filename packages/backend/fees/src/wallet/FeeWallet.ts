@@ -6,7 +6,6 @@ import { AccountManager } from "@aztec/aztec.js/wallet"
 import {
   NodeContractServiceStorage,
   TESTNET_TIMEOUT,
-  OBSIDION_DEPLOYER_SECRET_KEY,
   ObsidionDeployerFPCContractClass,
   ContractService,
   FPCService,
@@ -23,6 +22,11 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 export const SANDBOX_URL = "http://localhost:8080"
 
 const logger = createLogger("FeeWallet")
+
+const SECRET_KEY = process.env.OBSIDION_DEPLOYER_SECRET_KEY
+if (!SECRET_KEY) {
+  throw new Error("OBSIDION_DEPLOYER_SECRET_KEY environment variable is not set")
+}
 
 /**
  * FeeWallet - A dedicated wallet service for deploying and managing FPCs
@@ -157,7 +161,7 @@ export class FeeWallet {
       return this.deployMethod
     }
 
-    this.secretKey = Fr.fromHexString(OBSIDION_DEPLOYER_SECRET_KEY)
+    this.secretKey = Fr.fromHexString(SECRET_KEY!)
     if (!this.signingKey) {
       this.signingKey = Fq.random()
     }
