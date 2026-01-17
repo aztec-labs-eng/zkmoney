@@ -1,0 +1,58 @@
+{
+  "authenticator_interface-Authenticator.json": {
+    "contractName": "Authenticator",
+    "hash": "090aee00c87cfa46e07d2138adfee832416482478f23594d4591bd4723514d37"
+  },
+  "ecdsa_k256_authenticator-EcdsaK256Module.json": {
+    "contractName": "EcdsaK256Module",
+    "hash": "3d7fd3eb323f19ad987bb2919b03aa7f1f1937a2c526a801460f71ee0eeb9b4b"
+  },
+  "webauthn_authenticator-WebauthnModule.json": {
+    "contractName": "WebauthnModule",
+    "hash": "fbe73429de546910e31b2967cc388d4d6cac65ec955344453ea15c468c30130a"
+  },
+  "dev_authenticator-DevModule.json": {
+    "contractName": "DevModule",
+    "hash": "614300f8fcf5ed1bf402574bfcafb7616b7697d22097748bc904fefa927d512a"
+  },
+  "mpk_jwt_recovery_module-MpkJwtRecoveryModule.json": {
+    "contractName": "MpkJwtRecoveryModule",
+    "hash": "31d3e4acb44c3282742a9e75a92be348e43a2ee8c16d4d99d6feef27480ffb45"
+  },
+  "auto_shielder-AutoShielder.json": {
+    "contractName": "AutoShielder",
+    "hash": "a9214223a3b74a50f03e909b7d7899f3efb89a749f52efef4baf857ac88af8ed"
+  },
+  "obsidion_account-ObsidionAccount.json": {
+    "contractName": "ObsidionAccount",
+    "hash": "86b86e642bffb8b37886120ede876ada7674198366ca595de04684f34370cf0a"
+  },
+  "dripper-Dripper.json": {
+    "contractName": "Dripper",
+    "hash": "8c5bcfc88b73180f947c0793ab4336ee016cabcf826ede50f4c0bda037cbde0d"
+  },
+  "deposit_contract-Deposit.json": {
+    "contractName": "Deposit",
+    "hash": "3a69da9468bc75fd0d0b00bc4355f918d8a1ba5c00c643ff641dcfde53c09702"
+  },
+  "email_registry-EmailRegistry.json": {
+    "contractName": "EmailRegistry",
+    "hash": "f587681ae942719b9763f69419a27416c674a80c3c242fbe34b9df2996da93c1"
+  },
+  "identity_registry-IdentityRegistry.json": {
+    "contractName": "IdentityRegistry",
+    "hash": "3071bb92cee9ecfedba99bc0d0f0c26f3496dd5efa3060cc2e3e78b52271169c"
+  },
+  "send_to_email-SendToEmail.json": {
+    "contractName": "SendToEmail",
+    "hash": "6230d1fd1fc69780533218a9aeedea3a6cfa671c0340547a66b20d500c967e8b"
+  },
+  "obsidion_deployer_fpc-ObsidionDeployerFPC.json": {
+    "contractName": "ObsidionDeployerFPC",
+    "hash": "8b30c8d89a492848e8ea2cd3c3eea4b25206fac47cbdefd47216c468bd5c9bb6"
+  },
+  "token_contract-Token.json": {
+    "contractName": "Token",
+    "hash": "3102c29e0319441469cbaf4f2e67e89c21ebbf120db4d30e35ea99e1e1316fda"
+  }
+}

@@ -43,9 +43,11 @@ export async function deployAccountWithFeePayload(
   salt: Salt,
   feePaymentMethod: SponsoredFeePaymentMethod,
 ) {
-  const deployPayload = await wallet.getDeployPayloadPromise(secretKey, salt)
+  const deployPayload = await wallet.getDeployPayloadPromise(secretKey)
 
-  if (!deployPayload) throw new Error("Deploy payload is undefined")
+  if (!deployPayload) {
+    return
+  }
   console.log(
     "Deploy payload calls:",
     deployPayload.calls.map((c) => c.name),

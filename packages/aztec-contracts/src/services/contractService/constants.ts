@@ -1,3 +1,5 @@
+import type { ContractName } from "./types.js"
+
 export const CONTRACT_SERVICE_VERSION = "0.5.0"
 export const networks = ["testnet", "sandbox"]
 
@@ -8,13 +10,18 @@ export const DEFAULT_CONTRACTS = {
   devModule: "devModule",
   ecdsaK256Module: "ecdsaK256Module",
   mpkJwtRecoveryModule: "mpkJwtRecoveryModule",
+  autoShielder: "autoShielder",
   emailRegistry: "emailRegistry",
   identityRegistry: "identityRegistry",
   WETH: "WETH",
   DAI: "DAI",
   USDC: "USDC",
   tokenDripper: "tokenDripper",
-  accountEscrow: "accountEscrow",
+  sendToEmail: "sendToEmail",
+  sponsorFPC: "sponsorFPC",
+  fpcContract: "fpcContract",
+  fpcUSDContract: "fpcUSDContract",
+  fpcEURContract: "fpcEURContract", // Just have this as an example
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -24,16 +31,45 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.devModule,
   DEFAULT_CONTRACTS.ecdsaK256Module,
   DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
+  DEFAULT_CONTRACTS.autoShielder,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.WETH,
   DEFAULT_CONTRACTS.DAI,
   DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.tokenDripper,
-  DEFAULT_CONTRACTS.accountEscrow,
+  DEFAULT_CONTRACTS.sendToEmail,
+  DEFAULT_CONTRACTS.sponsorFPC,
+  DEFAULT_CONTRACTS.fpcContract,
+  DEFAULT_CONTRACTS.fpcUSDContract,
+  DEFAULT_CONTRACTS.fpcEURContract,
 ] as const
 
 export const MYSC_CONTRACTS_DATA = {
   obsidionDeployerFPCSigningKey: "obsidionDeployerFPCSigningKey",
   burnerContract: "burnerContract",
 } as const
+/**
+ * FPC Payment Types - specifies which FPC contract to use for fee payments
+ */
+export enum FPCPaymentType {
+  USDC = "USDC",
+  EURC = "EURC",
+  SPONSOR_FPC = "sponsorFPC",
+}
+
+/**
+ * Maps FPC payment type to the corresponding contract name
+ */
+export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
+  switch (paymentType) {
+    case FPCPaymentType.USDC:
+      return DEFAULT_CONTRACTS.fpcUSDContract
+    case FPCPaymentType.EURC:
+      return DEFAULT_CONTRACTS.fpcEURContract
+    case FPCPaymentType.SPONSOR_FPC:
+      return DEFAULT_CONTRACTS.sponsorFPC
+    default:
+      throw new Error(`Unknown FPC payment type: ${paymentType}`)
+  }
+}

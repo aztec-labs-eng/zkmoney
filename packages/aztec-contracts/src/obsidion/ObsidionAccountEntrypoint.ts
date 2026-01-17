@@ -25,21 +25,51 @@ export const DEFAULT_VERSION = 1
 const INTENT_HASHES_LEN = 4
 
 /**
- * Entrypoint type based on conditions:
- * - !isEntrypointWithIntent && !isLazy => entrypoint
- * - !isEntrypointWithIntent && isLazy => entrypoint_lazy
- * - isEntrypointWithIntent && !isLazy => entrypoint_with_intent
- * - isEntrypointWithIntent && isLazy => entrypoint_with_intent_lazy
+ * Entrypoint types after nuke-lazy refactor:
+ * - entrypoint: Normal tx for initialized accounts
+ * - entrypoint_with_intent: Normal tx with authwit support
+ * - entrypoint_setup: First tx that initializes account
+ * - entrypoint_setup_with_intent: First tx with authwit support
  */
 type EntrypointType =
   | "entrypoint"
-  | "entrypoint_lazy"
   | "entrypoint_with_intent"
-  | "entrypoint_with_intent_lazy"
+  | "entrypoint_setup"
+  | "entrypoint_setup_with_intent"
+
+/**
+ * Setup parameters for entrypoint_setup.
+ * Contains authenticator address and pubkey to install.
+ */
+export interface SetupParams {
+  authenticatorAddress: AztecAddress
+  pubkeyX: Buffer // 32 bytes
+  pubkeyY: Buffer // 32 bytes
+}
+
+/**
+ * Extended options for createTxExecutionRequest.
+ * Adds isSetup flag and optional setupParams.
+ */
+export interface ObsidionEntrypointOptions extends DefaultAccountEntrypointOptions {
+  /**
+   * Whether this is a setup transaction (first tx for uninitialized account).
+   * Determined by account via getIsInitializedCached().
+   */
+  isSetup: boolean
+
+  /**
+   * Setup parameters for entrypoint_setup (only needed when isSetup=true).
+   * Contains authenticator address and pubkey to install.
+   */
+  setupParams?: SetupParams
+}
 
 /**
  * Implementation for an entrypoint interface that follows the default entrypoint signature
  * for an account, which accepts an AppPayload and a FeePayload as defined in noir-libs/aztec-noir/src/entrypoint module
+ *
+ * Simplified after nuke-lazy: isSetup and setupParams passed directly in options.
  */
 export class ObsidionAccountEntrypoint implements EntrypointInterface {
   constructor(
@@ -53,17 +83,19 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     this.authenticator = authenticator
   }
 
+  /**
+   * Create tx execution request.
+   *
+   * @param exec - Execution payload with calls
+   * @param gasSettings - Gas settings
+   * @param options - Options including isSetup flag and optional setupParams
+   */
   async createTxExecutionRequest(
     exec: ExecutionPayload,
     gasSettings: GasSettings,
-    options: DefaultAccountEntrypointOptions,
+    options: ObsidionEntrypointOptions,
   ): Promise<TxExecutionRequest> {
-    // Get validation mode from authenticator
-    const validationMode = this.authenticator.getValidationMode()
-    const isLazy = validationMode.isLazy
-
-    // Note: Setup calls (deploy, enable authenticator, install pubkey) are now
-    // executed as a separate transaction in switchAuthenticator(), not injected here
+    const { isSetup, setupParams } = options
 
     // Initial request with calls, authWitnesses and capsules
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
@@ -75,7 +107,6 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     // Global tx options
     const { cancellable, txNonce, feePaymentMethodOptions } = options
-    console.log("[ObsidionAccountEntrypoint] txNonce: ", txNonce?.toString())
 
     // Encode the calls for the app
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
@@ -84,17 +115,14 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const appEncodedCallsHash = await appEncodedCalls.hash()
 
     // Determine entrypoint type based on conditions
-    const isEntrypointWithIntent = authWitnesses.length > 0
-    const entrypointType = this.getEntrypointType(isEntrypointWithIntent, isLazy)
-
-    console.log("[ObsidionAccountEntrypoint] isEntrypointWithIntent:", isEntrypointWithIntent)
-    console.log("[ObsidionAccountEntrypoint] entrypointType:", entrypointType)
+    const hasIntents = authWitnesses.length > 0
+    const entrypointType = this.getEntrypointType(hasIntents, isSetup)
 
     let payloadHash: Fr
     let entrypointHashedArgs: HashedValues
     let abi: FunctionAbi
 
-    if (isEntrypointWithIntent) {
+    if (hasIntents) {
       const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
       const intentHashes = [
         ...rawIntentHashes,
@@ -102,30 +130,38 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       ]
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
-      entrypointHashedArgs = await HashedValues.fromArgs(
-        encodeArguments(abi, [
-          appEncodedCalls,
-          feePaymentMethodOptions,
-          intentHashes,
-          !!cancellable,
-        ]),
+      const abiArgs = this.buildArgsWithIntent(
+        appEncodedCalls,
+        feePaymentMethodOptions,
+        intentHashes,
+        !!cancellable,
+        isSetup,
+        setupParams,
       )
+
+      entrypointHashedArgs = await HashedValues.fromArgs(encodeArguments(abi, abiArgs))
 
       // Capsule format: [app_hash, intent0, intent1, intent2, intent3]
       capsules.push(
         new Capsule(this.address, new Fr(CAPSULE_SLOT), [appEncodedCallsHash, ...intentHashes]),
       )
 
-      // Payload hash includes lazy validation flag at index 0
+      // Payload hash binds the tx app call hash and the intent hashes into one signature challenge.
       payloadHash = await poseidon2HashWithSeparator(
         [appEncodedCallsHash, ...intentHashes],
         GeneratorIndex.COMBINED_PAYLOAD,
       )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
-      entrypointHashedArgs = await HashedValues.fromArgs(
-        encodeArguments(abi, [appEncodedCalls, feePaymentMethodOptions, !!cancellable]),
+      const abiArgs = this.buildArgs(
+        appEncodedCalls,
+        feePaymentMethodOptions,
+        !!cancellable,
+        isSetup,
+        setupParams,
       )
+
+      entrypointHashedArgs = await HashedValues.fromArgs(encodeArguments(abi, abiArgs))
 
       payloadHash = appEncodedCallsHash
     }
@@ -153,52 +189,124 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   }
 
   /**
-   * Determine the entrypoint type based on conditions
+   * Build args for non-intent entrypoints
    */
-  private getEntrypointType(isEntrypointWithIntent: boolean, isLazy: boolean): EntrypointType {
-    if (!isEntrypointWithIntent && !isLazy) {
-      return "entrypoint"
-    } else if (!isEntrypointWithIntent && isLazy) {
-      return "entrypoint_lazy"
-    } else if (isEntrypointWithIntent && !isLazy) {
-      return "entrypoint_with_intent"
-    } else {
-      return "entrypoint_with_intent_lazy"
+  private buildArgs(
+    appEncodedCalls: EncodedAppEntrypointCalls,
+    feePaymentMethodOptions: any,
+    cancellable: boolean,
+    isSetup: boolean,
+    setupParams?: SetupParams,
+  ): any[] {
+    const baseArgs = [appEncodedCalls, feePaymentMethodOptions, cancellable]
+
+    if (isSetup) {
+      if (!setupParams) {
+        throw new Error("Setup params required for setup tx but not provided.")
+      }
+      // entrypoint_setup: (app_payload, fee_payment_method, cancellable, authenticator_address, pub_key_x, pub_key_y)
+      return [
+        ...baseArgs,
+        setupParams.authenticatorAddress,
+        Array.from(setupParams.pubkeyX),
+        Array.from(setupParams.pubkeyY),
+      ]
     }
+
+    // entrypoint: (app_payload, fee_payment_method, cancellable)
+    return baseArgs
   }
 
   /**
-   * Get the ABI for entrypoint or entrypoint_lazy
-   * Both have the same signature: (app_payload, fee_payment_method, cancellable)
+   * Build args for intent entrypoints
+   */
+  private buildArgsWithIntent(
+    appEncodedCalls: EncodedAppEntrypointCalls,
+    feePaymentMethodOptions: any,
+    intentHashes: Fr[],
+    cancellable: boolean,
+    isSetup: boolean,
+    setupParams?: SetupParams,
+  ): any[] {
+    const baseArgs = [appEncodedCalls, feePaymentMethodOptions, intentHashes, cancellable]
+
+    if (isSetup) {
+      if (!setupParams) {
+        throw new Error("Setup params required for setup tx but not provided.")
+      }
+      // entrypoint_setup_with_intent: (app_payload, fee_payment_method, intent_hashes, cancellable, authenticator_address, pub_key_x, pub_key_y)
+      return [
+        ...baseArgs,
+        setupParams.authenticatorAddress,
+        Array.from(setupParams.pubkeyX),
+        Array.from(setupParams.pubkeyY),
+      ]
+    }
+
+    // entrypoint_with_intent: (app_payload, fee_payment_method, intent_hashes, cancellable)
+    return baseArgs
+  }
+
+  /**
+   * Determine the entrypoint type based on conditions
+   */
+  private getEntrypointType(hasIntents: boolean, isSetup: boolean): EntrypointType {
+    if (isSetup) {
+      return hasIntents ? "entrypoint_setup_with_intent" : "entrypoint_setup"
+    }
+    return hasIntents ? "entrypoint_with_intent" : "entrypoint"
+  }
+
+  /**
+   * Get the ABI for entrypoint or entrypoint_setup
    */
   private getEntrypointAbi(entrypointType: EntrypointType): FunctionAbi {
-    const name = entrypointType === "entrypoint_lazy" ? "entrypoint_lazy" : "entrypoint"
+    const isSetup = entrypointType === "entrypoint_setup"
+    const name = entrypointType
     console.log("getEntrypointAbi: ", name)
+
+    const parameters = isSetup
+      ? [
+          APP_PAYLOAD_PARAM,
+          FEE_PAYMENT_METHOD_PARAM,
+          CANCELLABLE_PARAM,
+          AUTHENTICATOR_ADDRESS_PARAM,
+          PUB_KEY_X_PARAM,
+          PUB_KEY_Y_PARAM,
+        ]
+      : [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM]
+
     return {
       name,
       ...BASE_ABI_PROPS,
-      parameters: [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, CANCELLABLE_PARAM],
+      parameters,
     } as unknown as FunctionAbi
   }
 
   /**
-   * Get the ABI for entrypoint_with_intent or entrypoint_with_intent_lazy
-   * Both have the same signature: (app_payload, fee_payment_method, intent_hashes, cancellable)
+   * Get the ABI for entrypoint_with_intent or entrypoint_setup_with_intent
    */
   private getEntrypointWithIntentAbi(entrypointType: EntrypointType): FunctionAbi {
-    const name =
-      entrypointType === "entrypoint_with_intent_lazy"
-        ? "entrypoint_with_intent_lazy"
-        : "entrypoint_with_intent"
+    const isSetup = entrypointType === "entrypoint_setup_with_intent"
+    const name = entrypointType
+    console.log("getEntrypointWithIntentAbi: ", name)
+
+    const parameters = isSetup
+      ? [
+          APP_PAYLOAD_PARAM,
+          FEE_PAYMENT_METHOD_PARAM,
+          INTENT_HASHES_PARAM,
+          CANCELLABLE_PARAM,
+          AUTHENTICATOR_ADDRESS_PARAM,
+          PUB_KEY_X_PARAM,
+          PUB_KEY_Y_PARAM,
+        ]
+      : [APP_PAYLOAD_PARAM, FEE_PAYMENT_METHOD_PARAM, INTENT_HASHES_PARAM, CANCELLABLE_PARAM]
+
     return {
       name,
       ...BASE_ABI_PROPS,
-      parameters: [
-        APP_PAYLOAD_PARAM,
-        FEE_PAYMENT_METHOD_PARAM,
-        INTENT_HASHES_PARAM,
-        CANCELLABLE_PARAM,
-      ],
+      parameters,
     } as unknown as FunctionAbi
   }
 }
@@ -257,6 +365,25 @@ const INTENT_HASHES_PARAM = {
 const CANCELLABLE_PARAM = {
   name: "cancellable",
   type: { kind: "boolean" },
+} as const
+
+const AUTHENTICATOR_ADDRESS_PARAM = {
+  name: "authenticator_address",
+  type: {
+    kind: "struct",
+    path: "aztec::protocol_types::address::AztecAddress",
+    fields: [{ name: "inner", type: { kind: "field" } }],
+  },
+} as const
+
+const PUB_KEY_X_PARAM = {
+  name: "pub_key_x",
+  type: { kind: "array", length: 32, type: { kind: "integer", sign: "unsigned", width: 8 } },
+} as const
+
+const PUB_KEY_Y_PARAM = {
+  name: "pub_key_y",
+  type: { kind: "array", length: 32, type: { kind: "integer", sign: "unsigned", width: 8 } },
 } as const
 
 const BASE_ABI_PROPS = {

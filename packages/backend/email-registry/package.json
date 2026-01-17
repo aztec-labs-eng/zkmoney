@@ -1,38 +1,40 @@
+
 {
-  "name": "email-registry",
-  "module": "app.ts",
-  "type": "module",
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "dev": "tsc --watch",
-    "start": "tsx app.ts",
-    "test": "vitest run",
-    "test:watch": "vitest"
-  },
-  "devDependencies": {
-    "@types/bun": "latest",
-    "@types/cors": "^2.8.17",
-    "@types/express": "^5.0.0",
-    "@types/node-cron": "^3.0.11",
-    "@types/supertest": "^6.0.3",
-    "supertest": "^7.1.4",
-    "vitest": "^1.6.1"
-  },
-  "peerDependencies": {
-    "typescript": "5.7.3"
-  },
-  "dependencies": {
-    "@aztec/aztec.js": "3.0.0-devnet.20251212",
-    "@aztec/stdlib": "3.0.0-devnet.20251212",
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.7",
-    "express": "^4.21.2",
-    "express-rate-limit": "^7.1.5",
-    "ky": "^1.7.5",
-    "mailgun.js": "11.1.0",
-    "node-cron": "^3.0.3",
-    "ox": "^0.1.1",
-    "ts-essentials": "^10.0.4",
-    "tsx": "^4.19.3"
+    "name": "email-registry",
+    "module": "app.ts",
+    "type": "module",
+    "scripts": {
+      "build": "tsc -p tsconfig.build.json",
+      "dev": "tsc --watch",
+      "start": "tsx app.ts",
+      "test": "vitest run",
+      "test:watch": "vitest"
+    },
+    "devDependencies": {
+      "@types/bun": "latest",
+      "@types/cors": "^2.8.17",
+      "@types/express": "^5.0.0",
+      "@types/node-cron": "^3.0.11",
+      "@types/supertest": "^6.0.3",
+      "supertest": "^7.1.4",
+      "vitest": "^1.6.1"
+    },
+    "peerDependencies": {
+      "typescript": "5.7.3"
+    },
+    "dependencies": {
+      "@aztec/aztec.js": "3.0.0-devnet.20251212",
+      "@aztec/stdlib": "3.0.0-devnet.20251212",
+      "cors": "^2.8.5",
+      "dotenv": "^16.4.7",
+      "express": "^4.21.2",
+      "express-rate-limit": "^7.1.5",
+      "ky": "^1.7.5",
+      "mailgun.js": "11.1.0",
+      "node-cron": "^3.0.3",
+      "ox": "^0.1.1",
+      "ts-essentials": "^10.0.4",
+      "tsx": "^4.19.3"
+    }
   }
-}
+  
