@@ -1,9 +1,11 @@
+import "../../test/setup.js"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import EscrowStore from "../../escrowStore"
 import router from "../mailgun"
 import { clearRateLimitStore } from "../../utils/mailHelper"
 import express from "express"
 import request from "supertest"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
 
 const EXPECTED_ESCROW_CLASS_ID =
   "0x0ddf1c242bff5569ca9b18f6614a72695f4dae166cda4ad9b61b64af8b80ff28"
@@ -14,39 +16,49 @@ const VALID_TX_HASH = "0x" + "1".repeat(64)
 const VALID_SENDER_ADDRESS = "0x" + "1".repeat(64)
 const VALID_TOKEN_ADDRESS = "0x" + "2".repeat(64)
 
-// Mock the Aztec Node client
+// Create a shared mock object that will be returned by createAztecNodeClient
 const mockAztecNode = {
   getTxReceipt: vi.fn(),
   getContract: vi.fn(),
 }
 
-// Mock the PayToEmailService
-vi.mock("@aztec/aztec.js", () => ({
-  createAztecNodeClient: () => mockAztecNode,
+// Mock @aztec/aztec.js subpath exports
+vi.mock("@aztec/aztec.js/node", () => ({
+  createAztecNodeClient: vi.fn(),
+  AztecNode: {},
+}))
+
+vi.mock("@aztec/aztec.js/fields", () => ({
+  Fr: {
+    fromString: (str: string) => str,
+  },
+}))
+
+// Mock @aztec/stdlib subpath exports (the actual imports used by the code)
+vi.mock("@aztec/stdlib/tx", () => ({
   TxStatus: {
     SUCCESS: "success",
     PENDING: "pending",
     FAILED: "failed",
   },
-  Fr: {
-    fromString: (str: string) => str,
-  },
   TxHash: {
     fromString: (str: string) => ({ toString: () => str }),
   },
+}))
+
+vi.mock("@aztec/stdlib/keys", () => ({
   deriveKeys: vi.fn().mockResolvedValue({
     publicKeys: {
       hash: vi.fn().mockReturnValue("mockedPublicKeysHash"),
     },
   }),
+  computeAddress: vi.fn().mockResolvedValue("mockedEscrowAddress"),
+}))
+
+vi.mock("@aztec/stdlib/aztec-address", () => ({
   AztecAddress: {
     fromString: (str: string) => ({ toString: () => str }),
   },
-}))
-
-// Mock @aztec/stdlib/keys
-vi.mock("@aztec/stdlib/keys", () => ({
-  computeAddress: vi.fn().mockResolvedValue("mockedEscrowAddress"),
 }))
 
 // Mock the EscrowStore
@@ -65,11 +77,15 @@ const mockMailgunClient = {
   },
 }
 
-vi.mock("mailgun.js", () => ({
-  default: vi.fn().mockImplementation(() => ({
+vi.mock("mailgun.js", () => {
+  const MockMailgun = vi.fn().mockImplementation(() => ({
     client: vi.fn().mockReturnValue(mockMailgunClient),
-  })),
-}))
+  }))
+  return {
+    default: MockMailgun,
+    __esModule: true,
+  }
+})
 
 // Helper function to clear rate limits
 const clearRateLimits = () => {
@@ -82,6 +98,8 @@ describe("Mailgun Route Security Tests", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     clearRateLimits()
+    // Configure the mock to return our mockAztecNode
+    vi.mocked(createAztecNodeClient).mockReturnValue(mockAztecNode as any)
     app = express()
     app.use(express.json())
     app.use("/api/mailgun", router)
@@ -132,27 +150,19 @@ describe("Mailgun Route Security Tests", () => {
   })
 
   it("should reject invalid contract class ID", async () => {
+    // Set production mode to enable class ID validation
+    const originalEnv = process.env.NODE_ENV
+    process.env.NODE_ENV = "production"
+
     mockAztecNode.getTxReceipt.mockResolvedValue({
       status: "success",
     })
 
-    // Mock all contracts to return valid contracts first (for sender/token validation)
-    mockAztecNode.getContract.mockImplementation((address) => {
-      const addressStr = address.toString()
-      if (addressStr === VALID_SENDER_ADDRESS) {
-        return Promise.resolve({
-          currentContractClassId: "0xinvalid", // Invalid sender class ID
-        })
-      } else if (addressStr === VALID_TOKEN_ADDRESS) {
-        return Promise.resolve({
-          currentContractClassId: EXPECTED_TOKEN_CLASS_ID,
-        })
-      } else {
-        // Escrow contract
-        return Promise.resolve({
-          currentContractClassId: "0xinvalid",
-        })
-      }
+    // Mock token to return invalid class ID
+    mockAztecNode.getContract.mockImplementation(() => {
+      return Promise.resolve({
+        currentContractClassId: "0xinvalid", // Invalid class ID
+      })
     })
 
     const response = await request(app)
@@ -163,9 +173,12 @@ describe("Mailgun Route Security Tests", () => {
         txHash: VALID_TX_HASH,
       })
 
+    // Restore original environment
+    process.env.NODE_ENV = originalEnv
+
     expect(response.status).toBe(400)
-    // Should fail on escrow contract validation (happens after sender/token validation)
-    expect(response.body.error).toBe("Contract class ID does not match expected class ID")
+    // Should fail on token contract validation (class ID check only runs in production)
+    expect(response.body.error).toBe("Token contract has invalid class ID")
     expect(mockMailgunClient.messages.create).not.toHaveBeenCalled()
   })
 
@@ -591,7 +604,7 @@ describe("Mailgun Route Additional Security Tests", () => {
         })
 
       expect(response.status).toBe(400)
-      expect(response.body.error).toBe("Sender contract not found")
+      expect(response.body.error).toBe("Token contract not found")
     })
   })
 
@@ -699,7 +712,8 @@ describe("Mailgun Route Additional Security Tests", () => {
       expect(response.body.error).toBe("Invalid token address format")
     })
 
-    it("should reject non-existent sender contract", async () => {
+    //account contracts are no longer publically deployed
+    it.skip("should reject non-existent sender contract", async () => {
       mockAztecNode.getTxReceipt.mockResolvedValue({
         status: "success",
       })
