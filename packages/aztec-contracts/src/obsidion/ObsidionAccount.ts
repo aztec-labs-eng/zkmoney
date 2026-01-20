@@ -208,7 +208,7 @@ export class ObsidionAccount implements Account {
    */
   public async switchAuthenticator(
     authenticator: ObsidionAuthenticatorInterface,
-    options: SendInteractionOptions,
+    options?: SendInteractionOptions,
   ): Promise<TxHash | undefined> {
     // Check if account is initialized (uses cache)
     const isInitialized = await this.getIsInitializedCached()
@@ -275,7 +275,10 @@ export class ObsidionAccount implements Account {
         )
 
         if (setupPayload) {
-          const tx = await this.sendTxWithFee(setupPayload, options.fee?.paymentMethod)
+          // Get fee payment method from options or use default
+          const sendOptions =
+            options ?? (await this.wallet.getDefaultSendOptions(this.getAddress()))
+          const tx = await this.sendTxWithFee(setupPayload, sendOptions.fee?.paymentMethod)
           txHash = tx.txHash
         }
       }

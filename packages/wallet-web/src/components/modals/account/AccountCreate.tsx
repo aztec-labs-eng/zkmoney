@@ -203,15 +203,12 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
       try {
         // Register email and wait for transaction hash
         setStatus("Registering email...")
-        const emailRegistry = await emailRegistryService.getEmailRegistry()
+        const emailRegistry = await emailRegistryService.getEmailRegistryContract()
         if (!emailRegistry) {
           throw new Error("Email registry not found")
         }
 
-        const sendOptions = await obsidionWallet.getDefaultPaymentOptions(
-          obsidionAccount.getAddress(),
-          false,
-        )
+        const sendOptions = await obsidionWallet.getDefaultSendOptions(obsidionAccount.getAddress())
 
         const options = {
           cancellable: false,
@@ -220,9 +217,8 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
           isSetup: false,
         }
 
-        const executionPayload = await emailRegistry
-          .withWallet(obsidionWallet)
-          .methods.add_email(encodeJwtInput(currentEmailParams.processedJwt))
+        const executionPayload = await emailRegistry.methods
+          .add_email(encodeJwtInput(currentEmailParams.processedJwt))
           .request(sendOptions)
 
         const gasSettings = GasSettings.default({

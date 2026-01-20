@@ -2,7 +2,14 @@ import { useCallback } from "react"
 import { assert } from "ts-essentials"
 import { TokenStorage, TransactionService, getEstTime } from "../backend"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
-import { ContractName, ContractService, TokenService, QueueStatus, Token } from "@obsidion/sdk"
+import {
+  ContractName,
+  ContractService,
+  TokenService,
+  QueueStatus,
+  Token,
+  Visibility,
+} from "@obsidion/sdk"
 import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
 
 export function useFaucet(tokenService: TokenService | null) {
@@ -41,7 +48,7 @@ export function useFaucet(tokenService: TokenService | null) {
           decimals: asset.decimals,
         }
 
-        const result = await tokenService.dripToken(token, asset.amount, false)
+        const result = await tokenService.dripToken(address, asset.amount, Visibility.PRIVATE)
         const txHash = (await result.txHash).toString()
 
         await TokenStorage.get().addToken(token)

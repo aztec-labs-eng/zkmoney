@@ -304,7 +304,7 @@ function InitializeAppContent({ children }: { children: React.ReactNode }) {
   //         )
 
   //         // const paymentMethod = await getPaymentOptions(obsidionDeployer.getAddress(), true)
-  //         const paymentMethod = await obsidionWallet.getDefaultPaymentOptions(
+  //         const paymentMethod = await obsidionWallet.getDefaultSendOptions(
   //           obsidionDeployer.getAddress(),
   //           true,
   //         )

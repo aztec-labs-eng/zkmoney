@@ -40,6 +40,10 @@ export class EcdsaK256AuthenticatorService
     this.storage = storage
   }
 
+  private async getModuleContract(address?: AztecAddress): Promise<EcdsaK256ModuleContract> {
+    return (await this.getContract(address)) as EcdsaK256ModuleContract
+  }
+
   /**
    * Deploy a new ECDSA K256 module contract.
    * Returns the deployed contract instance.
@@ -137,7 +141,7 @@ export class EcdsaK256AuthenticatorService
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint> {
     try {
-      const contract = (await this.getContract(authenticatorAddress)) as EcdsaK256ModuleContract
+      const contract = await this.getModuleContract(authenticatorAddress)
 
       const result = await contract.methods.get_latest_pubkey_index(accountAddress).simulate({
         from: accountAddress,
@@ -173,7 +177,7 @@ export class EcdsaK256AuthenticatorService
     console.log("[EcdsaK256AuthenticatorService] Getting pubkey index for account:")
 
     try {
-      const contract = (await this.getContract(authenticatorAddress)) as EcdsaK256ModuleContract
+      const contract = await this.getModuleContract(authenticatorAddress)
 
       // Convert pubkey bytes to bigint arrays
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
@@ -222,7 +226,7 @@ export class EcdsaK256AuthenticatorService
     pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
-    const contract = (await this.getContract(authenticatorAddress)) as EcdsaK256ModuleContract
+    const contract = await this.getModuleContract(authenticatorAddress)
 
     // Convert pubkey bytes to Fr arrays
     const xArray = Array.from(pubkeyX).map((b) => BigInt(b))

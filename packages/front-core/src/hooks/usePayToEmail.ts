@@ -81,7 +81,6 @@ export const usePayToEmail = () => {
         const service = new PayToEmailService(
           obsidionWallet,
           obsidionAccount,
-          obsidionWallet.node,
           tokenService,
           emailRegistryAddress,
         )
@@ -230,7 +229,7 @@ export const usePayToEmail = () => {
           amount,
           selectedAsset,
           email,
-          await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+          await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
         )
 
         // Get transaction hash and update the existing transaction record
@@ -259,7 +258,7 @@ export const usePayToEmail = () => {
           email,
           amount,
           selectedAsset,
-          await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+          await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
         )
 
         // Get the initial result data
@@ -331,7 +330,6 @@ export const usePayToEmail = () => {
     partialAddress: string,
     tokenAddress: string,
     jwt: JwtInput,
-    emailRegistryAddress: AztecAddress,
   ): Promise<EmailClaimResult> => {
     if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
@@ -356,7 +354,7 @@ export const usePayToEmail = () => {
         tokenAddress,
         jwt,
         obsidionAccount,
-        await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+        await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
       )
       const txHash = (await result.txHash).toString()
 
@@ -425,7 +423,7 @@ export const usePayToEmail = () => {
         escrowSecret,
         partialAddress,
         obsidionAccount,
-        await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+        await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
       )
       const txHash = (await result.txHash).toString()
 

@@ -174,7 +174,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
   useEffect(() => {
     const getEmailRegistryAddress = async () => {
       if (!emailRegistryService) return
-      const address = emailRegistryService.emailRegistryAddress
+      const address = await emailRegistryService.getContractAddress()
       if (!address) return
       setEmailRegistryAddress(address)
     }
@@ -232,20 +232,14 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
                   preEmailHash,
                   subHash,
                   obsidionAccount,
-                  await obsidionWallet?.getDefaultPaymentOptions(
-                    obsidionAccount.getAddress(),
-                    false,
-                  ),
+                  await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
                 )
               : await emailRegistryService.registerEmail(
                   input,
                   preEmailHash,
                   subHash,
                   obsidionAccount,
-                  await obsidionWallet?.getDefaultPaymentOptions(
-                    obsidionAccount.getAddress(),
-                    false,
-                  ),
+                  await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
                 )
 
           // Create transaction record and update hash
@@ -345,7 +339,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
           const txResult = await emailRegistryService.removeEmailWithProof(
             input,
             obsidionAccount,
-            await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+            await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
           )
 
           // Create transaction record
@@ -420,7 +414,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
           const txResult = await emailRegistryService.removeEmail(
             email,
             obsidionAccount,
-            await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+            await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
           )
 
           // Create transaction record and update hash

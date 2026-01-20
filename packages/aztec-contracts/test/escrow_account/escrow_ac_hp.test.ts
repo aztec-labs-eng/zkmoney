@@ -2,13 +2,10 @@
 //for the happy path, i will need to deploy the email registry to get the jwk_id and aud_hash in there first.
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import path from "path"
 import {
   SendToEmailContract,
   EmailRegistryContract,
-  getSponsoredFeePaymentMethod,
   ContractService,
   TokenContract,
   DEFAULT_CONTRACTS,
@@ -16,20 +13,8 @@ import {
   encodeJwtInput,
   prepareJwtFromGoogle,
 } from "../../src"
-import {
-  SANDBOX_URL,
-  setupFetchInterceptor,
-  restoreFetch,
-  generateJwks,
-  generateJwt,
-  loadKeyPairs,
-  calculateTotalGates,
-  createAccount,
-  createAztecNode,
-  deployToken,
-  getContractService,
-} from "../utils"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { restoreFetch, calculateTotalGates, deployToken } from "../utils"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { PublicKeyRegistry } from "../../src/email"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -37,17 +22,18 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Fr } from "@aztec/aztec.js/fields"
 import { deriveKeys } from "@aztec/stdlib/keys"
-import { BatchCall, SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { BatchCall } from "@aztec/aztec.js/contracts"
 import { createLogger } from "@aztec/foundation/log"
 import { setupTest } from "../utils/helper.js"
 import { PXE } from "@aztec/pxe/server"
-
-const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
-const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
-
-// pnpm test test/email/emailRegistry.test.ts
+import {
+  GOOGLE_CLIENT_ID,
+  BACKEND_URL,
+  DEFAULT_MINT_AMOUNT,
+  createJwtPayload,
+  createSecondJwtPayload,
+  setupJwtMocking,
+} from "./utils"
 
 describe("Account Escrow Contract Happy Path", () => {
   let wallet: ObsidionWalletTest
@@ -62,37 +48,28 @@ describe("Account Escrow Contract Happy Path", () => {
   let processedJwt: any
   let processedJwt2: any
   let preEmailHash1: bigint
-  let preEmailHash2: bigint
-  let subHash: bigint
-  let subHash2: bigint
   let sender: BaseAccount
   let receiver: BaseAccount
   let token: TokenContract
   let logger = createLogger("escrow_ac_hp")
   let mint_amount: bigint
-  let feePaymentMethod: SponsoredFeePaymentMethod
+  let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let escrowContract: SendToEmailContract
   let send_amount: bigint
   let contractService: ContractService
   let node: AztecNode
-  let deployOptions: SendInteractionOptions
 
-  // let wallets: AccountWalletWithSecretKey[]
-  const MONEY = 1000000000000000000000000000n
-  const tokenType = "USDC"
+  const MONEY = DEFAULT_MINT_AMOUNT
 
   beforeAll(async () => {
-    // JWT to sign
-
     const {
       node: _node,
       pxe: _pxe,
       wallet: _wallet,
       accounts: _accounts,
       contractService: _contractService,
-      feePaymentMethod: _feePaymentMethod,
-      deployOptions: _deployOptions,
-    } = await setupTest(false)
+      sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
+    } = await setupTest()
 
     node = _node
     pxe = _pxe
@@ -101,49 +78,19 @@ describe("Account Escrow Contract Happy Path", () => {
     sender = _accounts[1]
     receiver = _accounts[2]
     contractService = _contractService
-    feePaymentMethod = _feePaymentMethod
-    deployOptions = _deployOptions
+    sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
-    const now = Math.floor(Date.now() / 1000)
-    const jwtPayload1 = {
-      iat: now,
-      exp: now + 86400,
-      azp: "123456789-abc123.apps.googleusercontent.com",
-      picture: "https://obsidion.xyz/obsidion-logo.png",
-      jti: "abcdef123456789abcdef123456789abcdef1234",
-      iss: "https://accounts.google.com",
-      email_verified: true,
-      sub: "123456789",
-      aud: GOOGLE_CLIENT_ID,
-      email: "johnny@obsidion.xyz",
-      name: "Johnny Silverhand",
-      family_name: "Silverhand",
-      given_name: "Johnny",
-      nonce: "42",
-    }
+    // Setup JWT payloads
+    const jwtPayload1 = createJwtPayload()
+    const jwtPayload2 = createSecondJwtPayload(jwtPayload1)
 
-    const jwtPayload2 = {
-      ...jwtPayload1,
-      nonce: "69",
-      email: "goober@gmail.com",
-    }
+    // Setup JWT mocking and generate tokens
+    const { jwt: generatedJwt, keyPairs } = setupJwtMocking(jwtPayload1)
+    jwt = generatedJwt
 
-    // Load keypairs and JWKS
-    const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
-    const keyPairs = loadKeyPairs(keyFilePath)
-    const jwks = generateJwks(keyPairs)
-    // Use the first key pair for signing
-    const signingKeyPair = keyPairs[0]
-    // Generate JWT tokens
-    jwt = generateJwt(jwtPayload1, signingKeyPair)
-    jwt2 = generateJwt(jwtPayload2, signingKeyPair)
-
-    // Set up the fetch interceptor to intercept the google certs request
-    setupFetchInterceptor({
-      shouldIntercept: (url) => url === "https://www.googleapis.com/oauth2/v3/certs",
-      mockResponse: jwks,
-      statusCode: 200,
-    })
+    // Generate second JWT with same keypair
+    const { generateJwt } = await import("../utils")
+    jwt2 = generateJwt(jwtPayload2, keyPairs[0])
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
@@ -155,7 +102,6 @@ describe("Account Escrow Contract Happy Path", () => {
       GOOGLE_CLIENT_ID,
       networkID.toString(),
     )
-    // await emailRegistryService.initialize()
     emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
     // Update Google public keys using the service
@@ -167,10 +113,7 @@ describe("Account Escrow Contract Happy Path", () => {
     const Jwt2 = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
     processedJwt = processedJwt1.input
     preEmailHash1 = processedJwt1.emailHash
-    subHash = processedJwt1.subHash
     processedJwt2 = Jwt2.input
-    preEmailHash2 = Jwt2.emailHash
-    subHash2 = Jwt2.subHash
 
     const { contract: tokenContract } = await deployToken(
       wallet,
@@ -181,22 +124,20 @@ describe("Account Escrow Contract Happy Path", () => {
       "Banana",
       "BAN",
       18n,
-      deployOptions,
+      { from: deployer.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
     )
     token = tokenContract as TokenContract
 
     //mint tokens to the sender
     mint_amount = 1000000n
-    const mintToSenderTx = await token
-      .withWallet(wallet)
-      .methods.mint_to_private(sender.getAddress(), mint_amount)
-      .send({ from: deployer.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+    await token.methods
+      .mint_to_private(sender.getAddress(), mint_amount)
+      .send({ from: deployer.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
       .wait()
 
     //check the balance of the sender
-    const senderBalance = await token
-      .withWallet(wallet)
-      .methods.balance_of_private(sender.getAddress())
+    const senderBalance = await token.methods
+      .balance_of_private(sender.getAddress())
       .simulate({ from: deployer.getAddress() })
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(mint_amount)
@@ -250,13 +191,12 @@ describe("Account Escrow Contract Happy Path", () => {
 
     // Batch the deployment and transfer together
     await new BatchCall(wallet, [deployMethod, transferMethod])
-      .send({ from: sender.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+      .send({ from: sender.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
       .wait()
 
     // Check the balance of the sender
-    const senderBalance = await token
-      .withWallet(wallet)
-      .methods.balance_of_private(sender.getAddress())
+    const senderBalance = await token.methods
+      .balance_of_private(sender.getAddress())
       .simulate({ from: sender.getAddress() })
 
     console.log("senderBalance", senderBalance)
@@ -264,14 +204,11 @@ describe("Account Escrow Contract Happy Path", () => {
   })
 
   it("wrong person claim first, fails", async () => {
-    //new acocunt
-
     //claim
     await expect(
-      escrowContract
-        .withWallet(wallet)
-        .methods.claim(encodeJwtInput(processedJwt2))
-        .send({ from: deployer.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+      escrowContract.methods
+        .claim(encodeJwtInput(processedJwt2))
+        .send({ from: deployer.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
         .wait(),
     ).rejects.toThrow(
       "Assertion failed: Incorrect Email to Claim Payment 'note.emailhash == emailhash",
@@ -282,28 +219,25 @@ describe("Account Escrow Contract Happy Path", () => {
     //this is all in the same pxe so we do not need to register the contract again
 
     //claim profile
-    const claimProfile = await escrowContract
-      .withWallet(wallet)
-      .methods.claim(encodeJwtInput(processedJwt))
+    const claimProfile = await escrowContract.methods
+      .claim(encodeJwtInput(processedJwt))
       .profile({ from: receiver.getAddress(), profileMode: "gates" })
-    console.log("claimProfile", claimProfile)
+
     const claimTotalGates = calculateTotalGates(claimProfile)
     console.log("Claim total gates:", claimTotalGates)
 
     //receiver calls the claim method
-    const claimMethod = await escrowContract
-      .withWallet(wallet)
-      .methods.claim(encodeJwtInput(processedJwt))
-      .send({ from: receiver.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+    const claimMethod = await escrowContract.methods
+      .claim(encodeJwtInput(processedJwt))
+      .send({ from: receiver.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
       .wait()
     expect(claimMethod).toBeDefined()
 
     console.log("claimMethod", claimMethod)
 
     //check the balance of the receiver
-    const receiverBalance = await token
-      .withWallet(wallet)
-      .methods.balance_of_private(receiver.getAddress())
+    const receiverBalance = await token.methods
+      .balance_of_private(receiver.getAddress())
       .simulate({ from: receiver.getAddress() })
     console.log("receiverBalance", receiverBalance)
     expect(receiverBalance).toBe(send_amount)
@@ -312,10 +246,9 @@ describe("Account Escrow Contract Happy Path", () => {
   it("cannot claim again", async () => {
     //claim profile
     await expect(
-      escrowContract
-        .withWallet(wallet)
-        .methods.claim(encodeJwtInput(processedJwt))
-        .send({ from: receiver.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+      escrowContract.methods
+        .claim(encodeJwtInput(processedJwt))
+        .send({ from: receiver.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
         .wait(),
       // ).rejects.toThrow("Assertion failed: Balance too low 'subtracted > 0")
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
@@ -324,33 +257,29 @@ describe("Account Escrow Contract Happy Path", () => {
 
   it.skip("refund the money to the sender", async () => {
     //sender balance before refund
-    const senderBalanceBeforeRefund = await token
-      .withWallet(wallet)
-      .methods.balance_of_private(sender.getAddress())
+    const senderBalanceBeforeRefund = await token.methods
+      .balance_of_private(sender.getAddress())
       .simulate({ from: sender.getAddress() })
     console.log("senderBalanceBeforeRefund", senderBalanceBeforeRefund)
 
     //profile the refund
-    const refundProfile = await escrowContract
-      .withWallet(wallet)
-      .methods.refund_deposit()
+    const refundProfile = await escrowContract.methods
+      .refund_deposit()
       .profile({ from: sender.getAddress(), profileMode: "gates" })
     console.log("refundProfile", refundProfile)
     const refundTotalGates = calculateTotalGates(refundProfile)
     console.log("Refund total gates:", refundTotalGates)
 
     //refund the money to the sender
-    const refundMethod = await escrowContract
-      .withWallet(wallet)
-      .methods.refund_deposit()
-      .send({ from: sender.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+    const refundMethod = await escrowContract.methods
+      .refund_deposit()
+      .send({ from: sender.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
       .wait()
     expect(refundMethod).toBeDefined()
 
     //check the balance of the sender
-    const senderBalance = await token
-      .withWallet(wallet)
-      .methods.balance_of_private(sender.getAddress())
+    const senderBalance = await token.methods
+      .balance_of_private(sender.getAddress())
       .simulate({ from: sender.getAddress() })
     console.log("senderBalance", senderBalance)
     expect(senderBalance).toBe(senderBalanceBeforeRefund + send_amount)
@@ -359,10 +288,9 @@ describe("Account Escrow Contract Happy Path", () => {
   it.skip("cannot refund again", async () => {
     //profile the refund
     await expect(
-      escrowContract
-        .withWallet(wallet)
-        .methods.refund_deposit()
-        .send({ from: sender.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+      escrowContract.methods
+        .refund_deposit()
+        .send({ from: sender.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })
@@ -370,10 +298,9 @@ describe("Account Escrow Contract Happy Path", () => {
   it.skip("cannot claim after refund", async () => {
     //claim profile
     await expect(
-      escrowContract
-        .withWallet(wallet)
-        .methods.claim(processedJwt)
-        .send({ from: sender.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+      escrowContract.methods
+        .claim(processedJwt)
+        .send({ from: sender.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
         .wait(),
     ).rejects.toThrow("Failed to get a note 'self.is_some()'")
   })

@@ -4,11 +4,12 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
 import type { ObsidionAccount } from "../../obsidion/index.js"
 import { MODULE_ID } from "../../utils/types.js"
+import { ServiceBase } from "../ServiceBase.js"
 
 /**
  * Domain separator for token shielder key computation.
@@ -30,17 +31,16 @@ const TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR = 0x6c513c0a // keccak256("AutoShielde
  *
  * This service is safe to share across multiple accounts.
  */
-export class AutoShielderService {
-  private contractService: ContractService = ContractService.getInstance()
-  private moduleAddress: AztecAddress | undefined
-  private moduleContract: AutoShielderContract | undefined
+export class AutoShielderService extends ServiceBase {
+  private deployer: BaseAccount
 
-  constructor(
-    private wallet: ObsidionWallet,
-    private deployer: BaseAccount,
-    moduleAddress?: AztecAddress,
-  ) {
-    this.moduleAddress = moduleAddress
+  constructor(wallet: ObsidionWallet, deployer: BaseAccount, moduleAddress?: AztecAddress) {
+    super(DEFAULT_CONTRACTS.autoShielder, wallet, moduleAddress)
+    this.deployer = deployer
+  }
+
+  private async getModuleContract(): Promise<AutoShielderContract> {
+    return (await this.getContract()) as AutoShielderContract
   }
 
   /**
@@ -51,61 +51,8 @@ export class AutoShielderService {
    * @returns Deployed AutoShielder contract instance
    */
   async deployModule(admin: AztecAddress, options?: DeployOptions): Promise<AutoShielderContract> {
-    const sendOpts =
-      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.autoShielder,
-    )
-
-    const contract = (
-      await AutoShielderContract.deploy(this.wallet, artifact, admin).send(sendOpts).wait()
-    ).contract
-
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.autoShielder, contract.address)
-
-    this.moduleAddress = contract.address
-    this.moduleContract = contract
-    return contract
-  }
-
-  /**
-   * Get the module address.
-   *
-   * @throws Error if module address not set (call deployModule first)
-   */
-  async getModuleAddress(): Promise<AztecAddress> {
-    if (!this.moduleAddress) {
-      throw new Error("AutoShielderService: module address not set (deployModule first)")
-    }
-
-    const contract = await this.contractService.getContract(
-      DEFAULT_CONTRACTS.autoShielder,
-      this.wallet,
-    )
-    if (!contract.address) {
-      throw new Error("Failed to get AutoShielderContract address")
-    }
-
-    this.moduleAddress = contract.address
-    return this.moduleAddress
-  }
-
-  /**
-   * Get the module contract instance (lazy loaded).
-   */
-  async getModuleContract(): Promise<AutoShielderContract> {
-    if (this.moduleContract) return this.moduleContract
-
-    this.moduleContract = (await this.contractService.getContract(
-      DEFAULT_CONTRACTS.autoShielder,
-      this.wallet,
-    )) as AutoShielderContract
-
-    if (!this.moduleContract) {
-      throw new Error("Failed to get AutoShielderContract")
-    }
-    return this.moduleContract
+    const deployed = await this.deployContract(this.deployer, [admin], options)
+    return deployed as AutoShielderContract
   }
 
   /**
@@ -117,7 +64,7 @@ export class AutoShielderService {
    * @returns Storage key as Fr
    */
   async computeKey(account: AztecAddress, token: AztecAddress): Promise<Fr> {
-    const moduleAddress = await this.getModuleAddress()
+    const moduleAddress = await this.getContractAddress()
     return await poseidon2HashWithSeparator(
       [
         moduleAddress.toField().toBigInt(),
@@ -193,7 +140,7 @@ export class AutoShielderService {
     token: AztecAddress,
   ): Promise<ExecutionPayload | undefined> {
     const payloads: ExecutionPayload[] = []
-    const moduleAddress = await this.getModuleAddress()
+    const moduleAddress = await this.getContractAddress()
 
     // 1. Check if AutoShielder module is enabled as delegator
     let isModuleEnabled = false

@@ -19,7 +19,7 @@ import { expect } from "vitest"
 
 export async function deployEcdsaAuthenticatorContract(
   ecdsaK256Service: EcdsaK256AuthenticatorService,
-  deployOptions: DeployOptions,
+  deployOptions?: DeployOptions,
 ) {
   const contract = await ecdsaK256Service.deployModule(deployOptions)
   if (!contract) {
@@ -80,7 +80,6 @@ export async function deployAccountWithFeePayload(
 export async function deployDepositContract(
   obsidionWallet: ObsidionWalletTest,
   from: AztecAddress,
-  feePaymentMethod: SponsoredFeePaymentMethod,
 ): Promise<DepositContract> {
   const pre_artifact = await import(
     "../../src/artifacts/target/deposit/deposit_contract-Deposit.json"
@@ -89,10 +88,7 @@ export async function deployDepositContract(
 
   const depositContract = (
     await DepositContract.deploy(obsidionWallet, artifact)
-      .send({
-        from,
-        fee: { paymentMethod: feePaymentMethod },
-      })
+      .send({ from })
       .wait()
   ).contract
 

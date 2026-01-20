@@ -265,10 +265,7 @@ export class ObsidionWallet extends BaseWallet {
     return await this.getObsidionAccountPromise
   }
 
-  async getDefaultPaymentOptions(
-    from: AztecAddress,
-    IsSentByObsidionDeployer: boolean,
-  ): Promise<SendInteractionOptions> {
+  async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
     const contractServiceInstance = ContractService.getInstance()
     const fpcAddress = await contractServiceInstance.getContractAddress(
       DEFAULT_CONTRACTS.obsidionDeployerFPC,
@@ -282,13 +279,7 @@ export class ObsidionWallet extends BaseWallet {
       maxFeesPerGas: multipliedFees,
     })
 
-    // if the tx is sent by the obsidion deployer, e.g. deployment, use the fee juice payment method
-    // otherwise, use the obsidion fee juice payment method
-    const paymentMethod = !IsSentByObsidionDeployer
-      ? new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
-      : undefined
-
-    from = IsSentByObsidionDeployer ? fpcAddress : from
+    const paymentMethod = new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
 
     return {
       from,
@@ -344,7 +335,7 @@ export class ObsidionWallet extends BaseWallet {
     }
 
     const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls)
-    const result = await this.aztecNode.simulatePublicCalls(tx)
+    const result = await this.aztecNode.simulatePublicCalls(tx, true)
     const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
     return returnValues
   }

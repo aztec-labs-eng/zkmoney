@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { ContractInstanceWithAddress, DeployOptions } from "@aztec/aztec.js/contracts"
+import { ContractInstanceWithAddress, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { NoteDao } from "@aztec/stdlib/note"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
@@ -31,7 +31,7 @@ import {
   ObsidionAuthenticatorInterface,
   ObsidionWalletTest,
 } from "../../src/obsidion/index.js"
-import { TokenContract } from "../../src/index.js"
+import { sendEmptyTx, TokenContract } from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
@@ -143,9 +143,9 @@ describe("Auto-Shield Server Test", () => {
   let userEcdsaService: EcdsaK256AuthenticatorService
   let userEcdsaContract: EcdsaK256ModuleContract
   let userAuthenticator: ObsidionAuthenticatorInterface
-  let userFeePaymentMethod: SponsoredFeePaymentMethod
+  let userSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let userDeployer: AccountWithSecretKey
-  let userDeployOptions: DeployOptions
+  let userDeployerOptions: SendInteractionOptions
 
   // Shared contracts
   let tokenContract: TokenContract
@@ -194,18 +194,18 @@ describe("Auto-Shield Server Test", () => {
         userSetup = await setupTest()
         userWallet = userSetup.wallet
         userDeployer = userSetup.accounts[0]
-        userFeePaymentMethod = userSetup.feePaymentMethod
-        userDeployOptions = userSetup.deployOptions
+        userSponsoredFeePaymentMethod = userSetup.sponsoredFeePaymentMethod
+        userDeployerOptions = {
+          from: userDeployer.getAddress(),
+          fee: { paymentMethod: userSponsoredFeePaymentMethod },
+        }
 
         // Setup ECDSA authenticator
         userEcdsaService = createEcdsaK256AuthenticatorService(userWallet, userDeployer)
         userWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, userEcdsaService)
 
         console.log("Deploying ECDSA authenticator...")
-        userEcdsaContract = await deployEcdsaAuthenticatorContract(
-          userEcdsaService,
-          userDeployOptions,
-        )
+        userEcdsaContract = await deployEcdsaAuthenticatorContract(userEcdsaService)
         console.log("ECDSA authenticator:", userEcdsaContract.address.toString())
 
         // Create authenticator and account
@@ -234,7 +234,7 @@ describe("Auto-Shield Server Test", () => {
           "TestToken",
           "TT",
           18n,
-          userDeployOptions,
+          userDeployerOptions,
         )
         tokenContract = tokenResult.contract as TokenContract
         tokenInstance = tokenResult.instance
@@ -242,16 +242,14 @@ describe("Auto-Shield Server Test", () => {
 
         // Mint tokens to user's PUBLIC balance
         console.log("Minting tokens to user's public balance...")
-        await tokenContract
-          .withWallet(userWallet)
-          .methods.mint_to_public(userAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
-          .send(userDeployOptions)
+        await tokenContract.methods
+          .mint_to_public(userAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
+          .send(userDeployerOptions)
           .wait()
 
         // Verify public balance
-        const publicBalance = await tokenContract
-          .withWallet(userWallet)
-          .methods.balance_of_public(userAccount.getAddress())
+        const publicBalance = await tokenContract.methods
+          .balance_of_public(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User public balance:", publicBalance.toString())
         expect(publicBalance).toBe(INITIAL_PUBLIC_BALANCE)
@@ -261,7 +259,6 @@ describe("Auto-Shield Server Test", () => {
         autoShielderService = new AutoShielderService(userWallet, userDeployer)
         const autoShielderContract = await autoShielderService.deployModule(
           userDeployer.getAddress(),
-          userDeployOptions,
         )
         autoShielderInstance = await userWallet.pxe.getContractInstance(
           autoShielderContract.address,
@@ -292,7 +289,7 @@ describe("Auto-Shield Server Test", () => {
         expect(setupPayload).toBeDefined()
         if (!setupPayload) throw new Error("Setup payload is undefined")
 
-        const tx = await userAccount.sendTxWithFee(setupPayload, userFeePaymentMethod)
+        const tx = await userAccount.sendTxWithFee(setupPayload, userSponsoredFeePaymentMethod)
         expect(tx.status).toBe(TxStatus.SUCCESS)
         console.log("Setup transaction hash:", tx.txHash.toString())
 
@@ -326,7 +323,7 @@ describe("Auto-Shield Server Test", () => {
         console.log("is_initialized note index:", isInitializedNote.index.toString())
 
         // Get enabled_modules note
-        const moduleAddress = await autoShielderService.getModuleAddress()
+        const moduleAddress = await autoShielderService.getContractAddress()
         const enabledModulesSlot = await computeMapSlot(
           ENABLED_MODULES_SLOT,
           moduleAddress.toField(),
@@ -360,7 +357,7 @@ describe("Auto-Shield Server Test", () => {
         const request: AutoShieldRequest = {
           userAddress: userAccount.getAddress().toString(),
           tokenAddress: tokenContract.address.toString(),
-          moduleAddress: (await autoShielderService.getModuleAddress()).toString(),
+          moduleAddress: (await autoShielderService.getContractAddress()).toString(),
           amount: SHIELD_AMOUNT.toString(),
           isInitializedNote: AutoShielderAdminService.serializeNoteDao(isInitializedNote),
           enabledModuleNote: AutoShielderAdminService.serializeNoteDao(enabledModuleNote),

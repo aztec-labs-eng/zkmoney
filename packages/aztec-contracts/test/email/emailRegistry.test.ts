@@ -1,5 +1,4 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { GasSettings } from "@aztec/stdlib/gas"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 import {
@@ -20,13 +19,11 @@ import {
   JwtInput,
   prepareJwtFromGoogle,
 } from "../../src/email/utils"
-import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -49,17 +46,10 @@ const expectEmailRegistrationToFail = async (
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
-  options?: SendInteractionOptions,
 ): Promise<SafeRegistrationResult> => {
   try {
     // Directly call the method but ensure we catch any errors immediately
-    const result = await emailRegistryService.registerEmail(
-      input,
-      preEmailHash,
-      subHash,
-      account,
-      options,
-    )
+    const result = await emailRegistryService.registerEmail(input, preEmailHash, subHash, account)
     // Must await the txPromise to see if the transaction actually succeeds or fails
     await result.txPromise
     console.log("result: ", result)
@@ -111,10 +101,6 @@ describe("EmailRegistryContract", () => {
   let node: AztecNode
   let email1: string
   let email2: string
-  let deployOptions: DeployOptions
-  let userOptions: SendInteractionOptions
-  let gasSettings: GasSettings
-  let paymentMethod: SponsoredFeePaymentMethod
 
   beforeAll(async () => {
     // JWT to sign
@@ -177,12 +163,9 @@ describe("EmailRegistryContract", () => {
 
     const {
       node: _node,
-      pxe: _pxe,
       wallet: _wallet,
       accounts: _accounts,
       contractService: _contractService,
-      feePaymentMethod: _feePaymentMethod,
-      deployOptions: _deployOptions,
     } = await setupTest()
 
     node = _node
@@ -190,14 +173,6 @@ describe("EmailRegistryContract", () => {
     contractService = _contractService
     deployerAccount = _accounts[0]
     userAccount = _accounts[1]
-    paymentMethod = _feePaymentMethod
-    deployOptions = _deployOptions
-    userOptions = {
-      from: userAccount.getAddress(),
-      fee: {
-        paymentMethod,
-      },
-    }
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
@@ -258,7 +233,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -282,7 +256,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -303,7 +276,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -327,7 +299,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -351,7 +322,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -375,7 +345,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
     console.log("result: ", result)
 
@@ -388,7 +357,6 @@ describe("EmailRegistryContract", () => {
       preEmailHash1,
       subHash1,
       userAccount,
-      userOptions,
     )
 
     await result.txPromise
@@ -412,7 +380,6 @@ describe("EmailRegistryContract", () => {
       processedJwt,
       preEmailHash1,
       subHash1,
-      userOptions,
     )
     expect(result.success).toBe(false)
     if (!result.success) {
@@ -435,7 +402,6 @@ describe("EmailRegistryContract", () => {
       preEmailHash3,
       subHash3,
       userAccount,
-      userOptions,
     )
     await change.txPromise
     email2 = (await change.txPromise).email
@@ -450,7 +416,7 @@ describe("EmailRegistryContract", () => {
     const address = await emailRegistryService.getRegisteredAddress(email2, userAccount)
     expect(address?.toString()).toBe(userAccount.getAddress().toString())
 
-    const remove = await emailRegistryService.removeEmail(email2, userAccount, userOptions)
+    const remove = await emailRegistryService.removeEmail(email2, userAccount)
     await remove.txPromise
 
     // Check the email is removed
@@ -467,7 +433,6 @@ describe("EmailRegistryContract", () => {
       preEmailHash1,
       subHash1,
       userAccount,
-      userOptions,
     )
     await result.txPromise
     console.log("result", result)
@@ -480,9 +445,8 @@ describe("EmailRegistryContract", () => {
     // Calculate final hash using the same subHashBigInt
     const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
 
-    const address = await emailRegistryContract
-      .withWallet(wallet)
-      .methods.get_associated_address(finalEmailHash)
+    const address = await emailRegistryContract.methods
+      .get_associated_address(finalEmailHash)
       .simulate({ from: userAccount.getAddress() })
     console.log("address", address.toString())
     expect(address.toString()).toBe(userAccount.getAddress().toString())
@@ -500,7 +464,7 @@ describe("EmailRegistryContract", () => {
 
   //   //check first if the email is registered
   //   const address = await emailRegistryContract!
-  //     .withWallet(wallet)
+  //
   //     .methods.get_associated_address(finalEmailHash)
   //     .simulate({ from: new_account.getAddress() })
   //   console.log("address", address.toString())
@@ -512,7 +476,6 @@ describe("EmailRegistryContract", () => {
   //   //check the email is removed
   //   await expect(
   //     emailRegistryContract!
-  //       .withWallet(new_account)
   //       .methods.get_associated_address(finalEmailHash)
   //       .simulate({ from: new_account.getAddress() }),
   //   ).rejects.toThrow()
@@ -529,7 +492,6 @@ describe("EmailRegistryContract", () => {
     // Verify each key is valid in the contract
     for (const hash of hashFields) {
       // const isValid = await emailRegistryContract!
-      //   .withWallet(registryDeployer)
       //   .methods.is_valid_jwk(hash)
       //   .simulate()
       const isValid = await emailRegistryService.is_valid_jwk(hash)

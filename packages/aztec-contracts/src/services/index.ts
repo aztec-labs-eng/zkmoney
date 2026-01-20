@@ -1,5 +1,6 @@
-export * from "./EmailRegistryService.js"
+export * from "./ServiceBase.js"
 export * from "./contractService/index.js"
+export * from "./EmailRegistryService.js"
 export * from "./PayToEmailService.js"
 export * from "./TokenService.js"
 export * from "./IdentityRegistryService.js"

@@ -1,9 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { setupTest } from "../utils"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { Token, TokenContract, TokenService } from "../../src"
+import { Token, TokenContract, TokenService, Visibility } from "../../src"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { DripperContract } from "@defi-wonderland/aztec-standards/current/artifacts/Dripper"
+import { DripperContract } from "../../src/artifacts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 describe("Dripper", () => {
@@ -25,15 +25,17 @@ describe("Dripper", () => {
       wallet: _wallet,
       accounts: _accounts,
       contractService: _contractService,
-      feePaymentMethod: _feePaymentMethod,
-      deployOptions: _deployOptions,
+      sponsoredFeePaymentMethod,
     } = await setupTest()
 
     tokenService = await TokenService.create(_wallet, _accounts[0])
 
     deployerAccount = _accounts[0]
     recipientAccount = _accounts[1]
-    options = _deployOptions
+    options = {
+      from: deployerAccount.getAddress(),
+      fee: { paymentMethod: sponsoredFeePaymentMethod },
+    }
 
     token = {
       address: "",
@@ -67,16 +69,18 @@ describe("Dripper", () => {
   it("should drip to public", async () => {
     options.from = recipientAccount.getAddress()
 
+    const tokenAddress = AztecAddress.fromString(token.address)
+
     const balanceBefore = await tokenService.getPublicBalance(
-      AztecAddress.fromString(token.address),
+      tokenAddress,
       recipientAccount.getAddress(),
     )
     console.log("balanceBefore: ", balanceBefore)
 
     const dripTx = await tokenService.dripToken(
-      token,
+      tokenAddress,
       amount.toString(),
-      true,
+      Visibility.PUBLIC,
       options,
       recipientAccount,
     )
@@ -100,16 +104,18 @@ describe("Dripper", () => {
   it("should drip to private", async () => {
     options.from = recipientAccount.getAddress()
 
+    const tokenAddress = AztecAddress.fromString(token.address)
+
     const balanceBefore = await tokenService.getPrivateBalance(
-      AztecAddress.fromString(token.address),
+      tokenAddress,
       recipientAccount.getAddress(),
     )
     console.log("balanceBefore: ", balanceBefore)
 
     const dripTx = await tokenService.dripToken(
-      token,
+      tokenAddress,
       amount.toString(),
-      false,
+      Visibility.PRIVATE,
       options,
       recipientAccount,
     )

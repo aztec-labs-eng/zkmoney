@@ -3,7 +3,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { FunctionSelector } from "@aztec/stdlib/abi"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { FunctionCall } from "@aztec/stdlib/abi"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ProtocolContractAddress } from "@aztec/protocol-contracts"
@@ -38,7 +37,7 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
           args: [feeLimit, randomNonce],
           returnTypes: [],
         },
-      ] as FunctionCall[],
+      ],
       [],
       [],
       [],

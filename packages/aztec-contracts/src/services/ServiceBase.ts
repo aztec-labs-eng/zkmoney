@@ -3,20 +3,85 @@ import { ContractService } from "./contractService/ContractService.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractName } from "./contractService/types.js"
-import { Contract, ContractBase, DeployOptions } from "@aztec/aztec.js/contracts"
+import { Contract, ContractBase, DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { BaseAccount } from "@aztec/aztec.js/account"
+import { TxReceipt } from "@aztec/stdlib/tx"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
-import { assert } from "ts-essentials"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"
+import { createAsyncTransaction } from "../utils/helper.js"
 
-export abstract class ServiceBase extends EventEmitter {
+export class ServiceEmitter extends EventEmitter {
+  public emitInit() {
+    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+  }
+
+  public emitProveAndSend() {
+    this.emit("status", QueueStatus.PROVING_AND_SENDING, TransactionProgress.PROVING_AND_SENDING)
+  }
+
+  public emitMining() {
+    this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
+  }
+
+  public emitSuccess(txHash: string) {
+    this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
+  }
+
+  public emitFailed(txHash: string | undefined) {
+    this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
+  }
+
+  /**
+   * Helper to send a transaction and wait for completion with standardized emit lifecycle.
+   * @param initFn Function that sends the tx and returns { tx, ...extra }
+   * @param buildResult Function that transforms the result after tx is mined (can be async)
+   */
+  protected sendAndWait<TInit extends { tx: SentTx }, TResult>(
+    initFn: () => Promise<TInit>,
+    buildResult: (
+      data: Omit<TInit, "tx"> & { txHash: string; receipt: TxReceipt },
+    ) => TResult | Promise<TResult>,
+  ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
+    return createAsyncTransaction(
+      async () => {
+        try {
+          this.emitProveAndSend()
+          const init = await initFn()
+          const txHash = (await init.tx.getTxHash()).toString()
+          return { ...init, txHash }
+        } catch (error) {
+          this.emitFailed(undefined)
+          throw error
+        }
+      },
+      async (init) => {
+        try {
+          this.emitMining()
+          const receipt = await init.tx.wait({ timeout: TESTNET_TIMEOUT })
+          this.emitSuccess(init.txHash)
+          const { tx, ...rest } = init
+          return await buildResult({ ...rest, receipt } as Omit<TInit, "tx"> & {
+            txHash: string
+            receipt: TxReceipt
+          })
+        } catch (error) {
+          this.emitFailed(init.txHash)
+          throw error
+        }
+      },
+    )
+  }
+}
+
+export abstract class ServiceBase extends ServiceEmitter {
+  private static registrationPromises: Map<ContractName, Promise<void>> = new Map()
+
   protected contractService: ContractService = ContractService.getInstance()
   protected wallet: ObsidionWallet
   private deploymentInProgress: Promise<ContractBase | undefined> | null = null
-  private contractRegistrationPromise: Promise<void> | null = null
-  private contractAddress: AztecAddress | undefined
-  private contractName: ContractName
-  private contract: ContractBase | undefined
+  protected contractAddress: AztecAddress | undefined
+  protected contractName: ContractName
+  protected contract: ContractBase | undefined
 
   constructor(contractName: ContractName, wallet: ObsidionWallet, contractAddress?: AztecAddress) {
     super()
@@ -27,22 +92,25 @@ export abstract class ServiceBase extends EventEmitter {
     this.registerContract()
   }
 
-  private async registerContract(): Promise<void> {
-    try {
-      this.contractRegistrationPromise = this.contractService
-        .registerContractWithName(this.contractName)
-        .catch((error) => {
-          console.error(`Error registering contract ${this.contractName}:`, error)
-        })
-    } catch (error) {
-      console.error("Error getting ContractService instance:", error)
-      throw error
+  private registerContract(): void {
+    if (ServiceBase.registrationPromises.has(this.contractName)) {
+      return
     }
+
+    const promise = this.contractService
+      .registerContractWithName(this.contractName)
+      .catch((error) => {
+        console.error(`Error registering contract ${this.contractName}:`, error)
+        ServiceBase.registrationPromises.delete(this.contractName)
+      })
+
+    ServiceBase.registrationPromises.set(this.contractName, promise)
   }
 
   protected async ensureContractsRegistered(): Promise<void> {
-    if (this.contractRegistrationPromise) {
-      await this.contractRegistrationPromise
+    const promise = ServiceBase.registrationPromises.get(this.contractName)
+    if (promise) {
+      await promise
     }
   }
 
@@ -60,7 +128,7 @@ export abstract class ServiceBase extends EventEmitter {
     return this.contractAddress
   }
 
-  public async getContract(address?: AztecAddress): Promise<ContractBase> {
+  protected async getContract(address?: AztecAddress): Promise<ContractBase> {
     if (this.contract) {
       await this.ensureContractsRegistered()
       return this.contract
@@ -111,9 +179,13 @@ export abstract class ServiceBase extends EventEmitter {
 
     try {
       const artifact = await this.contractService.getArtifactForContract(this.contractName)
+
+      console.log("options", options)
       const defaultOptions = options
         ? options
-        : await this.wallet.getDefaultPaymentOptions(deployer.getAddress(), true)
+        : await this.wallet.getDefaultSendOptions(deployer.getAddress())
+
+      console.log("defaultOptions", defaultOptions)
 
       // Update internal address and store in ContractService
       const deployed = await Contract.deploy(this.wallet, artifact, args)
@@ -133,29 +205,5 @@ export abstract class ServiceBase extends EventEmitter {
     } finally {
       this.deploymentInProgress = null
     }
-  }
-
-  public async emitInit() {
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-  }
-
-  public async emitSimulating() {
-    this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
-  }
-
-  public async emitProveAndSend() {
-    this.emit("status", QueueStatus.PROVING_AND_SENDING, TransactionProgress.MINING)
-  }
-
-  public async emitMining() {
-    this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-  }
-
-  public async emitSuccess(txHash: string) {
-    this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-  }
-
-  public async emitFailed(txHash: string | undefined) {
-    this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
   }
 }

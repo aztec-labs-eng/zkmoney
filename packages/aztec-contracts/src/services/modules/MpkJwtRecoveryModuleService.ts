@@ -11,14 +11,15 @@ import {
   AccountFeePaymentMethodOptions,
   DefaultAccountEntrypointOptions,
 } from "@aztec/entrypoints/account"
-import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { MpkJwtRecoveryModuleContract } from "../../artifacts/MpkJwtRecoveryModule.js"
 import { ObsidionRecoveryEntrypoint } from "../../obsidion/recovery/ObsidionRecoveryEntrypoint.js"
 import { RecoveryPayload } from "../../obsidion/recovery/RecoveryPayload.js"
 import { CapsuleBuilder } from "../../obsidion/recovery/CapsuleBuilder.js"
 import type { RecoveryInstallArgs, RecoveryMethodArtifacts } from "../../obsidion/recovery/types.js"
-import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { ObsidionAccount } from "../../obsidion/index.js"
 import { type JwtInput, serializeJwtInputToFields } from "../../email/utils.js"
 import {
@@ -28,7 +29,7 @@ import {
   JWK_SERIALIZED_LEN,
 } from "../../utils/constants.js"
 import { MODULE_ID } from "../../utils/types.js"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { ServiceBase } from "../ServiceBase.js"
 
 /**
  * Witness array layout for recovery auth witness.
@@ -79,17 +80,16 @@ export type RecoveryNote = {
  * jwtSlot  -> JWTInput serialized       (JWK_SERIALIZED_LEN Fields)
  * ```
  */
-export class MpkJwtRecoveryModuleService {
-  private contractService: ContractService = ContractService.getInstance()
-  private moduleAddress: AztecAddress | undefined
-  private moduleContract: MpkJwtRecoveryModuleContract | undefined
+export class MpkJwtRecoveryModuleService extends ServiceBase {
+  private deployer: BaseAccount | undefined
 
-  constructor(
-    private wallet: ObsidionWallet,
-    private deployer: BaseAccount,
-    moduleAddress?: AztecAddress,
-  ) {
-    this.moduleAddress = moduleAddress
+  constructor(wallet: ObsidionWallet, deployer?: BaseAccount, moduleAddress?: AztecAddress) {
+    super(DEFAULT_CONTRACTS.mpkJwtRecoveryModule, wallet, moduleAddress)
+    this.deployer = deployer
+  }
+
+  private async getModuleContract(): Promise<MpkJwtRecoveryModuleContract> {
+    return (await this.getContract()) as MpkJwtRecoveryModuleContract
   }
 
   /**
@@ -104,66 +104,14 @@ export class MpkJwtRecoveryModuleService {
     maximumExpiry: bigint,
     options?: DeployOptions,
   ): Promise<MpkJwtRecoveryModuleContract> {
-    const sendOpts =
-      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
+    assert(this.deployer, "deployer is required")
 
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
+    const deployed = await this.deployContract(
+      this.deployer,
+      [admin, emailRegistryAddress, minimumDelay, maximumDelay, minimumExpiry, maximumExpiry],
+      options,
     )
-    const contract = (
-      await MpkJwtRecoveryModuleContract.deploy(
-        this.wallet,
-        artifact,
-        admin,
-        emailRegistryAddress,
-        minimumDelay,
-        maximumDelay,
-        minimumExpiry,
-        maximumExpiry,
-      )
-        .send(sendOpts)
-        .wait()
-    ).contract
-
-    await this.contractService.setContractAddress(
-      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-      contract.address,
-    )
-
-    this.moduleAddress = contract.address
-    this.moduleContract = contract
-    return contract
-  }
-
-  async getModuleAddress(): Promise<AztecAddress> {
-    if (!this.moduleAddress) {
-      throw new Error("MpkJwtRecoveryModuleService: module address not set (deployModule first)")
-    }
-
-    const contract = await this.contractService.getContract(
-      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-      this.wallet,
-    )
-    if (!contract.address) {
-      throw new Error("Failed to get MpkJwtRecoveryModuleContract address")
-    }
-
-    this.moduleAddress = contract.address
-    return this.moduleAddress
-  }
-
-  async getModuleContract(): Promise<MpkJwtRecoveryModuleContract> {
-    if (this.moduleContract) return this.moduleContract
-
-    this.moduleContract = (await this.contractService.getContract(
-      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-      this.wallet,
-    )) as MpkJwtRecoveryModuleContract
-
-    if (!this.moduleContract) {
-      throw new Error("Failed to get MpkJwtRecoveryModuleContract")
-    }
-    return this.moduleContract
+    return deployed as MpkJwtRecoveryModuleContract
   }
 
   /**
@@ -258,7 +206,7 @@ export class MpkJwtRecoveryModuleService {
     installArgs: RecoveryInstallArgs,
   ): Promise<ExecutionPayload | undefined> {
     const payloads: ExecutionPayload[] = []
-    const moduleAddress = await this.getModuleAddress()
+    const moduleAddress = await this.getContractAddress()
 
     // 1. Check if recovery module is enabled, if not add enable_authenticator call
     // Check if recovery module already enabled

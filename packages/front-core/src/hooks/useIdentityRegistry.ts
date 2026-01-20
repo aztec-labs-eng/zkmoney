@@ -271,7 +271,7 @@ export const useIdentityRegistry = () => {
       //     obsidionAccount,
       //     contractProofData,
       //     verificationStatus.zkID,
-      //     await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+      //     await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress(), false),
       //   )
       //   const txHash = (await addZKID.txHash).toString()
       //   transactionService.recordTransaction(newQueueId, txHash, IDAction.ADD, {
@@ -347,7 +347,7 @@ export const useIdentityRegistry = () => {
       //     const removeZKID: IdentityTransactionResult =
       //       await identityRegistryService.remove_zkID_with_address(
       //         obsidionAccount,
-      //         await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+      //         await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress(), false),
       //       )
       //     console.log("ZKPassport ID removed from registry:", removeZKID)
       //     const txHash = (await removeZKID.txHash).toString()
@@ -428,7 +428,7 @@ export const useIdentityRegistry = () => {
       //       obsidionAccount,
       //       contractProofData,
       //       verificationStatus.zkID,
-      //       await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+      //       await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress(), false),
       //     )
       //     console.log("ZKID removed from registry with proof:", removeZKID)
       //     const txHash = (await removeZKID.txHash).toString()

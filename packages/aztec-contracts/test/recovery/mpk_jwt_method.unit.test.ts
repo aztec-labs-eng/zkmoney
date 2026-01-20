@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest"
+import { describe, it, expect, beforeEach, beforeAll } from "vitest"
+import { setupTest } from "../utils/index.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
@@ -13,8 +14,7 @@ import {
   JWK_SERIALIZED_LEN,
 } from "../../src/utils/constants.js"
 import type { RecoveryInstallArgs } from "../../src/obsidion/recovery/types.js"
-import { MpkJwtRecoveryModuleService } from "../../src/services/modules/MpkJwtRecoveryModuleService.js"
-import { setupTest } from "../utils/helper.js"
+import type { MpkJwtRecoveryModuleService } from "../../src/services/modules/MpkJwtRecoveryModuleService.js"
 
 function makeDummyJwtInput() {
   const headerAndPayloadBytes = Array.from(new Uint8Array([1, 2, 3, 4]))
@@ -34,19 +34,22 @@ function makeDummyJwtInput() {
   }
 }
 
-// Create a minimal mock for testing the service's validation and artifact building methods
-function createMockService(): MpkJwtRecoveryModuleService {
-  // Cast to bypass constructor requirements - we only test static-like methods
-  return new (MpkJwtRecoveryModuleService as any)(null, null, undefined)
-}
-
-describe("MpkJwtRecoveryModuleService (unit)", async () => {
+describe("MpkJwtRecoveryModuleService (unit)", () => {
   let service: MpkJwtRecoveryModuleService
+  let MpkJwtRecoveryModuleServiceClass: typeof MpkJwtRecoveryModuleService
 
-  await setupTest()
+  beforeAll(async () => {
+    // Setup test first to initialize ContractService singleton
+    await setupTest()
+
+    // Then dynamically import the service class
+    const module = await import("../../src/services/modules/MpkJwtRecoveryModuleService.js")
+    MpkJwtRecoveryModuleServiceClass = module.MpkJwtRecoveryModuleService
+  })
 
   beforeEach(() => {
-    service = createMockService()
+    // Create mock service - cast to bypass constructor requirements
+    service = new (MpkJwtRecoveryModuleServiceClass as any)(null, null, undefined)
   })
 
   describe("buildProposeArtifacts", () => {

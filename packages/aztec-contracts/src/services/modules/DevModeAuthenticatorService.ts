@@ -32,6 +32,10 @@ export class DevModeAuthenticatorService
     this.deployer = deployer
   }
 
+  private async getModuleContract(address?: AztecAddress): Promise<DevModuleContract> {
+    return (await this.getContract(address)) as DevModuleContract
+  }
+
   /**
    * Deploy a new Dev module contract.
    * Returns the deployed contract instance.
@@ -160,7 +164,7 @@ export class DevModeAuthenticatorService
     pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
-    const contract = (await this.getContract(authenticatorAddress)) as DevModuleContract
+    const contract = await this.getModuleContract(authenticatorAddress)
 
     // Convert pubkey bytes to bigint arrays
     const xArray = Array.from(pubkeyX).map((b) => BigInt(b))

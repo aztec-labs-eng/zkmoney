@@ -240,10 +240,6 @@ export function ClaimFromEmail() {
     setError(null)
 
     try {
-      // Get email registry contract address
-      const emailRegistry = await emailRegistryService.getEmailRegistry()
-      assert(emailRegistry, "Email registry not found")
-
       // Use the enhanced hook's claimPayment function
       const result = await claimPayment(
         escrowSecret,
@@ -251,7 +247,6 @@ export function ClaimFromEmail() {
         partialAddress,
         tokenAddress,
         jwt,
-        emailRegistry.address,
       )
 
       if (!result.success) {

@@ -7,6 +7,7 @@ import { poseidon2HashWithSeparator, poseidon2Hash } from "@aztec/foundation/cry
 import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 
 /**
  * Domain separator for token shielder key computation.
@@ -163,6 +164,7 @@ export class AutoShielderAdminService {
     isInitializedNote: NoteDao,
     enabledModuleNote: NoteDao,
   ): Promise<void> {
+    console.log("AutoShielderAdminService: importing user notes...")
     await this.wallet.pxe.addNoteFromBackup(isInitializedNote, userAddress)
     console.log("AutoShielderAdminService: is_initialized note imported")
 
@@ -203,7 +205,7 @@ export class AutoShielderAdminService {
     options?: DeployOptions,
   ): Promise<{ txHash: string; status: string }> {
     const sendOpts =
-      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
+      options ?? (await this.wallet.getDefaultSendOptions(this.deployer.getAddress()))
 
     const mod = await this.getModuleContract()
     const tx = await mod.methods

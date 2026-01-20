@@ -8,8 +8,14 @@ import { ExecutionPayload, OffchainEffect, ProvingStats, Tx } from "@aztec/stdli
 import { NoteDao, NotesFilter } from "@aztec/stdlib/note"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { SentTx } from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
+import { getSponsoredFeePaymentMethod } from "../fee/sponsored_fpc.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
+import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
+import type { FieldsOf } from "@aztec/foundation/types"
 
 /**
  * Test-only wallet extension with unsafe utilities.
@@ -105,6 +111,54 @@ export class ObsidionWalletTest extends ObsidionWallet {
     await this.registerContract(instance, artifact, accountManager.getSecretKey())
     this.addAccount(accountManager.address, await accountManager.getAccount())
     return accountManager
+  }
+
+  /**
+   * Get the default send options for the wallet.
+   * @param from - The address to send from
+   * @returns The default send options
+   */
+
+  override async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
+    return {
+      from,
+      fee: {
+        paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: await this.node.getCurrentBaseFees(),
+        }),
+      },
+    }
+  }
+
+  /**
+   * Override completeFeeOptions to automatically inject sponsored fee payment
+   * when no fee payment method is provided.
+   *
+   * This allows tests to call `contract.methods.foo().send({ from: address })`
+   * without explicitly passing fee options - the sponsored fee will be used by default.
+   */
+  protected override async completeFeeOptions(
+    from: AztecAddress,
+    feePayer?: AztecAddress,
+    gasSettings?: Partial<FieldsOf<GasSettings>>,
+  ): Promise<FeeOptions> {
+    // If no fee payer is provided (i.e., no fee payment method was embedded),
+    // inject the sponsored fee payment method automatically
+    if (!feePayer) {
+      const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
+      const maxFeesPerGas = gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentBaseFees())
+      const fullGasSettings = GasSettings.default({ ...gasSettings, maxFeesPerGas })
+
+      return {
+        gasSettings: fullGasSettings,
+        walletFeePaymentMethod: sponsoredPaymentMethod,
+        accountFeePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
+      }
+    }
+
+    // If fee payer is provided, use the default behavior from BaseWallet
+    return super.completeFeeOptions(from, feePayer, gasSettings)
   }
 
   // -- Simulated Simulations Toggle --

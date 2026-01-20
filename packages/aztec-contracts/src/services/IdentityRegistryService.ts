@@ -1,17 +1,7 @@
-import { GasSettings } from "@aztec/stdlib/gas"
-import { EventEmitter } from "eventemitter3"
-import {
-  FEE_MULTIPLIER,
-  TESTNET_TIMEOUT,
-  createAsyncTransaction,
-  isValidBool,
-  IdentityTransactionResult,
-  simulatePublicCall,
-  QueueStatus,
-  TransactionProgress,
-} from "../utils/index.js"
+import { isValidBool, IdentityTransactionResult, simulatePublicCall } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
-import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
+import { DEFAULT_CONTRACTS } from "./index.js"
+import { ServiceBase } from "./ServiceBase.js"
 import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -46,127 +36,35 @@ export interface ContractProofData {
   }
 }
 
-let contractRegistrationInProgress = false
+export class IdentityRegistryService extends ServiceBase {
+  private admin: BaseAccount | undefined
 
-export class IdentityRegistryService extends EventEmitter {
-  private contractService: ContractService = ContractService.getInstance()
-  private wallet: ObsidionWallet
-  private admin: BaseAccount
-  private identityRegistryAddress: AztecAddress | undefined
-  private identityRegistryContract: IdentityRegistryContract | undefined
-  private contractRegistrationPromise: Promise<void> | null = null
-
-  constructor(wallet: ObsidionWallet, admin: BaseAccount, identityRegistryAddress?: AztecAddress) {
-    super()
-    this.wallet = wallet
-    this.identityRegistryAddress = identityRegistryAddress
+  constructor(wallet: ObsidionWallet, admin?: BaseAccount, identityRegistryAddress?: AztecAddress) {
+    super(DEFAULT_CONTRACTS.identityRegistry, wallet, identityRegistryAddress)
     this.admin = admin
-    // Try to get ContractService singleton instance
-    try {
-      if (!contractRegistrationInProgress) {
-        contractRegistrationInProgress = true
-        this.contractRegistrationPromise = this.contractService
-          .registerContractWithName(DEFAULT_CONTRACTS.identityRegistry)
-          .catch((error) => {
-            console.error("Failed to register contracts during initialization:", error)
-          })
-      }
-    } catch (error) {
-      console.log("ContractService not yet initialized, will try to fetch later if needed")
-    }
   }
 
-  private async ensureContractsRegistered(): Promise<void> {
-    if (this.contractRegistrationPromise) {
-      await this.contractRegistrationPromise
-    }
-  }
-
-  public async getIdentityRegistry(): Promise<IdentityRegistryContract | undefined> {
-    if (this.identityRegistryContract) {
-      return this.identityRegistryContract
-    }
-
-    // If we still have no address, try ContractService as fallback
-    if (!this.identityRegistryAddress) {
-      try {
-        // Get address from ContractService
-        this.identityRegistryAddress = await this.contractService.getContractAddress(
-          DEFAULT_CONTRACTS.identityRegistry,
-        )
-        if (!this.identityRegistryAddress) {
-          throw new Error("Identity registry address not found")
-        }
-        console.log(
-          `Retrieved Identity Registry address from ContractService: ${this.identityRegistryAddress.toString()}`,
-        )
-      } catch (error) {
-        console.error("Error fetching Identity Registry address from ContractService:", error)
-        throw error
-      }
-    }
-
-    await this.ensureContractsRegistered()
-    try {
-      // Now try to get the artifact and create instance
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.identityRegistry,
-      )
-      const identityRegistryInstance = await this.contractService.getContractWithArtifactAndAddress(
-        this.identityRegistryAddress,
-        this.wallet,
-        artifact,
-      )
-      this.identityRegistryContract = identityRegistryInstance
-      return identityRegistryInstance
-    } catch (error) {
-      console.error("Error creating instance from existing address:", error)
-      throw error
-    }
+  public async getIdentityRegistryContract(): Promise<IdentityRegistryContract> {
+    return (await this.getContract()) as IdentityRegistryContract
   }
 
   public async deployIdentityRegistry(): Promise<IdentityRegistryContract> {
-    try {
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.identityRegistry,
-      )
-
-      if (!this.admin) {
-        throw new Error("Deployer not found")
-      }
-
-      const deploy = IdentityRegistryContract.deploy(this.wallet, artifact, this.admin.getAddress())
-
-      const deployed = await deploy
-        .send({
-          from: this.admin.getAddress(),
-        })
-        .deployed({
-          timeout: TESTNET_TIMEOUT,
-        })
-      this.identityRegistryAddress = deployed.address
-      return deployed
-    } catch (error) {
-      console.error("Error deploying identity registry:", error)
-      throw error
+    if (!this.admin) {
+      throw new Error("Deployer not found")
     }
+    const deployed = await this.deployContract(this.admin, [this.admin.getAddress()])
+    return deployed as IdentityRegistryContract
   }
 
   public async checkOtherUserZkID(address: AztecAddress): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
     const args = [address.toField()]
     const valid = await this.simulateIsValidAddress(args, identityRegistry.address)
     return valid
   }
 
   public async checkExistingzkID(account: ObsidionAccount): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
     try {
       const args = [account.getAddress().toField()]
       const valid = await this.simulateIsValidAddress(args, identityRegistry.address)
@@ -188,76 +86,38 @@ export class IdentityRegistryService extends EventEmitter {
     zk_id: bigint,
     options?: SendInteractionOptions,
   ): Promise<IdentityTransactionResult> {
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
+    this.emitInit()
+    const identityRegistry = await this.getIdentityRegistryContract()
+
+    console.log("Adding user to identity registry...")
+    console.log("contractProofData: ", contractProofData)
+
+    const newContractProofData = {
+      vkey: contractProofData.vkey,
+      vkey_hash: contractProofData.vkey_hash,
+      proof: contractProofData.proof,
+      public_inputs: contractProofData.public_inputs,
     }
 
-    return createAsyncTransaction(
-      // Initialize and send transaction
-      async () => {
-        try {
-          console.log("Adding user to identity registry...")
-          console.log("contractProofData: ", contractProofData)
+    const sendOptions: SendInteractionOptions =
+      options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    if (account instanceof ObsidionAccount) {
+      sendOptions.from = account.getAddress()
+    }
 
-          // removes the unused committed inputs
-          const newContractProofData = {
-            vkey: contractProofData.vkey,
-            vkey_hash: contractProofData.vkey_hash,
-            proof: contractProofData.proof,
-            public_inputs: contractProofData.public_inputs,
-          }
+    const initFn = async () => {
+      const tx = identityRegistry.methods
+        .verify_zkID(newContractProofData, zk_id, true, false)
+        .send(sendOptions)
+      return { tx }
+    }
 
-          const sendOptions: SendInteractionOptions = options ?? (await this.sendOptionsAdmin())
-          if (account instanceof ObsidionAccount) {
-            sendOptions.from = account.getAddress()
-          }
-          this.emit(
-            "status",
-            QueueStatus.PROVING_AND_SENDING,
-            TransactionProgress.PROVING_AND_SENDING,
-          )
+    const buildResult = ({ txHash }: Record<string, unknown>) => {
+      console.log("success adding")
+      return { txHash: txHash as string }
+    }
 
-          const tx = identityRegistry
-            .withWallet(this.wallet)
-            .methods.verify_zkID(newContractProofData, zk_id, true, false)
-            .send(sendOptions)
-
-          const txHash = (await tx.getTxHash()).toString()
-          console.log("txHash: ", txHash)
-
-          return { tx, txHash }
-        } catch (error: unknown) {
-          if (error instanceof Error && error.message?.includes("authenticator not installed")) {
-            throw new Error(
-              "This account needs to be set up with authentication before registering an email. Please create a new account first.",
-            )
-          }
-          console.error("Error adding zkID to registry initialization:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-          throw error
-        }
-      },
-      // Wait for transaction completion
-      async ({ tx, txHash }) => {
-        try {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-          console.log("success adding")
-          return { txHash }
-        } catch (error) {
-          console.error("Error adding zkID to registry during wait:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-          throw error
-        }
-      },
-    )
+    return this.sendAndWait(initFn, buildResult)
   }
 
   public async remove_zkID_with_proof(
@@ -271,133 +131,60 @@ export class IdentityRegistryService extends EventEmitter {
     zk_id: bigint,
     options?: SendInteractionOptions,
   ): Promise<IdentityTransactionResult> {
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
+    this.emitInit()
+    const identityRegistry = await this.getIdentityRegistryContract()
+
+    console.log("Removing user from identity registry...")
+
+    const sendOptions: SendInteractionOptions =
+      options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    if (account instanceof ObsidionAccount) {
+      sendOptions.from = account.getAddress()
     }
 
-    return createAsyncTransaction(
-      // Initialize and send transaction
-      async () => {
-        try {
-          console.log("Removing user from identity registry...")
-          const sendOptions: SendInteractionOptions = options ?? (await this.sendOptionsAdmin())
-          if (account instanceof ObsidionAccount) {
-            sendOptions.from = account.getAddress()
-          }
+    const newContractProofData = {
+      vkey: contractProofData.vkey,
+      vkey_hash: contractProofData.vkey_hash,
+      proof: contractProofData.proof,
+      public_inputs: contractProofData.public_inputs,
+    }
 
-          // removes the unused committed inputs
-          const newContractProofData = {
-            vkey: contractProofData.vkey,
-            vkey_hash: contractProofData.vkey_hash,
-            proof: contractProofData.proof,
-            public_inputs: contractProofData.public_inputs,
-          }
+    const initFn = async () => {
+      const tx = identityRegistry.methods
+        .verify_zkID(newContractProofData, zk_id, false, true)
+        .send(sendOptions)
+      return { tx }
+    }
 
-          this.emit(
-            "status",
-            QueueStatus.PROVING_AND_SENDING,
-            TransactionProgress.PROVING_AND_SENDING,
-          )
+    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-          const tx = identityRegistry
-            .withWallet(this.wallet)
-            .methods.verify_zkID(newContractProofData, zk_id, false, true)
-            .send(sendOptions)
-
-          const txHash = (await tx.getTxHash()).toString()
-
-          return { tx, txHash }
-        } catch (error) {
-          console.error("Error removing zkID from registry initialization:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-          throw error
-        }
-      },
-      // Wait for transaction completion
-      async ({ tx, txHash }) => {
-        try {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-          return { txHash }
-        } catch (error) {
-          console.error("Error removing zkID from registry during wait:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-          throw error
-        }
-      },
-    )
+    return this.sendAndWait(initFn, buildResult)
   }
 
   public async remove_zkID_with_address(
+    account: ObsidionAccount | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<IdentityTransactionResult> {
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
+    this.emitInit()
+    const identityRegistry = await this.getIdentityRegistryContract()
+
+    console.log("Removing user from identity registry...")
+
+    const sendOptions: SendInteractionOptions =
+      options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+
+    const initFn = async () => {
+      const tx = identityRegistry.methods.remove_zkID_with_address().send(sendOptions)
+      return { tx }
     }
 
-    return createAsyncTransaction(
-      // Initialize and send transaction
-      async () => {
-        try {
-          console.log("Removing user from identity registry...")
-          const sendOptions: SendInteractionOptions = options ?? (await this.sendOptionsAdmin())
+    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-          this.emit(
-            "status",
-            QueueStatus.PROVING_AND_SENDING,
-            TransactionProgress.PROVING_AND_SENDING,
-          )
-
-          const tx = identityRegistry
-            .withWallet(this.wallet)
-            .methods.remove_zkID_with_address()
-            .send(sendOptions)
-
-          const txHash = (await tx.getTxHash()).toString()
-
-          return { tx, txHash }
-        } catch (error) {
-          console.error("Error removing zkID from registry initialization:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-          throw error
-        }
-      },
-      // Wait for transaction completion
-      async ({ tx, txHash }) => {
-        try {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-          return { txHash }
-        } catch (error) {
-          console.error("Error removing zkID from registry during wait:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-          throw error
-        }
-      },
-    )
+    return this.sendAndWait(initFn, buildResult)
   }
 
   public async is_valid_zkID(zk_id: bigint): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
     try {
       const args = [Fr.fromString(zk_id.toString())]
       const isValid = await this.simulatePublicIsValidZkID(args, identityRegistry.address)
@@ -410,13 +197,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async get_address_from_zkID(zk_id: bigint): Promise<AztecAddress> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
-    if (!this.admin) {
-      throw new Error("Deployer account not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
 
     try {
       const args = [Fr.fromString(zk_id.toString())]
@@ -433,13 +214,7 @@ export class IdentityRegistryService extends EventEmitter {
   }
 
   public async get_zkID_from_address(address: AztecAddress): Promise<bigint> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
-    if (!this.admin) {
-      throw new Error("Admin account not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
 
     try {
       const args = [address.toField()]
@@ -458,10 +233,7 @@ export class IdentityRegistryService extends EventEmitter {
     args: Fr[],
     contractAddress: AztecAddress,
   ): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
     const functionSignature = "is_valid_zkID(Field)"
     const response = await simulatePublicCall(
       this.wallet,
@@ -481,10 +253,7 @@ export class IdentityRegistryService extends EventEmitter {
     args: Fr[],
     contractAddress: AztecAddress,
   ): Promise<Fr[][]> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
     const functionSignature = "get_zkID_from_address((Field))"
     const response = await simulatePublicCall(
       this.wallet,
@@ -503,10 +272,7 @@ export class IdentityRegistryService extends EventEmitter {
     args: Fr[],
     contractAddress: AztecAddress,
   ): Promise<Fr[][]> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
     const functionSignature = "get_address_from_zkID(Field)"
     const response = await simulatePublicCall(
       this.wallet,
@@ -526,10 +292,7 @@ export class IdentityRegistryService extends EventEmitter {
     args: Fr[],
     contractAddress: AztecAddress,
   ): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
+    const identityRegistry = await this.getIdentityRegistryContract()
     const functionSignature = "is_valid_address(Field)"
     const response = await simulatePublicCall(
       this.wallet,
@@ -543,23 +306,5 @@ export class IdentityRegistryService extends EventEmitter {
     }
     const valid = isValidBool(response)
     return valid
-  }
-
-  private async sendOptionsAdmin(options?: SendInteractionOptions) {
-    if (!this.admin) {
-      throw new Error("Deployer account not found")
-    }
-    const sendOptions: SendInteractionOptions = options ?? {
-      from: this.admin.getAddress(),
-      fee: {
-        gasSettings: GasSettings.default({
-          maxFeesPerGas: (await this.wallet.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
-        }),
-      },
-      // txNonce: Fr.random(),
-      // cancellable: true,
-    }
-
-    return sendOptions
   }
 }

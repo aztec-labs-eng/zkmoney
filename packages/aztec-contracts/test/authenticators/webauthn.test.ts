@@ -48,8 +48,7 @@ describe.skip("WebAuthn Authenticator", () => {
       wallet: _wallet,
       accounts: _accounts,
       contractService: _contractService,
-      feePaymentMethod: _feePaymentMethod,
-      deployOptions: _deployOptions,
+      sponsoredFeePaymentMethod,
     } = await setupTest(false)
 
     node = _node
@@ -60,10 +59,13 @@ describe.skip("WebAuthn Authenticator", () => {
     userOptions = {
       from: user.getAddress(),
       fee: {
-        paymentMethod: _feePaymentMethod,
+        paymentMethod: sponsoredFeePaymentMethod,
       },
     }
-    deployOptions = _deployOptions
+    deployOptions = {
+      from: deployer.getAddress(),
+      fee: { paymentMethod: sponsoredFeePaymentMethod },
+    }
 
     eventHandler = new EventHandlerNode()
 

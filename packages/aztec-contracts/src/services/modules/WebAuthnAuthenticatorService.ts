@@ -42,6 +42,10 @@ export class WebAuthnAuthenticatorService
     this.deployer = deployer
   }
 
+  private async getModuleContract(address?: AztecAddress): Promise<WebauthnModuleContract> {
+    return (await this.getContract(address)) as WebauthnModuleContract
+  }
+
   /**
    * Deploy a new WebAuthn module contract.
    * Returns the deployed contract instance.
@@ -203,7 +207,7 @@ export class WebAuthnAuthenticatorService
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint> {
     try {
-      const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
+      const contract = await this.getModuleContract(authenticatorAddress)
 
       const result = await contract.methods.get_latest_pubkey_index(accountAddress).simulate({
         from: accountAddress,
@@ -236,7 +240,7 @@ export class WebAuthnAuthenticatorService
     authenticatorAddress?: AztecAddress,
   ): Promise<bigint | undefined> {
     try {
-      const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
+      const contract = await this.getModuleContract(authenticatorAddress)
 
       // Convert pubkey bytes to bigint arrays
       const xArray = Array.from(pubkeyX).map((b) => BigInt(b))
@@ -280,7 +284,7 @@ export class WebAuthnAuthenticatorService
     pubkeyIndex: bigint,
     authenticatorAddress?: AztecAddress,
   ): Promise<ExecutionPayload> {
-    const contract = (await this.getContract(authenticatorAddress)) as WebauthnModuleContract
+    const contract = await this.getModuleContract(authenticatorAddress)
 
     // Convert pubkey bytes to bigint arrays
     const xArray = Array.from(pubkeyX).map((b) => BigInt(b))

@@ -3,34 +3,29 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Logger } from "@aztec/foundation/log"
-import { type Wallet } from "@aztec/aztec.js/wallet"
+import { type Wallet, AccountManager } from "@aztec/aztec.js/wallet"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { AccountManager } from "@aztec/aztec.js/wallet"
-import { Contract, DeployOptions } from "@aztec/aztec.js/contracts"
+import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   ContractService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
-  IContractServiceStorage,
   NodeContractServiceStorage,
   TokenContract,
   CONTRACT_SERVICE_VERSION,
-  DEFAULT_CONTRACTS,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 import { createPXE, getPXEConfig, PXE } from "@aztec/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { GasSettings } from "@aztec/stdlib/gas"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 dotenv.config()
@@ -52,13 +47,13 @@ export const getTokenArtifact = async () => {
   // }
 }
 
-const getDripperArtifact = async () => {
-  // const artifactJson = await import("../../src/artifacts/target/dripper/dripper-Dripper.json")
-  // const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
-  const artifact = (await import("@defi-wonderland/aztec-standards/current/artifacts/Dripper.js"))
-    .DripperContractArtifact
-  return artifact
-}
+// const getDripperArtifact = async () => {
+//   // const artifactJson = await import("../../src/artifacts/target/dripper/dripper-Dripper.json")
+//   // const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+//   const artifact = (await import("@defi-wonderland/aztec-standards/current/artifacts/Dripper.js"))
+//     .DripperContractArtifact
+//   return artifact
+// }
 
 export interface TestSetupResult {
   node: AztecNode
@@ -66,8 +61,8 @@ export interface TestSetupResult {
   wallet: ObsidionWalletTest
   accounts: AccountWithSecretKey[]
   contractService: ContractService
-  feePaymentMethod: SponsoredFeePaymentMethod
-  deployOptions: DeployOptions
+  /** Use this for direct contract.methods.foo() calls that aren't going through services */
+  sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
 export const setupTest = async (
@@ -110,13 +105,8 @@ export const setupTest = async (
     artifact: SponsoredFPCContractArtifact,
   })
 
-  const feePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
-
-  // set sponsored fpc as fpc so wallet.getDefaultPaymentOptions() uses obsidion deployer fpc.
-  await contractService.setContractAddress(
-    DEFAULT_CONTRACTS.obsidionDeployerFPC,
-    sponsoredFPCInstance.address,
-  )
+  // Get fee payment method for direct contract method calls (not going through services)
+  const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   return {
     node,
@@ -124,11 +114,7 @@ export const setupTest = async (
     wallet,
     accounts,
     contractService,
-    feePaymentMethod,
-    deployOptions: {
-      from: accounts[0].getAddress(),
-      fee: { paymentMethod: feePaymentMethod },
-    },
+    sponsoredFeePaymentMethod,
   }
 }
 
@@ -146,9 +132,9 @@ export const setupAdditionalPXE = async (
   dataDirectory?: string,
 ): Promise<{
   wallet: ObsidionWalletTest
-  deployer: AccountWithSecretKey
-  feePaymentMethod: SponsoredFeePaymentMethod
-  deployOptions: DeployOptions
+  accounts: AccountWithSecretKey[]
+  /** Use this for direct contract.methods.foo() calls that aren't going through services */
+  sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }> => {
   // Create a new PXE with a unique data directory
   const wallet = await ObsidionWalletTest.create(node, {
@@ -159,13 +145,17 @@ export const setupAdditionalPXE = async (
     wallet.enableSimulatedSimulations()
   }
 
-  // Get initial test accounts - use the same accounts data for consistency
+  // Get initial test accounts - create all three accounts for flexibility
   const accountsData = await getInitialTestAccountsData()
-  const deployerData = accountsData[0]
-  const deployer = await (
-    await wallet.createSchnorrAccount(deployerData.secret, deployerData.salt)
-  ).getAccount()
-  await wallet.setAccounts([deployer])
+  const accounts = await Promise.all(
+    accountsData.map(async (accountData) => {
+      const account = await (
+        await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
+      ).getAccount()
+      await wallet.setAccounts([account])
+      return account
+    }),
+  )
 
   // Register sponsored FPC
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -174,16 +164,13 @@ export const setupAdditionalPXE = async (
     artifact: SponsoredFPCContractArtifact,
   })
 
-  const feePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+  // Get fee payment method for direct contract method calls (not going through services)
+  const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
 
   return {
     wallet,
-    deployer,
-    feePaymentMethod,
-    deployOptions: {
-      from: deployer.getAddress(),
-      fee: { paymentMethod: feePaymentMethod },
-    },
+    accounts,
+    sponsoredFeePaymentMethod,
   }
 }
 
@@ -239,16 +226,14 @@ export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
 
 //make the PXE URL dynamic for multiple PXEs running on the same machine
 //can make the node instance later
-export const setupSandbox = async (
-  nodeUrl: string,
-): Promise<{ pxe: PXE; node: AztecNode; feePaymentMethod: SponsoredFeePaymentMethod }> => {
+export const setupSandbox = async (nodeUrl: string): Promise<{ pxe: PXE; node: AztecNode }> => {
   console.log("setting up sandbox...")
   const node = await createAztecNode(nodeUrl)
   const pxeConfig = getPXEConfig()
   pxeConfig.proverEnabled = false
   const pxe = await createPXE(node, pxeConfig)
 
-  // register sponsorred fpc into pxe
+  // register sponsored fpc into pxe
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
 
   console.log("registering sponsored fpc contract...")
@@ -262,9 +247,7 @@ export const setupSandbox = async (
     throw new Error("Sponsored FPC contract not registered")
   }
 
-  const feePaymentMethod = new SponsoredFeePaymentMethod(sponsoredFPCInstance.address)
-
-  return { pxe, node, feePaymentMethod }
+  return { pxe, node }
 }
 
 export const createAztecNode = async (pxeUrl: string): Promise<AztecNode> => {

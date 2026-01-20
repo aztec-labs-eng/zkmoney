@@ -1,17 +1,13 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { GasSettings } from "@aztec/stdlib/gas"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import path from "path"
 import {
-  SANDBOX_URL,
   setupFetchInterceptor,
   restoreFetch,
   generateJwks,
   generateJwt,
   loadKeyPairs,
-  createAztecNode,
-  getContractService,
+  setupTest,
 } from "../utils"
 import {
   ContractService,
@@ -19,24 +15,19 @@ import {
   EcdsaKAuthenticator,
   EmailRegistryContract,
   EmailTransactionResult,
-  getSponsoredFeePaymentMethod,
   ObsidionAccount,
   ObsidionWalletTest,
 } from "../../src"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { bytesToFields, JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { Fr } from "@aztec/aztec.js/fields"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
-  // This will catch unhandled rejections but allow the tests to continue
   console.log("Unhandled Rejection detected in test. This is probably expected in failing tests.")
   console.log("Reason:", reason)
 })
@@ -55,20 +46,11 @@ const expectEmailRegistrationToFail = async (
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
-  options?: SendInteractionOptions,
 ): Promise<SafeRegistrationResult> => {
   try {
-    // Directly call the method but ensure we catch any errors immediately
-    const result = await emailRegistryService.registerEmail(
-      input,
-      preEmailHash,
-      subHash,
-      account,
-      options,
-    )
+    const result = await emailRegistryService.registerEmail(input, preEmailHash, subHash, account)
     return { success: true, result }
   } catch (error: any) {
-    // Log the error but don't re-throw - this is expected to fail in test
     console.log("Email registration failed as expected:", error.message)
     return { success: false, error }
   }
@@ -80,45 +62,33 @@ const BACKEND_URL = "http://localhost:5010/email"
 
 // pnpm test test/email/emailRegistryObsidionAccount.test.ts
 
-describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
-  // let pxe: PXE
-  let aztecWallet: ObsidionWalletTest
+describe("EmailRegistryContract with ObsidionAccount", () => {
+  let wallet: ObsidionWalletTest
   let node: AztecNode
   let emailRegistryContract: EmailRegistryContract
-  let registryDeployer: AccountWithSecretKey
-  let deployerWallet: AccountWithSecretKey
+  let deployerAccount: AccountWithSecretKey
   let jwt: string
   let jwt2: string
   let jwt3: string
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
   let emailRegistryAddress: AztecAddress
-  let processedJwt: any
-  let processedJwt2: any
-  let processedJwt3: any
+  let processedJwt: JwtInput
+  let processedJwt2: JwtInput
+  let processedJwt3: JwtInput
   let preEmailHash1: bigint
   let preEmailHash2: bigint
   let preEmailHash3: bigint
   let subHash: bigint
   let subHash2: bigint
   let subHash3: bigint
-  let calculatedSubHash: string
   let subHashBigInt: bigint
-  let calculatedSubHash2: string
-  let subHashBigInt2: bigint
-  let calculatedSubHash3: string
-  let subHashBigInt3: bigint
-  let wallets: AccountWithSecretKey[]
   let contractService: ContractService
   let obsidionAccount: ObsidionAccount
   let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
-  let obsidionPaymentMethod: SponsoredFeePaymentMethod
-  let options: SendInteractionOptions
+  let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let email1: string
   let email2: string
-  // let obsidionAccountService: ObsidionAccountService
-  let ecdsaArtifact: ContractArtifact
-  let gasSettings: GasSettings
 
   beforeAll(async () => {
     // JWT to sign
@@ -165,8 +135,8 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
     const keyPairs = loadKeyPairs(keyFilePath)
     const jwks = generateJwks(keyPairs)
-    // Use the first key pair for signing
     const signingKeyPair = keyPairs[0]
+
     // Generate JWT tokens
     jwt = generateJwt(jwtPayload1, signingKeyPair)
     jwt2 = generateJwt(jwtPayload2, signingKeyPair)
@@ -179,43 +149,38 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
       statusCode: 200,
     })
 
-    // Setup PXE client and Aztec node
-    // pxe = createPXEClient(SANDBOX_URL)
-    node = await createAztecNode(SANDBOX_URL)
-    aztecWallet = await ObsidionWalletTest.create(node)
-    const accountData = await getInitialTestAccountsData()
+    // Use setupTest for standard test setup
+    const {
+      node: _node,
+      wallet: _wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+      sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
+    } = await setupTest()
 
-    // Get wallets for our tests
-    registryDeployer = await (
-      await aztecWallet.createSchnorrAccount(accountData[0].secret, accountData[0].salt)
-    ).getAccount()
-
-    deployerWallet = await (
-      await aztecWallet.createSchnorrAccount(accountData[1].secret, accountData[1].salt)
-    ).getAccount()
-
-    // Setup contract service
-    contractService = await getContractService(aztecWallet)
+    node = _node
+    wallet = _wallet
+    contractService = _contractService
+    deployerAccount = _accounts[0]
+    sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
-    // obsidionAccountService = new ObsidionAccountService(pxe, node)
-
-    // Initialize EmailRegistryService for contract deployment and Google key management
+    // Initialize EmailRegistryService - no options needed, uses getDefaultSendOptions internally
     emailRegistryService = new EmailRegistryService(
-      aztecWallet,
-      deployerWallet,
+      wallet,
+      deployerAccount,
       BACKEND_URL,
       GOOGLE_CLIENT_ID,
       networkID.toString(),
     )
 
-    // Deploy and initialize email registry
+    // Deploy and initialize email registry - no options needed
     emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
     console.log("Deployed email registry at:", emailRegistryAddress.toString())
 
-    // Add audience to contract
+    // Add audience to contract - no options needed
     await emailRegistryService.addAudToContract()
 
     // Process JWT tokens
@@ -234,91 +199,51 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     subHash = processedJwt1.subHash
     subHash2 = processedJwt2Result.subHash
     subHash3 = processedJwt3Result.subHash
-
-    // Log current block
-    const block1 = await node.getBlockNumber()
-    console.log("Current block:", block1)
-
-    ///lazy load artifact
-    let preartifact = await import(
-      "../../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
-    )
-    ecdsaArtifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
-
-    // Store calculated hashes for later use
-    calculatedSubHash = subHash.toString()
     subHashBigInt = BigInt(subHash)
-    calculatedSubHash2 = subHash2.toString()
-    subHashBigInt2 = BigInt(subHash2)
-    calculatedSubHash3 = subHash3.toString()
-    subHashBigInt3 = BigInt(subHash3)
 
-    // Setup for obsidion account tests
-    console.log("Setting up obsidion account...")
+    console.log("Current block:", await node.getBlockNumber())
 
-    // Get the payment method for obsidion tests
-    obsidionPaymentMethod = await getSponsoredFeePaymentMethod(aztecWallet.pxe)
+    // Get artifact for ECDSA authenticator
+    const ecdsaArtifact = await contractService.getArtifactForContract("ecdsaK256Module")
 
-    // Setup gas settings for transactions
-    gasSettings = GasSettings.default({
-      maxFeesPerGas: await node.getCurrentBaseFees(),
-    })
-
-    // Configure transaction options
-    options = {
-      from: deployerWallet.getAddress(),
-      fee: {
-        gasSettings,
-        paymentMethod: obsidionPaymentMethod,
-      },
-    }
-
-    // Deploy the authenticator contract
+    // Deploy the authenticator contract - direct contract call needs explicit fee options
     ecdsaAuthenticatorContract = (
-      await EcdsaK256ModuleContract.deploy(aztecWallet, ecdsaArtifact).send(options).wait()
+      await EcdsaK256ModuleContract.deploy(wallet, ecdsaArtifact)
+        .send({
+          from: deployerAccount.getAddress(),
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
+        })
+        .wait()
     ).contract
 
     console.log("ECDSA Authenticator deployed at:", ecdsaAuthenticatorContract.address.toString())
 
-    // Create a random signing key
+    // Create a random signing key and authenticator provider
     const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-
-    // Create the authenticator provider
     const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
       ecdsaAuthenticatorContract.address,
       ecdsaSigningKey,
     )
 
-    // Create a random secret key and salt
+    // Create the obsidion account
     const secretKey = Fr.random()
-
-    // Create the obsidion account wallet
     console.log("Creating obsidion account...")
-
-    // Store the obsidion account wallet
-    obsidionAccount = await aztecWallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
-
+    obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
     console.log("Obsidion account created at:", obsidionAccount.getAddress().toString())
-
-    options.from = obsidionAccount.getAddress()
   })
 
-  // Restore the original fetch after all tests
   afterAll(() => {
     restoreFetch()
   })
 
   it("should validate JWT ID with obsidion account", async () => {
-    // First verify the JWT ID exists in the contract
     const jwkId = Fr.fromString(processedJwt.jwk_id)
     const isValid = await emailRegistryService.is_valid_jwk(jwkId)
 
-    // If not valid, update the contract to add the JWT ID
     if (!isValid) {
       console.log("JWT ID not valid, updating contract...")
       await emailRegistryService.updateContractJWK_ID(false)
 
-      // Check again after update
       const isNowValid = await emailRegistryService.is_valid_jwk(jwkId)
       console.log(`Rechecked JWK ID ${processedJwt.jwk_id} - Valid: ${isNowValid}`)
       expect(isNowValid).toBe(true)
@@ -331,51 +256,43 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
   it("should register email with obsidion account", async () => {
     console.log("Registering email with obsidion account...")
 
-    // Register the email
-    const resultPromise = await emailRegistryService.registerEmail(
+    // Register the email - no options needed, service uses getDefaultSendOptions
+    const result = await emailRegistryService.registerEmail(
       processedJwt,
       preEmailHash1,
       subHash,
       obsidionAccount,
-      options,
     )
-    const result = await resultPromise.txPromise
+    const { txHash, email } = await result.txPromise
 
-    email1 = result.email
+    email1 = email
 
-    console.log("Registration result:", result)
-    expect(result).toBeDefined()
-    expect(result.txHash).toBeDefined()
-    // Use simulatePublicCall through the service because we're using a obsidion account
+    console.log("Registration result:", { txHash, email })
+    expect(txHash).toBeDefined()
+
+    // Verify the email is registered
     const associatedAddress = await emailRegistryService.getRegisteredAddress(
       email1,
       obsidionAccount,
     )
 
     console.log("Associated address:", associatedAddress)
-
     expect(associatedAddress).toBeDefined()
     expect(associatedAddress).not.toBeNull()
     expect(associatedAddress).toBe(obsidionAccount.getAddress().toString())
   })
 
   it.fails("should fail when registering same email twice", async () => {
-    // Create a new obsidion account
     console.log("Creating second obsidion account...")
 
-    // Create a random signing key for the second account
     const ecdsaSigningKey2 = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-
-    // Create the authenticator provider for the second account
     const ecdsaAuthWitnessProvider2 = new EcdsaKAuthenticator(
       ecdsaAuthenticatorContract.address,
       ecdsaSigningKey2,
     )
 
-    // Create a random secret key and salt for the second account
     const secretKey2 = Fr.random()
-
-    const obsidionAccount2 = await aztecWallet.createObsidionAccount(
+    const obsidionAccount2 = await wallet.createObsidionAccount(
       secretKey2,
       ecdsaAuthWitnessProvider2,
     )
@@ -389,10 +306,8 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
       processedJwt,
       preEmailHash1,
       subHash,
-      options,
     )
 
-    // Verify the registration failed
     expect(result.success).toBe(false)
     if (!result.success) {
       expect(result.error.message).toContain("Email already exists")
@@ -402,38 +317,29 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
   it("should change email with obsidion account", async () => {
     console.log("Changing email with obsidion account...")
 
-    // await sendEmptyTxs(registryDeployer!, pxe, 1)
-
-    // First verify the current email is registered correctly
+    // Verify the current email is registered correctly
     const currentAddress = await emailRegistryService.getRegisteredAddress(email1, obsidionAccount)
-
     console.log("Current registered address:", currentAddress)
     expect(currentAddress).toBe(obsidionAccount.getAddress().toString())
 
-    // Change the email using the contract directly
+    // Change the email - no options needed
     const change = await emailRegistryService.changeEmail(
       email1,
       processedJwt3,
       preEmailHash3,
       subHash3,
       obsidionAccount,
-      options,
     )
-    await change.txPromise
+    const { txHash, email } = await change.txPromise
 
-    console.log("Email changed successfully")
+    email2 = email
+    console.log("Email changed successfully:", txHash)
 
-    email2 = (await change.txPromise).email
+    // Verify the new email
+    const newAddress = await emailRegistryService.getRegisteredAddress(email2, obsidionAccount)
 
-    // Use simulatePublicCall to check the new email hash with obsidion account
-    const associatedAddressResponse = await emailRegistryService.getRegisteredAddress(
-      email2,
-      obsidionAccount,
-    )
-
-    if (associatedAddressResponse) {
-      const newAddress = associatedAddressResponse.toString()
-      console.log("New address from simulatePublicCall:", newAddress)
+    if (newAddress) {
+      console.log("New address:", newAddress)
       expect(newAddress).toBe(obsidionAccount.getAddress().toString())
     }
   })
@@ -441,26 +347,25 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
   it("should remove email with obsidion account", async () => {
     console.log("Removing email with obsidion account...")
 
-    // Calculate the email hash for the email we want to remove
-    // Using the email from processedJwt3 since we changed to that in the previous test
+    // Calculate the email hash for verification
     const emailFields = bytesToFields(processedJwt3.email_bytes)
     const preEmailHash = poseidon2Hash(emailFields)
     const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
 
-    // Verify the email is registered to the obsidion account before removing
+    // Verify the email is registered before removing
     const address = await emailRegistryService.getRegisteredAddress(email2, obsidionAccount)
+    expect(address).toBe(obsidionAccount.getAddress().toString())
 
-    // Remove the email
-    const remove = await emailRegistryService.removeEmail(email2, obsidionAccount, options)
+    // Remove the email - no options needed
+    const remove = await emailRegistryService.removeEmail(email2, obsidionAccount)
     await remove.txPromise
 
     console.log("Email removed successfully")
 
     // Check the email is removed
     await expect(
-      emailRegistryContract
-        .withWallet(aztecWallet)
-        .methods.get_associated_address(emailHash)
+      emailRegistryContract.methods
+        .get_associated_address(emailHash)
         .simulate({ from: obsidionAccount.getAddress() }),
     ).rejects.toThrow()
   })
