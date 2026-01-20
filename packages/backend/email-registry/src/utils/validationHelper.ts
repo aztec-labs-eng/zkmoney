@@ -7,41 +7,48 @@ export const hexString = z
   .length(66, "Must be 32 bytes with 0x prefix (66 hex characters)")
   .regex(/^0x[0-9a-fA-F]{64}$/, "Must be a valid hex string with 0x prefix")
 
+// pretty much a hash bn-254 big int init
+export const bigIntStringSchema = z
+  .string()
+  .regex(/^[0-9]+$/, "Must be a valid network ID")
+  .min(76, "Must be a valid network ID")
+  .max(78, "Must be a valid network ID")
+
 export const storeMappingSchema = z.object({
   emailHash: hexString,
   subHash: hexString,
-  networkId: hexString,
+  networkId: bigIntStringSchema,
 })
 
 export const getEmailHashSchema = z.object({
   emailHash: hexString,
-  networkId: hexString,
+  networkId: bigIntStringSchema,
 })
 
 export const networkISchema = z.object({
-  networkId: hexString,
+  networkId: bigIntStringSchema,
 })
 
 export const jwkNetworkIdSchema = z.object({
   jwkId: hexString,
-  networkId: hexString,
+  networkId: bigIntStringSchema,
 })
 
 // Validation schemas
 export const jwkIdSchema = z.object({
   jwkId: hexString,
-  networkId: hexString,
+  networkId: bigIntStringSchema,
 })
 
 export const subHashMappingSchema = z.object({
   emailHash: hexString,
   subHash: hexString,
-  networkId: hexString,
+  networkId: bigIntStringSchema,
 })
 
 export const getSubHashMappingSchema = z.object({
   emailHash: hexString,
-  networkId: hexString,
+  networkId: bigIntStringSchema,
 })
 
 

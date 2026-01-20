@@ -13,9 +13,9 @@ export class EmailRegistryStoreClient {
 
   async sendSubHashToBackend(emailHash: string | bigint, subHash: string | bigint) {
     try {
-      // Convert to hex strings if they are BigInts
-      const emailHashHex = typeof emailHash === "bigint" ? "0x" + emailHash.toString(16) : emailHash
-      const subHashHex = typeof subHash === "bigint" ? "0x" + subHash.toString(16) : subHash
+      // Convert to hex strings if they are BigInts, needed for the backend
+      const emailHashHex = this.normalizeHashToHex(emailHash)
+      const subHashHex = this.normalizeHashToHex(subHash)
 
       const response = await fetch(`${this.backendUrl}/email-registry/store-mapping`, {
         method: "POST",
@@ -41,12 +41,7 @@ export class EmailRegistryStoreClient {
   async getSubHashFromBackend(emailHash: bigint | string): Promise<string> {
     try {
       // Convert emailHash to 0x-prefixed hex string
-      const emailHashHex =
-        typeof emailHash === "bigint"
-          ? "0x" + emailHash.toString(16)
-          : emailHash.toString().toLowerCase().startsWith("0x")
-          ? emailHash.toString().toLowerCase()
-          : "0x" + emailHash.toString().toLowerCase()
+      const emailHashHex = this.normalizeHashToHex(emailHash)
 
       console.log("Looking up subHash for emailHash:", emailHashHex)
 
@@ -75,12 +70,7 @@ export class EmailRegistryStoreClient {
   async checkEmailHashExists(emailHash: bigint | string): Promise<boolean> {
     try {
       // Convert emailHash to 0x-prefixed hex string
-      const emailHashHex =
-        typeof emailHash === "bigint"
-          ? "0x" + emailHash.toString(16)
-          : emailHash.toString().toLowerCase().startsWith("0x")
-          ? emailHash.toString().toLowerCase()
-          : "0x" + emailHash.toString().toLowerCase()
+      const emailHashHex = this.normalizeHashToHex(emailHash)
 
       console.log("Checking if emailHash exists:", emailHashHex)
 
@@ -147,4 +137,24 @@ export class EmailRegistryStoreClient {
       throw new Error("Failed to remove jwkId")
     }
   }
+
+  /**
+   * Normalizes a hash value to a 32-byte hex string (66 characters: 0x + 64 hex chars).
+   * Ensures consistent formatting for backend API validation.
+   *
+   * @param hash - The hash value as a bigint or hex string
+   * @returns Normalized hex string with 0x prefix and exactly 64 hex characters
+   */
+  private normalizeHashToHex(hash: string | bigint): string {
+    if (typeof hash === "bigint") {
+      return "0x" + hash.toString(16).padStart(64, "0")
+    }
+    // If it's already a string, ensure it's properly formatted
+    const normalized = hash.toLowerCase().startsWith("0x")
+      ? hash.toLowerCase()
+      : "0x" + hash.toLowerCase()
+    // Remove 0x, pad, then add it back to ensure 64 hex chars
+    const hexPart = normalized.slice(2)
+    return "0x" + hexPart.padStart(64, "0")
+}
 }

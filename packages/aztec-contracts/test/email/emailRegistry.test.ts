@@ -9,6 +9,7 @@ import {
   generateJwt,
   loadKeyPairs,
   setupTest,
+  setupAdditionalPXE,
 } from "../utils"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -27,6 +28,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { EmailRegistryServer } from "../../src/email/EmailRegistryServer"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -115,6 +117,7 @@ describe("EmailRegistryContract", () => {
   let userOptions: SendInteractionOptions
   let gasSettings: GasSettings
   let paymentMethod: SponsoredFeePaymentMethod
+  let emailRegistryServer: EmailRegistryServer
 
   beforeAll(async () => {
     // JWT to sign
@@ -201,21 +204,36 @@ describe("EmailRegistryContract", () => {
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
-    // Initialize EmailRegistryService for contract deployment and Google key management
-    emailRegistryService = new EmailRegistryService(
-      wallet,
-      deployerAccount,
+    //great another pxe for the server account
+    const adminSetup = await setupAdditionalPXE(node)
+    const adminWallet = adminSetup.wallet
+    const adminDeployer = adminSetup.deployer
+    const adminFeePaymentMethod = adminSetup.feePaymentMethod
+    const adminDeployOptions = adminSetup.deployOptions
+
+    // Initialize EmailRegistryServer for contract deployment and Google key management
+    emailRegistryServer = new EmailRegistryServer(
+      adminWallet,
+      adminDeployer,
       BACKEND_URL,
-      GOOGLE_CLIENT_ID,
       networkID.toString(),
+      GOOGLE_CLIENT_ID,
     )
 
-    emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
     console.log("deployed email registry", emailRegistryAddress)
     // Update Google public keys using the service
 
-    await emailRegistryService.addAudToContract()
+    await emailRegistryServer.addAudToContract()
+
+    // Initialize EmailRegistryService for client operations
+    emailRegistryService = new EmailRegistryService(
+      wallet,
+      BACKEND_URL,
+      networkID.toString(),
+      emailRegistryAddress,
+    )
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
@@ -524,15 +542,14 @@ describe("EmailRegistryContract", () => {
   // Add tests to verify Google public key management
   it("has valid Google public keys", async () => {
     // Get the current Google public keys
-    const hashFields = await emailRegistryService.fetchGooglePublicKeys()
+    const hashFields = await emailRegistryServer.fetchGooglePublicKeys()
 
     // Verify each key is valid in the contract
     for (const hash of hashFields) {
-      // const isValid = await emailRegistryContract!
-      //   .withWallet(registryDeployer)
-      //   .methods.is_valid_jwk(hash)
-      //   .simulate()
-      const isValid = await emailRegistryService.is_valid_jwk(hash)
+      const isValid = await emailRegistryContract
+        .withWallet(wallet)
+        .methods.is_valid_jwk(hash)
+        .simulate({ from: userAccount.getAddress() })
       expect(isValid).toBe(true)
     }
   })

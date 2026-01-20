@@ -1,4 +1,4 @@
-import { AztecNode } from "@aztec/aztec.js/node"
+import { type AztecNode } from "@aztec/aztec.js/node"
 import {
   EXPECTED_ESCROW_CLASS_ID,
   EXPECTED_TOKEN_CLASS_ID,

@@ -87,14 +87,14 @@ export class PublicKeyRegistry {
   private async getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
     // Fetches the current public keys from google.
     const response = await fetch(url)
-    console.log("response", response)
+    // console.log("response", response)
     // Gets the cache control header from the response. This is used to determine when to refresh the public keys.
     const cacheControl = response.headers.get("cache-control")
-    console.log("cacheControl", JSON.stringify(cacheControl, null, 2))
+    // console.log("cacheControl", JSON.stringify(cacheControl, null, 2))
     // TODO: here we need to do something in the server with the cache control, have some kind of internal
     // tracker to see when this needs to be called again.
     const data = await response.json()
-    console.log("data", data)
+    // console.log("data", data)
     const res = z
       .object({
         keys: z.array(
