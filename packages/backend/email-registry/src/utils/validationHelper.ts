@@ -27,6 +27,23 @@ export const jwkNetworkIdSchema = z.object({
   networkId: hexString,
 })
 
+// Validation schemas
+export const jwkIdSchema = z.object({
+  jwkId: hexString,
+  networkId: hexString,
+})
+
+export const subHashMappingSchema = z.object({
+  emailHash: hexString,
+  subHash: hexString,
+  networkId: hexString,
+})
+
+export const getSubHashMappingSchema = z.object({
+  emailHash: hexString,
+  networkId: hexString,
+})
+
 
 // Zod schemas
 export const emailSchema = z
