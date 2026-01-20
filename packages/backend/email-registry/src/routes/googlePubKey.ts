@@ -2,7 +2,7 @@ import express from "express"
 import type { Router } from "express"
 import RegistryStore from "../registryStore.js"
 import { logger } from "../utils/logger.js"
-import { jwkNetworkIdSchema, networkISchema } from "../utils/registryStoreHelper.js"
+import { jwkNetworkIdSchema, networkISchema } from "../utils/validationHelper.js"
 
 const router: Router = express.Router()
 
