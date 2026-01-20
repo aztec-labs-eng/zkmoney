@@ -1,12 +1,11 @@
 import FormData from "form-data" // form-data v4.0.1
 import Mailgun from "mailgun.js" // mailgun.js v11.1.0
 import express, { type Router, type RequestHandler } from "express"
-import { computeAddress, deriveKeys } from "@aztec/stdlib/keys"
 import EscrowStore from "../escrowStore"
-import { AZTEC_NODE_URL, EXPECTED_ESCROW_CLASS_ID } from "../utils/constants"
+import { AZTEC_NODE_URL } from "../utils/constants"
 import {
   checkRateLimit,
-  isValidAztecAddress,
+  deriveEscrowAddress,
   isValidEmail,
   isValidPaylink,
   isValidTxHash,
@@ -15,7 +14,6 @@ import {
 } from "../utils/mailHelper"
 import { logger } from "../utils/logger.js"
 import { type AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
-import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import dotenv from "dotenv"
 dotenv.config()
@@ -26,9 +24,10 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
   try {
     // Rate limiting check
     const clientIp = req.ip || req.connection.remoteAddress || "unknown"
-    if (!checkRateLimit(clientIp)) {
+    const rateLimitResult = checkRateLimit(clientIp)
+    if (rateLimitResult.isErr()) {
       res.status(429).json({
-        error: "Rate limit exceeded",
+        error: rateLimitResult._unsafeUnwrapErr(),
         details: "Too many requests. Please try again later.",
       })
       return
@@ -43,72 +42,30 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     }
 
     // Validate email format and security
-    if (!isValidEmail(email)) {
-      res.status(400).json({ error: "Invalid email format" })
+    const emailValidation = isValidEmail(email)
+    if (emailValidation.isErr()) {
+      res.status(400).json({ error: emailValidation._unsafeUnwrapErr() })
       return
     }
 
     // Validate transaction hash format
-    if (!isValidTxHash(txHash)) {
-      res.status(400).json({ error: "Invalid transaction hash format" })
+    const txHashValidation = isValidTxHash(txHash)
+    if (txHashValidation.isErr()) {
+      res.status(400).json({ error: txHashValidation._unsafeUnwrapErr() })
       return
     }
 
-    // Validate paylink URL and domain
-    if (!isValidPaylink(paylink)) {
-      res.status(400).json({ error: "Invalid paylink URL or domain not allowed" })
+    // Validate paylink URL, domain, path, and query parameters
+    const paylinkValidation = isValidPaylink(paylink)
+    if (paylinkValidation.isErr()) {
+      res.status(400).json({ error: paylinkValidation._unsafeUnwrapErr() })
       return
     }
 
     // Parse the paylink URL to get the required parameters
-    let paylinkParams
-    try {
-      const paylinkUrl = new URL(paylink)
-      paylinkParams = Object.fromEntries(paylinkUrl.searchParams)
-    } catch (error) {
-      res.status(400).json({ error: "Invalid paylink URL format" })
-      return
-    }
-
-    // Validate required parameters exist and are not empty
-    if (
-      !paylinkParams.secret ||
-      !paylinkParams.partial ||
-      !paylinkParams.sender ||
-      !paylinkParams.token ||
-      paylinkParams.secret.trim() === "" ||
-      paylinkParams.partial.trim() === "" ||
-      paylinkParams.sender.trim() === "" ||
-      paylinkParams.token.trim() === ""
-    ) {
-      res
-        .status(400)
-        .json({ error: "Paylink missing required parameters (secret, partial, sender, token)" })
-      return
-    }
-
-    // Validate parameter formats (hex check - allow with or without 0x prefix)
-    const isValidHex = (value: string) => {
-      // Remove 0x prefix if present
-      const cleanValue = value.startsWith("0x") ? value.slice(2) : value
-      return /^[a-fA-F0-9]+$/.test(cleanValue) && cleanValue.length > 0
-    }
-
-    if (!isValidHex(paylinkParams.secret) || !isValidHex(paylinkParams.partial)) {
-      res.status(400).json({ error: "Invalid parameter format in paylink" })
-      return
-    }
-
-    // Validate sender and token address formats
-    if (!isValidAztecAddress(paylinkParams.sender)) {
-      res.status(400).json({ error: "Invalid sender address format" })
-      return
-    }
-
-    if (!isValidAztecAddress(paylinkParams.token)) {
-      res.status(400).json({ error: "Invalid token address format" })
-      return
-    }
+    // We know this is safe because isValidPaylink already validated it
+    const paylinkUrl = new URL(paylink)
+    const paylinkParams = Object.fromEntries(paylinkUrl.searchParams)
 
     // Initialize the Aztec node with error handling
     let aztecNode: AztecNode
@@ -151,82 +108,65 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
 
     // Validate token contract exists and is deployed
     const tokenValidation = await validateContractExists(aztecNode, paylinkParams.token, "Token")
-    if (!tokenValidation.isValid) {
-      res.status(400).json({ error: tokenValidation.error })
+    if (tokenValidation.isErr()) {
+      res.status(400).json({ error: tokenValidation._unsafeUnwrapErr() })
       return
     }
 
     logger.log("Sender contract validated:", paylinkParams.sender)
     logger.log("Token contract validated:", paylinkParams.token)
 
-    const secretFr = Fr.fromString(paylinkParams.secret)
-    const partialFr = Fr.fromString(paylinkParams.partial)
+    // Derive escrow address from secret and partial parameters
+    const escrowAddressResult = await deriveEscrowAddress(paylinkParams.secret, paylinkParams.partial)
+    if (escrowAddressResult.isErr()) {
+      res.status(400).json({ error: escrowAddressResult._unsafeUnwrapErr() })
+      return
+    }
+    // can unwrap safely because we already checked the result
+    const escrowAddress = escrowAddressResult._unsafeUnwrap()
 
-    // Derive keys and compute address with error handling
-    let escrowPublicKeys, escrowAddress
-    try {
-      escrowPublicKeys = (await deriveKeys(secretFr)).publicKeys
-      escrowAddress = await computeAddress(escrowPublicKeys, partialFr)
-    } catch (error) {
-      console.error("Failed to derive keys or compute address:", error)
-      res.status(400).json({ error: "Invalid secret or partial parameters" })
+    // Validate escrow contract exists and is deployed with correct class ID
+    const escrowValidation = await validateContractExists(
+      aztecNode,
+      escrowAddress.toString(),
+      "Escrow",
+    )
+    if (escrowValidation.isErr()) {
+      res.status(400).json({ error: escrowValidation._unsafeUnwrapErr() })
       return
     }
 
-    // Fetch the contract instance with error handling
-    let contractInstance
-    try {
-      contractInstance = await aztecNode.getContract(escrowAddress)
-      logger.log("Contract instance:", contractInstance)
-    } catch (error) {
-      console.error("Failed to get contract instance:", error)
-      res.status(400).json({ error: "Contract not found or invalid" })
+    logger.log("Escrow contract validated:", escrowAddress.toString())
+
+    // Check if this contract address has already been used
+    const hasAddressResult = EscrowStore.hasContractAddress(escrowAddress.toString(), networkId)
+    if (hasAddressResult.isErr()) {
+      res.status(500).json({ error: hasAddressResult.error })
       return
     }
 
-    if (!contractInstance) {
-      res.status(400).json({ error: "Contract not found" })
-      return
-    }
+    if (hasAddressResult.value) {
+      const existingRecordResult = EscrowStore.getEscrowRecord(escrowAddress.toString(), networkId)
+      const txHashDetail = existingRecordResult.match(
+        (record) => record.txHash,
+        () => "unknown"
+      )
 
-    const classID = contractInstance?.currentContractClassId
-    logger.log("Class ID:", classID)
-
-    if (!classID) {
-      res.status(400).json({ error: "Contract class ID not found" })
-      return
-    }
-
-    // skip this in development as class ids could be different from the production ones
-    if (process.env.NODE_ENV === "production") {
-      if (classID?.toString() !== EXPECTED_ESCROW_CLASS_ID) {
-        res.status(400).json({ error: "Contract class ID does not match expected class ID" })
-        return
-      }
-    }
-
-    // Check if this contract address has already been used (with proper error handling)
-    try {
-      if (EscrowStore.hasContractAddress(escrowAddress.toString(), networkId)) {
-        const existingRecord = EscrowStore.getEscrowRecord(escrowAddress.toString(), networkId)
-        res.status(400).json({
-          error: "Contract address already used",
-          details: `This contract address was already used in transaction ${existingRecord?.txHash}`,
-        })
-        return
-      }
-    } catch (error) {
-      console.error("Error checking escrow store:", error)
-      res.status(500).json({ error: "Internal server error" })
+      res.status(400).json({
+        error: "Contract address already used",
+        details: `This contract address was already used in transaction ${txHashDetail}`,
+      })
       return
     }
 
     // Add the contract address to our store
-    try {
-      EscrowStore.addEscrowRecord(escrowAddress.toString(), txHash, networkId)
-    } catch (error) {
-      console.error("Error adding to escrow store:", error)
-      res.status(500).json({ error: "Failed to record transaction" })
+    const addRecordResult = EscrowStore.addEscrowRecord(
+      escrowAddress.toString(),
+      txHash,
+      networkId,
+    )
+    if (addRecordResult.isErr()) {
+      res.status(500).json({ error: addRecordResult._unsafeUnwrapErr() })
       return
     }
 

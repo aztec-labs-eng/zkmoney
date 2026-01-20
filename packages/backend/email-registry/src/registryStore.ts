@@ -112,7 +112,7 @@ class RegistryStore {
   private static validateHexString(value: string): Result<string, RegistryStoreError> {
     const result = hexString.safeParse(value)
     if (!result.success) {
-      const errorMessage = result.error.issues.map((issue) => issue.message).join(", ")
+      const errorMessage = result.error.issues.map((issue: any) => issue.message).join(", ")
       return err({
         code: "INVALID_INPUT",
         message: `Invalid hex string: ${errorMessage}`,
