@@ -2,12 +2,23 @@
 
 import * as fs from "fs"
 import * as path from "path"
+import { Result, ok, err } from "neverthrow"
 import { logger } from "./utils/logger"
+import { hexString } from "./utils/registryStoreHelper"
 
 type JwkId = {
-  id: `0x${string}`
+  id: string // this is enforced to be a hex string
   lastUpdated: number
 }
+
+// Error types for registry operations
+export type RegistryStoreError = {
+  code: "SAVE_FAILED" | "INVALID_INPUT" | "NORMALIZATION_FAILED" | "NOT_FOUND"
+  message: string
+  cause?: unknown
+}
+
+//TODO: Remove the logging for prod
 
 class RegistryStore {
   // Maps for each network ID
@@ -16,32 +27,43 @@ class RegistryStore {
   private static dataDir = path.join(process.cwd(), "data")
   private static initialized = false
 
-  private static saveToDisk() {
-    if (!fs.existsSync(this.dataDir)) {
-      fs.mkdirSync(this.dataDir, { recursive: true })
-    }
+  private static saveToDisk(): Result<void, RegistryStoreError> {
+    try {
+      if (!fs.existsSync(this.dataDir)) {
+        fs.mkdirSync(this.dataDir, { recursive: true })
+      }
 
-    // Save JWK IDs
-    const jwkIdsByNetworkData: Record<string, JwkId[]> = {}
-    for (const [networkId, jwkIdSet] of this.jwkIdsByNetwork.entries()) {
-      jwkIdsByNetworkData[networkId] = Array.from(jwkIdSet)
-    }
-    fs.writeFileSync(
-      path.join(this.dataDir, "jwkIdsByNetwork.json"),
-      JSON.stringify(jwkIdsByNetworkData, null, 2),
-    )
+      // Save JWK IDs
+      const jwkIdsByNetworkData: Record<string, JwkId[]> = {}
+      for (const [networkId, jwkIdSet] of this.jwkIdsByNetwork.entries()) {
+        jwkIdsByNetworkData[networkId] = Array.from(jwkIdSet)
+      }
+      fs.writeFileSync(
+        path.join(this.dataDir, "jwkIdsByNetwork.json"),
+        JSON.stringify(jwkIdsByNetworkData, null, 2),
+      )
 
-    // Save SubHash Mappings
-    const subHashMappingsByNetworkData: Record<string, Record<string, SubHashMapping>> = {}
-    for (const [networkId, mappings] of this.subHashMappingsByNetwork.entries()) {
-      subHashMappingsByNetworkData[networkId] = Object.fromEntries(mappings)
-    }
-    fs.writeFileSync(
-      path.join(this.dataDir, "subHashMappingsByNetwork.json"),
-      JSON.stringify(subHashMappingsByNetworkData, null, 2),
-    )
+      // Save SubHash Mappings
+      const subHashMappingsByNetworkData: Record<string, Record<string, SubHashMapping>> = {}
+      for (const [networkId, mappings] of this.subHashMappingsByNetwork.entries()) {
+        subHashMappingsByNetworkData[networkId] = Object.fromEntries(mappings)
+      }
+      fs.writeFileSync(
+        path.join(this.dataDir, "subHashMappingsByNetwork.json"),
+        JSON.stringify(subHashMappingsByNetworkData, null, 2),
+      )
 
-    logger.log("Registry data saved to disk")
+      logger.log("Registry data saved to disk")
+      return ok(undefined)
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : "Unknown error"
+      logger.log("Failed to save registry data to disk:", errorMessage)
+      return err({
+        code: "SAVE_FAILED",
+        message: `Failed to save registry data: ${errorMessage}`,
+        cause: error,
+      })
+    }
   }
 
   // Load data from disk
@@ -85,15 +107,23 @@ class RegistryStore {
     }
   }
 
-  // Helper function to ensure consistent 0x hex string format
-  private static normalizeToHexString(value: string | number | bigint): string {
-    // If it's a number or bigint, convert to hex
-    if (typeof value === "number" || typeof value === "bigint") {
-      return "0x" + BigInt(value).toString(16)
+
+  // Strict hex string validator using Zod
+  private static validateHexString(value: string): Result<string, RegistryStoreError> {
+    const result = hexString.safeParse(value)
+    if (!result.success) {
+      const errorMessage = result.error.issues.map((issue) => issue.message).join(", ")
+      return err({
+        code: "INVALID_INPUT",
+        message: `Invalid hex string: ${errorMessage}`,
+      })
     }
-    // If it's a string, ensure it has 0x prefix
-    const hexString = value.toLowerCase()
-    return hexString.startsWith("0x") ? hexString : `0x${hexString}`
+    return ok(result.data.toLowerCase())
+  }
+
+  // Validate multiple hex strings at once - useful for result chaining
+  private static validateHexStrings(strings: string[]): Result<string[], RegistryStoreError> {
+    return Result.combine(strings.map((s) => this.validateHexString(s)))
   }
 
   // Helper to ensure a network has initialized storage
@@ -111,41 +141,77 @@ class RegistryStore {
     }
   }
 
-  static addJwkId(jwkId: `0x${string}`, networkId: string) {
+  static addJwkId(jwkId: string, networkId: string): Result<JwkId, RegistryStoreError> {
     this.initializeNetworkStorage(networkId)
-    const jwkIdSet = this.jwkIdsByNetwork.get(networkId)!
+    const validationResult = this.validateHexStrings([jwkId, networkId])
+    if (validationResult.isErr()) return err(validationResult.error)
+
+    const [validatedJwkId, validatedNetworkId] = validationResult.value
+
+    const jwkIdSet = this.jwkIdsByNetwork.get(validatedNetworkId)
+
+    if (!jwkIdSet) {
+      return err({
+        code: "INVALID_INPUT",
+        message: `Network storage not initialized for networkId: ${networkId}`,
+      })
+    }
 
     // Check if this JWK ID already exists in the set
-    const existingJwkId = Array.from(jwkIdSet).find((item) => item.id === jwkId)
+    const existingJwkId = Array.from(jwkIdSet).find((item) => item.id === validatedJwkId)
+
+    const newJwkId: JwkId = {
+      id: validatedJwkId,
+      lastUpdated: Date.now(),
+    }
 
     if (existingJwkId) {
       // Update timestamp for existing JWK ID
       jwkIdSet.delete(existingJwkId)
-      jwkIdSet.add({
-        id: jwkId,
-        lastUpdated: Date.now(),
-      })
-    } else {
-      // Add new JWK ID
-      jwkIdSet.add({
-        id: jwkId,
-        lastUpdated: Date.now(),
-      })
     }
 
-    this.saveToDisk()
+    jwkIdSet.add(newJwkId)
+
+    const saveResult = this.saveToDisk()
+    if (saveResult.isErr()) {
+      return err(saveResult.error)
+    }
+
+    return ok(newJwkId)
   }
 
-  static removeJwkId(jwkId: `0x${string}`, networkId: string) {
-    this.initializeNetworkStorage(networkId)
-    const jwkIdSet = this.jwkIdsByNetwork.get(networkId)!
-    // Find the JwkId object with matching id
-    const jwkIdToRemove = Array.from(jwkIdSet).find((item) => item.id === jwkId)
+  static removeJwkId(jwkId: string, networkId: string): Result<void, RegistryStoreError> {
+    const validationResult = this.validateHexStrings([jwkId, networkId])
+    if (validationResult.isErr()) return err(validationResult.error)
 
-    if (jwkIdToRemove) {
-      jwkIdSet.delete(jwkIdToRemove)
-      this.saveToDisk()
+    const [validatedJwkId, validatedNetworkId] = validationResult.value
+
+    this.initializeNetworkStorage(networkId)
+    const jwkIdSet = this.jwkIdsByNetwork.get(validatedNetworkId)
+
+    if (!jwkIdSet) {
+      return err({
+        code: "INVALID_INPUT",
+        message: `Network storage not initialized for networkId: ${validatedNetworkId}`,
+      })
     }
+
+    // Find the JwkId object with matching id
+    const jwkIdToRemove = Array.from(jwkIdSet).find((item) => item.id === validatedJwkId)
+
+    if (!jwkIdToRemove) {
+      // Not an error - JWK ID doesn't exist, nothing to remove
+      return ok(undefined)
+    }
+
+    jwkIdSet.delete(jwkIdToRemove)
+
+    const saveResult = this.saveToDisk()
+    if (saveResult.isErr()) {
+      return err(saveResult.error)
+    }
+
+    return ok(undefined)
   }
 
   static getJwkIds(networkId: string): JwkId[] {
@@ -154,78 +220,132 @@ class RegistryStore {
   }
 
   static addSubHashMapping(
-    emailHash: string | number | bigint,
-    subHash: string | number | bigint,
+    emailHash: string,
+    subHash: string,
     networkId: string,
-  ) {
+  ): Result<SubHashMapping, RegistryStoreError> {
+    // Initialize network storage
     this.initializeNetworkStorage(networkId)
-    const normalizedEmailHash = this.normalizeToHexString(emailHash)
-    const normalizedSubHash = this.normalizeToHexString(subHash)
 
-    logger.log(`Adding subHash mapping to store for network ${networkId.slice(0, 8)}:`, {
-      emailHash: normalizedEmailHash,
-      subHash: normalizedSubHash,
+    // Validate inputs - strict format enforcement
+    const validationResult = this.validateHexStrings([emailHash, subHash, networkId])
+    if (validationResult.isErr()) return err(validationResult.error)
+
+    const [validatedEmailHash, validatedSubHash, validatedNetworkId] = validationResult.value
+
+    logger.log(`Adding subHash mapping to store for network ${validatedNetworkId.slice(0, 8)}:`, {
+      emailHash: validatedEmailHash,
+      subHash: validatedSubHash,
+      networkId: validatedNetworkId,
     })
 
-    const networkMappings = this.subHashMappingsByNetwork.get(networkId)!
-    const existingMapping = networkMappings.get(normalizedEmailHash)
-    if (existingMapping) {
-      logger.log("Updating existing mapping:", {
-        oldSubHash: existingMapping.subHash,
-        newSubHash: normalizedSubHash,
+    const networkMappings = this.subHashMappingsByNetwork.get(validatedNetworkId)
+    if (!networkMappings) {
+      return err({
+        code: "INVALID_INPUT",
+        message: `Network storage not initialized for networkId: ${validatedNetworkId}`,
       })
     }
 
-    networkMappings.set(normalizedEmailHash, {
-      emailHash: normalizedEmailHash,
-      subHash: normalizedSubHash,
-      timestamp: Date.now(),
-    })
-    logger.log(`Current store size for network ${networkId.slice(0, 8)}:`, networkMappings.size)
+    const existingMapping = networkMappings.get(validatedEmailHash)
+    if (existingMapping) {
+      logger.log("Updating existing mapping:", {
+        oldSubHash: existingMapping.subHash,
+        newSubHash: validatedSubHash,
+      })
+    }
 
-    this.saveToDisk()
+    const newMapping: SubHashMapping = {
+      emailHash: validatedEmailHash,
+      subHash: validatedSubHash,
+      timestamp: Date.now(),
+    }
+
+    networkMappings.set(validatedEmailHash, newMapping)
+    logger.log(`Current store size for network ${validatedNetworkId.slice(0, 8)}:`, networkMappings.size)
+
+    // Save to disk and propagate any errors
+    const saveResult = this.saveToDisk()
+    if (saveResult.isErr()) {
+      return err(saveResult.error)
+    }
+
+    return ok(newMapping)
   }
 
   static getSubHashMapping(
-    emailHash: string | number | bigint,
+    emailHash: string,
     networkId: string,
-  ): SubHashMapping | undefined {
+  ): Result<SubHashMapping, RegistryStoreError> {
     this.initializeNetworkStorage(networkId)
-    const normalizedEmailHash = this.normalizeToHexString(emailHash)
+
+    // Validate inputs
+    const validationResult = this.validateHexStrings([emailHash, networkId])
+    if (validationResult.isErr()) return err(validationResult.error)
+
+    const [validatedEmailHash, validatedNetworkId] = validationResult.value
+
     logger.log(
-      `Looking up subHash mapping for emailHash on network ${networkId.slice(0, 8)}:`,
-      normalizedEmailHash,
+      `Looking up subHash mapping for emailHash on network ${validatedNetworkId.slice(0, 8)}:`,
+      validatedEmailHash,
     )
 
-    const networkMappings = this.subHashMappingsByNetwork.get(networkId)!
-    const mapping = networkMappings.get(normalizedEmailHash)
+    const networkMappings = this.subHashMappingsByNetwork.get(validatedNetworkId)
+    if (!networkMappings) {
+      return err({
+        code: "INVALID_INPUT",
+        message: `Network storage not initialized for networkId: ${validatedNetworkId}`,
+      })
+    }
+
+    const mapping = networkMappings.get(validatedEmailHash)
     if (mapping) {
       logger.log("Found mapping:", mapping)
+      return ok(mapping)
     } else {
       logger.log(
-        `No mapping found for emailHash on network ${networkId.slice(0, 8)}:`,
-        normalizedEmailHash,
+        `No mapping found for emailHash on network ${validatedNetworkId.slice(0, 8)}:`,
+        validatedEmailHash,
       )
+      return err({
+        code: "NOT_FOUND",
+        message: `No mapping found for emailHash: ${validatedEmailHash}`,
+      })
     }
-    return mapping
   }
 
-  static hasEmailHash(emailHash: string | number | bigint, networkId: string): boolean {
+  static hasEmailHash(
+    emailHash: string,
+    networkId: string,
+  ): Result<boolean, RegistryStoreError> {
     this.initializeNetworkStorage(networkId)
-    const normalizedEmailHash = this.normalizeToHexString(emailHash)
+
+    // Validate inputs
+    const validationResult = this.validateHexStrings([emailHash, networkId])
+    if (validationResult.isErr()) return err(validationResult.error)
+
+    const [validatedEmailHash, validatedNetworkId] = validationResult.value
+
     logger.log(
-      `Checking if emailHash exists on network ${networkId.slice(0, 8)}:`,
-      normalizedEmailHash,
+      `Checking if emailHash exists on network ${validatedNetworkId.slice(0, 8)}:`,
+      validatedEmailHash,
     )
 
-    const networkMappings = this.subHashMappingsByNetwork.get(networkId)!
-    const exists = networkMappings.has(normalizedEmailHash)
+    const networkMappings = this.subHashMappingsByNetwork.get(validatedNetworkId)
+    if (!networkMappings) {
+      return err({
+        code: "INVALID_INPUT",
+        message: `Network storage not initialized for networkId: ${validatedNetworkId}`,
+      })
+    }
+
+    const exists = networkMappings.has(validatedEmailHash)
     logger.log(
-      `EmailHash ${normalizedEmailHash} ${
+      `EmailHash ${validatedEmailHash} ${
         exists ? "exists" : "does not exist"
-      } on network ${networkId.slice(0, 8)}`,
+      } on network ${validatedNetworkId.slice(0, 8)}`,
     )
-    return exists
+    return ok(exists)
   }
 }
 

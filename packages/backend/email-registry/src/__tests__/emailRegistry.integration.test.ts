@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import express from "express"
 import request from "supertest"
-import emailRegistryRouter from "../emailRegistry"
-import RegistryStore from "../../registryStore"
+import emailRegistryRouter from "../routes/emailRegistry"
+import RegistryStore from "../registryStore"
 import * as fs from "fs"
 import * as path from "path"
 

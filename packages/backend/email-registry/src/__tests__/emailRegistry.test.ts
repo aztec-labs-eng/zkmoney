@@ -2,11 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import express from "express"
 import request from "supertest"
 import { ok, err } from "neverthrow"
-import emailRegistryRouter from "../emailRegistry"
-import RegistryStore from "../../registryStore"
+import emailRegistryRouter from "../routes/emailRegistry"
+import RegistryStore from "../registryStore"
 
 // Mock the RegistryStore
-vi.mock("../../registryStore", () => ({
+vi.mock("../registryStore", () => ({
   default: {
     addSubHashMapping: vi.fn(),
     getSubHashMapping: vi.fn(),

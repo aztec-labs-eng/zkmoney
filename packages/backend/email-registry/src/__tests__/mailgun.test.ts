@@ -506,6 +506,7 @@ describe("Mailgun Route Additional Security Tests", () => {
         })
 
       // Should accept PENDING transactions but maybe with different handling
+      // TODO: should this throw?
       expect(response.status).toBe(200)
     })
 
