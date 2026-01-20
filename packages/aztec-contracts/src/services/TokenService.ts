@@ -4,12 +4,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { Account } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
-import {
-  simulatePublicCall,
-  TESTNET_TIMEOUT,
-  EMAIL_REGISTRY_URL,
-  Visibility,
-} from "../utils/index.js"
+import { TESTNET_TIMEOUT, EMAIL_REGISTRY_URL, Visibility } from "../utils/index.js"
 import { ServiceEmitter } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
@@ -175,15 +170,10 @@ export class TokenService extends ServiceEmitter {
     userAddress: AztecAddress,
     userAccount: ObsidionAccount | Account = this.account,
   ): Promise<bigint> {
+    const tokenContract = await this.getTokenContract(tokenAddress)
     try {
-      const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
-      const rawPublicBalance = await simulatePublicCall(
-        this.wallet,
-        artifact,
-        "balance_of_public((Field))",
-        tokenAddress,
-        [userAddress.toField()],
-      )
+      const call = await tokenContract.methods.balance_of_public(userAddress).getFunctionCall()
+      const rawPublicBalance = await this.wallet.simulatePublicCalls([call])
       // rawPublicBalance is Fr[][] - array of return values per call
       // For balance_of_public, we expect a single U128 return value
       const balanceValue = rawPublicBalance[0]?.[0]
@@ -193,8 +183,8 @@ export class TokenService extends ServiceEmitter {
     } catch (e) {
       console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
       // Fallback to contract instance method if simulatePublicCall fails
-      const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
-      const rawPublicBalance = await tokenInstance.methods.balance_of_public(userAddress).simulate({
+
+      const rawPublicBalance = await tokenContract.methods.balance_of_public(userAddress).simulate({
         from: userAccount.getAddress(),
       })
       return BigInt(rawPublicBalance.toString())
@@ -214,8 +204,8 @@ export class TokenService extends ServiceEmitter {
   ): Promise<bigint> {
     console.log("getPrivateBalance...")
     try {
-      const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
-      const rawPrivateBalance = await tokenInstance.methods
+      const tokenContract = await this.getTokenContract(tokenAddress)
+      const rawPrivateBalance = await tokenContract.methods
         .balance_of_private(userAddress)
         .simulate({
           from: userAccount.getAddress(),
@@ -317,7 +307,7 @@ export class TokenService extends ServiceEmitter {
     this.assertPositiveAmount(amount, "Send")
     this.emitInit()
 
-    const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+    const tokenContract = await this.getTokenContract(tokenAddress)
     const tokenInfo = await this.fetchTokenInformation(tokenAddress)
 
     const rawAmount = useRawAmount
@@ -344,7 +334,7 @@ export class TokenService extends ServiceEmitter {
     if (!methodName) throw new Error(`Unhandled case: ${pair}`)
 
     const initFn = async () => {
-      const tx = tokenInstance.methods[methodName](
+      const tx = tokenContract.methods[methodName](
         userAccount.getAddress(),
         recipient,
         rawAmount,
@@ -400,7 +390,7 @@ export class TokenService extends ServiceEmitter {
     this.assertPositiveAmount(amount, "Mint")
     this.emitInit()
 
-    const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
+    const tokenContract = await this.getTokenContract(tokenAddress)
     const tokenInfo = await this.fetchTokenInformation(tokenAddress)
 
     const rawAmount = useRawAmount
@@ -415,7 +405,7 @@ export class TokenService extends ServiceEmitter {
     const methodName = destinationView === Visibility.PUBLIC ? "mint_to_public" : "mint_to_private"
 
     const initFn = async () => {
-      const tx = tokenInstance.methods[methodName](recipient, rawAmount).send(sendOptions)
+      const tx = tokenContract.methods[methodName](recipient, rawAmount).send(sendOptions)
       return { tx, amount: rawAmount, humanReadableAmount, recipient }
     }
 
@@ -682,7 +672,7 @@ export class TokenService extends ServiceEmitter {
     }
   }
 
-  private async getTokenInstanceFromAddress(address: AztecAddress): Promise<TokenContract> {
+  private async getTokenContract(address: AztecAddress): Promise<TokenContract> {
     const addressStr = address.toString()
 
     const cached = this.tokenContractCache.get(addressStr)
@@ -703,8 +693,9 @@ export class TokenService extends ServiceEmitter {
   }
 
   private async getTokenName(tokenAddress: AztecAddress): Promise<string> {
-    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
-    const tokenNameFr = await simulatePublicCall(this.wallet, artifact, "name()", tokenAddress, [])
+    const tokenContract = await this.getTokenContract(tokenAddress)
+    const call = await tokenContract.methods.name().getFunctionCall()
+    const tokenNameFr = await this.wallet.simulatePublicCalls([call])
     if (!tokenNameFr || !tokenNameFr[0] || !tokenNameFr[0][0]) {
       throw new Error("Failed to get token name")
     }
@@ -712,14 +703,9 @@ export class TokenService extends ServiceEmitter {
   }
 
   private async getTokenSymbol(tokenAddress: AztecAddress): Promise<string> {
-    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
-    const tokenSymbolFr = await simulatePublicCall(
-      this.wallet,
-      artifact,
-      "symbol()",
-      tokenAddress,
-      [],
-    )
+    const tokenContract = await this.getTokenContract(tokenAddress)
+    const call = await tokenContract.methods.symbol().getFunctionCall()
+    const tokenSymbolFr = await this.wallet.simulatePublicCalls([call])
     if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
       throw new Error("Failed to get token symbol")
     }
@@ -727,14 +713,9 @@ export class TokenService extends ServiceEmitter {
   }
 
   private async getTokenDecimals(tokenAddress: AztecAddress): Promise<number> {
-    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
-    const tokenDecimalsFr = await simulatePublicCall(
-      this.wallet,
-      artifact,
-      "decimals()",
-      tokenAddress,
-      [],
-    )
+    const tokenContract = await this.getTokenContract(tokenAddress)
+    const call = await tokenContract.methods.decimals().getFunctionCall()
+    const tokenDecimalsFr = await this.wallet.simulatePublicCalls([call])
     if (!tokenDecimalsFr) throw new Error("Failed to get token decimals")
     return parseInt(tokenDecimalsFr.toString())
   }

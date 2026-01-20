@@ -146,10 +146,17 @@ export class MpkJwtRecoveryModuleService extends ServiceBase {
    * @returns True if the recovery note is nullified
    */
   async isRecoveryNoteNullified(account: AztecAddress, recoveryIndex: bigint): Promise<boolean> {
-    const mod = await this.getModuleContract()
     const recoverySlot = await this.computeRecoverySlot(account, recoveryIndex)
-    const isNullified = await mod.methods.is_nullified(recoverySlot).simulate({ from: account })
-    return isNullified
+    const mod = await this.getModuleContract()
+    try {
+      const call = await mod.methods.is_nullified(recoverySlot).getFunctionCall()
+      const rawResult = await this.wallet.simulatePublicCalls([call])
+      return rawResult[0]?.[0]?.toBigInt() !== 0n
+    } catch (error) {
+      console.log("simulatePublicCalls failed, falling back:", error)
+      const isNullified = await mod.methods.is_nullified(recoverySlot).simulate({ from: account })
+      return isNullified
+    }
   }
 
   /**

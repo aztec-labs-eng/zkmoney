@@ -16,7 +16,6 @@ import {
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
 } from "../utils/types.js"
-import { simulatePublicCall } from "../utils/simulatePublic.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
@@ -325,8 +324,8 @@ export class PayToEmailService extends ServiceEmitter {
 
     // Check if the waiting period has passed
     try {
-      const functionSignature = "check_timestamp()"
-      await simulatePublicCall(this.wallet, artifact, functionSignature, escrowAddress, [])
+      const call = await escrowContract.methods.check_timestamp().getFunctionCall()
+      await this.wallet.simulatePublicCalls([call])
     } catch (timeStampError: any) {
       if (
         timeStampError.message?.includes("Refund is not allowed yet") ||

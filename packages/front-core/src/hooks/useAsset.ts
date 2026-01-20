@@ -112,7 +112,7 @@ export const useAsset = () => {
 
     // temp //
     skipLocal = true
-    onlyPrivateOrPublic = Visibility.PUBLIC
+    // onlyPrivateOrPublic = Visibility.PUBLIC
     tokensToUpdateBalance = [
       {
         address: "0x019a5d30902d543cae6f66f6ab0f1425c9a1fafac0fb9a789a9a0c05cf1bf343",

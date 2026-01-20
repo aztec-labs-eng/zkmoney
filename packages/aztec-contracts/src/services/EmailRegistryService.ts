@@ -15,7 +15,6 @@ import {
   TESTNET_TIMEOUT,
   EmailTransactionResult,
   EmailRemoveTransactionResult,
-  simulatePublicCall,
 } from "../utils/index.js"
 import { DEFAULT_CONTRACTS } from "./index.js"
 import { ServiceBase } from "./ServiceBase.js"
@@ -208,17 +207,9 @@ export class EmailRegistryService extends ServiceBase {
       const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
       console.log("emailHash: ", emailHash.toString())
 
-      const contractAddress = await this.getContractAddress()
-      const artifact = await this.contractService.getArtifactForContract(this.contractName)
-
-      // Use simulatePublicCall for faster execution
-      const rawResult = await simulatePublicCall(
-        this.wallet,
-        artifact,
-        "get_associated_address(Field)",
-        contractAddress,
-        [emailHash],
-      )
+      const emailRegistry = await this.getEmailRegistryContract()
+      const call = await emailRegistry.methods.get_associated_address(emailHash).getFunctionCall()
+      const rawResult = await this.wallet.simulatePublicCalls([call])
 
       const addressField = rawResult[0]?.[0]
       if (!addressField) throw new Error("Failed to get associated address")
@@ -234,7 +225,7 @@ export class EmailRegistryService extends ServiceBase {
 
       return preassociatedAddress.toString()
     } catch (error) {
-      console.log("simulatePublicCall failed, falling back to contract instance method:", error)
+      console.log("simulatePublicCalls failed, falling back to contract instance method:", error)
       // Fallback to contract instance method
       try {
         const emailRegistry = await this.getEmailRegistryContract()
@@ -384,22 +375,15 @@ export class EmailRegistryService extends ServiceBase {
       options ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
 
     try {
-      // Check if aud is already in the contract using simulatePublicCall
+      // Check if aud is already in the contract
       let isAudInContract = false
+      const emailRegistry = await this.getEmailRegistryContract()
       try {
-        const contractAddress = await this.getContractAddress()
-        const artifact = await this.contractService.getArtifactForContract(this.contractName)
-        const rawResult = await simulatePublicCall(
-          this.wallet,
-          artifact,
-          "is_aud_allowed(Field)",
-          contractAddress,
-          [audHashFr],
-        )
+        const call = await emailRegistry.methods.is_aud_allowed(audHashFr).getFunctionCall()
+        const rawResult = await this.wallet.simulatePublicCalls([call])
         isAudInContract = rawResult[0]?.[0]?.toBigInt() !== 0n
       } catch (simError) {
-        console.log("simulatePublicCall failed, falling back:", simError)
-        const emailRegistry = await this.getEmailRegistryContract()
+        console.log("simulatePublicCalls failed, falling back:", simError)
         isAudInContract = await emailRegistry.methods
           .is_aud_allowed(audHashFr)
           .simulate({ from: this.admin.getAddress() })
@@ -410,7 +394,6 @@ export class EmailRegistryService extends ServiceBase {
         return
       }
 
-      const emailRegistry = await this.getEmailRegistryContract()
       const tx = emailRegistry.methods.add_aud(audHashFr).send(sendOptions)
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
@@ -485,22 +468,15 @@ export class EmailRegistryService extends ServiceBase {
 
   private async simulatePublicIsValidJwk(jwkId: Fr): Promise<boolean> {
     console.log("simulatePublicIsValidJwk: ", jwkId.toString())
+    const emailRegistry = await this.getEmailRegistryContract()
     try {
-      const contractAddress = await this.getContractAddress()
-      const artifact = await this.contractService.getArtifactForContract(this.contractName)
-      const rawResult = await simulatePublicCall(
-        this.wallet,
-        artifact,
-        "is_valid_jwk(Field)",
-        contractAddress,
-        [jwkId],
-      )
+      const call = await emailRegistry.methods.is_valid_jwk(jwkId).getFunctionCall()
+      const rawResult = await this.wallet.simulatePublicCalls([call])
       const valid = rawResult[0]?.[0]?.toBigInt() !== 0n
       console.log("valid: ", valid)
       return valid
     } catch (error) {
-      console.log("simulatePublicCall failed, falling back:", error)
-      const emailRegistry = await this.getEmailRegistryContract()
+      console.log("simulatePublicCalls failed, falling back:", error)
       const valid = await emailRegistry.methods
         .is_valid_jwk(jwkId)
         .simulate({ from: this.admin.getAddress() })

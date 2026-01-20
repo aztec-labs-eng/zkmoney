@@ -1,4 +1,4 @@
-import { isValidBool, IdentityTransactionResult, simulatePublicCall } from "../utils/index.js"
+import { isValidBool, IdentityTransactionResult } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { DEFAULT_CONTRACTS } from "./index.js"
 import { ServiceBase } from "./ServiceBase.js"
@@ -59,7 +59,7 @@ export class IdentityRegistryService extends ServiceBase {
   public async checkOtherUserZkID(address: AztecAddress): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
     const args = [address.toField()]
-    const valid = await this.simulateIsValidAddress(args, identityRegistry.address)
+    const valid = await this.simulateIsValidAddress(args)
     return valid
   }
 
@@ -67,7 +67,7 @@ export class IdentityRegistryService extends ServiceBase {
     const identityRegistry = await this.getIdentityRegistryContract()
     try {
       const args = [account.getAddress().toField()]
-      const valid = await this.simulateIsValidAddress(args, identityRegistry.address)
+      const valid = await this.simulateIsValidAddress(args)
       return valid
     } catch (error) {
       console.error("Error checking if zkID is valid:", error)
@@ -187,7 +187,7 @@ export class IdentityRegistryService extends ServiceBase {
     const identityRegistry = await this.getIdentityRegistryContract()
     try {
       const args = [Fr.fromString(zk_id.toString())]
-      const isValid = await this.simulatePublicIsValidZkID(args, identityRegistry.address)
+      const isValid = await this.simulatePublicIsValidZkID(args)
       console.log("isValid: ", isValid)
       return isValid
     } catch (error) {
@@ -201,7 +201,7 @@ export class IdentityRegistryService extends ServiceBase {
 
     try {
       const args = [Fr.fromString(zk_id.toString())]
-      const response = await this.simulatePublicGetAddressFromZkID(args, identityRegistry.address)
+      const response = await this.simulatePublicGetAddressFromZkID(args)
       if (!response) {
         throw new Error("Failed to simulate public get_address_from_zkID")
       }
@@ -218,7 +218,7 @@ export class IdentityRegistryService extends ServiceBase {
 
     try {
       const args = [address.toField()]
-      const response = await this.simulatePublicGetZkIDFromAddress(args, identityRegistry.address)
+      const response = await this.simulatePublicGetZkIDFromAddress(args)
       if (!response) {
         throw new Error("Failed to simulate public get_zkID_from_address")
       }
@@ -229,19 +229,10 @@ export class IdentityRegistryService extends ServiceBase {
     }
   }
 
-  private async simulatePublicIsValidZkID(
-    args: Fr[],
-    contractAddress: AztecAddress,
-  ): Promise<boolean> {
+  private async simulatePublicIsValidZkID(args: Fr[]): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
-    const functionSignature = "is_valid_zkID(Field)"
-    const response = await simulatePublicCall(
-      this.wallet,
-      identityRegistry.artifact,
-      functionSignature,
-      contractAddress,
-      args,
-    )
+    const call = await identityRegistry.methods.is_valid_zkID(args[0]!).getFunctionCall()
+    const response = await this.wallet.simulatePublicCalls([call])
     if (!response) {
       throw new Error("Failed to simulate public is_valid_zkID")
     }
@@ -249,38 +240,23 @@ export class IdentityRegistryService extends ServiceBase {
     return valid
   }
 
-  private async simulatePublicGetZkIDFromAddress(
-    args: Fr[],
-    contractAddress: AztecAddress,
-  ): Promise<Fr[][]> {
+  private async simulatePublicGetZkIDFromAddress(args: Fr[]): Promise<Fr[][]> {
     const identityRegistry = await this.getIdentityRegistryContract()
-    const functionSignature = "get_zkID_from_address((Field))"
-    const response = await simulatePublicCall(
-      this.wallet,
-      identityRegistry.artifact,
-      functionSignature,
-      contractAddress,
-      args,
-    )
+    // args[0] is an AztecAddress field
+    const call = await identityRegistry.methods
+      .get_zkID_from_address(AztecAddress.fromField(args[0]!))
+      .getFunctionCall()
+    const response = await this.wallet.simulatePublicCalls([call])
     if (!response) {
       throw new Error("Failed to simulate public get_zkID_from_address")
     }
     return response
   }
 
-  private async simulatePublicGetAddressFromZkID(
-    args: Fr[],
-    contractAddress: AztecAddress,
-  ): Promise<Fr[][]> {
+  private async simulatePublicGetAddressFromZkID(args: Fr[]): Promise<Fr[][]> {
     const identityRegistry = await this.getIdentityRegistryContract()
-    const functionSignature = "get_address_from_zkID(Field)"
-    const response = await simulatePublicCall(
-      this.wallet,
-      identityRegistry.artifact,
-      functionSignature,
-      contractAddress,
-      args,
-    )
+    const call = await identityRegistry.methods.get_address_from_zkID(args[0]!).getFunctionCall()
+    const response = await this.wallet.simulatePublicCalls([call])
     if (!response) {
       throw new Error("Failed to simulate public get_address_from_zkID")
     }
@@ -288,19 +264,12 @@ export class IdentityRegistryService extends ServiceBase {
     return response
   }
 
-  private async simulateIsValidAddress(
-    args: Fr[],
-    contractAddress: AztecAddress,
-  ): Promise<boolean> {
+  private async simulateIsValidAddress(args: Fr[]): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
-    const functionSignature = "is_valid_address(Field)"
-    const response = await simulatePublicCall(
-      this.wallet,
-      identityRegistry.artifact,
-      functionSignature,
-      contractAddress,
-      args,
-    )
+    const call = await identityRegistry.methods
+      .is_valid_address(AztecAddress.fromField(args[0]!))
+      .getFunctionCall()
+    const response = await this.wallet.simulatePublicCalls([call])
     if (!response) {
       throw new Error("Failed to simulate public is_valid_address")
     }
