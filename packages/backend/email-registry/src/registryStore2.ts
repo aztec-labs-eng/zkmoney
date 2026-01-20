@@ -4,7 +4,7 @@ import { z } from "zod"
 import { db } from "./db/index.js"
 import { jwkIds, subHashMappings } from "./db/schema.js"
 import { logger } from "./utils/logger.js"
-import { hexString, jwkIdSchema, subHashMappingSchema, getSubHashMappingSchema } from "./utils/validationHelper"
+import { jwkIdSchema, subHashMappingSchema, getSubHashMappingSchema, bigIntStringSchema } from "./utils/validationHelper"
 
 type JwkId = {
   id: `0x${string}`
@@ -127,7 +127,7 @@ class RegistryStore2 {
 
   static async getJwkIds(networkId: string): Promise<Result<JwkId[], RegistryStoreError>> {
     // Validate networkId
-    const validationResult = hexString.safeParse(networkId)
+    const validationResult = bigIntStringSchema.safeParse(networkId)
 
     if (!validationResult.success) {
       return err({

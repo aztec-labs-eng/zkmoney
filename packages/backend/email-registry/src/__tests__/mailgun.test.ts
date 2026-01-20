@@ -1,12 +1,12 @@
 import "./setup/mail.ts"
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import EscrowStore from "../escrowStore"
 import router from "../routes/mailgun"
 import { clearRateLimitStore } from "../utils/mailHelper"
 import express from "express"
 import request from "supertest"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { ok, err } from "neverthrow"
+import EscrowStore2 from "../escrowStore2.ts"
 
 const EXPECTED_ESCROW_CLASS_ID =
   "0x0ddf1c242bff5569ca9b18f6614a72695f4dae166cda4ad9b61b64af8b80ff28"
@@ -63,8 +63,8 @@ vi.mock("@aztec/stdlib/aztec-address", () => ({
   },
 }))
 
-// Mock the EscrowStore
-vi.mock("../escrowStore", () => ({
+// Mock the EscrowStore2
+vi.mock("../escrowStore2.ts", () => ({
   default: {
     hasContractAddress: vi.fn(),
     getEscrowRecord: vi.fn(),
@@ -208,9 +208,9 @@ describe("Mailgun Route Security Tests", () => {
       }
     })
 
-    // Mock EscrowStore to indicate the contract address has been used
-    vi.mocked(EscrowStore.hasContractAddress).mockReturnValue(ok(true))
-    vi.mocked(EscrowStore.getEscrowRecord).mockReturnValue(
+    // Mock EscrowStore2 to indicate the contract address has been used
+    vi.mocked(EscrowStore2.hasContractAddress).mockResolvedValue(ok(true))
+    vi.mocked(EscrowStore2.getEscrowRecord).mockResolvedValue(
       ok({
         contractAddress: MOCKED_ESCROW_ADDRESS,
         txHash: VALID_TX_HASH,
@@ -258,9 +258,9 @@ describe("Mailgun Route Security Tests", () => {
       }
     })
 
-    // Mock EscrowStore to indicate the contract address hasn't been used
-    vi.mocked(EscrowStore.hasContractAddress).mockReturnValue(ok(false))
-    vi.mocked(EscrowStore.addEscrowRecord).mockReturnValue(ok(undefined))
+    // Mock EscrowStore2 to indicate the contract address hasn't been used
+    vi.mocked(EscrowStore2.hasContractAddress).mockResolvedValue(ok(false))
+    vi.mocked(EscrowStore2.addEscrowRecord).mockResolvedValue(ok(undefined))
 
     const response = await request(app)
       .post("/api/mailgun/send-paylink")
@@ -271,7 +271,7 @@ describe("Mailgun Route Security Tests", () => {
       })
 
     // Should proceed to send email
-    expect(EscrowStore.addEscrowRecord).toHaveBeenCalled()
+    expect(EscrowStore2.addEscrowRecord).toHaveBeenCalled()
     expect(mockMailgunClient.messages.create).toHaveBeenCalledWith(
       "mg.obsidion.xyz",
       expect.objectContaining({
@@ -311,8 +311,8 @@ describe("Mailgun Route Security Tests", () => {
       }
     })
 
-    vi.mocked(EscrowStore.hasContractAddress).mockReturnValue(ok(false))
-    vi.mocked(EscrowStore.addEscrowRecord).mockReturnValue(ok(undefined))
+    vi.mocked(EscrowStore2.hasContractAddress).mockResolvedValue(ok(false))
+    vi.mocked(EscrowStore2.addEscrowRecord).mockResolvedValue(ok(undefined))
 
     // Mock Mailgun API error
     mockMailgunClient.messages.create.mockRejectedValueOnce(new Error("Mailgun API error"))
@@ -502,8 +502,8 @@ describe("Mailgun Route Additional Security Tests", () => {
         }
       })
 
-      vi.mocked(EscrowStore.hasContractAddress).mockReturnValue(ok(false))
-      vi.mocked(EscrowStore.addEscrowRecord).mockReturnValue(ok(undefined))
+      vi.mocked(EscrowStore2.hasContractAddress).mockResolvedValue(ok(false))
+      vi.mocked(EscrowStore2.addEscrowRecord).mockResolvedValue(ok(undefined))
 
       const response = await request(app)
         .post("/api/mailgun/send-paylink")
@@ -542,8 +542,8 @@ describe("Mailgun Route Additional Security Tests", () => {
         }
       })
 
-      vi.mocked(EscrowStore.hasContractAddress).mockReturnValue(ok(false))
-      vi.mocked(EscrowStore.addEscrowRecord).mockReturnValue(ok(undefined))
+      vi.mocked(EscrowStore2.hasContractAddress).mockResolvedValue(ok(false))
+      vi.mocked(EscrowStore2.addEscrowRecord).mockResolvedValue(ok(undefined))
 
       // First request
       const response1 = await request(app)
@@ -557,8 +557,8 @@ describe("Mailgun Route Additional Security Tests", () => {
       expect(response1.status).toBe(200)
 
       // Second request with same txHash but different email/paylink
-      vi.mocked(EscrowStore.hasContractAddress).mockReturnValue(ok(true))
-      vi.mocked(EscrowStore.getEscrowRecord).mockReturnValue(
+      vi.mocked(EscrowStore2.hasContractAddress).mockResolvedValue(ok(true))
+      vi.mocked(EscrowStore2.getEscrowRecord).mockResolvedValue(
         ok({
           contractAddress: MOCKED_ESCROW_ADDRESS,
           txHash: VALID_TX_HASH,
@@ -854,10 +854,10 @@ describe("Mailgun Route Additional Security Tests", () => {
       })
 
       // First call returns false, second call returns true (simulating race condition)
-      vi.mocked(EscrowStore.hasContractAddress).mockReturnValueOnce(ok(false)).mockReturnValueOnce(ok(true))
-      vi.mocked(EscrowStore.addEscrowRecord).mockReturnValue(ok(undefined))
+      vi.mocked(EscrowStore2.hasContractAddress).mockResolvedValueOnce(ok(false)).mockResolvedValueOnce(ok(true))
+      vi.mocked(EscrowStore2.addEscrowRecord).mockResolvedValue(ok(undefined))
 
-      vi.mocked(EscrowStore.getEscrowRecord).mockReturnValue(
+      vi.mocked(EscrowStore2.getEscrowRecord).mockResolvedValue(
         ok({
           contractAddress: "mockedEscrowAddress",
           txHash: "0x456",
@@ -909,8 +909,8 @@ describe("Mailgun Route Additional Security Tests", () => {
         currentContractClassId: EXPECTED_ESCROW_CLASS_ID,
       })
 
-      vi.mocked(EscrowStore.hasContractAddress).mockReturnValue(ok(false))
-      vi.mocked(EscrowStore.addEscrowRecord).mockReturnValue(ok(undefined))
+      vi.mocked(EscrowStore2.hasContractAddress).mockResolvedValue(ok(false))
+      vi.mocked(EscrowStore2.addEscrowRecord).mockResolvedValue(ok(undefined))
 
       for (const email of maliciousEmails) {
         const response = await request(app).post("/api/mailgun/send-paylink").send({

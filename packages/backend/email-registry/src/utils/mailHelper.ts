@@ -117,7 +117,7 @@ export const validateContractExists = (
   return ResultAsync.fromPromise<
   ContractInstanceWithAddress | null,
   string>(
-    aztecNode.getContract(AztecAddress.fromString(address)),
+    aztecNode.getContract(AztecAddress.fromString(address)).then(contract => contract ?? null),
     (error) => {
       console.error(`Error validating ${contractType} contract:`, error)
       return `Failed to validate ${contractType} contract`

@@ -4,6 +4,7 @@ import RegistryStore from "../registryStore.js"
 import rateLimit from "express-rate-limit"
 import { logger } from "../utils/logger.js"
 import { getEmailHashSchema, storeMappingSchema } from "../utils/validationHelper.js"
+import RegistryStore2 from "../registryStore2.js"
 
 const router: Router = express.Router()
 
@@ -25,7 +26,7 @@ const storeMappingHandler: RequestHandler = async (req, res) => {
 
   logger.log("Received mapping request:", { emailHash, subHash })
 
-  const result = RegistryStore.addSubHashMapping(emailHash, subHash, networkId)
+  const result = await RegistryStore2.addSubHashMapping(emailHash, subHash, networkId)
 
   if (result.isErr()) {
     const error = result.error
@@ -60,7 +61,7 @@ const getSubHashHandler: RequestHandler = async (req, res) => {
 
   logger.log("Received retrieval request for emailHash:", emailHash)
 
-  const result = RegistryStore.getSubHashMapping(emailHash, networkId)
+  const result = await RegistryStore2.getSubHashMapping(emailHash, networkId)
 
   if (result.isErr()) {
     const error = result.error
@@ -72,7 +73,15 @@ const getSubHashHandler: RequestHandler = async (req, res) => {
     })
     return
   }
-
+  // TODO: Duplicate code, similar to the block above
+  if (!result.value) {
+    res.status(404).json({
+      error: "Mapping not found",
+      code: "NOT_FOUND",
+      message: "Mapping not found",
+    })
+    return
+  }
   const mapping = result.value
   logger.log("Successfully retrieved mapping:", {
     emailHash: mapping.emailHash,
@@ -98,7 +107,7 @@ const checkEmailHashHandler: RequestHandler = async (req, res, next) => {
 
   logger.log("Received check request for emailHash:", emailHash)
 
-  const result = RegistryStore.hasEmailHash(emailHash, networkId)
+  const result = await RegistryStore2.hasEmailHash(emailHash, networkId)
 
   if (result.isErr()) {
     const error = result.error

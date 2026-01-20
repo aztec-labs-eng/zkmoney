@@ -204,7 +204,7 @@ importers:
         version: 0.7.4
       viem:
         specifier: npm:@aztec/viem@2.38.2
-        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.3.5)'
       vite:
         specifier: ^6.3.0
         version: 6.4.1(@types/node@18.19.130)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)
@@ -613,7 +613,7 @@ importers:
         version: 3.0.0-devnet.20251212(typescript@5.7.3)
       '@nemi-fi/wallet-sdk':
         specifier: github:nemi-fi/wallet-sdk#3.0.0-devnet.2
-        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21(react@18.2.0)(typescript@5.7.3)(zod@3.25.76)
+        version: https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21(react@18.2.0)(typescript@5.7.3)(zod@4.3.5)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -688,7 +688,7 @@ importers:
         version: 10.1.1(typescript@5.7.3)
       viem:
         specifier: npm:@aztec/viem@2.38.2
-        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.3.5)'
     devDependencies:
       '@chromatic-com/storybook':
         specifier: ^3.2.4
@@ -5751,6 +5751,10 @@ packages:
     resolution: {integrity: sha512-KrGhL9Q4zjj0kiUt5OO4Mr/A/jlI2jDYs5eHBpYHPcBEVSiipAvn2Ko2HnPe20rmcuuvMHNdZFp+4IlGTMF0Ow==}
     engines: {node: '>= 6'}
 
+  form-data@4.0.5:
+    resolution: {integrity: sha512-8RipRLol37bNs2bhoV67fiTEvdTrbMUYcFTiy3+wuuOnUog2QBHCZWXDRijWQfAkhBj2Uf5UnVaiWwA5vdd82w==}
+    engines: {node: '>= 6'}
+
   formdata-polyfill@4.0.10:
     resolution: {integrity: sha512-buewHzMvYL29jdeQTVILecSaZKnt/RJWjoZCF5OW60Z67/GmSLBkOFM7qh1PI3zFNtJbaZL5eQu1vLfazOwj4g==}
     engines: {node: '>=12.20.0'}
@@ -9839,6 +9843,7 @@ packages:
   whatwg-encoding@3.1.1:
     resolution: {integrity: sha512-6qN4hJdMwfYBtE3YBTTHhoeuUrDBPZmbQaxWAqSALV/MeEnR5z1xd8UKud2RAkFoPkmB+hli1TZSnyi84xz1vQ==}
     engines: {node: '>=18'}
+    deprecated: Use @exodus/bytes instead for a more spec-conformant and faster implementation
 
   whatwg-mimetype@4.0.0:
     resolution: {integrity: sha512-QaKxh0eNIi2mE9p2vEdzfagOKHCcj1pJ56EEHGQOVxp8r9/iszLUUV7v89x9O1p/T+NlTM5W7jW6+cz4Fq1YVg==}
@@ -9994,6 +9999,9 @@ packages:
 
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
+
+  zod@4.3.5:
+    resolution: {integrity: sha512-k7Nwx6vuWx1IJ9Bjuf4Zt1PEllcwe7cls3VNzm4CQ1/hgtFUK2bRNG3rvnpPUhFjmqJKAKtjV576KnUkHocg/g==}
 
   zwitch@2.0.4:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
@@ -11115,6 +11123,23 @@ snapshots:
       abitype: 1.1.0(typescript@5.7.3)(zod@3.25.76)
       isows: 1.0.7(ws@8.18.3)
       ox: 0.9.6(typescript@5.7.3)(zod@3.25.76)
+      ws: 8.18.3
+    optionalDependencies:
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+      - zod
+
+  '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.3.5)':
+    dependencies:
+      '@noble/curves': 1.9.1
+      '@noble/hashes': 1.8.0
+      '@scure/bip32': 1.7.0
+      '@scure/bip39': 1.6.0
+      abitype: 1.1.0(typescript@5.7.3)(zod@4.3.5)
+      isows: 1.0.7(ws@8.18.3)
+      ox: 0.9.6(typescript@5.7.3)(zod@4.3.5)
       ws: 8.18.3
     optionalDependencies:
       typescript: 5.7.3
@@ -12263,6 +12288,36 @@ snapshots:
       '@obsidion/bridge': 0.10.5(typescript@5.7.3)
       lodash-es: 4.17.21
       ox: 0.8.9(typescript@5.7.3)(zod@3.25.76)
+      svelte: 5.43.4
+      svelte-persisted-store: 0.11.0(svelte@5.43.4)
+      svelte-reactive: 0.0.10(svelte@5.43.4)
+      ts-essentials: 10.1.1(typescript@5.7.3)
+      ufo: 1.6.1
+    optionalDependencies:
+      react: 18.2.0
+    transitivePeerDependencies:
+      - aws-crt
+      - bufferutil
+      - debug
+      - encoding
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
+  '@nemi-fi/wallet-sdk@https://codeload.github.com/nemi-fi/wallet-sdk/tar.gz/0da1dbcc58779a1cd085f05b20007aef415c0e21(react@18.2.0)(typescript@5.7.3)(zod@4.3.5)':
+    dependencies:
+      '@aztec/aztec.js': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/constants': 3.0.0-devnet.2
+      '@aztec/entrypoints': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/foundation': 3.0.0-devnet.2
+      '@aztec/noir-protocol-circuits-types': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/protocol-contracts': 3.0.0-devnet.2(typescript@5.7.3)
+      '@aztec/pxe': link:packages/pxe
+      '@aztec/stdlib': 3.0.0-devnet.2(typescript@5.7.3)
+      '@obsidion/bridge': 0.10.5(typescript@5.7.3)
+      lodash-es: 4.17.21
+      ox: 0.8.9(typescript@5.7.3)(zod@4.3.5)
       svelte: 5.43.4
       svelte-persisted-store: 0.11.0(svelte@5.43.4)
       svelte-reactive: 0.0.10(svelte@5.43.4)
@@ -13584,7 +13639,7 @@ snapshots:
 
   '@types/cors@2.8.19':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 22.19.0
 
   '@types/debug@4.1.12':
     dependencies:
@@ -14213,10 +14268,20 @@ snapshots:
       typescript: 5.7.3
       zod: 3.25.76
 
+  abitype@1.1.0(typescript@5.7.3)(zod@4.3.5):
+    optionalDependencies:
+      typescript: 5.7.3
+      zod: 4.3.5
+
   abitype@1.1.1(typescript@5.7.3)(zod@3.25.76):
     optionalDependencies:
       typescript: 5.7.3
       zod: 3.25.76
+
+  abitype@1.1.1(typescript@5.7.3)(zod@4.3.5):
+    optionalDependencies:
+      typescript: 5.7.3
+      zod: 4.3.5
 
   abort-controller@3.0.0:
     dependencies:
@@ -14731,7 +14796,7 @@ snapshots:
   axios@1.13.2:
     dependencies:
       follow-redirects: 1.15.11
-      form-data: 4.0.4
+      form-data: 4.0.5
       proxy-from-env: 1.1.0
     transitivePeerDependencies:
       - debug
@@ -16756,6 +16821,14 @@ snapshots:
       hasown: 2.0.2
       mime-types: 2.1.35
 
+  form-data@4.0.5:
+    dependencies:
+      asynckit: 0.4.0
+      combined-stream: 1.0.8
+      es-set-tostringtag: 2.1.0
+      hasown: 2.0.2
+      mime-types: 2.1.35
+
   formdata-polyfill@4.0.10:
     dependencies:
       fetch-blob: 3.2.0
@@ -18074,7 +18147,7 @@ snapshots:
       cssstyle: 4.6.0
       data-urls: 5.0.0
       decimal.js: 10.6.0
-      form-data: 4.0.4
+      form-data: 4.0.5
       html-encoding-sniffer: 4.0.0
       http-proxy-agent: 7.0.2
       https-proxy-agent: 7.0.6
@@ -19366,6 +19439,21 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
+  ox@0.8.9(typescript@5.7.3)(zod@4.3.5):
+    dependencies:
+      '@adraffy/ens-normalize': 1.11.1
+      '@noble/ciphers': 1.3.0
+      '@noble/curves': 1.9.7
+      '@noble/hashes': 1.8.0
+      '@scure/bip32': 1.7.0
+      '@scure/bip39': 1.6.0
+      abitype: 1.1.1(typescript@5.7.3)(zod@4.3.5)
+      eventemitter3: 5.0.1
+    optionalDependencies:
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - zod
+
   ox@0.9.6(typescript@5.7.3)(zod@3.25.76):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
@@ -19375,6 +19463,21 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.1.1(typescript@5.7.3)(zod@3.25.76)
+      eventemitter3: 5.0.1
+    optionalDependencies:
+      typescript: 5.7.3
+    transitivePeerDependencies:
+      - zod
+
+  ox@0.9.6(typescript@5.7.3)(zod@4.3.5):
+    dependencies:
+      '@adraffy/ens-normalize': 1.11.1
+      '@noble/ciphers': 1.3.0
+      '@noble/curves': 1.9.1
+      '@noble/hashes': 1.8.0
+      '@scure/bip32': 1.7.0
+      '@scure/bip39': 1.6.0
+      abitype: 1.1.1(typescript@5.7.3)(zod@4.3.5)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
@@ -22014,5 +22117,8 @@ snapshots:
   zimmerframe@1.1.4: {}
 
   zod@3.25.76: {}
+
+  zod@4.3.5:
+    optional: true
 
   zwitch@2.0.4: {}

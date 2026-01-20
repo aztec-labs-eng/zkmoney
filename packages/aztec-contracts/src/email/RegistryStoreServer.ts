@@ -11,6 +11,9 @@ export class EmailRegistryStoreServer {
   }
 
   async addJwtToBackend(jwkId: string) {
+
+    // TODO: perhaps we should validate the inputs here too
+
     const response = await fetch(`${this.backendUrl}/google/add-jwk`, {
       method: "POST",
       headers: {

@@ -3,10 +3,10 @@ import express from "express"
 import request from "supertest"
 import { ok, err } from "neverthrow"
 import emailRegistryRouter from "../routes/emailRegistry"
-import RegistryStore from "../registryStore"
+import RegistryStore2 from "../registryStore2"
 
-// Mock the RegistryStore
-vi.mock("../registryStore", () => ({
+// Mock the RegistryStore2
+vi.mock("../registryStore2", () => ({
   default: {
     addSubHashMapping: vi.fn(),
     getSubHashMapping: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock("../../utils/logger", () => ({
 
 describe("Email Registry Routes", () => {
   let app: express.Application
-  const TEST_NETWORK_ID = "0x" + "c".repeat(64)
+  const TEST_NETWORK_ID = "1".repeat(77)
   const TEST_EMAIL_HASH = "0x" + "a".repeat(64)
   const TEST_SUB_HASH = "0x" + "b".repeat(64)
 
@@ -44,12 +44,7 @@ describe("Email Registry Routes", () => {
 
   describe("POST /store-mapping", () => {
     it("should successfully store email and subhash mapping", async () => {
-      const mockMapping = {
-        emailHash: TEST_EMAIL_HASH,
-        subHash: TEST_SUB_HASH,
-        timestamp: Date.now(),
-      }
-      vi.mocked(RegistryStore.addSubHashMapping).mockReturnValueOnce(ok(mockMapping))
+      vi.mocked(RegistryStore2.addSubHashMapping).mockResolvedValueOnce(ok(undefined))
 
       const response = await request(app)
         .post("/api/email-registry/store-mapping")
@@ -58,10 +53,11 @@ describe("Email Registry Routes", () => {
           subHash: TEST_SUB_HASH,
           networkId: TEST_NETWORK_ID,
         })
+      console.log("response: ", response.body)
 
       expect(response.status).toBe(200)
       expect(response.body).toEqual({ success: true })
-      expect(RegistryStore.addSubHashMapping).toHaveBeenCalledWith(
+      expect(RegistryStore2.addSubHashMapping).toHaveBeenCalledWith(
         TEST_EMAIL_HASH,
         TEST_SUB_HASH,
         TEST_NETWORK_ID
@@ -79,7 +75,7 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(400)
       expect(response.body.details[0].field).toEqual("emailHash")
-      expect(RegistryStore.addSubHashMapping).not.toHaveBeenCalled()
+      expect(RegistryStore2.addSubHashMapping).not.toHaveBeenCalled()
     })
 
     it("should reject non-string subHash", async () => {
@@ -93,7 +89,7 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(400)
       expect(response.body.details[0].field).toEqual("subHash")
-      expect(RegistryStore.addSubHashMapping).not.toHaveBeenCalled()
+      expect(RegistryStore2.addSubHashMapping).not.toHaveBeenCalled()
     })
 
     it("should reject emailHash with incorrect length (not 64 chars)", async () => {
@@ -107,7 +103,7 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(400)
       expect(response.body.details[0].field).toEqual("emailHash")
-      expect(RegistryStore.addSubHashMapping).not.toHaveBeenCalled()
+      expect(RegistryStore2.addSubHashMapping).not.toHaveBeenCalled()
     })
 
     it("should reject subHash with incorrect length", async () => {
@@ -121,7 +117,7 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(400)
       expect(response.body.details[0].field).toEqual("subHash")
-      expect(RegistryStore.addSubHashMapping).not.toHaveBeenCalled()
+      expect(RegistryStore2.addSubHashMapping).not.toHaveBeenCalled()
     })
 
     it("should reject request with missing emailHash", async () => {
@@ -134,7 +130,7 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(400)
       expect(response.body.details[0].field).toEqual("emailHash")
-      expect(RegistryStore.addSubHashMapping).not.toHaveBeenCalled()
+      expect(RegistryStore2.addSubHashMapping).not.toHaveBeenCalled()
     })
 
     it("should reject request with missing subHash", async () => {
@@ -147,7 +143,7 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(400)
       expect(response.body.details[0].field).toEqual("subHash")
-      expect(RegistryStore.addSubHashMapping).not.toHaveBeenCalled()
+      expect(RegistryStore2.addSubHashMapping).not.toHaveBeenCalled()
     })
 
     it("should reject request with empty emailHash", async () => {
@@ -177,9 +173,12 @@ describe("Email Registry Routes", () => {
     })
 
     it("should handle RegistryStore errors gracefully", async () => {
-      vi.mocked(RegistryStore.addSubHashMapping).mockReturnValueOnce(
+      // Clear any previous mock state to ensure test isolation
+      vi.mocked(RegistryStore2.addSubHashMapping).mockClear()
+
+      vi.mocked(RegistryStore2.addSubHashMapping).mockResolvedValue(
         err({
-          code: "SAVE_FAILED",
+          code: "DATABASE_ERROR",
           message: "Storage error",
           cause: new Error("Storage error"),
         })
@@ -195,20 +194,19 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(500)
       expect(response.body).toEqual({
-        code: "SAVE_FAILED",
+        code: "DATABASE_ERROR",
         message: "Storage error",
         error: "Failed to store mapping",
       })
+
+      // Verify the mock was called
+      expect(RegistryStore2.addSubHashMapping).toHaveBeenCalledTimes(1)
     })
 
     it("should allow updating existing mapping", async () => {
       const newSubHash = "0x" + "c".repeat(64) // Another valid 64-char hex string
 
-      vi.mocked(RegistryStore.addSubHashMapping).mockReturnValueOnce(ok({
-        emailHash: TEST_EMAIL_HASH,
-        subHash: newSubHash,
-        timestamp: Date.now(),
-      }))
+      vi.mocked(RegistryStore2.addSubHashMapping).mockResolvedValueOnce(ok(undefined))
 
       const response = await request(app)
         .post("/api/email-registry/store-mapping")
@@ -219,7 +217,7 @@ describe("Email Registry Routes", () => {
         })
 
       expect(response.status).toBe(200)
-      expect(RegistryStore.addSubHashMapping).toHaveBeenCalledWith(
+      expect(RegistryStore2.addSubHashMapping).toHaveBeenCalledWith(
         TEST_EMAIL_HASH,
         newSubHash,
         TEST_NETWORK_ID
@@ -234,7 +232,7 @@ describe("Email Registry Routes", () => {
         subHash: TEST_SUB_HASH,
         timestamp: Date.now(),
       }
-      vi.mocked(RegistryStore.getSubHashMapping).mockReturnValueOnce(ok(mockMapping))
+      vi.mocked(RegistryStore2.getSubHashMapping).mockResolvedValueOnce(ok(mockMapping))
 
       const response = await request(app).get(
         `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`
@@ -242,7 +240,7 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(200)
       expect(response.body).toEqual({ subHash: TEST_SUB_HASH })
-      expect(RegistryStore.getSubHashMapping).toHaveBeenCalledWith(
+      expect(RegistryStore2.getSubHashMapping).toHaveBeenCalledWith(
         TEST_EMAIL_HASH.toLowerCase(),
         TEST_NETWORK_ID
       )
@@ -254,7 +252,7 @@ describe("Email Registry Routes", () => {
         subHash: TEST_SUB_HASH,
         timestamp: Date.now(),
       }
-      vi.mocked(RegistryStore.getSubHashMapping).mockReturnValueOnce(ok(mockMapping))
+      vi.mocked(RegistryStore2.getSubHashMapping).mockResolvedValueOnce(ok(mockMapping))
 
       const response = await request(app).get(
         `/api/email-registry/get-sub-hash/ABC123/${TEST_NETWORK_ID}`
@@ -270,7 +268,7 @@ describe("Email Registry Routes", () => {
         subHash: TEST_SUB_HASH,
         timestamp: Date.now(),
       }
-      vi.mocked(RegistryStore.getSubHashMapping).mockReturnValueOnce(ok(mockMapping))
+      vi.mocked(RegistryStore2.getSubHashMapping).mockResolvedValueOnce(ok(mockMapping))
 
       const response = await request(app).get(
         `/api/email-registry/get-sub-hash/abc123/${TEST_NETWORK_ID}`
@@ -281,7 +279,7 @@ describe("Email Registry Routes", () => {
     })
 
     it("should return 404 when mapping not found", async () => {
-      vi.mocked(RegistryStore.getSubHashMapping).mockReturnValueOnce(err({
+      vi.mocked(RegistryStore2.getSubHashMapping).mockResolvedValueOnce(err({
         code: "NOT_FOUND",
         message: "Mapping not found",
         cause: new Error("Mapping not found"),
@@ -308,9 +306,9 @@ describe("Email Registry Routes", () => {
     })
 
     it("should handle RegistryStore errors gracefully", async () => {
-      vi.mocked(RegistryStore.getSubHashMapping).mockReturnValueOnce(
+      vi.mocked(RegistryStore2.getSubHashMapping).mockResolvedValueOnce(
         err({
-          code: "NORMALIZATION_FAILED",
+          code: "DATABASE_ERROR",
           message: "Retrieval error",
           cause: new Error("Retrieval error"),
         })
@@ -323,7 +321,7 @@ describe("Email Registry Routes", () => {
       expect(response.status).toBe(404)
       expect(response.body).toEqual({
         error: 'Mapping not found',
-        code: 'NORMALIZATION_FAILED',
+        code: 'DATABASE_ERROR',
         message: 'Retrieval error'
       })
     })
@@ -333,7 +331,7 @@ describe("Email Registry Routes", () => {
 
   describe("GET /check-email-hash/:emailHash/:networkId", () => {
     it("should return true when emailHash exists", async () => {
-      vi.mocked(RegistryStore.hasEmailHash).mockReturnValueOnce(ok(true))
+      vi.mocked(RegistryStore2.hasEmailHash).mockResolvedValueOnce(ok(true))
 
       const response = await request(app).get(
         `/api/email-registry/check-email-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`
@@ -341,14 +339,14 @@ describe("Email Registry Routes", () => {
 
       expect(response.status).toBe(200)
       expect(response.body).toEqual({ exists: true })
-      expect(RegistryStore.hasEmailHash).toHaveBeenCalledWith(
+      expect(RegistryStore2.hasEmailHash).toHaveBeenCalledWith(
         TEST_EMAIL_HASH.toLowerCase(),
         TEST_NETWORK_ID
       )
     })
 
     it("should return false when emailHash does not exist", async () => {
-      vi.mocked(RegistryStore.hasEmailHash).mockReturnValueOnce(ok(false))
+      vi.mocked(RegistryStore2.hasEmailHash).mockResolvedValueOnce(ok(false))
 
       const response = await request(app).get(
         `/api/email-registry/check-email-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`
@@ -369,9 +367,12 @@ describe("Email Registry Routes", () => {
     })
 
     it("should handle RegistryStore errors gracefully", async () => {
-      vi.mocked(RegistryStore.hasEmailHash).mockReturnValueOnce(
+      // Clear any previous mock state to ensure test isolation
+      vi.mocked(RegistryStore2.hasEmailHash).mockClear()
+
+      vi.mocked(RegistryStore2.hasEmailHash).mockResolvedValue(
         err({
-          code: "NORMALIZATION_FAILED",
+          code: "DATABASE_ERROR",
           message: "Check error",
           cause: new Error("Check error"),
         })
@@ -384,25 +385,28 @@ describe("Email Registry Routes", () => {
       expect(response.status).toBe(500)
       expect(response.body).toEqual({
         error: "Failed to check emailHash",
-        code: "NORMALIZATION_FAILED",
+        code: "DATABASE_ERROR",
         message: "Check error",
       })
+
+      // Verify the mock was called
+      expect(RegistryStore2.hasEmailHash).toHaveBeenCalledTimes(1)
     })
   })
 
   describe("Network isolation", () => {
     it("should isolate data by networkId", async () => {
-      const network1 = "0x" + "1".repeat(64)
-      const network2 = "0x" + "2".repeat(64)
+      const network1 = "1".repeat(77)
+      const network2 = "2".repeat(77)
 
       // Store mapping for network 1
-      vi.mocked(RegistryStore.getSubHashMapping)
-        .mockReturnValueOnce(ok({
+      vi.mocked(RegistryStore2.getSubHashMapping)
+        .mockResolvedValueOnce(ok({
           emailHash: TEST_EMAIL_HASH,
           subHash: "0x" + "1".repeat(64),
           timestamp: Date.now(),
         }))
-        .mockReturnValueOnce(err({
+        .mockResolvedValueOnce(err({
           code: "NOT_FOUND",
           message: "Mapping not found",
           cause: new Error("Mapping not found"),

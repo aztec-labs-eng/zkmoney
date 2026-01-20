@@ -3,15 +3,15 @@ import type { Router } from "express"
 import RegistryStore from "../registryStore.js"
 import { logger } from "../utils/logger.js"
 import { jwkNetworkIdSchema, networkISchema } from "../utils/validationHelper.js"
+import RegistryStore2 from "../registryStore2.js"
 
 const router: Router = express.Router()
 
 // Get current stored JWK IDs
 router.get("/get-jwk/:networkId", async (req, res) => {
-  try {
-    const result = networkISchema.safeParse(req.params)
-    if (!result.success) {
-      const errors = result.error.issues.map((err) => ({
+    const validationResult = networkISchema.safeParse(req.params)
+    if (!validationResult.success) {
+      const errors = validationResult.error.issues.map((err) => ({
         field: err.path.join("."),
         message: err.message,
       }))
@@ -19,16 +19,27 @@ router.get("/get-jwk/:networkId", async (req, res) => {
       res.status(400).json({ success: false, error: "Validation failed", details: errors })
       return
     }
-    const { networkId } = result.data
+    const { networkId } = validationResult.data
 
     logger.log("Getting JWK IDs for network:", networkId.slice(0, 8))
 
-    const jwkIds = RegistryStore.getJwkIds(networkId)
+    const jwkIdsResult = await RegistryStore2.getJwkIds(networkId)
+
+    if (jwkIdsResult.isErr()) {
+      const error = jwkIdsResult.error
+      logger.log("Failed to get JWK IDs:", error.message)
+      res.status(500).json({
+        success: false,
+        error: error.message,
+        code: error.code,
+      })
+      return
+    }
+
+    const jwkIds = jwkIdsResult.value
     logger.log("Successfully got JWK IDs:", jwkIds)
     res.json({ success: true, jwkIds })
-  } catch (error) {
-    res.status(500).json({ success: false, error: (error as Error).message })
-  }
+
 })
 
 // Add a new JWK ID
@@ -56,7 +67,7 @@ router.post("/add-jwk", async (req, res) => {
     return
   }
 
-  const result = RegistryStore.addJwkId(jwkId as `0x${string}`, networkId)
+  const result = await RegistryStore2.addJwkId(jwkId as `0x${string}`, networkId)
 
   if (result.isErr()) {
     const error = result.error
@@ -96,7 +107,7 @@ router.delete("/remove-jwk", async (req, res) => {
     return
   }
 
-  const result = RegistryStore.removeJwkId(jwkId as `0x${string}`, networkId)
+  const result = await RegistryStore2.removeJwkId(jwkId as `0x${string}`, networkId)
 
   if (result.isErr()) {
     const error = result.error

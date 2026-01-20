@@ -16,6 +16,7 @@ import { logger } from "../utils/logger.js"
 import { type AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import dotenv from "dotenv"
+import EscrowStore2 from "../escrowStore2.js"
 dotenv.config()
 
 const router: Router = express.Router()
@@ -139,16 +140,16 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     logger.log("Escrow contract validated:", escrowAddress.toString())
 
     // Check if this contract address has already been used
-    const hasAddressResult = EscrowStore.hasContractAddress(escrowAddress.toString(), networkId)
+    const hasAddressResult = await EscrowStore2.hasContractAddress(escrowAddress.toString(), networkId)
     if (hasAddressResult.isErr()) {
       res.status(500).json({ error: hasAddressResult.error })
       return
     }
 
     if (hasAddressResult.value) {
-      const existingRecordResult = EscrowStore.getEscrowRecord(escrowAddress.toString(), networkId)
+      const existingRecordResult = await EscrowStore2.getEscrowRecord(escrowAddress.toString(), networkId)
       const txHashDetail = existingRecordResult.match(
-        (record) => record.txHash,
+        (record) => record?.txHash || "unknown",
         () => "unknown"
       )
 
@@ -160,13 +161,13 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     }
 
     // Add the contract address to our store
-    const addRecordResult = EscrowStore.addEscrowRecord(
+    const addRecordResult = await EscrowStore2.addEscrowRecord(
       escrowAddress.toString(),
       txHash,
       networkId,
     )
     if (addRecordResult.isErr()) {
-      res.status(500).json({ error: addRecordResult._unsafeUnwrapErr() })
+      res.status(500).json({ error: addRecordResult.error.message })
       return
     }
 

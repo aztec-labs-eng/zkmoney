@@ -2,11 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import express from "express"
 import request from "supertest"
 import googlePubKeyRouter from "../routes/googlePubKey.js"
-import RegistryStore from "../registryStore.js"
 import { ok, err } from "neverthrow"
+import RegistryStore2 from "../registryStore2.js"
 
-// Mock the RegistryStore
-vi.mock("../registryStore.js", () => ({
+// Mock the RegistryStore2
+vi.mock("../registryStore2.js", () => ({
   default: {
     addJwkId: vi.fn(),
     removeJwkId: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock("../utils/logger.js", () => ({
 
 describe("Google Public Key Routes", () => {
   let app: express.Application
-  const TEST_NETWORK_ID = "0x" + "a".repeat(64)
+  const TEST_NETWORK_ID = "1".repeat(77)
   const TEST_JWK_ID = "0x" + "b".repeat(64)
 
   beforeEach(() => {
@@ -40,10 +40,10 @@ describe("Google Public Key Routes", () => {
   describe("GET /get-jwk/:networkId", () => {
     it("should successfully retrieve JWK IDs for a network", async () => {
       const mockJwkIds = [
-        { id: TEST_JWK_ID, lastUpdated: 1234567890 },
-        { id: "0x" + "c".repeat(64), lastUpdated: 1234567891 },
+        { id: TEST_JWK_ID as `0x${string}`, lastUpdated: 1234567890 },
+        { id: ("0x" + "c".repeat(64)) as `0x${string}`, lastUpdated: 1234567891 },
       ]
-      vi.mocked(RegistryStore.getJwkIds).mockReturnValueOnce(mockJwkIds)
+      vi.mocked(RegistryStore2.getJwkIds).mockResolvedValueOnce(ok(mockJwkIds))
 
       const response = await request(app).get(`/api/google/get-jwk/${TEST_NETWORK_ID}`)
 
@@ -52,11 +52,11 @@ describe("Google Public Key Routes", () => {
         success: true,
         jwkIds: mockJwkIds,
       })
-      expect(RegistryStore.getJwkIds).toHaveBeenCalledWith(TEST_NETWORK_ID)
+      expect(RegistryStore2.getJwkIds).toHaveBeenCalledWith(TEST_NETWORK_ID)
     })
 
     it("should return empty array when no JWK IDs exist", async () => {
-      vi.mocked(RegistryStore.getJwkIds).mockReturnValueOnce([])
+      vi.mocked(RegistryStore2.getJwkIds).mockResolvedValueOnce(ok([]))
 
       const response = await request(app).get(`/api/google/get-jwk/${TEST_NETWORK_ID}`)
 
@@ -68,9 +68,12 @@ describe("Google Public Key Routes", () => {
     })
 
     it("should handle RegistryStore errors gracefully", async () => {
-      vi.mocked(RegistryStore.getJwkIds).mockImplementationOnce(() => {
-        throw new Error("Retrieval error")
-      })
+      vi.mocked(RegistryStore2.getJwkIds).mockResolvedValueOnce(
+        err({
+          code: "DATABASE_ERROR",
+          message: "Retrieval error",
+        })
+      )
 
       const response = await request(app).get(`/api/google/get-jwk/${TEST_NETWORK_ID}`)
 
@@ -78,18 +81,19 @@ describe("Google Public Key Routes", () => {
       expect(response.body).toEqual({
         success: false,
         error: "Retrieval error",
+        code: "DATABASE_ERROR",
       })
     })
 
     it("should handle different network IDs", async () => {
-      const network1 = "0x" + "1".repeat(64)
-      const network2 = "0x" + "2".repeat(64)
-      const network1Jwks = [{ id: "0x" + "a".repeat(64), lastUpdated: 123 }]
-      const network2Jwks = [{ id: "0x" + "b".repeat(64), lastUpdated: 456 }]
+      const network1 = "1".repeat(77)
+      const network2 = "2".repeat(77)
+      const network1Jwks = [{ id: ("0x" + "a".repeat(64)) as `0x${string}`, lastUpdated: 123 }]
+      const network2Jwks = [{ id: ("0x" + "b".repeat(64)) as `0x${string}`, lastUpdated: 456 }]
 
-      vi.mocked(RegistryStore.getJwkIds)
-        .mockReturnValueOnce(network1Jwks)
-        .mockReturnValueOnce(network2Jwks)
+      vi.mocked(RegistryStore2.getJwkIds)
+        .mockResolvedValueOnce(ok(network1Jwks))
+        .mockResolvedValueOnce(ok(network2Jwks))
 
       const response1 = await request(app).get(`/api/google/get-jwk/${network1}`)
       const response2 = await request(app).get(`/api/google/get-jwk/${network2}`)
@@ -101,8 +105,7 @@ describe("Google Public Key Routes", () => {
 
   describe("POST /add-jwk", () => {
     it("should successfully add a JWK ID", async () => {
-      const mockJwkId = { id: TEST_JWK_ID, lastUpdated: Date.now() }
-      vi.mocked(RegistryStore.addJwkId).mockReturnValueOnce(ok(mockJwkId))
+      vi.mocked(RegistryStore2.addJwkId).mockResolvedValueOnce(ok(undefined))
 
       const response = await request(app)
         .post("/api/google/add-jwk")
@@ -115,9 +118,9 @@ describe("Google Public Key Routes", () => {
       expect(response.body).toEqual({
         success: true,
         message: "JWK ID added successfully",
-        jwkId: mockJwkId,
+        jwkId: undefined,
       })
-      expect(RegistryStore.addJwkId).toHaveBeenCalledWith(TEST_JWK_ID, TEST_NETWORK_ID)
+      expect(RegistryStore2.addJwkId).toHaveBeenCalledWith(TEST_JWK_ID, TEST_NETWORK_ID)
     })
 
     it("should reject request with missing jwkId", async () => {
@@ -132,7 +135,7 @@ describe("Google Public Key Routes", () => {
       expect(response.body.error).toBe("Validation failed")
       expect(response.body.details).toBeDefined()
       expect(response.body.details[0].field).toBe("jwkId")
-      expect(RegistryStore.addJwkId).not.toHaveBeenCalled()
+      expect(RegistryStore2.addJwkId).not.toHaveBeenCalled()
     })
 
     it("should reject jwkId without 0x prefix", async () => {
@@ -148,7 +151,7 @@ describe("Google Public Key Routes", () => {
       expect(response.body.error).toBe("Validation failed")
       expect(response.body.details).toBeDefined()
       expect(response.body.details[0].field).toBe("jwkId")
-      expect(RegistryStore.addJwkId).not.toHaveBeenCalled()
+      expect(RegistryStore2.addJwkId).not.toHaveBeenCalled()
     })
 
     it("should reject empty jwkId", async () => {
@@ -167,9 +170,9 @@ describe("Google Public Key Routes", () => {
     })
 
     it("should handle RegistryStore errors gracefully", async () => {
-      vi.mocked(RegistryStore.addJwkId).mockReturnValueOnce(
+      vi.mocked(RegistryStore2.addJwkId).mockResolvedValueOnce(
         err({
-          code: "SAVE_FAILED",
+          code: "DATABASE_ERROR",
           message: "Storage error",
         }),
       )
@@ -185,7 +188,7 @@ describe("Google Public Key Routes", () => {
       expect(response.body).toEqual({
         success: false,
         error: "Storage error",
-        code: "SAVE_FAILED",
+        code: "DATABASE_ERROR",
       })
     })
 
@@ -193,9 +196,9 @@ describe("Google Public Key Routes", () => {
       const jwkId1 = "0x" + "a".repeat(64)
       const jwkId2 = "0x" + "b".repeat(64)
 
-      vi.mocked(RegistryStore.addJwkId)
-        .mockReturnValueOnce(ok({ id: jwkId1, lastUpdated: Date.now() }))
-        .mockReturnValueOnce(ok({ id: jwkId2, lastUpdated: Date.now() }))
+      vi.mocked(RegistryStore2.addJwkId)
+        .mockResolvedValueOnce(ok(undefined))
+        .mockResolvedValueOnce(ok(undefined))
 
       const response1 = await request(app)
         .post("/api/google/add-jwk")
@@ -207,16 +210,13 @@ describe("Google Public Key Routes", () => {
 
       expect(response1.status).toBe(200)
       expect(response2.status).toBe(200)
-      expect(RegistryStore.addJwkId).toHaveBeenCalledTimes(2)
+      expect(RegistryStore2.addJwkId).toHaveBeenCalledTimes(2)
     })
 
     it("should update existing JWK ID timestamp", async () => {
-      const timestamp1 = Date.now()
-      const timestamp2 = timestamp1 + 1000
-
-      vi.mocked(RegistryStore.addJwkId)
-        .mockReturnValueOnce(ok({ id: TEST_JWK_ID, lastUpdated: timestamp1 }))
-        .mockReturnValueOnce(ok({ id: TEST_JWK_ID, lastUpdated: timestamp2 }))
+      vi.mocked(RegistryStore2.addJwkId)
+        .mockResolvedValueOnce(ok(undefined))
+        .mockResolvedValueOnce(ok(undefined))
 
       // Add same jwkId twice
       await request(app)
@@ -228,15 +228,15 @@ describe("Google Public Key Routes", () => {
         .send({ jwkId: TEST_JWK_ID, networkId: TEST_NETWORK_ID })
 
       // Should be called twice with same parameters
-      expect(RegistryStore.addJwkId).toHaveBeenCalledTimes(2)
-      expect(RegistryStore.addJwkId).toHaveBeenNthCalledWith(1, TEST_JWK_ID, TEST_NETWORK_ID)
-      expect(RegistryStore.addJwkId).toHaveBeenNthCalledWith(2, TEST_JWK_ID, TEST_NETWORK_ID)
+      expect(RegistryStore2.addJwkId).toHaveBeenCalledTimes(2)
+      expect(RegistryStore2.addJwkId).toHaveBeenNthCalledWith(1, TEST_JWK_ID, TEST_NETWORK_ID)
+      expect(RegistryStore2.addJwkId).toHaveBeenNthCalledWith(2, TEST_JWK_ID, TEST_NETWORK_ID)
     })
   })
 
   describe("DELETE /remove-jwk", () => {
     it("should successfully remove a JWK ID", async () => {
-      vi.mocked(RegistryStore.removeJwkId).mockReturnValueOnce(ok(undefined))
+      vi.mocked(RegistryStore2.removeJwkId).mockResolvedValueOnce(ok(undefined))
 
       const response = await request(app)
         .delete("/api/google/remove-jwk")
@@ -250,7 +250,7 @@ describe("Google Public Key Routes", () => {
         success: true,
         message: "JWK ID removed successfully",
       })
-      expect(RegistryStore.removeJwkId).toHaveBeenCalledWith(TEST_JWK_ID, TEST_NETWORK_ID)
+      expect(RegistryStore2.removeJwkId).toHaveBeenCalledWith(TEST_JWK_ID, TEST_NETWORK_ID)
     })
 
     it("should reject request with missing jwkId", async () => {
@@ -267,7 +267,7 @@ describe("Google Public Key Routes", () => {
       expect(response.body.error).toBe("Validation failed")
       expect(response.body.details).toBeDefined()
       expect(response.body.details[0].field).toBe("jwkId")
-      expect(RegistryStore.removeJwkId).not.toHaveBeenCalled()
+      expect(RegistryStore2.removeJwkId).not.toHaveBeenCalled()
     })
 
     it("should reject jwkId without 0x prefix", async () => {
@@ -283,12 +283,11 @@ describe("Google Public Key Routes", () => {
       expect(response.body.error).toBe("Validation failed")
       expect(response.body.details).toBeDefined()
       expect(response.body.details[0].field).toBe("jwkId")
-      expect(RegistryStore.removeJwkId).not.toHaveBeenCalled()
+      expect(RegistryStore2.removeJwkId).not.toHaveBeenCalled()
     })
 
     it("should handle removal of non-existent JWK ID gracefully", async () => {
-      vi.mocked(RegistryStore.removeJwkId).mockReturnValueOnce(ok(undefined))
-
+      // This test checks validation, so the mock shouldn't be called
       const response = await request(app)
         .delete("/api/google/remove-jwk")
         .send({
@@ -303,10 +302,10 @@ describe("Google Public Key Routes", () => {
       expect(response.body.details[0].field).toBe("jwkId")
     })
 
-    it.skip("should handle RegistryStore errors gracefully", async () => {
-      vi.mocked(RegistryStore.removeJwkId).mockReturnValueOnce(
+    it("should handle RegistryStore errors gracefully", async () => {
+      vi.mocked(RegistryStore2.removeJwkId).mockResolvedValueOnce(
         err({
-          code: "SAVE_FAILED",
+          code: "DATABASE_ERROR",
           message: "Removal error",
         }),
       )
@@ -322,21 +321,21 @@ describe("Google Public Key Routes", () => {
       expect(response.body).toEqual({
         success: false,
         error: "Removal error",
-        code: "SAVE_FAILED",
+        code: "DATABASE_ERROR",
       })
     })
   })
 
   describe("Network isolation", () => {
     it("should isolate JWK IDs by networkId", async () => {
-      const network1 = "0x" + "1".repeat(64)
-      const network2 = "0x" + "2".repeat(64)
+      const network1 = "1".repeat(77)
+      const network2 = "2".repeat(77)
       const jwkId1 = "0x" + "a".repeat(64)
       const jwkId2 = "0x" + "b".repeat(64)
 
-      vi.mocked(RegistryStore.addJwkId)
-        .mockReturnValueOnce(ok({ id: jwkId1, lastUpdated: Date.now() }))
-        .mockReturnValueOnce(ok({ id: jwkId2, lastUpdated: Date.now() }))
+      vi.mocked(RegistryStore2.addJwkId)
+        .mockResolvedValueOnce(ok(undefined))
+        .mockResolvedValueOnce(ok(undefined))
 
       // Add different JWK IDs to different networks
       await request(app)
@@ -347,8 +346,8 @@ describe("Google Public Key Routes", () => {
         .post("/api/google/add-jwk")
         .send({ jwkId: jwkId2, networkId: network2 })
 
-      expect(RegistryStore.addJwkId).toHaveBeenCalledWith(jwkId1, network1)
-      expect(RegistryStore.addJwkId).toHaveBeenCalledWith(jwkId2, network2)
+      expect(RegistryStore2.addJwkId).toHaveBeenCalledWith(jwkId1, network1)
+      expect(RegistryStore2.addJwkId).toHaveBeenCalledWith(jwkId2, network2)
     })
   })
 })

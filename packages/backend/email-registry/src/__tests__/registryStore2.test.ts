@@ -9,9 +9,9 @@ import {
 } from "./setup/db"
 
 describe("RegistryStore2 (PostgreSQL)", () => {
-  const TEST_NETWORK_ID = "0x" + "a".repeat(64)
-  const TEST_NETWORK_ID_2 = "0x" + "b".repeat(64)
-  const TEST_NETWORK_ID_3 = "0x" + "4".repeat(64)
+  const TEST_NETWORK_ID = "1".repeat(77)
+  const TEST_NETWORK_ID_2 = "2".repeat(77)
+  const TEST_NETWORK_ID_3 = "3".repeat(77)
   const TEST_JWK_ID = "0x" + "c".repeat(64)
   const TEST_JWK_ID_2 = "0x" + "d".repeat(64)
   const TEST_JWK_ID_3 = "0x" + "3".repeat(64)
