@@ -19,7 +19,7 @@ import {
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
-import { ServiceEmitter } from "./ServiceBase.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { TokenService } from "./TokenService.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
@@ -45,7 +45,7 @@ export type PayToEmailAsset = {
   logo?: string
 }
 
-export class PayToEmailService extends ServiceEmitter {
+export class PayToEmailService extends ServiceBase {
   private wallet: ObsidionWallet
   private contractService: ContractService = ContractService.getInstance()
   private sender: ObsidionAccount | BaseAccount
@@ -74,8 +74,9 @@ export class PayToEmailService extends ServiceEmitter {
     recipientAddress: string,
     amount: string,
     asset: PayToEmailAsset,
-    email?: string,
-    options?: SendInteractionOptions,
+    options?: MethodOptions<{
+      email?: string
+    }>,
   ): Promise<PayToEmailSendTransactionResult> {
     this.emitInit()
 
@@ -93,18 +94,18 @@ export class PayToEmailService extends ServiceEmitter {
     )
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+
+    const email = options?.email
 
     const initFn = async () => {
-      const tx = tokenContract.methods
-        .transfer_private_to_private(
-          this.sender.getAddress(),
-          AztecAddress.fromString(recipientAddress),
-          sendAmount,
-          0,
-        )
-        .send({ ...sendOptions })
-      return { tx, email }
+      const interaction = tokenContract.methods.transfer_private_to_private(
+        this.sender.getAddress(),
+        AztecAddress.fromString(recipientAddress),
+        sendAmount,
+        0,
+      )
+      return { interaction, email }
     }
 
     const buildResult = ({ txHash, email }: Record<string, unknown>) => ({
@@ -112,7 +113,10 @@ export class PayToEmailService extends ServiceEmitter {
       email: (email as string | undefined) || null,
     })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   /**
@@ -122,7 +126,7 @@ export class PayToEmailService extends ServiceEmitter {
     email: string,
     amount: string,
     asset: PayToEmailAsset,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<PayToEmailCreateTransactionResult> {
     if (email.length > this.MAX_EMAIL_LENGTH) {
       throw new Error("Email is too long")
@@ -131,7 +135,7 @@ export class PayToEmailService extends ServiceEmitter {
     this.emitInit()
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
 
     try {
       // Generate random secret for escrow account
@@ -261,7 +265,7 @@ export class PayToEmailService extends ServiceEmitter {
     tokenAddressStr: string,
     jwt: JwtInput,
     recipient: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emitInit()
 
@@ -279,20 +283,21 @@ export class PayToEmailService extends ServiceEmitter {
     console.log("escrowAddress: ", escrowAddress.toString())
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
 
     const escrowInstance = await SendToEmailContract.at(escrowAddress, artifact, this.wallet)
 
     const initFn = async () => {
-      const tx = escrowInstance.methods
-        .claim(encodeJwtInput(jwt))
-        .send({ ...sendOptions, from: recipient.getAddress() })
-      return { tx }
+      const interaction = escrowInstance.methods.claim(encodeJwtInput(jwt))
+      return { interaction }
     }
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions: { ...sendOptions, from: recipient.getAddress() },
+      profile: options?.profile,
+    })
   }
 
   /**
@@ -302,12 +307,12 @@ export class PayToEmailService extends ServiceEmitter {
     escrowSecretStr: string,
     partialAddressStr: string,
     account: ObsidionAccount,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emitInit()
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
 
     const secret = Fr.fromString(escrowSecretStr)
     const paddy: PartialAddress = Fr.fromString(partialAddressStr)
@@ -341,20 +346,21 @@ export class PayToEmailService extends ServiceEmitter {
     }
 
     const initFn = async () => {
-      const tx = escrowContract.methods
-        .refund_deposit()
-        .send({ ...sendOptions, from: this.sender.getAddress() })
-      return { tx }
+      const interaction = escrowContract.methods.refund_deposit()
+      return { interaction }
     }
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions: { ...sendOptions, from: this.sender.getAddress() },
+      profile: options?.profile,
+    })
   }
 
   public async initializePayToEmailAccount(
     admin: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ) {
     try {
       const secret = Fr.random()
@@ -368,7 +374,7 @@ export class PayToEmailService extends ServiceEmitter {
       )
 
       const sendOptions =
-        options ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+        options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
 
       // Create the deployment method with clearly defined parameters
       const escrow = SendToEmailContract.deployWithPublicKeys(
@@ -400,6 +406,12 @@ export class PayToEmailService extends ServiceEmitter {
       await this.wallet.pxe.registerAccount(secret, partialAddress)
 
       console.log("Sending deployment transaction...")
+
+      // Profile if requested
+      if (options?.profile) {
+        await this.profileInteraction(escrow, { from: admin.getAddress() })
+      }
+
       const deployOptions: SendInteractionOptions = {
         from: admin.getAddress(),
         fee: sendOptions.fee,

@@ -1,11 +1,11 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { Account } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
 import { TESTNET_TIMEOUT, EMAIL_REGISTRY_URL, Visibility } from "../utils/index.js"
-import { ServiceEmitter } from "./ServiceBase.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { DripperContract, TokenContract } from "../artifacts/index.js"
@@ -26,7 +26,7 @@ export type Token = {
   logo?: string
 }
 
-export class TokenService extends ServiceEmitter {
+export class TokenService extends ServiceBase {
   // ============================================================
   // STATIC PROPERTIES
   // ============================================================
@@ -290,9 +290,7 @@ export class TokenService extends ServiceEmitter {
    * @param amount The amount to send (will be parsed according to token decimals)
    * @param sourceView Whether the source is "public" or "private"
    * @param destinationView Whether the destination is "public" or "private"
-   * @param userAccount The account to send from
-   * @param options Send method options
-   * @param useRawAmount If true, the amount is already in raw token units (no parsing needed)
+   * @param options Method options including sendOptions, profile flag, userAccount, and useRawAmount
    * @returns Async transaction with transaction hash
    */
   public async sendToken(
@@ -301,12 +299,16 @@ export class TokenService extends ServiceEmitter {
     amount: string,
     sourceView: Visibility,
     destinationView: Visibility,
-    userAccount: Account = this.account,
-    options?: SendInteractionOptions,
-    useRawAmount: boolean = false,
+    options?: MethodOptions<{
+      userAccount?: Account
+      useRawAmount?: boolean
+    }>,
   ) {
     this.assertPositiveAmount(amount, "Send")
     this.emitInit()
+
+    const userAccount = options?.userAccount ?? this.account
+    const useRawAmount = options?.useRawAmount ?? false
 
     const tokenContract = await this.getTokenContract(tokenAddress)
     const tokenInfo = await this.fetchTokenInformation(tokenAddress)
@@ -316,7 +318,7 @@ export class TokenService extends ServiceEmitter {
       : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
 
     const humanReadableAmount = await this.formatAmount(rawAmount, tokenAddress, tokenInfo.decimals)
 
@@ -335,14 +337,14 @@ export class TokenService extends ServiceEmitter {
     if (!methodName) throw new Error(`Unhandled case: ${pair}`)
 
     const initFn = async () => {
-      const tx = tokenContract.methods[methodName](
+      const interaction = tokenContract.methods[methodName](
         userAccount.getAddress(),
         recipient,
         rawAmount,
         0, // nonce
-      ).send(sendOptions)
+      )
 
-      return { tx, amount: rawAmount, humanReadableAmount, recipient }
+      return { interaction, amount: rawAmount, humanReadableAmount, recipient }
     }
 
     const buildResult = ({
@@ -365,7 +367,10 @@ export class TokenService extends ServiceEmitter {
       recipient: recipient.toString(),
     })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   /**
@@ -374,9 +379,7 @@ export class TokenService extends ServiceEmitter {
    * @param recipient The recipient address
    * @param amount The amount to mint (human readable)
    * @param destinationView Whether the destination is "public" or "private"
-   * @param userAccount The account to mint from (must be minter)
-   * @param options Send method options
-   * @param useRawAmount If true, the amount is already in raw token units (no parsing needed)
+   * @param options Method options including sendOptions, profile flag, userAccount, and useRawAmount
    * @returns Async transaction with transaction hash
    */
   public async mintToken(
@@ -384,12 +387,16 @@ export class TokenService extends ServiceEmitter {
     recipient: AztecAddress,
     amount: string,
     destinationView: Visibility,
-    userAccount: Account = this.account,
-    options?: SendInteractionOptions,
-    useRawAmount: boolean = false,
+    options?: MethodOptions<{
+      userAccount?: Account
+      useRawAmount?: boolean
+    }>,
   ) {
     this.assertPositiveAmount(amount, "Mint")
     this.emitInit()
+
+    const userAccount = options?.userAccount ?? this.account
+    const useRawAmount = options?.useRawAmount ?? false
 
     const tokenContract = await this.getTokenContract(tokenAddress)
     const tokenInfo = await this.fetchTokenInformation(tokenAddress)
@@ -401,13 +408,13 @@ export class TokenService extends ServiceEmitter {
     const humanReadableAmount = await this.formatAmount(rawAmount, tokenAddress, tokenInfo.decimals)
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
 
     const methodName = destinationView === Visibility.PUBLIC ? "mint_to_public" : "mint_to_private"
 
     const initFn = async () => {
-      const tx = tokenContract.methods[methodName](recipient, rawAmount).send(sendOptions)
-      return { tx, amount: rawAmount, humanReadableAmount, recipient }
+      const interaction = tokenContract.methods[methodName](recipient, rawAmount)
+      return { interaction, amount: rawAmount, humanReadableAmount, recipient }
     }
 
     const buildResult = ({
@@ -430,7 +437,10 @@ export class TokenService extends ServiceEmitter {
       recipient: recipient.toString(),
     })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   /**
@@ -438,19 +448,21 @@ export class TokenService extends ServiceEmitter {
    * @param tokenAddress The token contract address
    * @param amount The amount to drip (human readable)
    * @param destinationView Whether the destination is "public" or "private"
-   * @param options Send method options
-   * @param userAccount The account to receive the dripped tokens
+   * @param options Method options including sendOptions, profile flag, and userAccount
    * @returns Async transaction with transaction hash
    */
   public async dripToken(
     tokenAddress: AztecAddress,
     amount: string,
     destinationView: Visibility,
-    options?: SendInteractionOptions,
-    userAccount: ObsidionAccount | Account = this.account,
+    options?: MethodOptions<{
+      userAccount?: ObsidionAccount | Account
+    }>,
   ) {
     await this.ensureContractsRegistered()
     this.assertPositiveAmount(amount, "Drip")
+
+    const userAccount = options?.userAccount ?? this.account
 
     const dripperContract: DripperContract = (await this.contractService.getContract(
       DEFAULT_CONTRACTS.tokenDripper,
@@ -460,20 +472,23 @@ export class TokenService extends ServiceEmitter {
     const tokenInfo = await this.fetchTokenInformation(tokenAddress)
     const rawAmount = await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
 
     this.emitInit()
 
     const initFn = async () => {
       const methodName =
         destinationView === Visibility.PUBLIC ? "drip_to_public" : "drip_to_private"
-      const tx = dripperContract.methods[methodName](tokenAddress, rawAmount).send(sendOptions)
-      return { tx }
+      const interaction = dripperContract.methods[methodName](tokenAddress, rawAmount)
+      return { interaction }
     }
 
     const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   // ============================================================
@@ -485,34 +500,43 @@ export class TokenService extends ServiceEmitter {
    * @param name The name of the token
    * @param symbol The symbol of the token
    * @param decimals The number of decimals of the token
-   * @param minter The minter of the token
-   * @param deployerAccount The account to deploy the token contract
-   * @param options The options for the deploy transaction
+   * @param options Method options including sendOptions, profile flag, minter, and deployerAccount
    * @returns The deployed token contract
    */
   public async deployToken(
     name: string,
     symbol: string,
     decimals: number,
-    minter?: AztecAddress,
-    deployerAccount: Account = this.account,
-    options?: SendInteractionOptions,
+    options?: MethodOptions<{
+      minter?: AztecAddress
+      deployerAccount?: Account
+    }>,
   ): Promise<TokenContract> {
     await this.ensureContractsRegistered()
 
-    minter =
-      minter ?? (await this.contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))
+    const deployerAccount = options?.deployerAccount ?? this.account
+    const minter =
+      options?.minter ??
+      (await this.contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))
     const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(deployerAccount.getAddress()))
+      options?.sendOptions ??
+      (await this.wallet.getDefaultSendOptions(deployerAccount.getAddress()))
 
-    const deploy = await Contract.deploy(
+    const deployMethod = Contract.deploy(
       this.wallet,
       tokenArtifact,
       [name, symbol, decimals, minter, deployerAccount.getAddress()],
       "constructor_with_minter",
     )
+
+    // Profile if requested
+    if (options?.profile) {
+      await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
+    }
+
+    const deploy = await deployMethod
       .send({
         contractAddressSalt: Fr.random(),
         universalDeploy: true,
@@ -529,24 +553,34 @@ export class TokenService extends ServiceEmitter {
 
   /**
    * Deploys a new instance of the Dripper contract
-   * @param deployerAccount The account to deploy the dripper contract
-   * @param options The options for the deploy transaction
+   * @param options Method options including sendOptions, profile flag, and deployerAccount
    * @returns The deployed dripper contract
    */
   public async deployDripper(
-    deployerAccount: Account = this.account,
-    options?: SendInteractionOptions,
+    options?: MethodOptions<{
+      deployerAccount?: Account
+    }>,
   ): Promise<DripperContract> {
     await this.ensureContractsRegistered()
+
+    const deployerAccount = options?.deployerAccount ?? this.account
 
     const dripperArtifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.tokenDripper,
     )
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(deployerAccount.getAddress()))
+      options?.sendOptions ??
+      (await this.wallet.getDefaultSendOptions(deployerAccount.getAddress()))
 
-    const dripper = await DripperContract.deploy(this.wallet, dripperArtifact)
+    const deployMethod = DripperContract.deploy(this.wallet, dripperArtifact)
+
+    // Profile if requested
+    if (options?.profile) {
+      await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
+    }
+
+    const dripper = await deployMethod
       .send({
         ...sendOptions,
         contractAddressSalt: Fr.random(),

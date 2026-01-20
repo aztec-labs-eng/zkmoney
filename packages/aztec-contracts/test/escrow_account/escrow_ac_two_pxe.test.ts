@@ -34,6 +34,9 @@ import {
   createJwtPayload,
   setupJwtMocking,
 } from "./utils"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("Account Escrow Contract Two PXE", () => {
   // PXE 1 (Sender's PXE) - from setupTest

@@ -14,12 +14,12 @@ import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
 import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../../obsidion/index.js"
-import { ServiceBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../ServiceBase.js"
 
 let webAuthnLoginInProgress = false
 
 export class WebAuthnAuthenticatorService
-  extends ServiceBase
+  extends ServiceContractBase
   implements ObsidionAuthenticatorService
 {
   private deployer: BaseAccount | undefined

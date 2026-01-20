@@ -34,6 +34,9 @@ import {
   createSecondJwtPayload,
   setupJwtMocking,
 } from "./utils"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("Account Escrow Contract Happy Path", () => {
   let wallet: ObsidionWalletTest

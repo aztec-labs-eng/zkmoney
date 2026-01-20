@@ -19,6 +19,9 @@ import {
   ZKPassportHelper,
 } from "../../src/identity/ZkPassportHelper.js"
 import { ContractArtifact } from "@aztec/stdlib/abi"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("ZkPassport Proof Verification", () => {
   let wallet: ObsidionWalletTest
@@ -87,7 +90,7 @@ describe("ZkPassport Proof Verification", () => {
 
   it("remove_zkID fails when no zkID is found", async () => {
     // Service returns Promise<{ txPromise, txHash }> - await to get result, then await txPromise
-    const result = await identityRegistryService.removeZkIDWithAddress(userAccount)
+    const result = await identityRegistryService.removeZkIDWithAddress(userAccount, { profile })
     await expect(result.txPromise).rejects.toThrow(/app_logic_reverted/)
   })
 
@@ -107,7 +110,9 @@ describe("ZkPassport Proof Verification", () => {
     passportId = formattedProofs.public_inputs[6]
 
     // Service returns Promise<{ txPromise, txHash }> - await to get result, then await txPromise
-    const result = await identityRegistryService.addZkID(userAccount, formattedProofs, passportId)
+    const result = await identityRegistryService.addZkID(userAccount, formattedProofs, passportId, {
+      profile,
+    })
     const txResult = await result.txPromise
 
     expect(txResult.txHash).toBeDefined()
@@ -133,13 +138,20 @@ describe("ZkPassport Proof Verification", () => {
 
   it("should fail to add the same zkid for different addresses", async () => {
     // Service returns Promise<{ txPromise, txHash }> - await to get result, then await txPromise
-    const result = await identityRegistryService.addZkID(userAccount2, formattedProofs, passportId)
+    const result = await identityRegistryService.addZkID(
+      userAccount2,
+      formattedProofs,
+      passportId,
+      {
+        profile,
+      },
+    )
     await expect(result.txPromise).rejects.toThrowError(/app_logic_reverted/i)
   })
 
   it("should remove the zkPassport ID from the registry", async () => {
     // Service returns Promise<{ txPromise, txHash }> - await to get result, then await txPromise
-    const result = await identityRegistryService.removeZkIDWithAddress(userAccount)
+    const result = await identityRegistryService.removeZkIDWithAddress(userAccount, { profile })
     const txResult = await result.txPromise
     expect(txResult.txHash).toBeDefined()
 

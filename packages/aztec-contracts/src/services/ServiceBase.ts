@@ -3,14 +3,38 @@ import { ContractService } from "./contractService/ContractService.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractName } from "./contractService/types.js"
-import { Contract, ContractBase, DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
+import {
+  Contract,
+  ContractBase,
+  ContractFunctionInteraction,
+  DeployMethod,
+  DeployOptions,
+  SendInteractionOptions,
+  SentTx,
+  SimulateInteractionOptions,
+} from "@aztec/aztec.js/contracts"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"
 import { createAsyncTransaction } from "../utils/helper.js"
 
-export class ServiceEmitter extends EventEmitter {
+/**
+ * Base options for all service methods that interact with contracts
+ */
+export interface BaseServiceMethodOptions {
+  /** Options for the send transaction */
+  sendOptions?: SendInteractionOptions
+  /** If true, profile the transaction before sending (logs gate counts) */
+  profile?: boolean
+}
+
+/**
+ * Generic method options type that combines base options with method-specific options
+ */
+export type MethodOptions<T extends object = object> = BaseServiceMethodOptions & T
+
+export class ServiceBase extends EventEmitter {
   public emitInit() {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
   }
@@ -32,23 +56,94 @@ export class ServiceEmitter extends EventEmitter {
   }
 
   /**
-   * Helper to send a transaction and wait for completion with standardized emit lifecycle.
-   * @param initFn Function that sends the tx and returns { tx, ...extra }
-   * @param buildResult Function that transforms the result after tx is mined (can be async)
+   * Profile a contract interaction and log gate counts.
+   * This profiles the transaction without actually sending it.
+   * @param interaction The contract function interaction or deploy method to profile
+   * @param options Simulation options including the 'from' address
    */
-  protected sendAndWait<TInit extends { tx: SentTx }, TResult>(
+  protected async profileInteraction(
+    interaction: ContractFunctionInteraction | DeployMethod,
+    options: SimulateInteractionOptions,
+  ): Promise<void> {
+    const result = await interaction.profile({
+      ...options,
+      profileMode: "gates",
+      skipProofGeneration: true,
+    })
+
+    const executionNames = (await interaction.request()).calls.map((call) => call.name)
+
+    let totalGateCount = 0
+    const steps: { id: number; method: string; gateCount: number }[] = []
+
+    for (const step of result.executionSteps) {
+      steps.push({
+        id: steps.length + 1,
+        method: step.functionName,
+        gateCount: step.gateCount ?? 0,
+      })
+      totalGateCount += step.gateCount ?? 0
+    }
+
+    // Create table header
+    console.log("\n" + "=".repeat(80))
+    console.log("EXECUTION PROFILE: ", executionNames)
+    console.log("=".repeat(80))
+
+    // Table header
+    console.log("┌─────┬──────────────────────────────────────┬─────────────┐")
+    console.log("│ ID  │ Method                               │ Gate Count  │")
+    console.log("├─────┼──────────────────────────────────────┼─────────────┤")
+
+    // Table rows
+    for (const step of steps) {
+      const id = step.id.toString().padStart(3)
+      const method = step.method.padEnd(36)
+      const gateCount = step.gateCount.toString().padStart(11)
+      console.log(`│ ${id} │ ${method} │ ${gateCount} │`)
+    }
+
+    // Table footer with total
+    console.log("├─────┼──────────────────────────────────────┼─────────────┤")
+    const totalStr = totalGateCount.toString().padStart(11)
+    console.log(`│     │ TOTAL                                │ ${totalStr} │`)
+    console.log("└─────┴──────────────────────────────────────┴─────────────┘")
+    console.log("=".repeat(80) + "\n")
+  }
+
+  /**
+   * Helper to send a transaction and wait for completion with standardized emit lifecycle.
+   * Supports optional profiling before sending the transaction.
+   *
+   * @param initFn Function that returns the interaction and any extra data { interaction, ...extra }
+   * @param buildResult Function that transforms the result after tx is mined (can be async)
+   * @param options Optional options including sendOptions and profile flag
+   */
+  protected sendAndWait<TInit extends { interaction: ContractFunctionInteraction }, TResult>(
     initFn: () => Promise<TInit>,
     buildResult: (
-      data: Omit<TInit, "tx"> & { txHash: string; receipt: TxReceipt },
+      data: Omit<TInit, "interaction"> & { txHash: string; receipt: TxReceipt },
     ) => TResult | Promise<TResult>,
+    options?: BaseServiceMethodOptions,
   ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
     return createAsyncTransaction(
       async () => {
         try {
           this.emitProveAndSend()
           const init = await initFn()
-          const txHash = (await init.tx.getTxHash()).toString()
-          return { ...init, txHash }
+
+          // Profile if requested
+          if (options?.profile && options.sendOptions?.from) {
+            await this.profileInteraction(init.interaction, { from: options.sendOptions.from })
+          }
+
+          // Send the transaction (sendOptions must be provided by the service method)
+          if (!options?.sendOptions) {
+            throw new Error("sendOptions must be provided to sendAndWait")
+          }
+          const tx = init.interaction.send(options.sendOptions)
+          const txHash = (await tx.getTxHash()).toString()
+          return { ...init, tx, txHash }
         } catch (error) {
           this.emitFailed(undefined)
           throw error
@@ -59,8 +154,8 @@ export class ServiceEmitter extends EventEmitter {
           this.emitMining()
           const receipt = await init.tx.wait({ timeout: TESTNET_TIMEOUT })
           this.emitSuccess(init.txHash)
-          const { tx, ...rest } = init
-          return await buildResult({ ...rest, receipt } as Omit<TInit, "tx"> & {
+          const { interaction, tx, ...rest } = init
+          return await buildResult({ ...rest, receipt } as Omit<TInit, "interaction"> & {
             txHash: string
             receipt: TxReceipt
           })
@@ -73,7 +168,7 @@ export class ServiceEmitter extends EventEmitter {
   }
 }
 
-export abstract class ServiceBase extends ServiceEmitter {
+export abstract class ServiceContractBase extends ServiceBase {
   private static registrationPromises: Map<ContractName, Promise<void>> = new Map()
 
   protected contractService: ContractService = ContractService.getInstance()
@@ -93,7 +188,7 @@ export abstract class ServiceBase extends ServiceEmitter {
   }
 
   private registerContract(): void {
-    if (ServiceBase.registrationPromises.has(this.contractName)) {
+    if (ServiceContractBase.registrationPromises.has(this.contractName)) {
       return
     }
 
@@ -101,14 +196,14 @@ export abstract class ServiceBase extends ServiceEmitter {
       .registerContractWithName(this.contractName)
       .catch((error) => {
         console.error(`Error registering contract ${this.contractName}:`, error)
-        ServiceBase.registrationPromises.delete(this.contractName)
+        ServiceContractBase.registrationPromises.delete(this.contractName)
       })
 
-    ServiceBase.registrationPromises.set(this.contractName, promise)
+    ServiceContractBase.registrationPromises.set(this.contractName, promise)
   }
 
   protected async ensureContractsRegistered(): Promise<void> {
-    const promise = ServiceBase.registrationPromises.get(this.contractName)
+    const promise = ServiceContractBase.registrationPromises.get(this.contractName)
     if (promise) {
       await promise
     }

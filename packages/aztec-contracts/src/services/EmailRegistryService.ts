@@ -17,7 +17,7 @@ import {
   EmailRemoveTransactionResult,
 } from "../utils/index.js"
 import { DEFAULT_CONTRACTS } from "./index.js"
-import { ServiceBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
@@ -28,7 +28,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
-export class EmailRegistryService extends ServiceBase {
+export class EmailRegistryService extends ServiceContractBase {
   private admin: BaseAccount
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
@@ -56,8 +56,9 @@ export class EmailRegistryService extends ServiceBase {
     preEmailHash: bigint,
     subHash: bigint,
     account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
-    emailTxRequest?: TxExecutionRequest,
+    options?: MethodOptions<{
+      emailTxRequest?: TxExecutionRequest
+    }>,
   ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistryContract()
 
@@ -90,23 +91,29 @@ export class EmailRegistryService extends ServiceBase {
 
     console.log("Starting email registration...")
     const email = await this.decodeEmail(input)
-    const sendOptions = options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
     console.log("sendOptions", sendOptions)
 
+    // Handle the case where we have a pre-built TxRequest (can't use sendAndWait pattern)
+    if (options?.emailTxRequest) {
+      this.emitProveAndSend()
+      const provenTx = await this.wallet.pxe.proveTx(options.emailTxRequest)
+      const txObj = await provenTx.toTx()
+      await this.wallet.node.sendTx(txObj)
+      const tx = new SentTx(this.wallet.node, async () => txObj.getTxHash())
+      const txHash = (await tx.getTxHash()).toString()
+      this.emitMining()
+      await tx.wait({ timeout: TESTNET_TIMEOUT })
+      this.emitSuccess(txHash)
+      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+      return { txPromise: Promise.resolve({ txHash, email }), txHash: Promise.resolve(txHash) }
+    }
+
     const initFn = async () => {
-      let tx: SentTx
-      if (emailTxRequest) {
-        const provenTx = await this.wallet.pxe.proveTx(emailTxRequest)
-        const txObj = await provenTx.toTx()
-        await this.wallet.node.sendTx(txObj)
-        tx = new SentTx(this.wallet.node, async () => txObj.getTxHash())
-      } else {
-        console.log("calling add_email...")
-        const call = emailRegistry.methods.add_email(encodeJwtInput(input))
-        console.log("calling send...")
-        tx = call.send(sendOptions)
-      }
-      return { tx, email }
+      console.log("calling add_email...")
+      const interaction = emailRegistry.methods.add_email(encodeJwtInput(input))
+      return { interaction, email }
     }
 
     const buildResult = async ({ txHash, email }: Record<string, unknown>) => {
@@ -114,7 +121,10 @@ export class EmailRegistryService extends ServiceBase {
       return { txHash: txHash as string, email: email as string }
     }
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async changeEmail(
@@ -123,7 +133,7 @@ export class EmailRegistryService extends ServiceBase {
     preEmailHash: bigint,
     subHash: bigint,
     account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistryContract()
 
@@ -135,12 +145,12 @@ export class EmailRegistryService extends ServiceBase {
     const oldEmailHash = await this.getEmailHash(currentEmail)
     const email = await this.decodeEmail(input)
 
-    const sendOptions = options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
 
     const initFn = async () => {
-      const call = emailRegistry.methods.change_email(oldEmailHash, encodeJwtInput(input))
-      const tx = call.send(sendOptions)
-      return { tx, email }
+      const interaction = emailRegistry.methods.change_email(oldEmailHash, encodeJwtInput(input))
+      return { interaction, email }
     }
 
     const buildResult = async ({ txHash, email }: Record<string, unknown>) => {
@@ -149,52 +159,61 @@ export class EmailRegistryService extends ServiceBase {
       return { txHash: txHash as string, email: email as string }
     }
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async removeEmail(
     email: string,
     account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<EmailRemoveTransactionResult> {
     this.emitInit()
 
     const emailRegistry = await this.getEmailRegistryContract()
     const emailHash = await this.getEmailHash(email)
-    const sendOptions = options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
 
     const initFn = async () => {
-      const tx = emailRegistry.methods.remove_email(emailHash).send(sendOptions)
-      return { tx }
+      const interaction = emailRegistry.methods.remove_email(emailHash)
+      return { interaction }
     }
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async removeEmailWithProof(
     input: JwtInput,
     account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<EmailRemoveTransactionResult> {
     const emailRegistry = await this.getEmailRegistryContract()
 
     this.emitInit()
 
-    const sendOptions = options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
     console.log("sendOptions", sendOptions)
 
     const initFn = async () => {
-      const tx = emailRegistry.methods
-        .remove_email_with_proof(encodeJwtInput(input))
-        .send(sendOptions)
-      return { tx }
+      const interaction = emailRegistry.methods.remove_email_with_proof(encodeJwtInput(input))
+      return { interaction }
     }
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async getRegisteredAddress(
@@ -263,13 +282,13 @@ export class EmailRegistryService extends ServiceBase {
     if (shouldUpdate) await this.updateContractJWK_ID(false)
   }
 
-  public async updateContractJWK_ID(init?: boolean, options?: SendInteractionOptions) {
+  public async updateContractJWK_ID(init?: boolean, options?: MethodOptions) {
     console.log("updateContractJWK_ID...")
     const hashFields = await this.fetchGooglePublicKeys()
     const emailRegistry = await this.getEmailRegistryContract()
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
 
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
@@ -278,7 +297,14 @@ export class EmailRegistryService extends ServiceBase {
       valid = await this.getIsValidJwk(hash)
 
       if (!valid) {
-        const tx = emailRegistry.methods.add_jwk(hash).send(sendOptions)
+        const interaction = emailRegistry.methods.add_jwk(hash)
+
+        // Profile if requested
+        if (options?.profile) {
+          await this.profileInteraction(interaction, { from: this.admin.getAddress() })
+        }
+
+        const tx = interaction.send(sendOptions)
 
         await tx.wait({
           timeout: TESTNET_TIMEOUT,
@@ -292,7 +318,7 @@ export class EmailRegistryService extends ServiceBase {
 
     if (!init) {
       // After adding new keys, check and remove old ones
-      await this.removeOldJWK_ID(hashFields)
+      await this.removeOldJWK_ID(hashFields, options)
     }
   }
 
@@ -311,7 +337,7 @@ export class EmailRegistryService extends ServiceBase {
     await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
   }
 
-  private async removeOldJWK_ID(googlePublicKeys: Fr[], options?: SendInteractionOptions) {
+  private async removeOldJWK_ID(googlePublicKeys: Fr[], options?: MethodOptions) {
     console.log("removeOldJWK_ID...")
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
     console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
@@ -335,11 +361,18 @@ export class EmailRegistryService extends ServiceBase {
         isStillValid = await this.getIsValidJwk(Fr.fromString(storedJwkId))
 
         const sendOptions =
-          options ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
+          options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
 
         if (isStillValid) {
           console.log("removing", storedJwkId)
-          const tx = emailRegistry.methods.remove_jwk(Fr.fromString(storedJwkId)).send(sendOptions)
+          const interaction = emailRegistry.methods.remove_jwk(Fr.fromString(storedJwkId))
+
+          // Profile if requested
+          if (options?.profile) {
+            await this.profileInteraction(interaction, { from: this.admin.getAddress() })
+          }
+
+          const tx = interaction.send(sendOptions)
 
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
@@ -358,12 +391,12 @@ export class EmailRegistryService extends ServiceBase {
     })
   }
 
-  public async addAudToContract(options?: SendInteractionOptions) {
+  public async addAudToContract(options?: MethodOptions) {
     console.log("addAudToContract...")
     const audHashFr = Fr.fromString(processAud(this.googleClientId))
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
 
     try {
       const isAudInContract = await this.getIsAudAllowed(audHashFr)
@@ -374,7 +407,14 @@ export class EmailRegistryService extends ServiceBase {
       }
 
       const emailRegistry = await this.getEmailRegistryContract()
-      const tx = emailRegistry.methods.add_aud(audHashFr).send(sendOptions)
+      const interaction = emailRegistry.methods.add_aud(audHashFr)
+
+      // Profile if requested
+      if (options?.profile) {
+        await this.profileInteraction(interaction, { from: this.admin.getAddress() })
+      }
+
+      const tx = interaction.send(sendOptions)
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -384,13 +424,20 @@ export class EmailRegistryService extends ServiceBase {
     }
   }
 
-  public async removeAudFromContract(aud: string, options?: SendInteractionOptions) {
+  public async removeAudFromContract(aud: string, options?: MethodOptions) {
     const emailRegistry = await this.getEmailRegistryContract()
 
     const sendOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
     try {
-      const tx = emailRegistry.methods.remove_aud(Fr.fromString(processAud(aud))).send(sendOptions)
+      const interaction = emailRegistry.methods.remove_aud(Fr.fromString(processAud(aud)))
+
+      // Profile if requested
+      if (options?.profile) {
+        await this.profileInteraction(interaction, { from: this.admin.getAddress() })
+      }
+
+      const tx = interaction.send(sendOptions)
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -414,10 +461,10 @@ export class EmailRegistryService extends ServiceBase {
     return deployed as EmailRegistryContract
   }
 
-  public async deployEmailRegistryAndInitialize(options?: SendInteractionOptions) {
+  public async deployEmailRegistryAndInitialize(options?: MethodOptions) {
     console.log("Deploying and initializing Email Registry contract...")
     // Deploy the contract
-    const emailRegistry = await this.deployEmailRegistry(options)
+    const emailRegistry = await this.deployEmailRegistry(options?.sendOptions)
 
     // Initialize with Google keys
     console.log("Adding JWT keys to contract...")

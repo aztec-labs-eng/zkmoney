@@ -11,6 +11,9 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { PayToEmailService } from "../../src/services/PayToEmailService"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { GOOGLE_CLIENT_ID, BACKEND_URL, createJwtPayload, setupJwtMocking } from "./utils"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 export type Asset = {
   name: string
@@ -78,13 +81,10 @@ describe("Account Escrow Contract Happy Path", () => {
 
     tokenService = await TokenService.create(wallet, senderAccount)
 
-    const tokenContract = await tokenService.deployToken(
-      "USDC",
-      "USDC",
-      9,
-      senderAccount.getAddress(),
-      senderAccount,
-    )
+    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
+      minter: senderAccount.getAddress(),
+      deployerAccount: senderAccount,
+    })
     token = tokenContract.address
 
     console.log("token deployed paytoemail", token.toString())
@@ -100,9 +100,7 @@ describe("Account Escrow Contract Happy Path", () => {
       senderAccount.getAddress(),
       mint_amount.toString(),
       Visibility.PRIVATE,
-      senderAccount,
-      undefined, // use default options
-      true,
+      { userAccount: senderAccount, useRawAmount: true, profile },
     )
 
     await mint.txPromise
@@ -178,9 +176,7 @@ describe("Account Escrow Contract Happy Path", () => {
         senderAccount.getAddress(),
         mintAmount.toString(),
         Visibility.PRIVATE,
-        senderAccount,
-        undefined, // use default options
-        true,
+        { userAccount: senderAccount, useRawAmount: true, profile },
       )
       await mint.txPromise
 
@@ -195,6 +191,7 @@ describe("Account Escrow Contract Happy Path", () => {
         "johnny@obsidion.xyz",
         sendAmount,
         asset,
+        { profile },
       )
       await escrowContract.txPromise
 
@@ -315,6 +312,7 @@ describe("Account Escrow Contract Happy Path", () => {
         escrowToken,
         processedJwt1,
         recipientAccount,
+        { profile },
       )
       await claim.txPromise
       console.log("Payment claimed successfully")

@@ -12,10 +12,10 @@ import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { DevModuleContract } from "../../artifacts/DevModule.js"
 import { ObsidionWallet } from "../../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { ServiceBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../ServiceBase.js"
 
 export class DevModeAuthenticatorService
-  extends ServiceBase
+  extends ServiceContractBase
   implements ObsidionAuthenticatorService
 {
   private deployer: BaseAccount | undefined

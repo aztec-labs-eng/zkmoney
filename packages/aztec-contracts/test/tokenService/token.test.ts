@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -10,16 +9,17 @@ import {
   ObsidionAccount,
   EcdsaK256ModuleContract,
   TokenContract,
-  ContractService,
   TokenService,
   Visibility,
-  sendEmptyTx,
 } from "../../src/index.js"
 import { setupTest } from "../utils"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("TokenService", () => {
   let wallet: ObsidionWalletTest
@@ -59,13 +59,10 @@ describe("TokenService", () => {
 
   it("should deploy a token", async () => {
     const decimals = 9
-    const deployed = await tokenService.deployToken(
-      "Dai Stablecoin",
-      "DAI",
-      decimals,
-      deployerAccount.getAddress(),
-      deployerAccount,
-    )
+    const deployed = await tokenService.deployToken("Dai Stablecoin", "DAI", decimals, {
+      minter: deployerAccount.getAddress(),
+      deployerAccount: deployerAccount,
+    })
     tokenContract = deployed
     const tokenAddress = tokenContract.address
     console.log("tokenAddress: ", tokenAddress)
@@ -106,7 +103,7 @@ describe("TokenService", () => {
       deployerAccount.getAddress(),
       mintAmount,
       Visibility.PUBLIC,
-      deployerAccount,
+      { userAccount: deployerAccount, profile },
     )
 
     await minted.txPromise
@@ -122,7 +119,7 @@ describe("TokenService", () => {
       deployerAccount.getAddress(),
       mintAmount,
       Visibility.PRIVATE,
-      deployerAccount,
+      { userAccount: deployerAccount, profile },
     )
     await mintedPrivate.txPromise
     console.log("minted private: ", mintedPrivate)
@@ -221,7 +218,9 @@ describe("TokenService", () => {
         amount,
         sourceView,
         destinationView,
-        fromWallet,
+        {
+          userAccount: fromWallet,
+        },
       )
 
       // Wait for completion
@@ -418,7 +417,7 @@ describe("TokenService", () => {
         amount,
         Visibility.PUBLIC,
         Visibility.PRIVATE,
-        sender,
+        { userAccount: sender, profile },
       )
 
       await result.txPromise
@@ -472,7 +471,10 @@ describe("TokenService", () => {
           "0",
           Visibility.PUBLIC,
           Visibility.PUBLIC,
-          sender,
+          {
+            userAccount: sender,
+            profile,
+          },
         ),
       ).rejects.toThrow("Send amount must be greater than zero")
     })
@@ -504,7 +506,7 @@ describe("TokenService", () => {
             excessiveAmount,
             Visibility.PUBLIC,
             Visibility.PUBLIC,
-            sender,
+            { userAccount: sender },
           )
 
           // If we reach here without error, wait for tx to complete
@@ -629,9 +631,7 @@ describe("TokenService", () => {
         rawAmount.toString(),
         Visibility.PUBLIC,
         Visibility.PUBLIC,
-        deployerAccount,
-        undefined, // options - use defaults
-        true, // use raw amount
+        { userAccount: deployerAccount, useRawAmount: true },
       )
 
       await result.txPromise
@@ -660,9 +660,7 @@ describe("TokenService", () => {
         deployerAccount.getAddress(),
         rawAmount.toString(),
         Visibility.PUBLIC,
-        deployerAccount,
-        undefined, // options - use defaults
-        true, // use raw amount
+        { userAccount: deployerAccount, useRawAmount: true },
       )
 
       await result.txPromise
@@ -687,9 +685,7 @@ describe("TokenService", () => {
         deployerAccount.getAddress(),
         rawAmount.toString(),
         Visibility.PRIVATE,
-        deployerAccount,
-        undefined, // options - use defaults
-        true, // use raw amount
+        { userAccount: deployerAccount, useRawAmount: true },
       )
 
       await privateResult.txPromise
@@ -751,13 +747,10 @@ describe("TokenService", () => {
       obsidionAccountTokenService = await TokenService.create(wallet, obsidionAccount)
 
       // Deploy a token contract using the obsidion account for testing
-      usdcContract = (await tokenService.deployToken(
-        "USDC Coin",
-        "USDC",
-        tokenDecimalsnew,
-        obsidionAccount.getAddress(),
-        obsidionAccount,
-      )) as TokenContract
+      usdcContract = (await tokenService.deployToken("USDC Coin", "USDC", tokenDecimalsnew, {
+        minter: obsidionAccount.getAddress(),
+        deployerAccount: obsidionAccount,
+      })) as TokenContract
 
       console.log("Token Contract: ", usdcContract.address.toString())
 
@@ -823,7 +816,7 @@ describe("TokenService", () => {
         sendAmount,
         Visibility.PUBLIC,
         Visibility.PUBLIC,
-        obsidionAccount,
+        { userAccount: obsidionAccount },
       )
 
       await result.txPromise
@@ -899,7 +892,7 @@ describe("TokenService", () => {
         obsidionAccount.getAddress(),
         mintAmount,
         Visibility.PUBLIC,
-        obsidionAccount,
+        { userAccount: obsidionAccount },
       )
 
       await mintResult.txPromise
@@ -951,7 +944,7 @@ describe("TokenService", () => {
         obsidionAccount.getAddress(),
         mintAmount,
         Visibility.PRIVATE,
-        obsidionAccount,
+        { userAccount: obsidionAccount },
       )
 
       await mintResult.txPromise
@@ -1010,7 +1003,7 @@ describe("TokenService", () => {
         sendAmount,
         Visibility.PRIVATE,
         Visibility.PRIVATE,
-        obsidionAccount,
+        { userAccount: obsidionAccount },
       )
 
       await result.txPromise
@@ -1103,7 +1096,7 @@ describe("TokenService", () => {
         transferAmount,
         Visibility.PRIVATE,
         Visibility.PUBLIC,
-        obsidionAccount,
+        { userAccount: obsidionAccount },
       )
 
       await result.txPromise
@@ -1148,7 +1141,7 @@ describe("TokenService", () => {
         transferAmount,
         Visibility.PUBLIC,
         Visibility.PRIVATE,
-        obsidionAccount,
+        { userAccount: obsidionAccount, profile },
       )
 
       await reverseResult.txPromise

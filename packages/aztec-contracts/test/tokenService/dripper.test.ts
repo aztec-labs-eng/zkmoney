@@ -5,6 +5,9 @@ import { Token, TokenContract, TokenService, Visibility } from "../../src"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { DripperContract } from "../../src/artifacts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("Dripper", () => {
   let deployerAccount: BaseAccount
@@ -46,21 +49,21 @@ describe("Dripper", () => {
   })
 
   it("should deploy dripper", async () => {
-    dripperContract = await tokenService.deployDripper(deployerAccount, options)
+    dripperContract = await tokenService.deployDripper({
+      deployerAccount,
+      sendOptions: options,
+    })
     dripperAddress = dripperContract.address
     console.log("dripperAddress: ", dripperAddress.toString())
     expect(dripperAddress).toBeDefined()
   })
 
   it("should deploy a token", async () => {
-    tokenContract = await tokenService.deployToken(
-      token.name,
-      token.symbol,
-      token.decimals,
-      dripperAddress,
+    tokenContract = await tokenService.deployToken(token.name, token.symbol, token.decimals, {
+      minter: dripperAddress,
       deployerAccount,
-      options,
-    )
+      sendOptions: options,
+    })
     console.log("tokenAddress: ", tokenContract.address)
     expect(tokenContract.address).toBeDefined()
     token.address = tokenContract.address.toString()
@@ -81,8 +84,11 @@ describe("Dripper", () => {
       tokenAddress,
       amount.toString(),
       Visibility.PUBLIC,
-      options,
-      recipientAccount,
+      {
+        userAccount: recipientAccount,
+        sendOptions: options,
+        profile,
+      },
     )
 
     await dripTx.txPromise
@@ -116,8 +122,11 @@ describe("Dripper", () => {
       tokenAddress,
       amount.toString(),
       Visibility.PRIVATE,
-      options,
-      recipientAccount,
+      {
+        userAccount: recipientAccount,
+        sendOptions: options,
+        profile,
+      },
     )
     await dripTx.txPromise
 

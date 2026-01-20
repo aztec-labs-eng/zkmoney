@@ -25,6 +25,9 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Fr } from "@aztec/aztec.js/fields"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -262,6 +265,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
       preEmailHash1,
       subHash,
       obsidionAccount,
+      { profile },
     )
     const { txHash, email } = await result.txPromise
 
@@ -329,6 +333,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
       preEmailHash3,
       subHash3,
       obsidionAccount,
+      { profile },
     )
     const { txHash, email } = await change.txPromise
 
@@ -357,7 +362,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     expect(address).toBe(obsidionAccount.getAddress().toString())
 
     // Remove the email - no options needed
-    const remove = await emailRegistryService.removeEmail(email2, obsidionAccount)
+    const remove = await emailRegistryService.removeEmail(email2, obsidionAccount, { profile })
     await remove.txPromise
 
     console.log("Email removed successfully")

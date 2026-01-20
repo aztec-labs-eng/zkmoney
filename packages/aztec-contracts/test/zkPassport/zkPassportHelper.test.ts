@@ -6,6 +6,9 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { IdentityRegistryService } from "../../src/services/IdentityRegistryService"
 import { CompressedProofHelper, SubCircuitProof } from "../../src/identity"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let identityRegistryAddress: AztecAddress
@@ -49,7 +52,9 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     zkID = formattedProofs.public_inputs[6]
 
     // Add zkID to registry - service uses getDefaultSendOptions internally
-    const result = await identityRegistryService.addZkID(userAccount, formattedProofs, zkID)
+    const result = await identityRegistryService.addZkID(userAccount, formattedProofs, zkID, {
+      profile,
+    })
     const txResult = await result.txPromise
 
     expect(txResult).toBeDefined()
@@ -90,6 +95,7 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
       userAccount,
       formattedProofs,
       zkID,
+      { profile },
     )
 
     const txResult = await result.txPromise

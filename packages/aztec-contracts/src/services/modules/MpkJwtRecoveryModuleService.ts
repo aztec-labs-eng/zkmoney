@@ -29,7 +29,7 @@ import {
   JWK_SERIALIZED_LEN,
 } from "../../utils/constants.js"
 import { MODULE_ID } from "../../utils/types.js"
-import { ServiceBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../ServiceBase.js"
 
 /**
  * Witness array layout for recovery auth witness.
@@ -80,7 +80,7 @@ export type RecoveryNote = {
  * jwtSlot  -> JWTInput serialized       (JWK_SERIALIZED_LEN Fields)
  * ```
  */
-export class MpkJwtRecoveryModuleService extends ServiceBase {
+export class MpkJwtRecoveryModuleService extends ServiceContractBase {
   private deployer: BaseAccount | undefined
 
   constructor(wallet: ObsidionWallet, deployer?: BaseAccount, moduleAddress?: AztecAddress) {

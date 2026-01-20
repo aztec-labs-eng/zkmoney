@@ -24,6 +24,9 @@ import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -357,6 +360,7 @@ describe("EmailRegistryContract", () => {
       preEmailHash1,
       subHash1,
       userAccount,
+      { profile },
     )
 
     await result.txPromise
@@ -402,6 +406,7 @@ describe("EmailRegistryContract", () => {
       preEmailHash3,
       subHash3,
       userAccount,
+      { profile },
     )
     await change.txPromise
     email2 = (await change.txPromise).email
@@ -416,7 +421,7 @@ describe("EmailRegistryContract", () => {
     const address = await emailRegistryService.getRegisteredAddress(email2, userAccount)
     expect(address?.toString()).toBe(userAccount.getAddress().toString())
 
-    const remove = await emailRegistryService.removeEmail(email2, userAccount)
+    const remove = await emailRegistryService.removeEmail(email2, userAccount, { profile })
     await remove.txPromise
 
     // Check the email is removed
@@ -433,6 +438,7 @@ describe("EmailRegistryContract", () => {
       preEmailHash1,
       subHash1,
       userAccount,
+      { profile },
     )
     await result.txPromise
     console.log("result", result)

@@ -1,7 +1,7 @@
 import { isValidBool, IdentityTransactionResult } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { DEFAULT_CONTRACTS } from "./index.js"
-import { ServiceBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -36,7 +36,7 @@ export interface ContractProofData {
   }
 }
 
-export class IdentityRegistryService extends ServiceBase {
+export class IdentityRegistryService extends ServiceContractBase {
   private admin: BaseAccount | undefined
 
   constructor(wallet: ObsidionWallet, admin?: BaseAccount, identityRegistryAddress?: AztecAddress) {
@@ -65,7 +65,7 @@ export class IdentityRegistryService extends ServiceBase {
       public_inputs: bigint[]
     },
     zk_id: bigint,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<IdentityTransactionResult> {
     this.emitInit()
     const identityRegistry = await this.getIdentityRegistryContract()
@@ -81,16 +81,19 @@ export class IdentityRegistryService extends ServiceBase {
     }
 
     const sendOptions: SendInteractionOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
     if (account instanceof ObsidionAccount) {
       sendOptions.from = account.getAddress()
     }
 
     const initFn = async () => {
-      const tx = identityRegistry.methods
-        .verify_zkID(newContractProofData, zk_id, true, false)
-        .send(sendOptions)
-      return { tx }
+      const interaction = identityRegistry.methods.verify_zkID(
+        newContractProofData,
+        zk_id,
+        true,
+        false,
+      )
+      return { interaction }
     }
 
     const buildResult = ({ txHash }: Record<string, unknown>) => {
@@ -98,7 +101,10 @@ export class IdentityRegistryService extends ServiceBase {
       return { txHash: txHash as string }
     }
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async removeZkIDWithProof(
@@ -110,7 +116,7 @@ export class IdentityRegistryService extends ServiceBase {
       public_inputs: bigint[]
     },
     zk_id: bigint,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<IdentityTransactionResult> {
     this.emitInit()
     const identityRegistry = await this.getIdentityRegistryContract()
@@ -118,7 +124,7 @@ export class IdentityRegistryService extends ServiceBase {
     console.log("Removing user from identity registry...")
 
     const sendOptions: SendInteractionOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
     if (account instanceof ObsidionAccount) {
       sendOptions.from = account.getAddress()
     }
@@ -131,20 +137,26 @@ export class IdentityRegistryService extends ServiceBase {
     }
 
     const initFn = async () => {
-      const tx = identityRegistry.methods
-        .verify_zkID(newContractProofData, zk_id, false, true)
-        .send(sendOptions)
-      return { tx }
+      const interaction = identityRegistry.methods.verify_zkID(
+        newContractProofData,
+        zk_id,
+        false,
+        true,
+      )
+      return { interaction }
     }
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async removeZkIDWithAddress(
     account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<IdentityTransactionResult> {
     this.emitInit()
     const identityRegistry = await this.getIdentityRegistryContract()
@@ -152,16 +164,19 @@ export class IdentityRegistryService extends ServiceBase {
     console.log("Removing user from identity registry...")
 
     const sendOptions: SendInteractionOptions =
-      options ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
 
     const initFn = async () => {
-      const tx = identityRegistry.methods.remove_zkID_with_address().send(sendOptions)
-      return { tx }
+      const interaction = identityRegistry.methods.remove_zkID_with_address()
+      return { interaction }
     }
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-    return this.sendAndWait(initFn, buildResult)
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async getIsValidZkID(

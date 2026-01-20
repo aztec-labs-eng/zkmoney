@@ -9,7 +9,7 @@ import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
 import type { ObsidionAccount } from "../../obsidion/index.js"
 import { MODULE_ID } from "../../utils/types.js"
-import { ServiceBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../ServiceBase.js"
 
 /**
  * Domain separator for token shielder key computation.
@@ -31,7 +31,7 @@ const TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR = 0x6c513c0a // keccak256("AutoShielde
  *
  * This service is safe to share across multiple accounts.
  */
-export class AutoShielderService extends ServiceBase {
+export class AutoShielderService extends ServiceContractBase {
   private deployer: BaseAccount
 
   constructor(wallet: ObsidionWallet, deployer: BaseAccount, moduleAddress?: AztecAddress) {

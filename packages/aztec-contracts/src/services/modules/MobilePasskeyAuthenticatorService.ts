@@ -18,7 +18,7 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../../obsidion/index.js"
 import { IWebAuthnAPI } from "./WebAuthnAuthenticatorService.js"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { ServiceBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../ServiceBase.js"
 
 /**
  * MobilePasskeyAuthenticatorService - Passkey-based authenticator for mobile (iOS)
@@ -33,7 +33,7 @@ import { ServiceBase } from "../ServiceBase.js"
  * - Uses AUTH_TYPE.WEB_AUTHN and WebAuthnAuthenticator under the hood
  */
 export class MobilePasskeyAuthenticatorService
-  extends ServiceBase
+  extends ServiceContractBase
   implements ObsidionAuthenticatorService
 {
   private deployer: BaseAccount

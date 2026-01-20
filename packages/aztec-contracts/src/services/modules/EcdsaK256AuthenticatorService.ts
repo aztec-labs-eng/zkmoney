@@ -12,7 +12,7 @@ import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
 import { ObsidionWallet } from "../../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { ServiceBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../ServiceBase.js"
 
 /**
  * Storage interface for EcdsaK256 authenticator service
@@ -23,7 +23,7 @@ export interface IEcdsaK256AuthenticatorServiceStorage {
 }
 
 export class EcdsaK256AuthenticatorService
-  extends ServiceBase
+  extends ServiceContractBase
   implements ObsidionAuthenticatorService
 {
   private deployer: BaseAccount
