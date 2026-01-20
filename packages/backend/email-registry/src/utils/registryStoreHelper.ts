@@ -17,4 +17,13 @@ export const getEmailHashSchema = z.object({
   networkId: hexString,
 })
 
+export const networkISchema = z.object({
+  networkId: hexString,
+})
+
+export const jwkNetworkIdSchema = z.object({
+  jwkId: hexString,
+  networkId: hexString,
+})
+
 export type StoreMappingInput = z.infer<typeof storeMappingSchema>
