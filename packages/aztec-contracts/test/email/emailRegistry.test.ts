@@ -494,7 +494,7 @@ describe("EmailRegistryContract", () => {
       // const isValid = await emailRegistryContract!
       //   .methods.is_valid_jwk(hash)
       //   .simulate()
-      const isValid = await emailRegistryService.is_valid_jwk(hash)
+      const isValid = await emailRegistryService.getIsValidJwk(hash)
       expect(isValid).toBe(true)
     }
   })

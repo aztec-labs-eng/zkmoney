@@ -238,13 +238,13 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
 
   it("should validate JWT ID with obsidion account", async () => {
     const jwkId = Fr.fromString(processedJwt.jwk_id)
-    const isValid = await emailRegistryService.is_valid_jwk(jwkId)
+    const isValid = await emailRegistryService.getIsValidJwk(jwkId)
 
     if (!isValid) {
       console.log("JWT ID not valid, updating contract...")
       await emailRegistryService.updateContractJWK_ID(false)
 
-      const isNowValid = await emailRegistryService.is_valid_jwk(jwkId)
+      const isNowValid = await emailRegistryService.getIsValidJwk(jwkId)
       console.log(`Rechecked JWK ID ${processedJwt.jwk_id} - Valid: ${isNowValid}`)
       expect(isNowValid).toBe(true)
     } else {

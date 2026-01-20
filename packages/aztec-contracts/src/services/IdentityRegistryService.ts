@@ -56,26 +56,7 @@ export class IdentityRegistryService extends ServiceBase {
     return deployed as IdentityRegistryContract
   }
 
-  public async checkOtherUserZkID(address: AztecAddress): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistryContract()
-    const args = [address.toField()]
-    const valid = await this.simulateIsValidAddress(args)
-    return valid
-  }
-
-  public async checkExistingzkID(account: ObsidionAccount): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistryContract()
-    try {
-      const args = [account.getAddress().toField()]
-      const valid = await this.simulateIsValidAddress(args)
-      return valid
-    } catch (error) {
-      console.error("Error checking if zkID is valid:", error)
-      throw error
-    }
-  }
-
-  public async add_zkID(
+  public async addZkID(
     account: ObsidionAccount | BaseAccount,
     contractProofData: {
       vkey: bigint[]
@@ -120,7 +101,7 @@ export class IdentityRegistryService extends ServiceBase {
     return this.sendAndWait(initFn, buildResult)
   }
 
-  public async remove_zkID_with_proof(
+  public async removeZkIDWithProof(
     account: ObsidionAccount | BaseAccount,
     contractProofData: {
       vkey: bigint[]
@@ -161,7 +142,7 @@ export class IdentityRegistryService extends ServiceBase {
     return this.sendAndWait(initFn, buildResult)
   }
 
-  public async remove_zkID_with_address(
+  public async removeZkIDWithAddress(
     account: ObsidionAccount | BaseAccount,
     options?: SendInteractionOptions,
   ): Promise<IdentityTransactionResult> {
@@ -183,97 +164,83 @@ export class IdentityRegistryService extends ServiceBase {
     return this.sendAndWait(initFn, buildResult)
   }
 
-  public async is_valid_zkID(zk_id: bigint): Promise<boolean> {
+  public async getIsValidZkID(
+    zk_id: bigint,
+    account: ObsidionAccount | BaseAccount,
+  ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
+    const zkIdField = Fr.fromString(zk_id.toString())
     try {
-      const args = [Fr.fromString(zk_id.toString())]
-      const isValid = await this.simulatePublicIsValidZkID(args)
-      console.log("isValid: ", isValid)
-      return isValid
-    } catch (error) {
-      console.error("Error checking if zkID is valid:", error)
-      throw error
+      const call = await identityRegistry.methods.is_valid_zkID(zkIdField).getFunctionCall()
+      const response = await this.wallet.simulatePublicCalls([call])
+      if (!response) throw new Error("Failed to simulate public is_valid_zkID")
+      return isValidBool(response)
+    } catch (e) {
+      console.log("simulatePublicCalls failed, falling back to contract instance method: ", e)
+      const response = await identityRegistry.methods
+        .is_valid_zkID(zkIdField)
+        .simulate({ from: account.getAddress() })
+      return response !== 0n
     }
   }
 
-  public async get_address_from_zkID(zk_id: bigint): Promise<AztecAddress> {
+  public async getZkIDFromAddress(
+    address: AztecAddress,
+    account: ObsidionAccount | BaseAccount,
+  ): Promise<bigint> {
     const identityRegistry = await this.getIdentityRegistryContract()
-
     try {
-      const args = [Fr.fromString(zk_id.toString())]
-      const response = await this.simulatePublicGetAddressFromZkID(args)
-      if (!response) {
-        throw new Error("Failed to simulate public get_address_from_zkID")
-      }
-      const initResponse = response.toString()
-      return AztecAddress.fromString(initResponse)
-    } catch (error) {
-      console.error("Error getting address from zkID:", error)
-      throw error
-    }
-  }
-
-  public async get_zkID_from_address(address: AztecAddress): Promise<bigint> {
-    const identityRegistry = await this.getIdentityRegistryContract()
-
-    try {
-      const args = [address.toField()]
-      const response = await this.simulatePublicGetZkIDFromAddress(args)
-      if (!response) {
-        throw new Error("Failed to simulate public get_zkID_from_address")
-      }
+      const call = await identityRegistry.methods.get_zkID_from_address(address).getFunctionCall()
+      const response = await this.wallet.simulatePublicCalls([call])
+      if (!response) throw new Error("Failed to simulate public get_zkID_from_address")
       return response[0]?.[0]?.toBigInt() ?? 0n
-    } catch (error) {
-      console.error("Error getting zkID from address:", error)
-      throw error
+    } catch (e) {
+      console.log("simulatePublicCalls failed, falling back to contract instance method: ", e)
+      const response = await identityRegistry.methods
+        .get_zkID_from_address(address)
+        .simulate({ from: account.getAddress() })
+      return BigInt(response.toString())
     }
   }
 
-  private async simulatePublicIsValidZkID(args: Fr[]): Promise<boolean> {
+  public async getAddressFromZkID(
+    zk_id: bigint,
+    account: ObsidionAccount | BaseAccount,
+  ): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistryContract()
-    const call = await identityRegistry.methods.is_valid_zkID(args[0]!).getFunctionCall()
-    const response = await this.wallet.simulatePublicCalls([call])
-    if (!response) {
-      throw new Error("Failed to simulate public is_valid_zkID")
+    const zkIdField = Fr.fromString(zk_id.toString())
+    try {
+      const call = await identityRegistry.methods.get_address_from_zkID(zkIdField).getFunctionCall()
+      const response = await this.wallet.simulatePublicCalls([call])
+      if (!response) throw new Error("Failed to simulate public get_address_from_zkID")
+      const addressField = response[0]?.[0]
+      if (!addressField) throw new Error("No address returned")
+      return AztecAddress.fromField(addressField)
+    } catch (e) {
+      console.log("simulatePublicCalls failed, falling back to contract instance method: ", e)
+      const response = await identityRegistry.methods
+        .get_address_from_zkID(zkIdField)
+        .simulate({ from: account.getAddress() })
+      return AztecAddress.fromBigInt(BigInt(response.toString()))
     }
-    const valid = isValidBool(response)
-    return valid
   }
 
-  private async simulatePublicGetZkIDFromAddress(args: Fr[]): Promise<Fr[][]> {
+  public async getIsValidAddress(
+    address: AztecAddress,
+    account: ObsidionAccount | BaseAccount,
+  ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
-    // args[0] is an AztecAddress field
-    const call = await identityRegistry.methods
-      .get_zkID_from_address(AztecAddress.fromField(args[0]!))
-      .getFunctionCall()
-    const response = await this.wallet.simulatePublicCalls([call])
-    if (!response) {
-      throw new Error("Failed to simulate public get_zkID_from_address")
+    try {
+      const call = await identityRegistry.methods.is_valid_address(address).getFunctionCall()
+      const response = await this.wallet.simulatePublicCalls([call])
+      if (!response) throw new Error("Failed to simulate public is_valid_address")
+      return isValidBool(response)
+    } catch (e) {
+      console.log("simulatePublicCalls failed, falling back to contract instance method: ", e)
+      const response = await identityRegistry.methods
+        .is_valid_address(address)
+        .simulate({ from: account.getAddress() })
+      return response !== 0n
     }
-    return response
-  }
-
-  private async simulatePublicGetAddressFromZkID(args: Fr[]): Promise<Fr[][]> {
-    const identityRegistry = await this.getIdentityRegistryContract()
-    const call = await identityRegistry.methods.get_address_from_zkID(args[0]!).getFunctionCall()
-    const response = await this.wallet.simulatePublicCalls([call])
-    if (!response) {
-      throw new Error("Failed to simulate public get_address_from_zkID")
-    }
-    console.log("response: ", response)
-    return response
-  }
-
-  private async simulateIsValidAddress(args: Fr[]): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistryContract()
-    const call = await identityRegistry.methods
-      .is_valid_address(AztecAddress.fromField(args[0]!))
-      .getFunctionCall()
-    const response = await this.wallet.simulatePublicCalls([call])
-    if (!response) {
-      throw new Error("Failed to simulate public is_valid_address")
-    }
-    const valid = isValidBool(response)
-    return valid
   }
 }

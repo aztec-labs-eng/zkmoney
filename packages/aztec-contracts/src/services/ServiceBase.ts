@@ -185,8 +185,6 @@ export abstract class ServiceBase extends ServiceEmitter {
         ? options
         : await this.wallet.getDefaultSendOptions(deployer.getAddress())
 
-      console.log("defaultOptions", defaultOptions)
-
       // Update internal address and store in ContractService
       const deployed = await Contract.deploy(this.wallet, artifact, args)
         .send(defaultOptions)

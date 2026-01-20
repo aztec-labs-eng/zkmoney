@@ -71,7 +71,7 @@ export class EmailRegistryService extends ServiceBase {
       await this.updateContractJWK_ID(false)
 
       console.log("JWK IDs updated, retrying validation...")
-      const isNowValid = await this.simulatePublicIsValidJwk(Fr.fromString(input.jwk_id))
+      const isNowValid = await this.getIsValidJwk(Fr.fromString(input.jwk_id))
       console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
 
       if (!isNowValid) {
@@ -275,7 +275,7 @@ export class EmailRegistryService extends ServiceBase {
     for (const hash of hashFields) {
       let valid = false
 
-      valid = await this.simulatePublicIsValidJwk(hash)
+      valid = await this.getIsValidJwk(hash)
 
       if (!valid) {
         const tx = emailRegistry.methods.add_jwk(hash).send(sendOptions)
@@ -311,15 +311,6 @@ export class EmailRegistryService extends ServiceBase {
     await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
   }
 
-  public async is_valid_jwk(jwkId: Fr): Promise<boolean> {
-    const emailRegistry = await this.getEmailRegistryContract()
-    let valid
-
-    valid = await this.simulatePublicIsValidJwk(jwkId)
-
-    return valid
-  }
-
   private async removeOldJWK_ID(googlePublicKeys: Fr[], options?: SendInteractionOptions) {
     console.log("removeOldJWK_ID...")
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
@@ -341,7 +332,7 @@ export class EmailRegistryService extends ServiceBase {
 
         let isStillValid: boolean
 
-        isStillValid = await this.simulatePublicIsValidJwk(Fr.fromString(storedJwkId))
+        isStillValid = await this.getIsValidJwk(Fr.fromString(storedJwkId))
 
         const sendOptions =
           options ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
@@ -375,25 +366,14 @@ export class EmailRegistryService extends ServiceBase {
       options ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
 
     try {
-      // Check if aud is already in the contract
-      let isAudInContract = false
-      const emailRegistry = await this.getEmailRegistryContract()
-      try {
-        const call = await emailRegistry.methods.is_aud_allowed(audHashFr).getFunctionCall()
-        const rawResult = await this.wallet.simulatePublicCalls([call])
-        isAudInContract = rawResult[0]?.[0]?.toBigInt() !== 0n
-      } catch (simError) {
-        console.log("simulatePublicCalls failed, falling back:", simError)
-        isAudInContract = await emailRegistry.methods
-          .is_aud_allowed(audHashFr)
-          .simulate({ from: this.admin.getAddress() })
-      }
+      const isAudInContract = await this.getIsAudAllowed(audHashFr)
 
       if (isAudInContract) {
         console.log("Aud already in contract")
         return
       }
 
+      const emailRegistry = await this.getEmailRegistryContract()
       const tx = emailRegistry.methods.add_aud(audHashFr).send(sendOptions)
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
@@ -427,14 +407,14 @@ export class EmailRegistryService extends ServiceBase {
   }
 
   // no need for fee options as admin has fees
-  async deployEmailRegistry(options?: DeployOptions) {
+  public async deployEmailRegistry(options?: DeployOptions) {
     console.log("Deploying new registry contract...")
     const deployed = await this.deployContract(this.admin, [this.admin.getAddress()], options)
     console.log("Email registry deployed to address:", deployed?.address)
     return deployed as EmailRegistryContract
   }
 
-  async deployEmailRegistryAndInitialize(options?: SendInteractionOptions) {
+  public async deployEmailRegistryAndInitialize(options?: SendInteractionOptions) {
     console.log("Deploying and initializing Email Registry contract...")
     // Deploy the contract
     const emailRegistry = await this.deployEmailRegistry(options)
@@ -459,15 +439,8 @@ export class EmailRegistryService extends ServiceBase {
     return emailHash
   }
 
-  async getPreEmailHash(email: string) {
-    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-    const emailFields = bytesToFields(emailBytes)
-    const preEmailHash = poseidon2Hash(emailFields)
-    return preEmailHash
-  }
-
-  private async simulatePublicIsValidJwk(jwkId: Fr): Promise<boolean> {
-    console.log("simulatePublicIsValidJwk: ", jwkId.toString())
+  public async getIsValidJwk(jwkId: Fr): Promise<boolean> {
+    console.log("getIsValidJwk: ", jwkId.toString())
     const emailRegistry = await this.getEmailRegistryContract()
     try {
       const call = await emailRegistry.methods.is_valid_jwk(jwkId).getFunctionCall()
@@ -485,11 +458,33 @@ export class EmailRegistryService extends ServiceBase {
     }
   }
 
+  public async getIsAudAllowed(audHash: Fr): Promise<boolean> {
+    const emailRegistry = await this.getEmailRegistryContract()
+    try {
+      const call = await emailRegistry.methods.is_aud_allowed(audHash).getFunctionCall()
+      const rawResult = await this.wallet.simulatePublicCalls([call])
+      return rawResult[0]?.[0]?.toBigInt() !== 0n
+    } catch (error) {
+      console.log("simulatePublicCalls failed, falling back:", error)
+      const result = await emailRegistry.methods
+        .is_aud_allowed(audHash)
+        .simulate({ from: this.admin.getAddress() })
+      return result !== 0n
+    }
+  }
+
   public async decodeEmail(processedJwt: JwtInput) {
     const decoder = new TextDecoder()
     const nullIndex = processedJwt.email_bytes.indexOf(0)
     const cleanBytes =
       nullIndex === -1 ? processedJwt.email_bytes : processedJwt.email_bytes.slice(0, nullIndex)
     return decoder.decode(cleanBytes)
+  }
+
+  private async getPreEmailHash(email: string) {
+    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+    const emailFields = bytesToFields(emailBytes)
+    const preEmailHash = poseidon2Hash(emailFields)
+    return preEmailHash
   }
 }
