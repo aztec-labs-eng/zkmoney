@@ -1,8 +1,8 @@
-import "../../test/setup.js"
+import "../test/setup.js"
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import EscrowStore from "../../escrowStore"
-import router from "../mailgun"
-import { clearRateLimitStore } from "../../utils/mailHelper"
+import EscrowStore from "../escrowStore"
+import router from "../routes/mailgun"
+import { clearRateLimitStore } from "../utils/mailHelper"
 import express from "express"
 import request from "supertest"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -62,7 +62,7 @@ vi.mock("@aztec/stdlib/aztec-address", () => ({
 }))
 
 // Mock the EscrowStore
-vi.mock("../../escrowStore", () => ({
+vi.mock("../escrowStore", () => ({
   default: {
     hasContractAddress: vi.fn(),
     getEscrowRecord: vi.fn(),
