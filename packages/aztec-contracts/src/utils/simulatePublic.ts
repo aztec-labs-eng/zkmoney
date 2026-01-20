@@ -18,8 +18,6 @@ export async function createTxFromPublicCalls(
   { info, blockHeader }: { info: NodeInfo; blockHeader: BlockHeader },
   calls: FunctionCall[],
 ) {
-  console.log("createTxFromPublicCalls...")
-
   // Create hashed values for all calls (calldata = [selector, ...args])
   const allHashedValues = await Promise.all(
     calls.map(async (call) => HashedValues.fromCalldata([call.selector.toField(), ...call.args])),

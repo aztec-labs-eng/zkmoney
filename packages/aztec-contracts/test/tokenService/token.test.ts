@@ -13,6 +13,7 @@ import {
   ContractService,
   TokenService,
   Visibility,
+  sendEmptyTx,
 } from "../../src/index.js"
 import { setupTest } from "../utils"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -334,6 +335,7 @@ describe("TokenService", () => {
     it("should correctly handle round-trip transfers", async () => {
       const amount = mediumTransferAmount
 
+      // await sendEmptyTx(wallet, deployerAccount)
       // First transfer from deployer to recipient (public)
       await verifyTransfer(
         deployerAccount,
@@ -344,6 +346,7 @@ describe("TokenService", () => {
         Visibility.PUBLIC,
       )
 
+      // await sendEmptyTx(wallet, deployerAccount)
       // Then transfer back from recipient to deployer (public)
       await verifyTransfer(
         recipientAccount,
@@ -354,6 +357,7 @@ describe("TokenService", () => {
         Visibility.PUBLIC,
       )
 
+      // await sendEmptyTx(wallet, deployerAccount)
       // Repeat for private balances
       await verifyTransfer(
         deployerAccount,
@@ -364,6 +368,7 @@ describe("TokenService", () => {
         Visibility.PRIVATE,
       )
 
+      // await sendEmptyTx(wallet, deployerAccount)
       await verifyTransfer(
         recipientAccount,
         deployerAccount.getAddress(),

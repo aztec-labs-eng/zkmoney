@@ -174,7 +174,7 @@ export class ObsidionWallet extends BaseWallet {
       await accountContractManager.getCompleteAddress(),
       accountContractManager,
       authenticator,
-      await this.aztecNode.getNodeInfo(),
+      await this.node.getNodeInfo(),
     )
 
     console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
@@ -245,7 +245,7 @@ export class ObsidionWallet extends BaseWallet {
           compAddress,
           accountContractManager,
           authenticator,
-          await this.aztecNode.getNodeInfo(),
+          await this.node.getNodeInfo(),
         )
 
         console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
@@ -334,8 +334,19 @@ export class ObsidionWallet extends BaseWallet {
       return []
     }
 
-    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls)
-    const result = await this.aztecNode.simulatePublicCalls(tx, true)
+    // Wait for world state to be synced to the latest block
+    const chainTip = await this.node.getBlockNumber()
+    let syncStatus = await this.node.getWorldStateSyncStatus()
+
+    let retries = 0
+    while (syncStatus.latestBlockNumber < chainTip && retries < 20) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      syncStatus = await this.node.getWorldStateSyncStatus()
+      retries++
+    }
+
+    const tx = await createTxFromPublicCalls(await this._getNodeInfo(), calls)
+    const result = await this.node.simulatePublicCalls(tx, true)
     const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
     return returnValues
   }
@@ -347,7 +358,7 @@ export class ObsidionWallet extends BaseWallet {
   private async getFakeAccountDataFor(address: AztecAddress) {
     const chainInfo = await this.getChainInfo()
     const originalAccount = await this.getAccountFromAddress(address)
-    const originalAddress = await originalAccount.getCompleteAddress()
+    const originalAddress = originalAccount.getCompleteAddress()
     const { contractInstance } = await this.pxe.getContractMetadata(originalAddress.address)
     if (!contractInstance) {
       throw new Error(`No contract instance found for address: ${originalAddress.address}`)
@@ -394,9 +405,9 @@ export class ObsidionWallet extends BaseWallet {
     return this.pxe.simulateTx(txRequest, true, true, true, { contracts: contractOverrides })
   }
 
-  private _nodeInfo = lazyValue(async () => {
-    const info = await this.aztecNode.getNodeInfo()
-    const blockHeader = (await this.aztecNode.getBlockHeader())!
+  private async _getNodeInfo() {
+    const info = await this.node.getNodeInfo()
+    const blockHeader = (await this.node.getBlockHeader())!
     return { info, blockHeader }
-  })
+  }
 }

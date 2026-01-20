@@ -179,10 +179,11 @@ export class TokenService extends ServiceEmitter {
       const balanceValue = rawPublicBalance[0]?.[0]
       if (!balanceValue) throw new Error("Failed to get public balance")
 
+      console.log("rawPublicBalance: ", balanceValue.toBigInt())
       return balanceValue.toBigInt()
     } catch (e) {
       console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      // Fallback to contract instance method if simulatePublicCall fails
+      // Fallback: slightly slower, but more reliable
 
       const rawPublicBalance = await tokenContract.methods.balance_of_public(userAddress).simulate({
         from: userAccount.getAddress(),
