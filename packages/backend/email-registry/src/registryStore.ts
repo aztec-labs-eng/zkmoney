@@ -4,7 +4,7 @@ import * as fs from "fs"
 import * as path from "path"
 import { Result, ok, err } from "neverthrow"
 import { logger } from "./utils/logger"
-import { hexString } from "./utils/registryStoreHelper"
+import { hexString } from "./utils/validationHelper"
 
 type JwkId = {
   id: string // this is enforced to be a hex string

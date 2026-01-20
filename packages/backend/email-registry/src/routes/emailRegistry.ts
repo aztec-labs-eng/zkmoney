@@ -3,7 +3,7 @@ import type { RequestHandler, Router } from "express"
 import RegistryStore from "../registryStore.js"
 import rateLimit from "express-rate-limit"
 import { logger } from "../utils/logger.js"
-import { getEmailHashSchema, storeMappingSchema } from "../utils/registryStoreHelper.js"
+import { getEmailHashSchema, storeMappingSchema } from "../utils/validationHelper.js"
 
 const router: Router = express.Router()
 
