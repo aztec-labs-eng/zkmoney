@@ -176,13 +176,28 @@ export class TokenService extends ServiceEmitter {
     userAccount: ObsidionAccount | Account = this.account,
   ): Promise<bigint> {
     try {
+      const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
+      const rawPublicBalance = await simulatePublicCall(
+        this.wallet,
+        artifact,
+        "balance_of_public((Field))",
+        tokenAddress,
+        [userAddress.toField()],
+      )
+      // rawPublicBalance is Fr[][] - array of return values per call
+      // For balance_of_public, we expect a single U128 return value
+      const balanceValue = rawPublicBalance[0]?.[0]
+      if (!balanceValue) throw new Error("Failed to get public balance")
+
+      return balanceValue.toBigInt()
+    } catch (e) {
+      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
+      // Fallback to contract instance method if simulatePublicCall fails
       const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
       const rawPublicBalance = await tokenInstance.methods.balance_of_public(userAddress).simulate({
         from: userAccount.getAddress(),
       })
       return BigInt(rawPublicBalance.toString())
-    } catch (error) {
-      throw new Error(`Failed to get public balance for ${tokenAddress}: ${error}`)
     }
   }
 
@@ -197,6 +212,7 @@ export class TokenService extends ServiceEmitter {
     userAddress: AztecAddress,
     userAccount: ObsidionAccount | Account = this.account,
   ): Promise<bigint> {
+    console.log("getPrivateBalance...")
     try {
       const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
       const rawPrivateBalance = await tokenInstance.methods

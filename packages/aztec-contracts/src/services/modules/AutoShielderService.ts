@@ -10,6 +10,7 @@ import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
 import type { ObsidionAccount } from "../../obsidion/index.js"
 import { MODULE_ID } from "../../utils/types.js"
 import { ServiceBase } from "../ServiceBase.js"
+import { simulatePublicCall } from "../../utils/simulatePublic.js"
 
 /**
  * Domain separator for token shielder key computation.
@@ -83,11 +84,25 @@ export class AutoShielderService extends ServiceBase {
    * @returns True if auto-shield is enabled
    */
   async isTokenShieldEnabled(account: AztecAddress, token: AztecAddress): Promise<boolean> {
-    const mod = await this.getModuleContract()
     const key = await this.computeKey(account, token)
-    // is_nullified returns true if enabled (confusingly named in contract)
-    const isEnabled = await mod.methods.is_nullified(key).simulate({ from: account })
-    return isEnabled
+    try {
+      const contractAddress = await this.getContractAddress()
+      const artifact = await this.contractService.getArtifactForContract(this.contractName)
+      const rawResult = await simulatePublicCall(
+        this.wallet,
+        artifact,
+        "is_nullified(Field)",
+        contractAddress,
+        [key],
+      )
+      // is_nullified returns true if enabled (confusingly named in contract)
+      return rawResult[0]?.[0]?.toBigInt() !== 0n
+    } catch (error) {
+      console.log("simulatePublicCall failed, falling back:", error)
+      const mod = await this.getModuleContract()
+      const isEnabled = await mod.methods.is_nullified(key).simulate({ from: account })
+      return isEnabled
+    }
   }
 
   /**
@@ -96,8 +111,24 @@ export class AutoShielderService extends ServiceBase {
    * @returns Admin address
    */
   async getAdmin(): Promise<AztecAddress> {
-    const mod = await this.getModuleContract()
-    return await mod.methods.get_admin().simulate({ from: this.deployer.getAddress() })
+    try {
+      const contractAddress = await this.getContractAddress()
+      const artifact = await this.contractService.getArtifactForContract(this.contractName)
+      const rawResult = await simulatePublicCall(
+        this.wallet,
+        artifact,
+        "get_admin()",
+        contractAddress,
+        [],
+      )
+      const adminField = rawResult[0]?.[0]
+      if (!adminField) throw new Error("Failed to get admin")
+      return AztecAddress.fromField(adminField)
+    } catch (error) {
+      console.log("simulatePublicCall failed, falling back:", error)
+      const mod = await this.getModuleContract()
+      return await mod.methods.get_admin().simulate({ from: this.deployer.getAddress() })
+    }
   }
 
   /**

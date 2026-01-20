@@ -1,30 +1,24 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractArtifact } from "@aztec/stdlib/abi"
+import { ContractArtifact, FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { MAX_INCLUDE_BY_TIMESTAMP_DURATION } from "@aztec/constants"
 import { Fr } from "@aztec/aztec.js/fields"
-import { FunctionCall } from "@aztec/stdlib/abi"
-import { FunctionSelector } from "@aztec/stdlib/abi"
 import { NodeInfo } from "@aztec/aztec.js/node"
-import { FunctionType } from "@aztec/stdlib/abi"
-import { BlockHeader } from "@aztec/stdlib/tx"
-import { ChonkProof } from "@aztec/stdlib/proofs"
-import { assert } from "ts-essentials"
-import { PrivateToPublicAccumulatedData } from "@aztec/stdlib/kernel"
-import { HashedValues } from "@aztec/stdlib/tx"
-import { makeTuple } from "@aztec/foundation/array"
-import { PublicCallRequest } from "@aztec/stdlib/kernel"
-import { PartialPrivateTailPublicInputsForPublic } from "@aztec/stdlib/kernel"
-import { TxConstantData } from "@aztec/stdlib/tx"
-import { TxContext } from "@aztec/stdlib/tx"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { GasFees } from "@aztec/stdlib/gas"
-import { Gas } from "@aztec/stdlib/gas"
-import { Tx } from "@aztec/stdlib/tx"
-import { PrivateKernelTailCircuitPublicInputs } from "@aztec/stdlib/kernel"
+import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
+import {
+  PartialPrivateTailPublicInputsForPublic,
+  PrivateKernelTailCircuitPublicInputs,
+  PrivateToPublicAccumulatedDataBuilder,
+  PublicCallRequest,
+} from "@aztec/stdlib/kernel"
 import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
+import { ChonkProof } from "@aztec/stdlib/proofs"
+import { BlockHeader, HashedValues, Tx, TxConstantData, TxContext } from "@aztec/stdlib/tx"
 import { ObsidionWallet } from "../obsidion/index.js"
 
 /**
- * Extracts the method name from a function signature
+ * Extracts the method name from a function signature.
+ * Note: AztecAddress in Noir is a struct containing a single Field,
+ * so the signature format is "fn_name((Field))" not "fn_name(Field)".
  * e.g. "balance_of_public((Field))" -> "balance_of_public"
  */
 export function extractMethodName(functionSignature: string): string {
@@ -42,6 +36,7 @@ export async function simulatePublicCall(
   contractAddress: AztecAddress,
   args: Fr[],
 ): Promise<Fr[][]> {
+  console.log("simulatePublicCall...")
   const method = extractMethodName(functionSignature)
   const artifactDestructure = {
     ...artifact.functions.find((f) => f.name === method)!,
@@ -66,53 +61,40 @@ export async function createTxFromPublicCalls(
   { info, blockHeader }: { info: NodeInfo; blockHeader: BlockHeader },
   calls: FunctionCall[],
 ) {
-  const emptyRad = PrivateToPublicAccumulatedData.empty()
-  assert(
-    calls.length <= emptyRad.publicCallRequests.length,
-    `tried to simulate too many public calls: ${calls.length}`,
-  )
+  console.log("createTxFromPublicCalls...")
+
+  // Create hashed values for all calls (calldata = [selector, ...args])
   const allHashedValues = await Promise.all(
     calls.map(async (call) => HashedValues.fromCalldata([call.selector.toField(), ...call.args])),
   )
-  const publicCallRequests = makeTuple(emptyRad.publicCallRequests.length, (i) => {
-    const call = calls[i]
-    if (!call) {
-      return PublicCallRequest.empty()
-    }
+
+  // Create public call requests with proper structure
+  // msgSender can be zero for simulation, contractAddress is the target
+  const publicCallRequests: PublicCallRequest[] = calls.map((call, i) => {
     return new PublicCallRequest(
-      AztecAddress.zero(),
-      call.to,
-      call.isStatic,
-      allHashedValues[i]!.hash,
+      AztecAddress.zero(), // msgSender - zero for simulation
+      call.to, // contractAddress
+      call.isStatic, // isStaticCall
+      allHashedValues[i]!.hash, // calldataHash
     )
   })
-  const nullifier = Fr.random()
-  // include the nullifier as index 0 in the nullifiers array, rest are empty
-  const nullifiers = makeTuple(emptyRad.nullifiers.length, (i) => {
-    return i === 0 ? nullifier : Fr.zero()
-  })
-  const revertibleAccumulatedData = new PrivateToPublicAccumulatedData(
-    emptyRad.noteHashes,
-    emptyRad.nullifiers,
-    emptyRad.l2ToL1Msgs,
-    emptyRad.privateLogs,
-    emptyRad.contractClassLogsHashes,
-    publicCallRequests,
-  )
 
-  const nonRevertibleAccumulatedData = new PrivateToPublicAccumulatedData(
-    emptyRad.noteHashes,
-    nullifiers,
-    emptyRad.l2ToL1Msgs,
-    emptyRad.privateLogs,
-    emptyRad.contractClassLogsHashes,
-    publicCallRequests,
-  )
+  // Use builder pattern like mockTx does
+  const nonRevertibleBuilder = new PrivateToPublicAccumulatedDataBuilder()
+  const revertibleBuilder = new PrivateToPublicAccumulatedDataBuilder()
+
+  // Add a first nullifier to nonRevertible (required for valid tx)
+  const firstNullifier = Fr.random()
+  nonRevertibleBuilder.pushNullifier(firstNullifier)
+
+  // For static/view calls, place them in revertible (app logic phase)
+  // Setup phase (nonRevertible) is for fee payment and can fail unrecoverably
+  revertibleBuilder.withPublicCallRequests(publicCallRequests)
 
   const forPublic = new PartialPrivateTailPublicInputsForPublic(
-    nonRevertibleAccumulatedData,
-    revertibleAccumulatedData,
-    PublicCallRequest.empty(),
+    nonRevertibleBuilder.build(),
+    revertibleBuilder.build(),
+    PublicCallRequest.empty(), // no teardown
   )
 
   const constants = new TxConstantData(
@@ -127,15 +109,21 @@ export async function createTxFromPublicCalls(
         }),
       }),
     ),
-    getVKTreeRoot(), // can't be Fr.zero()?
-    Fr.zero(),
+    getVKTreeRoot(),
+    Fr.zero(), // protocolContractsHash - zero is acceptable for simulation
+  )
+
+  // Set includeByTimestamp to future (current time + max duration)
+  // This prevents the tx from being rejected as expired
+  const includeByTimestamp = BigInt(
+    Math.floor(Date.now() / 1000) + MAX_INCLUDE_BY_TIMESTAMP_DURATION,
   )
 
   const privateKernelTailCircuitPublicInputs = new PrivateKernelTailCircuitPublicInputs(
     constants,
     /*gasUsed=*/ new Gas(0, 0),
     /*feePayer=*/ AztecAddress.zero(),
-    /*includeByTimestamp=*/ 0n,
+    includeByTimestamp,
     forPublic,
   )
 

@@ -107,8 +107,26 @@ export const useAsset = () => {
   }, [tokenService])
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    const { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
+    let { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
       options
+
+    // temp //
+    skipLocal = true
+    onlyPrivateOrPublic = Visibility.PUBLIC
+    tokensToUpdateBalance = [
+      {
+        address: "0x019a5d30902d543cae6f66f6ab0f1425c9a1fafac0fb9a789a9a0c05cf1bf343",
+        decimals: 9,
+        name: "DAI",
+        symbol: "DAI",
+      },
+    ]
+
+    console.log(
+      "tokensToUpdateBalance: ",
+      tokensToUpdateBalance?.map((token) => token.symbol),
+    )
+    /////
 
     const _tokenService = options.tokenService ?? tokenService
 

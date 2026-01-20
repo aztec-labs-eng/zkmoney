@@ -15,6 +15,7 @@ import {
   TESTNET_TIMEOUT,
   EmailTransactionResult,
   EmailRemoveTransactionResult,
+  simulatePublicCall,
 } from "../utils/index.js"
 import { DEFAULT_CONTRACTS } from "./index.js"
 import { ServiceBase } from "./ServiceBase.js"
@@ -203,37 +204,55 @@ export class EmailRegistryService extends ServiceBase {
   ): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {
-      const emailRegistry = await this.getEmailRegistryContract()
-
-      console.log("emailRegistry: ", emailRegistry.address.toString())
-
       // Hash the email using the same method as in the contract
       const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
-      //TODO: This is gross and there is no way it works
       console.log("emailHash: ", emailHash.toString())
 
-      // Query the registry
-      const preassociatedAddress = await emailRegistry.methods
-        .get_associated_address(emailHash)
-        .simulate({ from: account.getAddress() })
+      const contractAddress = await this.getContractAddress()
+      const artifact = await this.contractService.getArtifactForContract(this.contractName)
 
-      console.log("preassociatedAddress: ", preassociatedAddress)
+      // Use simulatePublicCall for faster execution
+      const rawResult = await simulatePublicCall(
+        this.wallet,
+        artifact,
+        "get_associated_address(Field)",
+        contractAddress,
+        [emailHash],
+      )
 
-      // Check if address has 10 or more leading zeros
+      const addressField = rawResult[0]?.[0]
+      if (!addressField) throw new Error("Failed to get associated address")
+
+      const preassociatedAddress = AztecAddress.fromField(addressField)
+      console.log("preassociatedAddress: ", preassociatedAddress.toString())
+
+      // Check if address has 10 or more leading zeros (essentially zero address)
       const addrStr = preassociatedAddress.toString()
-      console.log("addrStr: ", addrStr)
       if (addrStr.startsWith("0x") && addrStr.slice(2).startsWith("0".repeat(10))) {
         return null
       }
 
-      const associatedAddress = preassociatedAddress ? preassociatedAddress.toString() : null
-
-      console.log("associatedAddress: ", associatedAddress)
-
-      return associatedAddress
+      return preassociatedAddress.toString()
     } catch (error) {
-      console.error("Failed to get address from registry:", error)
-      return null
+      console.log("simulatePublicCall failed, falling back to contract instance method:", error)
+      // Fallback to contract instance method
+      try {
+        const emailRegistry = await this.getEmailRegistryContract()
+        const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
+
+        const preassociatedAddress = await emailRegistry.methods
+          .get_associated_address(emailHash)
+          .simulate({ from: account.getAddress() })
+
+        const addrStr = preassociatedAddress.toString()
+        if (addrStr.startsWith("0x") && addrStr.slice(2).startsWith("0".repeat(10))) {
+          return null
+        }
+        return preassociatedAddress ? preassociatedAddress.toString() : null
+      } catch (fallbackError) {
+        console.error("Fallback also failed:", fallbackError)
+        return null
+      }
     }
   }
 
@@ -359,22 +378,39 @@ export class EmailRegistryService extends ServiceBase {
 
   public async addAudToContract(options?: SendInteractionOptions) {
     console.log("addAudToContract...")
-    //check if aud is already in the contract
     const audHashFr = Fr.fromString(processAud(this.googleClientId))
-    const emailRegistry = await this.getEmailRegistryContract()
 
     const sendOptions =
       options ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
 
     try {
-      const isAudInContract = await emailRegistry.methods
-        .is_aud_allowed(audHashFr)
-        .simulate({ from: this.admin.getAddress() })
+      // Check if aud is already in the contract using simulatePublicCall
+      let isAudInContract = false
+      try {
+        const contractAddress = await this.getContractAddress()
+        const artifact = await this.contractService.getArtifactForContract(this.contractName)
+        const rawResult = await simulatePublicCall(
+          this.wallet,
+          artifact,
+          "is_aud_allowed(Field)",
+          contractAddress,
+          [audHashFr],
+        )
+        isAudInContract = rawResult[0]?.[0]?.toBigInt() !== 0n
+      } catch (simError) {
+        console.log("simulatePublicCall failed, falling back:", simError)
+        const emailRegistry = await this.getEmailRegistryContract()
+        isAudInContract = await emailRegistry.methods
+          .is_aud_allowed(audHashFr)
+          .simulate({ from: this.admin.getAddress() })
+      }
+
       if (isAudInContract) {
         console.log("Aud already in contract")
         return
       }
 
+      const emailRegistry = await this.getEmailRegistryContract()
       const tx = emailRegistry.methods.add_aud(audHashFr).send(sendOptions)
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
@@ -449,15 +485,28 @@ export class EmailRegistryService extends ServiceBase {
 
   private async simulatePublicIsValidJwk(jwkId: Fr): Promise<boolean> {
     console.log("simulatePublicIsValidJwk: ", jwkId.toString())
-    const emailRegistry = await this.getEmailRegistryContract()
-
-    console.log("emailRegistry: ", emailRegistry.address.toString())
-
-    const valid = await emailRegistry.methods
-      .is_valid_jwk(jwkId)
-      .simulate({ from: this.admin.getAddress() })
-    console.log("valid: ", valid)
-    return valid
+    try {
+      const contractAddress = await this.getContractAddress()
+      const artifact = await this.contractService.getArtifactForContract(this.contractName)
+      const rawResult = await simulatePublicCall(
+        this.wallet,
+        artifact,
+        "is_valid_jwk(Field)",
+        contractAddress,
+        [jwkId],
+      )
+      const valid = rawResult[0]?.[0]?.toBigInt() !== 0n
+      console.log("valid: ", valid)
+      return valid
+    } catch (error) {
+      console.log("simulatePublicCall failed, falling back:", error)
+      const emailRegistry = await this.getEmailRegistryContract()
+      const valid = await emailRegistry.methods
+        .is_valid_jwk(jwkId)
+        .simulate({ from: this.admin.getAddress() })
+      console.log("valid (fallback): ", valid)
+      return valid
+    }
   }
 
   public async decodeEmail(processedJwt: JwtInput) {
