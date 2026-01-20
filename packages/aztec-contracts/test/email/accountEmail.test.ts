@@ -10,6 +10,7 @@ import {
   generateJwt,
   setupFetchInterceptor,
   setupTest,
+  setupAdditionalPXE,
 } from "../utils"
 import { getSponsoredFeePaymentMethod } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -31,6 +32,7 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { bytesToFields, encodeJwtInput } from "../../src/email/utils"
+import { EmailRegistryServer } from "../../src/email/EmailRegistryServer"
 
 //there is new version of this test coming
 
@@ -58,6 +60,7 @@ describe("deploy email in account constructor", () => {
   let obsidionAccount2: ObsidionAccount
   let contractService: ContractService
   let artifact: ContractArtifact
+  let emailRegistryServer: EmailRegistryServer
 
   const GOOGLE_CLIENT_ID =
     process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
@@ -127,20 +130,35 @@ describe("deploy email in account constructor", () => {
 
     console.log("registryDeployer", registryDeployer.getCompleteAddress().address)
 
+    //another pxe for the server account
+    const adminSetup = await setupAdditionalPXE(node)
+    const adminWallet = adminSetup.wallet
+    const adminDeployer = adminSetup.deployer
+
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
-    // Initialize EmailRegistryService for contract deployment and Google key management
-    emailRegistryService = new EmailRegistryService(
-      aztecWallet,
-      userAccount,
+    // Initialize EmailRegistryServer for contract deployment and Google key management
+    emailRegistryServer = new EmailRegistryServer(
+      adminWallet,
+      adminDeployer,
       BACKEND_URL,
-      GOOGLE_CLIENT_ID,
       networkID.toString(),
+      GOOGLE_CLIENT_ID,
     )
-    emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+
+    // Initialize EmailRegistryService for contract deployment and Google key management
+
+    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
     // Update Google public keys using the service
-    await emailRegistryService.addAudToContract()
+    await emailRegistryServer.addAudToContract()
+
+    emailRegistryService = new EmailRegistryService(
+      aztecWallet,
+      BACKEND_URL,
+      networkID.toString(),
+      emailRegistryAddress,
+    )
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
