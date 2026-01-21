@@ -208,8 +208,6 @@ describe("EmailRegistryContract", () => {
     const adminSetup = await setupAdditionalPXE(node)
     const adminWallet = adminSetup.wallet
     const adminDeployer = adminSetup.deployer
-    const adminFeePaymentMethod = adminSetup.feePaymentMethod
-    const adminDeployOptions = adminSetup.deployOptions
 
     // Initialize EmailRegistryServer for contract deployment and Google key management
     emailRegistryServer = new EmailRegistryServer(
@@ -217,15 +215,12 @@ describe("EmailRegistryContract", () => {
       adminDeployer,
       BACKEND_URL,
       networkID.toString(),
-      GOOGLE_CLIENT_ID,
     )
 
-    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize()
+    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(GOOGLE_CLIENT_ID)
     emailRegistryAddress = emailRegistryContract.address
     console.log("deployed email registry", emailRegistryAddress)
     // Update Google public keys using the service
-
-    await emailRegistryServer.addAudToContract()
 
     // Initialize EmailRegistryService for client operations
     emailRegistryService = new EmailRegistryService(

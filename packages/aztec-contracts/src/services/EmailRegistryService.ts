@@ -18,7 +18,8 @@ import {
   QueueStatus,
   TransactionProgress,
 } from "../utils/index.js"
-import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
+import { ContractService } from "./contractService/ContractService.js"
+import { DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { BaseAccount } from "@aztec/aztec.js/account"

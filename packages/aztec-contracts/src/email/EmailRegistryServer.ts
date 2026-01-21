@@ -13,7 +13,7 @@ import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { processAud } from "./utils.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
-import { EmailRegistryStoreServer } from "./RegistryStoreServer.js"
+// import { EmailRegistryStoreServer } from "./RegistryStoreServer.js"
 
 // This will include the admin functions, such as deployment, updating the contract, adding and removing JWKs / AUDs.
 
@@ -27,22 +27,27 @@ let contractRegistrationInProgress = false
 
 export class EmailRegistryServer {
   private emailRegistryStoreClient: EmailRegistryStoreClient
-  private emailRegistryStoreServer: EmailRegistryStoreServer
-  private googleClientId: string
+  // private emailRegistryStoreServer: EmailRegistryStoreServer
   private wallet: ObsidionWallet // This will be the backend wallet
   private admin: BaseAccount
   private contractRegistrationPromise: Promise<void> | null = null
-  private contractService: ContractService = ContractService.getInstance() //TODO: This will probs cause issues when testing, need to be explicit and pass in the correc tocntarct service instance.
+  private contractService: ContractService
   private emailRegistryContract: EmailRegistryContract | undefined
   public emailRegistryAddress: AztecAddress | undefined
 
+  /**
+   * @param wallet - The wallet to use for the email registry
+   * @param admin - The admin account to use for the email registry
+   * @param backendUrl - The backend URL to use for the email registry
+   * @param networkId - The network ID to use for the email registry
+   */
 
-  constructor(wallet: ObsidionWallet, admin: BaseAccount, backendUrl: string, networkId: string, googleClientId: string) {
+  constructor(wallet: ObsidionWallet, admin: BaseAccount, backendUrl: string, networkId: string, contractService?: ContractService) {
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
-    this.emailRegistryStoreServer = new EmailRegistryStoreServer(backendUrl, networkId)
-    this.googleClientId = googleClientId
+    // this.emailRegistryStoreServer = new EmailRegistryStoreServer(backendUrl, networkId)
     this.wallet = wallet
     this.admin = admin
+    this.contractService = contractService ? contractService : ContractService.getInstance()
     //try to get ContractService singleton Instance
     try {
       if (!contractRegistrationInProgress) {
@@ -84,6 +89,7 @@ export class EmailRegistryServer {
     return this.emailRegistryContract
   }
 
+  // this is what needs to be checked with the cache control header etc.
   public async checkAndUpdateJWK_ID() {
     const storedJwkIds = await this.emailRegistryStoreClient.getJwksFromBackend()
     if (!storedJwkIds) return
@@ -100,16 +106,11 @@ export class EmailRegistryServer {
     if (shouldUpdate) await this.updateContractJWK_ID(false)
   }
 
-  private async simulatePublicIsValidJwk(jwkId: Fr): Promise<boolean> {
-    console.log("simulatePublicIsValidJwk: ", jwkId.toString())
+  public async simulatePublicIsValidJwk(jwkId: Fr): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
-
-    console.log("emailRegistry: ", emailRegistry.address.toString())
-
     const valid = await emailRegistry.methods
       .is_valid_jwk(jwkId)
       .simulate({ from: this.admin.getAddress() })
-    console.log("valid: ", valid)
     return valid
   }
 
@@ -134,7 +135,7 @@ export class EmailRegistryServer {
           timeout: TESTNET_TIMEOUT,
         })
 
-        await this.emailRegistryStoreServer.addJwtToBackend(hash.toString())
+        // await this.emailRegistryStoreServer.addJwtToBackend(hash.toString())
 
         console.log(`Added JWK ID: ${hash.toString()}`)
       }
@@ -180,28 +181,32 @@ export class EmailRegistryServer {
             timeout: TESTNET_TIMEOUT,
           })
 
-          await this.emailRegistryStoreServer.removeJwtFromBackend(storedJwkId)
+          // await this.emailRegistryStoreServer.removeJwtFromBackend(storedJwkId)
         }
       }
     }
 
     // Add any new keys that aren't already stored
-    convertedCurrentGoogleKeys.forEach(async (key) => {
-      if (!storedJwkIds.includes(key as `0x${string}`)) {
-        await this.emailRegistryStoreServer.addJwtToBackend(key as `0x${string}`)
-      }
-    })
+    // convertedCurrentGoogleKeys.forEach(async (key) => {
+    //   if (!storedJwkIds.includes(key as `0x${string}`)) {
+    //     await this.emailRegistryStoreServer.addJwtToBackend(key as `0x${string}`)
+    //   }
+    // })
   }
 
-  public async addAudToContract(options?: SendInteractionOptions) {
+  /**
+   * @param aud - The audience to add to the contract, (the client id from the jwt provider)
+   * @param options - The options to use for the transaction
+   */
+  public async addAudToContract(aud: string, options?: SendInteractionOptions) {
     console.log("addAudToContract...")
     //check if aud is already in the contract
-    const audHashFr = Fr.fromString(processAud(this.googleClientId))
+    const audHash = processAud(aud)
     const emailRegistry = await this.getEmailRegistry()
 
     try {
       const isAudInContract = await emailRegistry.methods
-        .is_aud_allowed(audHashFr)
+        .is_aud_allowed(audHash)
         .simulate({ from: this.admin.getAddress() })
       if (isAudInContract) {
         console.log("Aud already in contract")
@@ -209,7 +214,7 @@ export class EmailRegistryServer {
       }
 
       const tx = emailRegistry.methods
-        .add_aud(audHashFr)
+        .add_aud(audHash)
         .send({ from: this.admin.getAddress(), ...options })
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
@@ -222,10 +227,11 @@ export class EmailRegistryServer {
 
   public async removeAudFromContract(aud: string) {
     const emailRegistry = await this.getEmailRegistry()
+    const audHash = processAud(aud)
 
     try {
       const tx = emailRegistry.methods
-        .remove_aud(Fr.fromString(processAud(aud)))
+        .remove_aud(audHash)
         .send({ from: this.admin.getAddress() })
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
@@ -236,7 +242,10 @@ export class EmailRegistryServer {
     }
   }
 
-  // no need for fee options as admin has fees
+  /**
+   * Deploys a new instance of the Email Registry contract
+   * @param options - The payment options to use for the transaction
+   */
   async deployEmailRegistry(options?: SendInteractionOptions) {
     console.log("Deploying new registry contract...")
 
@@ -255,7 +264,6 @@ export class EmailRegistryServer {
         timeout: TESTNET_TIMEOUT,
       })
     this.emailRegistryAddress = deployed.address
-    console.log("Email registry deployed to address:", deployed.address)
 
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.emailRegistry, deployed.address)
 
@@ -263,7 +271,12 @@ export class EmailRegistryServer {
     return deployed
   }
 
-  async deployEmailRegistryAndInitialize(options?: SendInteractionOptions) {
+  /**
+   * @param aud - The audience to initialize the contract with, (the client id from the jwt provider)
+   * @param options - The options to use for the transaction
+   */
+
+  async deployEmailRegistryAndInitialize(aud: string, options?: SendInteractionOptions) {
     console.log("Deploying and initializing Email Registry contract...")
     // Deploy the contract
     const emailRegistry = await this.deployEmailRegistry(options)
@@ -275,7 +288,7 @@ export class EmailRegistryServer {
 
     // Add audience
     console.log("Adding audience to contract...")
-    await this.addAudToContract(options)
+    await this.addAudToContract(aud, options)
 
     return emailRegistry
   }
@@ -285,4 +298,6 @@ export class EmailRegistryServer {
     const publicKeys = await publicKeyRegistry.getPublicKeys()
     return publicKeys.map((key) => Fr.fromString(key.jwk_id))
   }
+
+  // TODO: add the upgrade logic
 }

@@ -16,6 +16,12 @@ export default defineConfig({
     poolOptions: {
       forks: {
         singleFork: true,
+        execArgv: ["--experimental-json-modules"],
+      },
+    },
+    server: {
+      deps: {
+        inline: [/@aztec\/accounts/],
       },
     },
   },

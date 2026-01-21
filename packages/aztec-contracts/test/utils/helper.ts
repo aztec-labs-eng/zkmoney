@@ -15,8 +15,8 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
+import { ContractService } from "../../src/services/contractService/ContractService.js"
 import {
-  ContractService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   IContractServiceStorage,

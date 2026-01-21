@@ -624,13 +624,13 @@ export function bytesToFields(bytes: Uint8Array): bigint[] {
  * We hash it for privacy-preserving verification.
  *
  * @param aud - Audience string from JWT
- * @returns Poseidon2 hash as hex string
+ * @returns Poseidon2 hash as bigint
  */
-export function processAud(aud: string): `0x${string}` {
+export function processAud(aud: string): bigint {
   const audBytes = stringToFixedByteArray(aud, JWT_AUD_MAX_LEN)
   const audFields = bytesToFields(audBytes)
   const audHash = poseidon2Hash(audFields)
-  return ("0x" + audHash.toString(16).padStart(64, "0")) as `0x${string}`
+  return audHash
 }
 
 /**

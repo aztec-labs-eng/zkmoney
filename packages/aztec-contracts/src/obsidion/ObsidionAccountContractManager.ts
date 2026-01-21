@@ -8,12 +8,13 @@ import {
   deriveKeys,
   deriveMasterIncomingViewingSecretKey,
 } from "@aztec/stdlib/keys"
-import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
+import {DEFAULT_CONTRACTS } from "../services/index.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ObsidionAccountContract } from "../artifacts/ObsidionAccount.js"
 import { Wallet } from "@aztec/aztec.js/wallet"
+import { ContractService } from "../services/contractService/ContractService.js"
 
 // RANDOM THOUGHT: we can allow for infinite account creation from a secret key by incrementing the salt value
 export const DEFAULT_ACCOUNT_SALT = new Fr(1n)

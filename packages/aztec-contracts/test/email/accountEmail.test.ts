@@ -143,15 +143,13 @@ describe("deploy email in account constructor", () => {
       adminDeployer,
       BACKEND_URL,
       networkID.toString(),
-      GOOGLE_CLIENT_ID,
     )
 
     // Initialize EmailRegistryService for contract deployment and Google key management
 
-    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize()
+    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(GOOGLE_CLIENT_ID)
     emailRegistryAddress = emailRegistryContract.address
     // Update Google public keys using the service
-    await emailRegistryServer.addAudToContract()
 
     emailRegistryService = new EmailRegistryService(
       aztecWallet,

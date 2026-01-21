@@ -12,7 +12,12 @@
     "db:down": "docker-compose down",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "script:deploy": "tsx src/scripts/deploy.ts",
+    "script:update-aud": "tsx src/scripts/update_aud.ts",
+    "script:remove-aud": "tsx src/scripts/remove_aud.ts",
+    "script:update-jwk": "tsx src/scripts/update_jwk.ts",
+    "script:remove-jwk": "tsx src/scripts/remove_jwk.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
@@ -23,7 +28,7 @@
     "@types/supertest": "^6.0.3",
     "drizzle-kit": "^0.30.6",
     "supertest": "^7.1.4",
-    "vitest": "^1.6.1"
+    "vitest": "^2.1.5"
   },
   "peerDependencies": {
     "typescript": "5.7.3"
