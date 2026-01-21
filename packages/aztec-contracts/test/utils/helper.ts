@@ -1,17 +1,12 @@
-import { expect } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
-import { Fr } from "@aztec/aztec.js/fields"
 import { Logger } from "@aztec/foundation/log"
-import { type Wallet, AccountManager } from "@aztec/aztec.js/wallet"
+import { type Wallet } from "@aztec/aztec.js/wallet"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
-import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   ContractService,
@@ -24,7 +19,7 @@ import {
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
-import { createPXE, getPXEConfig, PXE } from "@aztec/pxe/server"
+import { PXE } from "@aztec/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -174,39 +169,6 @@ export const setupAdditionalPXE = async (
   }
 }
 
-export const getContractService = async (
-  wallet: ObsidionWalletTest,
-  obsidionDeployerFPC?: AztecAddress,
-) => {
-  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-  const storage = new NodeContractServiceStorage("0.4.0", "sandbox")
-
-  // clear the contract service instance if exits
-  ContractService.resetInstance()
-
-  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-    useHardcodedArtifact: isLocalArtifact,
-    useLocalArtifactForToken: isLocalArtifact,
-    useHardcodedAddresses: false,
-  })
-
-  if (obsidionDeployerFPC) {
-    contractService.setContractAddress("obsidionDeployerFPC", obsidionDeployerFPC)
-  }
-
-  const sponsoredFPCInstance = await getSponsoredFPCInstance()
-
-  console.log("registering sponsored fpc contract...")
-  await wallet.pxe.registerContract({
-    instance: sponsoredFPCInstance,
-    artifact: SponsoredFPCContractArtifact,
-  })
-
-  return contractService
-}
-
-const MNEMONIC = "test test test test test test test test test test test junk"
-
 export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
   const strArray1 = bgArray.map((bigint) => bigint.toString())
   const strArray2 = Array.from(buffer).map((value) => value.toString())
@@ -224,91 +186,23 @@ export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
   return result
 }
 
-//make the PXE URL dynamic for multiple PXEs running on the same machine
-//can make the node instance later
-export const setupSandbox = async (nodeUrl: string): Promise<{ pxe: PXE; node: AztecNode }> => {
-  console.log("setting up sandbox...")
-  const node = await createAztecNode(nodeUrl)
-  const pxeConfig = getPXEConfig()
-  pxeConfig.proverEnabled = false
-  const pxe = await createPXE(node, pxeConfig)
-
-  // register sponsored fpc into pxe
-  const sponsoredFPCInstance = await getSponsoredFPCInstance()
-
-  console.log("registering sponsored fpc contract...")
-  await pxe.registerContract({
-    instance: sponsoredFPCInstance,
-    artifact: SponsoredFPCContractArtifact,
-  })
-
-  const sponsoredFPCMetadata = await pxe.getContractMetadata(sponsoredFPCInstance.address)
-  if (!sponsoredFPCMetadata.contractInstance) {
-    throw new Error("Sponsored FPC contract not registered")
-  }
-
-  return { pxe, node }
-}
-
-export const createAztecNode = async (pxeUrl: string): Promise<AztecNode> => {
-  const aztecNode = await createAztecNodeClient(pxeUrl)
-  return aztecNode
-}
-
-export const createAccountWithoutSecretKey = async (wallet: Wallet) => {
-  // Generate a new secret key for each wallet
-  const secretKey = Fr.random()
-  const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
-  const accountContract = new SchnorrAccountContract(encryptionPrivateKey)
-
-  // Use the AccountManager.create static factory method with optional salt
-  const account = await AccountManager.create(wallet, secretKey, accountContract)
-
-  console.log("registered account")
-  return account
-}
-
-export const createAccount = async (
-  wallet: Wallet,
-): Promise<{ account: AccountWithSecretKey; secretKey: Fr }> => {
-  // Generate a new secret key for each wallet
-  const secretKey = Fr.random()
-  const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
-  const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
-
-  // Create a new AccountManager instance
-  const account = await AccountManager.create(wallet, secretKey, accountContract)
-
-  console.log("registered account")
-  return { account: await account.getAccount(), secretKey }
-}
-
-export const getAccount = async (wallet: Wallet, secretKey: Fr) => {
-  // Generate a new secret key for each wallet
-  const encryptionPrivateKey = deriveMasterIncomingViewingSecretKey(secretKey)
-  const accountContract = new SingleKeyAccountContract(encryptionPrivateKey)
-
-  // Create a new AccountManager instance
-  const account = await AccountManager.create(wallet, secretKey, accountContract)
-
-  return await account.getAccount()
-}
-
-export async function deployToken(
-  adminWallet: Wallet,
+export async function deployTestToken(
+  adminWallet: ObsidionWalletTest,
   adminAddress: AztecAddress,
   recipientAddress: AztecAddress,
   initialAdminBalance: bigint,
-  logger: Logger | undefined,
-  name: string,
-  symbol: string,
-  decimals: bigint,
-  options: SendInteractionOptions,
+  logger?: Logger,
+  name: string = "Test Token",
+  symbol: string = "TT",
+  decimals: bigint = 18n,
+  options?: SendInteractionOptions,
 ) {
   console.log("deploying token contract...")
   if (logger) {
     logger.info(`Deploying Token contract...`)
   }
+
+  const sendOptions = options ?? (await adminWallet.getDefaultSendOptions(adminAddress))
 
   const tokenArtifact = await getTokenArtifact()
 
@@ -323,7 +217,7 @@ export async function deployToken(
 
   let contract: TokenContract
   try {
-    contract = (await deployment.send(options).deployed()) as TokenContract
+    contract = (await deployment.send(sendOptions).deployed()) as TokenContract
   } catch (err) {
     console.error("DEPLOY SEND FAILED\n", err instanceof Error ? err.stack : err)
     throw err
@@ -334,7 +228,13 @@ export async function deployToken(
   if (initialAdminBalance > 0n) {
     console.log("minting tokens to private")
     // Minter is minting to herself so contract as minter is the same as contract as recipient
-    await mintTokensToPrivate(contract, adminWallet, recipientAddress, initialAdminBalance, options)
+    await mintTokensToPrivate(
+      contract,
+      adminWallet,
+      recipientAddress,
+      initialAdminBalance,
+      sendOptions,
+    )
   }
 
   if (logger) {
@@ -377,21 +277,4 @@ export function calculateTotalGates(profileResult: any): number {
   }
 
   return totalGates
-}
-
-export async function expectTokenBalance(
-  wallet: Wallet,
-  token: TokenContract,
-  owner: AztecAddress,
-  expectedBalance: bigint,
-  logger: Logger,
-) {
-  const tokenArtifact = await getTokenArtifact()
-  // Then check the balance
-  const contractWithWallet = await TokenContract.at(token.address, tokenArtifact, wallet)
-  const balance = await contractWithWallet.methods
-    .balance_of_private(owner)
-    .simulate({ from: owner })
-  logger.info(`Account ${owner} balance: ${balance}`)
-  expect(balance).toBe(expectedBalance)
 }

@@ -42,7 +42,7 @@ import {
   TIMEOUT,
   setupTest,
   setupAdditionalPXE,
-  deployToken,
+  deployTestToken,
   getTokenArtifact,
   shouldProfile,
   profile,
@@ -159,16 +159,11 @@ describe("Two-PXE AutoShielder Test", () => {
 
         // Deploy token
         console.log("Deploying token contract...")
-        const tokenResult = await deployToken(
+        const tokenResult = await deployTestToken(
           userWallet,
           userDeployer.getAddress(),
           userAccount.getAddress(),
           0n,
-          undefined,
-          "TestToken",
-          "TT",
-          18n,
-          userDeployerOptions,
         )
         tokenContract = tokenResult.contract as TokenContract
         tokenInstance = tokenResult.instance

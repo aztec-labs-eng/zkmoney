@@ -31,7 +31,7 @@ import {
   ObsidionAuthenticatorInterface,
   ObsidionWalletTest,
 } from "../../src/obsidion/index.js"
-import { sendEmptyTx, TokenContract } from "../../src/index.js"
+import {  TokenContract } from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
@@ -47,7 +47,7 @@ import { AUTH_TYPE } from "../../src/utils/types.js"
 import {
   TIMEOUT,
   setupTest,
-  deployToken,
+  deployTestToken,
   getTokenArtifact,
   TestSetupResult,
 } from "../utils/index.js"
@@ -225,16 +225,11 @@ describe("Auto-Shield Server Test", () => {
         console.log("\n=== Deploying contracts ===")
 
         // Deploy token
-        const tokenResult = await deployToken(
+        const tokenResult = await deployTestToken(
           userWallet,
           userDeployer.getAddress(),
           userAccount.getAddress(),
           0n,
-          undefined,
-          "TestToken",
-          "TT",
-          18n,
-          userDeployerOptions,
         )
         tokenContract = tokenResult.contract as TokenContract
         tokenInstance = tokenResult.instance

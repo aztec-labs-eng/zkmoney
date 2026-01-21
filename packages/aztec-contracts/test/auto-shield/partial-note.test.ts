@@ -15,7 +15,7 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { loadContractArtifact, NoirCompiledContract } from "@aztec/aztec.js/abi"
 import { DepositContract, TokenContract } from "../../src/artifacts/index.js"
-import { setupTest, deployToken, getTokenArtifact, TIMEOUT } from "../utils/index.js"
+import { setupTest, deployTestToken, getTokenArtifact, TIMEOUT } from "../utils/index.js"
 import { shouldProfile } from "../utils/testFlags.js"
 import { profile } from "../utils/profiler.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -47,19 +47,11 @@ describe("Partial Note - Commitment Transfer", () => {
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
     // Deploy token with initial PUBLIC balance for user (we'll shield from public to private)
-    const tokenResult = await deployToken(
+    const tokenResult = await deployTestToken(
       wallet,
       user.getAddress(),
       user.getAddress(),
       0n, // No initial private balance
-      undefined,
-      "TestToken",
-      "TT",
-      18n,
-      {
-        from: user.getAddress(),
-        fee: { paymentMethod: sponsoredFeePaymentMethod },
-      },
     )
 
     tokenContract = tokenResult.contract as TokenContract

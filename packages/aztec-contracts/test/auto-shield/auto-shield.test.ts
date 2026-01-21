@@ -34,7 +34,7 @@ import { AUTH_TYPE } from "../../src/utils/types.js"
 import {
   TIMEOUT,
   setupTest,
-  deployToken,
+  deployTestToken,
   getTokenArtifact,
   shouldProfile,
   profile,
@@ -146,16 +146,11 @@ describe("E2E AutoShielder Module Tests", () => {
       async () => {
         console.log("Deploying token contract...")
 
-        const tokenResult = await deployToken(
+        const tokenResult = await deployTestToken(
           obsidionWallet,
           deployer.getAddress(),
           obsidionAccount.getAddress(),
           0n, // No initial private balance
-          undefined,
-          "TestToken",
-          "TT",
-          18n,
-          deployerOptions,
         )
 
         tokenContract = tokenResult.contract as TokenContract
@@ -332,16 +327,11 @@ describe("E2E AutoShielder Module Tests", () => {
         console.log("\n=== Disabled Token Rejection Test ===")
 
         // Create another token that the user has NOT installed
-        const tokenResult = await deployToken(
+        const tokenResult = await deployTestToken(
           obsidionWallet,
           deployer.getAddress(),
           obsidionAccount.getAddress(),
           0n,
-          undefined,
-          "DisabledToken",
-          "DT",
-          18n,
-          deployerOptions,
         )
         const disabledToken = tokenResult.contract as TokenContract
         console.log("Disabled token deployed:", disabledToken.address.toString())

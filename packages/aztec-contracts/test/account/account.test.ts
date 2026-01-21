@@ -23,7 +23,7 @@ import {
   EcdsaK256ModuleContract,
   TokenContract,
 } from "../../src/artifacts/index.js"
-import { TIMEOUT, deployToken, profile, shouldProfile } from "../../test/utils/index.js"
+import { TIMEOUT, deployTestToken, profile, shouldProfile } from "../../test/utils/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
@@ -99,19 +99,11 @@ describe("Account setup flow (nuke-lazy)", () => {
       // Verify pubkey index is 0 (setup mode installs at index 0)
       expect(ecdsaAuthWitnessProvider.getPubkeyIndex()).toBe(0n)
 
-      const tokenResult = await deployToken(
+      const tokenResult = await deployTestToken(
         obsidionWallet,
         deployer.getAddress(),
         obsidionAccount.getAddress(),
         BigInt(10e18),
-        undefined,
-        "TestToken",
-        "TT",
-        18n,
-        {
-          from: deployer.getAddress(),
-          fee: { paymentMethod: sponsoredFeePaymentMethod },
-        },
       )
 
       expect(tokenResult.contract).toBeDefined()
@@ -358,16 +350,11 @@ describe("Authwit flow - setup entrypoint", () => {
     "should deploy token and deposit contract for authwit test",
     async () => {
       // Deploy token with initial balance to authwit account
-      const tokenResult = await deployToken(
+      const tokenResult = await deployTestToken(
         obsidionWallet,
         deployer.getAddress(),
         authwitAccount.getAddress(),
         BigInt(10e18),
-        undefined,
-        "AuthwitToken",
-        "AWT",
-        18n,
-        { from: deployer.getAddress() },
       )
 
       authwitToken = tokenResult.contract as TokenContract

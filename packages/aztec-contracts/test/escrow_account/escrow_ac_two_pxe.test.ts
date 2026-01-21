@@ -17,7 +17,7 @@ import {
   DEFAULT_CONTRACTS,
 } from "../../src"
 
-import { restoreFetch, deployToken, setupTest, setupAdditionalPXE, TestSetupResult } from "../utils"
+import { restoreFetch, deployTestToken, setupTest, setupAdditionalPXE } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -34,9 +34,6 @@ import {
   createJwtPayload,
   setupJwtMocking,
 } from "./utils"
-import { shouldProfile } from "../utils/testFlags.js"
-
-const profile = shouldProfile()
 
 describe("Account Escrow Contract Two PXE", () => {
   // PXE 1 (Sender's PXE) - from setupTest
@@ -138,16 +135,12 @@ describe("Account Escrow Contract Two PXE", () => {
       contract: tokenContract,
       instance: tokenInstanceInstance,
       artifact: tokenArtifactInstance,
-    } = await deployToken(
+    } = await deployTestToken(
       senderWallet,
       pxe1Account.getAddress(),
       pxe1Account.getAddress(),
       BigInt(MONEY),
       logger,
-      "Banana",
-      "BAN",
-      18n,
-      senderOptions,
     )
     token = tokenContract as TokenContract
     tokenInstance = tokenInstanceInstance

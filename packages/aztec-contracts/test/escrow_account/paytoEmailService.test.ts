@@ -100,7 +100,7 @@ describe("Account Escrow Contract Happy Path", () => {
       senderAccount.getAddress(),
       mint_amount.toString(),
       Visibility.PRIVATE,
-      { userAccount: senderAccount, useRawAmount: true, profile },
+      { userAccount: senderAccount, useRawAmount: true },
     )
 
     await mint.txPromise
@@ -176,7 +176,7 @@ describe("Account Escrow Contract Happy Path", () => {
         senderAccount.getAddress(),
         mintAmount.toString(),
         Visibility.PRIVATE,
-        { userAccount: senderAccount, useRawAmount: true, profile },
+        { userAccount: senderAccount, useRawAmount: true },
       )
       await mint.txPromise
 
@@ -260,12 +260,10 @@ describe("Account Escrow Contract Happy Path", () => {
 
     await sendEmptyTxs(wallet, deployerAccount, 1)
     //send direct to registered email
-    const send = await paytoEmailService.sendDirectToAddress(
-      recipientAddress,
-      sendAmount,
-      asset,
-      "johnny@obsidion.xyz",
-    )
+    const send = await paytoEmailService.sendDirectToAddress(recipientAddress, sendAmount, asset, {
+      email: "johnny@obsidion.xyz",
+      profile,
+    })
     await send.txPromise
 
     //check the balance has been reduced
@@ -329,4 +327,6 @@ describe("Account Escrow Contract Happy Path", () => {
       throw error
     }
   })
+
+  // todo: add refund with profile
 })

@@ -13,7 +13,7 @@ import {
   encodeJwtInput,
   prepareJwtFromGoogle,
 } from "../../src"
-import { restoreFetch, calculateTotalGates, deployToken } from "../utils"
+import { restoreFetch, calculateTotalGates, deployTestToken } from "../utils"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { PublicKeyRegistry } from "../../src/email"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -34,9 +34,6 @@ import {
   createSecondJwtPayload,
   setupJwtMocking,
 } from "./utils"
-import { shouldProfile } from "../utils/testFlags.js"
-
-const profile = shouldProfile()
 
 describe("Account Escrow Contract Happy Path", () => {
   let wallet: ObsidionWalletTest
@@ -118,16 +115,12 @@ describe("Account Escrow Contract Happy Path", () => {
     preEmailHash1 = processedJwt1.emailHash
     processedJwt2 = Jwt2.input
 
-    const { contract: tokenContract } = await deployToken(
+    const { contract: tokenContract } = await deployTestToken(
       wallet,
       deployer.getAddress(),
       deployer.getAddress(),
       BigInt(MONEY),
       logger,
-      "Banana",
-      "BAN",
-      18n,
-      { from: deployer.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
     )
     token = tokenContract as TokenContract
 
