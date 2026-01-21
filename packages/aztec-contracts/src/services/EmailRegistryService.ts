@@ -21,7 +21,7 @@ import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { DeployOptions, SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
+import { DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 

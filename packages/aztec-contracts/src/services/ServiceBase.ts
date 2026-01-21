@@ -10,10 +10,11 @@ import {
   DeployMethod,
   DeployOptions,
   SendInteractionOptions,
+  SentTx,
   SimulateInteractionOptions,
 } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { TxReceipt } from "@aztec/stdlib/tx"
+import { ExecutionPayload, TxReceipt } from "@aztec/stdlib/tx"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"
 import { createAsyncTransaction } from "../utils/helper.js"
@@ -33,7 +34,26 @@ export interface BaseServiceMethodOptions {
  */
 export type MethodOptions<T extends object = object> = BaseServiceMethodOptions & T
 
+/**
+ * Options for sendAndWaitPayload profiling
+ */
+export interface SendAndWaitPayloadOptions {
+  /** If true, profile the transaction before sending */
+  profile?: boolean
+  /** The ExecutionPayload to profile (required if profile is true) */
+  payloadForProfile?: ExecutionPayload
+  /** The 'from' address for profiling */
+  profileFrom?: AztecAddress
+  /** Optional label for the profile output */
+  profileLabel?: string
+}
 export class ServiceBase extends EventEmitter {
+  protected wallet: ObsidionWallet
+
+  constructor(wallet: ObsidionWallet) {
+    super()
+    this.wallet = wallet
+  }
   public emitInit() {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
   }
@@ -55,27 +75,18 @@ export class ServiceBase extends EventEmitter {
   }
 
   /**
-   * Profile a contract interaction and log gate counts.
-   * This profiles the transaction without actually sending it.
-   * @param interaction The contract function interaction or deploy method to profile
-   * @param options Simulation options including the 'from' address
+   * Internal helper to log profile results as a formatted table.
+   * @param executionSteps - The execution steps from the profile result
+   * @param label - Label to display in the header (string or array of strings)
    */
-  protected async profileInteraction(
-    interaction: ContractFunctionInteraction | DeployMethod,
-    options: SimulateInteractionOptions,
-  ): Promise<void> {
-    const result = await interaction.profile({
-      ...options,
-      profileMode: "gates",
-      skipProofGeneration: true,
-    })
-
-    const executionNames = (await interaction.request()).calls.map((call) => call.name)
-
+  private logProfileResult(
+    executionSteps: { functionName: string; gateCount?: number }[],
+    label: string | string[],
+  ): void {
     let totalGateCount = 0
     const steps: { id: number; method: string; gateCount: number }[] = []
 
-    for (const step of result.executionSteps) {
+    for (const step of executionSteps) {
       steps.push({
         id: steps.length + 1,
         method: step.functionName,
@@ -86,7 +97,7 @@ export class ServiceBase extends EventEmitter {
 
     // Create table header
     console.log("\n" + "=".repeat(80))
-    console.log("EXECUTION PROFILE: ", executionNames)
+    console.log("EXECUTION PROFILE: ", label)
     console.log("=".repeat(80))
 
     // Table header
@@ -108,6 +119,26 @@ export class ServiceBase extends EventEmitter {
     console.log(`│     │ TOTAL                                │ ${totalStr} │`)
     console.log("└─────┴──────────────────────────────────────┴─────────────┘")
     console.log("=".repeat(80) + "\n")
+  }
+
+  /**
+   * Profile a contract interaction and log gate counts.
+   * This profiles the transaction without actually sending it.
+   * @param interaction The contract function interaction or deploy method to profile
+   * @param options Simulation options including the 'from' address
+   */
+  protected async profileInteraction(
+    interaction: ContractFunctionInteraction | DeployMethod,
+    options: SimulateInteractionOptions,
+  ): Promise<void> {
+    const result = await interaction.profile({
+      ...options,
+      profileMode: "gates",
+      skipProofGeneration: true,
+    })
+
+    const executionNames = (await interaction.request()).calls.map((call) => call.name)
+    this.logProfileResult(result.executionSteps, executionNames)
   }
 
   /**
@@ -165,22 +196,106 @@ export class ServiceBase extends EventEmitter {
       },
     )
   }
+
+  /**
+   * Helper to send an ExecutionPayload and wait for completion with standardized emit lifecycle.
+   * Use this when you need to send a merged payload (multiple calls) via an account's entrypoint.
+   *
+   * Unlike `sendAndWait`, this method expects the caller to handle the sending logic
+   * (since ExecutionPayloads must be sent through an account's entrypoint, not directly).
+   *
+   * @param sendFn Function that sends the payload and returns { tx, txHash, ...extra }
+   * @param buildResult Function that transforms the result after tx is mined (can be async)
+   * @param options Optional profiling options
+   *
+   * @example
+   * ```typescript
+   * const setupPayload = await this.buildSetupPayload(account, token)
+   * return this.sendAndWaitPayload(
+   *   async () => account.sendPayload(setupPayload, feePaymentMethod),
+   *   ({ txHash }) => ({ txHash }),
+   *   {
+   *     profile: true,
+   *     payloadForProfile: setupPayload,
+   *     profileFrom: account.getAddress(),
+   *     profileLabel: "setup-payload"
+   *   }
+   * )
+   * ```
+   */
+  protected sendAndWaitPayload<TInit extends { tx: SentTx; txHash: string }, TResult>(
+    sendFn: () => Promise<TInit>,
+    buildResult: (
+      data: Omit<TInit, "tx"> & { receipt: TxReceipt },
+    ) => TResult | Promise<TResult>,
+    options?: SendAndWaitPayloadOptions,
+  ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
+    return createAsyncTransaction(
+      async () => {
+        try {
+          this.emitProveAndSend()
+
+          // Profile if requested
+          if (options?.profile && options?.payloadForProfile && options?.profileFrom) {
+            await this.profilePayload(options.payloadForProfile, options.profileFrom, options.profileLabel)
+          }
+
+          const init = await sendFn()
+          return init
+        } catch (error) {
+          this.emitFailed(undefined)
+          throw error
+        }
+      },
+      async (init) => {
+        try {
+          this.emitMining()
+          const receipt = await init.tx.wait({ timeout: TESTNET_TIMEOUT })
+          this.emitSuccess(init.txHash)
+          const { tx, ...rest } = init
+          return await buildResult({ ...rest, receipt } as Omit<TInit, "tx"> & {
+            receipt: TxReceipt
+          })
+        } catch (error) {
+          this.emitFailed(init.txHash)
+          throw error
+        }
+      },
+    )
+  }
+
+  /**
+   * Profile an ExecutionPayload and log gate counts.
+   * Use this for transactions built from merged payloads that go through an account's entrypoint.
+   *
+   * @param payload - The execution payload to profile
+   * @param from - The sender address for profiling context
+   * @param label - Optional label for the profile output
+   */
+  protected async profilePayload(payload: ExecutionPayload, from: AztecAddress, label?: string): Promise<void> {
+    const result = await this.wallet.profileTx(payload, {
+      from,
+      profileMode: "gates",
+      skipProofGeneration: true,
+    })
+
+    const displayLabel = label ?? payload.calls.map((call) => call.name).join(", ")
+    this.logProfileResult(result.executionSteps, displayLabel)
+  }
 }
 
 export abstract class ServiceContractBase extends ServiceBase {
   private static registrationPromises: Map<ContractName, Promise<void>> = new Map()
 
   protected contractService: ContractService = ContractService.getInstance()
-  protected wallet: ObsidionWallet
   private deploymentInProgress: Promise<ContractBase | undefined> | null = null
   protected contractAddress: AztecAddress | undefined
   protected contractName: ContractName
   protected contract: ContractBase | undefined
 
   constructor(contractName: ContractName, wallet: ObsidionWallet, contractAddress?: AztecAddress) {
-    super()
+    super(wallet)
     this.contractName = contractName
-    this.wallet = wallet
     this.contractAddress = contractAddress
 
     this.registerContract()

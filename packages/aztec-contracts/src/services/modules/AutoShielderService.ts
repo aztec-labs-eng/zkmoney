@@ -1,5 +1,5 @@
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { DeployOptions } from "@aztec/aztec.js/contracts"
+import { BaseAccount, Account } from "@aztec/aztec.js/account"
+import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
@@ -8,8 +8,9 @@ import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
 import type { ObsidionAccount } from "../../obsidion/index.js"
-import { MODULE_ID } from "../../utils/types.js"
-import { ServiceContractBase } from "../ServiceBase.js"
+import { MODULE_ID, AutoShieldTransactionResult } from "../../utils/types.js"
+import { TESTNET_TIMEOUT } from "../../utils/constants.js"
+import { MethodOptions, ServiceContractBase } from "../ServiceBase.js"
 
 /**
  * Domain separator for token shielder key computation.
@@ -25,9 +26,13 @@ const TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR = 0x6c513c0a // keccak256("AutoShielde
  *
  * Flow:
  * 1. User calls install(token) to enable auto-shielding for a token
- * 2. Admin calls execute_auto_shield(account, token, amount) to shield tokens
+ * 2. Admin calls executeAutoShield(account, token, amount) to shield tokens
  * 3. Module creates commitment + delegates public transfer to account
  * 4. Account receives private tokens
+ *
+ * This service provides both:
+ * - Execution methods (install, setup, uninstall, executeAutoShield) for direct use
+ * - Payload builder methods (getInstallCall, etc.) for advanced composition
  *
  * This service is safe to share across multiple accounts.
  */
@@ -43,6 +48,10 @@ export class AutoShielderService extends ServiceContractBase {
     return (await this.getContract()) as AutoShielderContract
   }
 
+  // ============================================================================
+  // Deployment
+  // ============================================================================
+
   /**
    * Deploy a new AutoShielder module instance.
    *
@@ -54,6 +63,10 @@ export class AutoShielderService extends ServiceContractBase {
     const deployed = await this.deployContract(this.deployer, [admin], options)
     return deployed as AutoShielderContract
   }
+
+  // ============================================================================
+  // Query Methods
+  // ============================================================================
 
   /**
    * Compute the storage key for a (module, account, token) tuple.
@@ -116,9 +129,177 @@ export class AutoShielderService extends ServiceContractBase {
     }
   }
 
+  // ============================================================================
+  // Execution Methods (User-facing with full ServiceBase support)
+  // ============================================================================
+
+  /**
+   * Install auto-shield for a specific token.
+   * Called by the user to enable auto-shielding for a token.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The account to install auto-shield for
+   * @param token - Token contract address to enable
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result with txPromise and txHash
+   */
+  async install(
+    account: Account,
+    token: AztecAddress,
+    options?: MethodOptions,
+  ): Promise<AutoShieldTransactionResult> {
+    this.emitInit()
+
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+
+    const initFn = async () => {
+      const mod = await this.getModuleContract()
+      const interaction = mod.methods.install(token)
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  /**
+   * Full setup: enable AutoShielder module + install for token.
+   * Called by the user to set up auto-shielding for a token from scratch.
+   *
+   * This handles:
+   * 1. Enable the AutoShielder module as a delegator on the account (if not enabled)
+   * 2. Install auto-shield for the specified token
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The ObsidionAccount to setup auto-shield for
+   * @param token - The token to enable auto-shielding for
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async setup(
+    account: ObsidionAccount,
+    token: AztecAddress,
+    options?: MethodOptions,
+  ): Promise<AutoShieldTransactionResult> {
+    this.emitInit()
+
+    const setupPayload = await this.buildSetupPayload(account, token)
+    if (!setupPayload) {
+      throw new Error("Setup payload is empty - auto-shield may already be configured")
+    }
+
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+
+    const feePaymentMethod = sendOptions.fee?.paymentMethod
+    if (!feePaymentMethod) {
+      throw new Error("Fee payment method is required for setup")
+    }
+
+    return this.sendAndWaitPayload(
+      async () => account.sendPayload(setupPayload, feePaymentMethod),
+      ({ txHash }) => ({ txHash }),
+      {
+        profile: options?.profile,
+        payloadForProfile: setupPayload,
+        profileFrom: account.getAddress(),
+        profileLabel: "auto-shield-setup"
+      }
+    )
+  }
+
+  /**
+   * Uninstall auto-shield for a specific token.
+   * Called by the user to disable auto-shielding.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The account to uninstall auto-shield for
+   * @param token - Token contract address to disable
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result with txPromise and txHash
+   */
+  async uninstall(
+    account: Account,
+    token: AztecAddress,
+    options?: MethodOptions,
+  ): Promise<AutoShieldTransactionResult> {
+    this.emitInit()
+
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+
+    const initFn = async () => {
+      const key = await this.computeKey(account.getAddress(), token)
+      const mod = await this.getModuleContract()
+      const interaction = mod.methods.uninstall(key)
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  // ============================================================================
+  // Execution Methods (Admin - no emitters, just profiling)
+  // ============================================================================
+
+  /**
+   * Execute auto-shield for a user account.
+   * Called by admin only - shields tokens from public to private balance.
+   *
+   * This is an admin/backend method so it doesn't emit status events,
+   * but supports profiling for performance analysis.
+   *
+   * @param targetAccount - The account to shield tokens for
+   * @param token - The token contract address
+   * @param amount - The amount to shield (in token units)
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction hash
+   */
+  async executeAutoShield(
+    targetAccount: AztecAddress,
+    token: AztecAddress,
+    amount: bigint,
+    options?: MethodOptions,
+  ): Promise<{ txHash: string }> {
+    const mod = await this.getModuleContract()
+    const interaction = mod.methods.execute_auto_shield(targetAccount, token, amount)
+
+    const sendOptions: SendInteractionOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.deployer.getAddress()))
+
+    // Profile if requested (admin method - no emitters needed)
+    if (options?.profile) {
+      await this.profileInteraction(interaction, { from: this.deployer.getAddress() })
+    }
+
+    // Simple send and wait - no status events for admin methods
+    const tx = interaction.send(sendOptions)
+    const txHash = (await tx.getTxHash()).toString()
+    await tx.wait({ timeout: TESTNET_TIMEOUT })
+
+    return { txHash }
+  }
+
+  // ============================================================================
+  // Payload Builder Methods (for advanced composition)
+  // ============================================================================
+
   /**
    * Build an ExecutionPayload for installing auto-shield for a token.
-   * The user calls this to enable auto-shielding for a specific token.
+   * Use this for composing multiple calls into a single transaction.
    *
    * @param token - Token contract address to enable
    * @returns ExecutionPayload for install call
@@ -130,6 +311,7 @@ export class AutoShielderService extends ServiceContractBase {
 
   /**
    * Build an ExecutionPayload for uninstalling auto-shield.
+   * Use this for composing multiple calls into a single transaction.
    *
    * @param key - The storage key (computed from account + token)
    * @returns ExecutionPayload for uninstall call
@@ -142,6 +324,7 @@ export class AutoShielderService extends ServiceContractBase {
   /**
    * Build a combined setup payload for enabling the AutoShielder module on an account
    * and installing auto-shield for a specific token.
+   * Use this for advanced cases where you need to compose with other calls.
    *
    * This handles:
    * 1. Enable the AutoShielder module as a delegator on the account (if not enabled)
@@ -149,7 +332,7 @@ export class AutoShielderService extends ServiceContractBase {
    *
    * @param account - The account to setup auto-shield for
    * @param token - The token to enable auto-shielding for
-   * @returns ExecutionPayload containing all necessary calls
+   * @returns ExecutionPayload containing all necessary calls, or undefined if nothing to do
    */
   async buildSetupPayload(
     account: ObsidionAccount,
@@ -187,9 +370,7 @@ export class AutoShielderService extends ServiceContractBase {
 
   /**
    * Build an ExecutionPayload for the admin to execute auto-shield.
-   * This shields tokens from an account's public balance to their private balance.
-   *
-   * IMPORTANT: Only the admin can call this.
+   * Use this for composing with other admin calls.
    *
    * @param account - The account to shield tokens for
    * @param token - The token contract address

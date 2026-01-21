@@ -343,6 +343,41 @@ export class ObsidionAccount implements Account {
     return undefined
   }
 
+  /**
+   * Send an ExecutionPayload and return the SentTx without waiting.
+   * Use this with ServiceBase.sendAndWaitPayload() for proper event emission.
+   *
+   * @param payload - The execution payload to send
+   * @param feePaymentMethod - The fee payment method
+   * @returns Object containing the SentTx and txHash
+   */
+  public async sendPayload(
+    payload: ExecutionPayload,
+    feePaymentMethod: FeePaymentMethod,
+  ): Promise<{ tx: SentTx; txHash: string }> {
+    const feeExecutionPayload = await feePaymentMethod.getExecutionPayload()
+    const finalPayload = mergeExecutionPayloads([feeExecutionPayload, payload])
+
+    const sendTxFn = async () => {
+      return this.wallet.sendTx(
+        finalPayload,
+        toSendOptions({
+          from: this.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+        }),
+      )
+    }
+
+    const tx = new SentTx(this.wallet, sendTxFn)
+    const txHash = (await tx.getTxHash()).toString()
+
+    return { tx, txHash }
+  }
+
+  /**
+   * Send an ExecutionPayload and wait for completion.
+   * @deprecated Use sendPayload() with ServiceBase.sendAndWaitPayload() for proper event emission.
+   */
   public async sendTxWithFee(
     payload: ExecutionPayload,
     feePaymentMethod: FeePaymentMethod | undefined,
@@ -351,25 +386,8 @@ export class ObsidionAccount implements Account {
       throw new Error("No fee payment method found")
     }
 
-    const feeExecutionPayload = await feePaymentMethod.getExecutionPayload()
-    const finalPayload = mergeExecutionPayloads([feeExecutionPayload, payload])
-
-    try {
-      const sendTx = async () => {
-        return this.wallet.sendTx(
-          finalPayload,
-          toSendOptions({
-            from: this.getAddress(),
-            fee: { paymentMethod: feePaymentMethod },
-          }),
-        )
-      }
-
-      return await new SentTx(this.wallet, sendTx).wait()
-    } catch (error) {
-      console.error("Error sending tx:", error)
-      throw error
-    }
+    const { tx } = await this.sendPayload(payload, feePaymentMethod)
+    return await tx.wait()
   }
 
   public async getEnableModuleCall(

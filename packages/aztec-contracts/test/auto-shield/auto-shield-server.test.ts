@@ -22,10 +22,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { ContractInstanceWithAddress, SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { TxStatus } from "@aztec/stdlib/tx"
 import { NoteDao } from "@aztec/stdlib/note"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
-
 import {
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
@@ -276,17 +274,13 @@ describe("Auto-Shield Server Test", () => {
       async () => {
         console.log("\n=== User installing auto-shield ===")
 
-        const setupPayload = await autoShielderService.buildSetupPayload(
-          userAccount,
-          tokenContract.address,
-        )
+        // Use setup() service method
+        const result = await autoShielderService.setup(userAccount, tokenContract.address)
 
-        expect(setupPayload).toBeDefined()
-        if (!setupPayload) throw new Error("Setup payload is undefined")
-
-        const tx = await userAccount.sendTxWithFee(setupPayload, userSponsoredFeePaymentMethod)
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-        console.log("Setup transaction hash:", tx.txHash.toString())
+        // Await the transaction promise
+        const txResult = await result.txPromise
+        console.log("Setup transaction hash:", txResult.txHash)
+        expect(txResult.txHash).toBeDefined()
 
         // Get user account instance after deployment
         userAccountInstance = await userWallet.pxe.getContractInstance(userAccount.getAddress())

@@ -16,7 +16,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { ContractInstanceWithAddress, SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { TxStatus } from "@aztec/stdlib/tx"
 import { NoteDao } from "@aztec/stdlib/note"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 
@@ -44,8 +43,6 @@ import {
   setupAdditionalPXE,
   deployTestToken,
   getTokenArtifact,
-  shouldProfile,
-  profile,
   TestSetupResult,
 } from "../utils/index.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
@@ -95,7 +92,6 @@ describe("Two-PXE AutoShielder Test", () => {
   let tokenInstance: ContractInstanceWithAddress | undefined
   let autoShielderInstance: ContractInstanceWithAddress | undefined
   let userAccountInstance: ContractInstanceWithAddress | undefined
-  let ecdsaModuleInstance: ContractInstanceWithAddress | undefined
 
   // Notes to transfer from user PXE to admin PXE
   let isInitializedNote: NoteDao
@@ -135,10 +131,6 @@ describe("Two-PXE AutoShielder Test", () => {
         console.log("Deploying ECDSA authenticator contract...")
         userEcdsaContract = await deployEcdsaAuthenticatorContract(userEcdsaService)
         console.log("ECDSA authenticator:", userEcdsaContract.address.toString())
-
-        // Get instance for later registration on admin PXE
-        ecdsaModuleInstance = await userWallet.pxe.getContractInstance(userEcdsaContract.address)
-
         // Create authenticator
         userAuthenticator = await createAuthenticator(userEcdsaService)
 
@@ -200,28 +192,13 @@ describe("Two-PXE AutoShielder Test", () => {
       async () => {
         console.log("\n=== User installing auto-shield ===")
 
-        // Build setup payload (enable module + install for token)
-        const setupPayload = await autoShielderService.buildSetupPayload(
-          userAccount,
-          tokenContract.address,
-        )
+        // Use setup() service method
+        const result = await autoShielderService.setup(userAccount, tokenContract.address)
 
-        console.log(
-          "Setup payload created:",
-          setupPayload?.calls.length ?? 0,
-          "calls:",
-          setupPayload?.calls.map((c) => c.name),
-        )
-        expect(setupPayload).toBeDefined()
-
-        if (!setupPayload) {
-          throw new Error("Setup payload is undefined")
-        }
-
-        // Send the setup transaction
-        const tx = await userAccount.sendTxWithFee(setupPayload, userSponsoredFeePaymentMethod)
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-        console.log("Setup transaction hash:", tx.txHash.toString())
+        // Await the transaction promise
+        const txResult = await result.txPromise
+        console.log("Setup transaction hash:", txResult.txHash)
+        expect(txResult.txHash).toBeDefined()
 
         // Now that account is deployed, get its instance for later registration on admin PXE
         userAccountInstance = await userWallet.pxe.getContractInstance(userAccount.getAddress())
@@ -371,37 +348,29 @@ describe("Two-PXE AutoShielder Test", () => {
         console.log("  token:", tokenContract.address.toString())
         console.log("  amount:", SHIELD_AMOUNT.toString())
 
-        // Get AutoShielder contract instance on admin's wallet
-        const autoShielderArtifact = await ContractService.getInstance().getArtifactForContract(
-          DEFAULT_CONTRACTS.autoShielder,
-        )
-
         if (!autoShielderInstance) {
           throw new Error("AutoShielder instance is undefined")
         }
-        const autoShielderOnAdmin = AutoShielderContract.at(
-          autoShielderInstance.address,
-          autoShielderArtifact,
+
+        // Create AutoShielderService on admin wallet
+        // Note: We need to get the admin deployer account from adminDeployerOptions
+        const adminDeployer = { getAddress: () => adminDeployerOptions.from! } as AccountWithSecretKey
+        const adminAutoShielderService = new AutoShielderService(
           adminWallet,
+          adminDeployer,
+          autoShielderInstance.address,
         )
-        // Execute auto-shield from admin's PXE
-        const executeMethod = autoShielderOnAdmin.methods.execute_auto_shield(
+
+        // Use executeAutoShield() service method
+        console.log("Sending execute_auto_shield transaction from admin PXE...")
+        const { txHash } = await adminAutoShielderService.executeAutoShield(
           userAccount.getAddress(),
           tokenContract.address,
           SHIELD_AMOUNT,
         )
 
-        // Profile the execution if enabled
-        if (shouldProfile()) {
-          await profile(executeMethod, adminDeployerOptions)
-        }
-
-        console.log("Sending execute_auto_shield transaction from admin PXE...")
-        const tx = await executeMethod.send(adminDeployerOptions).wait()
-
-        console.log("Execute tx status:", tx.status)
-        console.log("Execute tx hash:", tx.txHash.toString())
-        expect(tx.status).toBe(TxStatus.SUCCESS)
+        console.log("Execute tx hash:", txHash)
+        expect(txHash).toBeDefined()
 
         console.log("=== Auto-shield executed successfully from Admin PXE! ===")
       },

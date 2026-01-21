@@ -57,8 +57,8 @@ export class TokenService extends ServiceBase {
   // CONSTRUCTOR
   // ============================================================
 
-  private constructor(public wallet: ObsidionWallet, public account: Account) {
-    super()
+  private constructor(wallet: ObsidionWallet, public account: Account) {
+    super(wallet)
     this.registerContracts()
   }
 

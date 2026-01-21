@@ -45,7 +45,6 @@ export type PayToEmailAsset = {
 }
 
 export class PayToEmailService extends ServiceBase {
-  private wallet: ObsidionWallet
   private contractService: ContractService = ContractService.getInstance()
   private sender: Account
   private tokenService: TokenService
@@ -59,8 +58,7 @@ export class PayToEmailService extends ServiceBase {
     tokenService: TokenService,
     emailRegistryAddress: AztecAddress,
   ) {
-    super()
-    this.wallet = wallet
+    super(wallet)
     this.sender = sender
     this.tokenService = tokenService
     this.emailRegistryAddress = emailRegistryAddress

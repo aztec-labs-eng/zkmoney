@@ -109,3 +109,8 @@ export type TokenTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
   txHash: Promise<string>
 }
+
+export type AutoShieldTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
