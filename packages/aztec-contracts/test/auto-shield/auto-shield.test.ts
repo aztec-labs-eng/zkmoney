@@ -34,7 +34,6 @@ import {
   TIMEOUT,
   setupTest,
   deployTestToken,
-  getTokenArtifact,
   shouldProfile,
 } from "../utils/index.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
@@ -223,19 +222,15 @@ describe("E2E AutoShielder Module Tests", () => {
         console.log("Execute tx hash:", txHash)
         expect(txHash).toBeDefined()
 
-        // Verify balances changed
-        const tokenArtifact = await getTokenArtifact()
-        const tokenAsUser = TokenContract.at(tokenContract.address, tokenArtifact, obsidionWallet)
-
         // User's public balance should have decreased
-        const userPublicBalance = await tokenAsUser.methods
+        const userPublicBalance = await tokenContract.methods
           .balance_of_public(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
         console.log("User public balance after:", userPublicBalance.toString())
         expect(userPublicBalance).toBe(INITIAL_PUBLIC_BALANCE - SHIELD_AMOUNT)
 
         // User's private balance should have increased
-        const userPrivateBalance = await tokenAsUser.methods
+        const userPrivateBalance = await tokenContract.methods
           .balance_of_private(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
         console.log("User private balance after:", userPrivateBalance.toString())

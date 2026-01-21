@@ -15,7 +15,7 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { loadContractArtifact, NoirCompiledContract } from "@aztec/aztec.js/abi"
 import { DepositContract, TokenContract } from "../../src/artifacts/index.js"
-import { setupTest, deployTestToken, getTokenArtifact, TIMEOUT } from "../utils/index.js"
+import { setupTest, deployTestToken, TIMEOUT } from "../utils/index.js"
 import { shouldProfile } from "../utils/testFlags.js"
 import { profile } from "../utils/profiler.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -97,10 +97,6 @@ describe("Partial Note - Commitment Transfer", () => {
   it(
     "should shield tokens via Deposit.shield_with_commitment (SINGLE TX for commitment flow)",
     async () => {
-      const tokenArtifact = await getTokenArtifact()
-
-      // Get contract instances
-      const tokenAsUser = TokenContract.at(tokenContract.address, tokenArtifact, wallet)
       const pre_artifact = await import(
         "../../src/artifacts/target/deposit/deposit_contract-Deposit.json"
       )
@@ -112,7 +108,7 @@ describe("Partial Note - Commitment Transfer", () => {
       // ============================================
       console.log("Transferring tokens to Deposit contract's public balance...")
 
-      const transferTx = await tokenAsUser.methods
+      const transferTx = await tokenContract.methods
         .transfer_public_to_public(
           user.getAddress(), // from
           depositContract.address, // to: Deposit contract
@@ -127,7 +123,7 @@ describe("Partial Note - Commitment Transfer", () => {
       expect(transferTx.status).toBe(TxStatus.SUCCESS)
 
       // Verify Deposit has the tokens
-      const depositBalance = await tokenAsUser.methods
+      const depositBalance = await tokenContract.methods
         .balance_of_public(depositContract.address)
         .simulate({ from: user.getAddress() })
       console.log("Deposit contract public balance:", depositBalance.toString())
@@ -165,7 +161,7 @@ describe("Partial Note - Commitment Transfer", () => {
       // Verify balances
       // ============================================
       // Deposit's public balance should be 0
-      const depositBalanceAfter = await tokenAsUser.methods
+      const depositBalanceAfter = await tokenContract.methods
         .balance_of_public(depositContract.address)
         .simulate({ from: user.getAddress() })
       console.log("Deposit public balance after:", depositBalanceAfter.toString())

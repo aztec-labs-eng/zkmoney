@@ -30,7 +30,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 dotenv.config()
 
 // Local imports
-export const getTokenArtifact = async () => {
+const getTokenArtifact = async () => {
   // if (process.env.USE_LOCAL_ARTIFACT === "true") {
   //   console.log("loading artifact from local token")
   const artifactJson = await import(

@@ -46,10 +46,12 @@ import {
   TIMEOUT,
   setupTest,
   deployTestToken,
-  getTokenArtifact,
   TestSetupResult,
 } from "../utils/index.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
+
+// NOTE: this test often fails if you use sandbox and a server thats been running for a while.
+// In that case, you should re-launch sandbox and server. 
 
 const LONG_TIMEOUT = 300_000 // 5 minutes
 const SERVER_PORT = process.env.AUTO_SHIELD_SERVER_PORT ?? 3456
@@ -382,18 +384,15 @@ describe("Auto-Shield Server Test", () => {
       async () => {
         console.log("\n=== Verifying balances ===")
 
-        const tokenArtifact = await getTokenArtifact()
-        const tokenAsUser = TokenContract.at(tokenContract.address, tokenArtifact, userWallet)
-
         // Public balance should have decreased
-        const userPublicBalance = await tokenAsUser.methods
+        const userPublicBalance = await tokenContract.methods
           .balance_of_public(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User public balance after:", userPublicBalance.toString())
         expect(userPublicBalance).toBe(INITIAL_PUBLIC_BALANCE - SHIELD_AMOUNT)
 
         // Private balance should have increased
-        const userPrivateBalance = await tokenAsUser.methods
+        const userPrivateBalance = await tokenContract.methods
           .balance_of_private(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User private balance after:", userPrivateBalance.toString())
