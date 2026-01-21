@@ -54,7 +54,7 @@ export interface PaymentData {
 }
 
 export interface EscrowData {
-  escrowSecret: string | null
+  payToEmailSecret: string | null
   obsidionAccountAddress: string | null
   partialAddress: string
   tokenAddress: string | null
@@ -100,7 +100,7 @@ export const usePayToEmail = () => {
 
   // Helper to mark a transaction as claimed
   const markTransactionAsClaimed = async (
-    escrowSecret: string,
+    payToEmailSecret: string,
     obsidionAccountAddress: string,
   ): Promise<boolean> => {
     try {
@@ -112,8 +112,8 @@ export const usePayToEmail = () => {
           (tx) =>
             "emailPaymentAction" in tx &&
             tx.emailPaymentAction === "Pay To Email" &&
-            "escrowSecret" in tx &&
-            tx.escrowSecret === escrowSecret &&
+            "payToEmailSecret" in tx &&
+            tx.payToEmailSecret === payToEmailSecret &&
             "obsidionAccountAddress" in tx &&
             tx.obsidionAccountAddress === obsidionAccountAddress,
         )
@@ -146,7 +146,7 @@ export const usePayToEmail = () => {
 
   // Helper to mark a transaction as refunded
   const markTransactionAsRefunded = async (
-    escrowSecret: string,
+    payToEmailSecret: string,
     obsidionAccountAddress: string,
   ): Promise<boolean> => {
     try {
@@ -157,8 +157,8 @@ export const usePayToEmail = () => {
           (tx) =>
             "emailPaymentAction" in tx &&
             tx.emailPaymentAction === "Pay To Email" &&
-            "escrowSecret" in tx &&
-            tx.escrowSecret === escrowSecret &&
+            "payToEmailSecret" in tx &&
+            tx.payToEmailSecret === payToEmailSecret &&
             "obsidionAccountAddress" in tx &&
             tx.obsidionAccountAddress === obsidionAccountAddress,
         )
@@ -265,7 +265,7 @@ export const usePayToEmail = () => {
 
         // Get the initial result data
         const {
-          escrowSecret,
+          payToEmailSecret,
           senderAddress,
           partialAddress,
           email: resultEmail,
@@ -275,7 +275,7 @@ export const usePayToEmail = () => {
 
         // Generate and store the payment link
         const paylink = payToEmailService.generatePaymentLink(
-          escrowSecret,
+          payToEmailSecret,
           senderAddress,
           partialAddress,
           resultTokenAddress,
@@ -284,7 +284,7 @@ export const usePayToEmail = () => {
         transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
           token: { ...usedToken },
           recipient: email,
-          escrowSecret,
+          payToEmailSecret,
           obsidionAccountAddress: senderAddress,
           partialAddress,
           tokenAddress: resultTokenAddress,
@@ -297,7 +297,7 @@ export const usePayToEmail = () => {
         return {
           success: true,
           txHash,
-          escrowSecret,
+          payToEmailSecret,
           senderAddress,
           partialAddress,
           tokenAddress: resultTokenAddress,
@@ -327,7 +327,7 @@ export const usePayToEmail = () => {
 
   // Function to claim a payment
   const claimPayment = async (
-    escrowSecret: string,
+    payToEmailSecret: string,
     senderAddress: string,
     partialAddress: string,
     tokenAddress: string,
@@ -350,7 +350,7 @@ export const usePayToEmail = () => {
 
       // Call the claim method via service
       const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
-        escrowSecret,
+        payToEmailSecret,
         senderAddress,
         partialAddress,
         tokenAddress,
@@ -367,8 +367,8 @@ export const usePayToEmail = () => {
       transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
       // Mark the original transaction as claimed if possible
-      if (senderAddress && escrowSecret) {
-        markTransactionAsClaimed(escrowSecret, senderAddress)
+      if (senderAddress && payToEmailSecret) {
+        markTransactionAsClaimed(payToEmailSecret, senderAddress)
       }
 
       return {
@@ -400,7 +400,7 @@ export const usePayToEmail = () => {
   // Function to refund a payment
   //TODO: find the type for tokenInfo
   const refundPayment = async (
-    escrowSecret: string,
+    payToEmailSecret: string,
     partialAddress: string,
     emailHash: string,
     tokenInfo?: any,
@@ -422,7 +422,7 @@ export const usePayToEmail = () => {
 
       // Call refund method via the PayToEmailService
       const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
-        escrowSecret,
+        payToEmailSecret,
         partialAddress,
         obsidionAccount,
         await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
@@ -436,7 +436,7 @@ export const usePayToEmail = () => {
         {
           token: { ...tokenInfo },
           recipient: undefined,
-          escrowSecret,
+          payToEmailSecret,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
           partialAddress,
           tokenAddress: undefined,
@@ -451,8 +451,8 @@ export const usePayToEmail = () => {
 
       // Mark the transaction as refunded in storage
       const obsidionAccountAddress = obsidionAccount.getAddress().toString()
-      if (escrowSecret && obsidionAccountAddress) {
-        markTransactionAsRefunded(escrowSecret, obsidionAccountAddress)
+      if (payToEmailSecret && obsidionAccountAddress) {
+        markTransactionAsRefunded(payToEmailSecret, obsidionAccountAddress)
       }
 
       return {
@@ -524,7 +524,7 @@ export const usePayToEmail = () => {
 
   // Function to generate a payment link
   const generatePaymentLink = (
-    escrowSecret: string,
+    payToEmailSecret: string,
     senderAddress: string,
     partialAddress: string,
     tokenAddress: string,
@@ -535,7 +535,7 @@ export const usePayToEmail = () => {
     }
 
     return payToEmailService.generatePaymentLink(
-      escrowSecret,
+      payToEmailSecret,
       senderAddress,
       partialAddress,
       tokenAddress,
