@@ -14,7 +14,7 @@ import {
   SimulateInteractionOptions,
 } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { ExecutionPayload, TxReceipt } from "@aztec/stdlib/tx"
+import { ExecutionPayload, TxExecutionRequest, TxReceipt } from "@aztec/stdlib/tx"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"
 import { createAsyncTransaction } from "../utils/helper.js"
@@ -44,6 +44,16 @@ export interface SendAndWaitPayloadOptions {
   payloadForProfile?: ExecutionPayload
   /** The 'from' address for profiling */
   profileFrom?: AztecAddress
+  /** Optional label for the profile output */
+  profileLabel?: string
+}
+
+/**
+ * Options for sendAndWaitTxRequest
+ */
+export interface SendAndWaitTxRequestOptions {
+  /** If true, profile the transaction before sending */
+  profile?: boolean
   /** Optional label for the profile output */
   profileLabel?: string
 }
@@ -281,6 +291,95 @@ export class ServiceBase extends EventEmitter {
 
     const displayLabel = label ?? payload.calls.map((call) => call.name).join(", ")
     this.logProfileResult(result.executionSteps, displayLabel)
+  }
+
+  /**
+   * Profile a TxExecutionRequest and log gate counts.
+   * Use this for transactions built manually (e.g., recovery entrypoints)
+   * that don't go through ContractFunctionInteraction.
+   *
+   * @param txRequest - The transaction execution request to profile
+   * @param label - Optional label for the profile output
+   */
+  protected async profileTxRequest(txRequest: TxExecutionRequest, label?: string): Promise<void> {
+    const result = await this.wallet.pxe.profileTx(txRequest, "gates", true)
+
+    const displayLabel = label ?? txRequest.functionSelector.toString()
+    this.logProfileResult(result.executionSteps, displayLabel)
+  }
+
+  /**
+   * Helper to send a TxExecutionRequest and wait for completion with standardized emit lifecycle.
+   * Use this for transactions that are built manually (e.g., recovery entrypoints with auth witnesses
+   * and capsules) that don't go through ContractFunctionInteraction.
+   *
+   * @param buildFn Function that builds and returns the TxExecutionRequest and any extra data
+   * @param buildResult Function that transforms the result after tx is mined (can be async)
+   * @param options Optional profiling options
+   *
+   * @example
+   * ```typescript
+   * return this.sendAndWaitTxRequest(
+   *   async () => {
+   *     const txRequest = await this.buildProposeRecoveryTxRequest(params)
+   *     return { txRequest }
+   *   },
+   *   ({ txHash }) => ({ txHash }),
+   *   { profile: true, profileLabel: "propose-recovery" }
+   * )
+   * ```
+   */
+  protected sendAndWaitTxRequest<TInit extends { txRequest: TxExecutionRequest }, TResult>(
+    buildFn: () => Promise<TInit>,
+    buildResult: (
+      data: Omit<TInit, "txRequest"> & { txHash: string; receipt: TxReceipt },
+    ) => TResult | Promise<TResult>,
+    options?: SendAndWaitTxRequestOptions,
+  ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
+    return createAsyncTransaction(
+      async () => {
+        try {
+          this.emitProveAndSend()
+          const init = await buildFn()
+
+          // Profile if requested
+          if (options?.profile) {
+            await this.profileTxRequest(init.txRequest, options.profileLabel)
+          }
+
+          // Prove the transaction
+          const provenTx = await this.wallet.pxe.proveTx(init.txRequest)
+          const tx = await provenTx.toTx()
+
+          // Send the transaction
+          await this.wallet.node.sendTx(tx)
+          const txHash = (await tx.getTxHash()).toString()
+
+          // Create a SentTx wrapper for waiting
+          const sentTx = new SentTx(this.wallet.node, async () => await tx.getTxHash())
+
+          return { ...init, sentTx, txHash }
+        } catch (error) {
+          this.emitFailed(undefined)
+          throw error
+        }
+      },
+      async (init) => {
+        try {
+          this.emitMining()
+          const receipt = await init.sentTx.wait({ timeout: TESTNET_TIMEOUT })
+          this.emitSuccess(init.txHash)
+          const { txRequest, sentTx, ...rest } = init
+          return await buildResult({ ...rest, receipt } as Omit<TInit, "txRequest"> & {
+            txHash: string
+            receipt: TxReceipt
+          })
+        } catch (error) {
+          this.emitFailed(init.txHash)
+          throw error
+        }
+      },
+    )
   }
 }
 

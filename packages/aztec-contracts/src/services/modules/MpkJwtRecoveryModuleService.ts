@@ -29,7 +29,7 @@ import {
   JWK_SERIALIZED_LEN,
 } from "../../utils/constants.js"
 import { MODULE_ID, RecoveryTransactionResult } from "../../utils/types.js"
-import { MethodOptions, ServiceContractBase } from "../ServiceBase.js"
+import { MethodOptions, SendAndWaitTxRequestOptions, ServiceContractBase } from "../ServiceBase.js"
 
 /**
  * Witness array layout for recovery auth witness.
@@ -333,6 +333,94 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
       sendOptions,
       profile: options?.profile,
     })
+  }
+
+  /**
+   * Propose recovery using MPK+JWT verification.
+   * This is the first step of the recovery flow - after delay passes, executeRecovery can be called.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param params - Parameters for the propose recovery operation
+   * @param options - Method options (profile)
+   * @returns Transaction result
+   */
+  async proposeRecovery(
+    params: {
+      /** Account address initiating recovery. */
+      account: AztecAddress
+      /** Message hash for auth witness lookup. */
+      outerHash: Fr
+      /** Recovery index from getLatestRecoveryIndex(). */
+      recoveryIndex: bigint
+      /** Optional setup call to run first (e.g. fee payer setup). */
+      setupCall?: FunctionCall
+      /** Method-specific inputs (MPK preimage, JWT). */
+      methodInputs: MpkJwtProposeInputs
+      options?: {
+        feePaymentMethodOptions: number
+        cancellable?: boolean
+      }
+    },
+    options?: SendAndWaitTxRequestOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    return this.sendAndWaitTxRequest(
+      async () => {
+        const txRequest = await this.buildProposeRecoveryTxRequest(params)
+        return { txRequest }
+      },
+      ({ txHash }) => ({ txHash }),
+      {
+        profile: options?.profile,
+        profileLabel: options?.profileLabel ?? "entrypoint_propose_recovery",
+      },
+    )
+  }
+
+  /**
+   * Execute recovery after delay period has passed.
+   * This is the second step of the recovery flow - must be called after proposeRecovery.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param params - Parameters for the execute recovery operation
+   * @param options - Method options (profile)
+   * @returns Transaction result
+   */
+  async executeRecovery(
+    params: {
+      /** Account address executing recovery. */
+      account: ObsidionAccount
+      /** Recovery index that was used in propose_recovery. */
+      recoveryIndex: bigint
+      /** Address of the new authenticator module to enable. */
+      newAuthenticatorAddress: AztecAddress
+      /** install(...) call payload for the new authenticator module. */
+      newAuthenticatorInstallCall: ExecutionPayload
+      /** Optional setup call to run first (e.g. fee payer setup). */
+      setupCall?: FunctionCall
+      options?: {
+        feePaymentMethodOptions: AccountFeePaymentMethodOptions
+        cancellable: boolean
+      }
+    },
+    options?: SendAndWaitTxRequestOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    return this.sendAndWaitTxRequest(
+      async () => {
+        const txRequest = await this.buildExecuteRecoveryTxRequest(params)
+        return { txRequest }
+      },
+      ({ txHash }) => ({ txHash }),
+      {
+        profile: options?.profile,
+        profileLabel: options?.profileLabel ?? "entrypoint_execute_recovery",
+      },
+    )
   }
 
   // ============================================================================

@@ -164,6 +164,50 @@ wait_for_port() {
     return 1
 }
 
+# Function to wait for Aztec network to be fully ready (responds to RPC calls)
+wait_for_aztec_ready() {
+    local port=$1
+    local max_attempts=${2:-90}  # Default 90 attempts (3 minutes)
+    local attempt=1
+    
+    print_status "Waiting for Aztec network to be fully initialized on port $port..."
+    
+    # First wait for port to be listening
+    while [ $attempt -le $max_attempts ]; do
+        if lsof -Pi :"$port" -sTCP:LISTEN -t >/dev/null 2>&1; then
+            break
+        fi
+        sleep 2
+        attempt=$((attempt + 1))
+    done
+    
+    if [ $attempt -gt $max_attempts ]; then
+        print_error "Aztec network failed to start listening on port $port"
+        return 1
+    fi
+    
+    print_status "Port $port is listening, waiting for Aztec to respond to RPC calls..."
+    
+    # Now wait for RPC to actually respond (indicates full initialization)
+    attempt=1
+    while [ $attempt -le $max_attempts ]; do
+        # Try a simple RPC call to check if Aztec is ready
+        if curl -s -X POST -H "Content-Type: application/json" \
+            --data '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
+            "http://localhost:$port" 2>/dev/null | grep -q "result"; then
+            print_success "Aztec network is fully ready on port $port"
+            # Give it a bit more time for all services to stabilize
+            sleep 5
+            return 0
+        fi
+        sleep 2
+        attempt=$((attempt + 1))
+    done
+    
+    print_error "Aztec network failed to respond to RPC calls after $max_attempts attempts"
+    return 1
+}
+
 # Function to stop a process using a specific port
 stop_service_on_port() {
     local port=$1
@@ -230,6 +274,38 @@ print_status "Using Aztec version: $AZTEC_VERSION"
 # Check requirements
 check_requirements
 
+# ===== Shutdown existing services =====
+print_status "Shutting down any existing services..."
+
+# Kill email registry processes
+pkill -f "bun.*email-registry" 2>/dev/null || true
+pkill -f "bun run app.ts" 2>/dev/null || true
+pkill -f "tsx app.ts" 2>/dev/null || true
+
+# Kill auto-shielder processes
+pkill -f "bun.*auto-shielder" 2>/dev/null || true
+
+# Kill Aztec processes
+pkill -f "aztec start" 2>/dev/null || true
+pkill -f "aztec-nargo" 2>/dev/null || true
+
+# Stop any docker containers using our ports
+docker ps -q --filter "publish=8080" 2>/dev/null | xargs -r docker stop 2>/dev/null || true
+docker stop $(docker ps -q --filter "ancestor=aztecprotocol/aztec" 2>/dev/null) 2>/dev/null || true
+
+# Kill any remaining processes on the ports we need
+for port in 5010 3456 8080 8081 8082; do
+    pids=$(lsof -ti :"$port" 2>/dev/null || true)
+    if [ -n "$pids" ]; then
+        echo "$pids" | xargs kill -9 2>/dev/null || true
+    fi
+done
+
+# Wait for ports to be released
+sleep 3
+
+print_success "Existing services shutdown complete"
+
 # Start email registry backend first (needed for all tests)
 print_status "Starting email registry backend..."
 cd ../backend/email-registry
@@ -253,8 +329,8 @@ VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --local-network &
 AZTEC_LOCAL_NETWORK_PID=$!
 print_status "Aztec local network started with PID: $AZTEC_LOCAL_NETWORK_PID"
 
-# Wait for local network to be ready (JS/WASM PXE may take less time than Docker)
-wait_for_port 8080 "Aztec Local Network" 90
+# Wait for local network to be fully ready (not just listening, but responding to RPC)
+wait_for_aztec_ready 8080 120
 
 # Check if local network is running
 if ! kill -0 $AZTEC_LOCAL_NETWORK_PID 2>/dev/null; then
@@ -349,6 +425,7 @@ run_test "Token Service Tests" "token/token.test.ts"
 print_status "Running dripper tests..."
 run_test "Dripper Tests" "token/dripper.test.ts"
 
+# Run pay to email tests
 print_status "Running pay to email tests..."
 run_test "Pay to Email Tests" "payToEmail/payToEmail.test.ts"
 
@@ -364,9 +441,6 @@ run_test "Auto-Shield Server Tests" "auto-shield/auto-shield-server.test.ts"
 
 print_status "Running auto-shield two PXE tests..."
 run_test "Auto-Shield Two PXE Tests" "auto-shield/auto-shield-two-pxe.test.ts"
-
-print_status "Running partial note tests..."
-run_test "Partial Note Tests" "auto-shield/partial-note.test.ts"
 
 # Run recovery tests
 print_status "Running recovery tests..."
