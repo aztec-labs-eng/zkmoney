@@ -6,8 +6,6 @@ import { SentTx } from "@aztec/aztec.js/contracts"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { PXE } from "@aztec/pxe/server"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import path from "path"
-
 import {
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
@@ -30,15 +28,17 @@ import {
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import {
   TIMEOUT,
-  loadKeyPairs,
-  generateJwks,
-  generateJwt,
-  setupFetchInterceptor,
   restoreFetch,
   setupTest,
   profileTxRequest,
   shouldProfile,
 } from "../utils/index.js"
+import {
+  createJwtPayload,
+  setupJwtMocking,
+  GOOGLE_CLIENT_ID,
+  BACKEND_URL,
+} from "../utils/email.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
 import {
   stringToFixedByteArray,
@@ -50,7 +50,6 @@ import {
 } from "../../src/email/index.js"
 import { TxStatus, TxExecutionRequest } from "@aztec/stdlib/tx"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { FunctionCall } from "@aztec/stdlib/abi"
 
 // pnpm test test/recovery/recovery.test.ts
 
@@ -84,8 +83,6 @@ let publicKeyRegistry: PublicKeyRegistry
 
 // Recovery test data
 const TEST_EMAIL = "test@example.com"
-const GOOGLE_CLIENT_ID = "obsidion-wallet.apps.googleusercontent.com"
-const BACKEND_URL = "http://localhost:5010/email"
 
 // Recovery module config - use very short delays for testing
 // (sandbox doesn't allow advancing blocks, so we use minimal values)
@@ -111,37 +108,15 @@ describe("E2E Recovery Module Tests", () => {
     // =========================================================================
     // JWT Setup - Mock Google OAuth flow
     // =========================================================================
-    const now = Math.floor(Date.now() / 1000)
-    const jwtPayload = {
-      iat: now,
-      exp: now + 86400,
-      azp: "123456789-abc123.apps.googleusercontent.com",
-      picture: "https://obsidion.xyz/obsidion-logo.png",
-      jti: "abcdef123456789abcdef123456789abcdef1234",
-      iss: "https://accounts.google.com",
-      email_verified: true,
-      sub: "123456789",
-      aud: GOOGLE_CLIENT_ID,
-      email: TEST_EMAIL,
+    const jwtPayload = createJwtPayload(TEST_EMAIL, "42", {
       name: "Test User",
       family_name: "User",
       given_name: "Test",
-      nonce: "42",
-    }
-
-    // Load keypairs and JWKS from test fixtures
-    const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
-    const keyPairs = loadKeyPairs(keyFilePath)
-    const jwks = generateJwks(keyPairs)
-    const signingKeyPair = keyPairs[0]
-    jwt = generateJwt(jwtPayload, signingKeyPair)
-
-    // Set up fetch interceptor to mock Google certs endpoint
-    setupFetchInterceptor({
-      shouldIntercept: (url) => url === "https://www.googleapis.com/oauth2/v3/certs",
-      mockResponse: jwks,
-      statusCode: 200,
     })
+
+    // Load keypairs, generate JWKS, and set up fetch interceptor
+    const jwtMocking = setupJwtMocking(jwtPayload)
+    jwt = jwtMocking.jwt
 
     // =========================================================================
     // Aztec Setup
@@ -292,7 +267,7 @@ describe("E2E Recovery Module Tests", () => {
   // ============================================================================
 
   describe("Install Recovery Note", () => {
-    it("builds recovery setup payload (deploy + enable + install)", async () => {
+    it("sets up recovery (enable module + install recovery note)", async () => {
       // Use the email hash computed directly from email bytes (matching contract's emailHashFromBytes)
       const emailHash = await computeEmailHash(TEST_EMAIL)
 
@@ -320,32 +295,19 @@ describe("E2E Recovery Module Tests", () => {
       // Store for propose test
       storedInstallArgs = installArgs
 
-      // Build the combined setup payload:
-      // 1. Deploy account publicly (if not already deployed)
-      // 2. Enable recovery module as authenticator
-      // 3. Install recovery note
-      const setupPayload = await recoveryModuleService.buildRecoverySetupPayload(
-        obsidionAccount,
-        installArgs,
-      )
+      // Setup recovery: enable module + install recovery note
+      const { txPromise, txHash } = await recoveryModuleService.setup(obsidionAccount, installArgs, {
+        sendOptions: {
+          from: obsidionAccount.getAddress(),
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
+        },
+      })
 
-      console.log(
-        "Setup payload created:",
-        setupPayload?.calls.length ?? 0,
-        "calls:",
-        setupPayload?.calls.map((c: FunctionCall) => c.name),
-      )
-      expect(setupPayload).toBeDefined()
-      expect(setupPayload!.calls.length).toBeGreaterThan(0)
+      const txHashStr = await txHash
+      console.log("Setup transaction hash:", txHashStr)
 
-      if (!setupPayload) {
-        throw new Error("Setup payload is undefined")
-      }
-
-      const tx = await obsidionAccount.sendTxWithFee(setupPayload, sponsoredFeePaymentMethod)
-
-      expect(tx.status).toBe(TxStatus.SUCCESS)
-      console.log("Setup transaction hash:", tx.txHash.toString())
+      const result = await txPromise
+      expect(result.txHash).toBeDefined()
 
       const contractInstance = await obsidionWallet.node.getContract(recoveryModuleContract.address)
       expect(contractInstance).toBeDefined()
@@ -477,13 +439,18 @@ describe("E2E Recovery Module Tests", () => {
           newAuthmodAddress: secondEcdsaAuthenticatorContract.address,
         }
 
-        // Install the recovery note
-        const installPayload = await recoveryModuleService.getInstallCall(installArgs)
-        const installTx = await obsidionAccount.sendTxWithFee(
-          installPayload,
-          sponsoredFeePaymentMethod,
+        // Install the recovery note using service method
+        const { txPromise: installTxPromise } = await recoveryModuleService.install(
+          obsidionAccount,
+          installArgs,
+          {
+            sendOptions: {
+              from: obsidionAccount.getAddress(),
+              fee: { paymentMethod: sponsoredFeePaymentMethod },
+            },
+          },
         )
-        expect(installTx.status).toBe(TxStatus.SUCCESS)
+        await installTxPromise
         console.log("  Installed recovery note with wrong email hash")
 
         // Now try to propose with valid JWT (email won't match)
@@ -748,12 +715,17 @@ describe("E2E Recovery Module Tests", () => {
           newAuthmodAddress: secondEcdsaAuthenticatorContract.address, // Already enabled!
         }
 
-        const installPayload = await recoveryModuleService.getInstallCall(installArgs)
-        const installTx = await obsidionAccount.sendTxWithFee(
-          installPayload,
-          sponsoredFeePaymentMethod,
+        const { txPromise: installTxPromise } = await recoveryModuleService.install(
+          obsidionAccount,
+          installArgs,
+          {
+            sendOptions: {
+              from: obsidionAccount.getAddress(),
+              fee: { paymentMethod: sponsoredFeePaymentMethod },
+            },
+          },
         )
-        expect(installTx.status).toBe(TxStatus.SUCCESS)
+        await installTxPromise
         console.log("  Installed recovery note targeting already-enabled authenticator")
 
         // Propose recovery
@@ -881,12 +853,17 @@ describe("E2E Recovery Module Tests", () => {
           newAuthmodAddress: secondEcdsaAuthenticatorContract.address,
         }
 
-        const installPayload = await recoveryModuleService.getInstallCall(installArgs)
-        const installTx = await obsidionAccount.sendTxWithFee(
-          installPayload,
-          sponsoredFeePaymentMethod,
+        const { txPromise: installTxPromise } = await recoveryModuleService.install(
+          obsidionAccount,
+          installArgs,
+          {
+            sendOptions: {
+              from: obsidionAccount.getAddress(),
+              fee: { paymentMethod: sponsoredFeePaymentMethod },
+            },
+          },
         )
-        expect(installTx.status).toBe(TxStatus.SUCCESS)
+        await installTxPromise
         console.log("  Installed recovery note with delay")
 
         // Propose recovery
@@ -1001,12 +978,17 @@ describe("E2E Recovery Module Tests", () => {
           newAuthmodAddress: ecdsaAuthMod.address,
         }
 
-        const installPayload = await recoveryModuleService.getInstallCall(installArgs)
-        const installTx = await obsidionAccount.sendTxWithFee(
-          installPayload,
-          sponsoredFeePaymentMethod,
+        const { txPromise: installTxPromise } = await recoveryModuleService.install(
+          obsidionAccount,
+          installArgs,
+          {
+            sendOptions: {
+              from: obsidionAccount.getAddress(),
+              fee: { paymentMethod: sponsoredFeePaymentMethod },
+            },
+          },
         )
-        expect(installTx.status).toBe(TxStatus.SUCCESS)
+        await installTxPromise
         console.log("  Installed recovery note with 6s expiry")
 
         // Propose recovery
@@ -1120,21 +1102,22 @@ describe("E2E Recovery Module Tests", () => {
           newAuthmodAddress: secondEcdsaAuthenticatorContract.address,
         }
 
-        // Build install payload (recovery module should already be enabled)
-        const installPayload = await recoveryModuleService.getInstallCall(installArgs)
-
-        console.log(
-          "Install payload created:",
-          installPayload?.calls.map((c: { name: string }) => c.name),
+        // Install recovery note using service method
+        const { txPromise, txHash } = await recoveryModuleService.install(
+          obsidionAccount,
+          installArgs,
+          {
+            sendOptions: {
+              from: obsidionAccount.getAddress(),
+              fee: { paymentMethod: sponsoredFeePaymentMethod },
+            },
+          },
         )
 
-        if (!installPayload) {
-          throw new Error("Install payload is undefined")
-        }
+        const txHashStr = await txHash
+        console.log("Install for cancellation test hash:", txHashStr)
 
-        const tx = await obsidionAccount.sendTxWithFee(installPayload, sponsoredFeePaymentMethod)
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-        console.log("Install for cancellation test hash:", tx.txHash.toString())
+        await txPromise
 
         // Verify installation
         const recoveryNote = await recoveryModuleService.getRecoveryNote(
@@ -1153,12 +1136,6 @@ describe("E2E Recovery Module Tests", () => {
         console.log("=== Cancel Recovery Test ===")
         console.log("  cancelTestRecoveryIndex:", cancelTestRecoveryIndex.toString())
 
-        // const mod = await recoveryModuleService.getModuleContract()
-
-        // // Build cancel_recovery call
-        // const cancelPayload = await mod.methods.cancel_recovery(cancelTestRecoveryIndex).request()
-        const cancelPayload = await recoveryModuleService.getCancelCall(cancelTestRecoveryIndex)
-
         const isNullifiedBefore = await recoveryModuleService.isRecoveryNoteNullified(
           obsidionAccount.getAddress(),
           cancelTestRecoveryIndex,
@@ -1166,10 +1143,19 @@ describe("E2E Recovery Module Tests", () => {
         console.log("isNullifiedBefore: ", isNullifiedBefore)
         expect(isNullifiedBefore).toBe(false)
 
-        // Send via account
-        const tx = await obsidionAccount.sendTxWithFee(cancelPayload, sponsoredFeePaymentMethod)
-        console.log("Cancel recovery tx status:", tx.status)
-        expect(tx.status).toBe(TxStatus.SUCCESS)
+        // Cancel via service method
+        const { txPromise } = await recoveryModuleService.cancel(
+          obsidionAccount,
+          cancelTestRecoveryIndex,
+          {
+            sendOptions: {
+              from: obsidionAccount.getAddress(),
+              fee: { paymentMethod: sponsoredFeePaymentMethod },
+            },
+          },
+        )
+        await txPromise
+        console.log("Cancel recovery tx completed")
 
         await sendEmptyTx(obsidionWallet, deployer)
 

@@ -114,3 +114,8 @@ export type AutoShieldTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
   txHash: Promise<string>
 }
+
+export type RecoveryTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}

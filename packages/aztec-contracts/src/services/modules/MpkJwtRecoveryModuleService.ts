@@ -1,4 +1,4 @@
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount, Account } from "@aztec/aztec.js/account"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -28,8 +28,8 @@ import {
   MAX_WITNESS_LEN,
   JWK_SERIALIZED_LEN,
 } from "../../utils/constants.js"
-import { MODULE_ID } from "../../utils/types.js"
-import { ServiceContractBase } from "../ServiceBase.js"
+import { MODULE_ID, RecoveryTransactionResult } from "../../utils/types.js"
+import { MethodOptions, ServiceContractBase } from "../ServiceBase.js"
 
 /**
  * Witness array layout for recovery auth witness.
@@ -172,6 +172,172 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
     assert(!args.newAuthmodAddress.isZero(), "newAuthmodAddress cannot be zero")
     return args
   }
+
+  // ============================================================================
+  // Execution Methods (User-facing with full ServiceBase support)
+  // ============================================================================
+
+  /**
+   * Full setup: enable recovery module + install recovery note.
+   * Called by the user to set up recovery from scratch.
+   *
+   * This handles:
+   * 1. Enable the recovery module as an authenticator on the account (if not enabled)
+   * 2. Install the recovery note on the recovery module
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The ObsidionAccount to setup recovery for
+   * @param installArgs - The installation arguments for the recovery note
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async setup(
+    account: ObsidionAccount,
+    installArgs: RecoveryInstallArgs,
+    options?: MethodOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    const setupPayload = await this.buildRecoverySetupPayload(account, installArgs)
+    if (!setupPayload) {
+      throw new Error("Setup payload is empty - recovery may already be configured")
+    }
+
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+
+    const feePaymentMethod = sendOptions.fee?.paymentMethod
+    if (!feePaymentMethod) {
+      throw new Error("Fee payment method is required for setup")
+    }
+
+    return this.sendAndWaitPayload(
+      async () => account.sendPayload(setupPayload, feePaymentMethod),
+      ({ txHash }) => ({ txHash }),
+      {
+        profile: options?.profile,
+        payloadForProfile: setupPayload,
+        profileFrom: account.getAddress(),
+        profileLabel: "recovery-setup",
+      },
+    )
+  }
+
+  /**
+   * Install a recovery note on the recovery module.
+   * Use this when the recovery module is already enabled and you just want to add a new note.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The account to install recovery for
+   * @param installArgs - The installation arguments for the recovery note
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async install(
+    account: Account,
+    installArgs: RecoveryInstallArgs,
+    options?: MethodOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+
+    const initFn = async () => {
+      const mod = await this.getModuleContract()
+      const interaction = mod.methods.install(
+        installArgs.recoveryIndex,
+        installArgs.mpkHash,
+        installArgs.emailHash,
+        installArgs.delay,
+        installArgs.expiry,
+        installArgs.newAuthmodAddress,
+      )
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  /**
+   * Uninstall a recovery note.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The account to uninstall recovery for
+   * @param recoveryIndex - The recovery index to uninstall
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async uninstall(
+    account: Account,
+    recoveryIndex: Fr,
+    options?: MethodOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+
+    const initFn = async () => {
+      const mod = await this.getModuleContract()
+      const interaction = mod.methods.uninstall(recoveryIndex)
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  /**
+   * Cancel a pending recovery proposal.
+   * Called by the account owner to cancel a recovery that was proposed.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The account to cancel recovery for
+   * @param recoveryIndex - The recovery index to cancel
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async cancel(
+    account: Account,
+    recoveryIndex: bigint,
+    options?: MethodOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+
+    const initFn = async () => {
+      const mod = await this.getModuleContract()
+      const interaction = mod.methods.cancel_recovery(recoveryIndex)
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  // ============================================================================
+  // Payload Builder Methods (for advanced composition)
+  // ============================================================================
 
   /**
    * Build an ExecutionPayload for installing a recovery note.
