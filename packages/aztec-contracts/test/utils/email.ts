@@ -1,8 +1,10 @@
 /**
- * Shared utilities for escrow account tests
+ * Shared utilities for email/JWT-related tests
+ * Used by both payToEmail and email registry tests
  */
 import path from "path"
-import { loadKeyPairs, generateJwks, generateJwt, setupFetchInterceptor } from "../utils"
+import { loadKeyPairs, generateJwks, generateJwt, KeyPair } from "./jwt.js"
+import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
 
 // ============ Constants ============
 
@@ -17,7 +19,7 @@ export const LONG_TIMEOUT = 300_000 // 5 minutes for cross-PXE operations
 
 export const DEFAULT_MINT_AMOUNT = 1000000000000000000000000000n
 
-// ============ JWT Helpers ============
+// ============ JWT Payload Types ============
 
 export interface JwtPayload {
   iat: number
@@ -35,6 +37,8 @@ export interface JwtPayload {
   given_name: string
   nonce: string
 }
+
+// ============ JWT Helpers ============
 
 /**
  * Creates a JWT payload with default test values
@@ -65,11 +69,50 @@ export const createJwtPayload = (
 }
 
 /**
- * Sets up JWT mocking for tests - loads keypairs, generates JWKS, and intercepts Google certs requests
- * @returns The generated JWT string and cleanup function
+ * Creates a second JWT payload for testing wrong-person claims
  */
-export const setupJwtMocking = (jwtPayload: JwtPayload) => {
-  const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
+export const createSecondJwtPayload = (basePayload: JwtPayload): JwtPayload => ({
+  ...basePayload,
+  nonce: "69",
+  email: "goober@gmail.com",
+  name: "Goober",
+  family_name: "Goober",
+  given_name: "Goober",
+  sub: "123457890",
+})
+
+/**
+ * Creates a third JWT payload (same sub as first, different email)
+ * Useful for testing email change scenarios
+ */
+export const createThirdJwtPayload = (basePayload: JwtPayload): JwtPayload => ({
+  ...basePayload,
+  nonce: "69",
+  email: "goober@gmail.com",
+})
+
+// ============ JWT Mocking Setup ============
+
+export interface JwtMockingResult {
+  jwt: string
+  keyPairs: KeyPair[]
+  jwks: { keys: any[] }
+}
+
+/**
+ * Sets up JWT mocking for tests - loads keypairs, generates JWKS, and intercepts Google certs requests
+ * @param jwtPayload - The JWT payload to sign
+ * @param fixturesDir - Optional custom fixtures directory (defaults to test/fixtures)
+ * @returns The generated JWT string, keypairs, and JWKS
+ */
+export const setupJwtMocking = (
+  jwtPayload: JwtPayload,
+  fixturesDir?: string,
+): JwtMockingResult => {
+  const keyFilePath = fixturesDir
+    ? path.join(fixturesDir, "jwks.json")
+    : path.join(__dirname, "../fixtures/jwks.json")
+
   const keyPairs = loadKeyPairs(keyFilePath)
   const jwks = generateJwks(keyPairs)
   const signingKeyPair = keyPairs[0]
@@ -85,10 +128,13 @@ export const setupJwtMocking = (jwtPayload: JwtPayload) => {
 }
 
 /**
- * Generates a second JWT with different email for testing wrong-person claims
+ * Generates multiple JWT tokens from payloads using the same signing key
+ * Useful when tests need multiple JWTs with different payloads
  */
-export const createSecondJwtPayload = (basePayload: JwtPayload): JwtPayload => ({
-  ...basePayload,
-  nonce: "69",
-  email: "goober@gmail.com",
-})
+export const generateMultipleJwts = (
+  payloads: JwtPayload[],
+  keyPairs: KeyPair[],
+): string[] => {
+  const signingKeyPair = keyPairs[0]
+  return payloads.map((payload) => generateJwt(payload, signingKeyPair))
+}

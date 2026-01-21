@@ -18,18 +18,17 @@ import {
 } from "../utils/types.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { TokenService } from "./TokenService.js"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { BatchCall, DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
-//Since the escrow information is not in the contract service, this should be ok for now
+//Since the pay to email information is not in the contract service, this should be ok for now
 
 export type PayToEmailAsset = {
   name: string
@@ -48,7 +47,7 @@ export type PayToEmailAsset = {
 export class PayToEmailService extends ServiceBase {
   private wallet: ObsidionWallet
   private contractService: ContractService = ContractService.getInstance()
-  private sender: ObsidionAccount | BaseAccount
+  private sender: Account
   private tokenService: TokenService
   private emailRegistryAddress: AztecAddress
 
@@ -56,7 +55,7 @@ export class PayToEmailService extends ServiceBase {
 
   constructor(
     wallet: ObsidionWallet,
-    sender: ObsidionAccount | BaseAccount,
+    sender: Account,
     tokenService: TokenService,
     emailRegistryAddress: AztecAddress,
   ) {
@@ -120,7 +119,7 @@ export class PayToEmailService extends ServiceBase {
   }
 
   /**
-   * Create a Pay-to-Email escrow in a non-blocking way
+   * Create a Pay-to-Email contract in a non-blocking way
    */
   public async createPayToEmail(
     email: string,
@@ -138,7 +137,7 @@ export class PayToEmailService extends ServiceBase {
       options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
 
     try {
-      // Generate random secret for escrow account
+      // Generate random secret for pay to email account
       const secret = Fr.random()
       const secretStr = secret.toString()
 
@@ -155,17 +154,17 @@ export class PayToEmailService extends ServiceBase {
       const amountWithDecimals = floatAmount * 10 ** asset.decimals
       const sendAmount = BigInt(Math.floor(amountWithDecimals))
 
-      // Derive public keys for escrow account
-      const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-      const escrowArtifact = await this.contractService.getArtifactForContract(
+      // Derive public keys for pay to email account
+      const payToEmailPublicKeys = (await deriveKeys(secret)).publicKeys
+      const payToEmailArtifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.sendToEmail as ContractName,
       )
 
       // Initialize the deployment method
       const deployMethod = SendToEmailContract.deployWithPublicKeys(
-        escrowPublicKeys,
+        payToEmailPublicKeys,
         this.wallet,
-        escrowArtifact,
+        payToEmailArtifact,
         sendAmount,
         emailHash,
         AztecAddress.fromString(asset.address),
@@ -179,18 +178,18 @@ export class PayToEmailService extends ServiceBase {
         skipInstancePublication: false,
         skipInitialization: false,
       }
-      const escrowContract = await deployMethod.register(deployOptions)
-      const escrowAddress = escrowContract.address
-      const escrowPartialAddress = await deployMethod.partialAddress
+      const payToEmailContract = await deployMethod.register(deployOptions)
+      const payToEmailAddress = payToEmailContract.address
+      const payToEmailPartialAddress = await deployMethod.partialAddress
 
-      if (!escrowPartialAddress) {
-        throw new Error("Escrow partial address is undefined")
+      if (!payToEmailPartialAddress) {
+        throw new Error("Pay to email partial address is undefined")
       }
 
-      const partialAddressStr = escrowPartialAddress.toString()
+      const partialAddressStr = payToEmailPartialAddress.toString()
 
       // Register the contract account with PXE
-      await this.wallet.pxe.registerAccount(secret, escrowPartialAddress)
+      await this.wallet.pxe.registerAccount(secret, payToEmailPartialAddress)
 
       // Initialize token contract
       console.log("asset.tokenType: ", asset.symbol)
@@ -206,7 +205,7 @@ export class PayToEmailService extends ServiceBase {
       // Create the transfer call
       const transferMethod = tokenInstance.methods.transfer_private_to_private(
         this.sender.getAddress(),
-        escrowAddress,
+        payToEmailAddress,
         sendAmount,
         0,
       )
@@ -222,7 +221,7 @@ export class PayToEmailService extends ServiceBase {
       const txHash = (await tx.getTxHash()).toString()
       const senderAddress = this.sender.getAddress().toString()
 
-      // Return immediately with escrow data + a promise for completion
+      // Return immediately with pay to email data + a promise for completion
       return {
         txPromise: tx
           .wait({ timeout: TESTNET_TIMEOUT })
@@ -230,7 +229,7 @@ export class PayToEmailService extends ServiceBase {
             this.emitSuccess(txHash)
             return {
               txHash,
-              escrowSecret: secretStr,
+              payToEmailSecret: secretStr,
               senderAddress,
               partialAddress: partialAddressStr,
               email,
@@ -243,7 +242,7 @@ export class PayToEmailService extends ServiceBase {
             throw error
           }),
         txHash: Promise.resolve(txHash),
-        escrowSecret: secretStr,
+        payToEmailSecret: secretStr,
         senderAddress,
         partialAddress: partialAddressStr,
         email,
@@ -259,36 +258,36 @@ export class PayToEmailService extends ServiceBase {
    * Claim a payment using email verification
    */
   public async claimPayment(
-    escrowSecretStr: string,
+    payToEmailSecretStr: string,
     senderAddressStr: string,
     partialAddressStr: string,
     tokenAddressStr: string,
     jwt: JwtInput,
-    recipient: ObsidionAccount | BaseAccount,
+    recipient: Account,
     options?: MethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emitInit()
 
-    const secret = Fr.fromString(escrowSecretStr)
+    const secret = Fr.fromString(payToEmailSecretStr)
     const paddy: PartialAddress = Fr.fromString(partialAddressStr)
     const sender = AztecAddress.fromString(senderAddressStr)
 
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.sendToEmail,
     )
-    const escrowAddress = await this.getEscrowContractData(secret, sender, paddy, artifact)
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.sendToEmail, escrowAddress)
+    const payToEmailAddress = await this.getPayToEmailContractData(secret, sender, paddy, artifact)
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.sendToEmail, payToEmailAddress)
     await this.tokenService.fetchTokenInformation(tokenAddressStr)
 
-    console.log("escrowAddress: ", escrowAddress.toString())
+    console.log("payToEmailAddress: ", payToEmailAddress.toString())
 
     const sendOptions =
       options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
 
-    const escrowInstance = await SendToEmailContract.at(escrowAddress, artifact, this.wallet)
+    const payToEmailInstance = await SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
 
     const initFn = async () => {
-      const interaction = escrowInstance.methods.claim(encodeJwtInput(jwt))
+      const interaction = payToEmailInstance.methods.claim(encodeJwtInput(jwt))
       return { interaction }
     }
 
@@ -304,9 +303,9 @@ export class PayToEmailService extends ServiceBase {
    * Refund a payment back to the sender
    */
   public async refundPayment(
-    escrowSecretStr: string,
+    payToEmailSecretStr: string,
     partialAddressStr: string,
-    account: ObsidionAccount,
+    account: Account,
     options?: MethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emitInit()
@@ -314,22 +313,22 @@ export class PayToEmailService extends ServiceBase {
     const sendOptions =
       options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
 
-    const secret = Fr.fromString(escrowSecretStr)
+    const secret = Fr.fromString(payToEmailSecretStr)
     const paddy: PartialAddress = Fr.fromString(partialAddressStr)
 
     await this.wallet.pxe.registerAccount(secret, paddy)
 
-    const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-    const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
+    const payToEmailPublicKeys = (await deriveKeys(secret)).publicKeys
+    const payToEmailAddress = await computeAddress(payToEmailPublicKeys, paddy)
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.sendToEmail as ContractName,
     )
 
-    const escrowContract = SendToEmailContract.at(escrowAddress, artifact, this.wallet)
+    const payToEmailInstance = SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
 
     // Check if the waiting period has passed
     try {
-      const call = await escrowContract.methods.check_timestamp().getFunctionCall()
+      const call = await payToEmailInstance.methods.check_timestamp().getFunctionCall()
       await this.wallet.simulatePublicCalls([call])
     } catch (timeStampError: any) {
       if (
@@ -346,7 +345,7 @@ export class PayToEmailService extends ServiceBase {
     }
 
     const initFn = async () => {
-      const interaction = escrowContract.methods.refund_deposit()
+      const interaction = payToEmailInstance.methods.refund_deposit()
       return { interaction }
     }
 
@@ -359,7 +358,7 @@ export class PayToEmailService extends ServiceBase {
   }
 
   public async initializePayToEmailAccount(
-    admin: ObsidionAccount | BaseAccount,
+    admin: Account,
     options?: MethodOptions,
   ) {
     try {
@@ -377,7 +376,7 @@ export class PayToEmailService extends ServiceBase {
         options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
 
       // Create the deployment method with clearly defined parameters
-      const escrow = SendToEmailContract.deployWithPublicKeys(
+      const payToEmail = SendToEmailContract.deployWithPublicKeys(
         pubKeys,
         this.wallet,
         artifact,
@@ -387,10 +386,10 @@ export class PayToEmailService extends ServiceBase {
         randomAddress,
       )
 
-      console.log("Registering escrow contract...")
+      console.log("Registering pay to email contract...")
 
-      const instance = await escrow.getInstance()
-      const partialAddress = await escrow.partialAddress
+        const instance = await payToEmail.getInstance()
+      const partialAddress = await payToEmail.partialAddress
 
       if (!partialAddress) {
         throw new Error("Partial address is undefined")
@@ -409,7 +408,7 @@ export class PayToEmailService extends ServiceBase {
 
       // Profile if requested
       if (options?.profile) {
-        await this.profileInteraction(escrow, { from: admin.getAddress() })
+        await this.profileInteraction(payToEmail, { from: admin.getAddress() })
       }
 
       const deployOptions: SendInteractionOptions = {
@@ -417,7 +416,7 @@ export class PayToEmailService extends ServiceBase {
         fee: sendOptions.fee,
       }
 
-      await escrow.send(deployOptions).wait()
+      await payToEmail.send(deployOptions).wait()
       console.log("PayToEmail account initialized successfully")
     } catch (error) {
       console.error("Error initializing PayToEmail account:", error)
@@ -429,7 +428,7 @@ export class PayToEmailService extends ServiceBase {
    * Generate a payment link for sharing
    */
   public generatePaymentLink(
-    escrowSecret: string,
+    payToEmailSecret: string,
     senderAddress: string,
     partialAddress: string,
     tokenAddress: string,
@@ -442,7 +441,7 @@ export class PayToEmailService extends ServiceBase {
 
     // Create URL parameters
     const params = new URLSearchParams()
-    params.append("secret", escrowSecret)
+    params.append("secret", payToEmailSecret)
     params.append("sender", senderAddress)
     params.append("partial", partialAddress)
     params.append("token", tokenAddress)
@@ -452,33 +451,33 @@ export class PayToEmailService extends ServiceBase {
     return `${baseUrl}/email_payments?${queryString}`
   }
 
-  private async getEscrowContractData(
-    escrowSecret: Fr,
+  private async getPayToEmailContractData(
+    payToEmailSecret: Fr,
     senderAddress: AztecAddress,
     partialAddress: PartialAddress,
     artifact: ContractArtifact,
   ) {
-    const registerAccount = await this.wallet.pxe.registerAccount(escrowSecret, partialAddress)
+    const registerAccount = await this.wallet.pxe.registerAccount(payToEmailSecret, partialAddress)
     const registerSender = await this.wallet.pxe.registerSender(senderAddress)
 
-    const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
-    const escrowAddress = await computeAddress(escrowPublicKeys, partialAddress)
+    const payToEmailPublicKeys = (await deriveKeys(payToEmailSecret)).publicKeys
+    const payToEmailAddress = await computeAddress(payToEmailPublicKeys, partialAddress)
 
     // Register both contract instances and artifacts in a more concise way
-    await this.registerEscrowContractData(escrowAddress, artifact)
+    await this.registerPayToEmailContractData(payToEmailAddress, artifact)
 
     console.log("registerAccount: ", registerAccount)
     console.log("registerSender: ", registerSender)
     assert(registerAccount, "failed to register the account in the pxe")
     assert(registerSender, "failed to register the sender in the pxe")
 
-    return escrowAddress
+    return payToEmailAddress
   }
 
   /**
    * Helper method to register contract artifacts and instances
    */
-  private async registerEscrowContractData(
+  private async registerPayToEmailContractData(
     contractAddress: AztecAddress,
     artifact: ContractArtifact,
   ) {

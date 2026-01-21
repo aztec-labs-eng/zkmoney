@@ -10,7 +10,6 @@ import {
   JwtInput,
   encodeJwtInput,
 } from "../email/index.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import {
   TESTNET_TIMEOUT,
   EmailTransactionResult,
@@ -20,7 +19,7 @@ import { DEFAULT_CONTRACTS } from "./index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployOptions, SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
@@ -29,13 +28,13 @@ import { Fr } from "@aztec/aztec.js/fields"
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService extends ServiceContractBase {
-  private admin: BaseAccount
+  private admin: Account
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
 
   constructor(
     wallet: ObsidionWallet,
-    admin: BaseAccount,
+    admin: Account,
     backendUrl: string,
     googleClientId: string,
     networkId: string,
@@ -55,7 +54,7 @@ export class EmailRegistryService extends ServiceContractBase {
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
     options?: MethodOptions<{
       emailTxRequest?: TxExecutionRequest
     }>,
@@ -132,7 +131,7 @@ export class EmailRegistryService extends ServiceContractBase {
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
     options?: MethodOptions,
   ): Promise<EmailTransactionResult> {
     const emailRegistry = await this.getEmailRegistryContract()
@@ -167,7 +166,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
   public async removeEmail(
     email: string,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
     options?: MethodOptions,
   ): Promise<EmailRemoveTransactionResult> {
     this.emitInit()
@@ -192,7 +191,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
   public async removeEmailWithProof(
     input: JwtInput,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
     options?: MethodOptions,
   ): Promise<EmailRemoveTransactionResult> {
     const emailRegistry = await this.getEmailRegistryContract()
@@ -218,7 +217,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
   public async getRegisteredAddress(
     email: string,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
   ): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {

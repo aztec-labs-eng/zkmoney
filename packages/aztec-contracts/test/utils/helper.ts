@@ -15,6 +15,9 @@ import {
   NodeContractServiceStorage,
   TokenContract,
   CONTRACT_SERVICE_VERSION,
+  EcdsaK256ModuleContract,
+  EcdsaKAuthenticator,
+  ObsidionAccount,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
@@ -23,6 +26,7 @@ import { PXE } from "@aztec/pxe/server"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { Fr } from "@aztec/aztec.js/fields"
 dotenv.config()
 
 // Local imports
@@ -277,4 +281,34 @@ export function calculateTotalGates(profileResult: any): number {
   }
 
   return totalGates
+}
+
+
+export const deployEcdsaK256ModuleAndCreateObsidionAccount = async (
+  wallet: ObsidionWalletTest,
+  adminAddress: AztecAddress,
+): Promise<{obsidionAccount: ObsidionAccount, ecdsaAuthenticatorContract: EcdsaK256ModuleContract}> => {
+  const ecdsaArtifact = await ContractService.getInstance().getArtifactForContract(
+    "ecdsaK256Module",
+  )
+  const ecdsaAuthenticatorContract = (
+    await EcdsaK256ModuleContract.deploy(wallet, ecdsaArtifact)
+      .send({ from: adminAddress })
+      .wait()
+  ).contract
+
+  // Create a random signing key
+  const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+
+  // Create the authenticator provider
+  const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+    ecdsaAuthenticatorContract.address,
+    ecdsaSigningKey,
+  )
+
+  const secretKey = Fr.random()
+
+  const obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
+
+  return {obsidionAccount, ecdsaAuthenticatorContract}
 }

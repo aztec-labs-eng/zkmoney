@@ -24,10 +24,17 @@ export const createAsyncTransaction = <T, R>(
   // Chain the promises for the full result
   const promiseChain = initPromise.then(waitFn)
 
+  // Create txHash promise from initPromise
+  const txHashPromise = initPromise.then((result) => result.txHash)
+
+  // Mark txHash as handled to prevent unhandled rejection warnings
+  // when initPromise fails - the error will still be propagated through txPromise
+  txHashPromise.catch(() => {})
+
   // Return both promises
   return {
     txPromise: promiseChain,
-    txHash: initPromise.then((result) => result.txHash),
+    txHash: txHashPromise,
   }
 }
 

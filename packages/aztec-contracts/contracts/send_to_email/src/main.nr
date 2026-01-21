@@ -3,6 +3,10 @@
 mod notes;
 use dep::aztec::macros::aztec;
 
+// TODO: Porco
+// should we add unconstrained is_claimable() and is_refundable() functions?
+// which would help reduce time wasted in sending txs which will revert
+
 #[aztec]
 contract SendToEmail {
     use dep::aztec::{
@@ -174,7 +178,7 @@ contract SendToEmail {
     // Where u can claim back when time range is x.
     #[external("public")]
     fn check_timestamp() {
-        let allowed_time = 100;
+        let allowed_time = ALLOWED_TIME;
         let deposit_timestamp = self.storage.timestamp.read();
         let current_timestamp = self.context.timestamp();
 

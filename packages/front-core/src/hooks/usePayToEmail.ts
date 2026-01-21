@@ -23,7 +23,7 @@ export interface EmailPaymentResult {
   success: boolean
   error?: string
   txHash?: string
-  escrowSecret?: string
+  payToEmailSecret?: string
   senderAddress?: string
   partialAddress?: string
   tokenAddress?: string

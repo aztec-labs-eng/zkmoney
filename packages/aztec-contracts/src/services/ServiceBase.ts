@@ -10,10 +10,9 @@ import {
   DeployMethod,
   DeployOptions,
   SendInteractionOptions,
-  SentTx,
   SimulateInteractionOptions,
 } from "@aztec/aztec.js/contracts"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"
@@ -251,7 +250,7 @@ export abstract class ServiceContractBase extends ServiceBase {
   }
 
   protected async deployContract(
-    deployer: BaseAccount,
+    deployer: Account,
     args: any[],
     options?: DeployOptions,
   ): Promise<ContractBase | undefined> {
@@ -266,7 +265,7 @@ export abstract class ServiceContractBase extends ServiceBase {
   }
 
   private async deployContractInternal(
-    deployer: BaseAccount,
+    deployer: Account,
     args: any[],
     options?: DeployOptions,
   ): Promise<ContractBase | undefined> {

@@ -2,8 +2,7 @@ import { isValidBool, IdentityTransactionResult } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { DEFAULT_CONTRACTS } from "./index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -37,9 +36,9 @@ export interface ContractProofData {
 }
 
 export class IdentityRegistryService extends ServiceContractBase {
-  private admin: BaseAccount | undefined
+  private admin: Account | undefined
 
-  constructor(wallet: ObsidionWallet, admin?: BaseAccount, identityRegistryAddress?: AztecAddress) {
+  constructor(wallet: ObsidionWallet, admin?: Account, identityRegistryAddress?: AztecAddress) {
     super(DEFAULT_CONTRACTS.identityRegistry, wallet, identityRegistryAddress)
     this.admin = admin
   }
@@ -57,7 +56,7 @@ export class IdentityRegistryService extends ServiceContractBase {
   }
 
   public async addZkID(
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
     contractProofData: {
       vkey: bigint[]
       vkey_hash: bigint
@@ -82,9 +81,6 @@ export class IdentityRegistryService extends ServiceContractBase {
 
     const sendOptions: SendInteractionOptions =
       options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
-    if (account instanceof ObsidionAccount) {
-      sendOptions.from = account.getAddress()
-    }
 
     const initFn = async () => {
       const interaction = identityRegistry.methods.verify_zkID(
@@ -108,7 +104,7 @@ export class IdentityRegistryService extends ServiceContractBase {
   }
 
   public async removeZkIDWithProof(
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
     contractProofData: {
       vkey: bigint[]
       vkey_hash: bigint
@@ -125,9 +121,6 @@ export class IdentityRegistryService extends ServiceContractBase {
 
     const sendOptions: SendInteractionOptions =
       options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
-    if (account instanceof ObsidionAccount) {
-      sendOptions.from = account.getAddress()
-    }
 
     const newContractProofData = {
       vkey: contractProofData.vkey,
@@ -155,7 +148,7 @@ export class IdentityRegistryService extends ServiceContractBase {
   }
 
   public async removeZkIDWithAddress(
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
     options?: MethodOptions,
   ): Promise<IdentityTransactionResult> {
     this.emitInit()
@@ -181,7 +174,7 @@ export class IdentityRegistryService extends ServiceContractBase {
 
   public async getIsValidZkID(
     zk_id: bigint,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
     const zkIdField = Fr.fromString(zk_id.toString())
@@ -201,7 +194,7 @@ export class IdentityRegistryService extends ServiceContractBase {
 
   public async getZkIDFromAddress(
     address: AztecAddress,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
   ): Promise<bigint> {
     const identityRegistry = await this.getIdentityRegistryContract()
     try {
@@ -220,7 +213,7 @@ export class IdentityRegistryService extends ServiceContractBase {
 
   public async getAddressFromZkID(
     zk_id: bigint,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
   ): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistryContract()
     const zkIdField = Fr.fromString(zk_id.toString())
@@ -242,7 +235,7 @@ export class IdentityRegistryService extends ServiceContractBase {
 
   public async getIsValidAddress(
     address: AztecAddress,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
   ): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
     try {

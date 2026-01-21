@@ -7,7 +7,6 @@ import { formatUnits, parseUnits } from "viem"
 import { TESTNET_TIMEOUT, EMAIL_REGISTRY_URL, Visibility } from "../utils/index.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { DripperContract, TokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
@@ -58,7 +57,7 @@ export class TokenService extends ServiceBase {
   // CONSTRUCTOR
   // ============================================================
 
-  private constructor(public wallet: ObsidionWallet, public account: ObsidionAccount | Account) {
+  private constructor(public wallet: ObsidionWallet, public account: Account) {
     super()
     this.registerContracts()
   }
@@ -75,7 +74,7 @@ export class TokenService extends ServiceBase {
    */
   public static async create(
     wallet: ObsidionWallet,
-    account: ObsidionAccount | Account,
+    account: Account,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -118,7 +117,7 @@ export class TokenService extends ServiceBase {
 
   public async getBalances(
     tokens: Token[],
-    account?: ObsidionAccount | Account,
+    account?: Account,
     onlyPrivateOrPublic?: Visibility,
   ): Promise<Balances> {
     await this.ensureContractsRegistered()
@@ -168,7 +167,7 @@ export class TokenService extends ServiceBase {
   public async getPublicBalance(
     tokenAddress: AztecAddress,
     userAddress: AztecAddress,
-    userAccount: ObsidionAccount | Account = this.account,
+    userAccount: Account = this.account,
   ): Promise<bigint> {
     const tokenContract = await this.getTokenContract(tokenAddress)
     try {
@@ -201,7 +200,7 @@ export class TokenService extends ServiceBase {
   public async getPrivateBalance(
     tokenAddress: AztecAddress,
     userAddress: AztecAddress,
-    userAccount: ObsidionAccount | Account = this.account,
+    userAccount: Account = this.account,
   ): Promise<bigint> {
     console.log("getPrivateBalance...")
     try {
@@ -456,7 +455,7 @@ export class TokenService extends ServiceBase {
     amount: string,
     destinationView: Visibility,
     options?: MethodOptions<{
-      userAccount?: ObsidionAccount | Account
+      userAccount?: Account
     }>,
   ) {
     await this.ensureContractsRegistered()

@@ -12,7 +12,7 @@ import {
   TokenService,
   Visibility,
 } from "../../src/index.js"
-import { setupTest } from "../utils"
+import { deployEcdsaK256ModuleAndCreateObsidionAccount, setupTest } from "../utils"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
@@ -704,42 +704,12 @@ describe("TokenService", () => {
     let obsidionAccount: ObsidionAccount
     let obsidionAccountTokenService: TokenService
     let usdcContract: TokenContract
-    let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
 
     const tokenDecimalsnew = 6
 
     beforeAll(async () => {
-      const preartifact = await import(
-        "../../src/artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json"
-      )
-      const artifact = loadContractArtifact(preartifact as unknown as NoirCompiledContract)
-
-      // Deploy the authenticator contract first
-      ecdsaAuthenticatorContract = (
-        await EcdsaK256ModuleContract.deploy(wallet, artifact)
-          .send({
-            from: deployerAccount.getAddress(),
-            fee: { paymentMethod: sponsoredFeePaymentMethod },
-          })
-          .wait()
-      ).contract
-
-      console.log("ECDSA Authenticator: ", ecdsaAuthenticatorContract.address.toString())
-
-      // Create a random signing key
-      const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-
-      // Create the authenticator provider
-      const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-        ecdsaAuthenticatorContract.address,
-        ecdsaSigningKey,
-      )
-
-      // Create a random secret key and salt
-      const secretKey = Fr.random()
-      // Create the obsidion account wallet
-      // obsidionAccountService = new ObsidionAccountService(wallet)
-      obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
+      const {obsidionAccount: _obsidionAccount} = await deployEcdsaK256ModuleAndCreateObsidionAccount(wallet, deployerAccount.getAddress())
+      obsidionAccount = _obsidionAccount
 
       console.log("Obsidion Account: ", obsidionAccount.getAddress().toString())
 

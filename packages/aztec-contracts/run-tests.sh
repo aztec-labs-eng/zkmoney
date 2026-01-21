@@ -344,20 +344,16 @@ run_test "Webauthn Module Tests" "authenticators/webauthn.test.ts"
 
 # Run token service tests
 print_status "Running token service tests..."
-run_test "Token Service Tests" "tokenService/token.test.ts"
+run_test "Token Service Tests" "token/token.test.ts"
 
 print_status "Running dripper tests..."
-run_test "Dripper Tests" "tokenService/dripper.test.ts"
+run_test "Dripper Tests" "token/dripper.test.ts"
 
-# Run escrow tests
-print_status "Running escrow happy path tests..."
-run_test "Escrow Happy Path Tests" "escrow_account/escrow_ac_hp.test.ts"
+print_status "Running pay to email tests..."
+run_test "Pay to Email Tests" "payToEmail/payToEmail.test.ts"
 
-print_status "Running two PXE escrow tests..."
-run_test "Two PXE Escrow Tests" "escrow_account/escrow_ac_two_pxe.test.ts"
-
-print_status "Running pay to email service tests..."
-run_test "Pay to Email Service Tests" "escrow_account/paytoEmailService.test.ts"
+print_status "Running two PXE pay to email tests..."
+run_test "Two PXE Pay to Email Tests" "payToEmail/payToEmailTwoPXE.test.ts"
 
 # Run auto-shield tests
 print_status "Running auto-shield tests..."

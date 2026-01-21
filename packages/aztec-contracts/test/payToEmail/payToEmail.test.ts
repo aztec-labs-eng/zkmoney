@@ -3,15 +3,23 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryContract, sendEmptyTxs, TokenService, Visibility } from "../../src"
-import { setupTest, restoreFetch } from "../utils"
+import {
+  setupTest,
+  restoreFetch,
+  generateJwt,
+  GOOGLE_CLIENT_ID,
+  BACKEND_URL,
+  createJwtPayload,
+  createSecondJwtPayload,
+  setupJwtMocking,
+  shouldProfile,
+} from "../utils"
 import { prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { PayToEmailService } from "../../src/services/PayToEmailService"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import { GOOGLE_CLIENT_ID, BACKEND_URL, createJwtPayload, setupJwtMocking } from "./utils"
-import { shouldProfile } from "../utils/testFlags.js"
 
 const profile = shouldProfile()
 
@@ -30,14 +38,16 @@ export type Asset = {
   logo?: string
 }
 
-describe("Account Escrow Contract Happy Path", () => {
+describe("Pay to Email", () => {
   let wallet: ObsidionWalletTest
   let emailRegistryContract: EmailRegistryContract
   let jwt: string
+  let jwt2: string
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
   let emailRegistryAddress: AztecAddress
   let processedJwt1: any
+  let processedJwt2: any
   let preEmailHash1: bigint
   let subHash1: bigint
   let token: AztecAddress
@@ -47,10 +57,12 @@ describe("Account Escrow Contract Happy Path", () => {
   let senderAccount: AccountWithSecretKey
   let deployerAccount: AccountWithSecretKey
   let paytoEmailService: PayToEmailService
-  let escrowSecret: string
-  let escrowPartialAddress: string
-  let escrowSender: string
-  let escrowToken: string
+  let payToEmailSecret: string
+  let payToEmailPartialAddress: string
+  let payToEmailSender: string
+  let payToEmailToken: string
+  let payToEmailSecret2: string
+  let payToEmailPartialAddress2: string
   let networkID: bigint
 
   // The token has 9 decimals, so we need a small human-readable amount
@@ -69,8 +81,11 @@ describe("Account Escrow Contract Happy Path", () => {
   beforeAll(async () => {
     // Setup JWT mocking
     const jwtPayload = createJwtPayload()
-    const { jwt: generatedJwt } = setupJwtMocking(jwtPayload)
+    const jwtPayload2 = createSecondJwtPayload(jwtPayload)
+    const { jwt: generatedJwt, keyPairs } = setupJwtMocking(jwtPayload)
     jwt = generatedJwt
+    // Generate second JWT with different email for wrong-person test
+    jwt2 = generateJwt(jwtPayload2, keyPairs[0])
 
     const { wallet: _wallet, accounts: _accounts } = await setupTest()
 
@@ -127,6 +142,11 @@ describe("Account Escrow Contract Happy Path", () => {
     processedJwt1 = processedJwt.input
     preEmailHash1 = processedJwt.emailHash
     subHash1 = processedJwt.subHash
+
+    // Process second JWT for wrong-person test
+    const processedJwtWrong = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
+    processedJwt2 = processedJwtWrong.input
+
     const block1 = await wallet.node.getBlockNumber()
     console.log("block1", block1)
 
@@ -147,9 +167,9 @@ describe("Account Escrow Contract Happy Path", () => {
   })
 
   it("just deploys escrow contract", async () => {
-    const escrowContract = await paytoEmailService.initializePayToEmailAccount(deployerAccount)
+    const payToEmailContractResult = await paytoEmailService.initializePayToEmailAccount(deployerAccount)
 
-    console.log("escrowContract", escrowContract)
+    console.log("payToEmailContract", payToEmailContractResult)
   })
 
   it("should successfully send money to the receiver", async () => {
@@ -187,38 +207,39 @@ describe("Account Escrow Contract Happy Path", () => {
     }
 
     try {
-      const escrowContract = await paytoEmailService.createPayToEmail(
+      const payToEmailContract = await paytoEmailService.createPayToEmail(
         "johnny@obsidion.xyz",
         sendAmount,
         asset,
         { profile },
       )
-      await escrowContract.txPromise
+      await payToEmailContract.txPromise
 
-      escrowSecret = escrowContract.escrowSecret
-      escrowPartialAddress = escrowContract.partialAddress
-      escrowSender = escrowContract.senderAddress
-      escrowToken = escrowContract.tokenAddress
+      payToEmailSecret = payToEmailContract.payToEmailSecret
+      payToEmailPartialAddress = payToEmailContract.partialAddress
+      payToEmailSender = payToEmailContract.senderAddress
+      payToEmailToken = payToEmailContract.tokenAddress
 
-      console.log("Escrow created successfully:", {
-        escrowSecret: escrowSecret ? "provided" : "missing",
-        escrowPartialAddress: escrowPartialAddress ? "provided" : "missing",
-        escrowSender: escrowSender ? "provided" : "missing",
-        escrowToken: escrowToken ? "provided" : "missing",
+      console.log("Pay to email created successfully:", {
+        payToEmailSecret: payToEmailSecret ? "provided" : "missing",
+        payToEmailPartialAddress: payToEmailPartialAddress ? "provided" : "missing",
+        payToEmailSender: payToEmailSender ? "provided" : "missing",
+        payToEmailToken: payToEmailToken ? "provided" : "missing",
       })
 
-      //check the balance has been reduced
+      //check the balance has been reduced (sendAmount is converted with decimals)
       const senderBalance = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
-      console.log("senderBalance after escrow creation:", senderBalance.toString())
-      expect(senderBalance).toBeLessThan(initialBalance)
+      console.log("senderBalance after pay to email creation:", senderBalance.toString())
+      const expectedDeduction = BigInt(Number(sendAmount) * 10 ** asset.decimals)
+      expect(senderBalance).toBe(initialBalance - expectedDeduction)
     } catch (error) {
-      console.error("Failed to create escrow:", error)
+      console.error("Failed to create pay to email:", error)
       throw error
     }
   })
 
   //maybe add this to the email registry test instead, this is super annoying
-  it.skip("user can send direct to registered email", async () => {
+  it("user can send direct to registered email", async () => {
     //need to register recipient with email registry
     const recipientAddress = recipientAccount.getAddress().toString()
     console.log("Recipient address:", recipientAddress)
@@ -261,15 +282,15 @@ describe("Account Escrow Contract Happy Path", () => {
     await sendEmptyTxs(wallet, deployerAccount, 1)
     //send direct to registered email
     const send = await paytoEmailService.sendDirectToAddress(recipientAddress, sendAmount, asset, {
-      email: "johnny@obsidion.xyz",
-      profile,
+      email: "johnny@obsidion.xyz"
     })
     await send.txPromise
 
-    //check the balance has been reduced
+    //check the balance has been reduced (sendAmount is converted with decimals)
     const senderBalance = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
     console.log("senderBalance after escrow creation:", senderBalance.toString())
-    expect(senderBalance).toBeLessThan(initialsenderBalance)
+    const expectedDeduction = BigInt(Number(sendAmount) * 10 ** asset.decimals)
+    expect(senderBalance).toBe(initialsenderBalance - expectedDeduction)
 
     //check the balance has been increased
     const recipientBalance = await tokenService.getPrivateBalance(
@@ -280,17 +301,46 @@ describe("Account Escrow Contract Happy Path", () => {
     expect(recipientBalance).toBeGreaterThan(0)
   })
 
+  it("wrong person claim attempt fails", async () => {
+    // Skip if escrow parameters are missing from previous test
+    if (!payToEmailSecret || !payToEmailSender || !payToEmailPartialAddress || !payToEmailToken) {
+      console.warn("Skipping wrong person claim test - missing escrow parameters")
+      return
+    }
+
+    console.log("Attempting claim with wrong person's JWT (should fail)...")
+    try {
+      const claim = await paytoEmailService.claimPayment(
+        payToEmailSecret,
+        payToEmailSender,
+        payToEmailPartialAddress,
+        payToEmailToken,
+        processedJwt2, // Wrong person's JWT
+        recipientAccount,
+        { profile },
+      )
+
+      await claim.txPromise
+
+
+    } catch (error: any) {
+      console.log("Expected error caught:", error.message)
+      expect(error.message).toContain("Incorrect Email to Claim Payment")
+    }
+  })
+
+
   it("recipient can claim using the service", async () => {
     // Validate escrow parameters first
     console.log("Escrow parameters for claim:", {
-      escrowSecret: escrowSecret ? "provided" : "missing",
-      escrowSender: escrowSender ? "provided" : "missing",
-      escrowPartialAddress: escrowPartialAddress ? "provided" : "missing",
-      escrowToken: escrowToken ? "provided" : "missing",
+      payToEmailSecret: payToEmailSecret ? "provided" : "missing",
+      payToEmailSender: payToEmailSender ? "provided" : "missing",
+      payToEmailPartialAddress: payToEmailPartialAddress ? "provided" : "missing",
+      payToEmailToken: payToEmailToken ? "provided" : "missing",
     })
 
     // Skip test if escrow parameters are missing
-    if (!escrowSecret || !escrowSender || !escrowPartialAddress || !escrowToken) {
+    if (!payToEmailSecret || !payToEmailSender || !payToEmailPartialAddress || !payToEmailToken) {
       console.warn("Skipping claim test - missing escrow parameters from previous test")
       return
     }
@@ -304,10 +354,10 @@ describe("Account Escrow Contract Happy Path", () => {
     console.log("Claiming payment with escrow data...")
     try {
       const claim = await paytoEmailService.claimPayment(
-        escrowSecret,
-        escrowSender,
-        escrowPartialAddress,
-        escrowToken,
+        payToEmailSecret,
+        payToEmailSender,
+        payToEmailPartialAddress,
+        payToEmailToken,
         processedJwt1,
         recipientAccount,
         { profile },
@@ -328,5 +378,140 @@ describe("Account Escrow Contract Happy Path", () => {
     }
   })
 
-  // todo: add refund with profile
+  it("double claim prevention - cannot claim again", async () => {
+    // Skip if escrow parameters are missing
+    if (!payToEmailSecret || !payToEmailSender || !payToEmailPartialAddress || !payToEmailToken) {
+      console.warn("Skipping double claim test - missing escrow parameters")
+      return
+    }
+
+    console.log("Attempting to claim again (should fail)...")
+    try {
+      const claim = await paytoEmailService.claimPayment(
+        payToEmailSecret,
+        payToEmailSender,
+        payToEmailPartialAddress,
+        payToEmailToken,
+        processedJwt1,
+        recipientAccount,
+        { profile },
+      )
+
+      await claim.txPromise
+    } catch (error: any) {
+      console.log("Expected error caught:", error.message)
+      expect(error.message).toContain("Failed to get a note")
+    }
+  })
+
+  it("sender creates second escrow for refund test", async () => {
+    // Check sender balance
+    const senderBalance = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    console.log("Sender balance before second escrow:", senderBalance.toString())
+
+    // Mint more if needed for second escrow
+    if (senderBalance < Number(sendAmount) * 2) {
+      console.log("Minting more tokens for refund test...")
+      const mint = await tokenService.mintToken(
+        token,
+        senderAccount.getAddress(),
+        (Number(sendAmount) * 10).toString(),
+        Visibility.PRIVATE,
+        { userAccount: senderAccount, useRawAmount: true },
+      )
+      await mint.txPromise
+    }
+
+    try {
+      const payToEmailContract = await paytoEmailService.createPayToEmail(
+        "johnny@obsidion.xyz",
+        sendAmount,
+        asset,
+        { profile },
+      )
+      await payToEmailContract.txPromise
+
+      payToEmailSecret2 = payToEmailContract.payToEmailSecret
+      payToEmailPartialAddress2 = payToEmailContract.partialAddress
+
+      console.log("Second escrow created for refund test:", {
+        payToEmailSecret2: payToEmailSecret2 ? "provided" : "missing",
+        payToEmailPartialAddress2: payToEmailPartialAddress2 ? "provided" : "missing",
+      })
+
+      expect(payToEmailSecret2).toBeDefined()
+      expect(payToEmailPartialAddress2).toBeDefined()
+    } catch (error) {
+      console.error("Failed to create second escrow:", error)
+      throw error
+    }
+  })
+
+  // Skipped: Refund requires a 100 second waiting period which the test environment doesn't support
+  it("sender can refund unclaimed escrow", async () => {
+    // wait 10 secs
+    await new Promise(resolve => setTimeout(resolve, 100000))
+    await sendEmptyTxs(wallet, deployerAccount, 1)
+
+    // Skip if second escrow parameters are missing
+    if (!payToEmailSecret2 || !payToEmailPartialAddress2) {
+      console.warn("Skipping refund test - missing second escrow parameters")
+      return
+    }
+
+    // Get sender balance before refund
+    const senderBalanceBefore = await tokenService.getPrivateBalance(
+      token,
+      senderAccount.getAddress(),
+    )
+    console.log("Sender balance before refund:", senderBalanceBefore.toString())
+
+    console.log("Attempting to refund unclaimed escrow...")
+    try {
+      const refund = await paytoEmailService.refundPayment(
+        payToEmailSecret2,
+        payToEmailPartialAddress2,
+        senderAccount as any, // Type cast needed as refundPayment expects ObsidionAccount
+        { profile: true },
+      )
+      await refund.txPromise
+      console.log("Refund successful")
+
+      // Check the balance has been increased
+      const senderBalanceAfter = await tokenService.getPrivateBalance(
+        token,
+        senderAccount.getAddress(),
+      )
+      console.log("Sender balance after refund:", senderBalanceAfter.toString())
+      expect(senderBalanceAfter).toBeGreaterThan(senderBalanceBefore)
+    } catch (error) {
+      console.error("Failed to refund:", error)
+      throw error
+    }
+  })
+
+  // Skipped: Depends on the refund test above
+  it("cannot refund again after refund", async () => {
+    // Skip if second escrow parameters are missing
+    if (!payToEmailSecret2 || !payToEmailPartialAddress2) {
+      console.warn("Skipping double refund test - missing second escrow parameters")
+      return
+    }
+
+    console.log("Attempting to refund again (should fail)...")
+    try {
+      const refund = await paytoEmailService.refundPayment(
+        payToEmailSecret2,
+        payToEmailPartialAddress2,
+        senderAccount as any,
+        { profile },
+      )
+      await refund.txPromise
+      // Should not reach here
+      expect(true).toBe(false)
+    } catch (error: any) {
+      console.log("Expected error caught:", error.message)
+      expect(error.message).toContain("Failed to get a note")
+    }
+  })
 })

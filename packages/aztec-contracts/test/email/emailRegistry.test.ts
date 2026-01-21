@@ -1,13 +1,16 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import path from "path"
 import {
-  setupFetchInterceptor,
   restoreFetch,
-  generateJwks,
-  generateJwt,
-  loadKeyPairs,
   setupTest,
+  GOOGLE_CLIENT_ID,
+  BACKEND_URL,
+  createJwtPayload,
+  createSecondJwtPayload,
+  createThirdJwtPayload,
+  setupJwtMocking,
+  generateMultipleJwts,
+  shouldProfile,
 } from "../utils"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -24,7 +27,6 @@ import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { shouldProfile } from "../utils/testFlags.js"
 
 const profile = shouldProfile()
 
@@ -64,10 +66,6 @@ const expectEmailRegistrationToFail = async (
   }
 }
 
-const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
-const BACKEND_URL = "http://localhost:5010/email"
-
 // pnpm test test/email/emailRegistry.test.ts
 
 describe("EmailRegistryContract", () => {
@@ -91,78 +89,36 @@ describe("EmailRegistryContract", () => {
   let subHash1: bigint
   let subHash2: bigint
   let subHash3: bigint
-  let deployedAccount: BaseAccount
-  let deployedAddress: AztecAddress
   let calculatedSubHash1: string
-  let subHashBigInt1: bigint
-  let calculatedSubHash2: string
-  let subHashBigInt2: bigint
-  let calculatedSubHash3: string
-  let subHashBigInt3: bigint
-  let wallets: ObsidionAccount[]
   let contractService: ContractService
   let node: AztecNode
   let email1: string
   let email2: string
 
   beforeAll(async () => {
-    // JWT to sign
+    // Create JWT payloads using shared utilities
+    const jwtPayload1 = createJwtPayload()
+    const jwtPayload2 = createSecondJwtPayload(jwtPayload1)
+    // jwtPayload2 needs additional overrides for the specific test case (different issuer/iat)
     const now = Math.floor(Date.now() / 1000)
-    const jwtPayload1 = {
-      iat: now,
-      exp: now + 86400,
-      azp: "123456789-abc123.apps.googleusercontent.com",
-      picture: "https://obsidion.xyz/obsidion-logo.png",
-      jti: "abcdef123456789abcdef123456789abcdef1234",
-      iss: "https://accounts.google.com",
-      email_verified: true,
-      sub: "123456789",
-      aud: GOOGLE_CLIENT_ID,
-      email: "johnny@obsidion.xyz",
-      name: "Johnny Silverhand",
-      family_name: "Silverhand",
-      given_name: "Johnny",
-      nonce: "42",
-    }
-    const jwtPayload2 = {
-      ...jwtPayload1,
-      nonce: "69",
-      email: "goober@gmail.com",
-      name: "Goober",
-      family_name: "Goober",
-      given_name: "Goober",
-      sub: "123457890",
-      aud: GOOGLE_CLIENT_ID,
+    const jwtPayload2WithOverrides = {
+      ...jwtPayload2,
       iat: now - 1000000,
-      exp: now + 86400,
       iss: "https://accounts.googles.com",
-      email_verified: true,
-      picture: "https://obsidion.xyz/obsidion-logo.png",
-      jti: "abcdef123456789abcdef123456789abcdef1234",
     }
-    const jwtPayload3 = {
-      ...jwtPayload1,
-      nonce: "69",
-      email: "goober@gmail.com",
-    }
+    const jwtPayload3 = createThirdJwtPayload(jwtPayload1)
 
-    // Load keypairs and JWKS
-    const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
-    const keyPairs = loadKeyPairs(keyFilePath)
-    const jwks = generateJwks(keyPairs)
-    // Use the first key pair for signing
-    const signingKeyPair = keyPairs[0]
-    // Generate JWT tokens
-    jwt = generateJwt(jwtPayload1, signingKeyPair)
-    jwt2 = generateJwt(jwtPayload2, signingKeyPair)
-    jwt3 = generateJwt(jwtPayload3, signingKeyPair)
+    // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google certs)
+    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1)
+    jwt = jwt1
 
-    // Set up the fetch interceptor to intercept the google certs request
-    setupFetchInterceptor({
-      shouldIntercept: (url) => url === "https://www.googleapis.com/oauth2/v3/certs",
-      mockResponse: jwks,
-      statusCode: 200,
-    })
+    // Generate additional JWTs with the same signing key
+    const [generatedJwt2, generatedJwt3] = generateMultipleJwts(
+      [jwtPayload2WithOverrides, jwtPayload3],
+      keyPairs,
+    )
+    jwt2 = generatedJwt2
+    jwt3 = generatedJwt3
 
     const {
       node: _node,
@@ -211,11 +167,6 @@ describe("EmailRegistryContract", () => {
     subHash3 = processedJwt3Result.subHash
 
     calculatedSubHash1 = subHash1.toString()
-    subHashBigInt1 = BigInt(subHash1)
-    calculatedSubHash2 = subHash2.toString()
-    subHashBigInt2 = BigInt(subHash2)
-    calculatedSubHash3 = subHash3.toString()
-    subHashBigInt3 = BigInt(subHash3)
   })
 
   // Restore the original fetch after all tests
