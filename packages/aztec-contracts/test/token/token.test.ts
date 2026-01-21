@@ -1,13 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { formatUnits, parseUnits } from "viem"
 import {
-  EcdsaKAuthenticator,
   ObsidionAccount,
-  EcdsaK256ModuleContract,
   TokenContract,
   TokenService,
   Visibility,
@@ -15,8 +12,6 @@ import {
 import { deployEcdsaK256ModuleAndCreateObsidionAccount, setupTest } from "../utils"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { shouldProfile } from "../utils/testFlags.js"
 
 const profile = shouldProfile()

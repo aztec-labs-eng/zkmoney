@@ -1,6 +1,7 @@
 import {
   CompleteAddress,
   ContractInstanceWithAddress,
+  getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import {
@@ -76,7 +77,6 @@ export class ObsidionAccountContractManager {
     // We use the current artifact for currentContractClassId (for upgrades)
     // but the address is already correct from the stored completeAddress
     const artifact = await manager.getContractArtifact()
-    const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
     const contractClass = await getContractClassFromArtifact(artifact)
 
     manager.instance = {

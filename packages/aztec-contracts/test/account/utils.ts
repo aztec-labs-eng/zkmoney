@@ -7,7 +7,7 @@ import {
   EcdsaK256ModuleContract,
   ObsidionAccountContract,
 } from "../../src"
-import { ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion/index.js"
+import { EcdsaKAuthenticator, ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion/index.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
@@ -34,6 +34,15 @@ export async function createAuthenticator(ecdsaK256Service: EcdsaK256Authenticat
     throw new Error("Failed to create authenticator")
   }
   return authenticator
+}
+
+/**
+ * Create an authenticator with a specific contract address.
+ * Useful for testing enable_module flow when switching to a new module contract.
+ */
+export function createAuthenticatorWithAddress(moduleAddress: AztecAddress) {
+  const authKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+  return new EcdsaKAuthenticator(moduleAddress, authKey)
 }
 
 export async function deployAccountWithFeePayload(

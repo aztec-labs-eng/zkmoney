@@ -119,3 +119,8 @@ export type RecoveryTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
   txHash: Promise<string>
 }
+
+export type AccountTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}

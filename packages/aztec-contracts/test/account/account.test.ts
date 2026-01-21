@@ -28,6 +28,7 @@ import { AUTH_TYPE } from "../../src/utils/types.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   createAuthenticator,
+  createAuthenticatorWithAddress,
   deployDepositContract,
   deployEcdsaAuthenticatorContract,
 } from "./utils"
@@ -243,14 +244,17 @@ describe("Authenticator switching after setup", () => {
   )
 
   it(
-    "should switch to new authenticator (enables + installs)",
+    "should switch to new key on same module (install only)",
     async () => {
-      // Switch to second authenticator - should enable and install pubkey
-      const txHash = await obsidionAccount.switchAuthenticator(secondAuthenticator)
+      // Switch to second authenticator - same module is already enabled, only installs new pubkey
+      const result = await obsidionAccount.switchAuthenticator(secondAuthenticator, {profile: true})
 
       // A tx should have been sent for enable + install
-      expect(txHash).toBeDefined()
-      console.log("Switch authenticator tx hash:", txHash?.toString())
+      expect(result).toBeDefined()
+      console.log("Switch authenticator tx hash:", (await result!.txHash).toString())
+
+      // Wait for the transaction to complete before checking state
+      await result!.txPromise
 
       // Verify authenticator is now enabled
       const authStatus = await obsidionAccount.getModuleStatus(secondAuthenticator.getAddress())
@@ -292,12 +296,93 @@ describe("Authenticator switching after setup", () => {
     "should switch back to original authenticator (no enable/install needed)",
     async () => {
       // Switch back to original authenticator
-      const txHash = await obsidionAccount.switchAuthenticator(ecdsaAuthWitnessProvider)
+      const result = await obsidionAccount.switchAuthenticator(ecdsaAuthWitnessProvider)
 
-      // No tx should be needed since already enabled and installed
-      // (though implementation might still check)
+      expect(result).toBeUndefined()
 
       // Verify we can still send tx
+      const method = tokenContract.methods.transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
+
+      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
+      expect(tx.status).toBe(TxStatus.SUCCESS)
+    },
+    TIMEOUT,
+  )
+})
+
+// ============================================================================
+// Switching to a new authenticator module (enable_module + install)
+// ============================================================================
+describe("Switching to new authenticator module", () => {
+  let secondModuleContract: EcdsaK256ModuleContract
+  let authenticatorWithNewModule: ObsidionAuthenticatorInterface
+
+  it(
+    "should deploy second authenticator module contract",
+    async () => {
+      // Deploy a completely new module contract (different address)
+      secondModuleContract = await deployEcdsaAuthenticatorContract(ecdsaK256Service)
+
+      console.log("Second module contract:", secondModuleContract.address.toString())
+      console.log("First module contract:", ecdsaAuthenticatorContract.address.toString())
+
+      // Verify it's a different address
+      expect(secondModuleContract.address.toString()).not.toEqual(
+        ecdsaAuthenticatorContract.address.toString(),
+      )
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "should switch to new module (enable_module + install)",
+    async () => {
+      // Create authenticator with the NEW module contract address
+      authenticatorWithNewModule = createAuthenticatorWithAddress(secondModuleContract.address)
+
+      // Verify the new module is NOT yet enabled
+      const moduleStatusBefore = await obsidionAccount.getModuleStatus(secondModuleContract.address)
+      expect(moduleStatusBefore).toBe(false)
+
+      // Switch to new module - should trigger both enable_module AND install
+      const result = await obsidionAccount.switchAuthenticator(authenticatorWithNewModule, {
+        profile: true,
+      })
+
+      // A tx should have been sent
+      expect(result).toBeDefined()
+      console.log("Switch to new module tx hash:", (await result!.txHash).toString())
+
+      // Wait for the transaction to complete
+      await result!.txPromise
+
+      // Verify the new module is now enabled
+      const moduleStatusAfter = await obsidionAccount.getModuleStatus(secondModuleContract.address)
+      expect(moduleStatusAfter).toBe(true)
+
+      // Verify pubkey is installed on the new module
+      const [pubkeyX, pubkeyY] = await authenticatorWithNewModule.getPubkeys()
+      const installedIndex = await ecdsaK256Service.getPubkeyIndex(
+        obsidionAccount.getAddress(),
+        pubkeyX,
+        pubkeyY,
+        secondModuleContract.address,
+      )
+      console.log("installedIndex on new module:", installedIndex)
+      expect(installedIndex).toBeDefined()
+      expect(installedIndex! >= 0n).toBe(true)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "should send tx with new module authenticator",
+    async () => {
       const method = tokenContract.methods.transfer_private_to_private(
         obsidionAccount.getAddress(),
         await AztecAddress.random(),
@@ -435,7 +520,7 @@ describe("Authwit flow - setup entrypoint", () => {
     "should switch to normal mode after authwit setup",
     async () => {
       // Switch authenticator to detect initialized state
-      await authwitAccount.switchAuthenticator(authwitAuthenticator)
+      await authwitAccount.switchAuthenticator(authwitAuthenticator, {profile: true})
 
       // Verify account is now initialized and pubkey index is set
       const isInitialized = await authwitAccount.getIsInitializedCached()
