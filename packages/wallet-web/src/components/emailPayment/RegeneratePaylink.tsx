@@ -18,7 +18,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
   // Generate payment link from transaction data
   const generatePaylink = async () => {
     if (
-      !transaction.escrowSecret ||
+      !transaction.payToEmailSecret ||
       !transaction.obsidionAccountAddress ||
       !transaction.partialAddress
     ) {
@@ -31,7 +31,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
 
     // Create URL parameters
     const params = new URLSearchParams()
-    params.append("secret", transaction.escrowSecret)
+    params.append("secret", transaction.payToEmailSecret)
     params.append("sender", transaction.obsidionAccountAddress)
     params.append("partial", transaction.partialAddress)
     const queryString = params.toString()
@@ -51,8 +51,8 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
             tx.txHash === transaction.txHash &&
             "emailPaymentAction" in tx &&
             tx.emailPaymentAction === transaction.emailPaymentAction &&
-            "escrowSecret" in tx &&
-            tx.escrowSecret === transaction.escrowSecret,
+            "payToEmailSecret" in tx &&
+            tx.payToEmailSecret === transaction.payToEmailSecret,
         )
 
         if (txIndex >= 0) {
@@ -76,7 +76,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
   useEffect(() => {
     if (
       !generatedPaylink &&
-      transaction.escrowSecret &&
+      transaction.payToEmailSecret &&
       transaction.obsidionAccountAddress &&
       transaction.partialAddress
     ) {
@@ -125,7 +125,7 @@ export function RegeneratePaylink({ transaction, onClose }: RegeneratePaymentPro
 
   // Check if transaction has all required data for regenerating a link
   const canRegenerateLink = !!(
-    transaction.escrowSecret &&
+    transaction.payToEmailSecret &&
     transaction.obsidionAccountAddress &&
     transaction.partialAddress
   )

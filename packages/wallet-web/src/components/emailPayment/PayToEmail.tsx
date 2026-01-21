@@ -44,7 +44,7 @@ export function PayToEmail() {
 
   // Group escrow-related state
   const [escrowData, setEscrowData] = useState<EscrowData>({
-    escrowSecret: null,
+    payToEmailSecret: null,
     obsidionAccountAddress: null,
     partialAddress: "",
     tokenAddress: null,
@@ -261,7 +261,7 @@ export function PayToEmail() {
       recipient: { label: "", value: "" },
     })
     setEscrowData({
-      escrowSecret: null,
+      payToEmailSecret: null,
       obsidionAccountAddress: null,
       partialAddress: "",
       tokenAddress: null,
@@ -371,14 +371,14 @@ export function PayToEmail() {
       }
       // Handle escrow process for unregistered email
       else if (
-        result.escrowSecret &&
+        result.payToEmailSecret &&
         result.senderAddress &&
         result.partialAddress &&
         result.tokenAddress
       ) {
         // Store escrow details for UI display
         setEscrowData({
-          escrowSecret: result.escrowSecret,
+          payToEmailSecret: result.payToEmailSecret,
           obsidionAccountAddress: result.senderAddress,
           partialAddress: result.partialAddress,
           tokenAddress: result.tokenAddress,
@@ -412,7 +412,7 @@ export function PayToEmail() {
       console.error("Failed to send payment:", err)
       setError("Failed to send payment. Please try again.")
       setEscrowData({
-        escrowSecret: null,
+        payToEmailSecret: null,
         obsidionAccountAddress: null,
         partialAddress: "",
         tokenAddress: null,
@@ -567,7 +567,7 @@ export function PayToEmail() {
           </div>
 
           {/* Only show payment link if we used the escrow flow */}
-          {escrowData.escrowSecret && (
+          {escrowData.payToEmailSecret && (
             <div className="bg-purple-50 dark:bg-blue-900/30 rounded-lg p-5 border border-purple-200 dark:border-blue-800 transition-all duration-200 hover:shadow-md">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-medium text-gray-800 dark:text-gray-200 flex items-center">

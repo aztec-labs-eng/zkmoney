@@ -27,7 +27,7 @@ export function ClaimFromEmail() {
   const [email, setEmail] = useState("")
   const [emailVerified, setEmailVerified] = useState(false)
   const [step, setStep] = useState("verify")
-  const [escrowSecret, setEscrowSecret] = useState("")
+  const [payToEmailSecret, setEscrowSecret] = useState("")
   const [senderAddress, setSenderAddress] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -205,7 +205,7 @@ export function ClaimFromEmail() {
       return
     }
 
-    if (!escrowSecret) {
+    if (!payToEmailSecret) {
       setError("Please enter the email claim secret")
       return
     }
@@ -242,7 +242,7 @@ export function ClaimFromEmail() {
     try {
       // Use the enhanced hook's claimPayment function
       const result = await claimPayment(
-        escrowSecret,
+        payToEmailSecret,
         senderAddress,
         partialAddress,
         tokenAddress,
@@ -393,7 +393,7 @@ export function ClaimFromEmail() {
             </div>
           )}
 
-          {!escrowSecret && !partialAddress && !senderAddress && (
+          {!payToEmailSecret && !partialAddress && !senderAddress && (
             <div className="space-y-2">
               <label className="text-sm font-bold text-gray-500 dark:text-gray-400">
                 Or paste claim link here or in the url
@@ -566,7 +566,7 @@ export function ClaimFromEmail() {
               disabled={
                 loading ||
                 isProcessing ||
-                !escrowSecret ||
+                !payToEmailSecret ||
                 !senderAddress ||
                 !partialAddress ||
                 !payToEmailService ||
@@ -577,7 +577,7 @@ export function ClaimFromEmail() {
                 "w-full px-4 py-3 flex items-center justify-center rounded-md transition-all duration-200",
                 loading ||
                   isProcessing ||
-                  !escrowSecret ||
+                  !payToEmailSecret ||
                   !senderAddress ||
                   !partialAddress ||
                   !payToEmailService ||
