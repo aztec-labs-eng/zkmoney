@@ -90,6 +90,10 @@ export class WebAuthnAuthenticator extends ObsidionAuthenticatorBase {
       },
     }
 
+    console.log("webauthnParams: ", webauthnParams)
+    console.log("authKey.credentialId: ", authKey.credentialId)
+    console.log("authKey.publicKey: ", authKey.publicKey.toString("hex"))
+
     const webauthnAccount = viemAa.toWebAuthnAccount(webauthnParams)
     const sig = await webauthnAccount.sign({ hash: messageHash.toString() })
     console.log("sig", sig)
@@ -121,6 +125,11 @@ export class WebAuthnAuthenticator extends ObsidionAuthenticatorBase {
 
     // Pad to MAX_WITNESS_LEN
     const witness = padWitness(baseWitness)
+
+    console.log(
+      "witness: ",
+      witness.map((w) => w.toString()),
+    )
 
     return new AuthWitness(messageHash, witness)
   }

@@ -145,8 +145,9 @@ export const AccountCreateModalProvider = ({ children }: { children: ReactNode }
           preEmailHash,
           subHash,
           obsidionAccount,
-          undefined,
-          emailTxRequest,
+          {
+            emailTxRequest,
+          },
         )
 
         const txHash = await resultPromise.txHash

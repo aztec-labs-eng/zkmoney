@@ -232,14 +232,12 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
                   preEmailHash,
                   subHash,
                   obsidionAccount,
-                  await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
                 )
               : await emailRegistryService.registerEmail(
                   input,
                   preEmailHash,
                   subHash,
                   obsidionAccount,
-                  await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
                 )
 
           // Create transaction record and update hash

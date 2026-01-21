@@ -265,6 +265,36 @@ export class WebAuthnAuthenticatorService
     }
   }
 
+  /**
+   * Get the next available pubkey index from the authenticator module.
+   * Scans indices 0-30 and returns the first uninitialized slot.
+   *
+   * After nuke-lazy refactor: starts from 0 (was 1 when index 0 was reserved).
+   *
+   * @param accountAddress - The account address for which to get the pubkey index
+   * @param authenticatorAddress - Optional: defaults to service's current module address
+   * @returns The next available pubkey index (>= 0)
+   */
+  public async getPublicKeys(
+    accountAddress: AztecAddress,
+    pubkeyIndex: bigint,
+    authenticatorAddress?: AztecAddress,
+  ): Promise<{ x: bigint[]; y: bigint[] }> {
+    try {
+      const contract = await this.getModuleContract(authenticatorAddress)
+
+      const result = await contract.methods.get_pubkey_note(accountAddress, pubkeyIndex).simulate({
+        from: accountAddress,
+      })
+
+      return { x: result.x, y: result.y }
+    } catch (error) {
+      console.error("Error getting latest pubkey index via WebAuthn service:", error)
+      // Default to 0 if query fails
+      return { x: [], y: [] }
+    }
+  }
+
   // ========================
   // Contract Call Methods
   // ========================

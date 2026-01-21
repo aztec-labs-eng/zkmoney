@@ -275,7 +275,6 @@ export abstract class ServiceContractBase extends ServiceBase {
     try {
       const artifact = await this.contractService.getArtifactForContract(this.contractName)
 
-      console.log("options", options)
       const defaultOptions = options
         ? options
         : await this.wallet.getDefaultSendOptions(deployer.getAddress())

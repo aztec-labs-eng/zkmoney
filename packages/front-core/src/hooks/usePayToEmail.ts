@@ -228,8 +228,10 @@ export const usePayToEmail = () => {
           registeredAddress,
           amount,
           selectedAsset,
-          email,
-          await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+          {
+            email,
+            sendOptions: await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+          },
         )
 
         // Get transaction hash and update the existing transaction record
