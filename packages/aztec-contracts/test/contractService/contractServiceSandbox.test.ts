@@ -78,14 +78,14 @@ describe("Contract Service Sandbox Integration", () => {
     // Load contract addresses from registry (including sponsorFPC)
     await contractService.fetchAddressesForRegistry()
 
-    // Set sponsorFPC address so wallet.getDefaultPaymentOptions() can use it
+    // Set sponsorFPC address so wallet.getDefaultSendOptions() can use it
     const sponsorFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
     if (sponsorFPCAddress) {
       await contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsorFPCAddress)
       console.log("  - Using sponsor FPC for payments:", sponsorFPCAddress.toString())
     }
 
-    // Initialize FPCService for wallet.getDefaultPaymentOptions()
+    // Initialize FPCService for wallet.getDefaultSendOptions()
     const fpcservice = FPCService.getInstance(wallet, contractService)
 
     // Register all contracts in PXE (including sponsorFPC)
@@ -230,7 +230,7 @@ describe("Contract Service Sandbox Integration", () => {
     const dripAmount = 1000000n // 1 USDC (6 decimals)
 
     // Use wallet's default payment options (sponsorFPC)
-    const paymentOptions = await wallet.getDefaultPaymentOptions(testAccount.getAddress())
+    const paymentOptions = await wallet.getDefaultSendOptions(testAccount.getAddress())
 
     const dripTx = await dripperContract
       .withWallet(wallet)

@@ -204,7 +204,7 @@ export class AutoShielderAdminService {
     options?: DeployOptions,
   ): Promise<{ txHash: string; status: string }> {
     const sendOpts =
-      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress()))
+      options ?? (await this.wallet.getDefaultSendOptions(this.deployer.getAddress()))
 
     const mod = await this.getModuleContract()
     const tx = await mod.methods

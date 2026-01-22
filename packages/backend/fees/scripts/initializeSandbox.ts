@@ -145,7 +145,7 @@ async function main() {
     const tokenService = await TokenService.create(wallet, feeAccount)
     const payToEmailService = new PayToEmailService(wallet, feeAccount, wallet.node, tokenService)
 
-    const paymentMethod = await wallet.getDefaultPaymentOptions(feeAccount.getAddress())
+    const paymentMethod = await wallet.getDefaultSendOptions(feeAccount.getAddress())
     await payToEmailService.initializeBurnerAccount(feeAccount, paymentMethod)
     await contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
 

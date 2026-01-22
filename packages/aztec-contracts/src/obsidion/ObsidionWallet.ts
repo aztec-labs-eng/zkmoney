@@ -260,7 +260,7 @@ export class ObsidionWallet extends BaseWallet {
     return await this.getObsidionAccountPromise
   }
 
-  async getDefaultPaymentOptions(from: AztecAddress): Promise<SendInteractionOptions> {
+  async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
     const fpcService = FPCService.getInstance()
     return fpcService.createSponsoredFeePaymentMethod(from)
   }

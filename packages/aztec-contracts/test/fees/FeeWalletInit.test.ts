@@ -222,7 +222,7 @@ describe("Fee Wallet Initialization", () => {
     )
     expect(obsidionAccount).toBeDefined()
 
-    const options = await userWallet.getDefaultPaymentOptions(obsidionAccount.getAddress())
+    const options = await userWallet.getDefaultSendOptions(obsidionAccount.getAddress())
     console.log("options: ", options)
 
     const token = await deployToken(
