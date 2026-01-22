@@ -16,6 +16,10 @@ export const DEFAULT_CONTRACTS = {
   USDC: "USDC",
   tokenDripper: "tokenDripper",
   sendToEmail: "sendToEmail",
+  sponsorFPC: "sponsorFPC",
+  fpcContract: "fpcContract",
+  fpcUSDContract: "fpcUSDContract",
+  fpcEURContract: "fpcEURContract",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -29,10 +33,14 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.WETH,
+  DEFAULT_CONTRACTS.sendToEmail,
   DEFAULT_CONTRACTS.DAI,
   DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.tokenDripper,
-  DEFAULT_CONTRACTS.sendToEmail,
+  DEFAULT_CONTRACTS.sponsorFPC,
+  DEFAULT_CONTRACTS.fpcContract,
+  DEFAULT_CONTRACTS.fpcUSDContract,
+  DEFAULT_CONTRACTS.fpcEURContract,
 ] as const
 
 export const MYSC_CONTRACTS_DATA = {

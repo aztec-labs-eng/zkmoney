@@ -22,6 +22,8 @@ import IdentityRegistryContractArtifactJson from '../../artifacts/target/identit
 import TokenContractArtifactJson from '../../artifacts/target/wonderland_token/token_contract-Token.json' with { type: 'json' };
 import DripperContractArtifactJson from '../../artifacts/target/dripper/dripper-Dripper.json' with { type: 'json' };
 import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
+import SponsorFPCContractArtifactJson from '../../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json' with { type: 'json' };
+import FPCContractArtifactJson from '../../artifacts/target/fpc_contract/fpc_contract-FPC.json' with { type: 'json' };
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -175,7 +177,7 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
     artifactJson = MpkJwtRecoveryModuleContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.autoShielder) {  
+  if (contract === DEFAULT_CONTRACTS.autoShielder) {
     artifactJson = AutoShielderContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
@@ -210,7 +212,15 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   if (contract === DEFAULT_CONTRACTS.sendToEmail) {
     artifactJson = SendToEmailContractArtifactJson
   }
-
+  if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
+    artifactJson = SponsorFPCContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
+    artifactJson = SponsorFPCContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.fpcContract) {
+    artifactJson = FPCContractArtifactJson
+  }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)
 }

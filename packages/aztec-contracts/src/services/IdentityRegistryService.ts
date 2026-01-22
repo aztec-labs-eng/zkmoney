@@ -8,6 +8,12 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 
+/**
+ * ContractProofData describes the data structure required by the Aztec contract's
+ * `verify_proof_with_type` function. This includes collections of vkeys, proofs,
+ * vkey hashes, and public inputs, currently grouped as a–d. The structure can be
+ * extended to support an arbitrary number of subproofs as needed.
+ */
 export interface ContractProofData {
   vkeys: {
     vkey_a: bigint[]

@@ -7,7 +7,6 @@ import { poseidon2HashWithSeparator, poseidon2Hash } from "@aztec/foundation/cry
 import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 
 /**
  * Domain separator for token shielder key computation.
@@ -205,7 +204,7 @@ export class AutoShielderAdminService {
     options?: DeployOptions,
   ): Promise<{ txHash: string; status: string }> {
     const sendOpts =
-      options ?? (await this.wallet.getDefaultSendOptions(this.deployer.getAddress()))
+      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress()))
 
     const mod = await this.getModuleContract()
     const tx = await mod.methods

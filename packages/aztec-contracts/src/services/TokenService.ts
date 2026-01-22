@@ -511,9 +511,7 @@ export class TokenService extends ServiceBase {
       (await this.contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))
     const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
 
-    const sendOptions =
-      options?.sendOptions ??
-      (await this.wallet.getDefaultSendOptions(deployerAccount.getAddress()))
+    const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
     const deployMethod = Contract.deploy(
       this.wallet,
@@ -560,9 +558,7 @@ export class TokenService extends ServiceBase {
       DEFAULT_CONTRACTS.tokenDripper,
     )
 
-    const sendOptions =
-      options?.sendOptions ??
-      (await this.wallet.getDefaultSendOptions(deployerAccount.getAddress()))
+    const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
     const deployMethod = DripperContract.deploy(this.wallet, dripperArtifact)
 

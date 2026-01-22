@@ -9,8 +9,9 @@
     "build": "pnpm clean && pnpm build:sdk",
     "build:sdk": "pnpm --prefix ../aztec-contracts build",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "deploy": "rm -rf pxe-* && vitest run index.test.ts",
-    "test": "vitest run"
+    "deploy": "rm -rf pxe-* && vite-node --config vite.config.ts --env-file=.env ./index.ts",
+    "test": "vitest run",
+    "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
   },
   "dependencies": {
     "@aztec/accounts": "3.0.0-devnet.20251212",

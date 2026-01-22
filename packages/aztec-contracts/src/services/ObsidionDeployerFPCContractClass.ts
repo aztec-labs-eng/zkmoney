@@ -10,9 +10,9 @@ import { Fr, GrumpkinScalar } from "@aztec/aztec.js/fields"
 import { DefaultAccountContract } from "@aztec/accounts/defaults"
 import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { createTxFromPublicCalls } from "../utils/simulatePublic.js"
-import { ContractService, DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "../services/index.js"
-import { OBSIDION_DEPLOYER_SECRET_KEY } from "../fee/fpcDeployer.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { ContractService } from "./contractService/ContractService.js"
+import { DEFAULT_CONTRACTS, MYSC_CONTRACTS_DATA } from "./contractService/constants.js"
 
 /// TODO: From next deployment, we will have constant signing keys as
 /// validation in this contract isn't actually needed anymore.
@@ -37,18 +37,18 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
   ) {
     try {
       const classInstance = new ObsidionDeployerFPCContractClass(signingPrivateKey, aztecNode)
-      if (address) {
-        classInstance.contractRegistration =
-          classInstance.contractService.registerContractWithAddress(address)
-      } else {
-        classInstance.contractRegistration = classInstance.contractService.registerContractWithName(
-          DEFAULT_CONTRACTS.obsidionDeployerFPC,
-        )
-      }
+      // if (address) {
+      //   classInstance.contractRegistration =
+      //     classInstance.contractService.registerContractWithAddress(address)
+      // } else {
+      //   classInstance.contractRegistration = classInstance.contractService.registerContractWithName(
+      //     DEFAULT_CONTRACTS.obsidionDeployerFPC,
+      //   )
+      // }
 
-      classInstance.contractRegistration.catch((error) => {
-        console.error("Error during ObsidionDeployerFPCContractClass initialization:", error)
-      })
+      // classInstance.contractRegistration.catch((error) => {
+      //   console.error("Error during ObsidionDeployerFPCContractClass initialization:", error)
+      // })
 
       return classInstance
     } catch (error) {
@@ -140,6 +140,7 @@ async function _getObsidionDeployerFPCWallet(
   address?: AztecAddress,
   signingPrivateKey?: GrumpkinScalar,
 ): Promise<BaseAccount> {
+  const secretKey = getSecretKey()
   const contractService = ContractService.getInstance()
 
   if (!address || !signingPrivateKey) {
@@ -184,7 +185,7 @@ async function _getObsidionDeployerFPCWallet(
       )
     }
     completeAddress = await CompleteAddress.fromSecretKeyAndInstance(
-      Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
+      Fr.fromString(secretKey),
       contractInstance,
     )
   }
@@ -199,4 +200,13 @@ async function _getObsidionDeployerFPCWallet(
 
   obsidionDeployerFPCAccount = new BaseAccount(accInterface)
   return obsidionDeployerFPCAccount
+}
+
+function getSecretKey(): string {
+  const secretKey = process.env.OBSIDION_DEPLOYER_FPC_SECRET_KEY
+  // if not found, throw exception
+  if (!secretKey) {
+    throw new Error("OBSIDION_DEPLOYER_FPC_SECRET_KEY environment variable not set")
+  }
+  return secretKey
 }

@@ -1,7 +1,6 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { assert } from "ts-essentials"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { ObsidionAuthenticatorService } from "./interfaces.js"
 import {
@@ -32,8 +31,8 @@ export class EcdsaK256AuthenticatorService
 
   constructor(
     wallet: ObsidionWallet,
-    deployer: BaseAccount,
     storage: IEcdsaK256AuthenticatorServiceStorage,
+    deployer: BaseAccount,
   ) {
     super(DEFAULT_CONTRACTS.ecdsaK256Module, wallet)
     this.deployer = deployer
@@ -264,7 +263,11 @@ export const createEcdsaK256AuthenticatorService = (
 ) => {
   const hasWindow = typeof window !== "undefined"
   if (hasWindow && browserStorage) {
-    return new EcdsaK256AuthenticatorService(wallet, deployer, browserStorage)
+    return new EcdsaK256AuthenticatorService(
+      wallet,
+      browserStorage,
+      deployer,
+    )
   } else if (hasWindow && !browserStorage) {
     throw new Error("EcdsaK256AuthenticatorServiceStorage not provided")
   } else if (!hasWindow && browserStorage) {
@@ -272,8 +275,8 @@ export const createEcdsaK256AuthenticatorService = (
   } else {
     return new EcdsaK256AuthenticatorService(
       wallet,
-      deployer,
       new EcdsaK256AuthenticatorServiceStorageNode(),
+      deployer,
     )
   }
 }

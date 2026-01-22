@@ -5,7 +5,6 @@ import { FunctionType } from "@aztec/stdlib/abi"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { ProtocolContractAddress } from "@aztec/protocol-contracts"
 
 export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
   constructor(
@@ -45,8 +44,8 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
     )
   }
 
-  getAsset() {
-    return Promise.resolve(ProtocolContractAddress.FeeJuice)
+  getAsset(): Promise<AztecAddress> {
+    throw new Error("Asset is not required for sponsored fpc.")
   }
 
   getFeePayer(): Promise<AztecAddress> {

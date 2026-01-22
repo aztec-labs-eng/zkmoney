@@ -51,6 +51,7 @@ type DeployContractOptions = {
 type ContractAddressByNetwork = {
   testnet: string
   mainnet: string
+  sandbox: string
 }
 
 type ContractAddressAndArtifactHash = {
@@ -59,14 +60,7 @@ type ContractAddressAndArtifactHash = {
 }
 
 type ContractInfo = {
-  obsidionDeployerFPC: {
-    address: ContractAddressByNetwork
-    artifactHash: string
-    signingKey: {
-      testnet: string
-      mainnet: string
-    }
-  }
+  obsidionDeployerFPC: ContractAddressAndArtifactHash
   webauthnModule: ContractAddressAndArtifactHash
   devModule: ContractAddressAndArtifactHash
   ecdsaR256Module: ContractAddressAndArtifactHash
@@ -75,6 +69,7 @@ type ContractInfo = {
   USDC: ContractAddressAndArtifactHash
   DAI: ContractAddressAndArtifactHash
   WETH: ContractAddressAndArtifactHash
+  sponsor_fpc: ContractAddressAndArtifactHash
   tokenDripper: ContractAddressAndArtifactHash
   obsidionAccount: {
     artifactHash: string
@@ -325,8 +320,7 @@ export async function deployContracts(
         throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
       }
 
-      const networkId =
-        (await (await obsidionWallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
+      const networkId = (await (await obsidionWallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
       console.log("Network ID:", networkId)
 
       const emailRegistryService = new EmailRegistryService(
@@ -480,7 +474,7 @@ export async function deployContracts(
 
       const tokenService = await TokenService.create(obsidionWallet, obsidionDeployerFPC)
 
-      const dripper = await tokenService.deployDripper(obsidionDeployerFPC)
+      const dripper = await tokenService.deployDripper({ deployerAccount: obsidionDeployerFPC })
       deployedDripperAddress = dripper.address.toString()
       console.log("Dripper deployed at:", deployedDripperAddress)
 
@@ -498,7 +492,7 @@ export async function deployContracts(
           tokens[i].name,
           tokens[i].symbol,
           tokens[i].decimals,
-          dripper.address,
+          { minter: dripper.address },
         )
 
         deployedAddresses.push({
@@ -529,44 +523,47 @@ export async function deployContracts(
   // Get existing contract info for this version, or create new one
   const existingContractInfo = existingDeployedAddress[currentVersion] || {
     obsidionDeployerFPC: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
-      signingKey: { testnet: "", mainnet: "" },
     },
     webauthnModule: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     devModule: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     ecdsaR256Module: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     emailRegistry: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     identityRegistry: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     USDC: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     DAI: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     WETH: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
+      artifactHash: "",
+    },
+    sponsor_fpc: {
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     tokenDripper: {
-      address: { testnet: "", mainnet: "" },
+      address: { testnet: "", mainnet: "", sandbox: "" },
       artifactHash: "",
     },
     obsidionAccount: {
@@ -590,10 +587,6 @@ export async function deployContracts(
         [networkName]: obsidionDeployerFPC.getAddress().toString(),
       },
       artifactHash: (await computeArtifactHash(obsidionDeployerFPCArtifact)).toString(),
-      signingKey: {
-        ...existingContractInfo.obsidionDeployerFPC.signingKey,
-        [networkName]: obsidionDeployerFPCSigningKey,
-      },
     }
   }
 
@@ -717,13 +710,18 @@ const getDeployedObsidionDeployerFPC = async (
     readFileSync("./address-registry/deployed-contracts.json", "utf8"),
   )
 
-  const signingKey = contractInfo[version].obsidionDeployerFPC.signingKey[networkName]
+  // Signing key is now stored in environment variable
+  const signingKey = process.env.OBSIDION_DEPLOYER_SIGNING_KEY
+  if (!signingKey) {
+    throw new Error("OBSIDION_DEPLOYER_SIGNING_KEY environment variable is not set")
+  }
+
   const obsidionDeployerFPCAddress = AztecAddress.fromString(
     contractInfo[version].obsidionDeployerFPC.address[networkName],
   )
 
   console.log("obsidionDeployerFPCAddress: ", obsidionDeployerFPCAddress)
-  console.log("signingKey: ", signingKey)
+  console.log("signingKey (from env): ", signingKey)
   let obsidionDeployerFPC
 
   const contract = await obsidionWallet.node.getContract(obsidionDeployerFPCAddress)

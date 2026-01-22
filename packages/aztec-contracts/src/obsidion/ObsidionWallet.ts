@@ -1,4 +1,5 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
+import { DEFAULT_CONTRACTS, FPCService, ObsidionAuthenticatorService } from "../services/index.js"
 import { assert } from "ts-essentials"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { publishContractClass } from "@aztec/aztec.js/deployment"
@@ -23,12 +24,6 @@ import { lazyValue } from "@shield-labs/utils/dist/utils.js"
 import { getStubAccountContractArtifact, createStubAccount } from "@aztec/accounts/stub/lazy"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  ObsidionAuthenticatorService,
-} from "../services/index.js"
-import { FEE_MULTIPLIER } from "../utils/constants.js"
 import { AUTH_TYPE } from "../utils/types.js"
 
 export type CreateObsidionAccountWalletOptions = {
@@ -265,33 +260,16 @@ export class ObsidionWallet extends BaseWallet {
     return await this.getObsidionAccountPromise
   }
 
-  async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
-    const contractServiceInstance = ContractService.getInstance()
-    const fpcAddress = await contractServiceInstance.getContractAddress(
-      DEFAULT_CONTRACTS.obsidionDeployerFPC,
-    )
-    assert(fpcAddress, "FPC address not found")
-
-    const baseFees = await this.node.getCurrentBaseFees()
-    const multipliedFees = baseFees.mul(FEE_MULTIPLIER)
-
-    const gasSettings = GasSettings.default({
-      maxFeesPerGas: multipliedFees,
-    })
-
-    const paymentMethod = new ObsidionFeeJuicePaymentMethod(fpcAddress, gasSettings)
-
-    return {
-      from,
-      fee: { paymentMethod, gasSettings },
-    }
+  async getDefaultPaymentOptions(from: AztecAddress): Promise<SendInteractionOptions> {
+    const fpcService = FPCService.getInstance()
+    return fpcService.createSponsoredFeePaymentMethod(from)
   }
 
   /**
    * Get an account from the wallet's internal registry by address.
    * Required by BaseWallet abstract class.
    */
-  protected async getAccountFromAddress(address: AztecAddress): Promise<Account> {
+  public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
     const account = this.accounts.get(address.toString())
     if (!account) {
       throw new Error(`Account not found in wallet for address: ${address}`)
