@@ -1,6 +1,5 @@
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import {
   CONTRACT_SERVICE_VERSION,
   ContractName,
@@ -14,7 +13,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private readonly STORAGE_KEYS = {
     ARTIFACT_HASH: "obsidion_contracts_artifact_hash",
-    INSTANCES: "obsidion_contracts_instances",
     ADDRESSES: "obsidion_contracts_addresses",
     MYSC: "obsidion_contracts_mysc",
     VERSION: "obsidion_contracts_version",
@@ -111,26 +109,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     this.saveMap("ADDRESSES", {})
   }
 
-  //––– Instances –––
-  async getInstanceCache(): Promise<Map<AztecAddress, ContractInstanceWithAddress>> {
-    const obj = this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    return new Map(
-      Object.entries(obj).map(([address, instance]) => [
-        AztecAddress.fromString(address),
-        instance,
-      ]),
-    )
-  }
-
-  async setInstanceCache(
-    address: AztecAddress,
-    instance: ContractInstanceWithAddress,
-  ): Promise<void> {
-    const obj = this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    obj[address.toString()] = instance
-    this.saveMap("INSTANCES", obj)
-  }
-
   //---Artifact Hash Cache –––
   async getArtifactHashCache(): Promise<Map<ContractName, string>> {
     return new Map(Object.entries(this.loadMap<string>("ARTIFACT_HASH"))) as Map<
@@ -168,10 +146,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     delete obj2[name]
     this.saveMap("ARTIFACT_HASH", obj2)
 
-    const obj3 = this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    delete obj3[address.toString()]
-    this.saveMap("INSTANCES", obj3)
-
     // artifact cache
     this.ensureArtifactCache().delete(name)
   }
@@ -180,7 +154,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   async clear(): Promise<void> {
     try {
       this.saveMap<string>("ARTIFACT_HASH", {})
-      this.saveMap<ContractInstanceWithAddress>("INSTANCES", {})
       this.saveMap<MyscContractData>("MYSC", {})
       await this.clearContractAddressMap()
       this.artifactCache.clear()
@@ -194,7 +167,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     this.network = "testnet"
     this.artifactCache = new Map()
     localStorage.removeItem(this.STORAGE_KEYS.ARTIFACT_HASH)
-    localStorage.removeItem(this.STORAGE_KEYS.INSTANCES)
     localStorage.removeItem(this.STORAGE_KEYS.ADDRESSES)
     localStorage.removeItem(this.STORAGE_KEYS.MYSC)
     localStorage.removeItem(this.STORAGE_KEYS.VERSION)

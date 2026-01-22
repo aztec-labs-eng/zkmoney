@@ -148,14 +148,6 @@ export class ContractService {
     return this.network
   }
 
-  public getPXE(): PXE {
-    return this.pxe
-  }
-
-  public getNode(): AztecNode {
-    return this.node
-  }
-
   public getAddressRegistryURL(): string {
     return this.addressRegistryURL
   }
@@ -438,60 +430,22 @@ export class ContractService {
   public async getContractInstanceWithAddress(
     address: AztecAddress,
   ): Promise<ContractInstanceWithAddress> {
-    const instanceCache = await this.storage.getInstanceCache()
-    const cachedInstance = instanceCache.get(address)
-    if (cachedInstance) {
-      console.log(`Using cached instance for contract at ${address}`)
-      return cachedInstance
-    }
-
     try {
-      const instance = await this.node.getContract(address)
+      // First try to get from PXE (which has its own caching)
+      const pxeInstance = await this.pxe.getContractInstance(address)
+      if (pxeInstance) {
+        return pxeInstance
+      }
 
-      if (!instance) {
+      // Fallback to node
+      const nodeInstance = await this.node.getContract(address)
+      if (!nodeInstance) {
         throw new Error(`Could not get contract instance for contract at ${address.toString()}`)
       }
 
-      await this.storage.setInstanceCache(address, instance)
-      return instance
+      return nodeInstance
     } catch (error) {
       console.error(`Error getting contract instance for contract ${address.toString()}:`, error)
-      throw error
-    }
-  }
-
-  /**
-   * Get the class ID for a contract
-   */
-  public async getClassIdForContract(contract: ContractName): Promise<Fr> {
-    // First get the address
-    try {
-      const address = await this.getContractAddress(contract)
-      if (!address) {
-        throw new Error(`No address found for contract ${contract}`)
-      }
-      return await this.getClassIdForContractAddress(address)
-    } catch (error) {
-      console.error(`Failed to get class ID for contract ${contract}:`, error)
-      throw error
-    }
-  }
-
-  /**
-   * Get the class ID for a contract address
-   */
-  private async getClassIdForContractAddress(address: AztecAddress): Promise<Fr> {
-    try {
-      const instance = await this.getContractInstanceWithAddress(address)
-      const classId = instance?.originalContractClassId || undefined
-
-      if (!classId) {
-        throw new Error(`Could not get class ID for contract at ${address}`)
-      }
-
-      return classId
-    } catch (error) {
-      console.error(`Failed to get class ID for contract at ${address}:`, error)
       throw error
     }
   }
@@ -535,7 +489,7 @@ export class ContractService {
 
   public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
     // Check if already cached
-    const cachedArtifactPromise = await this.storage.getArtifactCache().get(contract)
+    const cachedArtifactPromise = this.storage.getArtifactCache().get(contract)
     if (cachedArtifactPromise) {
       // console.log(`Using cached artifact for ${contract}`)
       return await cachedArtifactPromise
@@ -549,7 +503,7 @@ export class ContractService {
         throw new Error(`No hardcoded artifact found for contract ${contract}`)
       }
 
-      await this.storage.setArtifactCache(contract, Promise.resolve(artifact))
+       this.storage.setArtifactCache(contract, Promise.resolve(artifact))
       return artifact
     }
 
@@ -703,9 +657,15 @@ export class ContractService {
     return undefined
   }
 
-  // patch: to use old artifact registry and fetch artifact by artifact hash instead of class id.
+
   private async getArtifactHashByClassId(classId: Fr): Promise<string> {
     try {
+
+      const classMetadata = await this.pxe.getContractClassMetadata(classId, true)
+      if (classMetadata && classMetadata.contractClass) {
+        return classMetadata.contractClass?.artifactHash.toString()
+      }
+
       // TODO: artifact hash should be cached too. so that we don't have to fetch it from the node every time.
       const contractClass = await this.node.getContractClass(classId)
       if (!contractClass || !contractClass.artifactHash) {
@@ -906,6 +866,7 @@ export class ContractService {
     try {
       const address = instance.address
       const contractMetadata = await this.pxe.getContractMetadata(address)
+
       if (!contractMetadata || !contractMetadata.contractInstance) {
         const artifact = await this.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
 
@@ -1006,11 +967,6 @@ export class ContractService {
 
   public async clearContractAddressMap(): Promise<void> {
     await this.storage.clearContractAddressMap()
-  }
-
-  public async clearInstanceCache(): Promise<void> {
-    const instanceCache = await this.storage.getInstanceCache()
-    instanceCache.clear()
   }
 
   public async forceClearAllCache(): Promise<void> {

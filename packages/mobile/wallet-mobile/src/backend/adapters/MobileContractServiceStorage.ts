@@ -9,13 +9,11 @@ import {
 } from "@obsidion/sdk"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 
 export class MobileContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private readonly STORAGE_KEYS = {
     ARTIFACT_HASH: "obsidion_contracts_artifact_hash",
-    INSTANCES: "obsidion_contracts_instances",
     ADDRESSES: "obsidion_contracts_addresses",
     MYSC: "obsidion_contracts_mysc",
     VERSION: "obsidion_contracts_version",
@@ -197,26 +195,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     await this.saveMap("ADDRESSES", {})
   }
 
-  //––– Instances –––
-  async getInstanceCache(): Promise<Map<AztecAddress, ContractInstanceWithAddress>> {
-    const obj = await this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    return new Map(
-      Object.entries(obj).map(([address, instance]) => [
-        AztecAddress.fromString(address),
-        instance,
-      ]),
-    )
-  }
-
-  async setInstanceCache(
-    address: AztecAddress,
-    instance: ContractInstanceWithAddress,
-  ): Promise<void> {
-    const obj = await this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    obj[address.toString()] = instance
-    await this.saveMap("INSTANCES", obj)
-  }
-
   //---Artifact Hash Cache –––
   async getArtifactHashCache(): Promise<Map<ContractName, string>> {
     return new Map(Object.entries(await this.loadMap<string>("ARTIFACT_HASH"))) as Map<
@@ -254,10 +232,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     delete obj2[name]
     await this.saveMap("ARTIFACT_HASH", obj2)
 
-    const obj3 = await this.loadMap<ContractInstanceWithAddress>("INSTANCES")
-    delete obj3[address.toString()]
-    await this.saveMap("INSTANCES", obj3)
-
     // artifact cache
     this.ensureArtifactCache().delete(name)
   }
@@ -268,7 +242,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
 
     try {
       await this.saveMap<string>("ARTIFACT_HASH", {})
-      await this.saveMap<ContractInstanceWithAddress>("INSTANCES", {})
       await this.saveMap<MyscContractData>("MYSC", {})
       await this.clearContractAddressMap()
       this.artifactCache.clear()
@@ -299,7 +272,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
 
     try {
       await AsyncStorage.removeItem(this.STORAGE_KEYS.ARTIFACT_HASH)
-      await AsyncStorage.removeItem(this.STORAGE_KEYS.INSTANCES)
       await AsyncStorage.removeItem(this.STORAGE_KEYS.ADDRESSES)
       await AsyncStorage.removeItem(this.STORAGE_KEYS.MYSC)
       await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)

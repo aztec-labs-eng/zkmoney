@@ -128,6 +128,7 @@ export class ObsidionAccountContractManager {
   async getContractInstance(): Promise<ContractInstanceWithAddress> {
     if (this.instance) return this.instance
 
+    // TODO: should try to get from pxe first?, pxe.getContractInstance()
     // TODO: original class id should be fetched using the correct v1 artifact.
     // getContractInstanceFromInstantiationParams() doesn't work that way now.
     this.instance = await getContractInstanceFromInstantiationParams(
