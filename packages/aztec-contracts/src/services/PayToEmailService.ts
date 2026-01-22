@@ -90,8 +90,7 @@ export class PayToEmailService extends ServiceBase {
       artifact,
     )
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
     const email = options?.email
 
@@ -131,8 +130,7 @@ export class PayToEmailService extends ServiceBase {
 
     this.emitInit()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
     try {
       // Generate random secret for pay to email account
@@ -279,8 +277,7 @@ export class PayToEmailService extends ServiceBase {
 
     console.log("payToEmailAddress: ", payToEmailAddress.toString())
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
     const payToEmailInstance = await SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
 
@@ -308,8 +305,7 @@ export class PayToEmailService extends ServiceBase {
   ): Promise<PayToEmailRefundTransactionResult> {
     this.emitInit()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
     const secret = Fr.fromString(payToEmailSecretStr)
     const paddy: PartialAddress = Fr.fromString(partialAddressStr)
@@ -327,7 +323,7 @@ export class PayToEmailService extends ServiceBase {
     // Check if the waiting period has passed
     try {
       const call = await payToEmailInstance.methods.check_timestamp().getFunctionCall()
-      await this.wallet.simulatePublicCalls([call])
+      await this.wallet.simulatePublicCall(call)
     } catch (timeStampError: any) {
       if (
         timeStampError.message?.includes("Refund is not allowed yet") ||
@@ -370,8 +366,7 @@ export class PayToEmailService extends ServiceBase {
         DEFAULT_CONTRACTS.sendToEmail,
       )
 
-      const sendOptions =
-        options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.sender.getAddress()))
+      const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
       // Create the deployment method with clearly defined parameters
       const payToEmail = SendToEmailContract.deployWithPublicKeys(

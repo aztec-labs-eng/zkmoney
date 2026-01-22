@@ -100,11 +100,10 @@ export class AutoShielderService extends ServiceContractBase {
     const mod = await this.getModuleContract()
     try {
       const call = await mod.methods.is_nullified(key).getFunctionCall()
-      const rawResult = await this.wallet.simulatePublicCalls([call])
       // is_nullified returns true if enabled (confusingly named in contract)
-      return rawResult[0]?.[0]?.toBigInt() !== 0n
+      return await this.wallet.simulatePublicCall(call, 'bool')
     } catch (error) {
-      console.log("simulatePublicCalls failed, falling back:", error)
+      console.log("simulatePublicCall failed, falling back:", error)
       const isEnabled = await mod.methods.is_nullified(key).simulate({ from: account })
       return isEnabled
     }
@@ -119,12 +118,9 @@ export class AutoShielderService extends ServiceContractBase {
     const mod = await this.getModuleContract()
     try {
       const call = await mod.methods.get_admin().getFunctionCall()
-      const rawResult = await this.wallet.simulatePublicCalls([call])
-      const adminField = rawResult[0]?.[0]
-      if (!adminField) throw new Error("Failed to get admin")
-      return AztecAddress.fromField(adminField)
+      return await this.wallet.simulatePublicCall(call, 'address')
     } catch (error) {
-      console.log("simulatePublicCalls failed, falling back:", error)
+      console.log("simulatePublicCall failed, falling back:", error)
       return await mod.methods.get_admin().simulate({ from: this.deployer.getAddress() })
     }
   }
@@ -151,8 +147,7 @@ export class AutoShielderService extends ServiceContractBase {
   ): Promise<AutoShieldTransactionResult> {
     this.emitInit()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const mod = await this.getModuleContract()
@@ -195,8 +190,7 @@ export class AutoShielderService extends ServiceContractBase {
       throw new Error("Setup payload is empty - auto-shield may already be configured")
     }
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const feePaymentMethod = sendOptions.fee?.paymentMethod
     if (!feePaymentMethod) {
@@ -233,8 +227,7 @@ export class AutoShielderService extends ServiceContractBase {
   ): Promise<AutoShieldTransactionResult> {
     this.emitInit()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const key = await this.computeKey(account.getAddress(), token)
@@ -277,8 +270,7 @@ export class AutoShielderService extends ServiceContractBase {
     const mod = await this.getModuleContract()
     const interaction = mod.methods.execute_auto_shield(targetAccount, token, amount)
 
-    const sendOptions: SendInteractionOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.deployer.getAddress()))
+    const sendOptions = await this.getSendOptions(this.deployer.getAddress(), options)
 
     // Profile if requested (admin method - no emitters needed)
     if (options?.profile) {

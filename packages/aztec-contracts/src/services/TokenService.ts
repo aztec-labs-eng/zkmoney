@@ -172,14 +172,9 @@ export class TokenService extends ServiceBase {
     const tokenContract = await this.getTokenContract(tokenAddress)
     try {
       const call = await tokenContract.methods.balance_of_public(userAddress).getFunctionCall()
-      const rawPublicBalance = await this.wallet.simulatePublicCalls([call])
-      // rawPublicBalance is Fr[][] - array of return values per call
-      // For balance_of_public, we expect a single U128 return value
-      const balanceValue = rawPublicBalance[0]?.[0]
-      if (!balanceValue) throw new Error("Failed to get public balance")
-
-      console.log("rawPublicBalance: ", balanceValue.toBigInt())
-      return balanceValue.toBigInt()
+      const balance = await this.wallet.simulatePublicCall(call, 'bigint')
+      console.log("rawPublicBalance: ", balance)
+      return balance
     } catch (e) {
       console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
       // Fallback: slightly slower, but more reliable
@@ -316,8 +311,7 @@ export class TokenService extends ServiceBase {
       ? BigInt(amount)
       : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
+    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
 
     const humanReadableAmount = await this.formatAmount(rawAmount, tokenAddress, tokenInfo.decimals)
 
@@ -406,8 +400,7 @@ export class TokenService extends ServiceBase {
 
     const humanReadableAmount = await this.formatAmount(rawAmount, tokenAddress, tokenInfo.decimals)
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
+    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
 
     const methodName = destinationView === Visibility.PUBLIC ? "mint_to_public" : "mint_to_private"
 
@@ -470,8 +463,7 @@ export class TokenService extends ServiceBase {
 
     const tokenInfo = await this.fetchTokenInformation(tokenAddress)
     const rawAmount = await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(userAccount.getAddress()))
+    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
 
     this.emitInit()
 
@@ -729,28 +721,23 @@ export class TokenService extends ServiceBase {
   private async getTokenName(tokenAddress: AztecAddress): Promise<string> {
     const tokenContract = await this.getTokenContract(tokenAddress)
     const call = await tokenContract.methods.name().getFunctionCall()
-    const tokenNameFr = await this.wallet.simulatePublicCalls([call])
-    if (!tokenNameFr || !tokenNameFr[0] || !tokenNameFr[0][0]) {
-      throw new Error("Failed to get token name")
-    }
-    return readFieldCompressedString(tokenNameFr[0][0] as Fr)
+    const tokenNameFr = await this.wallet.simulatePublicCall(call)
+    if (!tokenNameFr) throw new Error("Failed to get token name")
+    return readFieldCompressedString(tokenNameFr)
   }
 
   private async getTokenSymbol(tokenAddress: AztecAddress): Promise<string> {
     const tokenContract = await this.getTokenContract(tokenAddress)
     const call = await tokenContract.methods.symbol().getFunctionCall()
-    const tokenSymbolFr = await this.wallet.simulatePublicCalls([call])
-    if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
-      throw new Error("Failed to get token symbol")
-    }
-    return readFieldCompressedString(tokenSymbolFr[0][0] as Fr)
+    const tokenSymbolFr = await this.wallet.simulatePublicCall(call)
+    if (!tokenSymbolFr) throw new Error("Failed to get token symbol")
+    return readFieldCompressedString(tokenSymbolFr)
   }
 
   private async getTokenDecimals(tokenAddress: AztecAddress): Promise<number> {
     const tokenContract = await this.getTokenContract(tokenAddress)
     const call = await tokenContract.methods.decimals().getFunctionCall()
-    const tokenDecimalsFr = await this.wallet.simulatePublicCalls([call])
-    if (!tokenDecimalsFr) throw new Error("Failed to get token decimals")
-    return parseInt(tokenDecimalsFr.toString())
+    const decimals = await this.wallet.simulatePublicCall(call, 'bigint')
+    return Number(decimals)
   }
 }

@@ -1,4 +1,4 @@
-import { isValidBool, IdentityTransactionResult } from "../utils/index.js"
+import { IdentityTransactionResult } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { DEFAULT_CONTRACTS } from "./index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
@@ -79,8 +79,7 @@ export class IdentityRegistryService extends ServiceContractBase {
       public_inputs: contractProofData.public_inputs,
     }
 
-    const sendOptions: SendInteractionOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const interaction = identityRegistry.methods.verify_zkID(
@@ -119,8 +118,7 @@ export class IdentityRegistryService extends ServiceContractBase {
 
     console.log("Removing user from identity registry...")
 
-    const sendOptions: SendInteractionOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const newContractProofData = {
       vkey: contractProofData.vkey,
@@ -156,8 +154,7 @@ export class IdentityRegistryService extends ServiceContractBase {
 
     console.log("Removing user from identity registry...")
 
-    const sendOptions: SendInteractionOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const interaction = identityRegistry.methods.remove_zkID_with_address()
@@ -180,11 +177,9 @@ export class IdentityRegistryService extends ServiceContractBase {
     const zkIdField = Fr.fromString(zk_id.toString())
     try {
       const call = await identityRegistry.methods.is_valid_zkID(zkIdField).getFunctionCall()
-      const response = await this.wallet.simulatePublicCalls([call])
-      if (!response) throw new Error("Failed to simulate public is_valid_zkID")
-      return isValidBool(response)
+      return await this.wallet.simulatePublicCall(call, 'bool')
     } catch (e) {
-      console.log("simulatePublicCalls failed, falling back to contract instance method: ", e)
+      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
       const response = await identityRegistry.methods
         .is_valid_zkID(zkIdField)
         .simulate({ from: account.getAddress() })
@@ -199,11 +194,9 @@ export class IdentityRegistryService extends ServiceContractBase {
     const identityRegistry = await this.getIdentityRegistryContract()
     try {
       const call = await identityRegistry.methods.get_zkID_from_address(address).getFunctionCall()
-      const response = await this.wallet.simulatePublicCalls([call])
-      if (!response) throw new Error("Failed to simulate public get_zkID_from_address")
-      return response[0]?.[0]?.toBigInt() ?? 0n
+      return await this.wallet.simulatePublicCall(call, 'bigint')
     } catch (e) {
-      console.log("simulatePublicCalls failed, falling back to contract instance method: ", e)
+      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
       const response = await identityRegistry.methods
         .get_zkID_from_address(address)
         .simulate({ from: account.getAddress() })
@@ -219,13 +212,9 @@ export class IdentityRegistryService extends ServiceContractBase {
     const zkIdField = Fr.fromString(zk_id.toString())
     try {
       const call = await identityRegistry.methods.get_address_from_zkID(zkIdField).getFunctionCall()
-      const response = await this.wallet.simulatePublicCalls([call])
-      if (!response) throw new Error("Failed to simulate public get_address_from_zkID")
-      const addressField = response[0]?.[0]
-      if (!addressField) throw new Error("No address returned")
-      return AztecAddress.fromField(addressField)
+      return await this.wallet.simulatePublicCall(call, 'address')
     } catch (e) {
-      console.log("simulatePublicCalls failed, falling back to contract instance method: ", e)
+      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
       const response = await identityRegistry.methods
         .get_address_from_zkID(zkIdField)
         .simulate({ from: account.getAddress() })
@@ -240,11 +229,9 @@ export class IdentityRegistryService extends ServiceContractBase {
     const identityRegistry = await this.getIdentityRegistryContract()
     try {
       const call = await identityRegistry.methods.is_valid_address(address).getFunctionCall()
-      const response = await this.wallet.simulatePublicCalls([call])
-      if (!response) throw new Error("Failed to simulate public is_valid_address")
-      return isValidBool(response)
+      return await this.wallet.simulatePublicCall(call, 'bool')
     } catch (e) {
-      console.log("simulatePublicCalls failed, falling back to contract instance method: ", e)
+      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
       const response = await identityRegistry.methods
         .is_valid_address(address)
         .simulate({ from: account.getAddress() })

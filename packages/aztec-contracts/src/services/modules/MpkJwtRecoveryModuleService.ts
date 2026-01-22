@@ -150,10 +150,9 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
     const mod = await this.getModuleContract()
     try {
       const call = await mod.methods.is_nullified(recoverySlot).getFunctionCall()
-      const rawResult = await this.wallet.simulatePublicCalls([call])
-      return rawResult[0]?.[0]?.toBigInt() !== 0n
+      return await this.wallet.simulatePublicCall(call, 'bool')
     } catch (error) {
-      console.log("simulatePublicCalls failed, falling back:", error)
+      console.log("simulatePublicCall failed, falling back:", error)
       const isNullified = await mod.methods.is_nullified(recoverySlot).simulate({ from: account })
       return isNullified
     }
@@ -204,8 +203,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
       throw new Error("Setup payload is empty - recovery may already be configured")
     }
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const feePaymentMethod = sendOptions.fee?.paymentMethod
     if (!feePaymentMethod) {
@@ -242,8 +240,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
   ): Promise<RecoveryTransactionResult> {
     this.emitInit()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const mod = await this.getModuleContract()
@@ -283,8 +280,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
   ): Promise<RecoveryTransactionResult> {
     this.emitInit()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const mod = await this.getModuleContract()
@@ -318,8 +314,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
   ): Promise<RecoveryTransactionResult> {
     this.emitInit()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const mod = await this.getModuleContract()

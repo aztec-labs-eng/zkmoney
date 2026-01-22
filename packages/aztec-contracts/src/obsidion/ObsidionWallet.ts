@@ -352,6 +352,37 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
+   * Simulate a single public call and return the result in the requested format.
+   * @param call - The function call to simulate
+   * @param returnType - The expected return type: 'fr' (default), 'bool', 'address', or 'bigint'
+   */
+  async simulatePublicCall(call: FunctionCall): Promise<Fr | undefined>
+  async simulatePublicCall(call: FunctionCall, returnType: 'fr'): Promise<Fr | undefined>
+  async simulatePublicCall(call: FunctionCall, returnType: 'bool'): Promise<boolean>
+  async simulatePublicCall(call: FunctionCall, returnType: 'address'): Promise<AztecAddress>
+  async simulatePublicCall(call: FunctionCall, returnType: 'bigint'): Promise<bigint>
+  async simulatePublicCall(
+    call: FunctionCall,
+    returnType?: 'fr' | 'bool' | 'address' | 'bigint',
+  ): Promise<Fr | undefined | boolean | AztecAddress | bigint> {
+    const result = await this.simulatePublicCalls([call])
+    const value = result[0]?.[0]
+
+    switch (returnType) {
+      case 'bool':
+        return value?.toBigInt() !== 0n
+      case 'address':
+        if (!value) throw new Error('Failed to get address from public call')
+        return AztecAddress.fromField(value)
+      case 'bigint':
+        return value?.toBigInt() ?? 0n
+      case 'fr':
+      default:
+        return value
+    }
+  }
+
+  /**
    * Creates fake account data for simulation purposes.
    * Uses stub accounts to simulate transactions without requiring actual account keys.
    */

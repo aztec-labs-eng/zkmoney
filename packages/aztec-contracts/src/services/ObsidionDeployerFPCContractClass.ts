@@ -92,23 +92,6 @@ export class ObsidionDeployerFPCContractClass extends DefaultAccountContract {
     }
   }
 
-  async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
-    // avoid unnecessary calls to node
-    if (calls.length === 0) {
-      return []
-    }
-
-    const tx = await createTxFromPublicCalls(await this._nodeInfo(), calls)
-    const result = await this.aztecNode.simulatePublicCalls(tx)
-    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
-    return returnValues
-  }
-
-  private _nodeInfo = lazyValue(async () => {
-    const info = await this.aztecNode.getNodeInfo()
-    const blockHeader = (await this.aztecNode.getBlockHeader())!
-    return { info, blockHeader }
-  })
 }
 
 /** Creates auth witnesses using Schnorr signatures. */

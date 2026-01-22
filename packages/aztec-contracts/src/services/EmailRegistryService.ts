@@ -90,8 +90,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
     console.log("Starting email registration...")
     const email = await this.decodeEmail(input)
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
     console.log("sendOptions", sendOptions)
 
     // Handle the case where we have a pre-built TxRequest (can't use sendAndWait pattern)
@@ -144,8 +143,7 @@ export class EmailRegistryService extends ServiceContractBase {
     const oldEmailHash = await this.getEmailHash(currentEmail)
     const email = await this.decodeEmail(input)
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const interaction = emailRegistry.methods.change_email(oldEmailHash, encodeJwtInput(input))
@@ -173,8 +171,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
     const emailRegistry = await this.getEmailRegistryContract()
     const emailHash = await this.getEmailHash(email)
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
     const initFn = async () => {
       const interaction = emailRegistry.methods.remove_email(emailHash)
@@ -198,8 +195,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
     this.emitInit()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(account.getAddress()))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
     console.log("sendOptions", sendOptions)
 
     const initFn = async () => {
@@ -227,12 +223,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
       const emailRegistry = await this.getEmailRegistryContract()
       const call = await emailRegistry.methods.get_associated_address(emailHash).getFunctionCall()
-      const rawResult = await this.wallet.simulatePublicCalls([call])
-
-      const addressField = rawResult[0]?.[0]
-      if (!addressField) throw new Error("Failed to get associated address")
-
-      const preassociatedAddress = AztecAddress.fromField(addressField)
+      const preassociatedAddress = await this.wallet.simulatePublicCall(call, 'address')
       console.log("preassociatedAddress: ", preassociatedAddress.toString())
 
       // Check if address has 10 or more leading zeros (essentially zero address)
@@ -286,8 +277,7 @@ export class EmailRegistryService extends ServiceContractBase {
     const hashFields = await this.fetchGooglePublicKeys()
     const emailRegistry = await this.getEmailRegistryContract()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
+    const sendOptions = await this.getSendOptions(this.admin.getAddress(), options)
 
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
@@ -359,8 +349,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
         isStillValid = await this.getIsValidJwk(Fr.fromString(storedJwkId))
 
-        const sendOptions =
-          options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
+        const sendOptions = await this.getSendOptions(this.admin.getAddress(), options)
 
         if (isStillValid) {
           console.log("removing", storedJwkId)
@@ -394,8 +383,7 @@ export class EmailRegistryService extends ServiceContractBase {
     console.log("addAudToContract...")
     const audHashFr = Fr.fromString(processAud(this.googleClientId))
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
+    const sendOptions = await this.getSendOptions(this.admin.getAddress(), options)
 
     try {
       const isAudInContract = await this.getIsAudAllowed(audHashFr)
@@ -426,8 +414,7 @@ export class EmailRegistryService extends ServiceContractBase {
   public async removeAudFromContract(aud: string, options?: MethodOptions) {
     const emailRegistry = await this.getEmailRegistryContract()
 
-    const sendOptions =
-      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.admin.getAddress()))
+    const sendOptions = await this.getSendOptions(this.admin.getAddress(), options)
     try {
       const interaction = emailRegistry.methods.remove_aud(Fr.fromString(processAud(aud)))
 
@@ -490,12 +477,11 @@ export class EmailRegistryService extends ServiceContractBase {
     const emailRegistry = await this.getEmailRegistryContract()
     try {
       const call = await emailRegistry.methods.is_valid_jwk(jwkId).getFunctionCall()
-      const rawResult = await this.wallet.simulatePublicCalls([call])
-      const valid = rawResult[0]?.[0]?.toBigInt() !== 0n
+      const valid = await this.wallet.simulatePublicCall(call, 'bool')
       console.log("valid: ", valid)
       return valid
     } catch (error) {
-      console.log("simulatePublicCalls failed, falling back:", error)
+      console.log("simulatePublicCall failed, falling back:", error)
       const valid = await emailRegistry.methods
         .is_valid_jwk(jwkId)
         .simulate({ from: this.admin.getAddress() })
@@ -508,10 +494,9 @@ export class EmailRegistryService extends ServiceContractBase {
     const emailRegistry = await this.getEmailRegistryContract()
     try {
       const call = await emailRegistry.methods.is_aud_allowed(audHash).getFunctionCall()
-      const rawResult = await this.wallet.simulatePublicCalls([call])
-      return rawResult[0]?.[0]?.toBigInt() !== 0n
+      return await this.wallet.simulatePublicCall(call, 'bool')
     } catch (error) {
-      console.log("simulatePublicCalls failed, falling back:", error)
+      console.log("simulatePublicCall failed, falling back:", error)
       const result = await emailRegistry.methods
         .is_aud_allowed(audHash)
         .simulate({ from: this.admin.getAddress() })

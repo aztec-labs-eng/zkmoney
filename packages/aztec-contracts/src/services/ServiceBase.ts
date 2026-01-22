@@ -85,6 +85,19 @@ export class ServiceBase extends EventEmitter {
   }
 
   /**
+   * Get send options, using provided options or falling back to wallet defaults.
+   * @param from - The sender address for default options
+   * @param options - Optional method options that may contain sendOptions
+   * @returns SendInteractionOptions to use for the transaction
+   */
+  protected async getSendOptions(
+    from: AztecAddress,
+    options?: BaseServiceMethodOptions,
+  ): Promise<SendInteractionOptions> {
+    return options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(from))
+  }
+
+  /**
    * Internal helper to log profile results as a formatted table.
    * @param executionSteps - The execution steps from the profile result
    * @param label - Label to display in the header (string or array of strings)
