@@ -11,14 +11,14 @@ import {
 import {
   MobileWebAuthnAuthenticator,
   ObsidionAuthenticatorInterface,
-} from "../../obsidion/authenticators/index.js"
-import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
-import { DEFAULT_CONTRACTS } from "../contractService/index.js"
+} from "../../../obsidion/authenticators/index.js"
+import { WebauthnModuleContract } from "../../../artifacts/WebauthnModule.js"
+import { DEFAULT_CONTRACTS } from "../../../services/contractService/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionWallet } from "../../obsidion/index.js"
-import { IWebAuthnAPI } from "./WebAuthnAuthenticatorService.js"
+import { ObsidionWallet } from "../../../obsidion/index.js"
+import { IWebAuthnAPI } from "../../../services/modules/auth/WebAuthnAuthenticatorService.js"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { ServiceContractBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../../../services/ServiceBase.js"
 
 /**
  * MobilePasskeyAuthenticatorService - Passkey-based authenticator for mobile (iOS)

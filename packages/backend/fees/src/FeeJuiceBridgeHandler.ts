@@ -10,10 +10,10 @@ import { createEthereumChain } from "@aztec/ethereum/chain"
 import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { retryUntil } from "@aztec/foundation/retry"
+import { ObsidionWallet, sendEmptyTxs } from "@obsidion/sdk"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { sendEmptyTxs } from "../utils/helper.js"
-import { FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
+import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
@@ -44,58 +44,27 @@ export interface FeePaymentWithClaimOptions {
 }
 
 /**
- * Service for bridging fee juice from L1 to L2
+ * Handler for bridging fee juice from L1 to L2
  * Simplifies the process of:
  * 1. Setting up L1 clients
  * 2. Bridging tokens from L1
  * 3. Waiting for L1->L2 messages
  * 4. Claiming on L2
+ *
+ * This class is intended for backend/admin use only.
  */
-export class FeeJuiceBridgingService {
-  private static instance: FeeJuiceBridgingService | null = null
+export class FeeJuiceBridgeHandler {
   private portalManager?: L1FeeJuicePortalManager
   private feeJuiceContract?: FeeJuiceContract
   private logger: Logger
 
-  private constructor(
+  constructor(
     private wallet: ObsidionWallet,
     private l1Client: ExtendedViemWalletClient,
     private l1RpcUrl: string,
     private chainId: number,
   ) {
-    this.logger = createLogger("FeeJuiceBridgingService")
-  }
-
-  /**
-   * Get the singleton instance
-   */
-  public static getInstance(
-    wallet?: ObsidionWallet,
-    l1Client?: ExtendedViemWalletClient,
-    l1RpcUrl?: string,
-    chainId?: number,
-  ): FeeJuiceBridgingService {
-    if (!FeeJuiceBridgingService.instance) {
-      if (!wallet || !l1Client || !l1RpcUrl || chainId === undefined) {
-        throw new Error(
-          "First call to getInstance requires wallet, l1Client, l1RpcUrl, and chainId parameters",
-        )
-      }
-      FeeJuiceBridgingService.instance = new FeeJuiceBridgingService(
-        wallet,
-        l1Client,
-        l1RpcUrl,
-        chainId,
-      )
-    }
-    return FeeJuiceBridgingService.instance
-  }
-
-  /**
-   * Reset the singleton instance
-   */
-  public static resetInstance(): void {
-    FeeJuiceBridgingService.instance = null
+    this.logger = createLogger("FeeJuiceBridgeHandler")
   }
 
   /**
@@ -235,7 +204,28 @@ export class FeeJuiceBridgingService {
       forPublicConsumption: true,
     })
 
-    // this.logger.info(`Message ready for claiming`)
+    // Also wait for the message to be synced by the archiver
+    // This is important on testnet where the PXE might not have synced the message yet
+    this.logger.info(`Waiting for message ${result.messageHash} to be synced by archiver...`)
+    const isSynced = async () =>
+      await this.wallet.node.isL1ToL2MessageSynced(Fr.fromHexString(result.messageHash))
+    await retryUntil(isSynced, `L1 to L2 message ${result.messageHash} sync`, timeoutSeconds, 1)
+    this.logger.info(`Message ${result.messageHash} synced by archiver`)
+
+    // On testnet, wait for 2 more blocks for the message to become consumable
+    // (there's a 1-2 block lag between when message is synced and when it's available)
+    if (!mint) {
+      const blockAtSync = await this.wallet.node.getBlockNumber()
+      const targetBlock = blockAtSync + 2
+      this.logger.info(`Waiting for L2 block ${targetBlock} (current: ${blockAtSync})...`)
+      await retryUntil(
+        async () => (await this.wallet.node.getBlockNumber()) >= targetBlock,
+        `L2 block ${targetBlock}`,
+        timeoutSeconds,
+        2, // Check every 2 seconds
+      )
+      this.logger.info(`Reached block ${await this.wallet.node.getBlockNumber()}`)
+    }
 
     return {
       claimAmount: result.claimAmount,
@@ -251,18 +241,27 @@ export class FeeJuiceBridgingService {
    * @param bridgeResult - Result from bridge()
    * @param recipient - L2 recipient address
    * @param claimAddress - Account to use for claiming
+   * @param noVerifyBalance - Whether to skip balance verification
+   * @param feePaymentMethod - Optional fee payment method (for testnet, use existing Sponsored FPC)
    */
-
-  // TODO: return a success here
   async claim(
     bridgeResult: BridgeResult,
     recipient: AztecAddress,
     claimAddress: AztecAddress,
     noVerifyBalance: boolean = false,
+    feePaymentMethod?: FeePaymentMethod,
   ): Promise<void> {
     await this.initialize()
 
     this.logger.info(`Claiming ${bridgeResult.claimAmount} fee juice for ${recipient.toString()}`)
+
+    // Build send options
+    const sendOptions: SendInteractionOptions = { from: claimAddress }
+
+    // If fee payment method is provided, use it (for testnet with existing Sponsored FPC)
+    if (feePaymentMethod) {
+      sendOptions.fee = { paymentMethod: feePaymentMethod }
+    }
 
     const tx = await this.feeJuiceContract!.methods.claim(
       recipient,
@@ -270,11 +269,9 @@ export class FeeJuiceBridgingService {
       bridgeResult.claimSecret,
       bridgeResult.messageLeafIndex,
     )
-      .send({ from: claimAddress })
+      .send(sendOptions)
       .wait()
 
-    // TODO: this will only work if they are already funded with fee juice, and if they need to top up we can just use the function with the claim
-    // so TLDR, this isn't very useful
     this.logger.info(`Claimed fee juice: ${tx.txHash.toString()}`)
 
     // Verify balance
@@ -287,8 +284,13 @@ export class FeeJuiceBridgingService {
   /**
    * Bridge and claim in one step
    *
-   * @param options - Bridge options
+   * @param amount - Amount of fee juice to bridge
+   * @param recipient - L2 recipient address
+   * @param claimAccount - Account address to use for claiming
+   * @param mint - Whether to mint on L1 (true for local/testing)
+   * @param timeoutSeconds - Timeout for waiting for message
    * @param account - Account to use for bridging and claiming (optional, testing)
+   * @param feePaymentMethod - Optional fee payment method for claim tx (for testnet)
    * @returns Final L2 balance
    */
   async bridgeAndClaim(
@@ -298,9 +300,10 @@ export class FeeJuiceBridgingService {
     mint?: boolean,
     timeoutSeconds?: number,
     account?: BaseAccount,
+    feePaymentMethod?: FeePaymentMethod,
   ): Promise<bigint> {
     const bridgeResult = await this.bridge(amount, recipient, mint, timeoutSeconds, account)
-    await this.claim(bridgeResult, recipient, claimAccount)
+    await this.claim(bridgeResult, recipient, claimAccount, false, feePaymentMethod)
 
     return await this.getL2Balance(recipient, claimAccount)
   }

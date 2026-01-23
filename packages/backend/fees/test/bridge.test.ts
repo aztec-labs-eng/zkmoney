@@ -4,7 +4,7 @@ import express, { Express } from "express"
 import bridgeRouter from "../src/routes/bridge.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { getSponsoredFPCInstance } from "@obsidion/sdk"
-import { FeeWallet } from "../src/wallet/FeeWallet.js"
+import { FPCManager } from "../src/FPCManager.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
@@ -12,15 +12,14 @@ const FEE_JUICE_AMOUNT = 1000000000000000000000n
 
 describe("Bridge API Integration Tests", () => {
   let app: Express
-  let feeWallet: FeeWallet
+  let feeWallet: FPCManager
   let deployerAccount: BaseAccount
   let deployerAddress: AztecAddress
   let recipientAddress: AztecAddress
 
   beforeAll(async () => {
-    // Initialize FeeWallet
-    feeWallet = FeeWallet.getInstance()
-    await feeWallet.initialize()
+    // Initialize FPCManager
+    feeWallet = await FPCManager.create()
     expect(feeWallet.isReady()).toBeTruthy()
 
     deployerAccount = feeWallet.getDeployerAccount()
@@ -33,7 +32,7 @@ describe("Bridge API Integration Tests", () => {
     })
 
     //need our base account to have fee juice
-    await feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true, deployerAccount)
+    await feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true)
 
     // Get test account addresses
     deployerAddress = feeWallet.getDeployerAccount().getAddress()

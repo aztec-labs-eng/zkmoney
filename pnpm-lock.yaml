@@ -107,7 +107,7 @@ importers:
         version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.23.8)'
       vite-plugin-wasm:
         specifier: ^3.3.0
-        version: 3.5.0(vite@5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6)))
+        version: 3.5.0(vite@6.4.1(@types/node@18.19.130)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0))
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.130)(jsdom@25.0.1)(sugarss@5.0.1(postcss@8.5.6))
@@ -227,6 +227,9 @@ importers:
       '@aztec/aztec.js':
         specifier: 3.0.0-devnet.20251212
         version: 3.0.0-devnet.20251212(typescript@5.7.3)
+      '@aztec/entrypoints':
+        specifier: 3.0.0-devnet.20251212
+        version: 3.0.0-devnet.20251212(typescript@5.7.3)
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../../aztec-contracts
@@ -238,14 +241,14 @@ importers:
         version: 16.6.1
       express:
         specifier: ^4.21.2
-        version: 4.21.2
+        version: 4.22.1
     devDependencies:
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
       '@types/express':
         specifier: ^5.0.0
-        version: 5.0.5
+        version: 5.0.6
       '@types/supertest':
         specifier: ^6.0.2
         version: 6.0.3
@@ -260,10 +263,10 @@ importers:
         version: 5.7.3
       vite-node:
         specifier: ^3.1.1
-        version: 3.2.4(@types/node@22.19.0)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)
+        version: 3.2.4(@types/node@22.19.6)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)
       vitest:
         specifier: ^2.1.5
-        version: 2.1.9(@types/node@22.19.0)(jsdom@25.0.1)(sugarss@5.0.1(postcss@8.5.6))
+        version: 2.1.9(@types/node@22.19.6)(jsdom@25.0.1)(sugarss@5.0.1(postcss@8.5.6))
 
   packages/example-app:
     dependencies:
@@ -2463,6 +2466,9 @@ packages:
     resolution: {integrity: sha512-kocjix+/sSggfJhwXqClZ3i9Y/MI0fp7b+g7kCRm6psy2dsf8uApTRclwG18h8Avm7C9+fnt+O36PspJ/OzoWg==}
     engines: {node: '>=14'}
 
+  '@paralleldrive/cuid2@2.3.1':
+    resolution: {integrity: sha512-XO7cAxhnTZl0Yggq6jOgjiOHhbgcO4NqFqwSmQpjK3b6TEE6Uj/jfSk6wzYyemh3+I0sHirKSetjQwn5cZktFw==}
+
   '@peculiar/asn1-cms@2.6.0':
     resolution: {integrity: sha512-2uZqP+ggSncESeUF/9Su8rWqGclEfEiz1SyU02WX5fUONFfkjzS2Z/F1Li0ofSmf4JqYXIOdCAZqIXAIBAT1OA==}
 
@@ -3429,6 +3435,9 @@ packages:
 
   '@types/mdx@2.0.13':
     resolution: {integrity: sha512-+OWZQfAYyio6YkJb3HLxDrvnx6SWWDbC0zVPfBRzUk0/nqoDyf6dNxQi3eArPe8rJ473nobTMQ/8Zk+LxJ+Yuw==}
+
+  '@types/methods@1.1.4':
+    resolution: {integrity: sha512-ymXWVrDiCxTBE3+RIrrP533E70eA+9qu7zdWoHuOmGujkYtzf4HQF96b8nwHLqhuf4ykX61IGRIB38CC6/sImQ==}
 
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
@@ -4844,6 +4853,10 @@ packages:
   cookie-signature@1.0.7:
     resolution: {integrity: sha512-NXdYc3dLr47pBkpUCHtKSwIOQXLVn8dZEuywboCOJY/osA0wFSLlSawr3KN8qXJEyX66FcONTH8EIlVuK0yyFA==}
 
+  cookie-signature@1.2.2:
+    resolution: {integrity: sha512-D76uU73ulSXrD1UXF4KE2TMxVVwhsnCgfAyTg9k8P6KGZjlXKrOLe4dJQKI3Bxi5wjesZoFXJWElNWBjPZMbhg==}
+    engines: {node: '>=6.6.0'}
+
   cookie@0.7.2:
     resolution: {integrity: sha512-yki5XnKuf750l50uGTllt6kKILY4nQ1eNIQatoXEByZ5dWgnKqbnqmTrBE5B4N7lrMJKQ2ytWMiTO2o0v6Ew/w==}
     engines: {node: '>= 0.6'}
@@ -5733,10 +5746,6 @@ packages:
   form-data@2.5.5:
     resolution: {integrity: sha512-jqdObeR2rxZZbPSGL+3VckHMYtu+f9//KXBsVny6JSX/pa38Fy+bGjuG8eW/H6USNQWhLi8Num++cU2yOCNz4A==}
     engines: {node: '>= 0.12'}
-
-  form-data@4.0.5:
-    resolution: {integrity: sha512-8RipRLol37bNs2bhoV67fiTEvdTrbMUYcFTiy3+wuuOnUog2QBHCZWXDRijWQfAkhBj2Uf5UnVaiWwA5vdd82w==}
-    engines: {node: '>= 6'}
 
   form-data@4.0.5:
     resolution: {integrity: sha512-8RipRLol37bNs2bhoV67fiTEvdTrbMUYcFTiy3+wuuOnUog2QBHCZWXDRijWQfAkhBj2Uf5UnVaiWwA5vdd82w==}
@@ -8166,10 +8175,6 @@ packages:
     resolution: {integrity: sha512-QpgqWi8rD9DsS9EP3z7BT+5lY5SFhsqGjpgW5DY/i3mK4M9DTBNz3ErMi8BWYEfI3L0d8GIbGmcdFAS1uIRGjA==}
     peerDependencies:
       react: 18.3.1
-
-  qs@6.14.1:
-    resolution: {integrity: sha512-4EK3+xJl8Ts67nLYNwqw/dsFVnCf+qR7RgXSK9jEEm9unao3njwMDdmsdvoKBKHzxd7tCYz5e5M+SnMjdtXGQQ==}
-    engines: {node: '>=0.6'}
 
   qs@6.14.1:
     resolution: {integrity: sha512-4EK3+xJl8Ts67nLYNwqw/dsFVnCf+qR7RgXSK9jEEm9unao3njwMDdmsdvoKBKHzxd7tCYz5e5M+SnMjdtXGQQ==}
@@ -12281,6 +12286,10 @@ snapshots:
 
   '@opentelemetry/semantic-conventions@1.38.0': {}
 
+  '@paralleldrive/cuid2@2.3.1':
+    dependencies:
+      '@noble/hashes': 1.8.0
+
   '@peculiar/asn1-cms@2.6.0':
     dependencies:
       '@peculiar/asn1-schema': 2.6.0
@@ -13350,13 +13359,13 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 22.19.6
 
   '@types/cookiejar@2.1.5': {}
 
   '@types/cors@2.8.19':
     dependencies:
-      '@types/node': 22.19.0
+      '@types/node': 18.19.130
 
   '@types/debug@4.1.12':
     dependencies:
@@ -13433,6 +13442,8 @@ snapshots:
 
   '@types/mdx@2.0.13': {}
 
+  '@types/methods@1.1.4': {}
+
   '@types/ms@2.1.0': {}
 
   '@types/node@12.20.55': {}
@@ -13471,7 +13482,7 @@ snapshots:
   '@types/request@2.48.13':
     dependencies:
       '@types/caseless': 0.12.5
-      '@types/node': 18.19.130
+      '@types/node': 22.19.6
       '@types/tough-cookie': 4.0.5
       form-data: 2.5.5
 
@@ -13481,7 +13492,7 @@ snapshots:
 
   '@types/send@1.2.1':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 22.19.6
 
   '@types/serve-static@2.2.0':
     dependencies:
@@ -13494,8 +13505,8 @@ snapshots:
     dependencies:
       '@types/cookiejar': 2.1.5
       '@types/methods': 1.1.4
-      '@types/node': 22.19.0
-      form-data: 4.0.4
+      '@types/node': 22.19.6
+      form-data: 4.0.5
 
   '@types/supertest@6.0.3':
     dependencies:
@@ -13819,13 +13830,13 @@ snapshots:
     optionalDependencies:
       vite: 5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6))
 
-  '@vitest/mocker@2.1.9(vite@5.4.21(@types/node@22.19.0)(sugarss@5.0.1(postcss@8.5.6)))':
+  '@vitest/mocker@2.1.9(vite@5.4.21(@types/node@22.19.6)(sugarss@5.0.1(postcss@8.5.6)))':
     dependencies:
       '@vitest/spy': 2.1.9
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 5.4.21(@types/node@22.19.0)(sugarss@5.0.1(postcss@8.5.6))
+      vite: 5.4.21(@types/node@22.19.6)(sugarss@5.0.1(postcss@8.5.6))
 
   '@vitest/pretty-format@2.0.5':
     dependencies:
@@ -15381,6 +15392,8 @@ snapshots:
 
   cookie-signature@1.0.7: {}
 
+  cookie-signature@1.2.2: {}
+
   cookie@0.7.2: {}
 
   cookiejar@2.1.4: {}
@@ -16529,14 +16542,6 @@ snapshots:
       hasown: 2.0.2
       mime-types: 2.1.35
       safe-buffer: 5.2.1
-
-  form-data@4.0.5:
-    dependencies:
-      asynckit: 0.4.0
-      combined-stream: 1.0.8
-      es-set-tostringtag: 2.1.0
-      hasown: 2.0.2
-      mime-types: 2.1.35
 
   form-data@4.0.5:
     dependencies:
@@ -19546,7 +19551,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.0
-      '@types/node': 18.19.130
+      '@types/node': 22.19.6
       long: 5.3.2
 
   proxy-addr@2.0.7:
@@ -19585,10 +19590,6 @@ snapshots:
   qrcode.react@4.2.0(react@18.3.1):
     dependencies:
       react: 18.3.1
-
-  qs@6.14.1:
-    dependencies:
-      side-channel: 1.1.0
 
   qs@6.14.1:
     dependencies:
@@ -21489,13 +21490,13 @@ snapshots:
       - supports-color
       - terser
 
-  vite-node@2.1.9(@types/node@22.19.0)(sugarss@5.0.1(postcss@8.5.6)):
+  vite-node@2.1.9(@types/node@22.19.6)(sugarss@5.0.1(postcss@8.5.6)):
     dependencies:
       cac: 6.7.14
       debug: 4.4.3
       es-module-lexer: 1.7.0
       pathe: 1.1.2
-      vite: 5.4.21(@types/node@22.19.0)(sugarss@5.0.1(postcss@8.5.6))
+      vite: 5.4.21(@types/node@22.19.6)(sugarss@5.0.1(postcss@8.5.6))
     transitivePeerDependencies:
       - '@types/node'
       - less
@@ -21528,13 +21529,13 @@ snapshots:
       - tsx
       - yaml
 
-  vite-node@3.2.4(@types/node@22.19.0)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0):
+  vite-node@3.2.4(@types/node@22.19.6)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0):
     dependencies:
       cac: 6.7.14
       debug: 4.4.3
       es-module-lexer: 1.7.0
       pathe: 2.0.3
-      vite: 6.4.1(@types/node@22.19.0)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)
+      vite: 6.4.1(@types/node@22.19.6)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)
     transitivePeerDependencies:
       - '@types/node'
       - jiti
@@ -21585,9 +21586,9 @@ snapshots:
     dependencies:
       lib-esm: 0.4.2
 
-  vite-plugin-wasm@3.5.0(vite@5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6))):
+  vite-plugin-wasm@3.5.0(vite@6.4.1(@types/node@18.19.130)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)):
     dependencies:
-      vite: 5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6))
+      vite: 6.4.1(@types/node@18.19.130)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)
 
   vite@5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6)):
     dependencies:
@@ -21624,16 +21625,16 @@ snapshots:
       sugarss: 5.0.1(postcss@8.5.6)
       tsx: 4.21.0
 
-  vite@6.4.1(@types/node@22.19.0)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0):
+  vite@6.4.1(@types/node@22.19.6)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0):
     dependencies:
       esbuild: 0.25.12
       fdir: 6.5.0(picomatch@4.0.3)
       picomatch: 4.0.3
       postcss: 8.5.6
-      rollup: 4.52.5
+      rollup: 4.55.1
       tinyglobby: 0.2.15
     optionalDependencies:
-      '@types/node': 22.19.0
+      '@types/node': 22.19.6
       fsevents: 2.3.3
       jiti: 1.21.7
       sugarss: 5.0.1(postcss@8.5.6)
@@ -21675,10 +21676,10 @@ snapshots:
       - supports-color
       - terser
 
-  vitest@2.1.9(@types/node@22.19.0)(jsdom@25.0.1)(sugarss@5.0.1(postcss@8.5.6)):
+  vitest@2.1.9(@types/node@22.19.6)(jsdom@25.0.1)(sugarss@5.0.1(postcss@8.5.6)):
     dependencies:
       '@vitest/expect': 2.1.9
-      '@vitest/mocker': 2.1.9(vite@5.4.21(@types/node@22.19.0)(sugarss@5.0.1(postcss@8.5.6)))
+      '@vitest/mocker': 2.1.9(vite@5.4.21(@types/node@22.19.6)(sugarss@5.0.1(postcss@8.5.6)))
       '@vitest/pretty-format': 2.1.9
       '@vitest/runner': 2.1.9
       '@vitest/snapshot': 2.1.9
@@ -21686,7 +21687,7 @@ snapshots:
       '@vitest/utils': 2.1.9
       chai: 5.3.3
       debug: 4.4.3
-      expect-type: 1.2.2
+      expect-type: 1.3.0
       magic-string: 0.30.21
       pathe: 1.1.2
       std-env: 3.10.0
@@ -21694,11 +21695,11 @@ snapshots:
       tinyexec: 0.3.2
       tinypool: 1.1.1
       tinyrainbow: 1.2.0
-      vite: 5.4.21(@types/node@22.19.0)(sugarss@5.0.1(postcss@8.5.6))
-      vite-node: 2.1.9(@types/node@22.19.0)(sugarss@5.0.1(postcss@8.5.6))
+      vite: 5.4.21(@types/node@22.19.6)(sugarss@5.0.1(postcss@8.5.6))
+      vite-node: 2.1.9(@types/node@22.19.6)(sugarss@5.0.1(postcss@8.5.6))
       why-is-node-running: 2.3.0
     optionalDependencies:
-      '@types/node': 22.19.0
+      '@types/node': 22.19.6
       jsdom: 25.0.1
     transitivePeerDependencies:
       - less

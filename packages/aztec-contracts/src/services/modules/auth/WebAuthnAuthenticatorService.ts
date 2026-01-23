@@ -9,12 +9,12 @@ import { ObsidionAuthenticatorService, IWebAuthnAuthenticatorServiceStorage } fr
 import {
   WebAuthnAuthenticator,
   ObsidionAuthenticatorInterface,
-} from "../../obsidion/authenticators/index.js"
-import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
-import { DEFAULT_CONTRACTS } from "../contractService/index.js"
+} from "../../../obsidion/authenticators/index.js"
+import { WebauthnModuleContract } from "../../../artifacts/WebauthnModule.js"
+import { DEFAULT_CONTRACTS } from "../../../services/contractService/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionWallet } from "../../obsidion/index.js"
-import { ServiceContractBase } from "../ServiceBase.js"
+import { ObsidionWallet } from "../../../obsidion/index.js"
+import { ServiceContractBase } from "../../../services/ServiceBase.js"
 
 let webAuthnLoginInProgress = false
 

@@ -549,7 +549,7 @@ export class TokenService extends ServiceBase {
    */
   public async deployDripper(
     options?: MethodOptions<{
-      deployerAccount?: Account
+      deployerAccount?: BaseAccount
     }>,
   ): Promise<DripperContract> {
     await this.ensureContractsRegistered()

@@ -6,12 +6,12 @@ import { ObsidionAuthenticatorService } from "./interfaces.js"
 import {
   EcdsaKAuthenticator,
   ObsidionAuthenticatorInterface,
-} from "../../obsidion/authenticators/index.js"
-import { DEFAULT_CONTRACTS } from "../contractService/index.js"
-import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
-import { ObsidionWallet } from "../../obsidion/index.js"
+} from "../../../obsidion/authenticators/index.js"
+import { DEFAULT_CONTRACTS } from "../../../services/contractService/index.js"
+import { EcdsaK256ModuleContract } from "../../../artifacts/EcdsaK256Module.js"
+import { ObsidionWallet } from "../../../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { ServiceContractBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../../../services/ServiceBase.js"
 
 /**
  * Storage interface for EcdsaK256 authenticator service

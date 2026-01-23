@@ -1,17 +1,19 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { FPCContract } from "../artifacts/FPC.js"
-import { ContractService, FPCPaymentType, DEFAULT_CONTRACTS } from "./index.js"
+import {
+  ObsidionWallet,
+  FPCContract,
+  ContractService,
+  FPCPaymentType,
+  DEFAULT_CONTRACTS,
+  SponsorFPCContract,
+  getSponsoredFPCInstance,
+  getSponsoredFeePaymentMethod,
+} from "@obsidion/sdk"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { PrivateFeePaymentMethod } from "../fee/private_fee_payment_method.js"
-import { PublicFeePaymentMethod } from "../fee/public_fee_payment_method.js"
-import { ObsidionFeeJuicePaymentMethod } from "../fee/obsidion_feepayment_method.js"
-import { Visibility } from "../utils/enums.js"
-import { SponsorFPCContract } from "../artifacts/SponsorFPC.js"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 /**
  * Registered FPC contract details
@@ -30,37 +32,20 @@ export interface RegisteredFPC {
 }
 
 /**
- * Service for managing Fee Payment Contracts (FPCs)
+ * Deployer for Fee Payment Contracts (FPCs)
  * Handles deployment, registration, and lookup of FPC contracts
+ *
+ * This class is intended for backend/admin use only.
+ * Client apps should use ObsidionWallet.createSponsoredFeePaymentMethod() or
+ * ObsidionWallet.createFeePaymentMethod() instead.
  */
-export class FPCService {
-  private static instance: FPCService | null = null
+export class FPCDeployer {
   private sponsoredFPCAddress: AztecAddress | null = null
 
-  private constructor(private wallet: ObsidionWallet, private contractService: ContractService) {}
-
-  /**
-   * Get the singleton instance of FPCService
-   */
-  public static getInstance(
-    wallet?: ObsidionWallet,
-    contractService?: ContractService,
-  ): FPCService {
-    if (!FPCService.instance) {
-      if (!wallet || !contractService) {
-        throw new Error("First call to getInstance requires wallet and contractService parameters")
-      }
-      FPCService.instance = new FPCService(wallet, contractService)
-    }
-    return FPCService.instance
-  }
-
-  /**
-   * Reset the singleton instance (primarily for testing)
-   */
-  public static resetInstance(): void {
-    FPCService.instance = null
-  }
+  constructor(
+    private wallet: ObsidionWallet,
+    private contractService: ContractService,
+  ) {}
 
   /**
    * Deploy a new FPC contract
@@ -74,7 +59,7 @@ export class FPCService {
   async deployFPC(
     assetAddress: AztecAddress,
     deployerAddress: AztecAddress,
-    paymentType: FPCPaymentType, // TODO: we could also fetch the ticker for the token here
+    paymentType: FPCPaymentType,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
     // Get the FPC artifact from contract service
@@ -129,10 +114,7 @@ export class FPCService {
    * @param sender - this is simulated, just for the sake of it :()
    * @returns Complete FPC details or undefined if not found
    */
-  async getFPC(
-    paymentType: FPCPaymentType,
-    sender: AztecAddress,
-  ): Promise<RegisteredFPC | undefined> {
+  async getFPC(paymentType: FPCPaymentType, sender: AztecAddress): Promise<RegisteredFPC | undefined> {
     // Get FPC address from ContractService
     const fpcAddress = await this.contractService.getFPCContractAddress(paymentType)
     if (!fpcAddress) {
@@ -188,15 +170,14 @@ export class FPCService {
    *
    * @param deployerAddress - Address deploying the contract
    * @param deployOptions - Optional deployment options
-   * @param noDeploy - If true, only compute the address without deploying
-   * @returns Deployed Sponsored FPC contract details or just the address if noDeploy=true
+   * @returns Deployed Sponsored FPC contract details
    */
   async deploySponsoredFPC(
     deployerAddress: AztecAddress,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
-    // Get the Sponsored FPC artifact from contract service
-    const artifact = await this.contractService.getArtifactForContract("sponsorFPC")
+    // Use hardcoded artifact from Aztec's noir-contracts.js (standard contract)
+    const artifact = SponsoredFPCContractArtifact
 
     // Deploy the Sponsored FPC contract
     const deployment = SponsorFPCContract.deploy(this.wallet, artifact)
@@ -220,10 +201,7 @@ export class FPCService {
     await this.wallet.pxe.registerContractClass(artifact)
 
     // Register with contract service for persistent storage
-    await this.contractService.registerFPCAddress(
-      FPCPaymentType.SPONSOR_FPC,
-      this.sponsoredFPCAddress,
-    )
+    await this.contractService.registerFPCAddress(FPCPaymentType.SPONSOR_FPC, this.sponsoredFPCAddress)
 
     // Return the Sponsored FPC details
     return {
@@ -243,76 +221,29 @@ export class FPCService {
   }
 
   /**
-   * Get default gas settings
-   * Helper for creating fee payment methods
-   * This could also live in the wallet itself
-   *
-   * @returns Gas settings with current base fees * 1.5
+   * Register Aztec's existing Sponsored FPC and get its payment method.
+   * 
+   * This is used for bootstrapping on testnet/mainnet where we need to use
+   * Aztec's existing Sponsored FPC to pay for deploying our own contracts
+   * (including our own Sponsored FPC).
+   * 
+   * Will be removed once Aztec stops deploying Sponsored FPC.
+   * Can't be usable in mainnet. 
+   * 
+   * @returns SponsoredFeePaymentMethod for Aztec's existing Sponsored FPC
    */
-  async getGasSettings(): Promise<GasSettings> {
-    return GasSettings.default({
-      maxFeesPerGas: (await this.wallet.node.getCurrentBaseFees()).mul(1.5),
+  async registerAndGetExistingSponsoredFPC(): Promise<SponsoredFeePaymentMethod> {
+    console.log("🔗 Registering Aztec's existing Sponsored FPC...")
+    
+    const existingSponsoredFPCInstance = await getSponsoredFPCInstance()
+    await this.wallet.pxe.registerContract({
+      instance: existingSponsoredFPCInstance,
+      artifact: SponsoredFPCContractArtifact,
     })
-  }
-
-  /**
-   * Create a sponsored fee payment method using the Sponsored FPC
-   * This FPC pays fees in fee juice without requiring user payment
-   * These live here and not in the wallet with the assumption the wallet will
-   * always be available.
-   *
-   * @returns Sponsored fee payment method
-   */
-  async createSponsoredFeePaymentMethod(sender: AztecAddress): Promise<SendInteractionOptions> {
-    // The assumption here is that the sponsor fpc has already been registered in the client,
-    // this avoids having to register it here everytime a transaction is made.
-    const fpcAddress = await this.contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-    if (!fpcAddress) {
-      throw new Error("Sponsored FPC address not found")
-    }
-    return {
-      from: sender,
-      fee: {
-        paymentMethod: new ObsidionFeeJuicePaymentMethod(fpcAddress, await this.getGasSettings()),
-      },
-    }
-  }
-
-  /**
-   * Create a fee payment method for a specific FPC payment type
-   * Automatically selects private or public payment based on visibility
-   *
-   * @param visibility - Private or public fee payment
-   * @param fpcPaymentType - FPC payment type (USDC, EURC, etc.)
-   * @param sender - Address paying the fee
-   * @param gasSettings - Optional custom gas settings
-   * @returns Send interaction options with fee payment method configured
-   */
-  async createFeePaymentMethod(
-    visibility: Visibility,
-    fpcPaymentType: FPCPaymentType,
-    sender: AztecAddress,
-    gasSettings?: GasSettings,
-  ): Promise<SendInteractionOptions> {
-    const fpcAddress = await this.contractService.getFPCContractAddress(fpcPaymentType)
-    if (!fpcAddress) {
-      throw new Error(`FPC address not found for payment type: ${fpcPaymentType}`)
-    }
-
-    const gas = gasSettings || (await this.getGasSettings())
-
-    let paymentMethod: FeePaymentMethod
-    if (visibility === Visibility.PRIVATE) {
-      paymentMethod = new PrivateFeePaymentMethod(fpcAddress, sender, this.wallet, gas)
-    } else {
-      paymentMethod = new PublicFeePaymentMethod(fpcAddress, sender, this.wallet, gas)
-    }
-
-    return {
-      from: sender,
-      fee: {
-        paymentMethod,
-      },
-    }
+    
+    const paymentMethod = await getSponsoredFeePaymentMethod(this.wallet.pxe)
+    console.log(`   Existing FPC registered: ${existingSponsoredFPCInstance.address.toString()}`)
+    
+    return paymentMethod
   }
 }

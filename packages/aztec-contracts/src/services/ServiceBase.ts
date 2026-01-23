@@ -13,7 +13,7 @@ import {
   SentTx,
   SimulateInteractionOptions,
 } from "@aztec/aztec.js/contracts"
-import { Account, BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { ExecutionPayload, TxExecutionRequest, TxReceipt } from "@aztec/stdlib/tx"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"

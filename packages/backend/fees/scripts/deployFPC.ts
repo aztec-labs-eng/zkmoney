@@ -5,13 +5,13 @@
  *   pnpm deploy:sponsor-fpc --amount 1000000000000000000000
  *
  * This script mirrors the sponsor_fpc.test.ts pattern using
- * FPCService and FeeJuiceBridgingService.
+ * FPCDeployer and FeeJuiceBridgeHandler.
  */
 
 import { parseArgs } from "node:util"
 import { getSponsoredFPCInstance } from "@obsidion/sdk"
-import { FeeWallet } from "../src/wallet/FeeWallet.js"
-import { RegisteredFPC } from "../../../aztec-contracts/dist/services/FPCService.js"
+import { FPCManager } from "../src/FPCManager.js"
+import { RegisteredFPC } from "../src/FPCDeployer.js"
 import { FPCPaymentType } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
@@ -37,9 +37,8 @@ async function main() {
 
   // const feeJuiceAmount = values.amount || DEFAULT_FEE_JUICE_AMOUNT
 
-  // 1. Initialize FeeWallet
-  const feeWallet = FeeWallet.getInstance()
-  await feeWallet.initialize()
+  // 1. Initialize FpcManager
+  const feeWallet = await FPCManager.create()
 
   // register the sponsored FPC contract (Sandbox)
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -48,9 +47,9 @@ async function main() {
     artifact: SponsoredFPCContractArtifact,
   })
 
-  // 2. Get services from FeeWallet
-  const fpcService = feeWallet.getFPCService()
-  const bridgingService = feeWallet.getBridgingService()
+  // 2. Get services from FpcManager
+  const fpcDeployer = feeWallet.getFPCDeployer()
+  const bridgeHandler = feeWallet.getBridgeHandler()
   const feeAccount = feeWallet.getDeployerAccount()
   if (!feeAccount) {
     throw new Error("Fee account not found")
@@ -58,7 +57,7 @@ async function main() {
 
   // 4. Bridge fee juice to the new account
   console.log("💰 Bridging fee juice to Sponsored FPC...")
-  const bridgeResult = await bridgingService.bridgeAndClaim(
+  const bridgeResult = await bridgeHandler.bridgeAndClaim(
     DEFAULT_FEE_JUICE_AMOUNT,
     feeAccount.getAddress(),
     feeAccount.getAddress(),
@@ -70,7 +69,7 @@ async function main() {
   console.log("balance", bridgeResult.toString())
 
   // Use testAccount to pay for deployment (it has sandbox fee juice)
-  const fpcInstance = (await fpcService.deployFPC(
+  const fpcInstance = (await fpcDeployer.deployFPC(
     USDC_TOKEN_ADDRESS,
     feeAccount.getAddress(),
     FPCPaymentType.USDC,
@@ -80,7 +79,7 @@ async function main() {
   )) as RegisteredFPC
 
   // now we bridge for the FPC
-  const bridgeResult2 = await bridgingService.bridge(
+  const bridgeResult2 = await bridgeHandler.bridge(
     DEFAULT_FEE_JUICE_AMOUNT,
     fpcInstance.address,
     true,
@@ -89,10 +88,10 @@ async function main() {
   )
 
   //claim on behalf of the fee account
-  await bridgingService.claim(bridgeResult2, fpcInstance.address, feeAccount.getAddress())
+  await bridgeHandler.claim(bridgeResult2, fpcInstance.address, feeAccount.getAddress())
 
   //check the balance of the FPC
-  const balanceFPC = await bridgingService.getL2Balance(
+  const balanceFPC = await bridgeHandler.getL2Balance(
     fpcInstance.address,
     feeAccount.getAddress(),
   )

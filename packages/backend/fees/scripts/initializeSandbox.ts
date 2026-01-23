@@ -1,7 +1,7 @@
 /**
  * Script to initialize all contracts for Sandbox environment
  *
- * This script deploys all necessary contracts using the FeeWallet (ObsidionDeployerFPC):
+ * This script deploys all necessary contracts using the FPCManager (Schnorr admin account):
  * - Email Registry
  * - Identity Registry
  * - Burner Account (for PayToEmail)
@@ -18,19 +18,21 @@
 
 // add the env variable of the backend and the google client id to the .env file, / before running the script
 
-import { FeeWallet, getSponsoredFPCInstance } from "@obsidion/sdk"
+import { getSponsoredFPCInstance } from "@obsidion/sdk"
+import { FPCManager } from "../src/FPCManager.js"
 import {
   EmailRegistryService,
   IdentityRegistryService,
   TokenService,
   PayToEmailService,
   DEFAULT_CONTRACTS,
-  MYSC_CONTRACTS_DATA,
   WebauthnModuleContract,
   DevModuleContract,
 } from "@obsidion/sdk"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { BlockNumber } from "@aztec/foundation/branded-types"
+import { computeArtifactHash } from "@aztec/stdlib/contract"
 
 const DEFAULT_FEE_JUICE_AMOUNT = 1000000000000000000000n
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || ""
@@ -45,13 +47,12 @@ const faucetAssets = [
 async function main() {
   console.log("🚀 Starting Sandbox initialization...")
 
-  // 1. Initialize FeeWallet
-  console.log("\n📦 Step 1: Initializing FeeWallet...")
-  const feeWallet = FeeWallet.getInstance()
-  await feeWallet.initialize()
+  // 1. Initialize FPCManager
+  console.log("\n📦 Step 1: Initializing FPCManager...")
+  const fpcManager = await FPCManager.create()
 
-  const wallet = feeWallet.getWallet()
-  const contractService = feeWallet.getContractService()
+  const wallet = fpcManager.getWallet()
+  const contractService = fpcManager.getContractService()
 
   // Register sponsored FPC to advance blocks during deployment
   const sponsoredFPC = await getSponsoredFPCInstance()
@@ -60,29 +61,27 @@ async function main() {
     artifact: SponsoredFPCContractArtifact,
   })
 
-  // Deploy the FeeWallet account with fee juice
-  console.log("🌉 Bridging fee juice and deploying FeeWallet account...")
-  await feeWallet.getFeeJuiceAndDeploy(
+  // Deploy the FPCManager account with fee juice
+  console.log("🌉 Bridging fee juice and deploying FPCManager account...")
+  await fpcManager.getFeeJuiceAndDeploy(
     DEFAULT_FEE_JUICE_AMOUNT,
-    true, // test mode
-    feeWallet.getDeployerAccount(),
+    true, // test mode (sandbox)
   )
-  console.log("✅ FeeWallet account deployed")
+  console.log("✅ FPCManager account deployed")
 
   // Deploy the sponsored FPC
   console.log("📦 Deploying Sponsored FPC...")
-  await feeWallet.getFPCService()?.deploySponsoredFPC(feeWallet.getDeployerAccount().getAddress())
+  await fpcManager.getFPCDeployer()?.deploySponsoredFPC(fpcManager.getDeployerAccount().getAddress())
   console.log("✅ Sponsored FPC deployed")
 
   // Load up the sponsored FPC with fee juice
   console.log("💰 Funding Sponsored FPC with fee juice...")
-  await feeWallet.topSponsoredFPCWithFeeJuice(DEFAULT_FEE_JUICE_AMOUNT, true)
-  await feeWallet.topSponsoredFPCWithFeeJuice(DEFAULT_FEE_JUICE_AMOUNT, true)
+  await fpcManager.topSponsoredFPCWithFeeJuice(DEFAULT_FEE_JUICE_AMOUNT, true)
+  await fpcManager.topSponsoredFPCWithFeeJuice(DEFAULT_FEE_JUICE_AMOUNT, true)
   console.log("✅ Sponsored FPC funded")
 
-  // 2. Deploy ObsidionDeployerFPC account (if not already deployed)
-
-  let feeAccount = feeWallet.getDeployerAccount()
+  // 2. Get admin account
+  let feeAccount = fpcManager.getDeployerAccount()
 
   // 3. Deploy Email Registry
   console.log("\n📦 Step 3: Deploying Email Registry...")
@@ -134,30 +133,8 @@ async function main() {
     console.log("Identity Registry already deployed at:", storedIdentityRegistryAddress.toString())
   }
 
-  // 5. Deploy Burner Account for PayToEmail
-  console.log("\n Step 5: Deploying Burner Account...")
-
-  const myscContractData = await contractService.getMyscContractData(
-    MYSC_CONTRACTS_DATA.burnerContract,
-  )
-
-  if (myscContractData === false) {
-    const tokenService = await TokenService.create(wallet, feeAccount)
-    const payToEmailService = new PayToEmailService(wallet, feeAccount, wallet.node, tokenService)
-
-    const paymentMethod = await wallet.getDefaultSendOptions(feeAccount.getAddress())
-    await payToEmailService.initializeBurnerAccount(feeAccount, paymentMethod)
-    await contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, true)
-
-    console.log(" Burner Account initialized")
-  } else {
-    console.log("Burner Account already initialized")
-  }
-
-  //payment method for the sponsored FPC
-
-  // 6. Deploy Faucet Tokens (WETH, DAI, USDC) and Dripper
-  console.log("\n Step 6: Deploying Faucet Tokens...")
+  // 5. Deploy Faucet Tokens (WETH, DAI, USDC) and Dripper
+  console.log("\n📦 Step 5: Deploying Faucet Tokens...")
 
   const storedDripperAddress = await contractService.getContractAddress(
     DEFAULT_CONTRACTS.tokenDripper,
@@ -242,7 +219,7 @@ async function main() {
   }
 
   // 7. Deploy Authenticator Modules
-  console.log("\n📦 Step 7: Deploying Authenticator Modules...")
+  console.log("\n📦 Step 6: Deploying Authenticator Modules...")
 
   const storedWebauthnModuleAddress = await contractService.getContractAddress(
     DEFAULT_CONTRACTS.webauthnModule,
@@ -289,7 +266,7 @@ async function main() {
 
   // Write deployed addresses to main registry AND backwards-compatible file
   const deployedAddresses = {
-    obsidionDeployerFPC: feeAccount.getAddress().toString(),
+    adminAccount: feeAccount.getAddress().toString(),
     sponsorFPC:
       (await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC))?.toString() || "",
     emailRegistry:
@@ -312,7 +289,6 @@ async function main() {
   const fs = await import("fs/promises")
   const path = await import("path")
   const url = await import("url")
-  const { computeArtifactHash } = await import("@aztec/stdlib/contract")
 
   const __dirname = path.dirname(url.fileURLToPath(import.meta.url))
 
@@ -348,9 +324,6 @@ async function main() {
   const dripperArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.tokenDripper,
   )
-  const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.obsidionDeployerFPC,
-  )
   const sponsorFPCArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.sponsorFPC,
   )
@@ -374,9 +347,9 @@ async function main() {
 
   // Update all contracts
   await updateContract(
-    "obsidionDeployerFPC",
-    deployedAddresses.obsidionDeployerFPC,
-    obsidionDeployerFPCArtifact,
+    "adminAccount",
+    deployedAddresses.adminAccount,
+    SchnorrAccountContractArtifact,
   )
   await updateContract("sponsorFPC", deployedAddresses.sponsorFPC, sponsorFPCArtifact)
   await updateContract("webauthnModule", deployedAddresses.webauthnModule, webauthnArtifact)
@@ -410,17 +383,17 @@ async function main() {
 
   try {
     const escrowArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.accountEscrow,
+      DEFAULT_CONTRACTS.sendToEmail,
     )
-    if (!registry[version].accountEscrow) {
-      registry[version].accountEscrow = { artifactHash: "" }
+    if (!registry[version].sendToEmail) {
+      registry[version].sendToEmail = { artifactHash: "" }
     }
-    registry[version].accountEscrow.artifactHash = (
+    registry[version].sendToEmail.artifactHash = (
       await computeArtifactHash(escrowArtifact)
     ).toString()
-    console.log(`  - Updated accountEscrow artifact hash`)
+    console.log(`  - Updated sendToEmail artifact hash`)
   } catch (error) {
-    console.log(`  - Skipping accountEscrow artifact hash (artifact not available)`)
+    console.log(`  - Skipping sendToEmail artifact hash (artifact not available)`)
   }
 
   // Write updated registry
@@ -431,7 +404,7 @@ async function main() {
 
   console.log("\n Sandbox initialization complete!")
   console.log("\n Summary:")
-  console.log("  - ObsidionDeployerFPC:", deployedAddresses.obsidionDeployerFPC)
+  console.log("  - Admin Account:", deployedAddresses.adminAccount)
   console.log("  - Sponsor FPC:", deployedAddresses.sponsorFPC)
   console.log("  - Email Registry:", deployedAddresses.emailRegistry)
   console.log("  - Identity Registry:", deployedAddresses.identityRegistry)

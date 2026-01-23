@@ -8,7 +8,6 @@ import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { describe, it } from "vitest"
 // import TokenDripperContractArtifact from "./dripper-Dripper.json"
 // import TokenContractArtifact from "./token_contract-Token.json"
-import ObsidionDeployerFPCContractArtifact from "../src/artifacts/target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json"
 const node = createAztecNodeClient("https://https://aztec-testnet-fullnode.zkv.xyz")
 
 // pnpm test scripts/uploadArtifacts.test.ts
@@ -45,13 +44,6 @@ export async function uploadArtifacts() {
     //   ),
     // },
     // {
-    //   artifact: ObsidionDeployerFPCContractArtifact,
-    //   name: "obsidionDeployerFPC",
-    //   address: AztecAddress.fromString(
-    //     "0x2fe01a457da0c29a3a54a4b5cd5075eb6a7b76a3fcd648fa08dc61e25b170dec",
-    //   ),
-    // },
-    // {
     //   address: AztecAddress.ZERO,
     //   artifact: AccountEscrowContractArtifact,
     //   name: "accountEscrow",
@@ -77,13 +69,6 @@ export async function uploadArtifacts() {
     //   name: "tokenDripper",
     //   address: AztecAddress.ZERO,
     // },
-    {
-      artifact: ObsidionDeployerFPCContractArtifact,
-      name: "obsidionDeployerFPC",
-      address: AztecAddress.fromString(
-        "0x1ab7ebf539a9fef642fab871fb8da1516d1843947284458853a0b212672e6d3d",
-      ),
-    },
   ]
   for (const contract of contracts) {
     // const artifactHash = await computeArtifactHash(contract.artifact)

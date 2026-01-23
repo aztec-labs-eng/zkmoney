@@ -2,7 +2,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 import {
   ContractName,
   IContractServiceStorage,
-  MyscContractData,
   NetworkType,
   CONTRACT_SERVICE_VERSION,
   NetworkMap,
@@ -15,7 +14,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   private readonly STORAGE_KEYS = {
     ARTIFACT_HASH: "obsidion_contracts_artifact_hash",
     ADDRESSES: "obsidion_contracts_addresses",
-    MYSC: "obsidion_contracts_mysc",
     VERSION: "obsidion_contracts_version",
   }
 
@@ -208,18 +206,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     await this.saveMap("ARTIFACT_HASH", obj)
   }
 
-  //––– Mysc Contract Data –––
-  async getMyscContractData(): Promise<MyscContractData | null> {
-    const obj = await this.loadMap<MyscContractData>("MYSC")
-    return obj[this.network] ?? null
-  }
-
-  async setMyscContractData(data: MyscContractData): Promise<void> {
-    const obj = await this.loadMap<MyscContractData>("MYSC")
-    obj[this.network] = data
-    await this.saveMap("MYSC", obj)
-  }
-
   async removeContract(name: ContractName): Promise<void> {
     const address = await this.getContractAddress(name)
     if (!address) return
@@ -242,7 +228,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
 
     try {
       await this.saveMap<string>("ARTIFACT_HASH", {})
-      await this.saveMap<MyscContractData>("MYSC", {})
       await this.clearContractAddressMap()
       this.artifactCache.clear()
 
@@ -273,7 +258,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     try {
       await AsyncStorage.removeItem(this.STORAGE_KEYS.ARTIFACT_HASH)
       await AsyncStorage.removeItem(this.STORAGE_KEYS.ADDRESSES)
-      await AsyncStorage.removeItem(this.STORAGE_KEYS.MYSC)
       await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)
     } catch (error) {
       console.warn("Error clearing all storage, falling back to memory:", error)

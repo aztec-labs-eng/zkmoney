@@ -1,5 +1,5 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
-import {  FPCService, ObsidionAuthenticatorService } from "../services/index.js"
+import { ObsidionAuthenticatorService, ContractService, DEFAULT_CONTRACTS, FPCPaymentType } from "../services/index.js"
 import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
@@ -11,7 +11,7 @@ import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@a
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Aliased } from "@aztec/aztec.js/wallet"
-import { Account, BaseAccount } from "@aztec/aztec.js/account"
+import { Account, BaseAccount, SignerlessAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
@@ -21,6 +21,10 @@ import { getStubAccountContractArtifact, createStubAccount } from "@aztec/accoun
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { AUTH_TYPE } from "../utils/types.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { FeePaymentMethod, PrivateFeePaymentMethod, PublicFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
+import { Visibility } from "../utils/enums.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -208,6 +212,7 @@ export class ObsidionWallet extends BaseWallet {
         let accountContractManager: ObsidionAccountContractManager
         let compAddress: CompleteAddress
 
+          // TODO: make this cleaner
         if (options.completeAddress) {
           // Existing account: use stored CompleteAddress (has correct address from original artifact)
           accountContractManager = await ObsidionAccountContractManager.createFromCompleteAddress(
@@ -257,8 +262,79 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
-    const fpcService = FPCService.getInstance()
-    return fpcService.createSponsoredFeePaymentMethod(from)
+    return this.createSponsoredFeePaymentMethod(from)
+  }
+
+  /**
+   * Get default gas settings
+   * Helper for creating fee payment methods
+   *
+   * @returns Gas settings with current base fees * 1.5
+   */
+  async getGasSettings(): Promise<GasSettings> {
+    return GasSettings.default({
+      maxFeesPerGas: (await this.node.getCurrentBaseFees()).mul(1.5),
+    })
+  }
+
+  /**
+   * Create a sponsored fee payment method using the Sponsored FPC
+   * This FPC pays fees in fee juice without requiring user payment
+   *
+   * @returns Sponsored fee payment method
+   */
+  async createSponsoredFeePaymentMethod(sender: AztecAddress): Promise<SendInteractionOptions> {
+    const contractService = ContractService.getInstance()
+    const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    if (!fpcAddress) {
+      throw new Error("Sponsored FPC address not found")
+    }
+    return {
+      from: sender,
+      fee: {
+        paymentMethod: new ObsidionFeeJuicePaymentMethod(fpcAddress, await this.getGasSettings()),
+      },
+    }
+  }
+
+  /**
+   * Create a fee payment method for a specific FPC payment type
+   * Automatically selects private or public payment based on visibility
+   *
+   * @param visibility - Private or public fee payment
+   * @param fpcPaymentType - FPC payment type (USDC, EURC, etc.)
+   * @param sender - Address paying the fee
+   * @param gasSettings - Optional custom gas settings
+   * @returns Send interaction options with fee payment method configured
+   */
+  // NOTE: this is not used for now as we keep using our own sponsored fpc contract
+  async createFeePaymentMethod(
+    visibility: Visibility,
+    fpcPaymentType: FPCPaymentType,
+    sender: AztecAddress,
+    gasSettings?: GasSettings,
+  ): Promise<SendInteractionOptions> {
+    const contractService = ContractService.getInstance()
+    const fpcAddress = await contractService.getFPCContractAddress(fpcPaymentType)
+    if (!fpcAddress) {
+      throw new Error(`FPC address not found for payment type: ${fpcPaymentType}`)
+    }
+
+    const gas = gasSettings || (await this.getGasSettings())
+
+    let paymentMethod: FeePaymentMethod
+    if (visibility === Visibility.PRIVATE) {
+      paymentMethod = new PrivateFeePaymentMethod(fpcAddress, sender, this, gas)
+    } else {
+      paymentMethod = new PublicFeePaymentMethod(fpcAddress, sender, this, gas)
+    }
+
+    return {
+      from: sender,
+      fee: {
+        paymentMethod,
+      },
+    }
   }
 
   /**
@@ -266,7 +342,13 @@ export class ObsidionWallet extends BaseWallet {
    * Required by BaseWallet abstract class.
    */
   public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
-    const account = this.accounts.get(address.toString())
+    let account: Account | undefined;
+    if (address.equals(AztecAddress.ZERO)) {
+      const chainInfo = await this.getChainInfo();
+      account = new SignerlessAccount(chainInfo);
+    } else {
+      account = this.accounts.get(address?.toString() ?? '');
+    }
     if (!account) {
       throw new Error(`Account not found in wallet for address: ${address}`)
     }

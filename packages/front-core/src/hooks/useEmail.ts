@@ -10,7 +10,6 @@ import {
 } from "src/backend"
 import {
   useAccountContext,
-  useContractServiceContext,
   useUserPreferencesContext,
   useAztecContext,
 } from "src/contexts"
@@ -53,12 +52,11 @@ export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export const useEmail = (registryUrl: string, googleClientId: string) => {
   const { obsidionWallet } = useAztecContext()
-  const { obsidionDeployer } = useContractServiceContext()
+  const { obsidionAccount } = useAccountContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
     null,
   )
   const [nonce, setNonce] = useState("")
-  const { obsidionAccount } = useAccountContext()
   const [isProcessing, setIsProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -70,22 +68,19 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
   useEffect(() => {
     const initEmailService = async () => {
-      if (!obsidionDeployer || !obsidionWallet) return
+      if (!obsidionWallet || !obsidionAccount) return
 
       try {
-        const admin = obsidionDeployer
-        if (!admin) return
-
         const networkId = (await NetworkStorage.get().getNetwork()).id
 
         const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
           DEFAULT_CONTRACTS.emailRegistry,
         )
         let emailRegistryService
-        if (!emailRegistryAddress || !obsidionAccount) {
+        if (!emailRegistryAddress) {
           emailRegistryService = new EmailRegistryService(
             obsidionWallet,
-            admin,
+            undefined, // No deployer in frontend - deployment happens in backend
             registryUrl,
             googleClientId,
             networkId,
@@ -93,7 +88,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         } else {
           emailRegistryService = new EmailRegistryService(
             obsidionWallet,
-            admin,
+            undefined, // No deployer in frontend - deployment happens in backend
             registryUrl,
             googleClientId,
             networkId,
@@ -107,7 +102,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
       }
     }
     initEmailService()
-  }, [obsidionDeployer, obsidionWallet, registryUrl, googleClientId])
+  }, [obsidionWallet, obsidionAccount, registryUrl, googleClientId])
 
   // periodical check if jwik isn't expired and update jwk if expired
   useEffect(() => {

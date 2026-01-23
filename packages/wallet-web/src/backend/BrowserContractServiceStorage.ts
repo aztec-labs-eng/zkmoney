@@ -6,7 +6,6 @@ import {
   IContractServiceStorage,
   NetworkType,
   NetworkMap,
-  MyscContractData,
 } from "@obsidion/sdk"
 
 export class BrowserContractServiceStorage implements IContractServiceStorage {
@@ -14,7 +13,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   private readonly STORAGE_KEYS = {
     ARTIFACT_HASH: "obsidion_contracts_artifact_hash",
     ADDRESSES: "obsidion_contracts_addresses",
-    MYSC: "obsidion_contracts_mysc",
     VERSION: "obsidion_contracts_version",
   }
 
@@ -122,18 +120,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     this.saveMap("ARTIFACT_HASH", obj)
   }
 
-  //––– Mysc Contract Data –––
-  async getMyscContractData(): Promise<MyscContractData | null> {
-    const obj = this.loadMap<MyscContractData>("MYSC")
-    return obj[this.network] ?? null
-  }
-
-  async setMyscContractData(data: MyscContractData): Promise<void> {
-    const obj = this.loadMap<MyscContractData>("MYSC")
-    obj[this.network] = data
-    this.saveMap("MYSC", obj)
-  }
-
   async removeContract(name: ContractName): Promise<void> {
     const address = await this.getContractAddress(name)
     if (!address) return
@@ -154,7 +140,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
   async clear(): Promise<void> {
     try {
       this.saveMap<string>("ARTIFACT_HASH", {})
-      this.saveMap<MyscContractData>("MYSC", {})
       await this.clearContractAddressMap()
       this.artifactCache.clear()
       localStorage.removeItem(this.STORAGE_KEYS.VERSION)
@@ -168,7 +153,6 @@ export class BrowserContractServiceStorage implements IContractServiceStorage {
     this.artifactCache = new Map()
     localStorage.removeItem(this.STORAGE_KEYS.ARTIFACT_HASH)
     localStorage.removeItem(this.STORAGE_KEYS.ADDRESSES)
-    localStorage.removeItem(this.STORAGE_KEYS.MYSC)
     localStorage.removeItem(this.STORAGE_KEYS.VERSION)
   }
 }

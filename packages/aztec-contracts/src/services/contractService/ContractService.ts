@@ -23,7 +23,6 @@ import {
 import {
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
-  MYSC_CONTRACTS_DATA,
   networks,
   FPCPaymentType,
   getFPCContractName,
@@ -336,13 +335,6 @@ export class ContractService {
         await this.storage.setArtifactHashCache(contractName, data.artifactHash)
       }
 
-      // Handle signing key for obsidionDeployerFPC
-      if (data.signingKey) {
-        await this.setMyscContractData(
-          MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-          data.signingKey,
-        )
-      }
     }
 
     console.log(`Loaded ${hardcodedAddresses.size} hardcoded addresses for ${this.network}`)
@@ -775,16 +767,14 @@ export class ContractService {
 
       const contractMetadata = await this.pxe.getContractMetadata(contractAddress)
 
-      const isObsidionDeployerFPC = await this.isObsidionDeployerFPC(contractAddress)
-
       if (contractMetadata.contractInstance) {
         classMetadata = await this.pxe.getContractClassMetadata(
           contractMetadata.contractInstance.currentContractClassId,
           true,
         )
 
-        // if instance and artifact are present, we can skip registration unless it's obsidion deployer fpc
-        if (classMetadata && classMetadata.artifact && !isObsidionDeployerFPC) {
+        // if instance and artifact are present, we can skip registration
+        if (classMetadata && classMetadata.artifact) {
           console.log(
             `Contract ${
               contractName ?? contractAddress.toString().slice(0, 6) + "..."
@@ -840,17 +830,6 @@ export class ContractService {
         }
       }
 
-      // Register Account if the contract is obsidionDeployerFPC
-      if (isObsidionDeployerFPC) {
-        await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
-
-        // if instance and artifact are present, we can skip registration obsidion deployer fpc
-        if (contractMetadata.contractInstance && classMetadata?.artifact) {
-          console.log(`Contract ObsidionDeployerFPC is already registered`)
-          return
-        }
-      }
-
       // Register the contract with PXE
       await this.pxe.registerContract({
         instance: contractInstance,
@@ -863,43 +842,6 @@ export class ContractService {
     } catch (error) {
       console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
       throw error
-    }
-  }
-
-  private async isObsidionDeployerFPC(contractAddress: AztecAddress): Promise<boolean> {
-    const obsidionDeployerFPCAddress = await this.storage.getContractAddress(
-      DEFAULT_CONTRACTS.obsidionDeployerFPC,
-    )
-    return obsidionDeployerFPCAddress?.equals(contractAddress) ?? false
-  }
-
-  /**
-   * Helper to register the obsidion deployer account
-   */
-  // if instance not provided, which means contract is registered.
-  // This is only for the server, not in the client
-  private async registerObsidionDeployerAccount(
-    address: AztecAddress,
-    instance: ContractInstanceWithAddress,
-  ): Promise<void> {
-    console.log(`registerObsidionDeployerAccount...`)
-    try {
-      // Check if the account is already registered
-      const registeredAccounts = await this.pxe.getRegisteredAccounts()
-      if (registeredAccounts.some((acc: CompleteAddress) => acc.address.equals(address))) {
-        console.log(`Account ObsidionDeployerFPC is already registered`)
-        return
-      }
-      const key = process.env.OBSIDION_DEPLOYER_SECRET_KEY
-      if (!key) {
-        throw new Error("OBSIDION_DEPLOYER_SECRET_KEY is not set")
-      }
-
-      await this.pxe.registerAccount(Fr.fromString(key), await computePartialAddress(instance))
-      console.log(`Successfully registered obsidion deployer account`)
-    } catch (error) {
-      console.error(`Error registering obsidion deployer account:`, error)
-      // Don't throw - this is not critical for sandbox mode
     }
   }
 
@@ -954,39 +896,6 @@ export class ContractService {
     } catch (error) {
       console.error(`Error registering user account:`, error)
       throw error
-    }
-  }
-
-  public async getMyscContractData(key: string): Promise<string | boolean | null> {
-    const data = await this.storage.getMyscContractData()
-
-    if (key === MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey && data) {
-      return data.obsidionDeployerFPCSigningKey
-    } else if (key === MYSC_CONTRACTS_DATA.burnerContract && data) {
-      return data.burnerContract
-    }
-
-    return null
-  }
-
-  public async setMyscContractData(key: string, data: string | boolean): Promise<void> {
-    let myscContractData = await this.storage.getMyscContractData()
-
-    if (!myscContractData) {
-      myscContractData = {
-        obsidionDeployerFPCSigningKey: "",
-        burnerContract: false,
-      }
-    }
-
-    if (key === MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey && myscContractData) {
-      myscContractData.obsidionDeployerFPCSigningKey = data as string
-    } else if (key === MYSC_CONTRACTS_DATA.burnerContract && myscContractData) {
-      myscContractData.burnerContract = data as boolean
-    }
-
-    if (myscContractData) {
-      await this.storage.setMyscContractData(myscContractData)
     }
   }
 

@@ -11,7 +11,6 @@ import hardcodedAddressesJson from "./hardcoded-address.json" with { type: "json
 // import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
 // @ts-ignore
 import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
-import ObsidionDeployerFPCContractArtifactJson from '../../artifacts/target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json' with { type: 'json' };
 import WebauthnModuleContractArtifactJson from '../../artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json' with { type: 'json' };
 import DevModuleContractArtifactJson from '../../artifacts/target/dev/dev_authenticator-DevModule.json' with { type: 'json' };
 import MpkJwtRecoveryModuleContractArtifactJson from '../../artifacts/target/mpkjwt/mpk_jwt_recovery_module-MpkJwtRecoveryModule.json' with { type: 'json' };
@@ -161,9 +160,6 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
 
   if (contract === DEFAULT_CONTRACTS.obsidionAccount) {
     artifactJson = ObsidionAccountContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.obsidionDeployerFPC) {
-      artifactJson = ObsidionDeployerFPCContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.webauthnModule) {
     artifactJson = WebauthnModuleContractArtifactJson

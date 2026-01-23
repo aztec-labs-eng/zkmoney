@@ -2,11 +2,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { DEFAULT_CONTRACTS_NAME } from "./constants.js"
 
-export interface MyscContractData {
-  obsidionDeployerFPCSigningKey: string
-  burnerContract: boolean
-}
-
 // FetchFunction type for pluggable fetch method
 export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
@@ -35,8 +30,6 @@ export interface IContractServiceStorage {
   getContractAddressMap(): Promise<Map<ContractName, AztecAddress>>
   getContractAddress(name: ContractName): Promise<AztecAddress | null>
   setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
-  getMyscContractData(): Promise<MyscContractData | null>
-  setMyscContractData(data: MyscContractData): Promise<void>
   getArtifactHashCache(): Promise<Map<ContractName, string>>
   setArtifactHashCache(name: ContractName, hash: string): Promise<void>
   removeContract(name: ContractName): Promise<void>

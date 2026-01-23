@@ -5,7 +5,6 @@ export const networks = ["testnet", "sandbox"]
 
 export const DEFAULT_CONTRACTS = {
   obsidionAccount: "obsidionAccount",
-  obsidionDeployerFPC: "obsidionDeployerFPC",
   webauthnModule: "webauthnModule",
   devModule: "devModule",
   ecdsaK256Module: "ecdsaK256Module",
@@ -26,7 +25,6 @@ export const DEFAULT_CONTRACTS = {
 
 export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.obsidionAccount,
-  DEFAULT_CONTRACTS.obsidionDeployerFPC,
   DEFAULT_CONTRACTS.webauthnModule,
   DEFAULT_CONTRACTS.devModule,
   DEFAULT_CONTRACTS.ecdsaK256Module,
@@ -46,10 +44,6 @@ export const DEFAULT_CONTRACTS_NAME = [
 ] as const
 
 
-export const MYSC_CONTRACTS_DATA = {
-  obsidionDeployerFPCSigningKey: "obsidionDeployerFPCSigningKey",
-  burnerContract: "burnerContract",
-} as const
 /**
  * FPC Payment Types - specifies which FPC contract to use for fee payments
  */

@@ -1,12 +1,15 @@
 import { BaseAccount, AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { type ContractInstanceWithAddress, DeployOptions } from "@aztec/aztec.js/contracts"
+import { type ContractInstanceWithAddress, type DeployOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { NoteDao } from "@aztec/stdlib/note"
 import { poseidon2HashWithSeparator, poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
-import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { AutoShielderContract } from "../../artifacts/AutoShielder.js"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  ObsidionWallet,
+  AutoShielderContract,
+} from "@obsidion/sdk"
 
 /**
  * Domain separator for token shielder key computation.

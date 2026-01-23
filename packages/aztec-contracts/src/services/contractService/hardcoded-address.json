@@ -1,15 +1,11 @@
 {
   "0.6.0": {
-    "obsidionDeployerFPC": {
+    "sponsorFPC": {
       "address": {
         "testnet": "0x11cd6fbe80f733c634041c196b86942c9aa2011dd6783243b190112109a4124e",
         "mainnet": ""
       },
-      "artifactHash": "",
-      "signingKey": {
-        "testnet": "0x0b0c51d7dbc0ee74247ea27a4d87528417ba030393647fb9f1bb35013488b86a",
-        "mainnet": ""
-      }
+      "artifactHash": ""
     },
     "webauthnModule": {
       "address": {

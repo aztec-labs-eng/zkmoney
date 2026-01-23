@@ -7,12 +7,12 @@ import { IDevModeAuthenticatorServiceStorage, ObsidionAuthenticatorService } fro
 import {
   DevAuthenticator,
   ObsidionAuthenticatorInterface,
-} from "../../obsidion/authenticators/index.js"
-import { DEFAULT_CONTRACTS } from "../contractService/index.js"
-import { DevModuleContract } from "../../artifacts/DevModule.js"
-import { ObsidionWallet } from "../../obsidion/index.js"
+} from "../../../obsidion/authenticators/index.js"
+import { DEFAULT_CONTRACTS } from "../../../services/contractService/index.js"
+import { DevModuleContract } from "../../../artifacts/DevModule.js"
+import { ObsidionWallet } from "../../../obsidion/index.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { ServiceContractBase } from "../ServiceBase.js"
+import { ServiceContractBase } from "../../../services/ServiceBase.js"
 
 export class DevModeAuthenticatorService
   extends ServiceContractBase

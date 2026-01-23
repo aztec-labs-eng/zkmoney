@@ -551,5 +551,79 @@
     "sendToEmail": {
       "artifactHash": "0x0d6ce8c45a09df268c02a5a1b2b46f70f0d830dd02a5189f4826e22058bff09b"
     }
+  },
+  "0.7.0": {
+    "adminAccount": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x1e78a504ce2501529e4f251c5d4109d24bac55aede5f382511e85be787b13ba1"
+      },
+      "artifactHash": "0x08c5f1ebc0829d724a48e10c139b93e4b61656af03214c2f2512435b325c95e8"
+    },
+    "identityRegistry": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x0aeb02eda5776a76ba944ec5a9a62355c09c5e028862de97d87dbf57a3f7d94b"
+      },
+      "artifactHash": "0x1ad0d7d49d3d7f20eae81d2247092b8ae50509e639d9c71a64d723b9a4792770"
+    },
+    "emailRegistry": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x126940943d3188ef690049a2c2148f7080dd50e721640c75c3c59b9034c4bc7e"
+      },
+      "artifactHash": "0x08bdc982aa403bf63c0d05fe65c90ca5df02d45feb04b4521897aa9e3b1d84f2"
+    },
+    "webauthnModule": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x0c3fe1bc12c8411053f848746febe1bd06ba2a9167c1d6e5726cf3febb1dbe77"
+      },
+      "artifactHash": "0x0fb5f083b2bda485c3a71e5b7e1b1e5e35db2828ef5bb24e68767d1342bcde10"
+    },
+    "devModule": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x06e0123682290060e0ba09b96c82f1fa24fb60c79212d0e94823d681703c7fa6"
+      },
+      "artifactHash": "0x259195f079e51f697c313b8cb6605b4f525e3cfca2c73129b6bef3a3549a1038"
+    },
+    "sendToEmail": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x1a685558701bdf7c965fd62cc0712c4d61f5d65910fe6781ab7d2a40b2abcf85"
+      },
+      "artifactHash": "0x0d6ce8c45a09df268c02a5a1b2b46f70f0d830dd02a5189f4826e22058bff09b"
+    },
+    "obsidionAccount": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x1f320d34c38254b2b0423ea358da842fa41922e166a83fb74bf18bd6c74540ca"
+      },
+      "artifactHash": "0x21f6bdfa5c12d1c752eb32a3708303b85be7150c061436ea9a33160161f78f13"
+    },
+    "mpkJwtRecoveryModule": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x264bc32097fdc62a2762745f91a19165bc0b33d1be6651041cad373367d62b72"
+      },
+      "artifactHash": "0x14a56ab1b183dbaf8e69b3db07997f1f40cd598b8aad87b613634f4bb337beaf"
+    },
+    "autoShielder": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x09de0c5639903ab0ee95d26eb713e9b4750ace834725e89e49c7232b751bcc04"
+      },
+      "artifactHash": "0x2e61ee8cc06d333e0ab466ffec3211bafb38f048f5ac7e2ef701ea2e5923c370"
+    }
   }
 }

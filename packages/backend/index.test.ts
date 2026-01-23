@@ -1,5 +1,6 @@
 import { describe, it } from "vitest"
-import { deployContracts } from "./index.js"
+import { deployContracts as deployContractsLegacy } from "./index.js"
+import { deployContracts } from "./src/deploy.js"
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { deriveSigningKey } from "@aztec/stdlib/keys"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
@@ -8,7 +9,8 @@ import { sepolia } from "viem/chains"
 import { privateKeyToAccount } from "viem/accounts"
 import dotenv from "dotenv"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { DEFAULT_CONTRACTS, ObsidionWallet } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import { ObsidionWalletBackend } from "./fees/src/ObsidionWalletBackend.js"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -24,9 +26,28 @@ const L1_RPC_URL = process.env.L1_RPC_URL || "https://ethereum-sepolia.gateway.t
 const NETWORK_NAME = "testnet"
 
 describe("Backend", async () => {
-  it("should be able to deploy contracts on testnet", async () => {
+  // New unified deployment script test
+  // Network URLs are auto-configured based on network selection
+  it("should deploy contracts using unified script", async () => {
+    // L1_PRIVATE_KEY env var is required for testnet
+    if (!process.env.L1_PRIVATE_KEY) {
+      throw new Error("L1_PRIVATE_KEY is not set")
+    }
+
+    // Just specify network and version - URLs are auto-configured!
+    const summary = await deployContracts({
+      network: "testnet",
+      version: "0.6.0",
+      includes: ["sponsorFPC"],
+    })
+
+    console.log("Deployment summary:", summary)
+  })
+
+  // Legacy test (kept for reference)
+  it.skip("should be able to deploy contracts on testnet (legacy)", async () => {
     const node = createAztecNodeClient(NODE_URL)
-    const obsidionWallet = await ObsidionWallet.create(node, {
+    const obsidionWallet = await ObsidionWalletBackend.create(node, {
       proverEnabled: true,
     })
 
@@ -43,12 +64,12 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.6.0", "0.6.0", {
+    await deployContractsLegacy(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.6.0", "0.6.0", {
       l1Clients,
       uploadArtifacts: false,
       onlyUploadArtifacts: false,
       includes: [
-        // DEFAULT_CONTRACTS.obsidionDeployerFPC,
+        DEFAULT_CONTRACTS.sponsorFPC,
         // DEFAULT_CONTRACTS.webauthnModule,
         // DEFAULT_CONTRACTS.devModule,
         // DEFAULT_CONTRACTS.identityRegistry,
@@ -56,46 +77,23 @@ describe("Backend", async () => {
         // DEFAULT_CONTRACTS.sendToEmail,
         // DEFAULT_CONTRACTS.obsidionAccount,
       ],
-      deployLocalTokens: true,
-      // tokenAddresses: {
-      //   WETH: "0x2925b0b7212440baaace46ab05821ed589fad263fb5ff2243dd65eaaab84ab34",
-      //   DAI: "0x264f3d1dbe34e6428d5e958bb379bd290548ece1a2cd0a419127f4d9a16d2917",
-      //   USDC: "0x1d298948a788dee4992efad5300fc9520da043d0f18e925a2e8fc2bf7b83ee99",
-      //   tokenDripper: "0x1dd712303e81139c9ad77f15cd3a88a87946c5f821b78350bb9238122d9fe997",
-      // },
+      deployLocalTokens: false,
+      l1ChainId: sepolia.id,
     })
   })
 
   it.skip("should be able to deploy contracts with cli wallet", async () => {
     const node = createAztecNodeClient(NODE_URL)
-    const obsidionWallet = await ObsidionWallet.create(node, {
+    const obsidionWallet = await ObsidionWalletBackend.create(node, {
       proverEnabled: true,
     })
 
-    const deployerWallet = await AccountManager.create(
-      obsidionWallet,
+    // Use ObsidionWalletBackend.createAdminAccount() instead of manually creating an account
+    const { account: deployerAccount } = await obsidionWallet.createAdminAccount(
       Fr.fromString(cliWallet.SecretKey),
-      new SchnorrAccountContract(deriveSigningKey(Fr.fromString(cliWallet.SecretKey))),
       Fr.fromString(cliWallet.Salt),
     )
-    console.log("deployerWallet Address: ", deployerWallet.address.toString())
-    await obsidionWallet.pxe.registerAccount(
-      Fr.fromString(cliWallet.SecretKey),
-      Fr.fromString(cliWallet.PartialAddress),
-    )
-
-    const contract = await node.getContract(AztecAddress.fromString(cliWallet.Address))
-    if (!contract) {
-      throw new Error("Contract not found")
-    }
-    await obsidionWallet.pxe.registerContract({
-      instance: contract,
-      artifact: SchnorrAccountContractArtifact,
-    })
-    await obsidionWallet.pxe.registerAccount(
-      Fr.fromString(cliWallet.SecretKey),
-      Fr.fromString(cliWallet.PartialAddress),
-    )
+    console.log("deployerWallet Address: ", deployerAccount.getAddress().toString())
 
     const privateKey = process.env.L1_PRIVATE_KEY
     if (!privateKey) {
@@ -109,8 +107,8 @@ describe("Backend", async () => {
       createEthereumChain([L1_RPC_URL], sepolia.id).chainInfo,
     )
 
-    await deployContracts(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0", {
-      deployerOfDeployerFPC: await deployerWallet.getAccount(),
+    await deployContractsLegacy(obsidionWallet, L1_RPC_URL, NETWORK_NAME, "0.1.0", "0.2.0", {
+      deployerAccount,
       l1Clients,
       uploadArtifacts: true,
       includes: [

@@ -1,0 +1,195 @@
+import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
+import { AccountManager } from "@aztec/aztec.js/wallet"
+import { SignerlessAccount, type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
+import { Fr, Fq } from "@aztec/aztec.js/fields"
+import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { ObsidionWallet, type ObsidionAuthenticatorInterface, TESTNET_TIMEOUT } from "@obsidion/sdk"
+import { createPXE, getPXEConfig, PXE, type PXEConfig, type PXECreationOptions } from "@aztec/pxe/server"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { FeePaymentMethod, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { GasSettings } from "@aztec/stdlib/gas"
+
+/**
+ * ObsidionWalletBackend - Backend-only wallet extension for administrative operations.
+ *
+ * This class extends ObsidionWallet with additional methods for backend services:
+ * - createAdminAccount: Create standard Schnorr accounts for deployer/admin purposes
+ *
+ * Unlike ObsidionWallet, this wallet:
+ * - CANNOT create Obsidion accounts (createObsidionAccount throws)
+ * - CAN create standard Schnorr accounts for deployment operations
+ *
+ * Use this in backend services that need deployer accounts but should NOT
+ * create user-facing Obsidion accounts.
+ */
+export class ObsidionWalletBackend extends ObsidionWallet {
+  /** Our own Sponsored FPC address (set after deployment) */
+  private ownSponsorFPCAddress: AztecAddress | null = null
+
+  constructor(pxe: PXE, node: AztecNode) {
+    super(pxe, node)
+  }
+
+  /**
+   * Set the address of our own Sponsored FPC
+   * This should be called after deploying our Sponsored FPC
+   */
+  setOwnSponsorFPCAddress(address: AztecAddress): void {
+    this.ownSponsorFPCAddress = address
+  }
+
+  /**
+   * Get the address of our own Sponsored FPC
+   */
+  getOwnSponsorFPCAddress(): AztecAddress | null {
+    return this.ownSponsorFPCAddress
+  }
+
+  static override async create(
+    node: AztecNode,
+    overridePXEConfig?: Partial<PXEConfig>,
+    options: PXECreationOptions = { loggers: {} },
+  ): Promise<ObsidionWalletBackend> {
+    const pxeConfig = Object.assign(getPXEConfig(), {
+      proverEnabled: overridePXEConfig?.proverEnabled ?? false,
+      ...overridePXEConfig,
+    })
+    const l1Contracts = await node.getL1ContractAddresses()
+    const rollupAddress = l1Contracts.rollupAddress
+    pxeConfig.dataDirectory = `pxe-${rollupAddress}`
+
+    const pxe = await createPXE(node, pxeConfig, options)
+    return new ObsidionWalletBackend(pxe, node)
+  }
+
+  /**
+   * Override getDefaultSendOptions to use our own Sponsored FPC as default fee payer.
+   *
+   * This allows all transactions to automatically use our Sponsored FPC for fees
+   * once it has been deployed and set via setOwnSponsorFPCAddress().
+   *
+   * @param from - The address to send from
+   * @returns The default send options with our Sponsored FPC as fee payer
+   */
+  override async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
+    if (!this.ownSponsorFPCAddress) {
+      // Fall back to parent behavior if our FPC is not set yet
+      return super.getDefaultSendOptions(from)
+    }
+
+    return {
+      from,
+      fee: {
+        paymentMethod: new SponsoredFeePaymentMethod(this.ownSponsorFPCAddress),
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: await this.node.getCurrentBaseFees(),
+        }),
+      },
+    }
+  }
+
+  /**
+   * Create and deploy an admin Schnorr account for backend deployment operations.
+   *
+   * This creates a standard Aztec Schnorr account suitable for:
+   * - Deploying contracts
+   * - Administrative operations
+   * - Backend service accounts
+   *
+   * The account is automatically deployed if not already initialized.
+   * On testnet/mainnet, a fee payment method (e.g., Aztec's existing Sponsored FPC)
+   * should be provided to pay for the deployment transaction.
+   *
+   * @param secret - The secret key for the account
+   * @param salt - The salt for contract deployment (optional, uses Fr.random() if not provided)
+   * @param signingKey - Optional signing key (derived from secret if not provided)
+   * @param feePaymentMethod - Optional fee payment method for deploying the account (for testnet/mainnet)
+   * @returns Object containing AccountManager and the deployed account
+   */
+  async createAdminAccount(
+    secret: Fr,
+    salt?: Salt,
+    signingKey?: Fq,
+    feePaymentMethod?: FeePaymentMethod,
+  ): Promise<{ manager: AccountManager; account: AccountWithSecretKey }> {
+    const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
+    const contract = new SchnorrAccountContract(sk)
+    const accountSalt = salt ?? Fr.random()
+
+    const accountManager = await AccountManager.create(this, secret, contract, accountSalt)
+    const instance = accountManager.getInstance()
+
+    // Register the contract with the PXE
+    await this.registerContract(instance, SchnorrAccountContractArtifact, accountManager.getSecretKey())
+
+    const account = await accountManager.getAccount()
+    await this.setAccounts([account])
+
+    // Check if the contract is already initialized on-chain by checking the nullifier tree
+    const contractMetadata = await this.pxe.getContractMetadata(account.getAddress())
+    
+    if (!contractMetadata.isContractInitialized) {
+      console.log("Deploying admin account...")
+      const deployMethod = await accountManager.getDeployMethod()
+      
+      // Build send options with optional fee payment method
+      const sendOptions = { from: AztecAddress.ZERO, universalDeploy: true, contractAddressSalt: new Fr(accountSalt), fee: { paymentMethod: feePaymentMethod } }
+      console.log("sending...") 
+      const tx = await deployMethod.send(sendOptions).wait({ timeout: TESTNET_TIMEOUT })
+      console.log(`Admin account deployed at tx: ${tx.txHash.toString()}`)
+    } else {
+      console.log("Admin account already initialized on-chain, skipping deployment")
+    }
+
+    return { manager: accountManager, account }
+  }
+
+  /**
+   * Get an existing admin Schnorr account from secret and salt.
+   *
+   * Use this when the account has already been deployed and you need to recover it.
+   *
+   * @param secret - The secret key for the account
+   * @param salt - The salt used during deployment
+   * @param signingKey - Optional signing key (derived from secret if not provided)
+   * @returns Object containing AccountManager and the account
+   */
+  async getAdminAccount(
+    secret: Fr,
+    salt: Salt,
+    signingKey?: Fq,
+  ): Promise<AccountWithSecretKey> {
+    const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
+    const contract = new SchnorrAccountContract(sk)
+
+    const accountManager = await AccountManager.create(this, secret, contract, salt)
+    const instance = accountManager.getInstance()
+
+    // Register the contract with the PXE
+    await this.registerContract(instance, SchnorrAccountContractArtifact, accountManager.getSecretKey())
+
+    const account = await accountManager.getAccount()
+    await this.setAccounts([account])
+
+    return account
+  }
+
+  /**
+   * Override createObsidionAccount to prevent usage in backend wallet.
+   *
+   * Backend wallets should not create Obsidion accounts - those are for
+   * user-facing applications only. Use createAdminAccount() instead for
+   * deployer/admin accounts.
+   */
+  override async createObsidionAccount(
+    _secretKey: Fr,
+    _authenticator: ObsidionAuthenticatorInterface,
+  ): Promise<never> {
+    throw new Error(
+      "createObsidionAccount is not implemented in backend wallet. " +
+        "Use createAdminAccount() for deployer/admin accounts instead.",
+    )
+  }
+}

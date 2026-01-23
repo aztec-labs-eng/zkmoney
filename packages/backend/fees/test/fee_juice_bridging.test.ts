@@ -1,59 +1,91 @@
-// Test for FeeJuiceBridgingService - demonstrates bridging fee juice from L1 to L2
+// Test for FeeJuiceBridgeHandler - demonstrates bridging fee juice from L1 to L2
 
 import { beforeAll, it, describe, expect } from "vitest"
-import { deployToken, setupTest } from "../utils/helper.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
-  FeeJuiceBridgingService,
-  FPCService,
+  ContractService,
+  FPCPaymentType,
   L1_CHAIN_ID,
   ObsidionWalletTest,
-  FPCPaymentType,
-  Visibility,
   getSponsoredFeePaymentMethod,
-} from "../../src"
+  getSponsoredFPCInstance,
+  NodeContractServiceStorage,
+  CONTRACT_SERVICE_VERSION,
+  Visibility,
+  TokenContract,
+  Token,
+} from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { FPCDeployer } from "../src/FPCDeployer.js"
+import { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
 
+const SANDBOX_URL = "http://localhost:8080"
 const FEE_JUICE_AMOUNT = 1000000000000000000000n
 const MNEMONIC = "test test test test test test test test test test test junk"
 const L1_RPC_URL = "http://localhost:8545"
 
-describe("FeeJuiceBridgingService", () => {
+describe("FeeJuiceBridgeHandler", () => {
   let deployerAccount: BaseAccount
   let recipientAccount: BaseAccount
   let wallet: ObsidionWalletTest
-  let bridgingService: FeeJuiceBridgingService
-  let fpcService: FPCService
+  let bridgeHandler: FeeJuiceBridgeHandler
+  let fpcDeployer: FPCDeployer
   let fpcAddress: AztecAddress
   let feeJuiceContract: FeeJuiceContract
-  let usdcContract: any
+  let contractService: ContractService
 
   beforeAll(async () => {
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-      contractService: _contractService,
-    } = await setupTest()
+    const node = createAztecNodeClient(SANDBOX_URL)
+    wallet = await ObsidionWalletTest.create(node)
+    wallet.enableSimulatedSimulations()
 
-    deployerAccount = _accounts[0]
-    recipientAccount = _accounts[1]
-    wallet = _wallet
+    const accountsData = await getInitialTestAccountsData()
+    const accounts = await Promise.all(
+      accountsData.map(async (accountData) => {
+        const account = await (
+          await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
+        ).getAccount()
+        await wallet.setAccounts([account])
+        return account
+      }),
+    )
 
-    // Initialize FPC service
-    console.log("FPC SERVICE", FPCService)
-    fpcService = FPCService.getInstance(wallet, _contractService)
+    deployerAccount = accounts[0]
+    recipientAccount = accounts[1]
+
+    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+
+    ContractService.resetInstance()
+    contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
+      useHardcodedArtifact: isLocalArtifact,
+      useLocalArtifactForToken: isLocalArtifact,
+      useHardcodedAddresses: false,
+    })
+
+    const sponsoredFPCInstance = await getSponsoredFPCInstance()
+    await wallet.pxe.registerContract({
+      instance: sponsoredFPCInstance,
+      artifact: SponsoredFPCContractArtifact,
+    })
+
+    // Initialize FPC deployer (non-singleton)
+    fpcDeployer = new FPCDeployer(wallet, contractService)
 
     // Create L1 client from mnemonic
-    const l1Client = FeeJuiceBridgingService.createL1ClientFromMnemonic(
+    const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
       MNEMONIC,
       0,
       L1_RPC_URL,
       L1_CHAIN_ID.LOCAL,
     )
 
-    // Initialize bridging service
-    bridgingService = FeeJuiceBridgingService.getInstance(
+    // Initialize bridge handler (non-singleton)
+    bridgeHandler = new FeeJuiceBridgeHandler(
       wallet,
       l1Client,
       L1_RPC_URL,
@@ -61,14 +93,14 @@ describe("FeeJuiceBridgingService", () => {
     )
 
     // Get fee juice contract
-    feeJuiceContract = await bridgingService.getFeeJuiceContractL2()
+    feeJuiceContract = await bridgeHandler.getFeeJuiceContractL2()
 
     console.log("Bridging service initialized")
   })
 
   describe("L1 Balance checks", () => {
     it("should get L1 fee juice balance", async () => {
-      const balance = await bridgingService.getL1Balance()
+      const balance = await bridgeHandler.getL1Balance()
       console.log("L1 Fee Juice Balance:", balance.toString())
       expect(balance).toBeDefined()
       expect(balance).toBeGreaterThanOrEqual(0n)
@@ -77,13 +109,13 @@ describe("FeeJuiceBridgingService", () => {
 
   describe("Bridge and claim to deployer account", () => {
     it("should bridge fee juice to deployer account", async () => {
-      const balanceBefore = await bridgingService.getL2Balance(
+      const balanceBefore = await bridgeHandler.getL2Balance(
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
       )
       console.log("Deployer L2 balance before:", balanceBefore.toString())
 
-      const finalBalance = await bridgingService.bridgeAndClaim(
+      const finalBalance = await bridgeHandler.bridgeAndClaim(
         FEE_JUICE_AMOUNT,
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
@@ -98,7 +130,7 @@ describe("FeeJuiceBridgingService", () => {
     }, 180000)
 
     it("should verify deployer has fee juice", async () => {
-      const balance = await bridgingService.getL2Balance(
+      const balance = await bridgeHandler.getL2Balance(
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
       )
@@ -109,8 +141,6 @@ describe("FeeJuiceBridgingService", () => {
 
   describe("Bridge to FPC and use createFeePaymentMethodWithClaim", () => {
     it("should deploy an FPC using sponsored fee payment", async () => {
-      // First, deploy a simple token to use with the FPC
-
       const sponsoredOptions = await getSponsoredFeePaymentMethod(wallet.pxe)
       const sendOptions = {
         from: deployerAccount.getAddress(),
@@ -119,21 +149,23 @@ describe("FeeJuiceBridgingService", () => {
         },
       }
 
-      const token = await deployToken(
+      // Deploy a simple token to use with the FPC
+      const tokenArtifact = await contractService.getArtifactForContract(Token.TOKEN)
+      const token = await TokenContract.deploy(
         wallet,
-        deployerAccount.getAddress(),
-        recipientAccount.getAddress(),
-        1000000000000000000000n,
-        undefined,
+        tokenArtifact,
         "USDC",
         "USDC",
         18n,
-        sendOptions,
+        deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
       )
+        .send(sendOptions)
+        .deployed()
 
       // Deploy FPC
-      const fpc = await fpcService.deployFPC(
-        token.contract.address,
+      const fpc = await fpcDeployer.deployFPC(
+        token.address,
         deployerAccount.getAddress(),
         FPCPaymentType.USDC,
         sendOptions,
@@ -145,7 +177,7 @@ describe("FeeJuiceBridgingService", () => {
     }, 60000)
 
     it("should bridge fee juice to FPC (without claiming)", async () => {
-      const bridgeResult = await bridgingService.bridge(
+      const bridgeResult = await bridgeHandler.bridge(
         FEE_JUICE_AMOUNT,
         fpcAddress,
         true,
@@ -165,42 +197,43 @@ describe("FeeJuiceBridgingService", () => {
       expect(bridgeResult.messageLeafIndex).toBeDefined()
 
       // Now claim it separately
-      await bridgingService.claim(bridgeResult, fpcAddress, deployerAccount.getAddress())
+      await bridgeHandler.claim(bridgeResult, fpcAddress, deployerAccount.getAddress())
 
-      const balance = await bridgingService.getL2Balance(fpcAddress, deployerAccount.getAddress())
+      const balance = await bridgeHandler.getL2Balance(fpcAddress, deployerAccount.getAddress())
       console.log("FPC balance after claim:", balance.toString())
       expect(balance).toBe(FEE_JUICE_AMOUNT)
     }, 180000)
 
     it("should verify FPC can pay for transactions", async () => {
-      const balanceBefore = await bridgingService.getL2Balance(
+      const balanceBefore = await bridgeHandler.getL2Balance(
         fpcAddress,
         deployerAccount.getAddress(),
       )
       console.log("FPC fee juice before tx:", balanceBefore.toString())
 
-      // Make a simple transaction using the FPC
-      const feeOptions = await fpcService.createFeePaymentMethod(
+      // Make a simple transaction using the FPC via wallet
+      const feeOptions = await wallet.createFeePaymentMethod(
         Visibility.PRIVATE,
         FPCPaymentType.USDC,
         recipientAccount.getAddress(),
       )
 
-      const token = await deployToken(
+      const tokenArtifact = await contractService.getArtifactForContract(Token.TOKEN)
+      const token = await TokenContract.deploy(
         wallet,
-        recipientAccount.getAddress(),
-        recipientAccount.getAddress(),
-        1000000000000000000000n,
-        undefined,
+        tokenArtifact,
         "Another Token",
         "ANOTHER",
         18n,
-        feeOptions,
+        recipientAccount.getAddress(),
+        recipientAccount.getAddress(),
       )
+        .send(feeOptions)
+        .deployed()
 
       expect(token).toBeDefined()
 
-      const balanceAfter = await bridgingService.getL2Balance(
+      const balanceAfter = await bridgeHandler.getL2Balance(
         fpcAddress,
         deployerAccount.getAddress(),
       )
@@ -222,20 +255,21 @@ describe("FeeJuiceBridgingService", () => {
         },
       }
 
-      const token = await deployToken(
+      const tokenArtifact = await contractService.getArtifactForContract(Token.TOKEN)
+      const token = await TokenContract.deploy(
         wallet,
-        deployerAccount.getAddress(),
-        recipientAccount.getAddress(),
-        1000000000000000000000n,
-        undefined,
+        tokenArtifact,
         "Euro Token",
         "EURO",
         18n,
-        sendOptions,
+        deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
       )
+        .send(sendOptions)
+        .deployed()
 
-      const fpc = await fpcService.deployFPC(
-        token.contract.address,
+      const fpc = await fpcDeployer.deployFPC(
+        token.address,
         deployerAccount.getAddress(),
         FPCPaymentType.EURC,
         sendOptions,
@@ -243,7 +277,7 @@ describe("FeeJuiceBridgingService", () => {
 
       newFPCAddress = fpc.address
 
-      const bridgeResult = await bridgingService.bridge(
+      const bridgeResult = await bridgeHandler.bridge(
         FEE_JUICE_AMOUNT,
         newFPCAddress,
         true,
@@ -252,7 +286,7 @@ describe("FeeJuiceBridgingService", () => {
       )
 
       // Now create fee payment method with claim and use it
-      const feeOptionsWithClaim = await bridgingService.createFeePaymentMethodWithClaim({
+      const feeOptionsWithClaim = await bridgeHandler.createFeePaymentMethodWithClaim({
         sender: deployerAccount.getAddress(),
         bridgeResult,
       })
@@ -268,11 +302,11 @@ describe("FeeJuiceBridgingService", () => {
       const recipient1 = deployerAccount.getAddress()
       const recipient2 = recipientAccount.getAddress()
 
-      const balance1Before = await bridgingService.getL2Balance(recipient1, recipient1)
-      const balance2Before = await bridgingService.getL2Balance(recipient2, recipient2)
+      const balance1Before = await bridgeHandler.getL2Balance(recipient1, recipient1)
+      const balance2Before = await bridgeHandler.getL2Balance(recipient2, recipient2)
 
       // Bridge to recipient 1 - must mint full FEE_JUICE_AMOUNT
-      await bridgingService.bridgeAndClaim(
+      await bridgeHandler.bridgeAndClaim(
         FEE_JUICE_AMOUNT,
         recipient1,
         deployerAccount.getAddress(),
@@ -282,7 +316,7 @@ describe("FeeJuiceBridgingService", () => {
       )
 
       // Bridge to recipient 2 - must mint full FEE_JUICE_AMOUNT
-      await bridgingService.bridgeAndClaim(
+      await bridgeHandler.bridgeAndClaim(
         FEE_JUICE_AMOUNT,
         recipient2,
         deployerAccount.getAddress(),
@@ -291,8 +325,8 @@ describe("FeeJuiceBridgingService", () => {
         deployerAccount,
       )
 
-      const balance1After = await bridgingService.getL2Balance(recipient1, recipient1)
-      const balance2After = await bridgingService.getL2Balance(recipient2, recipient2)
+      const balance1After = await bridgeHandler.getL2Balance(recipient1, recipient1)
+      const balance2After = await bridgeHandler.getL2Balance(recipient2, recipient2)
 
       console.log("Recipient 1 balance increase:", (balance1After - balance1Before).toString())
       console.log("Recipient 2 balance increase:", (balance2After - balance2Before).toString())

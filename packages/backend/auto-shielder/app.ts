@@ -32,10 +32,12 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   ObsidionWallet,
+} from "@obsidion/sdk"
+import {
   AutoShielderAdminService,
   type AutoShieldRequest,
   type AutoShieldResponse,
-} from "@obsidion/sdk"
+} from "./src/index.js"
 import dotenv from "dotenv"
 
 dotenv.config()
@@ -120,7 +122,7 @@ async function initializeServer(): Promise<ServerState> {
 
   // Set FPC on ContractService
   contractService.setContractAddress(
-    DEFAULT_CONTRACTS.obsidionDeployerFPC,
+    DEFAULT_CONTRACTS.sponsorFPC,
     sponsoredFPCInstance.address,
   )
 

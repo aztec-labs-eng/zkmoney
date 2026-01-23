@@ -1,4 +1,4 @@
-import { FeeWallet } from "../../../backend/fees/src/wallet/FeeWallet"
+import { FPCManager } from "../src/FPCManager.js"
 import { it, describe, expect } from "vitest"
 import {
   AUTH_TYPE,
@@ -6,31 +6,39 @@ import {
   CONTRACT_SERVICE_VERSION,
   createEcdsaK256AuthenticatorService,
   DEFAULT_CONTRACTS,
-  FPCService,
   getSponsoredFPCInstance,
   NodeContractServiceStorage,
   ObsidionAccountContract,
   ObsidionFeeJuicePaymentMethod,
   EcdsaK256AuthenticatorService,
-} from "../../src/index.js"
+} from "@obsidion/sdk"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { createAuthenticator } from "../account/utils.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import {  setupAdditionalPXE } from "../utils/index.js"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxStatus } from "@aztec/stdlib/tx"
+import { FPCDeployer } from "../src/FPCDeployer.js"
 
-// Testing the FeeWallet class which will be used to deploy the Obsidion Deployer FPC and other
-// FPC contracts for uers.
+// Testing the FPCManager class which will be used to deploy infrastructure contracts
+// using a Schnorr admin account.
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1000x less than the amount the wallet has, so we can run the tests multiple times
-const TOKEN_AMOUNT = 1000000000000000000000000n
+
+// Helper function to create an authenticator for testing
+async function createAuthenticator(ecdsaK256Service: EcdsaK256AuthenticatorService) {
+  const { EcdsaKAuthenticator } = await import("@obsidion/sdk")
+  const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+  const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+    await ecdsaK256Service.getContractAddress(),
+    ecdsaSigningKey,
+  )
+  return ecdsaAuthWitnessProvider
+}
 
 describe("Fee Wallet Initialization", () => {
-  let feeWallet: FeeWallet
+  let feeWallet: FPCManager
   let ecdsaK256AuthAddress: AztecAddress
   let ecdsaK256ModuleInstance: ContractInstanceWithAddress
   let ecdsaK256ModuleArtifact: ContractArtifact
@@ -40,8 +48,7 @@ describe("Fee Wallet Initialization", () => {
   let contractService: any // Using 'any' due to dist/src module type mismatch
 
   it(" initialize the fee wallet", async () => {
-    feeWallet = FeeWallet.getInstance()
-    await feeWallet.initialize()
+    feeWallet = await FPCManager.create()
     expect(feeWallet.isReady()).toBeTruthy()
 
     // Register SponsoredFPC for block advancement in tests
@@ -52,22 +59,22 @@ describe("Fee Wallet Initialization", () => {
     })
   })
 
-  it(" get the address of the obsidion deployer fpc", async () => {
+  it(" get the address of the admin account", async () => {
     const accounts = await feeWallet.getWallet().getAccounts()
-    const obsidionDeployerFPC = accounts[0].item
-    expect(obsidionDeployerFPC).toBeDefined()
+    const adminAccount = accounts[0].item
+    expect(adminAccount).toBeDefined()
 
     //get the account
     const account = feeWallet.getDeployerAccount()
     expect(account).toBeDefined()
-    expect(account.getAddress()).toBe(obsidionDeployerFPC)
+    expect(account.getAddress()).toBe(adminAccount)
   })
 
   it(" get some fee juice", async () => {
-    // Register the test account with FeeWallet's wallet instance
+    // Register the test account with FPCManager's wallet instance
     const deployerAccount = feeWallet.getDeployerAccount()
 
-    const tx = feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true, deployerAccount)
+    const tx = feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true)
 
     const result = await tx
     expect(result).toBeDefined()
@@ -94,7 +101,7 @@ describe("Fee Wallet Initialization", () => {
     contractService = feeWallet.getContractService()
     expect(contractService).toBeDefined()
 
-    // TODO: should we make this a method on the FeeWallet class?
+    // TODO: should we make this a method on the FPCManager class?
     const ecdsaK256Service = createEcdsaK256AuthenticatorService(
       feeWallet.getWallet() as any,
       feeWallet.getDeployerAccount(),
@@ -152,83 +159,5 @@ describe("Fee Wallet Initialization", () => {
 
     console.log("ecdsaSigningKey: ", ecdsaSigningKey)
     expect(ecdsaSigningKey).toBeDefined()
-  })
-
-  it(" in a new pxe, users can create account and deploy token", async () => {
-    // Create a truly separate PXE with its own storage
-    const userSetup = await setupAdditionalPXE(feeWallet.getWallet().node)
-    const userWallet = userSetup.wallet
-
-    // Create a new ContractService for the user's PXE
-    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const userStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
-    const userContractService = ContractService.getInstance(
-      userStorage,
-      userWallet.node,
-      userWallet.pxe,
-      "sandbox",
-      {
-        useHardcodedArtifact: isLocalArtifact,
-        useLocalArtifactForToken: isLocalArtifact,
-        useHardcodedAddresses: false,
-      },
-    )
-
-    // Set the already-deployed ecdsaK256Module address in the user's ContractService
-    await userContractService.setContractAddress(
-      DEFAULT_CONTRACTS.ecdsaK256Module,
-      ecdsaK256AuthAddress,
-    )
-
-    // Register the ECDSA K256 module contract on user's PXE
-    await userWallet.pxe.registerContract({
-      instance: ecdsaK256ModuleInstance,
-      artifact: ecdsaK256ModuleArtifact,
-    })
-
-    // Register FeeWallet's SponsoredFPC on the user's PXE
-    // (FPCInstance and FPCArtifact are captured from the previous test)
-    await userWallet.pxe.registerContract({
-      instance: FPCInstance,
-      artifact: FPCArtifact,
-    })
-
-    // Set the sponsorFPC address (used for default payment method)
-    await userContractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
-
-    // Initialize FPCService for the user's wallet
-    FPCService.getInstance(userWallet, userContractService)
-
-    // const ecdsaK256Service = createEcdsaK256AuthenticatorService(
-    //   userWallet,
-    //   undefined, // no deployer, already deployed
-    //   ecdsaK256AuthAddress, // pass the deployed address
-    // )
-    const ecdsaK256Service = new EcdsaK256AuthenticatorService(userWallet)
-    userWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
-
-    const secretKey = Fr.random()
-    const ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-    console.log("secretKey: ", secretKey.toString())
-
-    // Create obsidion account - pass the user's ContractService
-    const obsidionAccount = await userWallet.createObsidionAccount(
-      secretKey,
-      ecdsaAuthWitnessProvider,
-      undefined,
-      // userContractService,
-    )
-    expect(obsidionAccount).toBeDefined()
-
-    const options = await userWallet.getDefaultSendOptions(obsidionAccount.getAddress())
-    console.log("options: ", options)
-
-    const token = await deployToken(
-      userWallet,
-      obsidionAccount.getAddress(),
-      obsidionAccount.getAddress(),
-      TOKEN_AMOUNT,
-    )
-    expect(token).toBeDefined()
   })
 })
