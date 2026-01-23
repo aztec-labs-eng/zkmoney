@@ -16,7 +16,7 @@ import {
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   getSponsoredFPCInstance,
-  Token,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -35,7 +35,7 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { FPCDeployer } from "../src/FPCDeployer.js"
 
 const SANDBOX_URL = "http://localhost:8080"
-const FEE_JUICE_AMOUNT = 1000000000000000000000n
+const FEE_JUICE_AMOUNT = 1000000000000000000n // 1e18 - sandbox has limited fee juice
 const MNEMONIC = "test test test test test test test test test test test junk"
 const L1_RPC_URL = "http://localhost:8545"
 const INITIAL_BALANCE = 11000000000000000000000000n
@@ -89,7 +89,6 @@ describe("FPCDeployer Integration Test", () => {
     contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
       useHardcodedArtifact: isLocalArtifact,
       useLocalArtifactForToken: isLocalArtifact,
-      useHardcodedAddresses: false,
     })
 
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -133,7 +132,7 @@ describe("FPCDeployer Integration Test", () => {
 
   describe("Deploy tokens and FPCs", () => {
     it("should deploy USDC token", async () => {
-      const tokenArtifact = await contractService.getArtifactForContract(Token.TOKEN)
+      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
       const deployment = await TokenContract.deploy(
         wallet,
         tokenArtifact,
@@ -272,5 +271,69 @@ describe("FPCDeployer Integration Test", () => {
 
       expect(usdcFPCBalance).toBeLessThan(FEE_JUICE_AMOUNT)
     })
+  })
+
+  describe("Sponsored FPC Deployment", () => {
+    let sponsoredFPCAddress: AztecAddress
+
+    it("should deploy a Sponsored FPC", async () => {
+      const sponsoredOptions = await getSponsoredFeePaymentMethod(wallet.pxe)
+      const sendOptions = {
+        from: deployerAccount.getAddress(),
+        fee: { paymentMethod: sponsoredOptions },
+      }
+
+      const sponsoredFPC = await fpcDeployer.deploySponsoredFPC(
+        deployerAccount.getAddress(),
+        sendOptions,
+      )
+
+      sponsoredFPCAddress = sponsoredFPC.address
+      expect(sponsoredFPC).toBeDefined()
+      expect(sponsoredFPC.paymentType).toBe(FPCPaymentType.SPONSOR_FPC)
+      expect(sponsoredFPC.assetAddress).toEqual(AztecAddress.ZERO) // Sponsored FPC doesn't accept any asset
+
+      console.log("Sponsored FPC deployed at:", sponsoredFPCAddress.toString())
+    })
+
+    it("should retrieve the deployed Sponsored FPC address", async () => {
+      const address = await fpcDeployer.getSponsoredFPCAddress()
+      expect(address).toEqual(sponsoredFPCAddress)
+    })
+  })
+
+  describe("Aztec's Pre-deployed Sponsored FPC", () => {
+    it("should register and return payment method for Aztec's Sponsored FPC", async () => {
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+
+      expect(paymentMethod).toBeDefined()
+      expect(paymentMethod.getFeePayer()).toBeDefined()
+
+      console.log(
+        "Aztec's Sponsored FPC address:",
+        paymentMethod.getFeePayer().toString(),
+      )
+    })
+
+    it("should use Aztec's FPC to deploy something", async () => {
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+
+      // Use it to deploy something
+      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
+      const token = await TokenContract.deploy(
+        wallet,
+        tokenArtifact,
+        "Aztec FPC Test Token",
+        "AFPC",
+        18n,
+        deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
+      )
+        .send({ from: deployerAccount.getAddress(), fee: { paymentMethod } })
+        .deployed()
+
+      expect(token).toBeDefined()
+      console.log("Token deployed using Aztec's FPC:", token.address.toString())
+    }, 60000)
   })
 })

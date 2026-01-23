@@ -107,7 +107,6 @@ async function initializeServer(): Promise<ServerState> {
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
     useHardcodedArtifact: true,
     useLocalArtifactForToken: true,
-    useHardcodedAddresses: false,
   })
 
   const deployer = await getAdmin(wallet)

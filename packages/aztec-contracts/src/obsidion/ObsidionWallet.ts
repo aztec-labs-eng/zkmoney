@@ -269,7 +269,7 @@ export class ObsidionWallet extends BaseWallet {
    * Get default gas settings
    * Helper for creating fee payment methods
    *
-   * @returns Gas settings with current base fees * 1.5
+   * @returns Gas settings with current base fees * 1.5.
    */
   async getGasSettings(): Promise<GasSettings> {
     return GasSettings.default({
@@ -444,6 +444,7 @@ export class ObsidionWallet extends BaseWallet {
    */
   private async getFakeAccountDataFor(address: AztecAddress) {
     const chainInfo = await this.getChainInfo()
+
     const originalAccount = await this.getAccountFromAddress(address)
     const originalAddress = originalAccount.getCompleteAddress()
     const { contractInstance } = await this.pxe.getContractMetadata(originalAddress.address)

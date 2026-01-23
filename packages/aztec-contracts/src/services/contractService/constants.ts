@@ -1,6 +1,6 @@
 import { ContractName } from "./types.js"
 
-export const CONTRACT_SERVICE_VERSION = "0.6.0"
+export const CONTRACT_SERVICE_VERSION = "0.7.0"
 export const networks = ["testnet", "sandbox"]
 
 export const DEFAULT_CONTRACTS = {

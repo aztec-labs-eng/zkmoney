@@ -226,7 +226,6 @@ async function setupFeePaymentMethod(
   contractService: ContractService,
   options: DeployOptions,
 ): Promise<FeePaymentMethod | undefined> {
-  const { network } = options
 
   // 1. Try to use our existing FPC from the registry
   const existingOurFPC = await contractService.getContractAddress(
@@ -286,7 +285,7 @@ async function createSendOptions(
     options.fee = {
       paymentMethod: feePaymentMethod,
       gasSettings: GasSettings.default({
-        maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
+        maxFeesPerGas: (await wallet.node.getCurrentBaseFees()).mul(1.5),
       }),
     }
   }
@@ -379,7 +378,6 @@ export async function deployContracts(
   const backendUrl = options.backendUrl ?? process.env.BACKEND_URL ?? "https://registry.obsidion.xyz/email"
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
   const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
-  const useHardcodedAddresses = false
 
   console.log(`\n🚀 Starting deployment to ${network}...`)
   console.log(`   Version: ${version}`)
@@ -411,7 +409,6 @@ export async function deployContracts(
     {
       useHardcodedArtifact,
       useLocalArtifactForToken,
-      useHardcodedAddresses,
     },
   )
 

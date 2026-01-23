@@ -1,12 +1,8 @@
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractServiceOptions, ContractName, NetworkType } from "./types.js"
-import { DEFAULT_CONTRACTS, CONTRACT_SERVICE_VERSION } from "./constants.js"
-
-// Import hardcoded addresses
-import hardcodedAddressesJson from "./hardcoded-address.json" with { type: "json" }
+import { ContractServiceOptions, ContractName } from "./types.js"
+import { DEFAULT_CONTRACTS } from "./constants.js"
 
 // import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
 // @ts-ignore
@@ -102,56 +98,6 @@ import FPCContractArtifactJson from '../../artifacts/target/fpc_contract/fpc_con
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
-}
-
-export interface HardcodedAddressData {
-  address: AztecAddress
-  artifactHash: string
-  signingKey?: string
-}
-
-/**
- * Get hardcoded addresses from the local JSON file
- * @param network - The network type (testnet, sandbox, mainnet)
- * @param version - The version to look up (defaults to CONTRACT_SERVICE_VERSION)
- * @returns A map of contract names to their hardcoded address data
- */
-export const getHardcodedAddresses = (
-  network: NetworkType,
-  version: string = CONTRACT_SERVICE_VERSION,
-): Map<ContractName, HardcodedAddressData> => {
-  const result = new Map<ContractName, HardcodedAddressData>()
-  const versionData = (hardcodedAddressesJson as Record<string, any>)[version]
-
-  if (!versionData) {
-    console.warn(`No hardcoded addresses found for version ${version}`)
-    return result
-  }
-
-  for (const [contractName, contractData] of Object.entries(versionData)) {
-    const data = contractData as any
-    const rawAddress = data.address?.[network]
-
-    if (rawAddress && typeof rawAddress === "string" && rawAddress !== "") {
-      try {
-        result.set(contractName as ContractName, {
-          address: AztecAddress.fromString(rawAddress),
-          artifactHash: data.artifactHash || "",
-          signingKey: data.signingKey?.[network],
-        })
-      } catch (error) {
-        console.error(`Error parsing hardcoded address for ${contractName}:`, error)
-      }
-    } else if (data.artifactHash) {
-      // For contracts without addresses (like obsidionAccount), still store the artifactHash
-      result.set(contractName as ContractName, {
-        address: AztecAddress.ZERO,
-        artifactHash: data.artifactHash,
-      })
-    }
-  }
-
-  return result
 }
 
 export const getHardcodedArtifact = async (contract: ContractName, options?: ContractServiceOptions) => {

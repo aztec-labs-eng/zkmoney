@@ -8,9 +8,12 @@ export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Pr
 export interface ContractServiceOptions {
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
-  useHardcodedAddresses: boolean
   dirPath?: string
   fetchFunction?: FetchFunction
+  /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
+  addressRegistryURL?: string
+  /** Custom artifact registry URL */
+  artifactRegistryURL?: string
 }
 
 /** @deprecated Use ContractServiceOptions instead */

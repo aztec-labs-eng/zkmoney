@@ -170,14 +170,12 @@ describe("Contract Service Tests", () => {
     const defaultOptions = contractService.getOptions()
     expect(defaultOptions.useHardcodedArtifact).toBe(false)
     expect(defaultOptions.useLocalArtifactForToken).toBe(false)
-    expect(defaultOptions.useHardcodedAddresses).toBe(false)
     expect(defaultOptions.dirPath).toBeUndefined()
 
     // Test setting new options
     const newOptions = {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
-      useHardcodedAddresses: true,
       dirPath: "/custom/path",
     }
     contractService.setOptions(newOptions)
@@ -185,7 +183,6 @@ describe("Contract Service Tests", () => {
     const updatedOptions = contractService.getOptions()
     expect(updatedOptions.useHardcodedArtifact).toBe(true)
     expect(updatedOptions.useLocalArtifactForToken).toBe(true)
-    expect(updatedOptions.useHardcodedAddresses).toBe(true)
     expect(updatedOptions.dirPath).toBe("/custom/path")
 
     // Test that artifact cache is cleared when options change
@@ -193,7 +190,6 @@ describe("Contract Service Tests", () => {
     contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
-      useHardcodedAddresses: false,
     })
     consoleSpy.mockRestore()
 
@@ -201,7 +197,6 @@ describe("Contract Service Tests", () => {
     contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
-      useHardcodedAddresses: false,
     })
   })
 
@@ -345,7 +340,6 @@ describe("Contract Service Tests", () => {
     contractService.setOptions({
       useHardcodedArtifact: true,
       useLocalArtifactForToken: false,
-      useHardcodedAddresses: false,
     })
 
     const webauthnModuleArtifact = await contractService.getArtifactForContract("webauthnModule")
@@ -389,7 +383,6 @@ describe("Contract Service Tests", () => {
     contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
-      useHardcodedAddresses: false,
     })
   })
 
@@ -403,7 +396,6 @@ describe("Contract Service Tests", () => {
       contractService.setOptions({
         useHardcodedArtifact: true,
         useLocalArtifactForToken: true,
-        useHardcodedAddresses: false,
       })
 
       // Test that token contracts use local artifacts
@@ -427,7 +419,6 @@ describe("Contract Service Tests", () => {
       contractService.setOptions({
         useHardcodedArtifact: false,
         useLocalArtifactForToken: false,
-        useHardcodedAddresses: false,
       })
     },
   )

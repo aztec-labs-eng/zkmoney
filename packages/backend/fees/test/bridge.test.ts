@@ -3,12 +3,15 @@ import request from "supertest"
 import express, { Express } from "express"
 import bridgeRouter from "../src/routes/bridge.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { getSponsoredFPCInstance } from "@obsidion/sdk"
+import { getSponsoredFPCInstance, FPCPaymentType } from "@obsidion/sdk"
 import { FPCManager } from "../src/FPCManager.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { Fr } from "@aztec/aztec.js/fields"
 
-const FEE_JUICE_AMOUNT = 1000000000000000000000n
+const FEE_JUICE_AMOUNT = 1000000000000000000n // 1e18 - sandbox has limited fee juice
+const SMALLER_FEE_AMOUNT = 100000000000000000n // 0.1e18 - smaller amount for faster tests
+const TEST_ADMIN_SECRET = Fr.random() // Generate a random secret for testing
 
 describe("Bridge API Integration Tests", () => {
   let app: Express
@@ -19,7 +22,9 @@ describe("Bridge API Integration Tests", () => {
 
   beforeAll(async () => {
     // Initialize FPCManager
-    feeWallet = await FPCManager.create()
+    feeWallet = await FPCManager.create({
+      adminSecretKey: TEST_ADMIN_SECRET,
+    })
     expect(feeWallet.isReady()).toBeTruthy()
 
     deployerAccount = feeWallet.getDeployerAccount()
@@ -43,7 +48,7 @@ describe("Bridge API Integration Tests", () => {
     app.use("/fees/api/bridge", bridgeRouter)
 
     console.log("Bridge test setup complete")
-  }, 180000)
+  }, 300000)
 
   describe("POST /fees/api/bridge", () => {
     it("should bridge fee juice and return claim secrets", async () => {
@@ -121,5 +126,44 @@ describe("Bridge API Integration Tests", () => {
       expect(response.status).toBe(400)
       expect(response.body).toHaveProperty("error")
     })
+  })
+
+  describe("Aztec's Sponsored FPC Registration", () => {
+    it("should register and use Aztec's existing Sponsored FPC", async () => {
+      const fpcDeployer = feeWallet.getFPCDeployer()
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+
+      expect(paymentMethod).toBeDefined()
+      expect(paymentMethod.getFeePayer()).toBeDefined()
+
+      console.log(
+        "Aztec's Sponsored FPC address:",
+        paymentMethod.getFeePayer().toString(),
+      )
+    })
+  })
+
+  describe("Full Sponsored FPC deployment with funding", () => {
+    it("should deploy and fund our own Sponsored FPC", async () => {
+      const existingPaymentMethod = await feeWallet
+        .getFPCDeployer()
+        .registerAndGetExistingSponsoredFPC()
+
+      const ourFPC = await feeWallet.deploySponsoredFPCWithFunding({
+        network: "sandbox",
+        existingSponsoredPaymentMethod: existingPaymentMethod,
+        feeJuiceAmount: SMALLER_FEE_AMOUNT,
+      })
+
+      expect(ourFPC.address).toBeDefined()
+      expect(ourFPC.paymentType).toBe(FPCPaymentType.SPONSOR_FPC)
+
+      // Verify balance
+      const balance = await feeWallet.getSponsoredFPCBalance(ourFPC.address)
+      expect(balance).toBeGreaterThanOrEqual(SMALLER_FEE_AMOUNT)
+
+      console.log("Our Sponsored FPC deployed at:", ourFPC.address.toString())
+      console.log("Our Sponsored FPC balance:", balance.toString())
+    }, 300000)
   })
 })

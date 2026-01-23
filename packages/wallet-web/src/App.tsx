@@ -26,10 +26,10 @@ import { Main } from "./pages"
 import {
   ENV,
   getEmailRegistryURL,
+  getAddressRegistryURL,
   GOOGLE_CLIENT_ID,
   useHardcodedArtifact,
   useLocalArtifactForToken,
-  useHardcodedAddresses,
   UNDER_MAINTENANCE,
 } from "./utils"
 import { BrowserContractServiceStorage, WebStorageAdapter } from "./backend"
@@ -62,7 +62,7 @@ const App = () => {
           contractServiceOptions={{
             useHardcodedArtifact: useHardcodedArtifact,
             useLocalArtifactForToken: useLocalArtifactForToken,
-            useHardcodedAddresses: useHardcodedAddresses,
+            addressRegistryURL: getAddressRegistryURL(),
           }}
           useWindowDimensions={useWindowDimensions}
           useThemeSystem={useThemeSystem}

@@ -555,7 +555,7 @@
   "0.7.0": {
     "adminAccount": {
       "address": {
-        "testnet": "",
+        "testnet": "0x1e78a504ce2501529e4f251c5d4109d24bac55aede5f382511e85be787b13ba1",
         "mainnet": "",
         "sandbox": "0x1e78a504ce2501529e4f251c5d4109d24bac55aede5f382511e85be787b13ba1"
       },
@@ -563,65 +563,65 @@
     },
     "identityRegistry": {
       "address": {
-        "testnet": "",
+        "testnet": "0x2b5fb8036401e04b7db1745dbbe6b7b2328d3927d4f16dd612834948b5a39deb",
         "mainnet": "",
-        "sandbox": "0x0aeb02eda5776a76ba944ec5a9a62355c09c5e028862de97d87dbf57a3f7d94b"
+        "sandbox": "0x2d4ed9f8a5687fcf150dd6b4c3ecbe810e30eb3e30e2a5695a33ae359bcfdd0d"
       },
       "artifactHash": "0x1ad0d7d49d3d7f20eae81d2247092b8ae50509e639d9c71a64d723b9a4792770"
     },
     "emailRegistry": {
       "address": {
-        "testnet": "",
+        "testnet": "0x0c361a2619a2c39e1bddbbb675561dd41c075b29a3f633cecd0fb3738e27f626",
         "mainnet": "",
-        "sandbox": "0x126940943d3188ef690049a2c2148f7080dd50e721640c75c3c59b9034c4bc7e"
+        "sandbox": "0x216a39ddce472295ad0284065e4241a617517e75cb94b54e82c92c5172179686"
       },
       "artifactHash": "0x08bdc982aa403bf63c0d05fe65c90ca5df02d45feb04b4521897aa9e3b1d84f2"
     },
     "webauthnModule": {
       "address": {
-        "testnet": "",
+        "testnet": "0x28eacde065b0f33e6957be06fd0526656c07d73825059d9c49d7566408a54ee2",
         "mainnet": "",
-        "sandbox": "0x0c3fe1bc12c8411053f848746febe1bd06ba2a9167c1d6e5726cf3febb1dbe77"
+        "sandbox": "0x2a74ced22b5c322b4ab4294b35c16ee454452ccfd52b07b24c8a5a06a15f4342"
       },
       "artifactHash": "0x0fb5f083b2bda485c3a71e5b7e1b1e5e35db2828ef5bb24e68767d1342bcde10"
     },
     "devModule": {
       "address": {
-        "testnet": "",
+        "testnet": "0x1305f382c0b3a9586e518cb96bc0b078754d4b49b306aa7ef196f348fa2a33ea",
         "mainnet": "",
-        "sandbox": "0x06e0123682290060e0ba09b96c82f1fa24fb60c79212d0e94823d681703c7fa6"
+        "sandbox": "0x18dbe3488fb0ef80d5529118dc996e490c56a525658d16e024a332bbefc010e4"
       },
       "artifactHash": "0x259195f079e51f697c313b8cb6605b4f525e3cfca2c73129b6bef3a3549a1038"
     },
     "sendToEmail": {
       "address": {
-        "testnet": "",
+        "testnet": "0x221a232b32ba010b2bf641e5518a3017d97820f0e26d6d4665a9a9531ce77a7e",
         "mainnet": "",
-        "sandbox": "0x1a685558701bdf7c965fd62cc0712c4d61f5d65910fe6781ab7d2a40b2abcf85"
+        "sandbox": "0x02db31f2546ef92f2e38246317b5e3c6eff0a906712fde3ac4a775db5778a583"
       },
       "artifactHash": "0x0d6ce8c45a09df268c02a5a1b2b46f70f0d830dd02a5189f4826e22058bff09b"
     },
     "obsidionAccount": {
       "address": {
-        "testnet": "",
+        "testnet": "0x268bf6fc243650c12bbcd148b5c4f70afa15f03e2a9427aa12c34b8b29fbb881",
         "mainnet": "",
-        "sandbox": "0x1f320d34c38254b2b0423ea358da842fa41922e166a83fb74bf18bd6c74540ca"
+        "sandbox": "0x218257549f4d0f952edcea796ba54003dd9444689a4ff379c90b08c1e1486faf"
       },
       "artifactHash": "0x21f6bdfa5c12d1c752eb32a3708303b85be7150c061436ea9a33160161f78f13"
     },
     "mpkJwtRecoveryModule": {
       "address": {
-        "testnet": "",
+        "testnet": "0x2bcbacd990c39b771c47c8e9d3efd7e15bb738bfdf3414e4b576fb9e82b01f66",
         "mainnet": "",
-        "sandbox": "0x264bc32097fdc62a2762745f91a19165bc0b33d1be6651041cad373367d62b72"
+        "sandbox": "0x0bd3640783c457bc46ad618816b469cc0c0ad42996aba2cd93cf8fd339d61d05"
       },
       "artifactHash": "0x14a56ab1b183dbaf8e69b3db07997f1f40cd598b8aad87b613634f4bb337beaf"
     },
     "autoShielder": {
       "address": {
-        "testnet": "",
+        "testnet": "0x1b6910c1703edbbd76dbdd15e7c3057114b41504099a201a224f2b834768f954",
         "mainnet": "",
-        "sandbox": "0x09de0c5639903ab0ee95d26eb713e9b4750ace834725e89e49c7232b751bcc04"
+        "sandbox": "0x1b9dc204a2eb934bb3e7131aa4e66a2b8097ba8f604fbacc3fa259e9413d5cde"
       },
       "artifactHash": "0x2e61ee8cc06d333e0ab466ffec3211bafb38f048f5ac7e2ef701ea2e5923c370"
     }

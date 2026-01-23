@@ -150,6 +150,31 @@ export class FeeJuiceBridgeHandler {
   }
 
   /**
+   * Get the mintable amount of fee juice from L1 handler
+   *
+   * @returns Mintable amount
+   */
+  async getMintableAmount(): Promise<bigint> {
+    await this.initialize()
+    return await this.portalManager!.getTokenManager().getMintAmount()
+  }
+
+  /**
+   * Mint fee juice on L1 for the L1 client's account
+   * NOTE: The Aztec SDK's bridgeTokensPublic `mint` param is broken (commented out),
+   * so we need to manually mint before bridging
+   *
+   * @returns void
+   */
+  async mintOnL1(): Promise<void> {
+    await this.initialize()
+    this.logger.info(`Minting fee juice on L1 for ${this.l1Client.account.address}`)
+    await this.portalManager!.getTokenManager().mint(this.l1Client.account.address)
+    const balance = await this.getL1Balance()
+    this.logger.info(`L1 balance after mint: ${balance}`)
+  }
+
+  /**
    * Get L2 fee juice balance for an address
    *
    * @param address - L2 address to check
@@ -186,8 +211,21 @@ export class FeeJuiceBridgeHandler {
 
     this.logger.info(`Bridging ${amount} fee juice to ${recipient.toString()}`)
 
-    // Bridge tokens from L1 to L2
-    const result = await this.portalManager!.bridgeTokensPublic(recipient, amount, mint)
+    // NOTE: The Aztec SDK's bridgeTokensPublic `mint` param is broken (commented out in v3.0.0-devnet.20251212),
+    // cuz the code has bugs in minting which blocked us from bridging for testnet. 
+    // so we need to manually mint before bridging when mint=true
+    if (mint) {
+      const currentBalance = await this.getL1Balance()
+      this.logger.info(`Current L1 balance: ${currentBalance}`)
+
+      if (currentBalance < amount) {
+        this.logger.info(`Insufficient L1 balance, minting fee juice...`)
+        await this.mintOnL1()
+      }
+    }
+
+    // Bridge tokens from L1 to L2 (pass false for mint since we handled it above)
+    const result = await this.portalManager!.bridgeTokensPublic(recipient, amount, false)
 
     this.logger.info(`Bridged tokens, waiting for L1->L2 message...`)
 

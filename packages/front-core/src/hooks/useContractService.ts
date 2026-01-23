@@ -58,6 +58,8 @@ export const useContractService = (
           obsidionWallet.pxe,
           network.type as any,
           options,
+          options.addressRegistryURL,
+          options.artifactRegistryURL,
         )
         setContractService(contractService)
 

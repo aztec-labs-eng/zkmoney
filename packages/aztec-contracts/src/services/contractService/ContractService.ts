@@ -27,7 +27,7 @@ import {
   FPCPaymentType,
   getFPCContractName,
 } from "./constants.js"
-import { getHardcodedArtifact, getHardcodedAddresses } from "./utils.js"
+import { getHardcodedArtifact } from "./utils.js"
 import { type PXE } from "@aztec/pxe/server"
 import { assert } from "ts-essentials"
 
@@ -64,16 +64,14 @@ export class ContractService {
    * const service = ContractService.getInstance(storage, node, pxe, network, {
    *   useHardcodedArtifact: false,
    *   useLocalArtifactForToken: false,
-   *   useHardcodedAddresses: false,
    * })
    *
    * @example
-   * // React Native with custom fetch and hardcoded addresses
+   * // React Native with custom fetch and hardcoded artifacts
    * import { fetch } from 'react-native-fetch-api'
    * const service = ContractService.getInstance(storage, node, pxe, network, {
    *   useHardcodedArtifact: true,
    *   useLocalArtifactForToken: true,
-   *   useHardcodedAddresses: true,
    *   fetchFunction: fetch,
    * })
    */
@@ -140,7 +138,6 @@ export class ContractService {
     this.options = options || {
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
-      useHardcodedAddresses: false,
     }
     // Use provided fetch function or default to global fetch
     this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
@@ -252,13 +249,6 @@ export class ContractService {
     // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
     if (this.options.useHardcodedArtifact && this.network === "sandbox") return
 
-    // Use hardcoded addresses if option is enabled
-    if (this.options.useHardcodedAddresses) {
-      console.log(`Using hardcoded addresses for network ${this.network}`)
-      await this.loadHardcodedAddresses()
-      return
-    }
-
     // Create and store the promise to prevent duplicate fetches
     this.fetchAddressPromise = (async () => {
       try {
@@ -316,28 +306,6 @@ export class ContractService {
     })()
 
     return await this.fetchAddressPromise
-  }
-
-  /**
-   * Load hardcoded addresses from the local JSON file
-   */
-  private async loadHardcodedAddresses(): Promise<void> {
-    const version = await this.storage.getLocalVersion()
-    const hardcodedAddresses = getHardcodedAddresses(this.network, version)
-
-    for (const [contractName, data] of hardcodedAddresses) {
-      // Only set address if it's not zero
-      if (!data.address.equals(AztecAddress.ZERO)) {
-        await this.storage.setContractAddress(contractName, data.address)
-      }
-
-      if (data.artifactHash) {
-        await this.storage.setArtifactHashCache(contractName, data.artifactHash)
-      }
-
-    }
-
-    console.log(`Loaded ${hardcodedAddresses.size} hardcoded addresses for ${this.network}`)
   }
 
   /**

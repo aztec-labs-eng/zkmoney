@@ -102,7 +102,6 @@ export async function deployContracts(
     {
       useHardcodedArtifact: process.env.USE_HARDCODED_ARTIFACT === "true",
       useLocalArtifactForToken: process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true",
-      useHardcodedAddresses: false,
     },
   )
 

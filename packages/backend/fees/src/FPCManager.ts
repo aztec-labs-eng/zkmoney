@@ -2,7 +2,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
@@ -94,24 +94,32 @@ export class FPCManager {
     const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
       useHardcodedArtifact: isLocalArtifact,
       useLocalArtifactForToken: isLocalArtifact,
-      useHardcodedAddresses: false,
     })
     logger.info("ContractService initialized")
 
-    // 3. Create Schnorr admin account
+    // 3. Initialize FPCDeployer first (needed for registering Aztec's FPC)
+    const fpcService = new FPCDeployer(wallet, contractService)
+    logger.info("FPCDeployer initialized")
+
+    // 4. Register Aztec's sponsored FPC for fee payment (needed for admin account deployment)
+    logger.info("Registering Aztec's sponsored FPC for bootstrapping...")
+    const sponsoredPaymentMethod = await fpcService.registerAndGetExistingSponsoredFPC()
+    // Get the FPC instance address directly since SponsoredFeePaymentMethod doesn't expose it
+    const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
+    const sponsoredFPCInstance = await getSponsoredFPCInstance()
+    wallet.setOwnSponsorFPCAddress(sponsoredFPCInstance.address)
+    logger.info("Aztec's sponsored FPC registered")
+
+    // 5. Create Schnorr admin account
     logger.info("Creating Schnorr admin account...")
     const secretKey = Fr.fromHexString(SECRET_KEY)
     const salt = options?.adminSalt ?? Fr.ONE
     const signingKey = options?.adminSigningKey ?? Fq.random()
 
-    const { account: adminAccount } = await wallet.createAdminAccount(secretKey, salt, signingKey)
+    const { account: adminAccount } = await wallet.createAdminAccount(secretKey, salt, signingKey, sponsoredPaymentMethod)
     logger.info(`Admin account: ${adminAccount.getAddress().toString()}`)
 
-    // 4. Initialize FPCDeployer
-    const fpcService = new FPCDeployer(wallet, contractService)
-    logger.info("FPCDeployer initialized")
-
-    // 5. Initialize FeeJuiceBridgeHandler
+    // 6. Initialize FeeJuiceBridgeHandler
     const l1RpcUrl = options?.l1RpcUrl || "http://localhost:8545"
     const l1ChainId = options?.l1ChainId || 31337
     const mnemonic = options?.mnemonic || "test test test test test test test test test test test junk"
@@ -205,41 +213,45 @@ export class FPCManager {
   /**
    * Deploy Sponsored FPC without funding (for sandbox where fee juice is free)
    */
-  async deploySponsoredFPC(): Promise<RegisteredFPC> {
+  async deploySponsoredFPC(deployOptions?: DeployOptions): Promise<RegisteredFPC> {
     const adminAddress = this.adminAccount.getAddress()
-    const ourFPC = await this.fpcService.deploySponsoredFPC(adminAddress)
+    const ourFPC = await this.fpcService.deploySponsoredFPC(adminAddress, deployOptions)
     this.sponsoredFPCAddress = ourFPC.address
     return ourFPC
   }
 
   /**
-   * Get fee juice and deploy admin account (for initial setup)
+   * Bridge and claim fee juice to the admin account
    */
-  async getFeeJuiceAndDeploy(amount: bigint, isSandbox: boolean): Promise<void> {
+  async getFeeJuiceAndDeploy(amount: bigint, isSandbox: boolean, recipientAddress?: AztecAddress, feePaymentMethod?: FeePaymentMethod): Promise<bigint> {
     const adminAddress = this.adminAccount.getAddress()
+
+    const recipient = recipientAddress ?? adminAddress
+    logger.info(`Bridging ${amount} fee juice to admin account ${adminAddress.toString()}...`)
 
     const bridgeResult = await this.bridgingService.bridge(
       amount,
-      adminAddress,
+      recipient,
       isSandbox,
       undefined,
       this.adminAccount,
     )
 
-    const sendOptions = await this.bridgingService.createFeePaymentMethodWithClaim({
-      sender: adminAddress,
-      bridgeResult,
-    })
+    logger.info(`Bridge complete, claiming fee juice...`)
 
-    // Note: This assumes admin account has a deploy method available
-    // In the new architecture, admin account deployment is handled in createAdminAccount
-    logger.info("getFeeJuiceAndDeploy completed")
+    // Claim the bridged fee juice to the admin account
+    await this.bridgingService.claim(bridgeResult, recipient, adminAddress, false, feePaymentMethod)
+
+    const balance = await this.bridgingService.getL2Balance(adminAddress, adminAddress)
+    logger.info(`Admin account L2 balance after claim: ${balance}`)
+
+    return balance
   }
 
   /**
    * Top up an existing Sponsored FPC with fee juice
    */
-  async topSponsoredFPCWithFeeJuice(amount: bigint, isSandbox: boolean): Promise<bigint> {
+  async topSponsoredFPCWithFeeJuice(amount: bigint, isSandbox: boolean, feePaymentMethod?: FeePaymentMethod): Promise<bigint> {
     if (!this.sponsoredFPCAddress) {
       throw new Error("Sponsored FPC not deployed. Call deploySponsoredFPC first.")
     }
@@ -251,10 +263,10 @@ export class FPCManager {
       this.sponsoredFPCAddress,
       isSandbox,
       undefined,
-      this.adminAccount,
+      this.adminAccount
     )
 
-    await this.bridgingService.claim(bridgeResult, this.sponsoredFPCAddress, adminAddress, false)
+    await this.bridgingService.claim(bridgeResult, this.sponsoredFPCAddress, adminAddress, false, feePaymentMethod)
 
     return this.bridgingService.getL2Balance(this.sponsoredFPCAddress, adminAddress)
   }

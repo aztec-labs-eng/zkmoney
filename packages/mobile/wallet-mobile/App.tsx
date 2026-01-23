@@ -134,11 +134,10 @@ export default function App() {
   try {
     const envValue = "production"
 
-    // Contract service options for mobile - use hardcoded artifacts and addresses
+    // Contract service options for mobile - use hardcoded artifacts
     const contractServiceOptions = {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
-      useHardcodedAddresses: true,
     }
 
     return (

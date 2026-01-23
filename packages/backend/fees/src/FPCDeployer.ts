@@ -177,7 +177,7 @@ export class FPCDeployer {
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
     // Use hardcoded artifact from Aztec's noir-contracts.js (standard contract)
-    const artifact = SponsoredFPCContractArtifact
+    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
 
     // Deploy the Sponsored FPC contract
     const deployment = SponsorFPCContract.deploy(this.wallet, artifact)

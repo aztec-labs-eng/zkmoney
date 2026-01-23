@@ -1,16 +1,13 @@
 import { FPCManager } from "../src/FPCManager.js"
 import { it, describe, expect } from "vitest"
 import {
-  AUTH_TYPE,
-  ContractService,
-  CONTRACT_SERVICE_VERSION,
-  createEcdsaK256AuthenticatorService,
   DEFAULT_CONTRACTS,
   getSponsoredFPCInstance,
-  NodeContractServiceStorage,
   ObsidionAccountContract,
   ObsidionFeeJuicePaymentMethod,
-  EcdsaK256AuthenticatorService,
+  FPCPaymentType,
+  EcdsaK256ModuleContract,
+  getSponsoredFeePaymentMethod,
 } from "@obsidion/sdk"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -19,36 +16,32 @@ import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { TxStatus } from "@aztec/stdlib/tx"
-import { FPCDeployer } from "../src/FPCDeployer.js"
+import dotenv from "dotenv"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+dotenv.config()
 
 // Testing the FPCManager class which will be used to deploy infrastructure contracts
 // using a Schnorr admin account.
 
-const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1000x less than the amount the wallet has, so we can run the tests multiple times
-
-// Helper function to create an authenticator for testing
-async function createAuthenticator(ecdsaK256Service: EcdsaK256AuthenticatorService) {
-  const { EcdsaKAuthenticator } = await import("@obsidion/sdk")
-  const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-  const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-    await ecdsaK256Service.getContractAddress(),
-    ecdsaSigningKey,
-  )
-  return ecdsaAuthWitnessProvider
-}
+const FEE_JUICE_AMOUNT = 100000000000000000n // 1e18 - sandbox has limited fee juice
+const TEST_ADMIN_SECRET = Fr.random() // Generate a random secret for testing
 
 describe("Fee Wallet Initialization", () => {
   let feeWallet: FPCManager
   let ecdsaK256AuthAddress: AztecAddress
   let ecdsaK256ModuleInstance: ContractInstanceWithAddress
   let ecdsaK256ModuleArtifact: ContractArtifact
-  let sponsoredFPCAddress: AztecAddress
+  let ourSponsoredFPCAddress: AztecAddress
+  let sponsoredFPCPaymentMethod: FeePaymentMethod
+  let obsidionFeePaymentMethod: ObsidionFeeJuicePaymentMethod
   let FPCInstance: ContractInstanceWithAddress
   let FPCArtifact: ContractArtifact
   let contractService: any // Using 'any' due to dist/src module type mismatch
 
   it(" initialize the fee wallet", async () => {
-    feeWallet = await FPCManager.create()
+    feeWallet = await FPCManager.create({
+      adminSecretKey: TEST_ADMIN_SECRET,
+    })
     expect(feeWallet.isReady()).toBeTruthy()
 
     // Register SponsoredFPC for block advancement in tests
@@ -57,7 +50,10 @@ describe("Fee Wallet Initialization", () => {
       instance: sponsoredFPCInstance,
       artifact: SponsoredFPCContractArtifact,
     })
-  })
+
+    sponsoredFPCPaymentMethod = await getSponsoredFeePaymentMethod(feeWallet.getWallet().pxe)
+
+  }, 60000)
 
   it(" get the address of the admin account", async () => {
     const accounts = await feeWallet.getWallet().getAccounts()
@@ -70,28 +66,51 @@ describe("Fee Wallet Initialization", () => {
     expect(account.getAddress()).toBe(adminAccount)
   })
 
-  it(" get some fee juice", async () => {
-    // Register the test account with FPCManager's wallet instance
-    const deployerAccount = feeWallet.getDeployerAccount()
-
-    const tx = feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true)
-
-    const result = await tx
-    expect(result).toBeDefined()
-  })
 
   it("deploys out own sponsored FPC", async () => {
-    const tx = await feeWallet.deploySponsoredFPC()
-    FPCInstance = tx.instance
-    FPCArtifact = tx.artifact
-    expect(tx).toBeDefined()
+    const ourFPC = await feeWallet.deploySponsoredFPC({
+      from: feeWallet.getDeployerAccount().getAddress(),
+      fee: {
+        paymentMethod: sponsoredFPCPaymentMethod
+      },
+    })
+    FPCInstance = ourFPC.instance
+    FPCArtifact = ourFPC.artifact
+    expect(ourFPC).toBeDefined()
 
-    sponsoredFPCAddress = await feeWallet.getSponsoredFPCAddress()
-    expect(sponsoredFPCAddress).toEqual(tx.address)
+    ourSponsoredFPCAddress = feeWallet.getSponsoredFPCAddress()
+    expect(ourSponsoredFPCAddress).toEqual(ourFPC.address)
   })
 
-  it("tops the sponsor FPC with fee juice", async () => {
-    const tx = await feeWallet.topSponsoredFPCWithFeeJuice(FEE_JUICE_AMOUNT, true)
+  it(" get some fee juice", async () => {
+    // Get initial L2 balance
+    const deployerAccount = feeWallet.getDeployerAccount()
+    const bridgeHandler = feeWallet.getBridgeHandler()
+
+    const balanceBefore = await bridgeHandler.getL2Balance(
+      ourSponsoredFPCAddress,
+      deployerAccount.getAddress(),
+    )
+    console.log("L2 balance before:", balanceBefore.toString())
+    
+    // Bridge fee juice from L1 to L2
+    await feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true, ourSponsoredFPCAddress, sponsoredFPCPaymentMethod)
+
+    // Verify balance increased
+    const balanceAfter = await bridgeHandler.getL2Balance(
+      ourSponsoredFPCAddress,
+      deployerAccount.getAddress(),
+    )
+    console.log("L2 balance after:", balanceAfter.toString())
+    expect(balanceAfter).toBe(balanceBefore + FEE_JUICE_AMOUNT)
+  })
+
+    it("tops the sponsor FPC with fee juice", async () => {
+
+      obsidionFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(ourSponsoredFPCAddress, GasSettings.default({
+        maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentBaseFees()).mul(1.5),
+      }))
+      const tx = await feeWallet.topSponsoredFPCWithFeeJuice(FEE_JUICE_AMOUNT, true, obsidionFeePaymentMethod)
     console.log("tx: ", tx)
     expect(tx).toBeGreaterThan(0n)
   })
@@ -101,63 +120,102 @@ describe("Fee Wallet Initialization", () => {
     contractService = feeWallet.getContractService()
     expect(contractService).toBeDefined()
 
-    // TODO: should we make this a method on the FPCManager class?
-    const ecdsaK256Service = createEcdsaK256AuthenticatorService(
-      feeWallet.getWallet() as any,
-      feeWallet.getDeployerAccount(),
-    )
     const deployOption = {
       from: feeWallet.getDeployerAccount().getAddress(),
       fee: {
         paymentMethod: new ObsidionFeeJuicePaymentMethod(
-          sponsoredFPCAddress,
+          ourSponsoredFPCAddress,
           GasSettings.default({
             maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentBaseFees()).mul(1.5),
           }),
         ),
       },
     }
-    const ecdsaAuthenticatorContract = await ecdsaK256Service.deployModule(deployOption)
+
+    // Deploy EcdsaK256Module directly using the contract
+    const ecdsaK256Artifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.ecdsaK256Module,
+    )
+    const ecdsaAuthenticatorContract = await EcdsaK256ModuleContract.deploy(
+      feeWallet.getWallet(),
+      ecdsaK256Artifact,
+    )
+      .send(deployOption)
+      .deployed()
+
     expect(ecdsaAuthenticatorContract).toBeDefined()
-    ecdsaK256AuthAddress = ecdsaAuthenticatorContract!.address
+    ecdsaK256AuthAddress = ecdsaAuthenticatorContract.address
 
     // Capture the ECDSA module instance and artifact for registration on other PXEs
     ecdsaK256ModuleInstance = (await feeWallet
       .getWallet()
       .pxe.getContractInstance(ecdsaK256AuthAddress))!
-    ecdsaK256ModuleArtifact = await feeWallet
-      .getContractService()
-      .getArtifactForContract(DEFAULT_CONTRACTS.ecdsaK256Module)
+    ecdsaK256ModuleArtifact = ecdsaK256Artifact
 
-    //set the address in the contract service
+    // Set the address in the contract service
     await contractService.setContractAddress(
       DEFAULT_CONTRACTS.ecdsaK256Module,
       ecdsaK256AuthAddress,
     )
 
-    //deploy an obsidion account class
+    // Deploy an obsidion account class
     const accountArtifact = await feeWallet
       .getContractService()
       .getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
     const publicClass = await ObsidionAccountContract.deploy(feeWallet.getWallet(), accountArtifact)
-      .send({
-        from: feeWallet.getDeployerAccount().getAddress(),
-        fee: {
-          paymentMethod: new ObsidionFeeJuicePaymentMethod(
-            sponsoredFPCAddress,
-            GasSettings.default({
-              maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentBaseFees()).mul(1.5),
-            }),
-          ),
-        },
-      })
+      .send(deployOption)
       .wait()
     expect(publicClass.status).toBe(TxStatus.SUCCESS)
 
-    const ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-    const ecdsaSigningKey = ecdsaAuthWitnessProvider.getAuthKey()
-
-    console.log("ecdsaSigningKey: ", ecdsaSigningKey)
-    expect(ecdsaSigningKey).toBeDefined()
+    console.log("EcdsaK256Module deployed at:", ecdsaK256AuthAddress.toString())
   })
+
+  it("should expose service instances via getters", async () => {
+    const fpcDeployer = feeWallet.getFPCDeployer()
+    const bridgeHandler = feeWallet.getBridgeHandler()
+
+    expect(fpcDeployer).toBeDefined()
+    expect(bridgeHandler).toBeDefined()
+
+    // Verify they're functional
+    const l1Balance = await bridgeHandler.getL1Balance()
+    expect(l1Balance).toBeDefined()
+    console.log("L1 Balance:", l1Balance.toString())
+  })
+
+  it("should register and get Aztec's existing Sponsored FPC", async () => {
+    const fpcDeployer = feeWallet.getFPCDeployer()
+    const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+
+    expect(paymentMethod).toBeDefined()
+    // SponsoredFeePaymentMethod doesn't expose getPaymentContract(), get address from getSponsoredFPCInstance
+    const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
+    const fpcInstance = await getSponsoredFPCInstance()
+    expect(fpcInstance.address).toBeDefined()
+    console.log("Aztec's Sponsored FPC address:", fpcInstance.address.toString())
+  })
+
+  it("should deploy our own Sponsored FPC with full funding flow", async () => {
+    // First get Aztec's existing FPC for bootstrapping
+    const existingPaymentMethod = await feeWallet.getFPCDeployer().registerAndGetExistingSponsoredFPC()
+
+    const ourFPC = await feeWallet.deploySponsoredFPCWithFunding({
+      network: "sandbox",
+      existingSponsoredPaymentMethod: existingPaymentMethod,
+      feeJuiceAmount: FEE_JUICE_AMOUNT,
+    })
+
+    expect(ourFPC).toBeDefined()
+    expect(ourFPC.address).toBeDefined()
+    expect(ourFPC.paymentType).toBe(FPCPaymentType.SPONSOR_FPC)
+
+    // Verify we can get the address
+    const fpcAddress = feeWallet.getSponsoredFPCAddress()
+    expect(fpcAddress).toEqual(ourFPC.address)
+
+    // Verify balance
+    const balance = await feeWallet.getSponsoredFPCBalance(ourFPC.address)
+    expect(balance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
+    console.log("Our Sponsored FPC balance:", balance.toString())
+  }, 300000)
 })
