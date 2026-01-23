@@ -106,7 +106,7 @@ describe("E2E AutoShielder Module Tests", () => {
         autoShielderService = new AutoShielderService(obsidionWallet, deployer)
 
         // Deploy module with deployer as admin
-        autoShielderContract = await autoShielderService.deployModule(deployer.getAddress())
+        autoShielderContract = await autoShielderService.deployModule()
 
         console.log("AutoShielder deployed:", autoShielderContract.address.toString())
         expect(autoShielderContract.address).toBeDefined()

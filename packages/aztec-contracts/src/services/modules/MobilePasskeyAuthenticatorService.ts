@@ -36,7 +36,6 @@ export class MobilePasskeyAuthenticatorService
   extends ServiceContractBase
   implements ObsidionAuthenticatorService
 {
-  private deployer: BaseAccount
   private authenticator: MobileWebAuthnAuthenticator | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
   private webauthnAPI: IWebAuthnAPI
@@ -47,14 +46,13 @@ export class MobilePasskeyAuthenticatorService
     webauthnAPI: IWebAuthnAPI,
     secureKeysAPI: ISecureKeysMSKAPI,
     wallet: ObsidionWallet,
-    deployer: BaseAccount,
+    deployer?: BaseAccount,
     moduleAddress?: AztecAddress,
   ) {
-    super(DEFAULT_CONTRACTS.webauthnModule, wallet, moduleAddress)
+    super(DEFAULT_CONTRACTS.webauthnModule, wallet, moduleAddress, deployer)
     this.storage = storage
     this.webauthnAPI = webauthnAPI
     this.secureKeysAPI = secureKeysAPI
-    this.deployer = deployer
   }
 
   private async getModuleContract(address?: AztecAddress): Promise<WebauthnModuleContract> {
@@ -71,7 +69,7 @@ export class MobilePasskeyAuthenticatorService
    * @returns The deployed contract
    */
   public async deployModule(options?: DeployOptions): Promise<WebauthnModuleContract | undefined> {
-    return (await this.deployContract(this.deployer, [], options)) as
+    return (await this.deployContract([], options)) as
       | WebauthnModuleContract
       | undefined
   }
@@ -371,7 +369,7 @@ export const createMobilePasskeyAuthenticatorService = (options: {
   webauthnAPI: IWebAuthnAPI
   secureKeysAPI: ISecureKeysMSKAPI
   wallet: ObsidionWallet
-  deployer: BaseAccount
+  deployer?: BaseAccount
   moduleAddress?: AztecAddress
 }) => {
   return new MobilePasskeyAuthenticatorService(

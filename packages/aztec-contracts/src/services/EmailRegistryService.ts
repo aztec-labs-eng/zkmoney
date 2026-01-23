@@ -19,7 +19,7 @@ import { DEFAULT_CONTRACTS } from "./index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { Account } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
@@ -28,20 +28,18 @@ import { Fr } from "@aztec/aztec.js/fields"
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService extends ServiceContractBase {
-  private admin: Account
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
 
   constructor(
     wallet: ObsidionWallet,
-    admin: Account,
+    deployer: BaseAccount | undefined,
     backendUrl: string,
     googleClientId: string,
     networkId: string,
     emailRegistryAddress?: AztecAddress,
   ) {
-    super(DEFAULT_CONTRACTS.emailRegistry, wallet, emailRegistryAddress)
-    this.admin = admin
+    super(DEFAULT_CONTRACTS.emailRegistry, wallet, emailRegistryAddress, deployer)
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
     this.googleClientId = googleClientId
   }
@@ -277,7 +275,8 @@ export class EmailRegistryService extends ServiceContractBase {
     const hashFields = await this.fetchGooglePublicKeys()
     const emailRegistry = await this.getEmailRegistryContract()
 
-    const sendOptions = await this.getSendOptions(this.admin.getAddress(), options)
+    const deployer = this.getDeployer()
+    const sendOptions = await this.getSendOptions(deployer, options)
 
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
@@ -290,7 +289,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
         // Profile if requested
         if (options?.profile) {
-          await this.profileInteraction(interaction, { from: this.admin.getAddress() })
+          await this.profileInteraction(interaction, { from: deployer })
         }
 
         const tx = interaction.send(sendOptions)
@@ -349,7 +348,8 @@ export class EmailRegistryService extends ServiceContractBase {
 
         isStillValid = await this.getIsValidJwk(Fr.fromString(storedJwkId))
 
-        const sendOptions = await this.getSendOptions(this.admin.getAddress(), options)
+        const deployer = this.getDeployer()
+        const sendOptions = await this.getSendOptions(deployer, options)
 
         if (isStillValid) {
           console.log("removing", storedJwkId)
@@ -357,7 +357,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
           // Profile if requested
           if (options?.profile) {
-            await this.profileInteraction(interaction, { from: this.admin.getAddress() })
+            await this.profileInteraction(interaction, { from: deployer })
           }
 
           const tx = interaction.send(sendOptions)
@@ -383,7 +383,8 @@ export class EmailRegistryService extends ServiceContractBase {
     console.log("addAudToContract...")
     const audHashFr = Fr.fromString(processAud(this.googleClientId))
 
-    const sendOptions = await this.getSendOptions(this.admin.getAddress(), options)
+    const deployer = this.getDeployer()
+    const sendOptions = await this.getSendOptions(deployer, options)
 
     try {
       const isAudInContract = await this.getIsAudAllowed(audHashFr)
@@ -398,7 +399,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
       // Profile if requested
       if (options?.profile) {
-        await this.profileInteraction(interaction, { from: this.admin.getAddress() })
+        await this.profileInteraction(interaction, { from: deployer })
       }
 
       const tx = interaction.send(sendOptions)
@@ -414,13 +415,14 @@ export class EmailRegistryService extends ServiceContractBase {
   public async removeAudFromContract(aud: string, options?: MethodOptions) {
     const emailRegistry = await this.getEmailRegistryContract()
 
-    const sendOptions = await this.getSendOptions(this.admin.getAddress(), options)
+    const deployer = this.getDeployer()
+    const sendOptions = await this.getSendOptions(deployer, options)
     try {
       const interaction = emailRegistry.methods.remove_aud(Fr.fromString(processAud(aud)))
 
       // Profile if requested
       if (options?.profile) {
-        await this.profileInteraction(interaction, { from: this.admin.getAddress() })
+        await this.profileInteraction(interaction, { from: deployer })
       }
 
       const tx = interaction.send(sendOptions)
@@ -439,10 +441,10 @@ export class EmailRegistryService extends ServiceContractBase {
     return publicKeys.map((key) => Fr.fromString(key.hash))
   }
 
-  // no need for fee options as admin has fees
+  // no need for fee options as deployer has fees
   public async deployEmailRegistry(options?: DeployOptions) {
     console.log("Deploying new registry contract...")
-    const deployed = await this.deployContract(this.admin, [this.admin.getAddress()], options)
+    const deployed = await this.deployContract([this.getDeployer()], options)
     console.log("Email registry deployed to address:", deployed?.address)
     return deployed as EmailRegistryContract
   }
@@ -484,7 +486,7 @@ export class EmailRegistryService extends ServiceContractBase {
       console.log("simulatePublicCall failed, falling back:", error)
       const valid = await emailRegistry.methods
         .is_valid_jwk(jwkId)
-        .simulate({ from: this.admin.getAddress() })
+        .simulate({ from: this.getDeployer() })
       console.log("valid (fallback): ", valid)
       return valid
     }
@@ -499,7 +501,7 @@ export class EmailRegistryService extends ServiceContractBase {
       console.log("simulatePublicCall failed, falling back:", error)
       const result = await emailRegistry.methods
         .is_aud_allowed(audHash)
-        .simulate({ from: this.admin.getAddress() })
+        .simulate({ from: this.getDeployer() })
       return result !== 0n
     }
   }

@@ -18,7 +18,6 @@ export class DevModeAuthenticatorService
   extends ServiceContractBase
   implements ObsidionAuthenticatorService
 {
-  private deployer: BaseAccount | undefined
   private authenticator: DevAuthenticator | undefined
   private storage: IDevModeAuthenticatorServiceStorage
 
@@ -27,9 +26,8 @@ export class DevModeAuthenticatorService
     wallet: ObsidionWallet,
     deployer?: BaseAccount,
   ) {
-    super(DEFAULT_CONTRACTS.devModule, wallet)
+    super(DEFAULT_CONTRACTS.devModule, wallet, undefined, deployer)
     this.storage = storage
-    this.deployer = deployer
   }
 
   private async getModuleContract(address?: AztecAddress): Promise<DevModuleContract> {
@@ -46,11 +44,7 @@ export class DevModeAuthenticatorService
    * @returns The deployed contract
    */
   public async deployModule(options?: DeployOptions): Promise<DevModuleContract | undefined> {
-    if (!this.deployer) {
-      throw new Error("Deployer not set")
-    }
-
-    return (await this.deployContract(this.deployer, [], options)) as DevModuleContract | undefined
+    return (await this.deployContract([], options)) as DevModuleContract | undefined
   }
 
   public async getAuthenticator(): Promise<DevAuthenticator | undefined> {

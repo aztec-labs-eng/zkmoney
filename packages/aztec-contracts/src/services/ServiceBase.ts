@@ -13,7 +13,7 @@ import {
   SentTx,
   SimulateInteractionOptions,
 } from "@aztec/aztec.js/contracts"
-import { Account } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { ExecutionPayload, TxExecutionRequest, TxReceipt } from "@aztec/stdlib/tx"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"
@@ -404,13 +404,27 @@ export abstract class ServiceContractBase extends ServiceBase {
   protected contractAddress: AztecAddress | undefined
   protected contractName: ContractName
   protected contract: ContractBase | undefined
+  protected deployer?: BaseAccount
 
-  constructor(contractName: ContractName, wallet: ObsidionWallet, contractAddress?: AztecAddress) {
+  constructor(
+    contractName: ContractName,
+    wallet: ObsidionWallet,
+    contractAddress?: AztecAddress,
+    deployer?: BaseAccount,
+  ) {
     super(wallet)
     this.contractName = contractName
     this.contractAddress = contractAddress
+    this.deployer = deployer
 
     this.registerContract()
+  }
+
+  protected getDeployer(): AztecAddress {
+    if (!this.deployer) {
+      throw new Error("Deployer not initialized")
+    }
+    return this.deployer.getAddress()
   }
 
   private registerContract(): void {
@@ -477,7 +491,6 @@ export abstract class ServiceContractBase extends ServiceBase {
   }
 
   protected async deployContract(
-    deployer: Account,
     args: any[],
     options?: DeployOptions,
   ): Promise<ContractBase | undefined> {
@@ -486,13 +499,12 @@ export abstract class ServiceContractBase extends ServiceBase {
       return this.deploymentInProgress
     }
 
-    this.deploymentInProgress = this.deployContractInternal(deployer, args, options)
+    this.deploymentInProgress = this.deployContractInternal(args, options)
 
     return await this.deploymentInProgress
   }
 
   private async deployContractInternal(
-    deployer: Account,
     args: any[],
     options?: DeployOptions,
   ): Promise<ContractBase | undefined> {
@@ -503,7 +515,7 @@ export abstract class ServiceContractBase extends ServiceBase {
 
       const defaultOptions = options
         ? options
-        : await this.wallet.getDefaultSendOptions(deployer.getAddress())
+        : await this.wallet.getDefaultSendOptions(this.getDeployer())
 
       // Update internal address and store in ContractService
       const deployed = await Contract.deploy(this.wallet, artifact, args)

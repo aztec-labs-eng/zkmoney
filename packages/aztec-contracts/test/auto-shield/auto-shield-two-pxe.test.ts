@@ -177,7 +177,7 @@ describe("Two-PXE AutoShielder Test", () => {
         // Deploy AutoShielder with userDeployer as admin
         console.log("Deploying AutoShielder contract...")
         autoShielderService = new AutoShielderService(userWallet, userDeployer)
-        autoShielderContract = await autoShielderService.deployModule(userDeployer.getAddress())
+        autoShielderContract = await autoShielderService.deployModule()
         autoShielderInstance = await userWallet.pxe.getContractInstance(
           autoShielderContract.address,
         )

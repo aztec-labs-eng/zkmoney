@@ -2,10 +2,9 @@ import { IdentityTransactionResult } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
 import { DEFAULT_CONTRACTS } from "./index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
-import { Account } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 
 /**
@@ -42,11 +41,8 @@ export interface ContractProofData {
 }
 
 export class IdentityRegistryService extends ServiceContractBase {
-  private admin: Account | undefined
-
-  constructor(wallet: ObsidionWallet, admin?: Account, identityRegistryAddress?: AztecAddress) {
-    super(DEFAULT_CONTRACTS.identityRegistry, wallet, identityRegistryAddress)
-    this.admin = admin
+  constructor(wallet: ObsidionWallet, deployer?: BaseAccount, identityRegistryAddress?: AztecAddress) {
+    super(DEFAULT_CONTRACTS.identityRegistry, wallet, identityRegistryAddress, deployer)
   }
 
   public async getIdentityRegistryContract(): Promise<IdentityRegistryContract> {
@@ -54,10 +50,7 @@ export class IdentityRegistryService extends ServiceContractBase {
   }
 
   public async deployIdentityRegistry(): Promise<IdentityRegistryContract> {
-    if (!this.admin) {
-      throw new Error("Deployer not found")
-    }
-    const deployed = await this.deployContract(this.admin, [this.admin.getAddress()])
+    const deployed = await this.deployContract([this.getDeployer()])
     return deployed as IdentityRegistryContract
   }
 

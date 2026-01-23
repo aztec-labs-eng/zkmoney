@@ -11,12 +11,13 @@ import {
   NodeContractServiceStorage,
   ObsidionAccountContract,
   ObsidionFeeJuicePaymentMethod,
+  EcdsaK256AuthenticatorService,
 } from "../../src/index.js"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { createAuthenticator } from "../account/utils.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { deployToken, setupAdditionalPXE } from "../utils/index.js"
+import {  setupAdditionalPXE } from "../utils/index.js"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -97,9 +98,6 @@ describe("Fee Wallet Initialization", () => {
     const ecdsaK256Service = createEcdsaK256AuthenticatorService(
       feeWallet.getWallet() as any,
       feeWallet.getDeployerAccount(),
-      undefined, // address
-      undefined, // browserStorage
-      contractService as any, // pass FeeWallet's ContractService instance (cast needed due to dist/src module split)
     )
     const deployOption = {
       from: feeWallet.getDeployerAccount().getAddress(),
@@ -172,6 +170,7 @@ describe("Fee Wallet Initialization", () => {
       {
         useHardcodedArtifact: isLocalArtifact,
         useLocalArtifactForToken: isLocalArtifact,
+        useHardcodedAddresses: false,
       },
     )
 
@@ -200,13 +199,12 @@ describe("Fee Wallet Initialization", () => {
     // Initialize FPCService for the user's wallet
     FPCService.getInstance(userWallet, userContractService)
 
-    const ecdsaK256Service = createEcdsaK256AuthenticatorService(
-      userWallet,
-      undefined, // no deployer, already deployed
-      ecdsaK256AuthAddress, // pass the deployed address
-      undefined,
-      userContractService,
-    )
+    // const ecdsaK256Service = createEcdsaK256AuthenticatorService(
+    //   userWallet,
+    //   undefined, // no deployer, already deployed
+    //   ecdsaK256AuthAddress, // pass the deployed address
+    // )
+    const ecdsaK256Service = new EcdsaK256AuthenticatorService(userWallet)
     userWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
 
     const secretKey = Fr.random()
@@ -230,11 +228,6 @@ describe("Fee Wallet Initialization", () => {
       obsidionAccount.getAddress(),
       obsidionAccount.getAddress(),
       TOKEN_AMOUNT,
-      undefined,
-      "Test Token",
-      "TT",
-      18n,
-      options,
     )
     expect(token).toBeDefined()
   })

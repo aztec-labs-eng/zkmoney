@@ -532,14 +532,7 @@ describe("TokenService", () => {
       const nonExistentAddress = await AztecAddress.random()
       try {
         await tempService.getBalances(
-          [
-            {
-              address: nonExistentAddress.toString(),
-              name: "Non Existent Token",
-              symbol: "NEX",
-              decimals: 18,
-            },
-          ],
+          [nonExistentAddress],
           deployerAccount,
         )
         // We should not reach here
@@ -714,7 +707,7 @@ describe("TokenService", () => {
       // Deploy a token contract using the obsidion account for testing
       usdcContract = (await tokenService.deployToken("USDC Coin", "USDC", tokenDecimalsnew, {
         minter: obsidionAccount.getAddress(),
-        deployerAccount: obsidionAccount,
+        deployerAccount: deployerAccount,
       })) as TokenContract
 
       console.log("Token Contract: ", usdcContract.address.toString())

@@ -22,7 +22,6 @@ export class WebAuthnAuthenticatorService
   extends ServiceContractBase
   implements ObsidionAuthenticatorService
 {
-  private deployer: BaseAccount | undefined
   private authenticator: WebAuthnAuthenticator | undefined
   private storage: IWebAuthnAuthenticatorServiceStorage
   private webauthnAPI: IWebAuthnAPI
@@ -35,11 +34,10 @@ export class WebAuthnAuthenticatorService
     wallet: ObsidionWallet,
     deployer?: BaseAccount,
   ) {
-    super(DEFAULT_CONTRACTS.webauthnModule, wallet)
+    super(DEFAULT_CONTRACTS.webauthnModule, wallet, undefined, deployer)
     this.storage = storage
     this.webauthnAPI = webauthnAPI
     this.eventHandler = eventHandler
-    this.deployer = deployer
   }
 
   private async getModuleContract(address?: AztecAddress): Promise<WebauthnModuleContract> {
@@ -56,11 +54,7 @@ export class WebAuthnAuthenticatorService
    * @returns The deployed contract
    */
   public async deployModule(options?: DeployOptions): Promise<WebauthnModuleContract | undefined> {
-    if (!this.deployer) {
-      throw new Error("Deployer not initialized")
-    }
-
-    return (await this.deployContract(this.deployer, [], options)) as
+    return (await this.deployContract([], options)) as
       | WebauthnModuleContract
       | undefined
   }

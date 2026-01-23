@@ -30,10 +30,6 @@ export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-art
 export const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
 export const TESTNET_NODE_URL = "https://next.devnet.aztec-labs.com"
 
-import dotenv from "dotenv"
-
-dotenv.config()
-
 export const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"
 export const PXE_URL = process.env.PXE_URL || "http://localhost:8081"
 

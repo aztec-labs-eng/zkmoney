@@ -25,17 +25,15 @@ export class EcdsaK256AuthenticatorService
   extends ServiceContractBase
   implements ObsidionAuthenticatorService
 {
-  private deployer: BaseAccount
   private authenticator: EcdsaKAuthenticator | undefined
   private storage: IEcdsaK256AuthenticatorServiceStorage
 
   constructor(
     wallet: ObsidionWallet,
     storage: IEcdsaK256AuthenticatorServiceStorage,
-    deployer: BaseAccount,
+    deployer?: BaseAccount,
   ) {
-    super(DEFAULT_CONTRACTS.ecdsaK256Module, wallet)
-    this.deployer = deployer
+    super(DEFAULT_CONTRACTS.ecdsaK256Module, wallet, undefined, deployer)
     this.storage = storage
   }
 
@@ -53,7 +51,7 @@ export class EcdsaK256AuthenticatorService
    * @returns The deployed contract
    */
   public async deployModule(options?: DeployOptions): Promise<EcdsaK256ModuleContract | undefined> {
-    return (await this.deployContract(this.deployer, [], options)) as
+    return (await this.deployContract([], options)) as
       | EcdsaK256ModuleContract
       | undefined
   }
@@ -258,7 +256,7 @@ export class EcdsaK256AuthenticatorServiceStorageNode
 
 export const createEcdsaK256AuthenticatorService = (
   wallet: ObsidionWallet,
-  deployer: BaseAccount,
+  deployer?: BaseAccount,
   browserStorage?: IEcdsaK256AuthenticatorServiceStorage,
 ) => {
   const hasWindow = typeof window !== "undefined"

@@ -2,7 +2,7 @@
 // This test shows how all services work together: FPCService, ContractService, and TokenService
 
 import { beforeAll, it, describe, expect } from "vitest"
-import { deployToken, setupTest } from "../utils/helper.js"
+import { deployTestToken, setupTest } from "../utils/helper.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
@@ -102,7 +102,7 @@ describe("FPCService Integration Test", () => {
 
   describe("Deploy tokens and FPCs", () => {
     it("should deploy USDC token", async () => {
-      const usdc = await deployToken(
+      const usdc = await deployTestToken(
         wallet,
         deployerAccount.getAddress(),
         senderAccount.getAddress(),
@@ -185,7 +185,7 @@ describe("FPCService Integration Test", () => {
     })
 
     it("should deploy EURC token", async () => {
-      const eurc = await deployToken(
+      const eurc = await deployTestToken(
         wallet,
         deployerAccount.getAddress(),
         senderAccount.getAddress(),
@@ -419,15 +419,15 @@ describe("FPCService Integration Test", () => {
       console.log("Balance decreased by:", (balanceBefore - balanceAfter).toString())
 
       // Get both balances at once using TokenService
-      const balances = await tokenService.getBalancesForAddress(
-        usdcTokenAddress,
-        senderAccount.getAddress(),
+      const balances = await tokenService.getBalances(
+        [usdcTokenAddress],
+        senderAccount,
       )
       console.log(
         "USDC balances - Public:",
-        balances.publicBalance,
+        balances[usdcTokenAddress.toString()].publicBalance,
         "Private:",
-        balances.privateBalance,
+        balances[usdcTokenAddress.toString()].privateBalance,
       )
       expect(balances.privateBalance).toEqual(balanceAfter)
     })

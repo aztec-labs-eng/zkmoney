@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react"
-import { type AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
   BalanceStorage,
@@ -238,7 +238,7 @@ export const useAsset = () => {
           return
         }
 
-        balances = await tokenService.getBalances(tokens, tokenService.account, onlyPrivateOrPublic)
+        balances = await tokenService.getBalances(tokens.map((token) => AztecAddress.fromString(token.address)), tokenService.account, onlyPrivateOrPublic)
 
         if (balances === undefined) {
           console.log("No balances found from on-chain in getAssets")

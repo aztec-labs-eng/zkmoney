@@ -252,9 +252,7 @@ describe("Auto-Shield Server Test", () => {
         // Deploy AutoShielder
         console.log("Deploying AutoShielder...")
         autoShielderService = new AutoShielderService(userWallet, userDeployer)
-        const autoShielderContract = await autoShielderService.deployModule(
-          userDeployer.getAddress(),
-        )
+        const autoShielderContract = await autoShielderService.deployModule()
         autoShielderInstance = await userWallet.pxe.getContractInstance(
           autoShielderContract.address,
         )

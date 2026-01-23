@@ -1,5 +1,5 @@
 import { BaseAccount, Account } from "@aztec/aztec.js/account"
-import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
@@ -37,11 +37,8 @@ const TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR = 0x6c513c0a // keccak256("AutoShielde
  * This service is safe to share across multiple accounts.
  */
 export class AutoShielderService extends ServiceContractBase {
-  private deployer: BaseAccount
-
-  constructor(wallet: ObsidionWallet, deployer: BaseAccount, moduleAddress?: AztecAddress) {
-    super(DEFAULT_CONTRACTS.autoShielder, wallet, moduleAddress)
-    this.deployer = deployer
+  constructor(wallet: ObsidionWallet, deployer?: BaseAccount, moduleAddress?: AztecAddress) {
+    super(DEFAULT_CONTRACTS.autoShielder, wallet, moduleAddress, deployer)
   }
 
   private async getModuleContract(): Promise<AutoShielderContract> {
@@ -55,12 +52,11 @@ export class AutoShielderService extends ServiceContractBase {
   /**
    * Deploy a new AutoShielder module instance.
    *
-   * @param admin - Address that can execute auto-shield operations
    * @param options - Deployment options (fee payment, etc.)
    * @returns Deployed AutoShielder contract instance
    */
-  async deployModule(admin: AztecAddress, options?: DeployOptions): Promise<AutoShielderContract> {
-    const deployed = await this.deployContract(this.deployer, [admin], options)
+  async deployModule(options?: DeployOptions): Promise<AutoShielderContract> {
+    const deployed = await this.deployContract([this.getDeployer()], options)
     return deployed as AutoShielderContract
   }
 
@@ -121,7 +117,7 @@ export class AutoShielderService extends ServiceContractBase {
       return await this.wallet.simulatePublicCall(call, 'address')
     } catch (error) {
       console.log("simulatePublicCall failed, falling back:", error)
-      return await mod.methods.get_admin().simulate({ from: this.deployer.getAddress() })
+      return await mod.methods.get_admin().simulate({ from: this.getDeployer() })
     }
   }
 
@@ -261,20 +257,22 @@ export class AutoShielderService extends ServiceContractBase {
    * @param options - Method options (sendOptions, profile)
    * @returns Transaction hash
    */
+  // remove this!!!!
   async executeAutoShield(
     targetAccount: AztecAddress,
     token: AztecAddress,
     amount: bigint,
     options?: MethodOptions,
   ): Promise<{ txHash: string }> {
+    const deployer = this.getDeployer()
     const mod = await this.getModuleContract()
     const interaction = mod.methods.execute_auto_shield(targetAccount, token, amount)
 
-    const sendOptions = await this.getSendOptions(this.deployer.getAddress(), options)
+    const sendOptions = await this.getSendOptions(deployer, options)
 
     // Profile if requested (admin method - no emitters needed)
     if (options?.profile) {
-      await this.profileInteraction(interaction, { from: this.deployer.getAddress() })
+      await this.profileInteraction(interaction, { from: deployer })
     }
 
     // Simple send and wait - no status events for admin methods

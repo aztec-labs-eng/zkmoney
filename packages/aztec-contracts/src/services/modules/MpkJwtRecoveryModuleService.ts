@@ -81,11 +81,8 @@ export type RecoveryNote = {
  * ```
  */
 export class MpkJwtRecoveryModuleService extends ServiceContractBase {
-  private deployer: BaseAccount | undefined
-
   constructor(wallet: ObsidionWallet, deployer?: BaseAccount, moduleAddress?: AztecAddress) {
-    super(DEFAULT_CONTRACTS.mpkJwtRecoveryModule, wallet, moduleAddress)
-    this.deployer = deployer
+    super(DEFAULT_CONTRACTS.mpkJwtRecoveryModule, wallet, moduleAddress, deployer)
   }
 
   private async getModuleContract(): Promise<MpkJwtRecoveryModuleContract> {
@@ -104,10 +101,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
     maximumExpiry: bigint,
     options?: DeployOptions,
   ): Promise<MpkJwtRecoveryModuleContract> {
-    assert(this.deployer, "deployer is required")
-
     const deployed = await this.deployContract(
-      this.deployer,
       [admin, emailRegistryAddress, minimumDelay, maximumDelay, minimumExpiry, maximumExpiry],
       options,
     )

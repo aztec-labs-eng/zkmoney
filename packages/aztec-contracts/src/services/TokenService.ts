@@ -2,7 +2,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
-import { Account } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
 import { TESTNET_TIMEOUT, EMAIL_REGISTRY_URL, Visibility } from "../utils/index.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
@@ -116,7 +116,7 @@ export class TokenService extends ServiceBase {
   // ============================================================
 
   public async getBalances(
-    tokens: Token[],
+    tokens: AztecAddress[],
     account?: Account,
     onlyPrivateOrPublic?: Visibility,
   ): Promise<Balances> {
@@ -124,13 +124,15 @@ export class TokenService extends ServiceBase {
     account = account ?? this.account
 
     const balancePromises = tokens.map(async (token) => {
-      const tokenAddress = AztecAddress.fromString(token.address)
+      const tokenAddress = token
+
+      const tokenInfo = await this.fetchTokenInformation(tokenAddress)
 
       const [privateBalance, publicBalance] = await Promise.all([
         onlyPrivateOrPublic === Visibility.PUBLIC
           ? 0
           : this.getPrivateBalance(tokenAddress, account.getAddress())
-              .then((raw) => Number(formatUnits(raw, token.decimals)))
+              .then((raw) => Number(formatUnits(raw, tokenInfo.decimals)))
               .catch((err) => {
                 console.warn(`getPrivateBalance fetch failed: ${err.message}`)
                 return 0
@@ -138,14 +140,14 @@ export class TokenService extends ServiceBase {
         onlyPrivateOrPublic === Visibility.PRIVATE
           ? 0
           : this.getPublicBalance(tokenAddress, account.getAddress())
-              .then((raw) => Number(formatUnits(raw, token.decimals)))
+              .then((raw) => Number(formatUnits(raw, tokenInfo.decimals)))
               .catch((err) => {
                 console.warn(`getPublicBalance fetch failed: ${err.message}`)
                 return 0
               }),
       ])
 
-      return { address: token.address, privateBalance, publicBalance }
+      return { address: tokenAddress.toString(), privateBalance, publicBalance }
     })
 
     const results = await Promise.all(balancePromises)
@@ -500,7 +502,7 @@ export class TokenService extends ServiceBase {
     decimals: number,
     options?: MethodOptions<{
       minter?: AztecAddress
-      deployerAccount?: Account
+      deployerAccount?: BaseAccount
     }>,
   ): Promise<TokenContract> {
     await this.ensureContractsRegistered()

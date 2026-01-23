@@ -30,6 +30,7 @@ import {
 } from "./constants.js"
 import { getHardcodedArtifact, getHardcodedAddresses } from "./utils.js"
 import { type PXE } from "@aztec/pxe/server"
+import { assert } from "ts-essentials"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
 
@@ -354,6 +355,9 @@ export class ContractService {
    */
   public async setContractAddress(name: ContractName, address: AztecAddress): Promise<void> {
     console.log(`Registering local contract "${name}" at address ${address.toString()}`)
+
+    // assert(this.network === "testnet", "Setting contract addresses is only allowed on testnet")
+    
     // Store in the contract address map
     await this.storage.setContractAddress(name, address)
   }
@@ -361,7 +365,7 @@ export class ContractService {
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
     const hasContract = DEFAULT_CONTRACTS_NAME.filter(
-      (contract) => contract !== "obsidionAccount" && contract !== "sendToEmail",
+      (contract) => contract !== DEFAULT_CONTRACTS.obsidionAccount && contract !== DEFAULT_CONTRACTS.sendToEmail,
     ).every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {
