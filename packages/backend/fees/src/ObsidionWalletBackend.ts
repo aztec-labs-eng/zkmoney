@@ -1,15 +1,14 @@
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { AccountManager } from "@aztec/aztec.js/wallet"
-import { SignerlessAccount, type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
+import {  type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { ObsidionWallet, type ObsidionAuthenticatorInterface, TESTNET_TIMEOUT, ObsidionFeeJuicePaymentMethod } from "@obsidion/sdk"
 import { createPXE, getPXEConfig, PXE, type PXEConfig, type PXECreationOptions } from "@aztec/pxe/server"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import {  SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { GasSettings } from "@aztec/stdlib/gas"
 
 /**
  * ObsidionWalletBackend - Backend-only wallet extension for administrative operations.
@@ -130,7 +129,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     await this.registerContract(instance, SchnorrAccountContractArtifact, accountManager.getSecretKey())
 
     const account = await accountManager.getAccount()
-    await this.setAccounts([account])
+    this.addAccount(account.getAddress(), account)
 
     // Check if the contract is already initialized on-chain by checking the nullifier tree
     const contractMetadata = await this.pxe.getContractMetadata(account.getAddress())
@@ -176,7 +175,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     await this.registerContract(instance, SchnorrAccountContractArtifact, accountManager.getSecretKey())
 
     const account = await accountManager.getAccount()
-    await this.setAccounts([account])
+    this.addAccount(account.getAddress(), account)
 
     return account
   }

@@ -1,12 +1,12 @@
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { EcdsaKAccountContract, EcdsaRAccountContract } from "@aztec/accounts/ecdsa"
 import { AccountManager, SendOptions } from "@aztec/aztec.js/wallet"
-import { type AccountContract, type Salt } from "@aztec/aztec.js/account"
+import { Account, type AccountContract, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { ExecutionPayload, OffchainEffect, ProvingStats, Tx } from "@aztec/stdlib/tx"
 import { NoteDao, NotesFilter } from "@aztec/stdlib/note"
-import { ObsidionWallet } from "./ObsidionWallet.js"
+import { FeePaymentOptions, ObsidionWallet } from "./ObsidionWallet.js"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
@@ -34,6 +34,14 @@ export class ObsidionWalletTest extends ObsidionWallet {
 
   constructor(pxe: PXE, node: AztecNode) {
     super(pxe, node)
+  }
+
+
+  // Heper to add non-obsidion accounts to the wallet, e.g. test accounts.
+  async setAccounts(accounts: Account[]) {
+    for (const account of accounts) {
+      this.addAccount(account.getAddress(), account)
+    }
   }
 
   static async create(
@@ -114,19 +122,23 @@ export class ObsidionWalletTest extends ObsidionWallet {
   }
 
   /**
+   * NOTE: Use aztec's SponsoredFeePaymentMethod by default.
    * Get the default send options for the wallet.
    * @param from - The address to send from
    * @returns The default send options
    */
 
-  override async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
+  override async getDefaultSendOptions(from: AztecAddress, options?: FeePaymentOptions): Promise<SendInteractionOptions> {
+
+    if (options) {
+      return await super.getDefaultSendOptions(from, options)
+    }
+
     return {
       from,
       fee: {
         paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
-        gasSettings: GasSettings.default({
-          maxFeesPerGas: await this.node.getCurrentBaseFees(),
-        }),
+        gasSettings: await this.getGasSettings(),
       },
     }
   }

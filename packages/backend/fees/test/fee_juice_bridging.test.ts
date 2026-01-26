@@ -215,10 +215,12 @@ describe("FeeJuiceBridgeHandler", () => {
       console.log("FPC fee juice before tx:", balanceBefore.toString())
 
       // Make a simple transaction using the FPC via wallet
-      const feeOptions = await wallet.createFeePaymentMethod(
-        Visibility.PRIVATE,
-        FPCPaymentType.USDC,
+      const sendOptions = await wallet.getDefaultSendOptions(
         deployerAccount.getAddress(),
+        {
+          visibility: Visibility.PRIVATE,
+          fpcPaymentType: FPCPaymentType.USDC,
+        },
       )
 
       const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
@@ -231,7 +233,7 @@ describe("FeeJuiceBridgeHandler", () => {
         recipientAccount.getAddress(),
         recipientAccount.getAddress(),
       )
-        .send(feeOptions)
+        .send(sendOptions)
         .deployed()
 
       expect(token).toBeDefined()

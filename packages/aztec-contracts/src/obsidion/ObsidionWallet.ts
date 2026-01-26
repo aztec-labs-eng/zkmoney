@@ -1,5 +1,5 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
-import { ObsidionAuthenticatorService, ContractService, DEFAULT_CONTRACTS, FPCPaymentType } from "../services/index.js"
+import { ObsidionAuthenticatorService, ContractService, DEFAULT_CONTRACTS, FPCPaymentType, getFPCContractName } from "../services/index.js"
 import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
@@ -16,7 +16,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { FunctionCall } from "@aztec/stdlib/abi"
-import { createTxFromPublicCalls, isNodeJS } from "../utils/index.js"
+import { createTxFromPublicCalls, FEE_MULTIPLIER, isNodeJS } from "../utils/index.js"
 import { getStubAccountContractArtifact, createStubAccount } from "@aztec/accounts/stub/lazy"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
@@ -37,6 +37,19 @@ export type GetObsidionAccountWalletOptions = {
 }
 
 /**
+ * Options for fee payment configuration
+ */
+export interface FeePaymentOptions {
+  /** Private or public fee payment (only used for non-sponsored FPCs) */
+  visibility?: Visibility
+  /** FPC payment type - defaults to SPONSOR_FPC */
+  fpcPaymentType?: FPCPaymentType
+  /** Custom gas settings - defaults to base fees * 1.5 */
+  gasSettings?: GasSettings
+}
+
+
+/**
  * ObsidionWallet is a wallet that can be used to interact with the Obsidion protocol.
  * It extends BaseWallet for production-ready behavior.
  * It acts as a wrapper to the PXE and AztecNode.
@@ -45,7 +58,7 @@ export type GetObsidionAccountWalletOptions = {
  */
 export class ObsidionWallet extends BaseWallet {
   // Internal account registry (private for encapsulation)
-  private accounts: Map<string, Account> = new Map()
+  protected accounts: Map<string, Account> = new Map()
   // Service registry for authenticator services
   private authenticatorServices: Map<AUTH_TYPE, ObsidionAuthenticatorService> = new Map()
   // Service registry for recovery module services (opt-in)
@@ -121,16 +134,6 @@ export class ObsidionWallet extends BaseWallet {
    */
   protected addAccount(address: AztecAddress, account: Account): void {
     this.accounts.set(address.toString(), account)
-  }
-
-  // TODO: this is a temporary
-  // Needed to add non-obsidion accounts to the wallet, e.g. obsiidon deployer fpc
-  // having separate wallets for diff types of accounts didnt work somehow.
-  // This will be gone after we move obsidiion deployer fpc to server.
-  async setAccounts(accounts: BaseAccount[]) {
-    for (const account of accounts) {
-      this.accounts.set(account.getAddress().toString(), account)
-    }
   }
 
   /**
@@ -261,80 +264,57 @@ export class ObsidionWallet extends BaseWallet {
     return await this.getObsidionAccountPromise
   }
 
-  async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
-    return this.createSponsoredFeePaymentMethod(from)
+
+  async getDefaultSendOptions(
+    from: AztecAddress,
+    options?: FeePaymentOptions,
+  ): Promise<SendInteractionOptions> {
+    const contractService = ContractService.getInstance()
+    const gas = options?.gasSettings || (await this.getGasSettings())
+  
+    // Default to sponsored FPC if no payment type specified
+    const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
+    const contractName = getFPCContractName(paymentType)
+    const fpcAddress = await contractService.getContractAddress(contractName)
+  
+    if (!fpcAddress) {
+      throw new Error(`FPC address not found for payment type: ${paymentType}`)
+    }
+  
+    let paymentMethod: FeePaymentMethod
+  
+    // For sponsored FPC, use ObsidionFeeJuicePaymentMethod
+    // This means ObsidionWallet doesn't accept Aztec's SponsoredFPC.
+    if (paymentType === FPCPaymentType.SPONSOR_FPC) {
+      paymentMethod = new ObsidionFeeJuicePaymentMethod(fpcAddress, gas)
+    } else {
+      // For other FPCs (USDC, EURC), use visibility-based payment method
+      const visibility = options?.visibility ?? Visibility.PUBLIC
+      if (visibility === Visibility.PRIVATE) {
+        paymentMethod = new PrivateFeePaymentMethod(fpcAddress, from, this, gas)
+      } else {
+        paymentMethod = new PublicFeePaymentMethod(fpcAddress, from, this, gas)
+      }
+    }
+  
+    return {
+      from,
+      fee: {
+        paymentMethod,
+      },
+    }
   }
 
   /**
    * Get default gas settings
    * Helper for creating fee payment methods
    *
-   * @returns Gas settings with current base fees * 1.5.
+   * @returns Gas settings with current base fees * FEE_MULTIPLIER.
    */
-  async getGasSettings(): Promise<GasSettings> {
+  protected async getGasSettings(): Promise<GasSettings> {
     return GasSettings.default({
-      maxFeesPerGas: (await this.node.getCurrentBaseFees()).mul(1.5),
+      maxFeesPerGas: (await this.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
     })
-  }
-
-  /**
-   * Create a sponsored fee payment method using the Sponsored FPC
-   * This FPC pays fees in fee juice without requiring user payment
-   *
-   * @returns Sponsored fee payment method
-   */
-  async createSponsoredFeePaymentMethod(sender: AztecAddress): Promise<SendInteractionOptions> {
-    const contractService = ContractService.getInstance()
-    const fpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-    if (!fpcAddress) {
-      throw new Error("Sponsored FPC address not found")
-    }
-    return {
-      from: sender,
-      fee: {
-        paymentMethod: new ObsidionFeeJuicePaymentMethod(fpcAddress, await this.getGasSettings()),
-      },
-    }
-  }
-
-  /**
-   * Create a fee payment method for a specific FPC payment type
-   * Automatically selects private or public payment based on visibility
-   *
-   * @param visibility - Private or public fee payment
-   * @param fpcPaymentType - FPC payment type (USDC, EURC, etc.)
-   * @param sender - Address paying the fee
-   * @param gasSettings - Optional custom gas settings
-   * @returns Send interaction options with fee payment method configured
-   */
-  // NOTE: this is not used for now as we keep using our own sponsored fpc contract
-  async createFeePaymentMethod(
-    visibility: Visibility,
-    fpcPaymentType: FPCPaymentType,
-    sender: AztecAddress,
-    gasSettings?: GasSettings,
-  ): Promise<SendInteractionOptions> {
-    const contractService = ContractService.getInstance()
-    const fpcAddress = await contractService.getFPCContractAddress(fpcPaymentType)
-    if (!fpcAddress) {
-      throw new Error(`FPC address not found for payment type: ${fpcPaymentType}`)
-    }
-
-    const gas = gasSettings || (await this.getGasSettings())
-
-    let paymentMethod: FeePaymentMethod
-    if (visibility === Visibility.PRIVATE) {
-      paymentMethod = new PrivateFeePaymentMethod(fpcAddress, sender, this, gas)
-    } else {
-      paymentMethod = new PublicFeePaymentMethod(fpcAddress, sender, this, gas)
-    }
-
-    return {
-      from: sender,
-      fee: {
-        paymentMethod,
-      },
-    }
   }
 
   /**

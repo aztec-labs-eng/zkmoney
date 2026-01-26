@@ -17,6 +17,7 @@ import {
   CONTRACT_SERVICE_VERSION,
   getSponsoredFPCInstance,
   DEFAULT_CONTRACTS,
+  getFPCContractName,
 } from "@obsidion/sdk"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -183,7 +184,7 @@ describe("FPCDeployer Integration Test", () => {
       console.log("USDC FPC deployed at:", usdcFPCAddress.toString())
 
       // Verify we can retrieve it from the service (uses ContractService storage)
-      const retrievedAddress = await contractService.getFPCContractAddress(FPCPaymentType.USDC)
+      const retrievedAddress = await contractService.getContractAddress(getFPCContractName(FPCPaymentType.USDC))
       expect(retrievedAddress).toEqual(usdcFPCAddress)
 
       // Verify full details
@@ -232,10 +233,12 @@ describe("FPCDeployer Integration Test", () => {
       expect(balanceBefore).toBe(INITIAL_BALANCE)
 
       // Create fee payment method using wallet (moved from FPCService)
-      const feePaymentOptions = await wallet.createFeePaymentMethod(
-        Visibility.PRIVATE,
-        FPCPaymentType.USDC,
+      const sendOptions = await wallet.getDefaultSendOptions(
         senderAccount.getAddress(),
+        {
+          visibility: Visibility.PRIVATE,
+          fpcPaymentType: FPCPaymentType.USDC,
+        },
       )
 
       const transfer = await usdcToken
@@ -246,7 +249,7 @@ describe("FPCDeployer Integration Test", () => {
           TRANSFER_AMOUNT,
           0,
         )
-        .send(feePaymentOptions)
+        .send(sendOptions)
         .wait()
 
       expect(transfer).toBeDefined()

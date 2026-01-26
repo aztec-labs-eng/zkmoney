@@ -10,6 +10,7 @@ import {
   SponsorFPCContract,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
+  getFPCContractName,
 } from "@obsidion/sdk"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
@@ -94,8 +95,8 @@ export class FPCDeployer {
     await this.wallet.pxe.registerContractClass(artifact)
 
     // Register with contract service for persistent storage
-    await this.contractService.registerFPCAddress(paymentType, fpcAddress)
-
+    const fpcContractName = getFPCContractName(paymentType)
+    await this.contractService.setContractAddress(fpcContractName, fpcAddress)
     // Return the FPC details (no need to store in-memory, ContractService handles persistence)
     return {
       address: fpcAddress,
@@ -116,7 +117,8 @@ export class FPCDeployer {
    */
   async getFPC(paymentType: FPCPaymentType, sender: AztecAddress): Promise<RegisteredFPC | undefined> {
     // Get FPC address from ContractService
-    const fpcAddress = await this.contractService.getFPCContractAddress(paymentType)
+    const fpcContractName = getFPCContractName(paymentType)
+    const fpcAddress = await this.contractService.getContractAddress(fpcContractName)
     if (!fpcAddress) {
       return undefined
     }
@@ -201,7 +203,7 @@ export class FPCDeployer {
     await this.wallet.pxe.registerContractClass(artifact)
 
     // Register with contract service for persistent storage
-    await this.contractService.registerFPCAddress(FPCPaymentType.SPONSOR_FPC, this.sponsoredFPCAddress)
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, this.sponsoredFPCAddress)
 
     // Return the Sponsored FPC details
     return {
