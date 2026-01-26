@@ -22,8 +22,8 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contra
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { AUTH_TYPE } from "../utils/types.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FeePaymentMethod, PrivateFeePaymentMethod, PublicFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/index.js"
+import { FeePaymentMethod} from "@aztec/aztec.js/fee"
+import { ObsidionFeeJuicePaymentMethod, PrivateFeePaymentMethod, PublicFeePaymentMethod } from "../feePaymentMethod/index.js"
 import { Visibility } from "../utils/enums.js"
 
 export type CreateObsidionAccountWalletOptions = {
