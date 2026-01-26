@@ -55,6 +55,9 @@ import type { ProxiedNode } from './proxied_node.js';
  * A data layer that provides and stores information needed for simulating/proving a transaction.
  */
 export class PXEOracleInterface implements ExecutionDataProvider {
+  /** Per-transaction cache for getPublicStorageAt calls to avoid duplicate network requests */
+  private publicStorageCache: Map<string, Promise<Fr>> = new Map();
+
   constructor(
     private aztecNode: AztecNode | ProxiedNode,
     private keyStore: KeyStore,
@@ -67,6 +70,14 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     private privateEventDataProvider: PrivateEventDataProvider,
     private log = createLogger('pxe:pxe_oracle_interface'),
   ) {}
+
+  /**
+   * Clear the public storage cache at the start of each transaction.
+   * This ensures clean state per transaction and prevents stale data.
+   */
+  public clearTransactionCache(): void {
+    this.publicStorageCache.clear();
+  }
 
   getKeyValidationRequest(pkMHash: Fr, contractAddress: AztecAddress): Promise<KeyValidationRequest> {
     return this.keyStore.getKeyValidationRequest(pkMHash, contractAddress);
@@ -240,7 +251,17 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     if (blockNumber !== 'latest' && blockNumber > header.globalVariables.blockNumber) {
       throw new Error(`Block number ${blockNumber} is higher than current block ${header.globalVariables.blockNumber}`);
     }
-    return await this.aztecNode.getPublicStorageAt(blockNumber, contract, slot);
+
+    // Check cache first
+    const cacheKey = `${blockNumber}:${contract.toString()}:${slot.toString()}`;
+    if (this.publicStorageCache.has(cacheKey)) {
+      return await this.publicStorageCache.get(cacheKey)!;
+    }
+
+    // Cache miss - fetch and cache the PROMISE (not the value!)
+    const promise = this.aztecNode.getPublicStorageAt(blockNumber, contract, slot);
+    this.publicStorageCache.set(cacheKey, promise);
+    return await promise;
   }
 
   getAnchorBlockHeader(): Promise<BlockHeader> {
@@ -484,19 +505,17 @@ export class PXEOracleInterface implements ExecutionDataProvider {
           contractAddress,
         });
 
+        // Phase 2 optimization: Collect all logs for batched storage instead of sequential calls
+        const allLogsToStore: TxScopedL2Log[] = [];
+
         for (let logIndex = 0; logIndex < logsByTags.length; logIndex++) {
           const logsByTag = logsByTags[logIndex];
           if (logsByTag.length > 0) {
             // We filter out the logs that are newer than the anchor block number of the tx currently being constructed
             const filteredLogsByBlockNumber = logsByTag.filter(l => l.blockNumber <= maxBlockNumber);
 
-            // We store the logs in capsules (to later be obtained in Noir)
-            await this.#storePendingTaggedLogs(
-              contractAddress,
-              pendingTaggedLogArrayBaseSlot,
-              recipient,
-              filteredLogsByBlockNumber,
-            );
+            // Collect logs for batched storage
+            allLogsToStore.push(...filteredLogsByBlockNumber);
 
             // We retrieve the pre tag corresponding to the log as I need that to evaluate whether
             // a new largest index have been found.
@@ -521,6 +540,11 @@ export class PXEOracleInterface implements ExecutionDataProvider {
               );
             }
           }
+        }
+
+        // Store all logs in ONE batched call (instead of sequential per-log calls)
+        if (allLogsToStore.length > 0) {
+          await this.#storePendingTaggedLogs(contractAddress, pendingTaggedLogArrayBaseSlot, recipient, allLogsToStore);
         }
 
         // Now based on the new largest indexes we found, we will construct a new secrets and windows set to fetch logs

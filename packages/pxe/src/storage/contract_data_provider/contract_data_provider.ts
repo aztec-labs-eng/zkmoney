@@ -40,12 +40,23 @@ export class ContractDataProvider {
   /** Map from contract address to contract class id */
   #contractClassIdMap: Map<string, Fr> = new Map();
 
+  /** Phase 4 optimization: In-memory cache for contract artifacts to avoid repeated IndexedDB lookups */
+  #artifactCache: Map<string, ContractArtifact> = new Map();
+
   #contractArtifacts: AztecAsyncMap<string, Buffer>;
   #contractInstances: AztecAsyncMap<string, Buffer>;
 
   constructor(store: AztecAsyncKVStore) {
     this.#contractArtifacts = store.openMap('contract_artifacts');
     this.#contractInstances = store.openMap('contracts_instances');
+  }
+
+  /**
+   * Clear the in-memory artifact cache at the start of each transaction.
+   * This ensures fresh state per transaction if needed.
+   */
+  public clearTransactionCache(): void {
+    this.#artifactCache.clear();
   }
 
   // Setters
@@ -133,9 +144,24 @@ export class ContractDataProvider {
   }
 
   public async getContractArtifact(contractClassId: Fr): Promise<ContractArtifact | undefined> {
-    const contract = await this.#contractArtifacts.getAsync(contractClassId.toString());
+    const cacheKey = contractClassId.toString();
+
+    // Check in-memory cache first
+    if (this.#artifactCache.has(cacheKey)) {
+      return this.#artifactCache.get(cacheKey);
+    }
+
+    // Cache miss - fetch from IndexedDB
+    const contract = await this.#contractArtifacts.getAsync(cacheKey);
     // TODO(@spalladino): AztecAsyncMap lies and returns Uint8Arrays instead of Buffers, hence the extra Buffer.from.
-    return contract && contractArtifactFromBuffer(Buffer.from(contract));
+    const artifact = contract && contractArtifactFromBuffer(Buffer.from(contract));
+
+    // Store in cache if found
+    if (artifact) {
+      this.#artifactCache.set(cacheKey, artifact);
+    }
+
+    return artifact;
   }
 
   /** Returns a contract class for a given class id. Throws if not found. */
