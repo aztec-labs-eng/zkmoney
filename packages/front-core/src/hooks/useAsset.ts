@@ -115,7 +115,7 @@ export const useAsset = () => {
     // onlyPrivateOrPublic = Visibility.PUBLIC
     tokensToUpdateBalance = [
       {
-        address: "0x019a5d30902d543cae6f66f6ab0f1425c9a1fafac0fb9a789a9a0c05cf1bf343",
+        address: "0x0f401f075eed57e7ea5c514e0bda97675f4af4babe95927ac0d7362cd12ce49a",
         decimals: 9,
         name: "DAI",
         symbol: "DAI",

@@ -10,7 +10,6 @@ import {
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
-import { BaseAccount } from "@aztec/aztec.js/account"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
 
@@ -20,7 +19,6 @@ export type UseAuthenticator = () => {
   getAuthenticatorService: (
     authType: AUTH_TYPE,
     obsidionWallet: ObsidionWallet,
-    obsidionDeployer?: BaseAccount,
   ) => Promise<ObsidionAuthenticatorService | undefined>
 }
 

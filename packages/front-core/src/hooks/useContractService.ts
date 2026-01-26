@@ -230,7 +230,7 @@ export const useContractService = (
   // fpc service in client should exist in which registration is handled via service base. 
   const initFPC = async (obsidionWallet: ObsidionWallet, contractService: ContractService) => {
     const network = await NetworkStorage.get().getNetwork()
-    const artifact = await contractService.getArtifactForContract("sponsorFPC")
+    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
     if (network.type === "sandbox") {
       const sponsoredFPC = await getSponsoredFPCInstance()
       await obsidionWallet.pxe.registerContract({

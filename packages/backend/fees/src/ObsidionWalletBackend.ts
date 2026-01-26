@@ -4,11 +4,11 @@ import { SignerlessAccount, type AccountWithSecretKey, type Salt } from "@aztec/
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { ObsidionWallet, type ObsidionAuthenticatorInterface, TESTNET_TIMEOUT } from "@obsidion/sdk"
+import { ObsidionWallet, type ObsidionAuthenticatorInterface, TESTNET_TIMEOUT, ObsidionFeeJuicePaymentMethod } from "@obsidion/sdk"
 import { createPXE, getPXEConfig, PXE, type PXEConfig, type PXECreationOptions } from "@aztec/pxe/server"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { FeePaymentMethod, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 
 /**
@@ -70,22 +70,27 @@ export class ObsidionWalletBackend extends ObsidionWallet {
    * This allows all transactions to automatically use our Sponsored FPC for fees
    * once it has been deployed and set via setOwnSponsorFPCAddress().
    *
+   * During bootstrap (before our FPC is deployed), callers must explicitly pass
+   * a fee payment method (e.g., Aztec's SponsoredFeePaymentMethod).
+   *
    * @param from - The address to send from
    * @returns The default send options with our Sponsored FPC as fee payer
+   * @throws Error if our FPC address is not set (bootstrap phase)
    */
   override async getDefaultSendOptions(from: AztecAddress): Promise<SendInteractionOptions> {
     if (!this.ownSponsorFPCAddress) {
-      // Fall back to parent behavior if our FPC is not set yet
-      return super.getDefaultSendOptions(from)
+      // Bootstrap phase - our FPC not deployed yet
+      // Caller must explicitly pass fee payment method (Aztec's SponsoredFPC)
+      throw new Error(
+        "Own Sponsor FPC address not set. During bootstrap, pass fee payment method explicitly " +
+        "using Aztec's SponsoredFeePaymentMethod."
+      )
     }
 
     return {
       from,
       fee: {
-        paymentMethod: new SponsoredFeePaymentMethod(this.ownSponsorFPCAddress),
-        gasSettings: GasSettings.default({
-          maxFeesPerGas: await this.node.getCurrentBaseFees(),
-        }),
+        paymentMethod: new ObsidionFeeJuicePaymentMethod(this.ownSponsorFPCAddress, await this.getGasSettings()),
       },
     }
   }

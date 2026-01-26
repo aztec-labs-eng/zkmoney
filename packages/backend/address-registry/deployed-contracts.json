@@ -579,7 +579,7 @@
     },
     "webauthnModule": {
       "address": {
-        "testnet": "0x28eacde065b0f33e6957be06fd0526656c07d73825059d9c49d7566408a54ee2",
+        "testnet": "0x13d106ea57689fd4bdbac483467fa041abd5d09540db7e491153490d9eea61dc",
         "mainnet": "",
         "sandbox": "0x2a74ced22b5c322b4ab4294b35c16ee454452ccfd52b07b24c8a5a06a15f4342"
       },
@@ -624,6 +624,46 @@
         "sandbox": "0x1b9dc204a2eb934bb3e7131aa4e66a2b8097ba8f604fbacc3fa259e9413d5cde"
       },
       "artifactHash": "0x2e61ee8cc06d333e0ab466ffec3211bafb38f048f5ac7e2ef701ea2e5923c370"
+    },
+    "sponsorFPC": {
+      "address": {
+        "testnet": "0x09dd9899b38f79bf39a81363debabbdf8febfb028140097218f9f700c76e9fe0",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x28e66b7a5d93a6cb6c5c3a7bf4379de20093c6bc0b650560a3874910cd0e6b0b"
+    },
+    "tokenDripper": {
+      "address": {
+        "testnet": "0x07e02e4689fb1812878d87062ca8fc87ea52a3e88ce6f03c69d2ed9a7b0fa453",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x083304068ffa5c6695b3d98eba0dfc9038ffdaa7ebe39f2d7fc82d3f346ea7a9"
+    },
+    "USDC": {
+      "address": {
+        "testnet": "0x1151121069fe18cfcfe5a4021bf7d3b728b5325575edbe54461ecd9e6f1b44e7",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x09435dd80881153362ad3cc047991e88c3c6ab8f530f89c59fb2bb5bdae6d8a7"
+    },
+    "DAI": {
+      "address": {
+        "testnet": "0x0f401f075eed57e7ea5c514e0bda97675f4af4babe95927ac0d7362cd12ce49a",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x09435dd80881153362ad3cc047991e88c3c6ab8f530f89c59fb2bb5bdae6d8a7"
+    },
+    "WETH": {
+      "address": {
+        "testnet": "0x27c68bf800d7538acc1e6d478f6aaf743cce287aab04b9a1498fab125ea8a040",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x09435dd80881153362ad3cc047991e88c3c6ab8f530f89c59fb2bb5bdae6d8a7"
     }
   }
 }

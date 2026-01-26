@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync, existsSync } from "fs"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { FeePaymentMethod, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions, DeployOptions as AztecDeployOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -40,6 +40,7 @@ import {
   MpkJwtRecoveryModuleService,
   AutoShielderService,
   ContractName,
+  ObsidionFeeJuicePaymentMethod,
 } from "@obsidion/sdk"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
@@ -216,9 +217,11 @@ function saveDeploymentProgress(
  * Setup fee payment method for deployments
  *
  * Priority:
- * 1. Use our existing FPC from registry if available
- * 2. On sandbox, no FPC needed (free minting)
- * 3. On testnet/mainnet, use Aztec's existing FPC as fallback
+ * 1. Use our existing FPC from registry if available (with ObsidionFeeJuicePaymentMethod)
+ * 2. Use Aztec's existing Sponsored FPC as fallback for bootstrap
+ *
+ * NOTE: Aztec's FPC is only used for bootstrap operations (admin account, our FPC deployment).
+ * Once our FPC is deployed, we switch to ObsidionFeeJuicePaymentMethod.
  */
 async function setupFeePaymentMethod(
   wallet: ObsidionWalletBackend,
@@ -243,27 +246,22 @@ async function setupFeePaymentMethod(
       if (instance) {
         await wallet.pxe.registerContract({ instance, artifact })
         wallet.setOwnSponsorFPCAddress(existingOurFPC)
-        return new SponsoredFeePaymentMethod(existingOurFPC)
+        
+        // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
+        const gasSettings = GasSettings.default({
+          maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
+        })
+        return new ObsidionFeeJuicePaymentMethod(existingOurFPC, gasSettings)
       }
     } catch (error) {
-      console.warn(`Could not register existing FPC, will try alternatives`)
+      console.warn(`Could not register existing FPC, will use Aztec's FPC for bootstrap`)
     }
   }
 
-  // 2. On any network, use Aztec's existing Sponsored FPC as fallback
-  // (On sandbox, Aztec's sponsored FPC is pre-deployed and available)
-  console.log("No existing FPC found, using Aztec's Sponsored FPC as fallback...")
+  // 2. Bootstrap: Use Aztec's existing Sponsored FPC
+  // NOTE: Do NOT set wallet.setOwnSponsorFPCAddress here - that's only for our FPC
+  console.log("No existing FPC found, using Aztec's Sponsored FPC for bootstrap...")
   const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
-  
-  // Get Aztec's FPC address and register it everywhere
-  const { getSponsoredFPCAddress } = await import("@obsidion/sdk")
-  const aztecFPCAddress = await getSponsoredFPCAddress()
-  
-  // Set on wallet so subsequent deployments can use it
-  wallet.setOwnSponsorFPCAddress(aztecFPCAddress)
-  
-  // Also register with contractService so subsequent lookups work
-  await contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, aztecFPCAddress)
   
   return paymentMethod
 }
@@ -273,28 +271,37 @@ async function setupFeePaymentMethod(
  * 
  * This is needed because passing { from: address } to .send() overrides
  * the wallet's default options instead of merging with them.
+ * 
+ * If no explicit feePaymentMethod is provided, uses wallet's default
+ * (which uses our FPC with ObsidionFeeJuicePaymentMethod after it's deployed).
  */
 async function createSendOptions(
   wallet: ObsidionWalletBackend,
   from: AztecAddress,
   feePaymentMethod?: FeePaymentMethod,
 ): Promise<SendInteractionOptions> {
-  const options: SendInteractionOptions = { from }
-  
+  // If explicit payment method provided (e.g., during bootstrap), use it
   if (feePaymentMethod) {
-    options.fee = {
-      paymentMethod: feePaymentMethod,
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: (await wallet.node.getCurrentBaseFees()).mul(1.5),
-      }),
+    return {
+      from,
+      fee: {
+        paymentMethod: feePaymentMethod,
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: (await wallet.node.getCurrentBaseFees()).mul(1.5),
+        }),
+      },
     }
   }
   
-  return options
+  // Otherwise, use wallet's default (our FPC with ObsidionFeeJuicePaymentMethod)
+  return wallet.getDefaultSendOptions(from)
 }
 
 /**
  * Create deploy options with fee payment method (for contract deployments)
+ * 
+ * If no explicit feePaymentMethod is provided, uses wallet's default
+ * (which uses our FPC with ObsidionFeeJuicePaymentMethod after it's deployed).
  */
 async function createDeployOptions(
   wallet: ObsidionWalletBackend,
@@ -302,21 +309,26 @@ async function createDeployOptions(
   feePaymentMethod?: FeePaymentMethod,
   additionalOptions?: Partial<AztecDeployOptions>,
 ): Promise<AztecDeployOptions> {
-  const options: AztecDeployOptions = {
-    from,
-    ...additionalOptions,
-  }
-  
+  // If explicit payment method provided (e.g., during bootstrap), use it
   if (feePaymentMethod) {
-    options.fee = {
-      paymentMethod: feePaymentMethod,
-      gasSettings: GasSettings.default({
-        maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
-      }),
+    return {
+      from,
+      ...additionalOptions,
+      fee: {
+        paymentMethod: feePaymentMethod,
+        gasSettings: GasSettings.default({
+          maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
+        }),
+      },
     }
   }
   
-  return options
+  // Otherwise, use wallet's default and merge with additional options
+  const defaultOptions = await wallet.getDefaultSendOptions(from)
+  return {
+    ...defaultOptions,
+    ...additionalOptions,
+  }
 }
 
 /**
@@ -527,14 +539,12 @@ export async function deployContracts(
   saveDeploymentProgress("adminAccount", adminAddress.toString(), adminArtifactHash, options)
 
   // ─────────────────────────────────────────────────────────────
-  // D. Sponsored FPC Deployment (Only if included)
+  // D. Sponsored FPC Deployment (Both sandbox and testnet)
   // ─────────────────────────────────────────────────────────────
 
-  // On sandbox, skip our FPC deployment by default since Aztec's pre-deployed one works
-  // (Deploying our own requires L1 fee juice tokens which may not be available)
-  // Use --includes sponsorFPC to force deployment
-  const shouldDeployOurFPC = shouldDeploy("sponsorFPC", options) && 
-    (network !== "sandbox" || options.includes?.includes("sponsorFPC"))
+  // Always deploy our own FPC for consistency across environments.
+  // This ensures ObsidionFeeJuicePaymentMethod works everywhere.
+  const shouldDeployOurFPC = shouldDeploy("sponsorFPC", options)
 
   if (shouldDeployOurFPC) {
     const existingFPC = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
@@ -579,17 +589,19 @@ export async function deployContracts(
           existingSponsoredPaymentMethod: feePaymentMethod,
         })
 
-        // Update fee payment to use our new FPC
+        // Set our FPC on wallet - subsequent operations will use wallet's default
+        // (ObsidionFeeJuicePaymentMethod via getDefaultSendOptions)
         wallet.setOwnSponsorFPCAddress(ourFPC.address)
-        feePaymentMethod = new SponsoredFeePaymentMethod(ourFPC.address)
+        // Clear feePaymentMethod - createSendOptions/createDeployOptions will use wallet defaults
+        feePaymentMethod = undefined
 
         const sponsorFPCArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
         const artifactHash = (await computeArtifactHash(sponsorFPCArtifact)).toString()
 
-        saveDeploymentProgress("sponsor_fpc", ourFPC.address.toString(), artifactHash, options)
+        saveDeploymentProgress(DEFAULT_CONTRACTS.sponsorFPC, ourFPC.address.toString(), artifactHash, options)
 
         results.push({
-          contractName: "sponsorFPC",
+          contractName: DEFAULT_CONTRACTS.sponsorFPC,
           address: ourFPC.address.toString(),
           artifactHash,
           skipped: false,
@@ -611,6 +623,12 @@ export async function deployContracts(
         reason: "Already deployed",
       })
     }
+  }
+
+  // After Step D, our FPC should be set on wallet (either from registry or newly deployed).
+  // Clear feePaymentMethod - subsequent operations will use wallet.getDefaultSendOptions().
+  if (wallet.getOwnSponsorFPCAddress()) {
+    feePaymentMethod = undefined
   }
 
   // ─────────────────────────────────────────────────────────────
