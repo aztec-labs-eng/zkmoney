@@ -133,6 +133,7 @@ export class ContractService {
     this.node = node
     this.pxe = pxe
     this.network = network
+    this.storage.switchNetwork(network)  
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
     this.options = options || {
@@ -246,8 +247,8 @@ export class ContractService {
 
     console.log(`fetchAddressesForRegistry...`)
 
-    // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
-    if (this.options.useHardcodedArtifact && this.network === "sandbox") return
+    // // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
+    // if (this.options.useHardcodedArtifact && this.network === "sandbox") return
 
     // Create and store the promise to prevent duplicate fetches
     this.fetchAddressPromise = (async () => {
@@ -259,7 +260,9 @@ export class ContractService {
         }
 
         const data = await response.json()
+        console.log("data: ", data)
         const contractsData = data[await this.storage.getLocalVersion()]
+        console.log("contractsData: ", contractsData)
         if (!contractsData) {
           // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
           console.log(
@@ -280,6 +283,7 @@ export class ContractService {
 
           // address is a nested object in the registry
           const rawAddress = contractData.address?.[this.network]
+          console.log("rawAddress: ", rawAddress, "for", contract, "on network", this.network)
           if (rawAddress && typeof rawAddress === "string") {
             try {
               const address = AztecAddress.fromString(rawAddress)

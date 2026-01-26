@@ -43,34 +43,94 @@ export const useContractService = (
     type: null,
   })
 
+  // useEffect(() => {
+  //   const initializeContractService = async () => {
+  //     if (!obsidionWallet || !currentNetwork || contractService) return
+
+  //     try {
+
+  //       const network = await NetworkStorage.get().getNetwork()
+  //       console.log("initializing contract service: ", network)
+
+  //       const contractService = ContractService.getInstance(
+  //         storage,
+  //         obsidionWallet.node,
+  //         obsidionWallet.pxe,
+  //         network.type as any,
+  //         options,
+  //         options.addressRegistryURL,
+  //         options.artifactRegistryURL,
+  //       )
+  
+  //       setContractService(contractService)
+
+  //       await initFPC(obsidionWallet, contractService)
+  //     } catch (err) {
+  //       console.error("Initialization failed:", err)
+  //       setContractService(null)
+  //     }
+  //   }
+  //   initializeContractService()
+  // }, [obsidionWallet, currentNetwork, contractService])
+
   useEffect(() => {
     const initializeContractService = async () => {
-      if (!obsidionWallet || !currentNetwork || contractService) return
-
+      if (!obsidionWallet || !currentNetwork) return
+    
+  
+      const network = await NetworkStorage.get().getNetwork()
+      console.log("initializing contract service: ", network)
+  
+      // Check if ContractService already exists
+      let existingInstance 
+      
       try {
-
-        const network = await NetworkStorage.get().getNetwork()
-        console.log("initializing contract service: ", network)
-
-        const contractService = ContractService.getInstance(
-          storage,
-          obsidionWallet.node,
-          obsidionWallet.pxe,
-          network.type as any,
-          options,
-          options.addressRegistryURL,
-          options.artifactRegistryURL,
-        )
-        setContractService(contractService)
-
-        await initFPC(obsidionWallet, contractService)
-      } catch (err) {
-        console.error("Initialization failed:", err)
-        setContractService(null)
+        existingInstance = ContractService.getInstance()
+      } catch (error) {
+        console.log("Error getting ContractService instance:", error)
+        existingInstance = null
       }
+      
+      if (existingInstance) {
+        // Network changed - update the existing instance
+        const currentActiveNetwork = existingInstance.getActiveNetwork()
+        console.log("currentActiveNetwork: ", currentActiveNetwork)
+        console.log("network.type: ", network.type)
+        if (currentActiveNetwork !== network.type) {
+          console.log(`Switching ContractService from ${currentActiveNetwork} to ${network.type}`)
+          await existingInstance.setActiveNetwork(
+            obsidionWallet.node,
+            obsidionWallet.pxe,
+            network.type as any,
+          )
+          // Re-init FPC for new network
+          await initFPC(obsidionWallet, existingInstance)
+        }
+        if (!contractService) {
+          setContractService(existingInstance)
+        }
+        return
+      }
+  
+      // First time initialization
+      // ContractService.resetInstance()
+      const newContractService = ContractService.getInstance(
+        storage,
+        obsidionWallet.node,
+        obsidionWallet.pxe,
+        network.type as any,
+        options,
+        options.addressRegistryURL,
+        options.artifactRegistryURL,
+      )
+
+      console.log("contract service created: ", newContractService?.getActiveNetwork())
+  
+      setContractService(newContractService)
+      await initFPC(obsidionWallet, newContractService)
     }
     initializeContractService()
-  }, [obsidionWallet, currentNetwork, contractService])
+  }, [obsidionWallet, currentNetwork]) // Remove contractService from deps!
 
   useEffect(() => {
     if (!contractService || !storageAdapter) return
@@ -227,38 +287,27 @@ export const useContractService = (
 
 
   // when we have more complexity around fpc in the future
-  // fpc service in client should exist in which registration is handled via service base. 
+  // fpc service in client should exist in which registration is handled via service base.
   const initFPC = async (obsidionWallet: ObsidionWallet, contractService: ContractService) => {
-    const network = await NetworkStorage.get().getNetwork()
     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
-    if (network.type === "sandbox") {
-      const sponsoredFPC = await getSponsoredFPCInstance()
-      await obsidionWallet.pxe.registerContract({
-        instance: sponsoredFPC,
-        artifact: artifact,
-      })
 
-      contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPC.address)
-
-    } else {
-
-      const sponsoredFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-      if (!sponsoredFPCAddress) {
-        throw new Error("Sponsored FPC address not found")
-      }
-
-      const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
-      if (!instance) {
-        throw new Error("Sponsored FPC instance not found")
-      }
-      await obsidionWallet.pxe.registerContract({
-        instance: instance,
-        artifact: artifact,
-      })
-
-      contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
-
+    const sponsoredFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    console.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
+    if (!sponsoredFPCAddress) {
+      throw new Error("Sponsored FPC address not found")
     }
+
+    const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
+    console.log("instance: ", instance)
+    if (!instance) {
+      throw new Error("Sponsored FPC instance not found")
+    }
+    await obsidionWallet.pxe.registerContract({
+      instance: instance,
+      artifact: artifact,
+    })
+
+    contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
   }
 
   return {

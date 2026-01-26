@@ -110,23 +110,23 @@ export const useAsset = () => {
     let { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
       options
 
-    // temp //
-    skipLocal = true
-    // onlyPrivateOrPublic = Visibility.PUBLIC
-    tokensToUpdateBalance = [
-      {
-        address: "0x0f401f075eed57e7ea5c514e0bda97675f4af4babe95927ac0d7362cd12ce49a",
-        decimals: 9,
-        name: "DAI",
-        symbol: "DAI",
-      },
-    ]
+    // // temp //
+    // skipLocal = true
+    // // onlyPrivateOrPublic = Visibility.PUBLIC
+    // tokensToUpdateBalance = [
+    //   {
+    //     address: "0x0f401f075eed57e7ea5c514e0bda97675f4af4babe95927ac0d7362cd12ce49a",
+    //     decimals: 9,
+    //     name: "DAI",
+    //     symbol: "DAI",
+    //   },
+    // ]
 
-    console.log(
-      "tokensToUpdateBalance: ",
-      tokensToUpdateBalance?.map((token) => token.symbol),
-    )
-    /////
+    // console.log(
+    //   "tokensToUpdateBalance: ",
+    //   tokensToUpdateBalance?.map((token) => token.symbol),
+    // )
+    // /////
 
     const _tokenService = options.tokenService ?? tokenService
 

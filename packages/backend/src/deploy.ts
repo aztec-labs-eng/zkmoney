@@ -386,8 +386,20 @@ export async function deployContracts(
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === "sandbox" ? undefined : TESTNET_TIMEOUT)
-  const googleClientId = options.googleClientId ?? process.env.GOOGLE_CLIENT_ID
-  const backendUrl = options.backendUrl ?? process.env.BACKEND_URL ?? "https://registry.obsidion.xyz/email"
+  
+  // Network-specific env vars for email configuration
+  const googleClientId = options.googleClientId ?? (
+    network === "sandbox" 
+      ? process.env.GOOGLE_CLIENT_ID_SANDBOX 
+      : process.env.GOOGLE_CLIENT_ID_TESTNET
+  ) ?? process.env.GOOGLE_CLIENT_ID
+  
+  const backendUrl = options.backendUrl ?? (
+    network === "sandbox"
+      ? process.env.BACKEND_URL_SANDBOX
+      : process.env.BACKEND_URL_TESTNET
+  ) ?? process.env.BACKEND_URL ?? "https://registry.obsidion.xyz/email"
+  
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
   const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
 
@@ -547,10 +559,46 @@ export async function deployContracts(
   const shouldDeployOurFPC = shouldDeploy("sponsorFPC", options)
 
   if (shouldDeployOurFPC) {
-    const existingFPC = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    const existingFPCInRegistry = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    
+    // Check if FPC actually exists on-chain (registry might have stale address after sandbox restart)
+    let fpcExistsOnChain = false
+    if (existingFPCInRegistry) {
+      try {
+        const instance = await node.getContract(existingFPCInRegistry)
+        fpcExistsOnChain = instance !== undefined
+      } catch {
+        fpcExistsOnChain = false
+      }
+    }
 
-    if (!existingFPC || options.forceRedeploy) {
-      console.log("\n📦 Step D: Deploying Sponsored FPC...")
+    // NOTE: --force does NOT affect sponsorFPC because:
+    // - Sandbox has limited fee juice supply for minting (one-time only)
+    // - Redeploying sponsorFPC requires fresh fee juice bridging which will fail
+    // If you need to deploy a modified sponsorFPC, restart the sandbox and redeploy everything.
+    if (existingFPCInRegistry && fpcExistsOnChain && options.forceRedeploy) {
+      console.log(`\n📦 Step D: Sponsored FPC already exists at ${existingFPCInRegistry}`)
+      console.log(`   ⚠️  --force flag is ignored for sponsorFPC.`)
+      console.log(`   ⚠️  Reason: Fee juice minting has limited supply per sandbox instance.`)
+      console.log(`   ⚠️  To deploy a modified sponsorFPC, restart the sandbox and redeploy everything.`)
+      results.push({
+        contractName: "sponsorFPC",
+        address: existingFPCInRegistry.toString(),
+        artifactHash: "",
+        skipped: true,
+        reason: "Force redeploy not supported for sponsorFPC",
+      })
+      // Still set the existing FPC on wallet
+      wallet.setOwnSponsorFPCAddress(existingFPCInRegistry)
+      feePaymentMethod = undefined
+    } else if (!existingFPCInRegistry || !fpcExistsOnChain) {
+      // Deploy if: no registry entry OR registry has stale address (sandbox was restarted)
+      if (existingFPCInRegistry && !fpcExistsOnChain) {
+        console.log(`\n📦 Step D: Sponsored FPC in registry (${existingFPCInRegistry}) not found on-chain`)
+        console.log(`   📝 Sandbox was likely restarted. Deploying fresh FPC...`)
+      } else {
+        console.log("\n📦 Step D: Deploying Sponsored FPC...")
+      }
 
       try {
         // Validate L1 config for non-sandbox (need either l1Clients, l1Mnemonic, or L1_PRIVATE_KEY)
@@ -562,8 +610,12 @@ export async function deployContracts(
         // Create or use existing L1 client
         let l1Client = options.l1Clients
         if (!l1Client) {
-          if (l1PrivateKey) {
-            // Use L1_PRIVATE_KEY env var
+          // For sandbox, always use test mnemonic (pre-funded Anvil accounts)
+          // For testnet/mainnet, prefer L1_PRIVATE_KEY
+          const useL1PrivateKey = network !== "sandbox" && l1PrivateKey
+          
+          if (useL1PrivateKey) {
+            // Use L1_PRIVATE_KEY env var (testnet/mainnet only)
             const key = l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
             l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
               key as `0x${string}`,
@@ -571,7 +623,7 @@ export async function deployContracts(
               l1ChainId,
             )
           } else {
-            // Use mnemonic
+            // Use mnemonic (default for sandbox, fallback for others)
             l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
               options.l1Mnemonic || "test test test test test test test test test test test junk",
               options.l1HdIndex || 0,
@@ -614,14 +666,18 @@ export async function deployContracts(
         errors.push({ contractName: "sponsorFPC", error: errorMsg })
       }
     } else {
-      console.log(`\n📦 Step D: Sponsored FPC already exists at ${existingFPC}, skipping...`)
+      // existingFPCInRegistry && fpcExistsOnChain && !forceRedeploy
+      console.log(`\n📦 Step D: Sponsored FPC already exists at ${existingFPCInRegistry}, skipping...`)
       results.push({
         contractName: "sponsorFPC",
-        address: existingFPC.toString(),
+        address: existingFPCInRegistry.toString(),
         artifactHash: "",
         skipped: true,
         reason: "Already deployed",
       })
+      // Set the existing FPC on wallet
+      wallet.setOwnSponsorFPCAddress(existingFPCInRegistry)
+      feePaymentMethod = undefined
     }
   }
 

@@ -565,7 +565,7 @@
       "address": {
         "testnet": "0x2b5fb8036401e04b7db1745dbbe6b7b2328d3927d4f16dd612834948b5a39deb",
         "mainnet": "",
-        "sandbox": "0x2d4ed9f8a5687fcf150dd6b4c3ecbe810e30eb3e30e2a5695a33ae359bcfdd0d"
+        "sandbox": "0x2e01798a832188f64a85e29c6d7a1f50d8ea80a3d1184a69e5ae60e386f03d6c"
       },
       "artifactHash": "0x1ad0d7d49d3d7f20eae81d2247092b8ae50509e639d9c71a64d723b9a4792770"
     },
@@ -573,7 +573,7 @@
       "address": {
         "testnet": "0x0c361a2619a2c39e1bddbbb675561dd41c075b29a3f633cecd0fb3738e27f626",
         "mainnet": "",
-        "sandbox": "0x216a39ddce472295ad0284065e4241a617517e75cb94b54e82c92c5172179686"
+        "sandbox": "0x250bf7907bc1e19dfb37a06b00eab026565a9cc69a869b7e7446e26426ed8539"
       },
       "artifactHash": "0x08bdc982aa403bf63c0d05fe65c90ca5df02d45feb04b4521897aa9e3b1d84f2"
     },
@@ -581,7 +581,7 @@
       "address": {
         "testnet": "0x13d106ea57689fd4bdbac483467fa041abd5d09540db7e491153490d9eea61dc",
         "mainnet": "",
-        "sandbox": "0x2a74ced22b5c322b4ab4294b35c16ee454452ccfd52b07b24c8a5a06a15f4342"
+        "sandbox": "0x146e7852d2941641ca15bfd321a0d5a68885fab7abb24695c3a98ef5ab50f3e1"
       },
       "artifactHash": "0x0fb5f083b2bda485c3a71e5b7e1b1e5e35db2828ef5bb24e68767d1342bcde10"
     },
@@ -589,7 +589,7 @@
       "address": {
         "testnet": "0x1305f382c0b3a9586e518cb96bc0b078754d4b49b306aa7ef196f348fa2a33ea",
         "mainnet": "",
-        "sandbox": "0x18dbe3488fb0ef80d5529118dc996e490c56a525658d16e024a332bbefc010e4"
+        "sandbox": "0x230a084f4f531bea23ee26b7e59768f27bc57bf091c25ade68810700c70ecc0a"
       },
       "artifactHash": "0x259195f079e51f697c313b8cb6605b4f525e3cfca2c73129b6bef3a3549a1038"
     },
@@ -597,7 +597,7 @@
       "address": {
         "testnet": "0x221a232b32ba010b2bf641e5518a3017d97820f0e26d6d4665a9a9531ce77a7e",
         "mainnet": "",
-        "sandbox": "0x02db31f2546ef92f2e38246317b5e3c6eff0a906712fde3ac4a775db5778a583"
+        "sandbox": "0x2abe42c558de3d964a20e1d72288ac4bbe833bcb067e87350745a8e0fa5d323a"
       },
       "artifactHash": "0x0d6ce8c45a09df268c02a5a1b2b46f70f0d830dd02a5189f4826e22058bff09b"
     },
@@ -605,7 +605,7 @@
       "address": {
         "testnet": "0x268bf6fc243650c12bbcd148b5c4f70afa15f03e2a9427aa12c34b8b29fbb881",
         "mainnet": "",
-        "sandbox": "0x218257549f4d0f952edcea796ba54003dd9444689a4ff379c90b08c1e1486faf"
+        "sandbox": "0x0d984c0a86b8615e8133d38bc7b427b99c372174a19c6d29fc447adc28f79cc6"
       },
       "artifactHash": "0x21f6bdfa5c12d1c752eb32a3708303b85be7150c061436ea9a33160161f78f13"
     },
@@ -613,7 +613,7 @@
       "address": {
         "testnet": "0x2bcbacd990c39b771c47c8e9d3efd7e15bb738bfdf3414e4b576fb9e82b01f66",
         "mainnet": "",
-        "sandbox": "0x0bd3640783c457bc46ad618816b469cc0c0ad42996aba2cd93cf8fd339d61d05"
+        "sandbox": "0x02272a325afa8438bdf55b4ae6a5566636db482fda122294c5801f92f197dcb0"
       },
       "artifactHash": "0x14a56ab1b183dbaf8e69b3db07997f1f40cd598b8aad87b613634f4bb337beaf"
     },
@@ -621,7 +621,7 @@
       "address": {
         "testnet": "0x1b6910c1703edbbd76dbdd15e7c3057114b41504099a201a224f2b834768f954",
         "mainnet": "",
-        "sandbox": "0x1b9dc204a2eb934bb3e7131aa4e66a2b8097ba8f604fbacc3fa259e9413d5cde"
+        "sandbox": "0x19d003de32c5cd78a5dd12a895c29edce46eb6f01f921b281894f2102dbe3749"
       },
       "artifactHash": "0x2e61ee8cc06d333e0ab466ffec3211bafb38f048f5ac7e2ef701ea2e5923c370"
     },
@@ -629,7 +629,7 @@
       "address": {
         "testnet": "0x09dd9899b38f79bf39a81363debabbdf8febfb028140097218f9f700c76e9fe0",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x200c9cc039bdc4d2d98c5bd024d2d51cbf09940f345817c5049d45e6a7db970f"
       },
       "artifactHash": "0x28e66b7a5d93a6cb6c5c3a7bf4379de20093c6bc0b650560a3874910cd0e6b0b"
     },
@@ -637,7 +637,7 @@
       "address": {
         "testnet": "0x07e02e4689fb1812878d87062ca8fc87ea52a3e88ce6f03c69d2ed9a7b0fa453",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x11661513d2b70218c49efd699696727a81db1af012455758b79a6b00a9d21528"
       },
       "artifactHash": "0x083304068ffa5c6695b3d98eba0dfc9038ffdaa7ebe39f2d7fc82d3f346ea7a9"
     },
@@ -645,7 +645,7 @@
       "address": {
         "testnet": "0x1151121069fe18cfcfe5a4021bf7d3b728b5325575edbe54461ecd9e6f1b44e7",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x1129e2704e3940fda1f6c6bcdea83fdb50b8574a94682c3a4127189fa995110e"
       },
       "artifactHash": "0x09435dd80881153362ad3cc047991e88c3c6ab8f530f89c59fb2bb5bdae6d8a7"
     },
@@ -653,7 +653,7 @@
       "address": {
         "testnet": "0x0f401f075eed57e7ea5c514e0bda97675f4af4babe95927ac0d7362cd12ce49a",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x0ae7337e9d62089889625dd2fea217fb04341ff814383b9be5c942bd6c2228d8"
       },
       "artifactHash": "0x09435dd80881153362ad3cc047991e88c3c6ab8f530f89c59fb2bb5bdae6d8a7"
     },
@@ -661,7 +661,7 @@
       "address": {
         "testnet": "0x27c68bf800d7538acc1e6d478f6aaf743cce287aab04b9a1498fab125ea8a040",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x087f92438bee5abbf0d4f4f076de1558106400daf51261e947e47012396d0351"
       },
       "artifactHash": "0x09435dd80881153362ad3cc047991e88c3c6ab8f530f89c59fb2bb5bdae6d8a7"
     }
