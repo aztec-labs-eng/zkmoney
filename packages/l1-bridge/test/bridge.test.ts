@@ -191,7 +191,8 @@ describe("L1 Bridge", () => {
       expect(signatures.recipientHash).toMatch(/^0x[a-fA-F0-9]{64}$/);
 
       // Submit setup (requires EIP-7702 support)
-      // const result = await bridgeManager.submitSetup(signatures, aztecRecipient, 0);
+      // Note: submitSetup now only takes signatures object (recipientHash computed off-chain)
+      // const result = await bridgeManager.submitSetup(signatures);
       // expect(result.txHash).toMatch(/^0x[a-fA-F0-9]{64}$/);
     });
 

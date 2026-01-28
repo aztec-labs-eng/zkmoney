@@ -32,6 +32,7 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import {
   BridgeManager,
   deployBridgeContracts,
+  initializePortal,
   mintTestTokens,
   computeRecipientHash,
   computeClaimContentHash,
@@ -164,12 +165,7 @@ describe("Integration: CEX-style L1 Deposit Flow", () => {
     console.log("=".repeat(60))
 
     // Deploy L1 contracts
-    const l1Deployment = await deployBridgeContracts(
-      relayerWallet,
-      publicClient,
-      registryAddress,
-      l2BridgeAddressPlaceholder,
-    )
+    const l1Deployment = await deployBridgeContracts(relayerWallet, publicClient, registryAddress)
     policyAddress = l1Deployment.bridgePolicy
     portalAddress = l1Deployment.tokenPortal
     l1TokenAddress = l1Deployment.testToken
@@ -177,6 +173,16 @@ describe("Integration: CEX-style L1 Deposit Flow", () => {
     console.log(`   BridgePolicy: ${policyAddress}`)
     console.log(`   TokenPortal: ${portalAddress}`)
     console.log(`   TestERC20: ${l1TokenAddress}`)
+
+    // Initialize the TokenPortal with registry, token, and L2 bridge address
+    await initializePortal(
+      relayerWallet,
+      publicClient,
+      portalAddress,
+      registryAddress,
+      l1TokenAddress,
+      l2BridgeAddressPlaceholder,
+    )
 
     // Initialize bridge manager
     bridgeManager = new BridgeManager({
@@ -237,12 +243,9 @@ describe("Integration: CEX-style L1 Deposit Flow", () => {
     console.log(`   RecipientHash: ${signatures.recipientHash}`)
 
     // Submit setup tx (relayer sponsors gas)
+    // Note: Only signatures object is passed - recipientHash is computed off-chain for privacy
     console.log("   Submitting setup transaction...")
-    const setupResult = await bridgeManager.submitSetup(
-      signatures,
-      mockAztecRecipient,
-      DERIVATION_INDEX,
-    )
+    const setupResult = await bridgeManager.submitSetup(signatures)
     console.log(`   Setup TX: ${setupResult.txHash}`)
 
     // Verify EOA is initialized
@@ -321,7 +324,9 @@ describe("Integration: CEX-style L1 Deposit Flow", () => {
       args: [portalAddress],
     })
     expect(portalBalance).toBe(DEPOSIT_AMOUNT)
-    console.log(`   ✅ TokenPortal balance: ${portalBalance / 10n ** 18n} tokens (tokens locked for L2)`)
+    console.log(
+      `   ✅ TokenPortal balance: ${portalBalance / 10n ** 18n} tokens (tokens locked for L2)`,
+    )
 
     // ========================================
     // STEP 4: Verify message hashes
