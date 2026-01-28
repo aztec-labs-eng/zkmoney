@@ -136,12 +136,13 @@ sequenceDiagram
 
 **Two signatures are required to prevent relayer tampering:**
 
-| Signature           | Purpose                    | What it signs                                            |
-| ------------------- | -------------------------- | -------------------------------------------------------- |
-| Sig 1 (EIP-7702)    | Authorize delegation       | `hash(0x05 \|\| rlp([chainId, policyAddress, nonce]))`   |
-| Sig 2 (Init Params) | Prevent hash substitution  | `hash(eoaAddress, recipientHash)` ← Only the hash!       |
+| Signature           | Purpose                   | What it signs                                          |
+| ------------------- | ------------------------- | ------------------------------------------------------ |
+| Sig 1 (EIP-7702)    | Authorize delegation      | `hash(0x05 \|\| rlp([chainId, policyAddress, nonce]))` |
+| Sig 2 (Init Params) | Prevent hash substitution | `hash(eoaAddress, recipientHash)` ← Only the hash!     |
 
-**Privacy**: The raw L2 address is **never on-chain**. Only the `recipientHash` appears in calldata, which cannot be reversed to reveal the recipient.
+**Privacy**: The raw L2 address is **never on-chain**. Only the `recipientHash` appears in calldata,
+which cannot be reversed to reveal the recipient.
 
 ### 2. Deposit Flow
 
@@ -297,10 +298,13 @@ function sweepToAztec(address portal) external {
 ```
 
 **Privacy Model**: The `recipientHash` is computed off-chain using:
+
 ```
 recipientHash = sha256ToField(DOMAIN_MAGIC || chainId || portal || recipient || derivationIndex)
 ```
-Only the hash is stored on-chain. An observer sees the hash but cannot reverse it to discover the L2 recipient address.
+
+Only the hash is stored on-chain. An observer sees the hash but cannot reverse it to discover the L2
+recipient address.
 
 **Key insight**: When code executes via EIP-7702 delegation:
 
@@ -436,20 +440,24 @@ The `BridgeService` orchestrates the full L1→L2 flow:
 │                      BridgeService                               │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                 │
-│  ┌───────────────────┐        ┌───────────────────┐            │
-│  │   BridgeManager   │        │     L2Claimer     │            │
-│  │   (L1 Operations) │        │  (L2 Operations)  │            │
-│  ├───────────────────┤        ├───────────────────┤            │
-│  │ • deriveEOA()     │        │ • claimPrivate()  │            │
-│  │ • setupEOA()      │        │ • claimPublic()   │            │
-│  │ • sweepToAztec()  │        │ • waitForMessage()│            │
-│  │ • signAuth7702()  │        │                   │            │
-│  └───────────────────┘        └───────────────────┘            │
+│  ┌───────────────────────┐    ┌─────────────────────────┐      │
+│  │   BridgeManager       │    │     L2Claimer           │      │
+│  │   (L1 Operations)     │    │  (L2 Operations)        │      │
+│  ├───────────────────────┤    ├─────────────────────────┤      │
+│  │ • getDepositAddress() │    │ • claimPrivate()        │      │
+│  │ • createSetupSigs()   │    │ • claimPublic()         │      │
+│  │ • submitSetup()       │    │ • waitForMessageConsumable()   │
+│  │ • submitSweep()       │    │                         │      │
+│  │ • getRecipientHash()  │    │                         │      │
+│  └───────────────────────┘    └─────────────────────────┘      │
 │                                                                 │
 │  Public API:                                                    │
-│  • registerUser(secretKey, completeAddress)                     │
-│  • processDeposit(eoaAddress, claimPrivate?)                    │
-│  • getDepositStatus(eoaAddress)                                 │
+│  • registerUser(secretKey, recipient, derivationIndex)          │
+│  • processDeposit(eoaAddress, recipient, derivationIndex, ...)  │
+│  • getDepositAddress(secretKey, derivationIndex)                │
+│  • setupDepositEOA(signatures)                                  │
+│  • sweepDeposit(eoaAddress)                                     │
+│  • claimOnL2Private/Public(params, feePaymentMethod?)           │
 │                                                                 │
 └─────────────────────────────────────────────────────────────────┘
 ```

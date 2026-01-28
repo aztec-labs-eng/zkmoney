@@ -1,6 +1,6 @@
 /**
  * L2 Claimer - Handles L2 claim operations for bridged tokens
- * 
+ *
  * This module waits for L1→L2 messages to be consumable and then
  * executes the claim on L2 to mint tokens to the recipient.
  */
@@ -56,7 +56,7 @@ export interface ClaimParams {
 
 /**
  * L2 Claimer - Waits for L1→L2 messages and executes claims
- * 
+ *
  * Usage:
  * 1. Create claimer with bridge address and wallet
  * 2. After L1 sweep, call claimPrivate/claimPublic with sweep result
@@ -96,7 +96,7 @@ export class L2Claimer {
 
   /**
    * Wait for L1→L2 message to be consumable
-   * 
+   *
    * @param messageLeafIndex - The message leaf index from L1 sweep
    * @param recipientHash - The recipient hash to compute message hash
    */
@@ -118,7 +118,7 @@ export class L2Claimer {
     // Wait for the message to be synced by the archiver
     // We use the message leaf index to poll - when it's available, the message is ready
     const timeoutSeconds = this.config.timeoutSeconds!
-    
+
     const isMessageReady = async () => {
       try {
         // Check if L2 has advanced enough to consume the message
@@ -126,7 +126,7 @@ export class L2Claimer {
         // On testnet/mainnet, this naturally happens as blocks are produced
         const blockNumber = await this.wallet.node.getBlockNumber()
         this.logger.debug(`Current L2 block: ${blockNumber}`)
-        
+
         // The message is considered ready when we've advanced a few blocks
         // This is a simplified check - in production, use waitForL1ToL2MessageReady
         return blockNumber > 0
@@ -147,7 +147,7 @@ export class L2Claimer {
 
   /**
    * Make L1→L2 message consumable by advancing L2 blocks (sandbox only)
-   * 
+   *
    * In sandbox mode, we need to manually produce blocks for the message
    * to become consumable. We do this by sending 2 empty transactions.
    */
@@ -159,18 +159,15 @@ export class L2Claimer {
 
   /**
    * Claim bridged tokens to a private balance
-   * 
+   *
    * The new claim_private signature requires token/portal/l1_chain_id to be
    * passed in (they're verified via enqueued public call against stored config).
-   * 
+   *
    * @param params - Claim parameters
    * @param feePaymentMethod - Optional fee payment method
    * @returns Transaction receipt
    */
-  async claimPrivate(
-    params: ClaimParams,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
+  async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
     this.logger.info(`Claiming ${params.amount} tokens to private balance`)
     this.logger.info(`  Recipient: ${params.recipient.toString()}`)
     this.logger.info(`  Derivation index: ${params.derivationIndex}`)
@@ -209,15 +206,12 @@ export class L2Claimer {
 
   /**
    * Claim bridged tokens to a public balance
-   * 
+   *
    * @param params - Claim parameters
    * @param feePaymentMethod - Optional fee payment method
    * @returns Transaction receipt
    */
-  async claimPublic(
-    params: ClaimParams,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
+  async claimPublic(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
     this.logger.info(`Claiming ${params.amount} tokens to public balance`)
     this.logger.info(`  Recipient: ${params.recipient.toString()}`)
     this.logger.info(`  Derivation index: ${params.derivationIndex}`)
