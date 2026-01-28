@@ -5,5 +5,7 @@ packages:
   - packages/front-core
   - packages/backend
   - packages/backend/fees
+  - packages/backend/bridge-relayer
   - packages/wallet-web
+  - packages/l1-bridge
   # Mobile packages are managed by nested monorepo at packages/mobile/

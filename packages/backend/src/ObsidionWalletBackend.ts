@@ -1,14 +1,14 @@
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { AccountManager } from "@aztec/aztec.js/wallet"
-import {  type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
+import { type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
-import { AztecNode } from "@aztec/aztec.js/node"
+import type { AztecNode } from "@aztec/aztec.js/node"
 import { ObsidionWallet, type ObsidionAuthenticatorInterface, TESTNET_TIMEOUT, ObsidionFeeJuicePaymentMethod } from "@obsidion/sdk"
-import { createPXE, getPXEConfig, PXE, type PXEConfig, type PXECreationOptions } from "@aztec/pxe/server"
+import { createPXE, getPXEConfig, type PXE, type PXEConfig, type PXECreationOptions } from "@aztec/pxe/server"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import {  SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 /**
  * ObsidionWalletBackend - Backend-only wallet extension for administrative operations.

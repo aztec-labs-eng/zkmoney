@@ -45,7 +45,7 @@ import {
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
-import { ObsidionWalletBackend } from "../fees/src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "./ObsidionWalletBackend.js"
 import { FPCManager } from "../fees/src/FPCManager.js"
 import {
   DeployOptions,
