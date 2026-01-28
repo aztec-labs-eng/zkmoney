@@ -31,7 +31,11 @@ signatures. From the user's perspective: deposit to L1 address → balance appea
   - [L2 Contracts](#l2-contracts)
   - [Relayer Service](#relayer-service)
 - [Key Design Decisions](#key-design-decisions)
-- [Privacy Model](#privacy-model)
+- [Comparison: Obsidion vs Traditional Bridges](#comparison-obsidion-vs-traditional-bridges)
+  - [Privacy & Security Dimensions](#privacy--security-dimensions)
+  - [UX & Operational Dimensions](#ux--operational-dimensions)
+  - [Risk & Trust Dimensions](#risk--trust-dimensions)
+  - [Additional Considerations](#additional-considerations)
 - [Future Improvements](#future-improvements)
 
 ---
@@ -529,18 +533,61 @@ Solution:
 
 ---
 
-## Privacy Model
+## Comparison: Obsidion vs Traditional Bridges
 
-| Layer                   | Privacy Level | Notes                                              |
-| ----------------------- | ------------- | -------------------------------------------------- |
-| L1 deposits to same EOA | Linkable      | All deposits to same address are visible           |
-| L1 deposits across EOAs | Unlinkable    | Different derivation indices = different addresses |
-| recipientHash on L1     | Hidden        | Cannot reverse hash to get L2 address              |
-| L2 claim                | Private       | Private function execution                         |
-| L2 balance              | Private       | Standard Aztec privacy                             |
+This section compares Obsidion's NO_SECRET relayer-assisted model with traditional secret-based bridges
+(like standard Aztec TokenPortal or Holonym-style bridges).
+
+### Privacy & Security Dimensions
+
+| Aspect | Obsidion (NO_SECRET) | Traditional (Secret-based) |
+|--------|---------------------|---------------------------|
+| **Who knows recipient?** | Relayer (trusted party) | Only user |
+| **Who knows amount?** | Relayer + L1 observers | L1 observers |
+| **L1 deposit linkability** | Linkable if same EOA | Unlinkable (different secrets) |
+| **L1→L2 correlation** | Relayer can correlate | Only user can correlate |
+| **recipientHash on L1** | Hidden (can't reverse) | N/A (uses secretHash instead) |
+
+### UX & Operational Dimensions
+
+| Aspect | Obsidion (NO_SECRET) | Traditional (Secret-based) |
+|--------|---------------------|---------------------------|
+| **Secret management** | None | Generate, store, backup, never lose |
+| **Claim process** | Automatic (relayer) | Manual (user) |
+| **User must be online?** | No (after setup) | Yes (to generate secretHash, then to claim) |
+| **Gas costs** | Sponsored (L1 + L2) | User pays |
+| **Deposit-to-balance latency** | Fast (automated) | Variable (user-dependent) |
+
+### Risk & Trust Dimensions
+
+| Aspect | Obsidion (NO_SECRET) | Traditional (Secret-based) |
+|--------|---------------------|---------------------------|
+| **Trust assumption** | Relayer won't censor/delay (can't steal) | Trust no one (self-custody) |
+| **Funds at risk if...** | Relayer offline → stuck (recoverable) | Secret lost → **funds lost forever** |
+| **Frontrunning protection** | Dual-layer (l2Actor + contentHash) | Secret (only holder claims) |
+| **Recovery** | User has L1 key + can derive recipientHash | User has secret → always works |
+| **MEV exposure** | Lower (relayer controls timing) | Higher (user-submitted claim) |
+
+### Additional Considerations
+
+**Censorship resistance:**
+- Obsidion: Relayer could censor/delay claims (but funds aren't lost)
+- Traditional: User has full control, no censorship possible
+
+**Auditability:**
+- Obsidion: Relayer can audit all flows (for compliance if needed)
+- Traditional: Fully anonymous (harder for compliance)
+
+**Scalability:**
+- Obsidion: Relayer is bottleneck but can batch/optimize
+- Traditional: Each user independent, no bottleneck
+
+**Wallet requirements:**
+- Obsidion: Any wallet can send to deposit address (even CEX withdrawals!)
+- Traditional: Wallet must support secret generation + Aztec claiming
 
 **Best Practice**: Generate a new deposit address (increment derivation index) for each deposit to
-maximize privacy.
+maximize privacy and reduce L1 linkability.
 
 ---
 
