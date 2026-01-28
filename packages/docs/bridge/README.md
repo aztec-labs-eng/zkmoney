@@ -1,10 +1,20 @@
-# Obsidion Bridge: CEX-Style L1→L2 Deposits
+# Obsidion Token Bridge: CEX-Style L1→L2 Deposits
 
-A gas-sponsored, zero-action bridging system that delivers centralized-exchange-like UX for onboarding users from Ethereum L1 into Aztec L2.
+A gas-sponsored, zero-action bridging system that delivers centralized-exchange-like UX for
+onboarding users from Ethereum L1 into Aztec L2.
 
 ## Overview (TL;DR)
 
-The Obsidion Bridge enables users to deposit ERC20 tokens from Ethereum L1 to Aztec L2 with a single action: **just send tokens to your deposit address**. No gas, no manual claims, no secrets to manage. Under the hood, we use EIP-7702 to turn the user's L1 EOA into a "smart account" that delegates execution to a shared `BridgePolicy` contract, allowing a relayer to sponsor all gas costs and automate the entire flow. Security is maintained through a "NO_SECRET" design with dual-layer protection: (1) Aztec protocol binds L1→L2 messages to a specific L2 contract, and (2) the message's `contentHash` includes a `recipientHash` computed from the user's Aztec address, meaning only the intended recipient can claim funds. The relayer monitors deposits via Transfer events, sweeps tokens to the L1 portal, and automatically claims on L2—all without requiring user secrets or additional signatures. From the user's perspective: deposit to L1 address → balance appears on L2. Done.
+The Obsidion Bridge enables users to deposit ERC20 tokens from Ethereum L1 to Aztec L2 with a single
+action: **just send tokens to your deposit address**. No gas, no manual claims, no secrets to
+manage. Under the hood, we use EIP-7702 to turn the user's L1 EOA into a "smart account" that
+delegates execution to a shared `BridgePolicy` contract, allowing a relayer to sponsor all gas costs
+and automate the entire flow. Security is maintained through a "NO_SECRET" design with dual-layer
+protection: (1) Aztec protocol binds L1→L2 messages to a specific L2 contract, and (2) the message's
+`contentHash` includes a `recipientHash` computed from the user's Aztec address, meaning only the
+intended recipient can claim funds. The relayer monitors deposits via Transfer events, sweeps tokens
+to the L1 portal, and automatically claims on L2—all without requiring user secrets or additional
+signatures. From the user's perspective: deposit to L1 address → balance appears on L2. Done.
 
 ---
 
@@ -29,6 +39,7 @@ The Obsidion Bridge enables users to deposit ERC20 tokens from Ethereum L1 to Az
 ## Why This Bridge?
 
 Traditional Aztec bridges require users to:
+
 1. Fund their L1 address with ETH for gas
 2. Manually approve and deposit tokens
 3. Wait and manually claim on L2 with a secret
@@ -36,6 +47,7 @@ Traditional Aztec bridges require users to:
 This creates significant UX friction, especially for new users who may not have ETH on mainnet.
 
 **Obsidion Bridge solves this with:**
+
 - **Zero gas requirement**: Relayer sponsors all L1 and L2 transactions
 - **Zero manual claims**: L2 claim happens automatically
 - **Zero secret management**: NO_SECRET design eliminates secret storage/transmission
@@ -89,7 +101,8 @@ This creates significant UX friction, especially for new users who may not have 
 
 ### 1. User Onboarding Flow
 
-When a user creates an Obsidion wallet, we derive a permanent L1 deposit address from their L2 secret key and set it up for gas-sponsored bridging.
+When a user creates an Obsidion wallet, we derive a permanent L1 deposit address from their L2
+secret key and set it up for gas-sponsored bridging.
 
 ```mermaid
 sequenceDiagram
@@ -99,38 +112,41 @@ sequenceDiagram
     participant EOA as User's Deposit EOA
 
     Note over Wallet: User creates Aztec wallet
-    
+
     Wallet->>Wallet: Derive L1 private key from L2 secret
     Wallet->>Wallet: Compute recipientHash(portal, l2Address, index, chainId)
-    
+
     Wallet->>Wallet: Sign EIP-7702 authorization (Sig 1)
     Wallet->>Wallet: Sign init params (Sig 2)
-    
+
     Wallet->>Relayer: Send both signatures + CompleteAddress
-    
+
     Relayer->>L1: Submit Type 0x04 tx
     Note over L1: authorization_list processes first
     L1->>EOA: Set code = 0xef0100 || BridgePolicy
-    
+
     Note over L1: Then execute tx.data
-    L1->>EOA: Call initRecipientHash()
+    L1->>EOA: Call initRecipientHash(recipientHash, sig)
     EOA->>EOA: Verify user signature (Sig 2)
-    EOA->>EOA: Compute & store recipientHash
+    EOA->>EOA: Store recipientHash (L2 address hidden!)
     EOA->>EOA: Set initialized = true
-    
+
     Relayer-->>Wallet: EOA ready for deposits!
 ```
 
 **Two signatures are required to prevent relayer tampering:**
 
-| Signature | Purpose | What it signs |
-|-----------|---------|---------------|
-| Sig 1 (EIP-7702) | Authorize delegation | `hash(0x05 \|\| rlp([chainId, policyAddress, nonce]))` |
-| Sig 2 (Init Params) | Prevent param substitution | `hash(eoaAddress, recipient, derivationIndex, portal, token)` |
+| Signature           | Purpose                    | What it signs                                            |
+| ------------------- | -------------------------- | -------------------------------------------------------- |
+| Sig 1 (EIP-7702)    | Authorize delegation       | `hash(0x05 \|\| rlp([chainId, policyAddress, nonce]))`   |
+| Sig 2 (Init Params) | Prevent hash substitution  | `hash(eoaAddress, recipientHash)` ← Only the hash!       |
+
+**Privacy**: The raw L2 address is **never on-chain**. Only the `recipientHash` appears in calldata, which cannot be reversed to reveal the recipient.
 
 ### 2. Deposit Flow
 
-Once setup is complete, the user can deposit tokens at any time. The relayer handles everything else automatically.
+Once setup is complete, the user can deposit tokens at any time. The relayer handles everything else
+automatically.
 
 ```mermaid
 sequenceDiagram
@@ -143,32 +159,33 @@ sequenceDiagram
     participant Token as L2 Token
 
     User->>EOA: Transfer 100 USDC
-    
+
     Relayer->>Relayer: Detect Transfer event
-    
+
     Relayer->>EOA: Call sweepToAztec(portal)
     Note over EOA: Delegated code executes
     EOA->>EOA: Read recipientHash from storage
     EOA->>Portal: approve(portal, 100)
     EOA->>Portal: depositToAztec(recipientHash, 100)
-    
+
     Portal->>Inbox: sendL2Message(bridge, contentHash, secretHash)
     Portal-->>Relayer: Emit DepositToAztec event (index)
-    
+
     Note over Relayer: Wait for L1→L2 message to be consumable
-    
+
     Relayer->>Bridge: claim_private(token, portal, chainId, recipient, 100, index, leafIndex)
     Bridge->>Bridge: Compute recipientHash
     Bridge->>Bridge: Compute contentHash
     Bridge->>Inbox: consume_l1_to_l2_message()
     Bridge->>Token: mint_to_private(recipient, 100)
-    
+
     Note over User: Balance appears automatically!
 ```
 
 ### Security: Dual-Layer Protection
 
-The "NO_SECRET" design uses a publicly known constant secret (`secret = 0`). Security comes from two independent protection layers:
+The "NO_SECRET" design uses a publicly known constant secret (`secret = 0`). Security comes from two
+independent protection layers:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -225,11 +242,11 @@ The "NO_SECRET" design uses a publicly known constant secret (`secret = 0`). Sec
 
 **Attack Analysis:**
 
-| Attack Vector | Result | Why It Fails |
-|---------------|--------|--------------|
-| Attacker deploys own L2 contract to consume message | ❌ Blocked | Layer 1: Contract address ≠ `l2Actor` in message |
-| Attacker calls legitimate bridge with wrong recipient | ❌ Blocked | Layer 2: `contentHash` computed from recipient doesn't match |
-| Attacker front-runs claim with correct params | ✅ Works, but... | ...funds still go to intended recipient (permissionless design) |
+| Attack Vector                                         | Result           | Why It Fails                                                    |
+| ----------------------------------------------------- | ---------------- | --------------------------------------------------------------- |
+| Attacker deploys own L2 contract to consume message   | ❌ Blocked       | Layer 1: Contract address ≠ `l2Actor` in message                |
+| Attacker calls legitimate bridge with wrong recipient | ❌ Blocked       | Layer 2: `contentHash` computed from recipient doesn't match    |
+| Attacker front-runs claim with correct params         | ✅ Works, but... | ...funds still go to intended recipient (permissionless design) |
 
 ---
 
@@ -244,22 +261,23 @@ The EIP-7702 delegation contract that turns EOAs into "bridge-only" smart accoun
 ```solidity
 // From packages/l1-bridge/contracts/BridgePolicy.sol
 
-/// @notice Compute recipientHash with domain separator for collision resistance
-/// @dev Layout (84 bytes): DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || index(8)
-function computeRecipientHash(address _portal, bytes32 _recipient, uint64 _derivationIndex)
-    public
-    view
-    returns (bytes32)
-{
-    return _sha256ToField(
-        abi.encodePacked(
-            DOMAIN_MAGIC,             // "OBSIDION_BRIDGE\0"
-            uint64(block.chainid),    // Prevents cross-chain replay
-            _portal,                  // Binds to specific portal
-            _recipient,               // L2 Aztec address
-            _derivationIndex          // EOA derivation index (nonce)
-        )
-    );
+/// @notice Initialize the EOA with a locked recipient hash
+/// PRIVACY: The recipientHash is computed OFF-CHAIN by the wallet.
+/// Only the hash is passed on-chain - the L2 address is NEVER revealed.
+function initRecipientHash(
+    bytes32 _recipientHash,      // Pre-computed hash (L2 address hidden!)
+    bytes calldata userSignature // User signs (eoaAddress, recipientHash)
+) external {
+    if (initialized) revert AlreadyInitialized();
+    if (_recipientHash == bytes32(0)) revert ZeroRecipientHash();
+
+    // Verify user signed this hash for this EOA
+    bytes32 digest = keccak256(abi.encodePacked(address(this), _recipientHash));
+    address signer = ECDSA.recover(digest, userSignature);
+    if (signer != address(this)) revert InvalidUserSignature();
+
+    recipientHash = _recipientHash;
+    initialized = true;
 }
 
 /// @notice Sweep all tokens to Aztec via the portal
@@ -278,7 +296,14 @@ function sweepToAztec(address portal) external {
 }
 ```
 
+**Privacy Model**: The `recipientHash` is computed off-chain using:
+```
+recipientHash = sha256ToField(DOMAIN_MAGIC || chainId || portal || recipient || derivationIndex)
+```
+Only the hash is stored on-chain. An observer sees the hash but cannot reverse it to discover the L2 recipient address.
+
 **Key insight**: When code executes via EIP-7702 delegation:
+
 - `address(this)` = EOA address (not the BridgePolicy contract)
 - Storage reads/writes go to the EOA's storage slots
 - The portal sees `msg.sender = EOA`, so `transferFrom` works correctly
@@ -291,12 +316,12 @@ Custom L1 portal using the NO_SECRET design:
 // From packages/l1-bridge/contracts/ObsidionTokenPortal.sol
 
 /// @notice Constant secret hash: poseidon2Hash([Fr.ZERO], GeneratorIndex.SECRET_HASH)
-bytes32 public constant CONSTANT_SECRET_HASH = 
+bytes32 public constant CONSTANT_SECRET_HASH =
     bytes32(0x001dc7b0244cb71a4609d526300ba6771064bd046848666f7bfe577053d630c5);
 
-function depositToAztec(bytes32 _recipientHash, uint256 _amount) 
-    external 
-    returns (bytes32, uint256) 
+function depositToAztec(bytes32 _recipientHash, uint256 _amount)
+    external
+    returns (bytes32, uint256)
 {
     // Content hash must match L2 exactly
     bytes32 contentHash = _sha256ToField(
@@ -435,11 +460,12 @@ The `BridgeService` orchestrates the full L1→L2 flow:
 
 ### Why EIP-7702?
 
-TokenPortal uses `transferFrom(msg.sender, ...)`. For the relayer to call this on behalf of the user, `msg.sender` must be the EOA holding the tokens. EIP-7702 delegation achieves this:
+TokenPortal uses `transferFrom(msg.sender, ...)`. For the relayer to call this on behalf of the
+user, `msg.sender` must be the EOA holding the tokens. EIP-7702 delegation achieves this:
 
 ```
 Traditional EOA call:
-  Relayer → Portal.depositToAztec()  
+  Relayer → Portal.depositToAztec()
   msg.sender = Relayer ❌ (Relayer doesn't hold tokens)
 
 With EIP-7702:
@@ -449,13 +475,13 @@ With EIP-7702:
 
 ### Why NO_SECRET?
 
-| Aspect | Secret-Based | NO_SECRET (Ours) |
-|--------|--------------|------------------|
-| Wallet stores | Secret per deposit | Nothing |
-| Relayer coordination | Wallet provides secretHash | None needed |
-| Wallet must be online | Yes (to generate secret) | No |
-| Who can claim | Anyone with secret | Only intended recipient |
-| Security model | Secret = authorization | Dual-layer protection |
+| Aspect                | Secret-Based               | NO_SECRET (Ours)        |
+| --------------------- | -------------------------- | ----------------------- |
+| Wallet stores         | Secret per deposit         | Nothing                 |
+| Relayer coordination  | Wallet provides secretHash | None needed             |
+| Wallet must be online | Yes (to generate secret)   | No                      |
+| Who can claim         | Anyone with secret         | Only intended recipient |
+| Security model        | Secret = authorization     | Dual-layer protection   |
 
 ### Why Domain Separator in recipientHash?
 
@@ -469,13 +495,13 @@ recipientHash = sha256(
 )
 ```
 
-| Field | Prevents |
-|-------|----------|
-| `OBSIDION_BRIDGE\0` | Collision with other protocols using similar patterns |
-| `chainId` | Replay attacks across L1 networks (mainnet ↔ testnet) |
-| `portal` | Collision across different token portals |
-| `recipient` | Ties message to specific L2 user |
-| `derivationIndex` | Ties to specific L1 EOA (used as nonce for unlinkability) |
+| Field               | Prevents                                                  |
+| ------------------- | --------------------------------------------------------- |
+| `OBSIDION_BRIDGE\0` | Collision with other protocols using similar patterns     |
+| `chainId`           | Replay attacks across L1 networks (mainnet ↔ testnet)     |
+| `portal`            | Collision across different token portals                  |
+| `recipient`         | Ties message to specific L2 user                          |
+| `derivationIndex`   | Ties to specific L1 EOA (used as nonce for unlinkability) |
 
 ### Why Mutable Config in L2 Bridge?
 
@@ -489,7 +515,7 @@ Problem (with immutable config):
 
 Solution:
   1. Deploy bridge with token = ZERO
-  2. Deploy token with bridge as minter  
+  2. Deploy token with bridge as minter
   3. Call bridge.set_token(tokenAddress)
 ```
 
@@ -497,15 +523,16 @@ Solution:
 
 ## Privacy Model
 
-| Layer | Privacy Level | Notes |
-|-------|---------------|-------|
-| L1 deposits to same EOA | Linkable | All deposits to same address are visible |
-| L1 deposits across EOAs | Unlinkable | Different derivation indices = different addresses |
-| recipientHash on L1 | Hidden | Cannot reverse hash to get L2 address |
-| L2 claim | Private | Private function execution |
-| L2 balance | Private | Standard Aztec privacy |
+| Layer                   | Privacy Level | Notes                                              |
+| ----------------------- | ------------- | -------------------------------------------------- |
+| L1 deposits to same EOA | Linkable      | All deposits to same address are visible           |
+| L1 deposits across EOAs | Unlinkable    | Different derivation indices = different addresses |
+| recipientHash on L1     | Hidden        | Cannot reverse hash to get L2 address              |
+| L2 claim                | Private       | Private function execution                         |
+| L2 balance              | Private       | Standard Aztec privacy                             |
 
-**Best Practice**: Generate a new deposit address (increment derivation index) for each deposit to maximize privacy.
+**Best Practice**: Generate a new deposit address (increment derivation index) for each deposit to
+maximize privacy.
 
 ---
 
@@ -513,7 +540,8 @@ Solution:
 
 ### 1. One-Click Withdrawals (L2→L1)
 
-Extend the relayer to handle L2→L1 withdrawals using the existing `caller_on_l1 = 0x0` pattern in Aztec bridges. User signs one L2 tx; relayer handles L1 execution after proving.
+Extend the relayer to handle L2→L1 withdrawals using the existing `caller_on_l1 = 0x0` pattern in
+Aztec bridges. User signs one L2 tx; relayer handles L1 execution after proving.
 
 ### 2. Multi-Token Support
 
@@ -521,11 +549,14 @@ Add `sweepMany()` to batch multiple token sweeps in a single transaction.
 
 ### 3. Stealth Accounts
 
-For maximum privacy, bridge to a stealth L2 account (same secret key, different salt), then transfer privately to main account. Breaks recipientHash linkability across deposits.
+For maximum privacy, bridge to a stealth L2 account (same secret key, different salt), then transfer
+privately to main account. Breaks recipientHash linkability across deposits.
 
 ### 4. CREATE2-Based Single Signature
 
-Deploy per-user minimal proxies at deterministic addresses derived from init params. This allows combining both signatures into one:
+Deploy per-user minimal proxies at deterministic addresses derived from init params. This allows
+combining both signatures into one:
+
 - User signs 7702 auth for `CREATE2(hash(recipientHash, portal, token))`
 - If relayer changes params → different address → signature invalid
 
@@ -587,6 +618,7 @@ pnpm test
 ```
 
 The E2E test covers:
+
 1. L1 contract deployment (BridgePolicy, TokenPortal, TestERC20)
 2. L2 contract deployment (TokenBridge, Token)
 3. EOA setup with EIP-7702 delegation

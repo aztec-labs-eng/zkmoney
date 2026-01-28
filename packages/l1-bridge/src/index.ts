@@ -33,6 +33,7 @@ export {
   BridgeManager,
   type BridgeManagerConfig,
   type SetupResult,
+  type SetupSignatures,
   type SweepResult,
 } from "./BridgeManager.js";
 

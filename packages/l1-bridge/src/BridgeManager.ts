@@ -57,6 +57,22 @@ export interface SetupResult {
 }
 
 /**
+ * Signatures required for setting up a deposit EOA
+ */
+export interface SetupSignatures {
+  /** EIP-7702 authorization signature */
+  authorization: Awaited<ReturnType<typeof createDepositEOASignatures>>["authorization"];
+  /** Init params signature (signs over eoaAddress + recipientHash) */
+  initSignature: `0x${string}`;
+  /** The deposit EOA address */
+  eoaAddress: `0x${string}`;
+  /** The recipientHash (computed off-chain) */
+  recipientHash: `0x${string}`;
+  /** The derivation index for the EOA */
+  derivationIndex: number;
+}
+
+/**
  * Result of a sweep operation
  */
 export interface SweepResult {
@@ -153,6 +169,9 @@ export class BridgeManager {
    * Create setup signatures for a deposit EOA
    * This should be called by the wallet (client-side)
    *
+   * PRIVACY: The recipientHash is computed here (off-chain) and only the hash
+   * is signed and sent to the contract. The raw L2 address is NEVER on-chain.
+   *
    * @param secretKey The Aztec secret key
    * @param aztecRecipient The Aztec recipient address
    * @param derivationIndex The derivation index
@@ -162,15 +181,13 @@ export class BridgeManager {
     secretKey: Fr,
     aztecRecipient: AztecAddress,
     derivationIndex: number
-  ): Promise<{
-    authorization: Awaited<ReturnType<typeof createDepositEOASignatures>>["authorization"];
-    initSignature: `0x${string}`;
-    eoaAddress: `0x${string}`;
-    recipientHash: `0x${string}`;
-  }> {
+  ): Promise<SetupSignatures> {
     const mnemonic = deriveMnemonicFromSecretKey(secretKey);
     const privateKey = deriveL1PrivateKey(mnemonic, derivationIndex);
     const eoaAddress = deriveL1Address(mnemonic, derivationIndex);
+
+    // Compute recipientHash OFF-CHAIN (this is the privacy-preserving part)
+    const recipientHash = this.getRecipientHash(aztecRecipient, derivationIndex);
 
     // Get current nonce
     const nonce = await this.publicClient.getTransactionCount({
@@ -181,48 +198,37 @@ export class BridgeManager {
       privateKey,
       eoaAddress,
       policyAddress: this.config.policyAddress,
-      recipient: aztecRecipient.toString() as `0x${string}`,
-      derivationIndex: BigInt(derivationIndex),
-      portal: this.config.portalAddress,
-      token: this.config.tokenAddress,
+      recipientHash, // Only the hash, not raw L2 address
       chainId: this.config.chainId,
       nonce: BigInt(nonce),
     };
 
     const { authorization, initSignature } = await createDepositEOASignatures(params);
 
-    const recipientHash = this.getRecipientHash(aztecRecipient, derivationIndex);
-
-    return { authorization, initSignature, eoaAddress, recipientHash };
+    return { authorization, initSignature, eoaAddress, recipientHash, derivationIndex };
   }
 
   /**
    * Submit setup transaction (relayer)
    * Installs EIP-7702 delegation and initializes recipientHash
    *
+   * PRIVACY: Only the recipientHash is sent on-chain in the calldata.
+   * The raw L2 address is never exposed on L1.
+   *
    * @param signatures The signatures from createSetupSignatures
-   * @param aztecRecipient The Aztec recipient address
-   * @param derivationIndex The derivation index
    * @returns Setup result
    */
-  async submitSetup(
-    signatures: Awaited<ReturnType<typeof this.createSetupSignatures>>,
-    aztecRecipient: AztecAddress,
-    derivationIndex: number
-  ): Promise<SetupResult> {
+  async submitSetup(signatures: SetupSignatures): Promise<SetupResult> {
     if (!this.relayerClient || !this.relayerAccount || !this.relayerChain) {
       throw new Error("Relayer not configured");
     }
 
-    // Build init calldata
+    // Build init calldata - ONLY recipientHash and signature (privacy-preserving)
     const initData = encodeFunctionData({
       abi: BridgePolicyAbi,
       functionName: "initRecipientHash",
       args: [
-        aztecRecipient.toString() as `0x${string}`,
-        BigInt(derivationIndex),
-        this.config.portalAddress,
-        this.config.tokenAddress,
+        signatures.recipientHash,
         signatures.initSignature,
       ],
     });
@@ -247,7 +253,7 @@ export class BridgeManager {
 
     return {
       eoaAddress: signatures.eoaAddress,
-      derivationIndex,
+      derivationIndex: signatures.derivationIndex,
       recipientHash: signatures.recipientHash,
       txHash,
     };

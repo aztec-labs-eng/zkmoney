@@ -150,8 +150,11 @@ contract BridgePolicyTest is Test {
         bytes32 recipient = bytes32(uint256(0xabcd));
         uint64 derivationIndex = 0;
 
-        // Create user signature
-        bytes32 digest = keccak256(abi.encodePacked(user, recipient, derivationIndex, address(portal), address(token)));
+        // Compute recipientHash first (done off-chain in real flow)
+        bytes32 recipientHash = policy.computeRecipientHash(address(portal), recipient, derivationIndex);
+
+        // Create user signature over (user, recipientHash) - privacy preserving!
+        bytes32 digest = keccak256(abi.encodePacked(user, recipientHash));
 
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(userPrivateKey, digest);
         bytes memory signature = abi.encodePacked(r, s, v);
@@ -159,43 +162,44 @@ contract BridgePolicyTest is Test {
         // Set code on user address (simulating EIP-7702 delegation)
         vm.etch(user, address(policy).code);
 
-        // Call init as the user (via delegation)
+        // Call init as the user (via delegation) - only hash goes on-chain!
         vm.prank(user);
-        BridgePolicy(user).initRecipientHash(recipient, derivationIndex, address(portal), address(token), signature);
+        BridgePolicy(user).initRecipientHash(recipientHash, signature);
 
         // Verify storage was set
         assertTrue(BridgePolicy(user).initialized());
-
-        bytes32 expectedHash = policy.computeRecipientHash(address(portal), recipient, derivationIndex);
-        assertEq(BridgePolicy(user).recipientHash(), expectedHash);
+        assertEq(BridgePolicy(user).recipientHash(), recipientHash);
     }
 
     function test_InitRecipientHash_RevertOnDoubleInit() public {
         bytes32 recipient = bytes32(uint256(0xabcd));
         uint64 derivationIndex = 0;
 
-        bytes32 digest = keccak256(abi.encodePacked(user, recipient, derivationIndex, address(portal), address(token)));
+        bytes32 recipientHash = policy.computeRecipientHash(address(portal), recipient, derivationIndex);
+        bytes32 digest = keccak256(abi.encodePacked(user, recipientHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(userPrivateKey, digest);
         bytes memory signature = abi.encodePacked(r, s, v);
 
         vm.etch(user, address(policy).code);
 
         vm.prank(user);
-        BridgePolicy(user).initRecipientHash(recipient, derivationIndex, address(portal), address(token), signature);
+        BridgePolicy(user).initRecipientHash(recipientHash, signature);
 
         // Try to init again
         vm.prank(user);
         vm.expectRevert(BridgePolicy.AlreadyInitialized.selector);
-        BridgePolicy(user).initRecipientHash(recipient, derivationIndex, address(portal), address(token), signature);
+        BridgePolicy(user).initRecipientHash(recipientHash, signature);
     }
 
     function test_InitRecipientHash_RevertOnInvalidSignature() public {
         bytes32 recipient = bytes32(uint256(0xabcd));
         uint64 derivationIndex = 0;
 
+        bytes32 recipientHash = policy.computeRecipientHash(address(portal), recipient, derivationIndex);
+
         // Sign with wrong private key
         uint256 wrongKey = 0x9999;
-        bytes32 digest = keccak256(abi.encodePacked(user, recipient, derivationIndex, address(portal), address(token)));
+        bytes32 digest = keccak256(abi.encodePacked(user, recipientHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(wrongKey, digest);
         bytes memory signature = abi.encodePacked(r, s, v);
 
@@ -203,7 +207,7 @@ contract BridgePolicyTest is Test {
 
         vm.prank(user);
         vm.expectRevert(BridgePolicy.InvalidUserSignature.selector);
-        BridgePolicy(user).initRecipientHash(recipient, derivationIndex, address(portal), address(token), signature);
+        BridgePolicy(user).initRecipientHash(recipientHash, signature);
     }
 
     function test_SweepToAztec() public {
@@ -211,14 +215,15 @@ contract BridgePolicyTest is Test {
         bytes32 recipient = bytes32(uint256(0xabcd));
         uint64 derivationIndex = 0;
 
-        bytes32 digest = keccak256(abi.encodePacked(user, recipient, derivationIndex, address(portal), address(token)));
+        bytes32 recipientHash = policy.computeRecipientHash(address(portal), recipient, derivationIndex);
+        bytes32 digest = keccak256(abi.encodePacked(user, recipientHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(userPrivateKey, digest);
         bytes memory signature = abi.encodePacked(r, s, v);
 
         vm.etch(user, address(policy).code);
 
         vm.prank(user);
-        BridgePolicy(user).initRecipientHash(recipient, derivationIndex, address(portal), address(token), signature);
+        BridgePolicy(user).initRecipientHash(recipientHash, signature);
 
         // Mint tokens to user EOA
         uint256 amount = 1000 ether;
@@ -247,14 +252,15 @@ contract BridgePolicyTest is Test {
         bytes32 recipient = bytes32(uint256(0xabcd));
         uint64 derivationIndex = 0;
 
-        bytes32 digest = keccak256(abi.encodePacked(user, recipient, derivationIndex, address(portal), address(token)));
+        bytes32 recipientHash = policy.computeRecipientHash(address(portal), recipient, derivationIndex);
+        bytes32 digest = keccak256(abi.encodePacked(user, recipientHash));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(userPrivateKey, digest);
         bytes memory signature = abi.encodePacked(r, s, v);
 
         vm.etch(user, address(policy).code);
 
         vm.prank(user);
-        BridgePolicy(user).initRecipientHash(recipient, derivationIndex, address(portal), address(token), signature);
+        BridgePolicy(user).initRecipientHash(recipientHash, signature);
 
         // Try to sweep with a different portal
         address fakePortal = address(0x9999);

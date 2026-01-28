@@ -67,14 +67,12 @@ export const BridgePolicyAbi = [
   },
 
   // EOA functions
+  // PRIVACY: Only recipientHash is passed on-chain, L2 address never revealed
   {
     name: "initRecipientHash",
     type: "function",
     inputs: [
-      { name: "_recipient", type: "bytes32" },
-      { name: "_derivationIndex", type: "uint64" },
-      { name: "_portal", type: "address" },
-      { name: "_token", type: "address" },
+      { name: "_recipientHash", type: "bytes32" },
       { name: "userSignature", type: "bytes" },
     ],
     outputs: [],

@@ -137,38 +137,35 @@ contract BridgePolicy {
     /**
      * @notice Initialize the EOA with a locked recipient hash
      * @dev Called once during onboarding. Can be in same tx as delegation.
-     *      Computes recipientHash internally from components (more secure than accepting pre-computed).
-     *      SECURITY: Requires user signature over init params to prevent relayer substitution attack.
-     * @param _recipient The Aztec recipient address (bytes32)
-     * @param _derivationIndex The EOA derivation index (used as nonce in recipientHash)
-     * @param _portal The TokenPortal address to use
-     * @param _token The ERC20 token address
-     * @param userSignature User's signature over (eoa, recipient, derivationIndex, portal, token)
+     *      
+     *      PRIVACY: The recipientHash is computed OFF-CHAIN by the wallet using:
+     *        recipientHash = sha256ToField(DOMAIN_MAGIC || chainId || portal || recipient || derivationIndex)
+     *      Only the hash is passed on-chain, so the L2 recipient address is NEVER revealed.
+     *      
+     *      SECURITY: User signs (eoaAddress, recipientHash) to prevent relayer substitution.
+     *      The relayer cannot substitute a different hash because they don't have the user's key.
+     *
+     * @param _recipientHash The pre-computed recipient hash (computed off-chain)
+     * @param userSignature User's signature over keccak256(eoaAddress, recipientHash)
      */
     function initRecipientHash(
-        bytes32 _recipient,
-        uint64 _derivationIndex,
-        address _portal,
-        address _token,
+        bytes32 _recipientHash,
         bytes calldata userSignature
     ) external {
         // These read from EOA's storage (via delegation)
         if (initialized) {
             revert AlreadyInitialized();
         }
-        if (_recipient == bytes32(0)) {
+        if (_recipientHash == bytes32(0)) {
             revert ZeroRecipientHash();
         }
 
-        // SECURITY: Verify user signed these exact parameters
-        // This prevents relayer from substituting their own recipient/index
+        // SECURITY: Verify user signed this exact recipientHash for this EOA
+        // This prevents relayer from substituting their own hash
         bytes32 digest = keccak256(
             abi.encodePacked(
                 address(this), // EOA address (prevents replay to other EOAs)
-                _recipient,
-                _derivationIndex,
-                _portal,
-                _token
+                _recipientHash
             )
         );
 
@@ -176,9 +173,6 @@ contract BridgePolicy {
         if (signer != address(this)) {
             revert InvalidUserSignature();
         }
-
-        // Compute recipientHash internally (cannot be tampered by relayer)
-        bytes32 _recipientHash = computeRecipientHash(_portal, _recipient, _derivationIndex);
 
         // Write to EOA's storage
         recipientHash = _recipientHash;

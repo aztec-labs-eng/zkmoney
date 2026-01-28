@@ -387,11 +387,8 @@ describe("E2E: Bridge Relayer Full Flow", () => {
     )
     console.log(`   RecipientHash: ${signatures.recipientHash}`)
 
-    const setupResult = await bridgeService.setupDepositEOA(
-      signatures,
-      userRecipientAddress,
-      DERIVATION_INDEX,
-    )
+    // Only recipientHash goes on-chain (privacy-preserving)
+    const setupResult = await bridgeService.setupDepositEOA(signatures)
     console.log(`   Setup TX: ${setupResult.txHash}`)
 
     // Verify EOA is initialized

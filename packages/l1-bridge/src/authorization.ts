@@ -49,33 +49,30 @@ export async function signEIP7702Authorization(
 
 /**
  * Sign init parameters to prevent relayer substitution attack
- * The user must sign: keccak256(eoa || recipient || derivationIndex || portal || token)
+ * The user must sign: keccak256(eoaAddress || recipientHash)
+ *
+ * PRIVACY: Only the recipientHash is signed, not the raw L2 address.
+ * The recipientHash is computed off-chain and the L2 address is never on-chain.
  *
  * IMPORTANT: Uses raw ECDSA signature (no Ethereum message prefix)
  * because the contract uses ECDSA.recover with the raw digest.
  *
  * @param privateKey The EOA private key
  * @param eoaAddress The EOA address (must match the key)
- * @param recipient The Aztec recipient address (bytes32)
- * @param derivationIndex The derivation index
- * @param portal The TokenPortal address
- * @param token The ERC20 token address
+ * @param recipientHash The pre-computed recipient hash (from computeRecipientHash)
  * @returns The signature (r || s || v in compact form)
  */
 export async function signInitParams(
   privateKey: `0x${string}`,
   eoaAddress: `0x${string}`,
-  recipient: `0x${string}`,
-  derivationIndex: bigint,
-  portal: `0x${string}`,
-  token: `0x${string}`
+  recipientHash: `0x${string}`
 ): Promise<`0x${string}`> {
-  // Compute the digest: keccak256(eoa || recipient || derivationIndex || portal || token)
+  // Compute the digest: keccak256(eoaAddress || recipientHash)
   // Must match what the contract computes in initRecipientHash
   const digest = keccak256(
     encodePacked(
-      ["address", "bytes32", "uint64", "address", "address"],
-      [eoaAddress, recipient as `0x${string}`, derivationIndex, portal, token]
+      ["address", "bytes32"],
+      [eoaAddress, recipientHash]
     )
   );
 
@@ -104,14 +101,8 @@ export interface DepositEOASetupParams {
   eoaAddress: `0x${string}`;
   /** The BridgePolicy contract address */
   policyAddress: `0x${string}`;
-  /** The Aztec recipient address (bytes32) */
-  recipient: `0x${string}`;
-  /** The derivation index for this EOA */
-  derivationIndex: bigint;
-  /** The TokenPortal address */
-  portal: `0x${string}`;
-  /** The ERC20 token address */
-  token: `0x${string}`;
+  /** The pre-computed recipient hash (from computeRecipientHash) */
+  recipientHash: `0x${string}`;
   /** The L1 chain ID */
   chainId: bigint;
   /** The EOA's current nonce */
@@ -120,6 +111,8 @@ export interface DepositEOASetupParams {
 
 /**
  * Create all signatures needed to set up a deposit EOA
+ *
+ * PRIVACY: Only the recipientHash is used, the raw L2 address never touches the chain.
  *
  * @param params Setup parameters
  * @returns EIP-7702 authorization and init params signature
@@ -140,10 +133,7 @@ export async function createDepositEOASignatures(
   const initSignature = await signInitParams(
     params.privateKey,
     params.eoaAddress,
-    params.recipient,
-    params.derivationIndex,
-    params.portal,
-    params.token
+    params.recipientHash
   );
 
   return { authorization, initSignature };

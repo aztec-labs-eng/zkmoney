@@ -10,7 +10,7 @@
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { BridgeManager, type SetupResult, type SweepResult, type BridgeManagerConfig } from "@obsidion/l1-bridge"
+import { BridgeManager, type SetupResult, type SetupSignatures, type SweepResult, type BridgeManagerConfig } from "@obsidion/l1-bridge"
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
 import { ServiceContractBase, ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
@@ -281,6 +281,8 @@ export class BridgeService extends ServiceContractBase {
   /**
    * Create signatures for setting up a deposit EOA (client-side operation)
    * 
+   * PRIVACY: The recipientHash is computed off-chain. Only the hash goes on-chain.
+   * 
    * @param secretKey The user's Aztec secret key
    * @param aztecRecipient The L2 recipient address
    * @param derivationIndex The EOA derivation index
@@ -290,7 +292,7 @@ export class BridgeService extends ServiceContractBase {
     secretKey: Fr,
     aztecRecipient: AztecAddress,
     derivationIndex: number,
-  ) {
+  ): Promise<SetupSignatures> {
     return this.bridgeManager.createSetupSignatures(secretKey, aztecRecipient, derivationIndex)
   }
 
@@ -298,21 +300,18 @@ export class BridgeService extends ServiceContractBase {
    * Submit setup transaction (relayer operation)
    * Installs EIP-7702 delegation and initializes recipientHash
    * 
+   * PRIVACY: Only the recipientHash is sent on-chain. The raw L2 address
+   * is never exposed in the transaction calldata.
+   * 
    * @param signatures The signatures from createSetupSignatures
-   * @param aztecRecipient The L2 recipient address
-   * @param derivationIndex The EOA derivation index
    * @returns Setup result
    */
-  async setupDepositEOA(
-    signatures: Awaited<ReturnType<typeof this.createSetupSignatures>>,
-    aztecRecipient: AztecAddress,
-    derivationIndex: number,
-  ): Promise<SetupResult> {
-    this.serviceLogger.info(`Setting up deposit EOA for ${aztecRecipient.toString()}`)
+  async setupDepositEOA(signatures: SetupSignatures): Promise<SetupResult> {
+    this.serviceLogger.info(`Setting up deposit EOA`)
     this.serviceLogger.info(`  EOA address: ${signatures.eoaAddress}`)
-    this.serviceLogger.info(`  Derivation index: ${derivationIndex}`)
+    this.serviceLogger.info(`  Derivation index: ${signatures.derivationIndex}`)
 
-    const result = await this.bridgeManager.submitSetup(signatures, aztecRecipient, derivationIndex)
+    const result = await this.bridgeManager.submitSetup(signatures)
 
     this.serviceLogger.info(`Setup complete: ${result.txHash}`)
     this.serviceLogger.info(`  Recipient hash: ${result.recipientHash}`)
@@ -466,8 +465,8 @@ export class BridgeService extends ServiceContractBase {
     // Create signatures (would normally be done client-side)
     const signatures = await this.createSetupSignatures(secretKey, recipient, derivationIndex)
 
-    // Submit setup tx
-    const setupResult = await this.setupDepositEOA(signatures, recipient, derivationIndex)
+    // Submit setup tx (only recipientHash goes on-chain, not raw recipient)
+    const setupResult = await this.setupDepositEOA(signatures)
 
     return {
       recipient,
