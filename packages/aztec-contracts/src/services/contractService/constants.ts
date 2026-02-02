@@ -45,7 +45,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.fpcEURContract,
 ] as const
 
-
 /**
  * FPC Payment Types - specifies which FPC contract to use for fee payments
  */

@@ -19,7 +19,10 @@ import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { SendInteractionOptions, DeployOptions as AztecDeployOptions } from "@aztec/aztec.js/contracts"
+import {
+  SendInteractionOptions,
+  DeployOptions as AztecDeployOptions,
+} from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { computeArtifactHash } from "@aztec/stdlib/contract"
@@ -98,10 +101,7 @@ const NETWORK_DEFAULTS = {
  * - If includes is specified and doesn't contain the contract, return false
  * - Otherwise, return true (includes not specified = deploy all)
  */
-function shouldDeploy(
-  contractName: DeployableContract,
-  options: DeployOptions,
-): boolean {
+function shouldDeploy(contractName: DeployableContract, options: DeployOptions): boolean {
   // Excludes take precedence
   if (options.excludes?.includes(contractName)) {
     return false
@@ -157,9 +157,7 @@ async function loadRegistryIntoContractService(
       }
     }
 
-    console.log(
-      `Loaded ${loadedCount} contract addresses from registry for ${network}/${version}`,
-    )
+    console.log(`Loaded ${loadedCount} contract addresses from registry for ${network}/${version}`)
   } catch (error) {
     console.warn(`Error loading registry from ${registryPath}:`, error)
   }
@@ -229,24 +227,19 @@ async function setupFeePaymentMethod(
   contractService: ContractService,
   options: DeployOptions,
 ): Promise<FeePaymentMethod | undefined> {
-
   // 1. Try to use our existing FPC from the registry
-  const existingOurFPC = await contractService.getContractAddress(
-    DEFAULT_CONTRACTS.sponsorFPC,
-  )
+  const existingOurFPC = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (existingOurFPC) {
     console.log(`Using existing Sponsored FPC from registry: ${existingOurFPC}`)
 
     // Register it with PXE so it can be used
     try {
-      const artifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.sponsorFPC,
-      )
+      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
       const instance = await wallet.node.getContract(existingOurFPC)
       if (instance) {
         await wallet.pxe.registerContract({ instance, artifact })
         wallet.setOwnSponsorFPCAddress(existingOurFPC)
-        
+
         // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
         const gasSettings = GasSettings.default({
           maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
@@ -262,16 +255,16 @@ async function setupFeePaymentMethod(
   // NOTE: Do NOT set wallet.setOwnSponsorFPCAddress here - that's only for our FPC
   console.log("No existing FPC found, using Aztec's Sponsored FPC for bootstrap...")
   const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
-  
+
   return paymentMethod
 }
 
 /**
  * Create send options with fee payment method
- * 
+ *
  * This is needed because passing { from: address } to .send() overrides
  * the wallet's default options instead of merging with them.
- * 
+ *
  * If no explicit feePaymentMethod is provided, uses wallet's default
  * (which uses our FPC with ObsidionFeeJuicePaymentMethod after it's deployed).
  */
@@ -292,14 +285,14 @@ async function createSendOptions(
       },
     }
   }
-  
+
   // Otherwise, use wallet's default (our FPC with ObsidionFeeJuicePaymentMethod)
   return wallet.getDefaultSendOptions(from)
 }
 
 /**
  * Create deploy options with fee payment method (for contract deployments)
- * 
+ *
  * If no explicit feePaymentMethod is provided, uses wallet's default
  * (which uses our FPC with ObsidionFeeJuicePaymentMethod after it's deployed).
  */
@@ -322,7 +315,7 @@ async function createDeployOptions(
       },
     }
   }
-  
+
   // Otherwise, use wallet's default and merge with additional options
   const defaultOptions = await wallet.getDefaultSendOptions(from)
   return {
@@ -373,9 +366,7 @@ async function uploadArtifact(artifact: ContractArtifact): Promise<void> {
  *   adminSecretKey: Fr.fromString("0x..."),
  * })
  */
-export async function deployContracts(
-  options: DeployOptions,
-): Promise<DeploymentSummary> {
+export async function deployContracts(options: DeployOptions): Promise<DeploymentSummary> {
   const { network, version } = options
 
   // Get network-specific defaults
@@ -386,20 +377,21 @@ export async function deployContracts(
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === "sandbox" ? undefined : TESTNET_TIMEOUT)
-  
+
   // Network-specific env vars for email configuration
-  const googleClientId = options.googleClientId ?? (
-    network === "sandbox" 
-      ? process.env.GOOGLE_CLIENT_ID_SANDBOX 
-      : process.env.GOOGLE_CLIENT_ID_TESTNET
-  ) ?? process.env.GOOGLE_CLIENT_ID
-  
-  const backendUrl = options.backendUrl ?? (
-    network === "sandbox"
-      ? process.env.BACKEND_URL_SANDBOX
-      : process.env.BACKEND_URL_TESTNET
-  ) ?? process.env.BACKEND_URL ?? "https://registry.obsidion.xyz/email"
-  
+  const googleClientId =
+    options.googleClientId ??
+    (network === "sandbox"
+      ? process.env.GOOGLE_CLIENT_ID_SANDBOX
+      : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
+    process.env.GOOGLE_CLIENT_ID
+
+  const backendUrl =
+    options.backendUrl ??
+    (network === "sandbox" ? process.env.BACKEND_URL_SANDBOX : process.env.BACKEND_URL_TESTNET) ??
+    process.env.BACKEND_URL ??
+    "https://registry.obsidion.xyz/email"
+
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
   const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
 
@@ -425,24 +417,13 @@ export async function deployContracts(
 
   // Create ContractService with in-memory storage
   const storage = new NodeContractServiceStorage(version, network)
-  const contractService = ContractService.getInstance(
-    storage,
-    wallet.node,
-    wallet.pxe,
-    network,
-    {
-      useHardcodedArtifact,
-      useLocalArtifactForToken,
-    },
-  )
+  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
+    useHardcodedArtifact,
+    useLocalArtifactForToken,
+  })
 
   // Load existing addresses from registry
-  await loadRegistryIntoContractService(
-    contractService,
-    registryPath,
-    version,
-    network,
-  )
+  await loadRegistryIntoContractService(contractService, registryPath, version, network)
 
   // Create FPC deployer early
   const fpcDeployer = new FPCDeployer(wallet, contractService)
@@ -455,12 +436,30 @@ export async function deployContracts(
     console.log("\n📤 Step B: Uploading artifacts...")
 
     const artifactsToUpload = [
-      { name: DEFAULT_CONTRACTS.webauthnModule, include: shouldDeploy(DEFAULT_CONTRACTS.webauthnModule, options) },
-      { name: DEFAULT_CONTRACTS.devModule, include: shouldDeploy(DEFAULT_CONTRACTS.devModule, options) },
-      { name: DEFAULT_CONTRACTS.emailRegistry, include: shouldDeploy(DEFAULT_CONTRACTS.emailRegistry, options) },
-      { name: DEFAULT_CONTRACTS.identityRegistry, include: shouldDeploy(DEFAULT_CONTRACTS.identityRegistry, options) },
-      { name: DEFAULT_CONTRACTS.sendToEmail, include: shouldDeploy(DEFAULT_CONTRACTS.sendToEmail, options) },
-      { name: DEFAULT_CONTRACTS.obsidionAccount, include: shouldDeploy(DEFAULT_CONTRACTS.obsidionAccount, options) },
+      {
+        name: DEFAULT_CONTRACTS.webauthnModule,
+        include: shouldDeploy(DEFAULT_CONTRACTS.webauthnModule, options),
+      },
+      {
+        name: DEFAULT_CONTRACTS.devModule,
+        include: shouldDeploy(DEFAULT_CONTRACTS.devModule, options),
+      },
+      {
+        name: DEFAULT_CONTRACTS.emailRegistry,
+        include: shouldDeploy(DEFAULT_CONTRACTS.emailRegistry, options),
+      },
+      {
+        name: DEFAULT_CONTRACTS.identityRegistry,
+        include: shouldDeploy(DEFAULT_CONTRACTS.identityRegistry, options),
+      },
+      {
+        name: DEFAULT_CONTRACTS.sendToEmail,
+        include: shouldDeploy(DEFAULT_CONTRACTS.sendToEmail, options),
+      },
+      {
+        name: DEFAULT_CONTRACTS.obsidionAccount,
+        include: shouldDeploy(DEFAULT_CONTRACTS.obsidionAccount, options),
+      },
       { name: DEFAULT_CONTRACTS.sponsorFPC, include: shouldDeploy("sponsorFPC", options) },
     ]
 
@@ -480,7 +479,9 @@ export async function deployContracts(
       try {
         const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
         await uploadArtifact(tokenArtifact)
-        const dripperArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.tokenDripper)
+        const dripperArtifact = await contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.tokenDripper,
+        )
         await uploadArtifact(dripperArtifact)
       } catch (error) {
         console.warn(`   Failed to upload token artifacts: ${error}`)
@@ -508,12 +509,7 @@ export async function deployContracts(
   console.log("\n👤 Step C: Setting up admin account...")
 
   // Setup fee payment first (needed for admin deployment on testnet)
-  let feePaymentMethod = await setupFeePaymentMethod(
-    wallet,
-    fpcDeployer,
-    contractService,
-    options,
-  )
+  let feePaymentMethod = await setupFeePaymentMethod(wallet, fpcDeployer, contractService, options)
 
   let adminAccount: AccountWithSecretKey
   const adminSalt = options.adminSalt ?? Fr.ONE
@@ -559,8 +555,10 @@ export async function deployContracts(
   const shouldDeployOurFPC = shouldDeploy("sponsorFPC", options)
 
   if (shouldDeployOurFPC) {
-    const existingFPCInRegistry = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
-    
+    const existingFPCInRegistry = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.sponsorFPC,
+    )
+
     // Check if FPC actually exists on-chain (registry might have stale address after sandbox restart)
     let fpcExistsOnChain = false
     if (existingFPCInRegistry) {
@@ -580,7 +578,9 @@ export async function deployContracts(
       console.log(`\n📦 Step D: Sponsored FPC already exists at ${existingFPCInRegistry}`)
       console.log(`   ⚠️  --force flag is ignored for sponsorFPC.`)
       console.log(`   ⚠️  Reason: Fee juice minting has limited supply per sandbox instance.`)
-      console.log(`   ⚠️  To deploy a modified sponsorFPC, restart the sandbox and redeploy everything.`)
+      console.log(
+        `   ⚠️  To deploy a modified sponsorFPC, restart the sandbox and redeploy everything.`,
+      )
       results.push({
         contractName: "sponsorFPC",
         address: existingFPCInRegistry.toString(),
@@ -594,7 +594,9 @@ export async function deployContracts(
     } else if (!existingFPCInRegistry || !fpcExistsOnChain) {
       // Deploy if: no registry entry OR registry has stale address (sandbox was restarted)
       if (existingFPCInRegistry && !fpcExistsOnChain) {
-        console.log(`\n📦 Step D: Sponsored FPC in registry (${existingFPCInRegistry}) not found on-chain`)
+        console.log(
+          `\n📦 Step D: Sponsored FPC in registry (${existingFPCInRegistry}) not found on-chain`,
+        )
         console.log(`   📝 Sandbox was likely restarted. Deploying fresh FPC...`)
       } else {
         console.log("\n📦 Step D: Deploying Sponsored FPC...")
@@ -604,7 +606,9 @@ export async function deployContracts(
         // Validate L1 config for non-sandbox (need either l1Clients, l1Mnemonic, or L1_PRIVATE_KEY)
         const l1PrivateKey = process.env.L1_PRIVATE_KEY
         if (network !== "sandbox" && !options.l1Clients && !options.l1Mnemonic && !l1PrivateKey) {
-          throw new Error("L1 configuration (l1Clients, l1Mnemonic, or L1_PRIVATE_KEY env) required for testnet/mainnet")
+          throw new Error(
+            "L1 configuration (l1Clients, l1Mnemonic, or L1_PRIVATE_KEY env) required for testnet/mainnet",
+          )
         }
 
         // Create or use existing L1 client
@@ -613,7 +617,7 @@ export async function deployContracts(
           // For sandbox, always use test mnemonic (pre-funded Anvil accounts)
           // For testnet/mainnet, prefer L1_PRIVATE_KEY
           const useL1PrivateKey = network !== "sandbox" && l1PrivateKey
-          
+
           if (useL1PrivateKey) {
             // Use L1_PRIVATE_KEY env var (testnet/mainnet only)
             const key = l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
@@ -634,7 +638,13 @@ export async function deployContracts(
         }
 
         const bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
-        const fpcManager = new FPCManager(wallet, fpcDeployer, bridgeHandler, adminAccount, contractService)
+        const fpcManager = new FPCManager(
+          wallet,
+          fpcDeployer,
+          bridgeHandler,
+          adminAccount,
+          contractService,
+        )
 
         const ourFPC = await fpcManager.deploySponsoredFPCWithFunding({
           network,
@@ -647,10 +657,17 @@ export async function deployContracts(
         // Clear feePaymentMethod - createSendOptions/createDeployOptions will use wallet defaults
         feePaymentMethod = undefined
 
-        const sponsorFPCArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+        const sponsorFPCArtifact = await contractService.getArtifactForContract(
+          DEFAULT_CONTRACTS.sponsorFPC,
+        )
         const artifactHash = (await computeArtifactHash(sponsorFPCArtifact)).toString()
 
-        saveDeploymentProgress(DEFAULT_CONTRACTS.sponsorFPC, ourFPC.address.toString(), artifactHash, options)
+        saveDeploymentProgress(
+          DEFAULT_CONTRACTS.sponsorFPC,
+          ourFPC.address.toString(),
+          artifactHash,
+          options,
+        )
 
         results.push({
           contractName: DEFAULT_CONTRACTS.sponsorFPC,
@@ -667,7 +684,9 @@ export async function deployContracts(
       }
     } else {
       // existingFPCInRegistry && fpcExistsOnChain && !forceRedeploy
-      console.log(`\n📦 Step D: Sponsored FPC already exists at ${existingFPCInRegistry}, skipping...`)
+      console.log(
+        `\n📦 Step D: Sponsored FPC already exists at ${existingFPCInRegistry}, skipping...`,
+      )
       results.push({
         contractName: "sponsorFPC",
         address: existingFPCInRegistry.toString(),
@@ -746,7 +765,9 @@ export async function deployContracts(
   await deployIfNeeded(
     DEFAULT_CONTRACTS.webauthnModule,
     async () => {
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.webauthnModule)
+      const artifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.webauthnModule,
+      )
       const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
       const result = await WebauthnModuleContract.deploy(wallet, artifact)
         .send(sendOptions)
@@ -790,8 +811,15 @@ export async function deployContracts(
         throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
       }
 
-      const networkId = (await (await wallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
-      const service = new EmailRegistryService(wallet, adminAccount, backendUrl, googleClientId, networkId)
+      const networkId =
+        (await (await wallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
+      const service = new EmailRegistryService(
+        wallet,
+        adminAccount,
+        backendUrl,
+        googleClientId,
+        networkId,
+      )
       const contract = await service.deployEmailRegistryAndInitialize()
       emailRegistryAddress = contract.address
       return { address: contract.address }
@@ -844,8 +872,12 @@ export async function deployContracts(
   await deployIfNeeded(
     DEFAULT_CONTRACTS.obsidionAccount,
     async () => {
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
-      const deployOptions = await createDeployOptions(wallet, adminAddress, feePaymentMethod, { skipClassPublication: false })
+      const artifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionAccount,
+      )
+      const deployOptions = await createDeployOptions(wallet, adminAddress, feePaymentMethod, {
+        skipClassPublication: false,
+      })
       const result = await ObsidionAccountContract.deploy(wallet, artifact)
         .send(deployOptions)
         .wait({ timeout })
@@ -910,7 +942,9 @@ export async function deployContracts(
 
     try {
       const tokenService = await TokenService.create(wallet, adminAccount)
-      const dripperArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.tokenDripper)
+      const dripperArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.tokenDripper,
+      )
       const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
 
       // Deploy dripper
@@ -929,7 +963,9 @@ export async function deployContracts(
         { name: "WETH", symbol: "WETH", decimals: 18, contractName: DEFAULT_CONTRACTS.WETH },
       ]
 
-      const dripperAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper)
+      const dripperAddress = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.tokenDripper,
+      )
       const artifactHash = (await computeArtifactHash(tokenArtifact)).toString()
 
       for (const token of tokens) {
@@ -969,9 +1005,16 @@ export async function deployContracts(
       saveDeploymentProgress("WETH", options.tokenAddresses.WETH, artifactHash, options)
     }
     if (options.tokenAddresses.tokenDripper) {
-      const dripperArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.tokenDripper)
+      const dripperArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.tokenDripper,
+      )
       const dripperHash = (await computeArtifactHash(dripperArtifact)).toString()
-      saveDeploymentProgress("tokenDripper", options.tokenAddresses.tokenDripper, dripperHash, options)
+      saveDeploymentProgress(
+        "tokenDripper",
+        options.tokenAddresses.tokenDripper,
+        dripperHash,
+        options,
+      )
     }
 
     console.log("   ✅ Token addresses registered")

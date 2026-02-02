@@ -1,6 +1,6 @@
 /**
  * Shared backend utilities
- * 
+ *
  * This module exports utilities that are shared across backend services:
  * - fees
  * - auto-shielder

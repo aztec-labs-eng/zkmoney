@@ -4,8 +4,19 @@ import { type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { ObsidionWallet, type ObsidionAuthenticatorInterface, TESTNET_TIMEOUT, ObsidionFeeJuicePaymentMethod } from "@obsidion/sdk"
-import { createPXE, getPXEConfig, type PXE, type PXEConfig, type PXECreationOptions } from "@aztec/pxe/server"
+import {
+  ObsidionWallet,
+  type ObsidionAuthenticatorInterface,
+  TESTNET_TIMEOUT,
+  ObsidionFeeJuicePaymentMethod,
+} from "@obsidion/sdk"
+import {
+  createPXE,
+  getPXEConfig,
+  type PXE,
+  type PXEConfig,
+  type PXECreationOptions,
+} from "@aztec/pxe/server"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -82,14 +93,17 @@ export class ObsidionWalletBackend extends ObsidionWallet {
       // Caller must explicitly pass fee payment method (Aztec's SponsoredFPC)
       throw new Error(
         "Own Sponsor FPC address not set. During bootstrap, pass fee payment method explicitly " +
-        "using Aztec's SponsoredFeePaymentMethod."
+          "using Aztec's SponsoredFeePaymentMethod.",
       )
     }
 
     return {
       from,
       fee: {
-        paymentMethod: new ObsidionFeeJuicePaymentMethod(this.ownSponsorFPCAddress, await this.getGasSettings()),
+        paymentMethod: new ObsidionFeeJuicePaymentMethod(
+          this.ownSponsorFPCAddress,
+          await this.getGasSettings(),
+        ),
       },
     }
   }
@@ -126,21 +140,30 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     const instance = accountManager.getInstance()
 
     // Register the contract with the PXE
-    await this.registerContract(instance, SchnorrAccountContractArtifact, accountManager.getSecretKey())
+    await this.registerContract(
+      instance,
+      SchnorrAccountContractArtifact,
+      accountManager.getSecretKey(),
+    )
 
     const account = await accountManager.getAccount()
     this.addAccount(account.getAddress(), account)
 
     // Check if the contract is already initialized on-chain by checking the nullifier tree
     const contractMetadata = await this.pxe.getContractMetadata(account.getAddress())
-    
+
     if (!contractMetadata.isContractInitialized) {
       console.log("Deploying admin account...")
       const deployMethod = await accountManager.getDeployMethod()
-      
+
       // Build send options with optional fee payment method
-      const sendOptions = { from: AztecAddress.ZERO, universalDeploy: true, contractAddressSalt: new Fr(accountSalt), fee: { paymentMethod: feePaymentMethod } }
-      console.log("sending...") 
+      const sendOptions = {
+        from: AztecAddress.ZERO,
+        universalDeploy: true,
+        contractAddressSalt: new Fr(accountSalt),
+        fee: { paymentMethod: feePaymentMethod },
+      }
+      console.log("sending...")
       const tx = await deployMethod.send(sendOptions).wait({ timeout: TESTNET_TIMEOUT })
       console.log(`Admin account deployed at tx: ${tx.txHash.toString()}`)
     } else {
@@ -160,11 +183,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
    * @param signingKey - Optional signing key (derived from secret if not provided)
    * @returns Object containing AccountManager and the account
    */
-  async getAdminAccount(
-    secret: Fr,
-    salt: Salt,
-    signingKey?: Fq,
-  ): Promise<AccountWithSecretKey> {
+  async getAdminAccount(secret: Fr, salt: Salt, signingKey?: Fq): Promise<AccountWithSecretKey> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
     const contract = new SchnorrAccountContract(sk)
 
@@ -172,7 +191,11 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     const instance = accountManager.getInstance()
 
     // Register the contract with the PXE
-    await this.registerContract(instance, SchnorrAccountContractArtifact, accountManager.getSecretKey())
+    await this.registerContract(
+      instance,
+      SchnorrAccountContractArtifact,
+      accountManager.getSecretKey(),
+    )
 
     const account = await accountManager.getAccount()
     this.addAccount(account.getAddress(), account)

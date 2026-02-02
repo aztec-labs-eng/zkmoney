@@ -1,7 +1,7 @@
 // Re-export all public APIs
 
 // Constants
-export { DOMAIN_MAGIC, DOMAIN_MAGIC_HEX, L1_DERIVATION_PATH_PREFIX } from "./constants.js";
+export { DOMAIN_MAGIC, DOMAIN_MAGIC_HEX, L1_DERIVATION_PATH_PREFIX } from "./constants.js"
 
 // Derivation utilities
 export {
@@ -9,7 +9,7 @@ export {
   deriveL1PrivateKey,
   deriveL1Address,
   deriveL1Accounts,
-} from "./derivation.js";
+} from "./derivation.js"
 
 // Hash utilities
 export {
@@ -18,7 +18,7 @@ export {
   computeClaimContentHash,
   CONSTANT_SECRET_HASH,
   CONSTANT_SECRET,
-} from "./hash.js";
+} from "./hash.js"
 
 // Authorization utilities
 export {
@@ -26,7 +26,7 @@ export {
   signInitParams,
   createDepositEOASignatures,
   type DepositEOASetupParams,
-} from "./authorization.js";
+} from "./authorization.js"
 
 // Bridge Manager
 export {
@@ -35,10 +35,10 @@ export {
   type SetupResult,
   type SetupSignatures,
   type SweepResult,
-} from "./BridgeManager.js";
+} from "./BridgeManager.js"
 
 // Contract ABIs
-export { BridgePolicyAbi, ObsidionTokenPortalAbi } from "./contracts/index.js";
+export { BridgePolicyAbi, ObsidionTokenPortalAbi } from "./contracts/index.js"
 
 // Deployment utilities
 export {
@@ -47,4 +47,4 @@ export {
   mintTestTokens,
   loadArtifact,
   type DeploymentResult,
-} from "./deploy.js";
+} from "./deploy.js"

@@ -113,7 +113,7 @@ export const BridgePolicyAbi = [
       { name: "allowed", type: "bool", indexed: false },
     ],
   },
-] as const;
+] as const
 
 export const ObsidionTokenPortalAbi = [
   // Constants
@@ -195,8 +195,8 @@ export const ObsidionTokenPortalAbi = [
       { name: "index", type: "uint256", indexed: false },
     ],
   },
-] as const;
+] as const
 
 // Type exports
-export type BridgePolicyContract = typeof BridgePolicyAbi;
-export type ObsidionTokenPortalContract = typeof ObsidionTokenPortalAbi;
+export type BridgePolicyContract = typeof BridgePolicyAbi
+export type ObsidionTokenPortalContract = typeof ObsidionTokenPortalAbi
