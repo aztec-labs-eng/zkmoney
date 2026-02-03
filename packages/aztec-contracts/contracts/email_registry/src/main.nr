@@ -36,6 +36,8 @@ pub contract EmailRegistry {
         aud_allowlist: Map<Field, PublicMutable<bool, Context>, Context>,
     }
 
+    // Do these storage values have to be like this
+
     #[external("public")]
     #[initializer]
     fn constructor(admin: AztecAddress) {
@@ -70,6 +72,12 @@ pub contract EmailRegistry {
     #[external("public")]
     fn is_valid_jwk(jwk_id: Field) -> bool {
         self.storage.jwks_allowlist.at(jwk_id).read()
+    }
+
+    #[view]
+    #[external("public")]
+    fn get_jwks() -> Field[] {
+        self.storage.jwks_allowlist.at(issuer).read()
     }
 
     //--------------------------AUD--------------------------

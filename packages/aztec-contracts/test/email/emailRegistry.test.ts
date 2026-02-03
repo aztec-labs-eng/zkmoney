@@ -14,7 +14,7 @@ import {
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion"
+import { ObsidionAccount, ObsidionWallet, ObsidionWalletTest } from "@obsidion/sdk"
 import {
   bytesToFields,
   emailToFixedByteArray,
@@ -28,7 +28,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { EmailRegistryServer } from "../../src/email/EmailRegistryServer"
+import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
+import { JWKSyncService } from "../../../backend/email-registry/src/services/JWKSyncService"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -59,7 +60,7 @@ const expectEmailRegistrationToFail = async (
       input,
       preEmailHash,
       subHash,
-      account,
+      account as unknown as BaseAccount | BaseAccount,
       options,
     )
     // Must await the txPromise to see if the transaction actually succeeds or fails
@@ -213,7 +214,6 @@ describe("EmailRegistryContract", () => {
     emailRegistryServer = new EmailRegistryServer(
       adminWallet,
       adminDeployer,
-      BACKEND_URL,
       networkID.toString(),
     )
 
@@ -224,7 +224,7 @@ describe("EmailRegistryContract", () => {
 
     // Initialize EmailRegistryService for client operations
     emailRegistryService = new EmailRegistryService(
-      wallet,
+      wallet as any,
       BACKEND_URL,
       networkID.toString(),
       emailRegistryAddress,
@@ -537,7 +537,8 @@ describe("EmailRegistryContract", () => {
   // Add tests to verify Google public key management
   it("has valid Google public keys", async () => {
     // Get the current Google public keys
-    const hashFields = await emailRegistryServer.fetchGooglePublicKeys()
+    const syncService = new JWKSyncService(emailRegistryServer)
+    const hashFields = await syncService.fetchGooglePublicKeys(false)
 
     // Verify each key is valid in the contract
     for (const hash of hashFields) {

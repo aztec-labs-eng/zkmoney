@@ -12,11 +12,16 @@ export type PublicKey = {
     public_key_limbs: string[]
     public_key_redc_limbs: string[]
   }
-  jwk_id: `0x${string}`
+  jwk_id: bigint
+}
+
+export type PublicKeyAndCacheControl = {
+  publicKeys: PublicKey[]
+  cacheControl: string
 }
 
 export type JwkIdAndLimbs = {
-  jwk_id: `0x${string}`
+  jwk_id: bigint
   limbs: {
     public_key_limbs: string[]
     public_key_redc_limbs: string[]
@@ -39,9 +44,10 @@ export class PublicKeyRegistry {
     // Destructure the JWT into the header and payload
     const decoded = decodeJwt(jwt)
     // Fetches the current public keys from google (with jwk_id already computed).
-    const publicKeys = await this.getPublicKeys()
+    const result = await this.getPublicKeys()
+    const publicKeys = Array.isArray(result) ? result : result.publicKeys
     // Checks to make sure if the current key identifier returned from the google api is the same one used to sign the JWT.
-    const key = publicKeys.find((key) => key.kid === decoded.header.kid)
+    const key = publicKeys.find((key: PublicKey) => key.kid === decoded.header.kid)
     if (!key) {
       throw new Error("Public key not found for jwt")
     }
@@ -75,26 +81,29 @@ export class PublicKeyRegistry {
     ]
     const hash = poseidon2Hash(allLimbs)
     return {
-      jwk_id: ("0x" + hash.toString(16).padStart(64, "0")) as `0x${string}`,
+      jwk_id: hash,
       limbs,
     }
   }
 
-  public async getPublicKeys() {
-    return this.getPublicKeysByUrl(this.url)
+   async getPublicKeys(cacheControl?: boolean): Promise<PublicKey[] | PublicKeyAndCacheControl> {
+    return await this.getPublicKeysByUrl(this.url, cacheControl)
   }
 
-  private async getPublicKeysByUrl(url: string): Promise<PublicKey[]> {
+  private async getPublicKeysByUrl(url: string, cacheControl?: boolean): Promise<PublicKey[] | PublicKeyAndCacheControl> {
     // Fetches the current public keys from google.
     const response = await fetch(url)
     // console.log("response", response)
     // Gets the cache control header from the response. This is used to determine when to refresh the public keys.
-    const cacheControl = response.headers.get("cache-control")
+    let cacheString = null
+    if (cacheControl) {
+      const header = response.headers.get("cache-control")
+      cacheString = header?.match(/max-age=(\d+)/)?.[1]
+    }
     // console.log("cacheControl", JSON.stringify(cacheControl, null, 2))
     // TODO: here we need to do something in the server with the cache control, have some kind of internal
     // tracker to see when this needs to be called again.
     const data = await response.json()
-    // console.log("data", data)
     const res = z
       .object({
         keys: z.array(
@@ -118,6 +127,16 @@ export class PublicKeyRegistry {
         jwk_id,
       }
     })
-    return await Promise.all(keys)
+
+    const publicKeys = await Promise.all(keys)
+
+    if (cacheControl) {
+      return {
+        publicKeys,
+        cacheControl: cacheString as string,
+      }
+    }
+
+    return publicKeys
   }
 }

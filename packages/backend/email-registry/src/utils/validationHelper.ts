@@ -14,6 +14,8 @@ export const bigIntStringSchema = z
   .min(76, "Must be a valid network ID")
   .max(78, "Must be a valid network ID")
 
+export const bigIntSchema = z.bigint()
+
 export const storeMappingSchema = z.object({
   emailHash: hexString,
   subHash: hexString,
@@ -36,7 +38,7 @@ export const jwkNetworkIdSchema = z.object({
 
 // Validation schemas
 export const jwkIdSchema = z.object({
-  jwkId: hexString,
+  jwkId: bigIntSchema,
   networkId: bigIntStringSchema,
 })
 

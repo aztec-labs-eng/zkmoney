@@ -1,53 +1,47 @@
 // This class is all of the methods needed for email registry that we dont want exposed to the client.
 
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { EmailRegistryStoreClient } from "./RegistryStoreClient.js"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { DEFAULT_CONTRACTS } from "../services/contractService/constants.js"
-import { ContractService } from "../services/contractService/ContractService.js"
-import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TESTNET_TIMEOUT } from "../utils/constants.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
-import { processAud } from "./utils.js"
+import { processAud, EmailRegistryContract, ContractService, ObsidionWallet, ObsidionWalletTest, DEFAULT_CONTRACTS, TESTNET_TIMEOUT } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
-// import { EmailRegistryStoreServer } from "./RegistryStoreServer.js"
+import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 // This will include the admin functions, such as deployment, updating the contract, adding and removing JWKs / AUDs.
 
 // The issue with the current register email is that we will simulate whether the JWK is valid or not,
 // The client should not have to worry about this.
 
+// I suppose the reason we have the store of the keys in the DB is to know which
+// ones to remove, otherwise you would not know how to access them,
 
-export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 let contractRegistrationInProgress = false
 
 export class EmailRegistryServer {
-  private emailRegistryStoreClient: EmailRegistryStoreClient
   // private emailRegistryStoreServer: EmailRegistryStoreServer
-  private wallet: ObsidionWallet // This will be the backend wallet
+  private wallet: ObsidionWallet | ObsidionWalletTest // This will be the backend wallet
   private admin: BaseAccount
   private contractRegistrationPromise: Promise<void> | null = null
   private contractService: ContractService
   private emailRegistryContract: EmailRegistryContract | undefined
   public emailRegistryAddress: AztecAddress | undefined
+  public networkId: string
 
   /**
    * @param wallet - The wallet to use for the email registry
    * @param admin - The admin account to use for the email registry
-   * @param backendUrl - The backend URL to use for the email registry
    * @param networkId - The network ID to use for the email registry
    */
 
-  constructor(wallet: ObsidionWallet, admin: BaseAccount, backendUrl: string, networkId: string, contractService?: ContractService) {
-    this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
-    // this.emailRegistryStoreServer = new EmailRegistryStoreServer(backendUrl, networkId)
+  constructor(
+    wallet: ObsidionWallet | ObsidionWalletTest,
+    admin: BaseAccount,
+    networkId: string,
+    contractService?: ContractService,
+  ) {
     this.wallet = wallet
     this.admin = admin
     this.contractService = contractService ? contractService : ContractService.getInstance()
+    this.networkId = networkId
     //try to get ContractService singleton Instance
     try {
       if (!contractRegistrationInProgress) {
@@ -90,23 +84,8 @@ export class EmailRegistryServer {
   }
 
   // this is what needs to be checked with the cache control header etc.
-  public async checkAndUpdateJWK_ID() {
-    const storedJwkIds = await this.emailRegistryStoreClient.getJwksFromBackend()
-    if (!storedJwkIds) return
 
-    const lastUpdateds = storedJwkIds.map((jwkId) => jwkId.lastUpdated)
-    // if 24 hours have passed, update the contract
-    let shouldUpdate = false
-    for (const lastUpdated of lastUpdateds) {
-      if (Date.now() - Number(lastUpdated) > JWK_UPDATE_INTERVAL) {
-        shouldUpdate = true
-      }
-    }
-
-    if (shouldUpdate) await this.updateContractJWK_ID(false)
-  }
-
-  public async simulatePublicIsValidJwk(jwkId: Fr): Promise<boolean> {
+  public async simulatePublicIsValidJwk(jwkId: bigint): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
     const valid = await emailRegistry.methods
       .is_valid_jwk(jwkId)
@@ -114,84 +93,41 @@ export class EmailRegistryServer {
     return valid
   }
 
-  public async updateContractJWK_ID(init?: boolean, options?: SendInteractionOptions) {
-    console.log("updateContractJWK_ID...")
-    const hashFields = await this.fetchGooglePublicKeys()
-    const emailRegistry = await this.getEmailRegistry()
+  public async addJWK(jwkId: bigint, options?: SendInteractionOptions) {
+    try {
+      const emailRegistry = await this.getEmailRegistry()
 
-    // Check each hash and add if not already whitelisted
-    for (const hash of hashFields) {
-      let valid = false
+      const tx = emailRegistry
+        .withWallet(this.wallet)
+        .methods.add_jwk(jwkId)
+        .send({ from: this.admin.getAddress(), ...options })
 
-      valid = await this.simulatePublicIsValidJwk(hash)
+      await tx.wait({
+        timeout: TESTNET_TIMEOUT,
+      })
 
-      if (!valid) {
-        const tx = emailRegistry
-          .withWallet(this.wallet)
-          .methods.add_jwk(hash)
-          .send({ from: this.admin.getAddress(), ...options })
-
-        await tx.wait({
-          timeout: TESTNET_TIMEOUT,
-        })
-
-        // await this.emailRegistryStoreServer.addJwtToBackend(hash.toString())
-
-        console.log(`Added JWK ID: ${hash.toString()}`)
-      }
-    }
-
-    if (!init) {
-      // After adding new keys, check and remove old ones
-      await this.removeOldJWK_ID(hashFields)
+      console.log("JWK added to contract", jwkId.toString())
+    } catch (error) {
+      console.error("Error adding JWK to contract:", error)
     }
   }
 
-  private async removeOldJWK_ID(googlePublicKeys: Fr[], account?: ObsidionAccount) {
-    console.log("removeOldJWK_ID...")
-    const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
-    console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
+  public async removeJWK(jwkId: bigint, options?: SendInteractionOptions): Promise<void> {
+    try {
+      const emailRegistry = await this.getEmailRegistry()
 
-    const jwkResponse = await this.emailRegistryStoreClient.getJwksFromBackend()
-    if (!jwkResponse || !jwkResponse.length) {
-      console.log("No stored JWK IDs found")
-      return
+      const tx = emailRegistry
+        .withWallet(this.wallet)
+        .methods.remove_jwk(jwkId)
+        .send({ from: this.admin.getAddress(), ...options })
+
+      await tx.wait({
+        timeout: TESTNET_TIMEOUT,
+      })
+      console.log(`Removed JWK ID: ${jwkId.toString()}`)
+    } catch (error) {
+      console.error("Error removing JWK ID from contract:", error)
     }
-
-    const storedJwkIds = jwkResponse.map((jwkId) => jwkId.id)
-    console.log("storedJwkIds", storedJwkIds)
-
-    // Check each stored JWK ID and remove only the outdated ones
-    for (const storedJwkId of storedJwkIds) {
-      if (!convertedCurrentGoogleKeys.includes(storedJwkId)) {
-        const emailRegistry = await this.getEmailRegistry()
-
-        let isStillValid: boolean
-
-        isStillValid = await this.simulatePublicIsValidJwk(Fr.fromString(storedJwkId))
-
-        if (isStillValid) {
-          console.log("removing", storedJwkId)
-          const tx = emailRegistry
-            .withWallet(this.wallet)
-            .methods.remove_jwk(Fr.fromString(storedJwkId))
-            .send({ from: this.admin.getAddress() })
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-
-          // await this.emailRegistryStoreServer.removeJwtFromBackend(storedJwkId)
-        }
-      }
-    }
-
-    // Add any new keys that aren't already stored
-    // convertedCurrentGoogleKeys.forEach(async (key) => {
-    //   if (!storedJwkIds.includes(key as `0x${string}`)) {
-    //     await this.emailRegistryStoreServer.addJwtToBackend(key as `0x${string}`)
-    //   }
-    // })
   }
 
   /**
@@ -246,7 +182,7 @@ export class EmailRegistryServer {
    * Deploys a new instance of the Email Registry contract
    * @param options - The payment options to use for the transaction
    */
-  async deployEmailRegistry(options?: SendInteractionOptions) {
+  async deployEmailRegistry(options?: SendInteractionOptions) : Promise<EmailRegistryContract> {
     console.log("Deploying new registry contract...")
 
     const artifact = await this.contractService.getArtifactForContract(
@@ -284,7 +220,9 @@ export class EmailRegistryServer {
 
     // Initialize with Google keys
     console.log("Adding JWT keys to contract...")
-    await this.updateContractJWK_ID(true, options)
+
+    // TODO: now handled by the sync service
+    // await this.updateContractJWK_ID(true, options)
 
     // Add audience
     console.log("Adding audience to contract...")
@@ -293,11 +231,6 @@ export class EmailRegistryServer {
     return emailRegistry
   }
 
-  public async fetchGooglePublicKeys(): Promise<Fr[]> {
-    const publicKeyRegistry = new PublicKeyRegistry()
-    const publicKeys = await publicKeyRegistry.getPublicKeys()
-    return publicKeys.map((key) => Fr.fromString(key.jwk_id))
-  }
-
-  // TODO: add the upgrade logic
+ // TODO: Add upgrade logic
 }
+

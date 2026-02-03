@@ -25,7 +25,7 @@ import {
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
 } from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import dotenv from "dotenv"
 import { createPXE, getPXEConfig, PXE } from "@aztec/pxe/server"

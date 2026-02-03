@@ -27,6 +27,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
+import { FieldLike } from "@aztec/aztec.js/abi"
 
 let contractRegistrationInProgress = false
 export class EmailRegistryService extends EventEmitter {
@@ -114,7 +115,7 @@ export class EmailRegistryService extends EventEmitter {
 
       let isNowValid
 
-      isNowValid = await this.simulatePublicIsValidJwk(Fr.fromString(input.jwk_id), account)
+      isNowValid = await this.simulatePublicIsValidJwk(input.jwk_id, account)
       console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
 
       if (!isNowValid) {
@@ -497,7 +498,7 @@ export class EmailRegistryService extends EventEmitter {
    * @param account - The account to simulate the function from.
    * @returns True if the jwk_id is valid, false otherwise.
    */
-  private async simulatePublicIsValidJwk(jwkId: Fr, account: ObsidionAccount | BaseAccount): Promise<boolean> {
+  private async simulatePublicIsValidJwk(jwkId: FieldLike, account: ObsidionAccount | BaseAccount): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
 
     const valid = await emailRegistry.methods

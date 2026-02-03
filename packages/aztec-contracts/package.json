@@ -47,6 +47,7 @@
     "dotenv": "^16.4.7",
     "eventemitter3": "^5.0.1",
     "lodash-es": "^4.17.21",
+    "neverthrow": "^8.2.0",
     "ox": "^0.6.9",
     "ts-essentials": "^10.0.4",
     "ts-node": "10.9.1",

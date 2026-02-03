@@ -32,7 +32,7 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { bytesToFields, encodeJwtInput } from "../../src/email/utils"
-import { EmailRegistryServer } from "../../src/email/EmailRegistryServer"
+import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
 
 //there is new version of this test coming
 
@@ -122,7 +122,7 @@ describe("deploy email in account constructor", () => {
     } = await setupTest()
 
     node = _node
-    aztecWallet = _wallet
+    aztecWallet = _wallet as any
     contractService = _contractService
     registryDeployer = _accounts[1]
     userAccount = _accounts[0]
@@ -141,7 +141,6 @@ describe("deploy email in account constructor", () => {
     emailRegistryServer = new EmailRegistryServer(
       adminWallet,
       adminDeployer,
-      BACKEND_URL,
       networkID.toString(),
     )
 

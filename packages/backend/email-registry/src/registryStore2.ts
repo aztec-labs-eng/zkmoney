@@ -7,7 +7,7 @@ import { logger } from "./utils/logger.js"
 import { jwkIdSchema, subHashMappingSchema, getSubHashMappingSchema, bigIntStringSchema } from "./utils/validationHelper"
 
 type JwkId = {
-  id: `0x${string}`
+  id: bigint
   lastUpdated: number
 }
 
@@ -24,10 +24,10 @@ export type RegistryStoreError = {
   cause?: unknown
 }
 
-
+// TODO: make sure that the schema is using bigints and not strings
 class RegistryStore2 {
   static async addJwkId(
-    jwkId: string,
+    jwkId: bigint,
     networkId: string,
   ): Promise<Result<void, RegistryStoreError>> {
     // Validate inputs
@@ -45,6 +45,10 @@ class RegistryStore2 {
 
     const { jwkId: validatedJwkId, networkId: validatedNetworkId } = validationResult.data
 
+    // Convert bigint to hex string (0x + 64 hex chars = 66 chars total)
+    const networkIdString = networkId.toString()
+    const jwkIdString = "0x" + validatedJwkId.toString(16).padStart(64, "0")
+
     logger.log(`Adding JWK ID for network ${validatedNetworkId.slice(0, 8)}:`, validatedJwkId)
 
     try {
@@ -52,8 +56,8 @@ class RegistryStore2 {
       await db
         .insert(jwkIds)
         .values({
-          networkId: validatedNetworkId,
-          jwkId: validatedJwkId,
+          networkId: networkIdString,
+          jwkId: jwkIdString,
         })
         .onConflictDoUpdate({
           target: [jwkIds.networkId, jwkIds.jwkId],
@@ -79,6 +83,7 @@ class RegistryStore2 {
     networkId: string,
   ): Promise<Result<void, RegistryStoreError>> {
     // Validate inputs
+
     const validationResult = jwkIdSchema.safeParse({
       jwkId,
       networkId,
@@ -93,6 +98,9 @@ class RegistryStore2 {
 
     const { jwkId: validatedJwkId, networkId: validatedNetworkId } = validationResult.data
 
+    // Convert bigint to hex string (0x + 64 hex chars = 66 chars total)
+    const jwkIdString = "0x" + validatedJwkId.toString(16).padStart(64, "0")
+
     logger.log(`Removing JWK ID for network ${validatedNetworkId.slice(0, 8)}:`, validatedJwkId)
 
     try {
@@ -100,7 +108,7 @@ class RegistryStore2 {
       const existing = await db
         .select({ id: jwkIds.id })
         .from(jwkIds)
-        .where(and(eq(jwkIds.networkId, validatedNetworkId), eq(jwkIds.jwkId, validatedJwkId)))
+        .where(and(eq(jwkIds.networkId, validatedNetworkId), eq(jwkIds.jwkId, jwkIdString)))
         .limit(1)
 
       if (existing.length === 0) {
@@ -111,7 +119,7 @@ class RegistryStore2 {
 
       await db
         .delete(jwkIds)
-        .where(and(eq(jwkIds.networkId, validatedNetworkId), eq(jwkIds.jwkId, validatedJwkId)))
+        .where(and(eq(jwkIds.networkId, validatedNetworkId), eq(jwkIds.jwkId, jwkIdString)))
 
       logger.log("JWK ID removed from database")
       return ok(undefined)
@@ -140,10 +148,11 @@ class RegistryStore2 {
 
     try {
       const results = await db.select().from(jwkIds).where(eq(jwkIds.networkId, validatedNetworkId))
+      console.log(results)
 
       return ok(
         results.map((row) => ({
-          id: row.jwkId as `0x${string}`,
+          id: BigInt(row.jwkId),
           lastUpdated: row.lastUpdated.getTime(),
         })),
       )

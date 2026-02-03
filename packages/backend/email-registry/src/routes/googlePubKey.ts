@@ -46,81 +46,85 @@ router.get("/get-jwk/:networkId", async (req, res) => {
 
 // TODO: this needs to be validated with a secret or something
 
-router.post("/add-jwk", async (req, res) => {
-  const jwkNetworkIdResult = jwkNetworkIdSchema.safeParse(req.body)
-  if (!jwkNetworkIdResult.success) {
-    const errors = jwkNetworkIdResult.error.issues.map((err) => ({
-      field: err.path.join("."),
-      message: err.message,
-    }))
-    logger.log("Validation failed for add-jwk:", { body: req.body, errors })
-    res.status(400).json({ success: false, error: "Validation failed", details: errors })
-    return
-  }
-  const { jwkId, networkId } = jwkNetworkIdResult.data
+// DEPRECATED
 
-  logger.log("Adding JWK ID:", jwkId, "for network:", networkId.slice(0, 8))
+// router.post("/add-jwk", async (req, res) => {
+//   const jwkNetworkIdResult = jwkNetworkIdSchema.safeParse(req.body)
+//   if (!jwkNetworkIdResult.success) {
+//     const errors = jwkNetworkIdResult.error.issues.map((err) => ({
+//       field: err.path.join("."),
+//       message: err.message,
+//     }))
+//     logger.log("Validation failed for add-jwk:", { body: req.body, errors })
+//     res.status(400).json({ success: false, error: "Validation failed", details: errors })
+//     return
+//   }
+//   const { jwkId, networkId } = jwkNetworkIdResult.data
 
-  // Ensure the jwkId is in the correct format
-  if (!jwkId.startsWith("0x")) {
-    res.status(400).json({ success: false, error: "jwkId must start with 0x" })
-    return
-  }
+//   logger.log("Adding JWK ID:", jwkId, "for network:", networkId.slice(0, 8))
 
-  const result = await RegistryStore2.addJwkId(jwkId as `0x${string}`, networkId)
+//   // Ensure the jwkId is in the correct format
+//   if (!jwkId.startsWith("0x")) {
+//     res.status(400).json({ success: false, error: "jwkId must start with 0x" })
+//     return
+//   }
 
-  if (result.isErr()) {
-    const error = result.error
-    logger.log("Failed to add JWK ID:", error.message)
-    res.status(500).json({
-      success: false,
-      error: error.message,
-      code: error.code,
-    })
-    return
-  }
+//   const result = await RegistryStore2.addJwkId(jwkId as `0x${string}`, networkId)
 
-  res.json({ success: true, message: "JWK ID added successfully", jwkId: result.value })
-})
+//   if (result.isErr()) {
+//     const error = result.error
+//     logger.log("Failed to add JWK ID:", error.message)
+//     res.status(500).json({
+//       success: false,
+//       error: error.message,
+//       code: error.code,
+//     })
+//     return
+//   }
 
-// Remove a JWK ID
-// TODO: this needs to be validated with a secret or something
-// Or not exposed, this is something that only an admin should be doing
+//   res.json({ success: true, message: "JWK ID added successfully", jwkId: result.value })
+// })
 
-router.delete("/remove-jwk", async (req, res) => {
-  const jwkNetworkIdResult = jwkNetworkIdSchema.safeParse(req.body)
-  if (!jwkNetworkIdResult.success) {
-    const errors = jwkNetworkIdResult.error.issues.map((err) => ({
-      field: err.path.join("."),
-      message: err.message,
-    }))
-    logger.log("Validation failed for remove-jwk:", { body: req.body, errors })
-    res.status(400).json({ success: false, error: "Validation failed", details: errors })
-    return
-  }
-  const { jwkId, networkId } = jwkNetworkIdResult.data
+// // Remove a JWK ID
+// // TODO: this needs to be validated with a secret or something
+// // Or not exposed, this is something that only an admin should be doing
 
-  logger.log("Removing JWK ID:", jwkId, "for network:", networkId.slice(0, 8))
+// // DEPRECATED
 
-  if (!jwkId.startsWith("0x")) {
-    res.status(400).json({ success: false, error: "jwkId must start with 0x" })
-    return
-  }
+// router.delete("/remove-jwk", async (req, res) => {
+//   const jwkNetworkIdResult = jwkNetworkIdSchema.safeParse(req.body)
+//   if (!jwkNetworkIdResult.success) {
+//     const errors = jwkNetworkIdResult.error.issues.map((err) => ({
+//       field: err.path.join("."),
+//       message: err.message,
+//     }))
+//     logger.log("Validation failed for remove-jwk:", { body: req.body, errors })
+//     res.status(400).json({ success: false, error: "Validation failed", details: errors })
+//     return
+//   }
+//   const { jwkId, networkId } = jwkNetworkIdResult.data
 
-  const result = await RegistryStore2.removeJwkId(jwkId as `0x${string}`, networkId)
+//   logger.log("Removing JWK ID:", jwkId, "for network:", networkId.slice(0, 8))
 
-  if (result.isErr()) {
-    const error = result.error
-    logger.log("Failed to remove JWK ID:", error.message)
-    res.status(500).json({
-      success: false,
-      error: error.message,
-      code: error.code,
-    })
-    return
-  }
+//   if (!jwkId.startsWith("0x")) {
+//     res.status(400).json({ success: false, error: "jwkId must start with 0x" })
+//     return
+//   }
 
-  res.json({ success: true, message: "JWK ID removed successfully" })
-})
+//   const result = await RegistryStore2.removeJwkId(jwkId as `0x${string}`, networkId)
+
+//   if (result.isErr()) {
+//     const error = result.error
+//     logger.log("Failed to remove JWK ID:", error.message)
+//     res.status(500).json({
+//       success: false,
+//       error: error.message,
+//       code: error.code,
+//     })
+//     return
+//   }
+
+//   res.json({ success: true, message: "JWK ID removed successfully" })
+// })
 
 export default router

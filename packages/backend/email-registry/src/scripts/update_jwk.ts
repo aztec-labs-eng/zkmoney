@@ -1,10 +1,6 @@
 // Update JWK IDs from Google public keys - adds new keys and removes outdated ones
-
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { ObsidionWalletTest } from "@obsidion/sdk"
-import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
-import { EmailRegistryServer } from "../../../../aztec-contracts/src/email/EmailRegistryServer.js"
+import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
+import { JWKSyncService } from "../services/JWKSyncService.js"
 import { placeholder } from "./placeholder.js"
 // TODO: This will be replaced by the fee wallet
 
@@ -19,18 +15,20 @@ async function main(): Promise<void> {
   }
 
   // TODO: This will be replaced by the fee wallet, which we will initialize
-  const { wallet, adminAccount } = await placeholder()
+  const { wallet, adminAccount, contractService } = await placeholder()
 
   const emailRegistry = new EmailRegistryServer(
-    wallet as unknown as ObsidionWallet,
+    wallet,
     adminAccount,
-    backendUrl,
     networkId,
+    contractService,
   )
+
+  const jwkSyncService = new JWKSyncService(emailRegistry)
 
   try {
     console.log("Updating JWK IDs from Google public keys...")
-    await emailRegistry.updateContractJWK_ID(false)
+    await jwkSyncService.syncJwkKeys()
     console.log("✓ JWK IDs updated successfully")
   } catch (error) {
     console.error("Error updating JWK IDs:", error)

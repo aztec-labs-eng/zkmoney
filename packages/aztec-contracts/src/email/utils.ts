@@ -46,7 +46,7 @@ export const JWT_HEADER_AND_PAYLOAD_MAX_LEN = JWT_HEADER_MAX_LEN + 1 + JWT_PAYLO
 const JWT_SUB_MAX_LEN = 64
 
 /** Maximum length for JWT audience (aud) field, this is the client ID of the website that has requested the JWT from google  */
- const JWT_AUD_MAX_LEN = 128
+export const JWT_AUD_MAX_LEN = 128
 
 /** Maximum length for JWT issuer (iss) field */
 const JWT_ISS_MAX_LEN = 32
@@ -108,7 +108,7 @@ export interface JwtInput {
   /** Montgomery reduction parameters as string array */
   public_key_redc_limbs: string[]
   /** Hash identifier for the public key */
-  jwk_id: `0x${string}`
+  jwk_id: FieldLike
   /** Nonce as byte array */
   jwt_nonce: number[]
   /** Email as fixed-length byte array */
@@ -140,7 +140,7 @@ export function encodeJwtInput(input: JwtInput): EncodedJwtInput {
     public_key_limbs: input.public_key_limbs.map((x) => BigInt(x)),
     public_key_redc_limbs: input.public_key_redc_limbs.map((x) => BigInt(x)),
     // Convert hex string to Field element
-    jwk_id: Fr.fromHexString(input.jwk_id),
+    jwk_id: input.jwk_id,
     jwt_nonce: input.jwt_nonce.map(Number),
     email_bytes: Array.from(input.email_bytes).map(Number),
   }
@@ -204,7 +204,7 @@ export function serializeJwtInputToFields(input: JwtInput): Fr[] {
     public_key_limbs: input.public_key_limbs.map((x) => BigInt(x)),
     public_key_redc_limbs: input.public_key_redc_limbs.map((x) => BigInt(x)),
     // Convert hex hash to Field element
-    jwk_id: Fr.fromHexString(input.jwk_id),
+    jwk_id: input.jwk_id,
     jwt_nonce: input.jwt_nonce,
     email_bytes: Array.from(input.email_bytes),
   }
