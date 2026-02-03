@@ -1,4 +1,3 @@
-```md
 # Obsidion State Migration v0 — App Attest + User State Commitments
 
 > **Status:** Draft / internal spec proposal  
@@ -459,6 +458,3 @@ Main risks:
 - backend correctness and censorship power,
 - on-chain App Attest verification cost,
 - hardest part: robust issuance/minting + canonicalization.
-
----
-```
