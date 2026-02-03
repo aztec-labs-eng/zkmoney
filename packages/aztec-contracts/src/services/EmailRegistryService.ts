@@ -106,11 +106,6 @@ export class EmailRegistryService extends EventEmitter {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
 
     try {
-      // console.log("Updating JWK IDs...")
-      // await this.updateContractJWK_ID(false) // this is not longer handled client side
-
-      // console.log("JWK IDs updated, retrying validation...")
-      // Try the validation again
       this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
 
       let isNowValid

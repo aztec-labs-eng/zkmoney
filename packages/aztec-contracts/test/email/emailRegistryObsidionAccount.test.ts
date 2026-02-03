@@ -34,7 +34,9 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { Fr } from "@aztec/aztec.js/fields"
-import { EmailRegistryServer } from "../../src/email/EmailRegistryServer"
+import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
+import { JWKSyncService } from "../../../backend/email-registry/src/services/JWKSyncService"
+import { AnyAaaaRecord } from "dns"
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -111,7 +113,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
   let calculatedSubHash3: string
   let subHashBigInt3: bigint
   let wallets: AccountWithSecretKey[]
-  let contractService: ContractService
+  let contractService: any
   let obsidionAccount: ObsidionAccount
   let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
   let obsidionPaymentMethod: SponsoredFeePaymentMethod
@@ -198,7 +200,7 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
     ).getAccount()
 
     // Setup contract service
-    contractService = await getContractService(aztecWallet)
+    contractService = await getContractService(aztecWallet as any)
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
@@ -211,20 +213,20 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
 
     // Initialize EmailRegistryServer for contract deployment and Google key management
     emailRegistryServer = new EmailRegistryServer(
-      adminWallet,
+      adminWallet as any,
       adminDeployer,
-      BACKEND_URL,
       networkID.toString(),
+      contractService,
     )
-
-    // Initialize EmailRegistryService for contract deployment and Google key management
-
 
     // Deploy and initialize email registry
     emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(GOOGLE_CLIENT_ID)
     emailRegistryAddress = emailRegistryContract.address
     console.log("Deployed email registry at:", emailRegistryAddress.toString())
 
+    // Update Google public keys using the service
+    const jwkSyncService = new JWKSyncService(emailRegistryServer)
+    await jwkSyncService.syncJwkKeys()
 
     emailRegistryService = new EmailRegistryService(
       aztecWallet,
@@ -327,13 +329,13 @@ describe("EmailRegistryContract with ObsidionAccountWalletWithKey", () => {
 
   it("should validate JWT ID with obsidion account", async () => {
     // First verify the JWT ID exists in the contract
-    const jwkId = Fr.fromString(processedJwt.jwk_id)
+    const jwkId = processedJwt.jwk_id
     const isValid = await emailRegistryServer.simulatePublicIsValidJwk(jwkId)
 
     // If not valid, update the contract to add the JWT ID
     if (!isValid) {
       console.log("JWT ID not valid, updating contract...")
-      await emailRegistryServer.updateContractJWK_ID(false)
+      await emailRegistryServer.addJWK(jwkId)
 
       // Check again after update
       const isNowValid = await emailRegistryServer.simulatePublicIsValidJwk(jwkId)

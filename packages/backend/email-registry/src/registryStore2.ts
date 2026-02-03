@@ -1,6 +1,5 @@
 import { eq, and } from "drizzle-orm"
 import { Result, ok, err } from "neverthrow"
-import { z } from "zod"
 import { db } from "./db/index.js"
 import { jwkIds, subHashMappings } from "./db/schema.js"
 import { logger } from "./utils/logger.js"

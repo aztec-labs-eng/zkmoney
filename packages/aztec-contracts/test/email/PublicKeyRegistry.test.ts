@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import path from "path"
-import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
+import { PublicKey, PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
 import {
   loadKeyPairs,
   generateJwks,
@@ -55,7 +55,7 @@ describe("PublicKeyRegistry", () => {
   describe("getPublicKeys", () => {
     it("should return keys with correct limbs array lengths", async () => {
       const keys = await registry.getPublicKeys()
-      const firstKey = keys[0]
+      const firstKey = (keys as PublicKey[])[0]
 
       // using RSA-2048
       // bnToLimbStrArray splits into 120-bit limbs
@@ -97,7 +97,7 @@ describe("PublicKeyRegistry", () => {
   describe("deriveJwkId", () => {
     it("should derive jwk_id from public key components", async () => {
       const keys = await registry.getPublicKeys()
-      const firstKey = keys[0]
+      const firstKey = (keys as PublicKey[])[0]
 
       // Derive jwk_id from the key's n and e
       const nBytes = Base64.toBytes(firstKey.n)
@@ -105,15 +105,14 @@ describe("PublicKeyRegistry", () => {
       const {jwk_id} = await registry.deriveJwkIdandLimbs(nBytes, eBytes)
 
       expect(jwk_id).toBeDefined()
-      expect(jwk_id).toMatch(/^0x[0-9a-f]{64}$/)
-      expect(typeof jwk_id).toBe("string")
+      expect(typeof jwk_id).toBe("bigint")
     })
 
     it("should produce different jwk_ids for different inputs", async () => {
       const keys = await registry.getPublicKeys()
 
-      const key1 = keys[0]
-      const key2 = keys[1]
+      const key1 = (keys as PublicKey[])[0]
+      const key2 = (keys as PublicKey[])[1]
 
       const {jwk_id: jwkId1} = await registry.deriveJwkIdandLimbs(
         Base64.toBytes(key1.n),
@@ -165,7 +164,7 @@ describe("PublicKeyRegistry - Real Google API Integration", () => {
   })
 
   it("should fetch real public keys from Google's JWKS endpoint", async () => {
-    const keys = await realRegistry.getPublicKeys()
+    const keys = (await realRegistry.getPublicKeys()) as PublicKey[]
 
     expect(keys).toBeDefined()
     expect(Array.isArray(keys)).toBe(true)
@@ -180,19 +179,19 @@ describe("PublicKeyRegistry - Real Google API Integration", () => {
     expect(firstKey.limbs.public_key_limbs).toHaveLength(18)
     expect(firstKey.limbs.public_key_redc_limbs).toHaveLength(18)
     expect(firstKey).toHaveProperty("jwk_id")
-    expect(firstKey.jwk_id).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(typeof firstKey.jwk_id).toBe("bigint")
   })
 
   it("should derive valid jwk_id from real Google public keys", async () => {
     const keys = await realRegistry.getPublicKeys()
-    const firstKey = keys[0]
+    const firstKey = (keys as PublicKey[])[0]
 
     const nBytes = Base64.toBytes(firstKey.n)
     const eBytes = Base64.toBytes(firstKey.e)
     const {jwk_id} = await realRegistry.deriveJwkIdandLimbs(nBytes, eBytes)
 
     expect(jwk_id).toBeDefined()
-    expect(jwk_id).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(typeof jwk_id).toBe("bigint")
     expect(firstKey.limbs.public_key_limbs).toBeDefined()
     expect(firstKey.limbs.public_key_redc_limbs).toBeDefined()
   })

@@ -1,9 +1,9 @@
 // This class is all of the methods needed for email registry that we dont want exposed to the client.
 
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { processAud, EmailRegistryContract, ContractService, ObsidionWallet, ObsidionWalletTest, DEFAULT_CONTRACTS, TESTNET_TIMEOUT } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { ContractService, DEFAULT_CONTRACTS, EmailRegistryContract, ObsidionWallet, ObsidionWalletTest, processAud, TESTNET_TIMEOUT } from "../../../../aztec-contracts/src"
 
 // This will include the admin functions, such as deployment, updating the contract, adding and removing JWKs / AUDs.
 
@@ -217,12 +217,6 @@ export class EmailRegistryServer {
     // Deploy the contract
     const emailRegistry = await this.deployEmailRegistry(options)
     this.emailRegistryAddress = emailRegistry.address
-
-    // Initialize with Google keys
-    console.log("Adding JWT keys to contract...")
-
-    // TODO: now handled by the sync service
-    // await this.updateContractJWK_ID(true, options)
 
     // Add audience
     console.log("Adding audience to contract...")
