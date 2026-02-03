@@ -79,7 +79,7 @@ class RegistryStore2 {
   }
 
   static async removeJwkId(
-    jwkId: string,
+    jwkId: bigint,
     networkId: string,
   ): Promise<Result<void, RegistryStoreError>> {
     // Validate inputs

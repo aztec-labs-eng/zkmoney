@@ -38,7 +38,12 @@ router.get("/get-jwk/:networkId", async (req, res) => {
 
     const jwkIds = jwkIdsResult.value
     logger.log("Successfully got JWK IDs:", jwkIds)
-    res.json({ success: true, jwkIds })
+    // Convert BigInt to string for JSON serialization
+    const serializedJwkIds = jwkIds.map((jwk) => ({
+      id: jwk.id.toString(),
+      lastUpdated: jwk.lastUpdated,
+    }))
+    res.json({ success: true, jwkIds: serializedJwkIds })
 
 })
 

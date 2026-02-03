@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import RegistryStore from "../registryStore"
 import * as fs from "fs"
-import * as path from "path"
-import { ok } from "neverthrow"
 
 // Mock fs and logger
 vi.mock("fs")
