@@ -93,14 +93,51 @@ This design introduces **gatekeeping risk**:
 
 ---
 
-## 4. Components
+## 4. Scope clarifications: incoming notes + token notes
 
-### 4.1 Mobile app (Obsidion)
+### 4.1 Token notes are OUT OF SCOPE for this migration design
+
+- **Token note migrations (L1-backed via portal)** are **not covered** by this commitment-root
+  approach.
+- Token migration is expected to be handled via a **separate token-portal/L1-anchored path**,
+  potentially including the App Attest + backend gating idea discussed for withdrawals.
+
+### 4.2 Incoming note concern (updated)
+
+Earlier we flagged that “incoming notes” are tricky because a rogue client could send poisoned notes
+to a user.
+
+**Updated position:**
+
+- For the majority of the **non-token private A-states** we plan to migrate (e.g., module notes,
+  signing key notes, account initialization notes), **notes are not expected to be created by third
+  parties**. They are “internal-only” notes created by our own account/app flows.  
+  → This makes the “poisoned incoming note” issue **mostly not applicable** for those note types.
+
+**Exception: `pay-to-email`**
+
+- `pay-to-email` is special and **likely involves third-party initiated flows and/or token-note
+  interactions**.
+- This makes it the one place where “incoming notes” could be real, and where the migration approach
+  becomes ambiguous:
+  - Can/should `pay-to-email` state be migrated under this commitment-root scheme?
+  - Or should it be migrated under the **token-portal App Attest / L1-anchored** model (since it
+    ultimately moves value)?
+  - Or does it require a new hybrid model (e.g., recipient acceptance, staged settlement, or
+    portal-based reissuance)?
+- **Decision:** mark `pay-to-email` migration as a **separate brainstorming track** / explicit TODO
+  (see §12).
+
+---
+
+## 5. Components
+
+### 5.1 Mobile app (Obsidion)
 
 - Produces App Attest assertions bound to a request payload.
 - Maintains a local view of user notes (PXE/local DB) to help compute/verify commitment updates.
 
-### 4.2 Backend
+### 5.2 Backend
 
 - Verifies App Attest assertions.
 - Tracks state changes and maintains a **per-user state commitment**.
@@ -108,7 +145,7 @@ This design introduces **gatekeeping risk**:
 - Publishes `root_epoch` to the new rollup Migration contract.
 - Optionally publishes a transparency log / anchors roots to L1 for auditability.
 
-### 4.3 Migration contract (Rollup B)
+### 5.3 Migration contract (Rollup B)
 
 - Stores one or more published `root_epoch` values.
 - Verifies:
@@ -119,41 +156,36 @@ This design introduces **gatekeeping risk**:
   - migration nullifier uniqueness,
 - Mints migrated notes/state on B.
 
-### 4.4 Root relay / registry (Rollup B)
+### 5.4 Root relay / registry (Rollup B)
 
 - Receives old rollup roots via L1↔L2 messaging (existing Aztec mechanism / registry).
 - Migration contract queries it to validate storage proofs against old roots.
 
 ---
 
-## 5. Data model
+## 6. Data model
 
-### 5.1 User identity key (migration key)
+### 6.1 User identity key (migration key)
 
 - We bind migration authorization to a stable public key `pk_user`.
 - Proposed: use **address tagging key** as migration key (per Mike: not used elsewhere currently).
 - The user proves knowledge of its secret key at claim time.
 
-### 5.2 Per-user state commitment
+### 6.2 Per-user state commitment
 
 - `state_commitment_u = Commit( S_u )`
 - `S_u` = canonical representation of all migratable states belonging to user _for whitelisted
   contracts_.
 - Canonicalization details are **TBD**, but must cover:
-  - incoming notes (even if user does not initiate an action),
+  - incoming notes **only where applicable** (see §4.2),
   - some nullified/spent notes depending on state type (TBD),
   - optional public state (C) inclusion (TBD).
 
-### 5.3 Leaf format
+### 6.3 Leaf format
 
 - `leaf_u = H( pk_user || state_commitment_u )`
 
-This gives:
-
-- key ownership check (prove you know secret for `pk_user`),
-- a stable binding between “who you are” and “what state set you’re allowed to migrate.”
-
-### 5.4 Epoch root
+### 6.4 Epoch root
 
 - At epoch `E`, backend publishes:
   - `root_E = MerkleRoot( { leaf_u } )`
@@ -161,18 +193,14 @@ This gives:
 
 ---
 
-## 6. Scope: contracts and state types
+## 7. Scope: contracts and state types (current inventory)
 
-We define a **whitelist of contracts** and per-contract state items to include in commitments /
-migration.
-
-### 6.1 State type classification
+### 7.1 State type classification
 
 - **A. Private, user-owned** (primary)
-- **C. Public, user-owned** (TBD: might be included; public state can still be corrupted by
-  soundness bugs)
+- **C. Public, user-owned** (TBD: public can still be corrupted by soundness bugs)
 
-### 6.2 Current inventory (from team)
+### 7.2 Current inventory (from team)
 
 #### Account contract
 
@@ -192,7 +220,7 @@ migration.
 
 #### Pay-to-email
 
-- send_to_email_note: A
+- send_to_email_note: A **(SPECIAL / TODO — see §12)**
 
 #### Auth module
 
@@ -211,15 +239,13 @@ migration.
 #### Token bridge
 
 - config: D (not migrated via this mechanism)
-
-> **Note:** D (admin/config) is not migrated through per-user state commitments; it lives in config
-> and is redeployed/initialized separately.
+- **token notes:** out of scope for this approach (§4.1)
 
 ---
 
-## 7. Flow: steady-state operation (Rollup A)
+## 8. Flow: steady-state operation (Rollup A)
 
-### 7.1 App Attest gating
+### 8.1 App Attest gating
 
 For any user-initiated on-chain action from Obsidion:
 
@@ -227,19 +253,16 @@ For any user-initiated on-chain action from Obsidion:
 2. Backend verifies App Attest (Apple chain + SE signature) and payload binding.
 3. Backend only updates the user’s commitment if the action is App-Attested.
 
-### 7.2 Commitment updates
+### 8.2 Commitment updates
 
 Backend maintains `state_commitment_u` by observing state transitions affecting user:
 
 - Outgoing (user spends notes)
-- Incoming (user receives notes)
+- Incoming notes: **generally not applicable for internal-only non-token notes**, but may apply for
+  `pay-to-email` and any future modules that allow third-party sends (TBD)
 - Changes in included public mappings (TBD)
 
-**Important correction:** commitment must account for **incoming notes** and state changes not
-initiated by user. PXE/local DB should have notes; backend must be able to incorporate them. Public
-state tracking remains TBD.
-
-### 7.3 Canonicalization (TBD)
+### 8.3 Canonicalization (TBD)
 
 We must define:
 
@@ -249,20 +272,20 @@ We must define:
 
 ---
 
-## 8. Migration preparation (between A → B)
+## 9. Migration preparation (between A → B)
 
-### 8.1 Freeze UX
+### 9.1 Freeze UX
 
 - Freeze the UI for new state transitions at a chosen migration cutoff moment (policy-level).
 - Continue to allow users to execute the migration flow.
 
-### 8.2 Publish migration root
+### 9.2 Publish migration root
 
 Backend builds Merkle tree for epoch `E_migrate`:
 
 - `root_migrate = MerkleRoot( leaf_u )` Then publishes it to the Migration contract on Rollup B.
 
-### 8.3 Root relay availability
+### 9.3 Root relay availability
 
 Ensure Rollup B has access to:
 
@@ -271,9 +294,9 @@ Ensure Rollup B has access to:
 
 ---
 
-## 9. Flow: user migration transaction (on Rollup B)
+## 10. Flow: user migration transaction (on Rollup B)
 
-### 9.1 Inputs
+### 10.1 Inputs
 
 User submits to Migration contract:
 
@@ -286,175 +309,83 @@ User submits to Migration contract:
   - nullifier status proof (spent/unspent as required)
 - Migration nullifier (or derivation inputs)
 
-### 9.2 On-chain checks (Migration contract)
+### 10.2 On-chain checks (Migration contract)
 
-1. **Root check**
-
-   - `root_migrate` is registered for epoch `E_migrate`.
-
-2. **Leaf inclusion**
-
-   - verify Merkle proof for `leaf_u = H(pk_user, state_commitment_u)`.
-
-3. **Key ownership**
-
-   - verify user knows secret for `pk_user` (ideally ZK, so `pk_user` not linkable beyond what’s
-     already public).
-
-4. **App Attest verification (NEW REQUIREMENT)**
-
-   - verify App Attest attestation/assertion on-chain.
-   - payload must commit to:
-     - `root_migrate`, epoch `E_migrate`
-     - `pk_user` (or leaf hash)
-     - list hash of notes being migrated (to prevent substitution)
-     - nonce/expiry
-   - **TBD:** cost/feasibility of verifying App Attest in Noir/on-chain; may require optimized
-     verification or alternate attestation format.
-
-5. **Old-rollup storage proofs**
-
-   - For each note migrated:
-     - verify inclusion in old note tree under a trusted old root,
-     - verify nullifier/spent status consistent with migration rules for that state type.
-
-6. **Migration nullifier**
-
-   - compute and record a migration nullifier to prevent double migration:
-     - `mig_null = H(domain, pk_user, epoch, optional note_hashes...)`
-   - revert if already used.
-
-7. **Issue/mint state on Rollup B**
-   - mint corresponding notes / public state updates on B.
-
-> **Critical TODO:** note issuance/minting logic is not well brainstormed yet and must be treated as
-> one of the top design risks.
+1. Root registered
+2. Leaf inclusion
+3. Key ownership
+4. **App Attest verification**
+   - payload commits to root/epoch + pk_user + note-list hash + nonce/expiry
+5. Old-rollup storage proofs
+6. Migration nullifier uniqueness
+7. Mint migrated state on Rollup B (**TOP TODO: issuance logic**)
 
 ---
 
-## 10. Hard problems / risks
-
-### 10.1 Note issuance logic on Rollup B (TOP TODO)
-
-We must specify:
-
-- how each whitelisted contract’s states are recreated,
-- how to batch minting efficiently,
-- how to avoid creating malformed or inconsistent state bundles,
-- how to handle state types that require nullified/spent history.
-
-### 10.2 Canonical “all notes belonging to user” definition (TBD)
-
-- Contract whitelist: **defined**
-- Ordering/canonicalization: **TBD**
-- Spent/nullified inclusion rules: **TBD, state-type-dependent**
-- Public state inclusion: **TBD** (public can still be corrupted; might need separate handling)
-
-### 10.3 Completeness (incoming notes)
-
-Incoming notes must be included; PXE/local DB should contain them, but:
-
-- backend must reconcile and update commitments reliably.
-
-### 10.4 Reorg/finality & timing (TBD)
-
-- When do we consider a commitment “final”?
-- If L1/L2 reorg happens, do we roll back commitments?
-- What is the migration cutoff policy?
-
-### 10.5 Backend wrong / disputes (BIG ISSUE)
-
-If backend publishes a wrong leaf/root:
-
-- user migration fails,
-- and resolution can become manual (custodial-like experience).
-
-We need a dispute strategy that does not destroy privacy:
-
-- transparency receipts,
-- append-only logs,
-- proof-of-inclusion receipts delivered to users,
-- possibly publishing roots to L1 as public checkpoints.
-
-### 10.6 Worst-case soundness poisons checkpoints
-
-If we detect catastrophic soundness:
-
-- we do **not** use this migration flow,
-- we do **not** deploy/enable migration contract on B,
-- and we assume the old rollup state is untrustworthy to migrate.
-
----
-
-## 11. Strengthening measures (incorporating “make it more solid”)
+## 11. Strengthening measures (make it more solid)
 
 ### 11.1 Append-only transparency log for roots
 
 - Backend publishes `root_E` in an append-only log.
-- Users can fetch a **receipt**: Merkle proof that their `leaf_u` was included at epoch `E`.
+- Users can fetch a receipt: Merkle proof of their leaf inclusion at epoch `E`.
 
 ### 11.2 Optional L1 anchoring
 
-- Periodically anchor `root_E` to L1 (minimal data: epoch + root hash).
-- This improves accountability (backend can’t silently rewrite history without leaving traces).
+- Periodically anchor `root_E` to L1 (epoch + root hash).
+- Improves accountability and reduces silent rewrite risk.
 
 ### 11.3 Epoch-based checkpointing
 
-Instead of updating the migration root continuously:
-
-- define discrete epochs (e.g., daily, per N blocks). Benefits:
-- reduces linkability/timing side-channels,
-- reduces operational complexity,
-- produces a cleaner snapshot for migration.
+- Discrete epochs reduce linkability and complexity and produce cleaner snapshots.
 
 ### 11.4 Leaf binding strategy
 
-Use:
-
-- `leaf_u = H(pk_user, state_commitment_u)` and bind all migration requests to `pk_user` + epoch +
-  note list hash.
-
-Avoid a second “Merkle root of pubkeys” unless we need rotation/recovery semantics.
+- `leaf_u = H(pk_user, state_commitment_u)`
+- Avoid separate pubkey tree unless needed for rotation/recovery.
 
 ---
 
-## 12. Open questions / TODO list
+## 12. Open questions / TODO list (updated)
 
 ### Core TODOs
 
 - **(P0)** Define issuance/minting logic on Rollup B per whitelisted state item.
 - **(P0)** Define canonicalization of `S_u` (ordering, spent inclusion rules, state-type mappings).
-- **(P0)** Confirm feasibility/cost of **on-chain App Attest verification** in the Migration
-  contract.
-- **(P1)** Define dispute / correction mechanism when backend root is wrong.
-- **(P1)** Define epoch policy and finality handling (reorg strategy).
-- **(P2)** Decide scope for public user-owned state (C): include in commitment vs migrate
-  separately.
-- **(P2)** Define key rotation / recovery implications for `pk_user` (address tagging key).
+- **(P0)** Confirm feasibility/cost of on-chain App Attest verification in the Migration contract.
 
-### Safety / policy TODOs
+### Pay-to-email (SPECIAL / P0–P1)
 
-- Define what “soundness bug detected” means operationally and how we disable migration contract
-  deployment.
-- Define “freeze UI” policy and acceptable user actions during migration window.
+`pay-to-email` likely touches token flows and/or third-party initiated “incoming” state. We must
+decide whether it should:
+
+- be excluded from this migration mechanism entirely, and handled by the **token portal /
+  L1-anchored** migration path, or
+- be split into two parts:
+  - non-token metadata migrated here,
+  - value settlement handled via portal path, or
+- adopt a hybrid scheme (recipient acceptance, staged settlement, etc.)
+
+**Action:** dedicated brainstorming and design decision for `pay-to-email` migration.
+
+### Other TODOs
+
+- **(P1)** Dispute/correction mechanism when backend root is wrong.
+- **(P1)** Epoch policy + finality / reorg strategy.
+- **(P2)** Public user-owned state (C): include in commitment vs migrate separately (still TBD;
+  public can be corrupted too).
+- **(P2)** Key rotation / recovery implications for `pk_user`.
 
 ---
 
-## 13. Summary (why this is our best idea _right now_)
+## 13. Summary
 
 This approach is framed as:
 
-- **Most trustless and soundness-bug resistant approach we can think of rn**, within realistic
-  constraints.
-- Strongly reduces **rogue-client** attack surfaces by requiring App Attest and binding migration to
-  an Obsidion-controlled update path.
-- Preserves privacy better than full backend ledgering by storing **commitments/hashes**, not raw
-  balances or plaintext note contents (though linkability risks remain).
-- Avoids relying on rollup governance modes; uses a simpler “publish root + prove inclusion + prove
-  storage + attestation” workflow.
-
-Main risks:
-
-- backend correctness and censorship power,
-- on-chain App Attest verification cost,
-- hardest part: robust issuance/minting + canonicalization.
+- **Most trustless and soundness-bug resistant approach we can think of rn** (short of full L1
+  anchoring everywhere).
+- Strongly reduces rogue-client attack surfaces via App Attest + backend-root inclusion.
+- Privacy-preserving relative to backend-ledgering: store commitments/hashes, not raw values (but
+  consider linkability).
+- Main risks: backend correctness + censorship, App Attest on-chain cost, issuance/canonicalization
+  complexity.
+- `pay-to-email` is the primary tricky exception and needs focused design.
