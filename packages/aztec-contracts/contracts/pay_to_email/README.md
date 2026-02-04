@@ -5,7 +5,9 @@
 - no more deployment but singleton
   - constructor takes configs, e.g. admin, email registry address, min/max claim delay, min/max
     claim window
+  - admin needed for upcoming upgdarability functionality too.
 - deposit / claim / refund
+  - needs authwit, but not complext as it doesn't come with deployment anymore.
 - mapping ( deposit id => pay to email note )
 - just escrow
   - this contract holds its own pubkeys for encryption
@@ -24,3 +26,10 @@
   - public enquque_incognito can hide sender (this paytoemail contract in thsi case)
 - have PayToEmail service extends ServiceContractBase
 - privately_check_timestamp_range instead of privately_check_timestamp ( needs PR )
+- pay to email id is not collision resistant yet. needs index or sort.
+
+## concern
+
+- gate count. more enqueued public calls, not deployment but authwit check.
+- not sure if there is really no need not to include sender until tested
+- just need non-small refactors in ts.
