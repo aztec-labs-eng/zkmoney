@@ -186,12 +186,23 @@ sequenceDiagram
 
   - **Pros**: requires an explicit user exit; L1 outflow is still gated (backend proof), so L2 bugs
     alone shouldn’t drain collateral.
-  - **Cons**: backend can still censor (deny packages); relayer liveness matters; more moving parts.
+  - **Cons**:
+    - backend can still censor (deny packages); relayer liveness matters; more moving parts.
+    - **availability/asset risk**: if a user forgets they have funds on the old rollup and comes
+      back later to migrate, but the **old rollup is no longer producing blocks** (no sequencers),
+      then the user may be unable to get their `exit_to_l1_*` transaction included, and funds can
+      become stuck until someone runs infrastructure to progress the old rollup (Obsidion, the user,
+      or another party willing to recover those funds).
 
 - **Centralized**
   - **Pros**: simplest cutover mechanics; minimizes user-facing failure modes.
-  - **Cons**: backend becomes the balance authority; mistakes or compromise can mis-issue balances
-    (even if collateral itself is not drained).
+  - **Cons**:
+    - backend becomes the balance authority; mistakes or compromise can mis-issue balances (even if
+      collateral itself is not drained).
+    - **re-issuance cost/time**: the operator must re-issue notes for potentially many users. This
+      can be made cheaper by **consolidating representation** (e.g., minting 1 note for 1 AztecUSDC
+      rather than re-minting a user’s historical 10 notes that sum to the same value), and by
+      batching, but it is still operationally expensive and can take time.
   - **Known expected failure mode**: temporary “funds stuck” during lockdown.
 
 ### Privacy
@@ -230,6 +241,10 @@ In the centralized approach, users must accept:
     `user_id → new-rollup wallet identity`.
   - Users must trust this mapping isn’t maliciously rebound (unless you add a strong user-held
     cryptographic binding).
+  - Practical note: it appears possible to deterministically compute a user’s Aztec account address
+    from their public keys (given the account contract/class parameters). If Obsidion already stores
+    the user’s public keys, it may be able to compute the new-rollup address without additional user
+    interaction. See [Aztec docs: Keys](https://docs.aztec.network/developers/docs/foundational-topics/accounts/keys).
 
 - **Censorship / availability**
 
@@ -241,6 +256,12 @@ In the centralized approach, users must accept:
 - **Relayer/operator risk (operational, not theft)**
   - Relayer failures can delay re-issuance.
   - Operational mistakes (wrong config, wrong bridge address) can break usability until fixed.
+
+- **New rollup selection (timelock mitigation)**
+  - Even if the ecosystem/governance would eventually point to a new rollup, a practical deployment
+    usually involves a **timelock window**. Obsidion can choose whether to follow the new rollup
+    during that window, which helps mitigate “accidentally follow a bad rollup” risk. This does not
+    remove centralization; it clarifies that following is a deliberate operator decision.
 
 ---
 
