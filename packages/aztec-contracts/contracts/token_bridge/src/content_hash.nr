@@ -43,6 +43,42 @@ pub fn get_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
     sha256_to_field(hash_bytes)
 }
 
+/// Compute the content hash for a withdraw message (L2->L1)
+/// Must match the L1 portal's content hash format:
+///   sha256ToField(abi.encodeWithSignature("withdraw(address,uint256,address)", recipient, amount, caller_on_l1))
+///
+/// For the permissionless "relayer sweep" design (Option A), we commit caller_on_l1 = 0x0.
+///
+/// Layout (100 bytes): selector(4) || recipient(32) || amount(32) || caller_on_l1(32)
+/// selector = keccak256("withdraw(address,uint256,address)")[0:4]
+pub fn get_withdraw_content_hash(recipient: EthAddress, amount: u128) -> Field {
+    let mut hash_bytes: [u8; 100] = [0; 100];
+    let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
+
+    // Selector: keccak256("withdraw(address,uint256,address)")[0:4]
+    // Pre-computed using comptime keccak256
+    let selector = comptime { keccak256::keccak256("withdraw(address,uint256,address)".as_bytes(), 33) };
+
+    for i in 0..4 {
+        hash_bytes[i] = selector[i];
+    }
+
+    // recipient (address) encoded as 32 bytes, right-aligned (last 20 bytes)
+    let recipient_bytes: [u8; 32] = recipient.to_field().to_be_bytes();
+    for i in 0..20 {
+        hash_bytes[4 + 12 + i] = recipient_bytes[12 + i];
+    }
+
+    // amount (uint256) at offset 36
+    for i in 0..32 {
+        hash_bytes[36 + i] = amount_bytes[i];
+    }
+
+    // caller_on_l1 (address) at offset 68 is left as all zeros (caller = 0x0)
+
+    sha256_to_field(hash_bytes)
+}
+
 /// Compute recipient hash with domain separator
 ///
 /// Layout (84 bytes):

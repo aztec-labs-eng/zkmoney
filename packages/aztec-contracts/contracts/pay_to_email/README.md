@@ -27,6 +27,7 @@
 - have PayToEmail service extends ServiceContractBase
 - privately_check_timestamp_range instead of privately_check_timestamp ( needs PR )
 - pay to email id is not collision resistant yet. needs index or sort.
+- support batch-deposits
 
 ## concern
 

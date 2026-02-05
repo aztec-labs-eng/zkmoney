@@ -28,7 +28,9 @@ use dep::aztec::macros::aztec;
 #[aztec]
 pub contract ObsidionTokenBridge {
     use crate::config::Config;
-    use crate::content_hash::{compute_recipient_hash, get_claim_content_hash, CONSTANT_SECRET};
+    use crate::content_hash::{
+        compute_recipient_hash, get_claim_content_hash, get_withdraw_content_hash, CONSTANT_SECRET,
+    };
 
     use dep::aztec::{
         protocol_types::address::{AztecAddress, EthAddress},
@@ -274,5 +276,64 @@ pub contract ObsidionTokenBridge {
 
         // Mint tokens to recipient's public balance
         self.call(Token::at(config.token).mint_to_public(recipient, amount));
+    }
+
+    // =========================================================================
+    // Withdraw (Exit) Functions (L2->L1)
+    // =========================================================================
+
+    /// Burns tokens from the caller and emits an L2->L1 message to the portal.
+    ///
+    /// The emitted message can be consumed by `ObsidionTokenPortal.withdraw(...)` on L1, transferring funds
+    /// from the portal to the given `l1_recipient`.
+    ///
+    /// Option A: permissionless sweep
+    /// - The content hash commits `caller_on_l1 = 0x0`, so ANY relayer can execute the L1 withdrawal
+    ///   without being able to redirect funds.
+    ///
+    /// Requires the caller to approve the bridge to burn tokens on their behalf (AuthWit pattern).
+    #[external("public")]
+    fn exit_to_l1_public(l1_recipient: EthAddress, amount: u128, authwit_nonce: Field) {
+        let config = self.storage.config.read();
+
+        // Send an L2->L1 message to the configured portal
+        let content = get_withdraw_content_hash(l1_recipient, amount);
+        self.context.message_portal(config.portal, content);
+
+        // Burn tokens from caller's public balance
+        self.call(Token::at(config.token).burn_public(
+            self.context.msg_sender().unwrap(),
+            amount,
+            authwit_nonce,
+        ));
+    }
+
+    /// Private variant of exit_to_l1_public.
+    ///
+    /// Uses the same permissionless sweep design (caller_on_l1 = 0x0), but burns from the caller's private balance.
+    /// For mutable config safety, we require the caller to pass (token, portal, l1_chain_id) and enqueue a public
+    /// assertion that they match on-chain config (same pattern as claim_private).
+    #[external("private")]
+    fn exit_to_l1_private(
+        token: AztecAddress,
+        portal: EthAddress,
+        l1_chain_id: Field,
+        l1_recipient: EthAddress,
+        amount: u128,
+        authwit_nonce: Field,
+    ) {
+        // Enqueue config assertion - verifies passed values match actual config
+        self.enqueue_self.assert_config(token, portal, l1_chain_id);
+
+        // Send an L2->L1 message to the portal (verified by enqueue)
+        let content = get_withdraw_content_hash(l1_recipient, amount);
+        self.context.message_portal(portal, content);
+
+        // Burn tokens from caller's private balance
+        self.call(Token::at(token).burn_private(
+            self.context.msg_sender().unwrap(),
+            amount,
+            authwit_nonce,
+        ));
     }
 }

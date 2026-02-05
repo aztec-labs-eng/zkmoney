@@ -18,6 +18,25 @@ interface IObsidionTokenPortal {
     function depositToAztec(bytes32 recipientHash, uint256 amount) external returns (bytes32 key, uint256 index);
 
     /**
+     * @notice Withdraw tokens from the portal to an L1 recipient
+     * @dev Consumes an L2->L1 outbox message emitted by the L2 bridge.
+     * @param recipient The L1 recipient address
+     * @param amount The amount to withdraw
+     * @param withCaller Whether to bind msg.sender as the expected L1 caller (otherwise caller=address(0))
+     * @param checkpointNumber The checkpoint number containing the message
+     * @param leafIndex The leaf index of the message
+     * @param path The merkle proof path
+     */
+    function withdraw(
+        address recipient,
+        uint256 amount,
+        bool withCaller,
+        uint256 checkpointNumber,
+        uint256 leafIndex,
+        bytes32[] calldata path
+    ) external;
+
+    /**
      * @notice Get the underlying ERC20 token
      * @return The ERC20 token contract
      */

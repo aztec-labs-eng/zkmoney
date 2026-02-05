@@ -150,8 +150,7 @@ contract PayToEmail {
             email_hash,
             amount,
             token,
-            sender,
-            owner: self.address,
+            senderHash: sender.to_field(),
             from_claimable,
             until_claimable,
         };

@@ -16,8 +16,8 @@ pub struct PayToEmailNote {
     pub emailhash: Field,
     pub amount: u128,
     pub token: AztecAddress,
-    pub sender: AztecAddress,
-    pub owner: AztecAddress,
+    pub senderHash: AztecAddress,
+    // pub owner: AztecAddress,
 
     /// Claim window start (inclusive).
     pub from_claimable: u64,
