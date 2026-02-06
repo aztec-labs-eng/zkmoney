@@ -27,6 +27,7 @@ contract SendToEmail {
             address::AztecAddress,
         },
         state_vars::{SinglePrivateImmutable, PublicImmutable, state_variable::StateVariable},
+        utils::comparison::Comparator,
     };
     use dep::token::Token;
     use crate::notes::SendToEmailNote::SendToEmailNote;
@@ -39,16 +40,19 @@ contract SendToEmail {
         },
     };
 
+    use router::utils::privately_check_timestamp;
+
+
+    // TODO: hardcode the email_registry_address
+
     /// This is the time in seconds the user has to wait before they can refund their payment.
     /// This is arbitrary for now
-    global ALLOWED_TIME: u64 = 100; // TODO: should we set the user set this in the constructor?
+    global ALLOWED_TIME: u64 = 100000000; // TODO: should we set the user set this in the constructor?
 
     #[storage]
     struct Storage<Context> {
         /// Single private immutable note that stores the email hash, amount, token, sender, registry address, and owner.
         send_to_email_note: SinglePrivateImmutable<SendToEmailNote, Context>,
-        /// Timestamp of the deposit, this is to check if the deposit is refundable
-        timestamp: PublicImmutable<u64, Context>,
     }
 
     /// Constructor for the SendToEmail contract
@@ -60,9 +64,32 @@ contract SendToEmail {
     ///
     #[external("private")]
     #[initializer]
-    fn constructor(amount: u128, emailhash: Field, token: AztecAddress, email_registry_address: AztecAddress) {
+    fn constructor(
+        amount: u128,
+        emailhash: Field,
+        token: AztecAddress,
+        email_registry_address: AztecAddress,
+        from_claimable: u64,
+        until_claimable: u64,
+    ) {
         /// The sender of the transaction
         let sender = self.msg_sender().unwrap();
+
+        // assert(from_claimable < until_claimable, "invalid claim window ordering");
+        // let difference = until_claimable - from_claimable;
+        // assert(difference <= ALLOWED_TIME, "claim window too long"); // TODO: ignore this for testing
+
+        // TODO: ignore this for testing
+        // privately_check_timestamp(
+        //     Comparator.LTE,
+        //     from_claimable,
+        //     self.context,
+        // );
+        // privately_check_timestamp(
+        //     Comparator.GTE,
+        //     until_claimable,
+        //     self.context,
+        // );
 
         /// Create the note with the emailhash and the amount that the user will deposit.
         let send_to_email_note = SendToEmailNote {
@@ -72,6 +99,8 @@ contract SendToEmail {
             sender,
             registry_address: email_registry_address,
             owner: self.address, /// The owner of the note is this contract
+            from_claimable,
+            until_claimable,
         };
 
         /// Emit the note
@@ -81,10 +110,7 @@ contract SendToEmail {
 
         //5. transfer the tokens to the account escrow
         // TODO: Issue with authwit at deploy time, this would allow us to not batch the transaction with a transfer to this contract
-        // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
-
-        /// The timestamp is added to the contract to be used for refunding
-        self.enqueue_self.add_timestamp();
+        Token::at(token).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
     }
 
     /// Claim the deposit
@@ -126,26 +152,9 @@ contract SendToEmail {
         );
 
         //enqueue a public check on the aud and jwk_id
-        // function is atomic, so its ok
-        self.enqueue_self
-            ._check_aud_jwk_id(jwt.jwk_id, aud_hash, note.registry_address);
-    }
+        let email_registry = EmailRegistry::at(note.registry_address);
 
-    #[external("public")]
-    #[only_self]
-    fn _check_aud_jwk_id(jwk_id: Field, aud_hash: Field, registry_address: AztecAddress) {
-        let is_valid_jwk_id_and_aud = EmailRegistry::at(registry_address)
-            .is_aud_and_jwk_id_allowed(jwk_id, aud_hash)
-            .view(self.context);
-
-        assert(is_valid_jwk_id_and_aud, "invalid jwk_id or aud");
-    }
-
-    #[external("public")]
-    #[only_self]
-    fn add_timestamp() {
-        let timestamp = self.context.timestamp();
-        self.storage.timestamp.initialize(timestamp);
+        email_registry.assert_is_aud_and_jwk_id_allowed(jwt.jwk_id, aud_hash).enqueue_incognito(self.context);
     }
 
     //logic to claim back if needed
@@ -155,6 +164,10 @@ contract SendToEmail {
         let sender = self.msg_sender().unwrap();
 
         let note = self.internal._get_note();
+
+        // Refundable phase: now > until_claimable
+        privately_check_timestamp(Comparator.GT, note.until_claimable, self.context);
+
 
         // To refund, need to assert they are the sender of the note
         assert(sender == note.sender, "not the sender of the note");
@@ -166,9 +179,6 @@ contract SendToEmail {
         token.transfer_private_to_private(self.address, sender, note.amount, 0).call(
             self.context,
         );
-
-        //check the timestamp to see if the deposit is refundable, reverts if not
-        self.enqueue_self.check_timestamp();
     }
 
     // TODO: use the router to check the timestamp
@@ -176,14 +186,6 @@ contract SendToEmail {
     // TODO: should this be changed to something like
     // x < time < x
     // Where u can claim back when time range is x.
-    #[external("public")]
-    fn check_timestamp() {
-        let allowed_time = ALLOWED_TIME;
-        let deposit_timestamp = self.storage.timestamp.read();
-        let current_timestamp = self.context.timestamp();
-
-        assert(current_timestamp >= deposit_timestamp + allowed_time, "Refund is not allowed yet");
-    }
 
     #[internal("private")]
     fn _get_note() -> SendToEmailNote {

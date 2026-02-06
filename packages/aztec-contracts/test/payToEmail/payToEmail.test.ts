@@ -2,7 +2,7 @@
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { EmailRegistryContract, sendEmptyTxs, TokenService, Visibility } from "../../src"
+import { EmailRegistryContract, MethodOptions, sendEmptyTxs, TokenService, Visibility } from "../../src"
 import {
   setupTest,
   restoreFetch,
@@ -167,7 +167,10 @@ describe("Pay to Email", () => {
   })
 
   it("just deploys escrow contract", async () => {
-    const payToEmailContractResult = await paytoEmailService.initializePayToEmailAccount(deployerAccount)
+    const options: MethodOptions = {
+      profile: true,
+    }
+    const payToEmailContractResult = await paytoEmailService.initializePayToEmailAccount(deployerAccount, options )
 
     console.log("payToEmailContract", payToEmailContractResult)
   })
@@ -206,12 +209,17 @@ describe("Pay to Email", () => {
       expect(newBalance).toBeGreaterThan(requiredAmount)
     }
 
+    const from_claimable = Math.floor(Date.now() / 1000)
+    const until_claimable = Math.floor(Date.now() / 1000) + 90 // 90 seconds
+
     try {
       const payToEmailContract = await paytoEmailService.createPayToEmail(
         "johnny@obsidion.xyz",
         sendAmount,
         asset,
-        { profile },
+        from_claimable,
+        until_claimable,
+        { profile: true },
       )
       await payToEmailContract.txPromise
 
@@ -422,11 +430,16 @@ describe("Pay to Email", () => {
       await mint.txPromise
     }
 
+    const from_claimable = Math.floor(Date.now() / 1000) // instant window so we can refund
+    const until_claimable = Math.floor(Date.now() / 1000) + 1
+
     try {
       const payToEmailContract = await paytoEmailService.createPayToEmail(
         "johnny@obsidion.xyz",
         sendAmount,
         asset,
+        from_claimable,
+        until_claimable,
         { profile },
       )
       await payToEmailContract.txPromise

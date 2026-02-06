@@ -13,13 +13,13 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
  * Type-safe interface for contract SendToEmail;
  */
 export class SendToEmailContract extends ContractBase {
-  
+
   private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     super(address, artifact, wallet)
   }
-  
 
-  
+
+
   /**
    * Creates a contract instance.
    * @param address - The deployed contract's address.
@@ -30,11 +30,11 @@ export class SendToEmailContract extends ContractBase {
     return Contract.at(address, artifact, wallet) as SendToEmailContract
   }
 
-  
+
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), name_hash: FieldLike, token: AztecAddressLike, zkpassport_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) {
     return new DeployMethod<SendToEmailContract>(
       PublicKeys.default(),
       wallet,
@@ -50,7 +50,7 @@ export class SendToEmailContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike,
+    artifact: ContractArtifact, amount: (bigint | number), name_hash: FieldLike, token: AztecAddressLike, zkpassport_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number),
   ) {
     return new DeployMethod<SendToEmailContract>(
       publicKeys,
@@ -77,9 +77,9 @@ export class SendToEmailContract extends ContractBase {
       opts.method ?? "constructor",
     )
   }
-  
 
-  
+
+
   /**
    * Returns this contract's artifact.
    */
@@ -93,31 +93,25 @@ export class SendToEmailContract extends ContractBase {
   public static get artifactForPublic(): ContractArtifact {
     return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
   }
-  
 
-  public static get storage(): ContractStorageLayout<'send_to_email_note' | 'timestamp'> {
+
+  public static get storage(): ContractStorageLayout<'zkp_name_note'> {
       return {
-        send_to_email_note: {
+        zkp_name_note: {
       slot: new Fr(1n),
-    },
-timestamp: {
-      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'send_to_email_note' | 'timestamp'>;
+      } as ContractStorageLayout<'zkp_name_note'>;
     }
-    
+
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
-    
-    /** check_timestamp() */
-    check_timestamp: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** claim(jwt: struct) */
-    claim: ((jwt: { header_and_payload: (bigint | number)[], payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(circuitInputs: struct) */
+    claim: ((circuitInputs: { vkeys: { vkey_a: FieldLike[], vkey_b: FieldLike[], vkey_c: FieldLike[], vkey_d: FieldLike[] }, vkey_hashes: { vkey_hash_a: FieldLike, vkey_hash_b: FieldLike, vkey_hash_c: FieldLike, vkey_hash_d: FieldLike }, proofs: { proof_a: FieldLike[], proof_b: FieldLike[], proof_c: FieldLike[], proof_d: FieldLike[] }, public_inputs: { input_a: FieldLike[], input_b: FieldLike[], input_c: FieldLike[], input_d: FieldLike[] } }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** constructor(amount: integer, emailhash: field, token: struct, email_registry_address: struct) */
-    constructor: ((amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor(amount: integer, name_hash: field, token: struct, zkpassport_registry_address: struct, from_claimable: integer, until_claimable: integer) */
+    constructor: ((amount: (bigint | number), name_hash: FieldLike, token: AztecAddressLike, zkpassport_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -132,5 +126,5 @@ timestamp: {
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
-  
+
 }

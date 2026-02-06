@@ -99,14 +99,12 @@ pub contract EmailRegistry {
         self.storage.aud_allowlist.at(aud).read()
     }
 
-    #[view]
     #[external("public")]
-    fn is_aud_and_jwk_id_allowed(jwk_id: Field, aud: Field) -> bool {
+    fn assert_is_aud_and_jwk_id_allowed(jwk_id: Field, aud: Field) {
         let is_valid_jwk_id = self.storage.jwks_allowlist.at(jwk_id).read();
         let is_valid_aud = self.storage.aud_allowlist.at(aud).read();
         assert(is_valid_jwk_id, "invalid jwk_id");
         assert(is_valid_aud, "invalid aud");
-        true
     }
 
     //--------------------------ADD_EMAIL--------------------------

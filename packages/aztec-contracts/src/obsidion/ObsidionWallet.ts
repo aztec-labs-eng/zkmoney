@@ -89,6 +89,7 @@ export class ObsidionWallet extends BaseWallet {
     return this.authenticatorServices.get(type)
   }
 
+
   /**
    * Register a recovery module service for a specific recovery type.
    * Recovery services are opt-in and not required for normal account usage.
@@ -271,18 +272,18 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<SendInteractionOptions> {
     const contractService = ContractService.getInstance()
     const gas = options?.gasSettings || (await this.getGasSettings())
-  
+
     // Default to sponsored FPC if no payment type specified
     const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
     const contractName = getFPCContractName(paymentType)
     const fpcAddress = await contractService.getContractAddress(contractName)
-  
+
     if (!fpcAddress) {
       throw new Error(`FPC address not found for payment type: ${paymentType}`)
     }
-  
+
     let paymentMethod: FeePaymentMethod
-  
+
     // For sponsored FPC, use ObsidionFeeJuicePaymentMethod
     // This means ObsidionWallet doesn't accept Aztec's SponsoredFPC.
     if (paymentType === FPCPaymentType.SPONSOR_FPC) {
@@ -296,7 +297,7 @@ export class ObsidionWallet extends BaseWallet {
         paymentMethod = new PublicFeePaymentMethod(fpcAddress, from, this, gas)
       }
     }
-  
+
     return {
       from,
       fee: {

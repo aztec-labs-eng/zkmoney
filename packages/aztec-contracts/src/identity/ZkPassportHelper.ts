@@ -1,5 +1,6 @@
 import {
   type ProofResult,
+  type CommittedInputs,
   getProofData,
   getCommitmentFromDSCProof,
   getMerkleRootFromDSCProof,
@@ -16,6 +17,7 @@ import {
 import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
 import { assert } from "ts-essentials"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 const ZKPASSPORT_CONFIG = {
   PROOF_SIZE: 508,
@@ -44,6 +46,7 @@ export type SubCircuitProof = {
   public_inputs: bigint[]
   vkey_hash: bigint
   commitments: bigint[]
+  committed_inputs?: CommittedInputs
 }
 
 /**
@@ -76,7 +79,8 @@ export class ZKPassportHelper {
         `Invalid proof size for circuit ${circuitType}: expected ${this.PROOF_SIZE}, got ${formattedProofData.length}`,
       )
     }
-    if (![2, 5, 3].includes(publicInputs.length)) {
+    // added 7 for the name proofs
+    if (![2, 5, 3, 7].includes(publicInputs.length)) {
       throw new Error(
         `Invalid public inputs size for circuit ${circuitType}: expected 2, 5, or 10, got ${publicInputs.length}`,
       )
@@ -163,6 +167,7 @@ export class ZKPassportHelper {
       this.validateProofOrder(proofs)
 
       // Find proofs by keywords
+      // TODO: this can be replaced by the index
       const { proofA, proofB, proofC, proofD } = this.findProofsByKeywords(proofs)
 
       // Check if all required proofs were found
@@ -301,6 +306,7 @@ export class ZKPassportHelper {
         input_c: formattedProofC.public_inputs,
         input_d: formattedProofD.public_inputs,
       },
+      committed_inputs: formattedProofD.committed_inputs,
     }
   }
 
@@ -361,6 +367,8 @@ export class ZKPassportHelper {
         getNumberOfPublicInputs(proofResult.name!),
       )
 
+      let committedInputs: CommittedInputs | undefined = undefined
+
       const formattedProofData = this.proofToBigIntArray(proofData.proof)
 
       // Get verification key
@@ -385,16 +393,74 @@ export class ZKPassportHelper {
         circuitType,
       )
 
+      if (circuitType === "D" && proofResult.committedInputs && proofResult.name) {
+        committedInputs = proofResult.committedInputs[proofResult.name as keyof typeof proofResult.committedInputs]
+      }
+
       return {
         vkey: fetchedVkey.vkeyFields,
         proof: formattedProofData,
         public_inputs: publicInputs,
         vkey_hash: BigInt(fetchedVkey.vkeyHash),
         commitments: commitments,
+        committed_inputs: committedInputs,
       }
     } catch (error) {
       this.logError(`formatSubCircuit${circuitType}`, error)
       throw new Error(`Failed to format SubCircuit${circuitType}: Invalid or missing data`)
+    }
+  }
+
+  /**
+   * Format a name into MRZ format and generate disclosed bytes with mask
+   * @param firstName - First name to encode
+   * @param lastName - Last name to encode
+   * @param idType - Type of ID document (passport or id_card)
+   * @returns Object containing disclosedBytes, discloseMask, and formatted name
+   */
+  public static formatName(
+    firstName: string,
+    lastName: string,
+    idType: "passport" | "id_card" = "passport", // We will just start with assuming passport
+  ): {
+    disclosedBytes: number[]
+    discloseMask: number[]
+    formattedName: string
+  } {
+    // MRZ format: LASTNAME<<FIRSTNAME
+    // Convert to uppercase and replace spaces with chevrons
+    const formattedLastName = lastName.toUpperCase().replace(/\s+/g, "<")
+    const formattedFirstName = firstName.toUpperCase().replace(/\s+/g, "<")
+    const formattedName = `${formattedLastName}<<${formattedFirstName}`
+
+    // Convert the formatted name to ASCII byte array
+    const nameBytes = Array.from(formattedName).map((char) => char.charCodeAt(0))
+
+    // Determine array size and name position based on ID type
+    const MAX_MRZ_LENGTH = 90 // ID_CARD_MRZ_LENGTH
+    const nameStart = idType === "id_card" ? 60 : 5
+    const nameEnd = idType === "id_card" ? 90 : 44
+    const nameLength = nameEnd - nameStart
+
+    // Initialize disclosed bytes and mask arrays with zeros
+    const disclosedBytes = new Array(MAX_MRZ_LENGTH).fill(0)
+    const discloseMask = new Array(MAX_MRZ_LENGTH).fill(0)
+
+    // Place name bytes in the correct position, pad with zeros if too short
+    // or truncate if too long
+    const bytesToCopy = Math.min(nameBytes.length, nameLength)
+    for (let i = 0; i < bytesToCopy; i++) {
+      disclosedBytes[nameStart + i] = nameBytes[i]
+      discloseMask[nameStart + i] = 1
+    }
+
+    // Pad remaining name field with zeros if name is shorter than field length
+    // (already initialized to 0, mask stays 0 for padding)
+
+    return {
+      disclosedBytes,
+      discloseMask,
+      formattedName,
     }
   }
 
@@ -447,6 +513,8 @@ export class ZKPassportHelper {
 
     return { publicInputs, commitments }
   }
+
+
 
   public static base64ToUint8Array(base64: string): Uint8Array {
     const buffer = Buffer.from(base64, "base64")

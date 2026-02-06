@@ -16,4 +16,6 @@ pub struct SendToEmailNote {
     pub sender: AztecAddress,
     pub registry_address: AztecAddress,
     pub owner: AztecAddress,
+    pub from_claimable: u64,
+    pub until_claimable: u64,
 }

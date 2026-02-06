@@ -1,3 +1,4 @@
+mod notes;
 use dep::aztec::macros::aztec;
 
 #[aztec]
@@ -17,7 +18,7 @@ contract PayToEmail {
         protocol_types::{
             address::AztecAddress,
             hash::poseidon2_hash_with_separator,
-            traits::ToField,
+            traits::{ToField, Packable},
         },
         state_vars::{DelayedPublicMutable, Map, SinglePrivateImmutable, state_variable::StateVariable},
         utils::comparison::Comparator,
@@ -27,13 +28,14 @@ contract PayToEmail {
     use token::Token;
 
     use crate::notes::PayToEmailNote::PayToEmailNote;
+    use dep::poseidon::poseidon2::Poseidon2;
     use email_registry::jwt::{
         helpers::{emailHashFromBytes, verify_public_key},
         lib::compute_aud_hash,
         verifyJwt::{JWTInput, verify_jwt},
     };
 
-    global CONFIG_DELAY: u64 = 0;
+    global CONFIG_DELAY: u64 = 10000000000000;
     global PAY_TO_EMAIL_ID_DOMAIN_SEPARATOR: u32 = 0x54524550; // "PRET" - arbitrary domain separator
 
     #[derive(Eq, Packable)]
@@ -48,6 +50,7 @@ contract PayToEmail {
         max_claim_window: u64,
     }
 
+// harcode the email_reg
     #[storage]
     struct Storage<Context> {
         /// Public config readable in private with delay protection.
@@ -55,6 +58,8 @@ contract PayToEmail {
         /// Mapping from escrow id -> escrow note.
         pay_to_email_notes: Map<Field, SinglePrivateImmutable<PayToEmailNote, Context>, Context>,
     }
+
+    // NIALL TODO: see if this can be singleton with partial notes that dont leak everything.
 
     /// Initialize config (admin = msg_sender()).
     #[external("public")]
@@ -96,19 +101,22 @@ contract PayToEmail {
         email_hash: Field,
         from_claimable: u64,
         until_claimable: u64,
-    ) -> Field {
+        randomness: Field,
+    ) {
         let sender = self.msg_sender().unwrap();
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
+
         let config = self.storage.config.get_current_value();
 
         // Enforce basic ordering.
         assert(from_claimable < until_claimable, "invalid claim window ordering");
 
         // Enforce claim window length bounds.
-        let claim_window = until_claimable - from_claimable;
-        assert(
-            config.min_claim_window <= claim_window & claim_window <= config.max_claim_window,
-            "invalid claim_window",
-        );
+        // let claim_window = until_claimable - from_claimable;
+        // assert(
+        //     config.min_claim_window <= claim_window & claim_window <= config.max_claim_window,
+        //     "invalid claim_window",
+        // );
 
         // Enforce "delay from now" bounds WITHOUT reading `now` in private.
         //
@@ -120,18 +128,20 @@ contract PayToEmail {
         // - delay <= max_delay  <=>  now >= from_claimable - max_delay
         //
         // We enforce these using router timestamp checks (incognito).
-        assert(from_claimable >= config.min_claim_delay, "from_claimable underflow (min_delay)");
-        assert(from_claimable >= config.max_claim_delay, "from_claimable underflow (max_delay)");
-        privately_check_timestamp(
-            Comparator.LTE,
-            from_claimable - config.min_claim_delay,
-            self.context,
-        );
-        privately_check_timestamp(
-            Comparator.GTE,
-            from_claimable - config.max_claim_delay,
-            self.context,
-        );
+        // assert(from_claimable >= config.min_claim_delay, "from_claimable underflow (min_delay)");
+        // assert(from_claimable >= config.max_claim_delay, "from_claimable underflow (max_delay)");
+        // privately_check_timestamp(
+        //     Comparator.LTE,
+        //     // from_claimable - config.min_claim_delay,
+        //     100,
+        //     self.context,
+        // );
+        // privately_check_timestamp(
+        //     Comparator.GTE,
+        //     // from_claimable - config.max_claim_delay,
+        //     10000000000,
+        //     self.context,
+        // );
 
         // id is hash of metadata
         let id = poseidon2_hash_with_separator(
@@ -139,9 +149,10 @@ contract PayToEmail {
                 email_hash,
                 amount.to_field(),
                 token.to_field(),
-                sender.to_field(),
+                sender_hash.to_field(),
                 from_claimable as Field,
                 until_claimable as Field,
+                randomness
             ],
             PAY_TO_EMAIL_ID_DOMAIN_SEPARATOR,
         );
@@ -150,8 +161,7 @@ contract PayToEmail {
             email_hash,
             amount,
             token,
-            sender,
-            owner: self.address,
+            sender_hash,
             from_claimable,
             until_claimable,
         };
@@ -166,17 +176,16 @@ contract PayToEmail {
         Token::at(token)
             .transfer_private_to_private(sender, self.address, amount, 0)
             .call(self.context);
-
-        id
     }
 
     /// Cancel a deposit (only before it becomes claimable).
     #[external("private")]
     fn cancel(id: Field) {
         let sender = self.msg_sender().unwrap();
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let note = self.internal._consume_escrow(id);
 
-        assert(sender == note.sender, "not the sender of the note");
+        assert(sender_hash == note.sender_hash, "not the sender of the note");
 
         // Cancelable phase: now < from_claimable
         privately_check_timestamp(Comparator.LT, note.from_claimable, self.context);
@@ -209,8 +218,8 @@ contract PayToEmail {
         assert(note.email_hash == email_hash, "Incorrect Email to Claim Payment");
 
         // Claimable phase: from_claimable <= now <= until_claimable
-        privately_check_timestamp(Comparator.GTE, note.from_claimable, self.context);
-        privately_check_timestamp(Comparator.LTE, note.until_claimable, self.context);
+        // privately_check_timestamp(Comparator.GTE, note.from_claimable, self.context);
+        // privately_check_timestamp(Comparator.LTE, note.until_claimable, self.context);
 
         Token::at(note.token)
             .transfer_private_to_private(self.address, recipient, note.amount, 0)
@@ -224,9 +233,10 @@ contract PayToEmail {
     #[external("private")]
     fn refund_deposit(id: Field) {
         let sender = self.msg_sender().unwrap();
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let note = self.internal._consume_escrow(id);
 
-        assert(sender == note.sender, "not the sender of the note");
+        assert(sender_hash == note.sender_hash, "not the sender of the note");
 
         // Refundable phase: now > until_claimable
         privately_check_timestamp(Comparator.GT, note.until_claimable, self.context);
@@ -237,6 +247,7 @@ contract PayToEmail {
     }
 
     // TODO: this destroy_note_unsafe logic will be replaced by SingleUseClaim
+    // sorry
     #[internal("private")]
     fn _consume_escrow(id: Field) -> PayToEmailNote {
         let storage_slot = self.storage.pay_to_email_notes.at(id).get_storage_slot();

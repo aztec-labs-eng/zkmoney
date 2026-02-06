@@ -1,0 +1,10 @@
+AccountEscrow
+└── when calling constructor
+    ├── given valid inputs
+    │   ├── it should have a matching emailhash
+    │   ├── it should have a matching amount
+    │   ├── it should set the contract address as owner of the note
+    │   └── it should set the message sender as the sender in the note
+    └── given invalid inputs
+        ├── it should revert if amount is negative
+        └── it should revert if token is not an aztec address

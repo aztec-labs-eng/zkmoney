@@ -186,11 +186,16 @@ describe("Pay to Email Two PXE", () => {
       )
       console.log("Sender initial balance:", initialBalance.toString())
 
+      const from_claimable = Math.floor(Date.now() / 1000)
+      const until_claimable = Math.floor(Date.now() / 1000) + 90 // 90 seconds
+
       // Create pay to email using the service
       const payToEmailResult = await senderPayToEmailService.createPayToEmail(
         "johnny@obsidion.xyz",
         sendAmount,
         asset,
+        from_claimable,
+        until_claimable,
         { profile },
       )
         await payToEmailResult.txPromise

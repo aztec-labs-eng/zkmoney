@@ -13,15 +13,14 @@ use aztec::{
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PayToEmailNote {
-    pub emailhash: Field,
+    pub email_hash: Field,
     pub amount: u128,
     pub token: AztecAddress,
-    pub sender: AztecAddress,
-    pub owner: AztecAddress,
-
+    pub sender_hash: Field,
     /// Claim window start (inclusive).
     pub from_claimable: u64,
     /// Claim window end (inclusive). After this, only refund is allowed.
     pub until_claimable: u64,
 }
 
+// include_by_timestamp:

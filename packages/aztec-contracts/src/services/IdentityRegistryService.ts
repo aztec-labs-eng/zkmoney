@@ -6,6 +6,7 @@ import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { Fr } from "@aztec/aztec.js/fields"
+import { CommittedInputs } from "@zkpassport/utils/dist/esm/index.js"
 
 /**
  * ContractProofData describes the data structure required by the Aztec contract's
@@ -38,6 +39,8 @@ export interface ContractProofData {
     input_c: bigint[]
     input_d: bigint[]
   }
+  // TODO: just a little test
+  committed_inputs?: CommittedInputs
 }
 
 export class IdentityRegistryService extends ServiceContractBase {

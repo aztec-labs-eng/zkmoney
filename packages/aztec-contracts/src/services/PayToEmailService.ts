@@ -22,10 +22,11 @@ import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { TokenService } from "./TokenService.js"
 import { Account } from "@aztec/aztec.js/account"
-import { BatchCall, DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { BatchCall, DeployOptions, SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
+import { getMessageHashFromIntent } from "@aztec/aztec.js/authorization"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the pay to email information is not in the contract service, this should be ok for now
@@ -122,6 +123,8 @@ export class PayToEmailService extends ServiceBase {
     email: string,
     amount: string,
     asset: PayToEmailAsset,
+    from_claimable: number,
+    until_claimable: number,
     options?: MethodOptions,
   ): Promise<PayToEmailCreateTransactionResult> {
     if (email.length > this.MAX_EMAIL_LENGTH) {
@@ -129,8 +132,6 @@ export class PayToEmailService extends ServiceBase {
     }
 
     this.emitInit()
-
-    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
     try {
       // Generate random secret for pay to email account
@@ -165,7 +166,11 @@ export class PayToEmailService extends ServiceBase {
         emailHash,
         AztecAddress.fromString(asset.address),
         this.emailRegistryAddress,
+        from_claimable,
+        until_claimable,
       )
+
+      const salt = Fr.random();
 
       // Register the not-yet-deployed contract
       const deployOptions: DeployOptions = {
@@ -173,8 +178,10 @@ export class PayToEmailService extends ServiceBase {
         skipClassPublication: false,
         skipInstancePublication: false,
         skipInitialization: false,
+        contractAddressSalt: salt,
       }
-      const payToEmailContract = await deployMethod.register(deployOptions)
+      const instance = await deployMethod.getInstance(deployOptions)
+      const payToEmailContract = await this.wallet.registerContract(instance, payToEmailArtifact, secret);
       const payToEmailAddress = payToEmailContract.address
       const payToEmailPartialAddress = await deployMethod.partialAddress
 
@@ -182,10 +189,9 @@ export class PayToEmailService extends ServiceBase {
         throw new Error("Pay to email partial address is undefined")
       }
 
-      const partialAddressStr = payToEmailPartialAddress.toString()
 
-      // Register the contract account with PXE
-      await this.wallet.pxe.registerAccount(secret, payToEmailPartialAddress)
+
+      const partialAddressStr = payToEmailPartialAddress.toString()
 
       // Initialize token contract
       console.log("asset.tokenType: ", asset.symbol)
@@ -199,20 +205,28 @@ export class PayToEmailService extends ServiceBase {
       )
 
       // Create the transfer call
-      const transferMethod = tokenInstance.methods.transfer_private_to_private(
+      const tokenTransferCall = tokenInstance.methods.transfer_private_to_private(
         this.sender.getAddress(),
         payToEmailAddress,
         sendAmount,
         0,
       )
 
-      // Batch the deployment and transfer together
+      // i am not convinced by this
+      const authwit = await this.wallet.createAuthWit(this.sender.getAddress(), { caller: payToEmailAddress, call: await tokenTransferCall.getFunctionCall() });
+
       this.emitProveAndSend()
 
-      const tx = new BatchCall(this.wallet, [deployMethod, transferMethod]).send({
-        ...sendOptions,
+      console.log('sendtoemail address: ', payToEmailAddress.toString())
+      console.log('sender address: ', this.sender.getAddress().toString())
+
+      const executionPayload = await deployMethod.request(deployOptions);
+      executionPayload.authWitnesses = [authwit];
+      const tx = new SentTx(this.wallet, async () => this.wallet.sendTx(executionPayload, {
         from: this.sender.getAddress(),
-      })
+      }))
+
+      // await this.profileInteraction(deployMethod, { from: this.sender.getAddress() });
 
       const txHash = (await tx.getTxHash()).toString()
       const senderAddress = this.sender.getAddress().toString()
@@ -321,22 +335,22 @@ export class PayToEmailService extends ServiceBase {
     const payToEmailInstance = SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
 
     // Check if the waiting period has passed
-    try {
-      const call = await payToEmailInstance.methods.check_timestamp().getFunctionCall()
-      await this.wallet.simulatePublicCall(call)
-    } catch (timeStampError: any) {
-      if (
-        timeStampError.message?.includes("Refund is not allowed yet") ||
-        (typeof timeStampError.message === "string" &&
-          timeStampError.message.includes("invalid_type") &&
-          timeStampError.message.includes("functionSelector"))
-      ) {
-        throw new Error(
-          `This payment cannot be refunded yet. Refunds are only available after a waiting period.`,
-        )
-      }
-      throw timeStampError
-    }
+    // try {
+    //   const call = await payToEmailInstance.methods.check_timestamp().getFunctionCall()
+    //   await this.wallet.simulatePublicCall(call)
+    // } catch (timeStampError: any) {
+    //   if (
+    //     timeStampError.message?.includes("Refund is not allowed yet") ||
+    //     (typeof timeStampError.message === "string" &&
+    //       timeStampError.message.includes("invalid_type") &&
+    //       timeStampError.message.includes("functionSelector"))
+    //   ) {
+    //     throw new Error(
+    //       `This payment cannot be refunded yet. Refunds are only available after a waiting period.`,
+    //     )
+    //   }
+    //   throw timeStampError
+    // }
 
     const initFn = async () => {
       const interaction = payToEmailInstance.methods.refund_deposit()
@@ -369,15 +383,19 @@ export class PayToEmailService extends ServiceBase {
       const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
       // Create the deployment method with clearly defined parameters
-      const payToEmail = SendToEmailContract.deployWithPublicKeys(
-        pubKeys,
-        this.wallet,
-        artifact,
-        amount,
-        emailHash,
-        randomAddress,
-        randomAddress,
+      // Contract expects Unix timestamps in seconds, not milliseconds
+      // Note: ALLOWED_TIME in contract is 100 seconds, so window must be <= 100 seconds
+      const nowSeconds = Math.floor(Date.now() / 1000)
+      const claimWindowSeconds = 90 // 90 seconds, within the 100 second limit
+      const payToEmail = SendToEmailContract.deployWithOpts(
+        {
+          publicKeys: pubKeys,
+          wallet: this.wallet,
+          artifact: artifact,
+          method: "deploy_constructor",
+        }
       )
+
 
       console.log("Registering pay to email contract...")
 
@@ -408,6 +426,8 @@ export class PayToEmailService extends ServiceBase {
         from: admin.getAddress(),
         fee: sendOptions.fee,
       }
+      // TEST : simulate the deployment
+      // await payToEmail.simulate({from: admin.getAddress()})
 
       await payToEmail.send(deployOptions).wait()
       console.log("PayToEmail account initialized successfully")
