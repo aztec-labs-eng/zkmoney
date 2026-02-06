@@ -37,13 +37,19 @@ interface IObsidionTokenPortal {
 
     /**
      * @notice Pause the portal if the registry's canonical rollup no longer matches the cached one
-     * @dev Callable by anyone. Reverts if the registry is still in sync.
+     * @dev Callable by anyone. Reverts if registry is in sync or adminOverride is active.
      */
     function pause() external;
 
     /**
+     * @notice Unpause the portal WITHOUT updating rollup addresses (governance capture defense)
+     * @dev Only callable by admin. Sets adminOverride = true to prevent re-pause.
+     */
+    function unpause() external;
+
+    /**
      * @notice Unpause the portal and atomically reconfigure for the current canonical rollup
-     * @dev Only callable by admin. Refreshes rollup/inbox/outbox/rollupVersion and sets new l2Bridge.
+     * @dev Only callable by admin. Clears adminOverride.
      * @param _newL2Bridge The L2 bridge contract address on the new rollup
      */
     function unpauseAndConfigure(bytes32 _newL2Bridge) external;
@@ -68,6 +74,11 @@ interface IObsidionTokenPortal {
      * @notice Whether the portal is currently paused
      */
     function paused() external view returns (bool);
+
+    /**
+     * @notice Whether admin override is active (ignoring registry mismatches)
+     */
+    function adminOverride() external view returns (bool);
 
     /**
      * @notice The current admin address

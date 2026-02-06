@@ -155,6 +155,13 @@ This ensures:
 
 The L1 portal is a **single upgradeable portal** (same approach as Idea C):
 
+0. **Freeze L2 exits first (to avoid stuck funds)**: before pausing/repointing the L1 portal, an **L2
+   admin** freezes `exit_to_l1_private` (or any other exit method that emits L2→L1 outbox messages)
+   on the **old** rollup’s token bridge. This ensures no new withdrawals are initiated during the
+   finality window.
+1. **Wait ~45 minutes**: wait for the rollup’s “L1-finality” window (same order-of-magnitude as the
+   L2→L1 outbox consumption delay). During this time, any already-initiated exits can become
+   consumable on L1 and be swept/drained by relayers.
 1. **Lockdown**: when the new rollup is deployed, the portal enters **full pause** (no deposits, no
    withdrawals) — needed because the `l2Bridge` address changes.
 2. **Reconfigure**: L1 admin sets `l2Bridge` = new token bridge contract address on the new rollup.
@@ -174,12 +181,16 @@ itself.
 sequenceDiagram
   participant U as User (Obsidion app updated)
   participant SE as Secure Enclave (App Attest)
+  participant L2Admin as L2 admin
   participant L1Admin as L1 admin
   participant L1P as L1 Portal (single USDC vault)
+  participant L2Old as Old Rollup (old token bridge)
   participant L2New as New Rollup (new token bridge w/ migrate())
 
   Note over L1Admin,L2New: New rollup + new token bridge deployed (old rollup abandoned)
 
+  L2Admin->>L2Old: freeze exit_to_l1_private (stop new L2→L1 withdrawals)
+  Note over L2Old: Wait ~45 mins so pending exits become L1-consumable and relayers drain them
   L1Admin->>L1P: pause deposits + withdrawals (full lockdown)
   L1Admin->>L1P: set new l2 token bridge address, unpausing portal (reconfiguration complete)
   Note over L1P: Portal now connected to new rollup

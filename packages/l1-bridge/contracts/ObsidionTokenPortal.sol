@@ -24,12 +24,20 @@ import {IObsidionTokenPortal} from "./interfaces/IObsidionTokenPortal.sol";
  *   Layer 1: Only designated L2 bridge contract can consume messages
  *   Layer 2: contentHash includes recipientHash - wrong recipient = wrong hash = fails
  *
- * Registry-based auto-pause:
+ * Registry-based auto-pause & admin override:
  *   The registry is the source of truth for the canonical rollup. On every deposit/withdraw
  *   call the portal checks whether its cached rollup address still matches
  *   registry.getCanonicalRollup(). If they diverge the portal **auto-pauses** — blocking
- *   all deposit and withdraw operations until an admin calls unpauseAndConfigure() with
- *   the new l2Bridge address, atomically refreshing rollup/inbox/outbox/rollupVersion.
+ *   all deposit and withdraw operations.
+ *
+ *   Two recovery paths:
+ *     1. unpauseAndConfigureNewRollupAddresses(l2Bridge) — accept the new rollup (legitimate migration)
+ *     2. unpause() — reject the new rollup, stick with the old one (governance capture defense)
+ *
+ *   When the admin calls unpause() (without reconfigure), `adminOverride` is set to true.
+ *   This disables both auto-pause in deposit/withdraw and the permissionless pause(),
+ *   preventing a griefing loop where anyone re-pauses immediately after admin unpauses.
+ *   The override is cleared when admin calls unpauseAndConfigureNewRollupAddresses() (accepting a new rollup).
  */
 contract ObsidionTokenPortal is IObsidionTokenPortal {
     using SafeERC20 for IERC20;
@@ -39,7 +47,8 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     event DepositToAztec(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
     event WithdrawFromAztec(address indexed recipient, uint256 amount);
     event Paused(address indexed triggeredBy, address canonicalRollup, address cachedRollup);
-    event Unpaused(address indexed admin, bytes32 newL2Bridge, uint256 newRollupVersion);
+    event Unpaused(address indexed admin, bytes32 l2Bridge, uint256 rollupVersion);
+    event UnpausedWithOverride(address indexed admin);
     event AdminTransferred(address indexed previousAdmin, address indexed newAdmin);
 
     // ============ Constants ============
@@ -81,12 +90,22 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     /// @notice Admin address (can unpause and configure)
     address public admin;
 
+    /// @notice Admin override flag — when true, the portal ignores registry mismatches.
+    /// @dev Set by unpause() when admin chooses to stick with the current (old) rollup
+    ///      despite the registry pointing elsewhere (e.g., governance capture scenario).
+    ///      While active:
+    ///        - _autoPauseIfRegistryMismatch() is a no-op (won't re-pause)
+    ///        - permissionless pause() reverts (prevents griefing loop)
+    ///      Cleared by unpauseAndConfigureNewRollupAddresses() when admin accepts a new rollup.
+    bool public adminOverride;
+
     // ============ Errors ============
 
     error AlreadyInitialized();
     error NotInitialized();
     error NotAdmin();
     error RegistryInSync();
+    error AdminOverrideActive();
 
     // ============ Modifiers ============
 
@@ -135,16 +154,43 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     }
 
     /**
-     * @notice Unpause the portal and atomically reconfigure for the current canonical rollup
-     * @dev Only callable by admin. Reads the canonical rollup from registry, refreshes
-     *      rollup/inbox/outbox/rollupVersion, and sets the new l2Bridge — all in one tx.
-     *      After this call the portal is unpaused and ready for the new rollup.
+     * @notice Unpause the portal WITHOUT updating rollup addresses or l2Bridge.
+     * @dev Governance capture defense: if a malicious rollup is registered, admin can
+     *      call this to resume deposit/withdraw on the **old** (still-cached) rollup.
+     *      This veto option is added, inspired by "Portal Type 2: Internal Governance" in Amin's presentation.
+     *
+     *      Sets `adminOverride = true` which:
+     *        - Disables auto-pause in deposit/withdraw (otherwise the registry mismatch
+     *          would immediately re-pause the portal on the next call).
+     *        - Blocks the permissionless pause() (otherwise anyone could re-pause in a
+     *          griefing loop right after admin unpauses).
+     *
+     *      Since no state is updated (rollup, inbox, outbox, rollupVersion, l2Bridge all
+     *      remain unchanged), deposit/withdraw resume exactly as they were before the pause
+     *      — targeting the old, legitimate rollup infrastructure.
+     *
+     *      To later accept a new rollup, admin should call unpauseAndConfigureNewRollupAddresses() which
+     *      clears the override and refreshes everything from the registry.
+     */
+    function unpause() external onlyAdmin {
+        paused = false;
+        adminOverride = true;
+
+        emit UnpausedWithOverride(msg.sender);
+    }
+
+    /**
+     * @notice Unpause the portal and atomically reconfigure for the current canonical rollup.
+     * @dev Legitimate migration path: reads the canonical rollup from registry, refreshes
+     *      rollup/inbox/outbox/rollupVersion, sets the new l2Bridge, and clears adminOverride.
+     *      After this call the portal is unpaused and fully aligned with the registry.
      * @param _newL2Bridge The L2 bridge contract address on the new rollup
      */
-    function unpauseAndConfigure(bytes32 _newL2Bridge) external onlyAdmin {
+    function unpauseAndConfigureNewRollupAddresses(bytes32 _newL2Bridge) external onlyAdmin {
         _refreshRollupAddresses();
         l2Bridge = _newL2Bridge;
         paused = false;
+        adminOverride = false;
 
         emit Unpaused(msg.sender, _newL2Bridge, rollupVersion);
     }
@@ -153,12 +199,14 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
 
     /**
      * @notice Pause the portal if the registry's canonical rollup no longer matches the cached one
-     * @dev Callable by anyone. Reverts if the registry is still in sync (no-op protection).
-     *      This allows any user to trigger the safety pause as soon as governance updates
-     *      the canonical rollup, without waiting for an admin transaction.
+     * @dev Callable by anyone. Reverts if:
+     *      - Registry is still in sync with cached rollup (RegistryInSync)
+     *      - Admin override is active (AdminOverrideActive) — admin has explicitly chosen to
+     *        stick with the old rollup, so permissionless pause is blocked.
      */
     function pause() external {
         if (!initialized) revert NotInitialized();
+        if (adminOverride) revert AdminOverrideActive();
 
         address canonical = address(registry.getCanonicalRollup());
         if (canonical == address(rollup)) revert RegistryInSync();
@@ -179,8 +227,8 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
      *      Secret hash: CONSTANT_SECRET_HASH (publicly known)
      *
      *      Auto-pause: if the canonical rollup in the registry no longer matches the cached
-     *      rollup, the portal pauses itself and returns early (no-op). The pause state write
-     *      persists because we return instead of reverting. Subsequent calls also return early.
+     *      rollup (and adminOverride is not active), the portal pauses itself and returns
+     *      early (no-op). The pause state write persists because we return instead of reverting.
      *
      * @param recipientHash Hash of (DOMAIN || chainId || portal || recipient || derivationIndex)
      * @param amount Amount of tokens to deposit
@@ -219,8 +267,8 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
      *      The relayer (or anyone) can execute this as long as they provide the correct outbox proof.
      *
      *      Auto-pause: if the canonical rollup in the registry no longer matches the cached
-     *      rollup, the portal pauses itself and returns early (no-op). The pause state write
-     *      persists because we return instead of reverting. Subsequent calls also return early.
+     *      rollup (and adminOverride is not active), the portal pauses itself and returns
+     *      early (no-op). The pause state write persists because we return instead of reverting.
      *
      * @param recipient The L1 recipient address to receive withdrawn tokens
      * @param amount The amount to withdraw
@@ -262,16 +310,22 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     // ============ Internal Functions ============
 
     /**
-     * @notice Check registry for canonical rollup mismatch and auto-pause if detected
-     * @dev Called at the start of deposit/withdraw. If the registry's canonical rollup
-     *      differs from the cached rollup address, the portal enters paused state.
-     *      This is a one-way latch: once paused, only admin can unpause via unpauseAndConfigure().
+     * @notice Check registry for canonical rollup mismatch and auto-pause if detected.
+     * @dev Called at the start of deposit/withdraw.
      *
-     *      Returns true if the portal is paused (either already was, or just became paused).
-     *      Callers should return early (not revert) so the pause state write persists.
+     *      Logic:
+     *        1. Already paused → return true (skip everything, caller returns early)
+     *        2. adminOverride is active → return false (admin chose to ignore registry mismatch,
+     *           continue with the old cached rollup)
+     *        3. Registry canonical rollup != cached rollup → set paused = true, emit event,
+     *           return true (caller returns early so the state write persists)
+     *        4. Registry in sync → return false (proceed normally)
+     *
+     *      Returns true if the portal is paused and the caller should return early.
      */
     function _autoPauseIfRegistryMismatch() internal returns (bool) {
         if (paused) return true;
+        if (adminOverride) return false;
 
         address canonical = address(registry.getCanonicalRollup());
         if (canonical != address(rollup)) {
