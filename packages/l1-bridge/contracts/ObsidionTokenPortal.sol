@@ -23,34 +23,31 @@ import {IObsidionTokenPortal} from "./interfaces/IObsidionTokenPortal.sol";
  * Security relies on dual protection:
  *   Layer 1: Only designated L2 bridge contract can consume messages
  *   Layer 2: contentHash includes recipientHash - wrong recipient = wrong hash = fails
+ *
+ * Registry-based auto-pause:
+ *   The registry is the source of truth for the canonical rollup. On every deposit/withdraw
+ *   call the portal checks whether its cached rollup address still matches
+ *   registry.getCanonicalRollup(). If they diverge the portal **auto-pauses** — blocking
+ *   all deposit and withdraw operations until an admin calls unpauseAndConfigure() with
+ *   the new l2Bridge address, atomically refreshing rollup/inbox/outbox/rollupVersion.
  */
 contract ObsidionTokenPortal is IObsidionTokenPortal {
     using SafeERC20 for IERC20;
 
     // ============ Events ============
 
-    /**
-     * @notice Emitted when tokens are deposited to Aztec
-     * @param recipientHash Hash authorizing the L2 claim
-     * @param amount Amount of tokens deposited
-     * @param key Message key
-     * @param index Message leaf index in the L1→L2 tree
-     */
     event DepositToAztec(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
-
-    /**
-     * @notice Emitted when tokens are withdrawn from the portal to L1
-     * @param recipient L1 recipient address
-     * @param amount Amount of tokens withdrawn
-     */
     event WithdrawFromAztec(address indexed recipient, uint256 amount);
+    event Paused(address indexed triggeredBy, address canonicalRollup, address cachedRollup);
+    event Unpaused(address indexed admin, bytes32 newL2Bridge, uint256 newRollupVersion);
+    event AdminTransferred(address indexed previousAdmin, address indexed newAdmin);
 
     // ============ Constants ============
 
     /// @notice Constant secret hash: poseidon2Hash([Fr.ZERO], GeneratorIndex.SECRET_HASH)
     /// @dev This is publicly known - security comes from contentHash + L2 contract binding
-    /// Computed using Aztec's computeSecretHash(Fr.ZERO) which uses Poseidon2
-    bytes32 public constant CONSTANT_SECRET_HASH = bytes32(0x001dc7b0244cb71a4609d526300ba6771064bd046848666f7bfe577053d630c5);
+    bytes32 public constant CONSTANT_SECRET_HASH =
+        bytes32(0x001dc7b0244cb71a4609d526300ba6771064bd046848666f7bfe577053d630c5);
 
     // ============ State ============
 
@@ -63,7 +60,7 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     /// @notice The L2 bridge contract address
     bytes32 public override l2Bridge;
 
-    /// @notice Cached rollup address (for gas optimization)
+    /// @notice Cached rollup address
     IRollup public rollup;
 
     /// @notice Cached outbox address
@@ -78,10 +75,25 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     /// @notice Whether the portal has been initialized
     bool public initialized;
 
+    /// @notice Whether the portal is paused (auto-paused on registry mismatch)
+    bool public paused;
+
+    /// @notice Admin address (can unpause and configure)
+    address public admin;
+
     // ============ Errors ============
 
     error AlreadyInitialized();
     error NotInitialized();
+    error NotAdmin();
+    error RegistryInSync();
+
+    // ============ Modifiers ============
+
+    modifier onlyAdmin() {
+        if (msg.sender != admin) revert NotAdmin();
+        _;
+    }
 
     // ============ Constructor ============
 
@@ -96,19 +108,63 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
      * @param _registry The Aztec registry address
      * @param _underlying The underlying ERC20 token address
      * @param _l2Bridge The L2 bridge contract address (bytes32)
+     * @param _admin The admin address (can unpause and reconfigure)
      */
-    function initialize(address _registry, address _underlying, bytes32 _l2Bridge) external {
-        if (initialized) {
-            revert AlreadyInitialized();
-        }
-        
+    function initialize(address _registry, address _underlying, bytes32 _l2Bridge, address _admin) external {
+        if (initialized) revert AlreadyInitialized();
+
         registry = IRegistry(_registry);
         underlying = IERC20(_underlying);
         l2Bridge = _l2Bridge;
+        admin = _admin;
         initialized = true;
 
-        // Cache rollup addresses
+        // Cache rollup addresses from registry
         _refreshRollupAddresses();
+    }
+
+    // ============ Admin Functions ============
+
+    /**
+     * @notice Transfer admin to a new address
+     * @param _newAdmin The new admin address
+     */
+    function transferAdmin(address _newAdmin) external onlyAdmin {
+        emit AdminTransferred(admin, _newAdmin);
+        admin = _newAdmin;
+    }
+
+    /**
+     * @notice Unpause the portal and atomically reconfigure for the current canonical rollup
+     * @dev Only callable by admin. Reads the canonical rollup from registry, refreshes
+     *      rollup/inbox/outbox/rollupVersion, and sets the new l2Bridge — all in one tx.
+     *      After this call the portal is unpaused and ready for the new rollup.
+     * @param _newL2Bridge The L2 bridge contract address on the new rollup
+     */
+    function unpauseAndConfigure(bytes32 _newL2Bridge) external onlyAdmin {
+        _refreshRollupAddresses();
+        l2Bridge = _newL2Bridge;
+        paused = false;
+
+        emit Unpaused(msg.sender, _newL2Bridge, rollupVersion);
+    }
+
+    // ============ Permissionless Pause ============
+
+    /**
+     * @notice Pause the portal if the registry's canonical rollup no longer matches the cached one
+     * @dev Callable by anyone. Reverts if the registry is still in sync (no-op protection).
+     *      This allows any user to trigger the safety pause as soon as governance updates
+     *      the canonical rollup, without waiting for an admin transaction.
+     */
+    function pause() external {
+        if (!initialized) revert NotInitialized();
+
+        address canonical = address(registry.getCanonicalRollup());
+        if (canonical == address(rollup)) revert RegistryInSync();
+
+        paused = true;
+        emit Paused(msg.sender, canonical, address(rollup));
     }
 
     // ============ External Functions ============
@@ -122,6 +178,10 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
      *      Content hash: sha256ToField(selector("claim(bytes32,uint256)") || recipientHash || amount)
      *      Secret hash: CONSTANT_SECRET_HASH (publicly known)
      *
+     *      Auto-pause: if the canonical rollup in the registry no longer matches the cached
+     *      rollup, the portal pauses itself and returns early (no-op). The pause state write
+     *      persists because we return instead of reverting. Subsequent calls also return early.
+     *
      * @param recipientHash Hash of (DOMAIN || chainId || portal || recipient || derivationIndex)
      * @param amount Amount of tokens to deposit
      * @return key The message key
@@ -132,15 +192,10 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
         override
         returns (bytes32 key, uint256 index)
     {
-        if (!initialized) {
-            revert NotInitialized();
-        }
+        if (!initialized) revert NotInitialized();
+        if (_autoPauseIfRegistryMismatch()) return (bytes32(0), 0);
 
-        // Refresh rollup addresses if needed (handles rollup upgrades)
-        _maybeRefreshRollupAddresses();
-
-        // Compute content hash following PLAN spec:
-        // sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount))
+        // Compute content hash following PLAN spec
         bytes32 contentHash = _sha256ToField(
             abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount)
         );
@@ -149,7 +204,6 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
         underlying.safeTransferFrom(msg.sender, address(this), amount);
 
         // Send L1→L2 message with constant secret hash (NO_SECRET design)
-        // Security comes from contentHash verification, not secret knowledge
         (key, index) = inbox.sendL2Message(
             DataStructures.L2Actor({actor: l2Bridge, version: rollupVersion}),
             contentHash,
@@ -164,13 +218,9 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
      * @dev Consumes an L2→L1 message emitted by the designated L2 bridge.
      *      The relayer (or anyone) can execute this as long as they provide the correct outbox proof.
      *
-     *      Message content hash format (must match L2 exactly):
-     *        sha256ToField(abi.encodeWithSignature(
-     *          "withdraw(address,uint256,address)", recipient, amount, withCaller ? msg.sender : address(0)
-     *        ))
-     *
-     *      For the permissionless "relayer sweep" design, the L2 bridge should commit caller = address(0),
-     *      and the executor should pass withCaller = false.
+     *      Auto-pause: if the canonical rollup in the registry no longer matches the cached
+     *      rollup, the portal pauses itself and returns early (no-op). The pause state write
+     *      persists because we return instead of reverting. Subsequent calls also return early.
      *
      * @param recipient The L1 recipient address to receive withdrawn tokens
      * @param amount The amount to withdraw
@@ -187,12 +237,8 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
         uint256 leafIndex,
         bytes32[] calldata path
     ) external {
-        if (!initialized) {
-            revert NotInitialized();
-        }
-
-        // Refresh rollup addresses if needed (handles rollup upgrades)
-        _maybeRefreshRollupAddresses();
+        if (!initialized) revert NotInitialized();
+        if (_autoPauseIfRegistryMismatch()) return;
 
         DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
             sender: DataStructures.L2Actor({actor: l2Bridge, version: rollupVersion}),
@@ -216,22 +262,35 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     // ============ Internal Functions ============
 
     /**
-     * @notice Refresh cached rollup addresses
+     * @notice Check registry for canonical rollup mismatch and auto-pause if detected
+     * @dev Called at the start of deposit/withdraw. If the registry's canonical rollup
+     *      differs from the cached rollup address, the portal enters paused state.
+     *      This is a one-way latch: once paused, only admin can unpause via unpauseAndConfigure().
+     *
+     *      Returns true if the portal is paused (either already was, or just became paused).
+     *      Callers should return early (not revert) so the pause state write persists.
+     */
+    function _autoPauseIfRegistryMismatch() internal returns (bool) {
+        if (paused) return true;
+
+        address canonical = address(registry.getCanonicalRollup());
+        if (canonical != address(rollup)) {
+            paused = true;
+            emit Paused(msg.sender, canonical, address(rollup));
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * @notice Refresh cached rollup addresses from registry
      */
     function _refreshRollupAddresses() internal {
         rollup = IRollup(address(registry.getCanonicalRollup()));
         outbox = rollup.getOutbox();
         inbox = rollup.getInbox();
         rollupVersion = rollup.getVersion();
-    }
-
-    /**
-     * @notice Refresh rollup addresses if version changed
-     */
-    function _maybeRefreshRollupAddresses() internal {
-        if (rollup.getVersion() != rollupVersion) {
-            _refreshRollupAddresses();
-        }
     }
 
     /**

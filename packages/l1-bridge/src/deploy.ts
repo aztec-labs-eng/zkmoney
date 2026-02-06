@@ -170,7 +170,7 @@ export async function initializePortal(
   console.log(`  L2 Bridge: ${l2BridgeAddress}`);
 
   const initHash = await portal.write.initialize(
-    [registryAddress, tokenAddress, l2BridgeAddress],
+    [registryAddress, tokenAddress, l2BridgeAddress, account.address],
     { account, chain: walletClient.chain! }
   );
   await publicClient.waitForTransactionReceipt({ hash: initHash });

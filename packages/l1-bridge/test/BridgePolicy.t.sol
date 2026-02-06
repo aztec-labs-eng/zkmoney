@@ -121,7 +121,7 @@ contract BridgePolicyTest is Test {
         // Deploy bridge contracts
         policy = new BridgePolicy(admin);
         portal = new ObsidionTokenPortal();
-        portal.initialize(address(registry), address(token), l2Bridge);
+        portal.initialize(address(registry), address(token), l2Bridge, admin);
 
         // Admin allows the portal
         vm.prank(admin);

@@ -19,10 +19,9 @@ interface IObsidionTokenPortal {
 
     /**
      * @notice Withdraw tokens from the portal to an L1 recipient
-     * @dev Consumes an L2->L1 outbox message emitted by the L2 bridge.
      * @param recipient The L1 recipient address
      * @param amount The amount to withdraw
-     * @param withCaller Whether to bind msg.sender as the expected L1 caller (otherwise caller=address(0))
+     * @param withCaller Whether to bind msg.sender as the expected L1 caller
      * @param checkpointNumber The checkpoint number containing the message
      * @param leafIndex The leaf index of the message
      * @param path The merkle proof path
@@ -37,14 +36,41 @@ interface IObsidionTokenPortal {
     ) external;
 
     /**
+     * @notice Pause the portal if the registry's canonical rollup no longer matches the cached one
+     * @dev Callable by anyone. Reverts if the registry is still in sync.
+     */
+    function pause() external;
+
+    /**
+     * @notice Unpause the portal and atomically reconfigure for the current canonical rollup
+     * @dev Only callable by admin. Refreshes rollup/inbox/outbox/rollupVersion and sets new l2Bridge.
+     * @param _newL2Bridge The L2 bridge contract address on the new rollup
+     */
+    function unpauseAndConfigure(bytes32 _newL2Bridge) external;
+
+    /**
+     * @notice Transfer admin to a new address
+     * @param _newAdmin The new admin address
+     */
+    function transferAdmin(address _newAdmin) external;
+
+    /**
      * @notice Get the underlying ERC20 token
-     * @return The ERC20 token contract
      */
     function underlying() external view returns (IERC20);
 
     /**
      * @notice Get the L2 bridge contract address
-     * @return The L2 bridge address as bytes32
      */
     function l2Bridge() external view returns (bytes32);
+
+    /**
+     * @notice Whether the portal is currently paused
+     */
+    function paused() external view returns (bool);
+
+    /**
+     * @notice The current admin address
+     */
+    function admin() external view returns (address);
 }
