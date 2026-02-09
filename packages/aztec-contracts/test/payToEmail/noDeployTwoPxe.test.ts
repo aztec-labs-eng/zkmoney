@@ -11,8 +11,6 @@ import {
   ObsidionWalletTest,
 } from "../../src"
 import { PTENoDeployService } from "../../src/services/PTENoDeploy"
-
-
 import {
   restoreFetch,
   setupTest,
@@ -38,6 +36,10 @@ export type Asset = {
   decimals: number
   tokenType: string
 }
+
+const DEFAULT_ACCOUNT_INDEX = 0
+const SENDER_ACCOUNT_INDEX = 1
+const RECEIVER_ACCOUNT_INDEX = 2
 
 describe("Pay to Email Two PXE", () => {
   // PXE 1 (Sender's PXE) - from setupTest
@@ -71,6 +73,8 @@ describe("Pay to Email Two PXE", () => {
   let payToEmailPartialAddress: string
   let payToEmailSender: string
   let payToEmailToken: string
+  let payToEmailInitHash: string
+  let payToEmailClassID: string
 
   // JWT
   let jwt: string
@@ -102,8 +106,8 @@ describe("Pay to Email Two PXE", () => {
     const senderSetup = await setupTest()
     node = senderSetup.wallet.node
     senderWallet = senderSetup.wallet
-    deployerAccount = senderSetup.accounts[0]
-    senderAccount = senderSetup.accounts[1]
+    deployerAccount = senderSetup.accounts[DEFAULT_ACCOUNT_INDEX]
+    senderAccount = senderSetup.accounts[SENDER_ACCOUNT_INDEX]
 
     console.log("Sender PXE created")
     console.log("Deployer account:", deployerAccount.getAddress().toString())
@@ -206,6 +210,8 @@ describe("Pay to Email Two PXE", () => {
       payToEmailPartialAddress = payToEmailResult.partialAddress
       payToEmailSender = payToEmailResult.senderAddress
       payToEmailToken = payToEmailResult.tokenAddress
+      payToEmailInitHash = payToEmailResult.initHash
+      payToEmailClassID = payToEmailResult.classID // will be known
 
       console.log("Pay to email created successfully:", {
         payToEmailSecret: payToEmailSecret ? "provided" : "missing",
@@ -232,14 +238,31 @@ describe("Pay to Email Two PXE", () => {
     async () => {
       // Setup second PXE using setupAdditionalPXE
       console.log("\n=== Setting up Receiver PXE using setupAdditionalPXE ===")
-      const receiverSetup = await setupAdditionalPXE(node)
+      const directory = 'pxe-niall'
+      const receiverSetup = await setupAdditionalPXE(node, true, directory)
       receiverWallet = receiverSetup.wallet
-      receiverAccount = receiverSetup.accounts[1]
+      receiverAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
       console.log("Receiver PXE created")
       console.log("Receiver account:", receiverAccount.getAddress().toString())
 
       // Create TokenService for receiver's PXE
       receiverTokenService = await TokenService.create(receiverWallet, receiverAccount)
+
+      // register the token in the receiver pxe
+      const tokenArtifact = await senderTokenService['contractService'].getArtifactForContract('USDC');
+      const tokenInstance = await node.getContract(tokenAddress);
+      console.log("tokenInstance: ", tokenInstance)
+
+      if (tokenInstance) {
+        await receiverWallet.pxe.registerContract({
+          instance: tokenInstance,
+          artifact: tokenArtifact
+        });
+      }
+
+      // make sure the token is registered in the receiver pxe
+      // await receiverWallet.registerContract(tokenAddress, tokenContractArtifact);
+      await (receiverTokenService as any).registerContracts();
 
       // Create PayToEmailService for receiver's PXE
       receiverPayToEmailService = new PTENoDeployService(
@@ -255,12 +278,21 @@ describe("Pay to Email Two PXE", () => {
         return
       }
 
+      const balanceBefore = await receiverTokenService.getPrivateBalance(
+        tokenAddress,
+        receiverAccount.getAddress(),
+      )
+      console.log("Receiver balance before claim:", balanceBefore.toString())
+      expect(balanceBefore).toBe(0n)
+
       console.log("Claiming payment with pay to email data...")
       const claimResult = await receiverPayToEmailService.claimPayment(
         payToEmailSecret,
         payToEmailSender,
         payToEmailPartialAddress,
         payToEmailToken,
+        payToEmailInitHash,
+        payToEmailClassID,
         processedJwt,
         receiverAccount,
         { profile },

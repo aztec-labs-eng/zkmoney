@@ -1,4 +1,4 @@
-import { computePartialAddress, ContractClassWithId, ContractInstanceWithAddress, getContractClassFromArtifact, getContractInstanceFromInstantiationParams, PartialAddress } from "@aztec/stdlib/contract"
+import { computePartialAddress, ContractClassWithId, ContractInstance, ContractInstanceWithAddress, getContractClassFromArtifact, getContractInstanceFromInstantiationParams, PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress, deriveKeys } from "@aztec/stdlib/keys"
 import { SendToEmailContract } from "../artifacts/SendToEmail.js"
 import {
@@ -32,7 +32,9 @@ import { FieldLike } from "@aztec/aztec.js/abi"
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the pay to email information is not in the contract service, this should be ok for now
 
-export type PayToEmailAsset = {
+const CLASS_ID = new Fr(0x27eed5689bd1f8a0bf6a5984ce6a4fef95987f3ce4030de2a42a8f60c712e0een)
+
+export type PayLinkAsset = {
   name: string
   symbol: string
   address: string
@@ -81,7 +83,7 @@ export class PTENoDeployService extends ServiceBase {
   public async sendDirectToAddress(
     recipientAddress: string,
     amount: string,
-    asset: PayToEmailAsset,
+    asset: PayLinkAsset,
     options?: MethodOptions<{
       email?: string
     }>,
@@ -137,8 +139,10 @@ export class PTENoDeployService extends ServiceBase {
         constructorArgs: [args.amount, args.emailhash, args.token, args.email_registry_address, args.from_claimable, args.until_claimable],
         salt: new Fr(0n),
         publicKeys: (await deriveKeys(secret)).publicKeys,
+        // TODO: include salt in here
       }
     )
+    console.log("instance stuff: ", instance)
     // const contractClass = await getContractClassFromArtifact(artifact
 
     return { instance, secret, artifact }
@@ -152,7 +156,7 @@ export class PTENoDeployService extends ServiceBase {
   public async createPayToEmail(
     email: string,
     amount: string,
-    asset: PayToEmailAsset,
+    asset: PayLinkAsset,
     from_claimable: number,
     until_claimable: number,
     options?: MethodOptions,
@@ -164,10 +168,6 @@ export class PTENoDeployService extends ServiceBase {
     this.emitInit()
 
     try {
-      // Generate random secret for pay to email account
-      // const secret = Fr.random()
-      // const secretStr = secret.toString()
-
       // Hash the email
       const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
       const emailFields = bytesToFields(emailBytes)
@@ -180,25 +180,6 @@ export class PTENoDeployService extends ServiceBase {
       }
       const amountWithDecimals = floatAmount * 10 ** asset.decimals
       const sendAmount = BigInt(Math.floor(amountWithDecimals))
-
-      // Derive public keys for pay to email account
-      // const payToEmailPublicKeys = (await deriveKeys(secret)).publicKeys
-      // const payToEmailArtifact = await this.contractService.getArtifactForContract(
-      //   DEFAULT_CONTRACTS.sendToEmail as ContractName,
-      // )
-
-      // Initialize the deployment method
-      // const deployMethod = SendToEmailContract.deployWithPublicKeys(
-      //   payToEmailPublicKeys,
-      //   this.wallet,
-      //   payToEmailArtifact,
-      //   sendAmount,
-      //   emailHash,
-      //   AztecAddress.fromString(asset.address),
-      //   this.emailRegistryAddress,
-      //   from_claimable,
-      //   until_claimable,
-      // )
 
       const constructorParams: ConstructorParams = {
         amount: sendAmount,
@@ -213,20 +194,6 @@ export class PTENoDeployService extends ServiceBase {
       const { instance, secret, artifact: payToEmailArtifact } = await this.getContractInstance(
         constructorParams
       )
-
-
-
-      // const salt = Fr.random();
-
-      // // Register the not-yet-deployed contract
-      // const deployOptions: DeployOptions = {
-      //   from: this.sender.getAddress(),
-      //   skipClassPublication: false,
-      //   skipInstancePublication: false,
-      //   skipInitialization: false,
-      //   contractAddressSalt: salt,
-      // }
-      // const instance = await deployMethod.getInstance(deployOptions)
       const payToEmailContract = await this.wallet.registerContract(instance, payToEmailArtifact, secret);
       const payToEmailAddress = payToEmailContract.address
       const payToEmailPartialAddress = await computePartialAddress(instance)
@@ -235,31 +202,16 @@ export class PTENoDeployService extends ServiceBase {
         throw new Error("Pay to email partial address is undefined")
       }
 
-
-
       const partialAddressStr = payToEmailPartialAddress.toString()
 
       // Initialize token contract
       console.log("asset.tokenType: ", asset.symbol)
-      const tokenArtifact = await this.contractService.getArtifactForContract(
-        asset.symbol as ContractName,
-      )
-      const tokenInstance = await this.contractService.getContractWithArtifactAndAddress(
-        AztecAddress.fromString(asset.address),
-        this.wallet,
-        tokenArtifact,
-      )
-
-      // Create the transfer call
-      const tokenTransferCall = tokenInstance.methods.transfer_private_to_private(
+      const authwit = await this.tokenService.constructTransferCallAuthwit(
+        asset,
+        sendAmount,
         this.sender.getAddress(),
         payToEmailAddress,
-        sendAmount,
-        0,
       )
-
-      // i am not convinced by this
-      const authwit = await this.wallet.createAuthWit(this.sender.getAddress(), { caller: payToEmailAddress, call: await tokenTransferCall.getFunctionCall() });
 
       this.emitProveAndSend()
 
@@ -273,20 +225,15 @@ export class PTENoDeployService extends ServiceBase {
       // }))
       const pte = SendToEmailContract.at(instance.address, payToEmailArtifact, this.wallet)
 
-      // simulate
-      const sim = await pte.methods.constructor(constructorParams.amount, constructorParams.emailhash, constructorParams.token, constructorParams.email_registry_address, constructorParams.from_claimable, constructorParams.until_claimable).simulate({ from: this.sender.getAddress(), authWitnesses: [authwit] })
-
-
-      const prof = this.profileInteraction(pte.methods.constructor(constructorParams.amount, constructorParams.emailhash, constructorParams.token, constructorParams.email_registry_address, constructorParams.from_claimable, constructorParams.until_claimable), { from: this.sender.getAddress(), authWitnesses: [authwit] })
-      console.log("prof: ", prof)
-
-      console.log("sim: ", sim)
-
       const tx = pte.methods.constructor(constructorParams.amount, constructorParams.emailhash, constructorParams.token, constructorParams.email_registry_address, constructorParams.from_claimable, constructorParams.until_claimable).send({ from: this.sender.getAddress(), authWitnesses: [authwit] })
 
 
       const txHash = (await tx.getTxHash()).toString()
       const senderAddress = this.sender.getAddress().toString()
+
+      // now we dont deploy, we need to include the initialisation params
+      const initHash = instance.initializationHash
+      const classID = instance.currentContractClassId // This will be known
 
       // Return immediately with pay to email data + a promise for completion
       return {
@@ -301,6 +248,8 @@ export class PTENoDeployService extends ServiceBase {
               partialAddress: partialAddressStr,
               email,
               tokenAddress: asset.address,
+              initHash: initHash.toString(),
+              classID: classID.toString(),
             }
           })
           .catch((error) => {
@@ -314,6 +263,8 @@ export class PTENoDeployService extends ServiceBase {
         partialAddress: partialAddressStr,
         email,
         tokenAddress: asset.address,
+        initHash: initHash.toString(),
+        classID: classID.toString(),
       }
     } catch (error) {
       console.error("Pay-to-email creation failed:", error)
@@ -329,6 +280,8 @@ export class PTENoDeployService extends ServiceBase {
     senderAddressStr: string,
     partialAddressStr: string,
     tokenAddressStr: string,
+    initHashStr: string,
+    classIDStr: string,
     jwt: JwtInput,
     recipient: Account,
     options?: MethodOptions,
@@ -337,12 +290,13 @@ export class PTENoDeployService extends ServiceBase {
 
     const secret = Fr.fromString(payToEmailSecretStr)
     const paddy: PartialAddress = Fr.fromString(partialAddressStr)
-    const sender = AztecAddress.fromString(senderAddressStr)
+    const initHash = Fr.fromString(initHashStr)
+    const classID = Fr.fromString(classIDStr)
 
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.sendToEmail,
     )
-    const payToEmailAddress = await this.getPayToEmailContractData(secret, sender, paddy, artifact)
+    const payToEmailAddress = await this.getPayToEmailContractData(secret, paddy, initHash, classID, artifact)
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.sendToEmail, payToEmailAddress)
     await this.tokenService.fetchTokenInformation(tokenAddressStr)
 
@@ -426,78 +380,6 @@ export class PTENoDeployService extends ServiceBase {
     })
   }
 
-  public async initializePayToEmailAccount(
-    admin: Account,
-    options?: MethodOptions,
-  ) {
-    try {
-      const secret = Fr.random()
-      const pubKeys = (await deriveKeys(secret)).publicKeys
-      const emailHash = Fr.random()
-      const randomAddress = await AztecAddress.random()
-      let amount = 0
-
-      const artifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.sendToEmail,
-      )
-
-      const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
-
-      // Create the deployment method with clearly defined parameters
-      // Contract expects Unix timestamps in seconds, not milliseconds
-      // Note: ALLOWED_TIME in contract is 100 seconds, so window must be <= 100 seconds
-      const nowSeconds = Math.floor(Date.now() / 1000)
-      const claimWindowSeconds = 90 // 90 seconds, within the 100 second limit
-      const payToEmail = SendToEmailContract.deployWithOpts(
-        {
-          publicKeys: pubKeys,
-          wallet: this.wallet,
-          artifact: artifact,
-          method: "deploy_constructor",
-        }
-      )
-
-
-      console.log("Registering pay to email contract...")
-
-        const instance = await payToEmail.getInstance()
-      const partialAddress = await payToEmail.partialAddress
-
-      if (!partialAddress) {
-        throw new Error("Partial address is undefined")
-      }
-
-      console.log("Registering contract instance...")
-      await this.wallet.pxe.registerContract({
-        instance: instance,
-        artifact: artifact,
-      })
-
-      console.log("Registering account with secret...")
-      await this.wallet.pxe.registerAccount(secret, partialAddress)
-
-      console.log("Sending deployment transaction...")
-
-      // Profile if requested
-      if (options?.profile) {
-        await this.profileInteraction(payToEmail, { from: admin.getAddress() })
-      }
-
-      const deployOptions: SendInteractionOptions = {
-        from: admin.getAddress(),
-        fee: sendOptions.fee,
-      }
-      // TEST : simulate the deployment
-      // await payToEmail.simulate({from: admin.getAddress()})
-
-      await payToEmail.send(deployOptions).wait()
-      console.log("PayToEmail account initialized successfully")
-    } catch (error) {
-      console.error("Error initializing PayToEmail account:", error)
-      throw error
-    }
-  }
-
   /**
    * Generate a payment link for sharing
    */
@@ -527,58 +409,63 @@ export class PTENoDeployService extends ServiceBase {
 
   private async getPayToEmailContractData(
     payToEmailSecret: Fr,
-    senderAddress: AztecAddress,
     partialAddress: PartialAddress,
+    initHash: Fr,
+    classID: Fr,
     artifact: ContractArtifact,
   ) {
     const registerAccount = await this.wallet.pxe.registerAccount(payToEmailSecret, partialAddress)
-    const registerSender = await this.wallet.pxe.registerSender(senderAddress)
-
-    const payToEmailPublicKeys = (await deriveKeys(payToEmailSecret)).publicKeys
-    const payToEmailAddress = await computeAddress(payToEmailPublicKeys, partialAddress)
 
     // Register both contract instances and artifacts in a more concise way
-    await this.registerPayToEmailContractData(payToEmailAddress, artifact)
+    const instance = await this.registerPayToEmailContractData(payToEmailSecret, partialAddress, artifact, initHash, classID)
 
     console.log("registerAccount: ", registerAccount)
-    console.log("registerSender: ", registerSender)
+    // console.log("registerSender: ", registerSender)
     assert(registerAccount, "failed to register the account in the pxe")
-    assert(registerSender, "failed to register the sender in the pxe")
+    // assert(registerSender, "failed to register the sender in the pxe")
 
-    return payToEmailAddress
+    return instance.address
   }
 
   /**
    * Helper method to register contract artifacts and instances
    */
   private async registerPayToEmailContractData(
-    contractAddress: AztecAddress,
+    secret: Fr,
+    partialAddress: PartialAddress,
     artifact: ContractArtifact,
-  ) {
+    initHash: Fr,
+    classID: Fr,
+  ): Promise<ContractInstanceWithAddress> {
     // Get contract metadata
-    let metadata = await this.wallet.pxe.getContractMetadata(contractAddress)
-    console.log("Contract metadata for", contractAddress.toString(), ":", metadata)
+    const payToEmailPublicKeys = (await deriveKeys(secret)).publicKeys
+    const payToEmailAddress = await computeAddress(payToEmailPublicKeys, partialAddress)
+
+    // let metadata = await this.wallet.pxe.getContractMetadata(payToEmailAddress)
+    // console.log("Contract metadata for", payToEmailAddress.toString(), ":", metadata)
+
+    // reconstruct the instance
+    const instance : ContractInstanceWithAddress = {
+      currentContractClassId: classID,
+      originalContractClassId: classID,
+      initializationHash: initHash,
+      publicKeys: payToEmailPublicKeys,
+      salt: new Fr(0n),
+      deployer: AztecAddress.ZERO,
+      version: 1,
+      address: payToEmailAddress,
+    }
 
     // Fetch contract instance if not found
     // TODO: this is going to have to change, if it is not deployed
-    console.log("metadata: ", metadata)
-    if (!metadata.contractInstance) {
-      metadata.contractInstance = await this.wallet.node.getContract(contractAddress)
-      console.log("Fetched contract instance:", metadata.contractInstance)
-      console.log("Contract instance class ID:", metadata.contractInstance?.currentContractClassId)
-    }
+    // console.log("metadata: ", metadata)
+    // if (!metadata.contractInstance) {
+    //   metadata.contractInstance = await this.wallet.node.getContract(contractAddress)
+    //   console.log("Fetched contract instance:", metadata.contractInstance)
+    //   console.log("Contract instance class ID:", metadata.contractInstance?.currentContractClassId)
+    // }
+    await this.wallet.registerContract(instance, artifact, secret);
 
-    if (!metadata.contractInstance) {
-      throw new Error(`Contract instance not found for address ${contractAddress.toString()}`)
-    }
-
-    // Register contract class and instance
-    await this.wallet.pxe.registerContractClass(artifact)
-    await this.wallet.pxe.registerContract({
-      instance: metadata.contractInstance,
-      artifact,
-    })
-
-    console.log("Registered contract at address:", contractAddress.toString())
+    return instance
   }
 }

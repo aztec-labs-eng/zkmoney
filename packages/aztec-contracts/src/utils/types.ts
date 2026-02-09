@@ -93,6 +93,8 @@ export type PayToEmailCreateTransactionResult = {
   partialAddress: string
   email: string
   tokenAddress: string
+  initHash: string
+  classID: string
 }
 
 export type PayToEmailClaimTransactionResult = {
@@ -122,5 +124,43 @@ export type RecoveryTransactionResult = {
 
 export type AccountTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+/**
+ * ZKP Escrow transaction results
+ */
+export type ZKPEscrowCreateResult = BaseTransactionResult & {
+  zkpEscrowSecret: string
+  senderAddress: string
+  partialAddress: string
+  firstName: string
+  lastName: string
+  tokenAddress: string
+  nameHash: string
+}
+
+export type ZKPEscrowClaimResult = BaseTransactionResult
+export type ZKPEscrowRefundResult = BaseTransactionResult
+
+export type ZKPEscrowCreateTransactionResult = {
+  txPromise: Promise<ZKPEscrowCreateResult>
+  txHash: Promise<string>
+  zkpEscrowSecret: string
+  senderAddress: string
+  partialAddress: string
+  firstName: string
+  lastName: string
+  tokenAddress: string
+  nameHash: string
+}
+
+export type ZKPEscrowClaimTransactionResult = {
+  txPromise: Promise<ZKPEscrowClaimResult>
+  txHash: Promise<string>
+}
+
+export type ZKPEscrowRefundTransactionResult = {
+  txPromise: Promise<ZKPEscrowRefundResult>
   txHash: Promise<string>
 }

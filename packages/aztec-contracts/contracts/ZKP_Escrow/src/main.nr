@@ -126,6 +126,7 @@ contract ZKPEscrow {
         // assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[8], "comm_out of proof_b does not match comm_in of proof_c");
         // assert(circuitInputs.public_inputs.input_c[9] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_c does not match comm_in of proof_d");
         // assert(circuitInputs.public_inputs.input_d[4] == zk_id, "scoped nullifier of proof_d does not match zk_id");
+
         // Verify all proofs
         verify_proof_with_type(
             circuitInputs.vkeys.vkey_a,

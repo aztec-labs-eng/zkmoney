@@ -312,7 +312,6 @@ describe("Pay to Email", () => {
     expect(balanceAfter).toBeLessThan(mint_amount)
 
     expect(tx).toBeDefined()
-
   })
 
   it("mr recipient can claim the escrow", async () => {
@@ -331,7 +330,6 @@ describe("Pay to Email", () => {
     const balanceAfter = await tokenService.getPrivateBalance(token, recipientAccount.getAddress())
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeGreaterThan(0)
-
   })
 
 })

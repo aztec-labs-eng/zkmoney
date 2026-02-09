@@ -9,6 +9,8 @@ import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { DripperContract, TokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { PayLinkAsset } from "./PTENoDeploy.js"
+import { AuthWitness } from "@aztec/aztec.js/authorization"
 
 export type Balance = {
   privateBalance: number
@@ -737,5 +739,35 @@ export class TokenService extends ServiceBase {
     const call = await tokenContract.methods.decimals().getFunctionCall()
     const decimals = await this.wallet.simulatePublicCall(call, 'bigint')
     return Number(decimals)
+  }
+
+
+  // PAYLINK CONSTRUCTION HELPERS
+  // ============================================================
+
+  // This is the Authwit that is needed for the constructor call of the
+  // payment escrow contract
+
+  public async constructTransferCallAuthwit(
+    asset: PayLinkAsset,
+    amount: bigint,
+    sender: AztecAddress,
+    contractAddress: AztecAddress,
+  ) : Promise<AuthWitness> {
+    // TODO: We probs should be able to have a type for this where we dont have to cast it
+    const artifact = await this.contractService.getArtifactForContract(asset.symbol as ContractName)
+
+    const tokenInstance = await this.contractService.getContractWithArtifactAndAddress(
+      AztecAddress.fromString(asset.address),
+      this.wallet,
+      artifact,
+    )
+
+    const transferCall = tokenInstance.methods.transfer_private_to_private(sender, contractAddress, amount, 0)
+
+    const authwit = await this.wallet.createAuthWit(sender, { caller: contractAddress, call: await transferCall.getFunctionCall() });
+
+    return authwit
+
   }
 }
