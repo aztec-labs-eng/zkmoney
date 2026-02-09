@@ -1,5 +1,6 @@
 import { type AztecAddress } from "@aztec/stdlib/aztec-address"
 import { JwtInput } from "../email/utils.js"
+import { Fr } from "@aztec/aztec.js/fields"
 
 export enum AUTH_TYPE {
   WEB_AUTHN = 1,
@@ -95,6 +96,7 @@ export type PayToEmailCreateTransactionResult = {
   tokenAddress: string
   initHash: string
   classID: string
+  ciphertext: Fr[]
 }
 
 export type PayToEmailClaimTransactionResult = {

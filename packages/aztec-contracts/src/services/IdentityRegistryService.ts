@@ -1,6 +1,6 @@
 import { IdentityTransactionResult } from "../utils/index.js"
 import { IdentityRegistryContract } from "../artifacts/IdentityRegistry.js"
-import { DEFAULT_CONTRACTS } from "./index.js"
+import { DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"

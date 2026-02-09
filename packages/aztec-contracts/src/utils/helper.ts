@@ -1,9 +1,13 @@
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { TxReceipt } from "@aztec/stdlib/tx"
+import { ExecutionPayload, TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
+import { ContractFunctionInteraction, DeployMethod, DeployOptions, SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
+import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
+import { SendOptions } from "@aztec/aztec.js/wallet"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion
@@ -36,6 +40,34 @@ export const createAsyncTransaction = <T, R>(
     txPromise: promiseChain,
     txHash: txHashPromise,
   }
+}
+
+
+// Example: ciphertext: Fr[]
+export function frArrayToBase64(ciphertext: Fr[]): string {
+  const bytes = Buffer.concat(
+    ciphertext.map((fr) =>
+      Buffer.from(fr.toBuffer()) // Aztec Fr is already 32 bytes BE
+    )
+  )
+  return bytes.toString("base64")
+}
+
+export function base64ToFrArray(base64: string): Fr[] {
+  const bytes = Buffer.from(base64, "base64")
+
+  if (bytes.length % 32 !== 0) {
+    throw new Error("Invalid ciphertext length")
+  }
+
+  const frs: Fr[] = []
+
+  for (let i = 0; i < bytes.length; i += 32) {
+    const chunk = bytes.slice(i, i + 32)
+    frs.push(Fr.fromBuffer(chunk))
+  }
+
+  return frs
 }
 
 // Helper function to process a batch of addresses with a given processor function

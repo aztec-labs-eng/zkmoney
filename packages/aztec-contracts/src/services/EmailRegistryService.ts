@@ -15,7 +15,7 @@ import {
   EmailTransactionResult,
   EmailRemoveTransactionResult,
 } from "../utils/index.js"
-import { DEFAULT_CONTRACTS } from "./index.js"
+import { DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"

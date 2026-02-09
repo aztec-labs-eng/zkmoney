@@ -22,12 +22,14 @@ import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { TokenService } from "./TokenService.js"
 import { Account } from "@aztec/aztec.js/account"
-import { BatchCall, DeployOptions, SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { getMessageHashFromIntent } from "@aztec/aztec.js/authorization"
 import { FieldLike } from "@aztec/aztec.js/abi"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
+import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the pay to email information is not in the contract service, this should be ok for now
@@ -142,7 +144,6 @@ export class PTENoDeployService extends ServiceBase {
         // TODO: include salt in here
       }
     )
-    console.log("instance stuff: ", instance)
     // const contractClass = await getContractClassFromArtifact(artifact
 
     return { instance, secret, artifact }
@@ -225,10 +226,56 @@ export class PTENoDeployService extends ServiceBase {
       // }))
       const pte = SendToEmailContract.at(instance.address, payToEmailArtifact, this.wallet)
 
-      const tx = pte.methods.constructor(constructorParams.amount, constructorParams.emailhash, constructorParams.token, constructorParams.email_registry_address, constructorParams.from_claimable, constructorParams.until_claimable).send({ from: this.sender.getAddress(), authWitnesses: [authwit] })
+      const interaction = pte.methods.constructor(constructorParams.amount, constructorParams.emailhash, constructorParams.token, constructorParams.email_registry_address, constructorParams.from_claimable, constructorParams.until_claimable)
+
+      const executionPayload = await interaction.request({ authWitnesses: [authwit] })
+
+      // const chainInfo = await this.wallet.getChainInfo()
+      const gasSettings = GasSettings.default({
+        maxFeesPerGas: await this.wallet.node.getCurrentBaseFees()
+      });
+
+      const txRequest = await this.sender.createTxExecutionRequest(
+        executionPayload,
+        gasSettings,
+        {
+          txNonce: Fr.random(),
+          cancellable: false,
+          feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
+        },
+      );
+
+      const txProvingResult = await this.wallet.pxe.proveTx(txRequest);
+      const provenTx = new ProvenTx(
+        this.wallet.node,
+        await txProvingResult.toTx(),
+        txProvingResult.getOffchainEffects(),
+        txProvingResult.stats,
+      );
+
+      const offchainEffects = provenTx.offchainEffects
+
+      console.log("offchainEffects: ", offchainEffects)
+
+      // Lets see what we can do with these offchain effects.
+
+      if (offchainEffects.length === 0) {
+        throw new Error("No offchain effects found")
+      }
+
+      const firstEffect = offchainEffects[0]!
+      const ciphertext = firstEffect.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
+      // const ciphertext = firstEffect.data
+      console.log("ciphertext: ", ciphertext)
+      console.log("firstEffect.data: ", firstEffect.data)
 
 
-      const txHash = (await tx.getTxHash()).toString()
+
+
+      const sentTx = provenTx.send()
+
+
+      const txHash = (await sentTx.getTxHash()).toString()
       const senderAddress = this.sender.getAddress().toString()
 
       // now we dont deploy, we need to include the initialisation params
@@ -237,7 +284,7 @@ export class PTENoDeployService extends ServiceBase {
 
       // Return immediately with pay to email data + a promise for completion
       return {
-        txPromise: tx
+        txPromise: sentTx
           .wait({ timeout: TESTNET_TIMEOUT })
           .then(() => {
             this.emitSuccess(txHash)
@@ -250,6 +297,7 @@ export class PTENoDeployService extends ServiceBase {
               tokenAddress: asset.address,
               initHash: initHash.toString(),
               classID: classID.toString(),
+              ciphertext: ciphertext,
             }
           })
           .catch((error) => {
@@ -265,6 +313,7 @@ export class PTENoDeployService extends ServiceBase {
         tokenAddress: asset.address,
         initHash: initHash.toString(),
         classID: classID.toString(),
+        ciphertext: ciphertext,
       }
     } catch (error) {
       console.error("Pay-to-email creation failed:", error)

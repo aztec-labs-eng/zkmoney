@@ -1,5 +1,6 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
-import { ObsidionAuthenticatorService, ContractService, DEFAULT_CONTRACTS, FPCPaymentType, getFPCContractName } from "../services/index.js"
+import { ObsidionAuthenticatorService } from "../services/modules/auth/interfaces.js"
+import { ContractService, DEFAULT_CONTRACTS, FPCPaymentType, getFPCContractName } from "../services/contractService/index.js"
 import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"

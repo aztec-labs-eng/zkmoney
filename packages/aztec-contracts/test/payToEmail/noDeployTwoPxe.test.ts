@@ -9,6 +9,11 @@ import {
   TokenService,
   Visibility,
   ObsidionWalletTest,
+  ContractName,
+  ContractService,
+  DEFAULT_CONTRACTS,
+  SendToEmailContract,
+  frArrayToBase64,
 } from "../../src"
 import { PTENoDeployService } from "../../src/services/PTENoDeploy"
 import {
@@ -26,6 +31,11 @@ import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
+import { TxHash } from "@aztec/stdlib/tx"
+import { Fr } from "@aztec/aztec.js/fields"
+import { ContractInstanceWithAddress, PartialAddress } from "@aztec/stdlib/contract"
+import { MessageContext } from "@aztec/stdlib/logs"
+import { deriveKeys } from "@aztec/stdlib/keys"
 
 const profile = shouldProfile()
 
@@ -67,6 +77,7 @@ describe("Pay to Email Two PXE", () => {
   let emailRegistryContract: EmailRegistryContract
   let emailRegistryAddress: AztecAddress
   let tokenAddress: AztecAddress
+  let contractService: ContractService
 
   // Escrow data from creation
   let payToEmailSecret: string
@@ -81,6 +92,11 @@ describe("Pay to Email Two PXE", () => {
   let publicKeyRegistry: PublicKeyRegistry
   let processedJwt: any
   let preEmailHash: bigint
+
+  // MISC
+  let escrowContractAddress: AztecAddress
+  let messageContext: MessageContext
+  let ciphertext: Fr[]
 
   // Test values
   const sendAmount = "1000" // Human-readable amount
@@ -108,6 +124,7 @@ describe("Pay to Email Two PXE", () => {
     senderWallet = senderSetup.wallet
     deployerAccount = senderSetup.accounts[DEFAULT_ACCOUNT_INDEX]
     senderAccount = senderSetup.accounts[SENDER_ACCOUNT_INDEX]
+    contractService = senderSetup.contractService
 
     console.log("Sender PXE created")
     console.log("Deployer account:", deployerAccount.getAddress().toString())
@@ -205,6 +222,31 @@ describe("Pay to Email Two PXE", () => {
       )
         await payToEmailResult.txPromise
 
+      ciphertext = payToEmailResult.ciphertext
+
+      const ciphertextBase64 = frArrayToBase64(ciphertext)
+      console.log("ciphertextBase64: ", ciphertextBase64)
+
+      const txHash = TxHash.fromString(await payToEmailResult.txHash)
+      const txEffectData = (await node.getTxEffect(txHash))!.data
+
+      console.log("Token address:", tokenAddress.toString())
+      console.log("SendToEmail address from result:", payToEmailResult.partialAddress)
+
+      // recipient is the contract address of the escrow?
+      const escrowContract = (await senderWallet.pxe.registerAccount(Fr.fromString(payToEmailResult.payToEmailSecret), Fr.fromString(payToEmailResult.partialAddress)))
+      escrowContractAddress = escrowContract.address
+      console.log("Escrow contract address:", escrowContractAddress.toString())
+
+      messageContext = MessageContext.fromTxEffectAndRecipient(txEffectData, escrowContractAddress)
+      console.log("messageContext: ", messageContext)
+
+
+      // ok nice it works now.
+      // we just need to do this to the user pxe, issue is the ciphertext is pretty big
+
+      // get the event from the PXE
+
       // Store pay to email data for the claim test
       payToEmailSecret = payToEmailResult.payToEmailSecret
       payToEmailPartialAddress = payToEmailResult.partialAddress
@@ -251,7 +293,6 @@ describe("Pay to Email Two PXE", () => {
       // register the token in the receiver pxe
       const tokenArtifact = await senderTokenService['contractService'].getArtifactForContract('USDC');
       const tokenInstance = await node.getContract(tokenAddress);
-      console.log("tokenInstance: ", tokenInstance)
 
       if (tokenInstance) {
         await receiverWallet.pxe.registerContract({
@@ -277,6 +318,32 @@ describe("Pay to Email Two PXE", () => {
         console.warn("Skipping claim test - missing pay to email parameters")
         return
       }
+      const artifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.sendToEmail as ContractName,
+      )
+
+      const instance : ContractInstanceWithAddress = {
+        currentContractClassId: Fr.fromString(payToEmailClassID),
+        originalContractClassId: Fr.fromString(payToEmailClassID),
+        initializationHash: Fr.fromString(payToEmailInitHash),
+        publicKeys: (await deriveKeys(Fr.fromString(payToEmailSecret))).publicKeys,
+        salt: new Fr(0n),
+        deployer: AztecAddress.ZERO,
+        version: 1,
+        address: escrowContractAddress,
+      }
+
+      // register the contract in the receiver pxe
+      await receiverWallet.registerContract(instance, artifact, Fr.fromString(payToEmailSecret));
+
+
+      // discover the note?
+      const someInstance = SendToEmailContract.at(escrowContractAddress, artifact, receiverWallet)
+      const some = await someInstance.methods.process_message(ciphertext, messageContext.toNoirStruct()).simulate({ from: senderAccount.getAddress() })
+
+      console.log("some: ", some)
+      // should be able to discover the note now?
+
 
       const balanceBefore = await receiverTokenService.getPrivateBalance(
         tokenAddress,
