@@ -105,11 +105,10 @@ contract SendToEmail {
 
         /// Emit the note
         self.storage.send_to_email_note.initialize(send_to_email_note).deliver(
-            MessageDelivery.CONSTRAINED_ONCHAIN,
+            MessageDelivery.UNCONSTRAINED_OFFCHAIN, // This is just offchain in the new version
         );
 
         //5. transfer the tokens to the account escrow
-        // TODO: Issue with authwit at deploy time, this would allow us to not batch the transaction with a transfer to this contract
         Token::at(token).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
     }
 
