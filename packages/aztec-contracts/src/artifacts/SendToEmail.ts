@@ -107,8 +107,8 @@ export class SendToEmailContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(jwt: struct) */
-    claim: ((jwt: { header_and_payload: (bigint | number)[], payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(jwt: struct, token: struct, email_registry_address: struct) */
+    claim: ((jwt: { header_and_payload: (bigint | number)[], payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }, token: AztecAddressLike, email_registry_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(amount: integer, emailhash: field, token: struct, email_registry_address: struct, from_claimable: integer, until_claimable: integer) */
     constructor: ((amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -119,8 +119,8 @@ export class SendToEmailContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_deposit() */
-    refund_deposit: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_deposit(token: struct) */
+    refund_deposit: ((token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

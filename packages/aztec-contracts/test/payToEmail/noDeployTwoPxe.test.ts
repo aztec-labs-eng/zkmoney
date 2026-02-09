@@ -355,7 +355,6 @@ describe("Pay to Email Two PXE", () => {
       console.log("Claiming payment with pay to email data...")
       const claimResult = await receiverPayToEmailService.claimPayment(
         payToEmailSecret,
-        payToEmailSender,
         payToEmailPartialAddress,
         payToEmailToken,
         payToEmailInitHash,
@@ -380,4 +379,27 @@ describe("Pay to Email Two PXE", () => {
     },
     LONG_TIMEOUT,
   )
+
+  // it("generate a payment link", async () => {
+  //   const paymentLink = senderPayToEmailService.generatePaymentLink(
+  //     payToEmailSecret,
+  //     payToEmailSender,
+  //     payToEmailInitHash,
+  //     "1",
+  //   )
+  //   console.log("paymentLink: ", paymentLink)
+  // })
+
+  // it("exploration of the payment link", async () => {
+  //   const paylink = "https://zk.money/paylink?1#secret=0x18039fd2380ccc11e99a8c198fe8fc19011ffdbdb1d9d629ecdd2bff5a9b9186&sender=0x0c28d3544b8c71648627c230b8e10ff7bdafb364957867473dbcf3c4f483b064&partial=0x059b997b4a196ad79729dd75f6f58c1fe98ba1088561b8b0779249fcd8726446"
+
+  //   console.log("paylink: ", paylink)
+
+  //   const compressed = PTENoDeployService.payinkExplore(paylink)
+
+  //   console.log("compressed: ", `https://zk.money/paylink?1#${compressed}`)
+
+  //   const decoded = PTENoDeployService.decodePaylink(compressed)
+  //   console.log("decoded: ", decoded)
+  // })
 })

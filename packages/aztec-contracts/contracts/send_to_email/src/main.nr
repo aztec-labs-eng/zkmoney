@@ -95,10 +95,7 @@ contract SendToEmail {
         let send_to_email_note = SendToEmailNote {
             emailhash,
             amount,
-            token,
             sender,
-            registry_address: email_registry_address,
-            owner: self.address, /// The owner of the note is this contract
             from_claimable,
             until_claimable,
         };
@@ -118,8 +115,11 @@ contract SendToEmail {
     ///
     /// Once the user has clicked on the paylink, they will have access to this contract, once they can verify they are the
     /// owner of the email that has been committed to, they can claim the deposit.
+
+
+    // TESTING, including the token and email_registry_Address, this is to test the reduction in the size of the ciphertext
     #[external("private")]
-    fn claim(jwt: JWTInput) {
+    fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress) {
 
         //verify the public keys
         verify_public_key(
@@ -141,7 +141,8 @@ contract SendToEmail {
         // This acts as the note getter, not using the lib function so we can destory the note later.
         let note = self.internal._get_note();
 
-        let token = Token::at(note.token);
+        // let token = Token::at(note.token);
+        let token = Token::at(token);
 
         assert(note.emailhash == emailhash, "Incorrect Email to Claim Payment");
 
@@ -151,14 +152,15 @@ contract SendToEmail {
         );
 
         //enqueue a public check on the aud and jwk_id
-        let email_registry = EmailRegistry::at(note.registry_address);
+        // let email_registry = EmailRegistry::at(note.registry_address);
+        let email_registry = EmailRegistry::at(email_registry_address);
 
         email_registry.assert_is_aud_and_jwk_id_allowed(jwt.jwk_id, aud_hash).enqueue_incognito(self.context);
     }
 
     //logic to claim back if needed
     #[external("private")]
-    fn refund_deposit() {
+    fn refund_deposit(token: AztecAddress) {
         //1. the sender is the msg.sender
         let sender = self.msg_sender().unwrap();
 
@@ -172,7 +174,8 @@ contract SendToEmail {
         assert(sender == note.sender, "not the sender of the note");
 
         // 2. Get information needed for the refund
-        let token = Token::at(note.token);
+        // let token = Token::at(note.token);
+        let token = Token::at(token);
 
         // Transfer tokens back to the sender
         token.transfer_private_to_private(self.address, sender, note.amount, 0).call(

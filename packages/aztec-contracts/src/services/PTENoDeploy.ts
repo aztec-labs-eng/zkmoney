@@ -9,7 +9,7 @@ import {
   encodeJwtInput,
 } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { TESTNET_TIMEOUT, WALLET_URL } from "../utils/constants.js"
+import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import {
   PayToEmailSendTransactionResult,
   PayToEmailCreateTransactionResult,
@@ -326,7 +326,6 @@ export class PTENoDeployService extends ServiceBase {
    */
   public async claimPayment(
     payToEmailSecretStr: string,
-    senderAddressStr: string,
     partialAddressStr: string,
     tokenAddressStr: string,
     initHashStr: string,
@@ -341,6 +340,7 @@ export class PTENoDeployService extends ServiceBase {
     const paddy: PartialAddress = Fr.fromString(partialAddressStr)
     const initHash = Fr.fromString(initHashStr)
     const classID = Fr.fromString(classIDStr)
+    const tokenAddress = AztecAddress.fromString(tokenAddressStr)
 
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.sendToEmail,
@@ -355,7 +355,7 @@ export class PTENoDeployService extends ServiceBase {
 
     const payToEmailInstance = SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
 
-    const interaction = payToEmailInstance.methods.claim(encodeJwtInput(jwt))
+    const interaction = payToEmailInstance.methods.claim(encodeJwtInput(jwt), tokenAddress, this.emailRegistryAddress)
 
     const sim = await interaction.simulate({ from: recipient.getAddress() })
     console.log("sim: ", sim)
@@ -378,6 +378,7 @@ export class PTENoDeployService extends ServiceBase {
   public async refundPayment(
     payToEmailSecretStr: string,
     partialAddressStr: string,
+    tokenAddressStr: string,
     account: Account,
     options?: MethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
@@ -387,6 +388,7 @@ export class PTENoDeployService extends ServiceBase {
 
     const secret = Fr.fromString(payToEmailSecretStr)
     const paddy: PartialAddress = Fr.fromString(partialAddressStr)
+    const tokenAddress = AztecAddress.fromString(tokenAddressStr)
 
     await this.wallet.pxe.registerAccount(secret, paddy)
 
@@ -417,7 +419,7 @@ export class PTENoDeployService extends ServiceBase {
     // }
 
     const initFn = async () => {
-      const interaction = payToEmailInstance.methods.refund_deposit()
+      const interaction = payToEmailInstance.methods.refund_deposit(tokenAddress)
       return { interaction }
     }
 
@@ -434,26 +436,27 @@ export class PTENoDeployService extends ServiceBase {
    */
   public generatePaymentLink(
     payToEmailSecret: string,
-    senderAddress: string,
-    partialAddress: string,
-    tokenAddress: string,
+    senderAddress: string, // needed, but not needed for offchain delivery
+    initHash: string,
+    // tokenAddress: string,
+    paymenttype: string,
   ): string {
     // Create base URL with origin only
-    const baseUrl = typeof window !== "undefined" ? window.location.origin : WALLET_URL
-    if (!baseUrl) {
-      throw new Error("Cannot generate payment link: window.location.origin is not available")
-    }
+    // const baseUrl = typeof window !== "undefined" ? window.location.origin : WALLET_URL
+    // if (!baseUrl) {
+    //   throw new Error("Cannot generate payment link: window.location.origin is not available")
+    // }
+    const baseUrl = "https://zk.money"
 
     // Create URL parameters
     const params = new URLSearchParams()
     params.append("secret", payToEmailSecret)
     params.append("sender", senderAddress)
-    params.append("partial", partialAddress)
-    params.append("token", tokenAddress)
+    params.append("partial", initHash)
     const queryString = params.toString()
 
     // Generate URL
-    return `${baseUrl}/email_payments?${queryString}`
+    return `${baseUrl}/paylink?${paymenttype}#${queryString}`
   }
 
   private async getPayToEmailContractData(
@@ -516,5 +519,30 @@ export class PTENoDeployService extends ServiceBase {
     await this.wallet.registerContract(instance, artifact, secret);
 
     return instance
+  }
+
+  public static payinkExplore(paymentLink?: string) {
+
+    const payload = {
+      s: "0x18039fd2380ccc11e99a8c198fe8fc19011ffdbdb1d9d629ecdd2bff5a9b9186",
+      e: "0x0c28d3544b8c71648627c230b8e10ff7bdafb364957867473dbcf3c4f483b064",
+      p: "0x059b997b4a196ad79729dd75f6f58c1fe98ba1088561b8b0779249fcd8726446"
+    };
+
+    const compressed = this.encodePaylink(payload.s, payload.e, payload.p);
+
+    return compressed;
+
+  }
+
+  static encodePaylink(secret: string, sender: string, partial: string): string {
+    const payload = { s: secret, e: sender, p: partial };
+    return Buffer.from(JSON.stringify(payload)).toString('base64url');
+  }
+
+  // Decode
+  static decodePaylink(data: string): { secret: string, sender: string, partial: string } {
+    const payload = JSON.parse(Buffer.from(data, 'base64url').toString());
+    return { secret: payload.s, sender: payload.e, partial: payload.p };
   }
 }

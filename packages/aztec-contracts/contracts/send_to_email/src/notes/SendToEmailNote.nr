@@ -12,10 +12,9 @@ use aztec::{
 pub struct SendToEmailNote {
     pub emailhash: Field,
     pub amount: u128,
-    pub token: AztecAddress,
+    // pub token: AztecAddress, Going to remove this for now, it will be hardcoded into the contract
     pub sender: AztecAddress,
-    pub registry_address: AztecAddress,
-    pub owner: AztecAddress,
+    // pub registry_address: AztecAddress, // Likewise for this, will be hardcoded
     pub from_claimable: u64,
     pub until_claimable: u64,
 }
