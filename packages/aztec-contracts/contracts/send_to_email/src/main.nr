@@ -1,6 +1,7 @@
 // VERSION=2.0.3 aztec-nargo compile
 // rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
 mod notes;
+mod utils;
 use dep::aztec::macros::aztec;
 
 // TODO: Porco
@@ -41,6 +42,8 @@ contract SendToEmail {
     };
 
     use router::utils::privately_check_timestamp;
+
+    use crate::utils::{pack_data, unpack_data};
 
 
     // TODO: hardcode the email_registry_address
@@ -91,13 +94,13 @@ contract SendToEmail {
         //     self.context,
         // );
 
+        let data = pack_data(amount, from_claimable, until_claimable);
+
         /// Create the note with the emailhash and the amount that the user will deposit.
         let send_to_email_note = SendToEmailNote {
             emailhash,
-            amount,
             sender,
-            from_claimable,
-            until_claimable,
+            data,
         };
 
         /// Emit the note
@@ -144,10 +147,15 @@ contract SendToEmail {
         // let token = Token::at(note.token);
         let token = Token::at(token);
 
+        // Extract original values
+        let (amount_val, _, _) = unpack_data(note.data);
+
+        // TODO: Include the time checks
+
         assert(note.emailhash == emailhash, "Incorrect Email to Claim Payment");
 
         // Transfer tokens to the sender
-        token.transfer_private_to_private(self.address, sender, note.amount, 0).call(
+        token.transfer_private_to_private(self.address, sender, amount_val, 0).call(
             self.context,
         );
 
@@ -166,8 +174,12 @@ contract SendToEmail {
 
         let note = self.internal._get_note();
 
+        // Extract original values
+        let (amount_val, _, until_claimable_val) = unpack_data(note.data);
+
+        // TODO: Include the time checks
         // Refundable phase: now > until_claimable
-        privately_check_timestamp(Comparator.GT, note.until_claimable, self.context);
+        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
 
 
         // To refund, need to assert they are the sender of the note
@@ -178,7 +190,7 @@ contract SendToEmail {
         let token = Token::at(token);
 
         // Transfer tokens back to the sender
-        token.transfer_private_to_private(self.address, sender, note.amount, 0).call(
+        token.transfer_private_to_private(self.address, sender, amount_val, 0).call(
             self.context,
         );
     }
