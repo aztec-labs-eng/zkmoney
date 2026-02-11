@@ -20,6 +20,10 @@ Key properties:
 - **No old state proofs**: the contract does _not_ verify anything against old rollup state trees.
   Trust is placed in **App Attest** (verified directly via P-256 + P-384 signatures) to vouch for
   the user's local balance DB.
+- **Dual-gated withdrawals (normal operation)**: L1 withdrawals are expected to require **both**
+  a valid Aztec outbox message **and** an App Attest + local-ledger authorization that the L1 portal
+  can verify. This doc focuses on migration, but the migration safety story depends on this normal
+  withdrawal model.
 - **Single L1 portal**: portal repoints to new rollup after a short lockdown for reconfiguration.
 
 ---
@@ -67,6 +71,119 @@ membership proofs, no nullifier non-membership proofs). Instead:
 
 ---
 
+## Security modes and what we trust (withdraw vs migrate)
+
+This document is primarily about **migration**. However, migration safety claims depend on what
+**withdrawals** do in normal operation.
+
+### Goal (what “theft” means)
+
+For an L1-collateralized token, the catastrophic event is **L1 collateral leaving the portal
+illegitimately** (i.e. a successful L2→L1 withdrawal that the L1 portal honors).
+
+### L1 outflow gate (mechanism-only)
+
+| Mode / operation | Requires Aztec outbox proof on L1? | Requires App Attest + local-ledger auth? | Notes |
+| --- | --- | --- | --- |
+| **Withdraw (normal)** | Yes | Yes | “Dual gate”: attacker must defeat **Aztec + App Attest** to steal. |
+| **Withdraw (emergency / incident)** | Yes | Yes | Same dual gate; typically add caps/rate limits/delays operationally. |
+| **Migration (`migrate()` on new rollup)** | N/A | Yes | `migrate()` is **L2-only** (no L1 outflow); it re-issues L2 balance. |
+
+### “What must break to steal L1 USDC?” (capability-only)
+
+| Attacker capability (alone) | Can steal L1 USDC? | Why |
+| --- | --- | --- |
+| **Bypass App Attest** (but Aztec outbox validity holds) | No | L1 portal still requires a valid outbox withdrawal message. |
+| **Break Aztec soundness** (but App Attest/local-ledger gate holds) | No | L1 portal still requires App Attest authorization. |
+| **Bypass App Attest AND break Aztec** | Yes | Dual gate collapses. |
+
+**Migration-specific note**: bypassing App Attest during migration can inflate L2 balance on the new
+rollup, but it is still **not sufficient to steal L1 collateral** unless the attacker can also
+pass the **normal withdrawal gate** on the new rollup (dual gate).
+
+### L1 withdrawal model (normal operation)
+
+In normal operation, a withdrawal should be treated as **two independent checks**:
+
+1. **Aztec-state check (outbox inclusion)**: the portal only releases USDC if there is a valid
+   L2→L1 outbox message (standard bridge pattern).
+2. **App Attest + local-ledger check**: the portal only releases USDC if the withdrawal is
+   authorized by an App Attest assertion over the user’s **authoritative, L1-final** local ledger
+   (see reorg/finality discussion in [`APP_ATTEST_TOKEN_MIGRATION_REORG.md`](./APP_ATTEST_TOKEN_MIGRATION_REORG.md)).
+
+This “dual gate” is the intended answer to: “to steal, you must break **both** App Attest and
+Aztec.”
+
+> Practical note: the current `ObsidionTokenPortal` contract already enforces the **outbox**
+> condition (message consumption). The App Attest/local-ledger authorization check is a **spec
+> requirement** for the normal withdrawal path and must be implemented in a way that the L1 portal
+> can verify (without relying on Aztec soundness). Exact implementation shape is TBD (see below).
+
+### Portal safety during rollup changes (registry mismatch, pause, override)
+
+This migration design assumes a **single portal** that may need to follow a new canonical rollup
+after a redeploy. The portal must therefore be safe under **registry changes**, including the case
+where the registry’s canonical rollup changes to a **new address** (not just a new version).
+
+The latest `ObsidionTokenPortal` implementation uses the following pattern:
+
+- **Auto-pause on canonical rollup mismatch**: on each `deposit` / `withdraw` call, if the cached
+  rollup address differs from `registry.getCanonicalRollup()`, the portal writes `paused = true` and
+  returns early (no deposits, no withdrawals).
+- **Permissionless pause**: anyone can trigger `pause()` once a mismatch exists (unless overridden).
+- **Two admin recovery paths**:
+  - **Accept new rollup**: `unpauseAndConfigureNewRollupAddresses(newL2Bridge)` refreshes cached
+    rollup/inbox/outbox/version from the registry, sets the new L2 bridge, clears override, and
+    unpauses.
+  - **Reject new rollup (“veto”)**: `unpause()` unpauses **without** refreshing cached rollup
+    addresses and sets an `adminOverride` flag so the portal ignores registry mismatches (intended
+    as a governance-capture defense).
+
+This makes the migration window flow explicit: the portal is expected to **pause during address change**, and
+only resume after an explicit admin decision to either accept the new rollup (migration) or stick
+with the old one (veto).
+
+### TBD: how can the L1 portal verify “App Attest + local-ledger authorization”?
+
+To achieve the “break **both** Aztec and App Attest to steal” goal, the App Attest/local-ledger gate
+must be checkable at the **L1 portal** in a way that is **cryptographically independent** of Aztec
+soundness (i.e. not “the rollup says it verified App Attest”).
+
+Feasible approaches (non-exhaustive):
+
+1. **Direct verification on L1 (native crypto)**:
+   - Verify a P-256 signature over a canonical withdrawal message (domain separated, binds
+     portal/token/recipient/amount/nonce/expiry and an “L1-final” balance snapshot id).
+   - Practical challenge: full App Attest verification includes Apple certificate-chain logic
+     (P-384, X.509 parsing, etc.), which is likely too heavy to do in Solidity.
+   - This approach may be viable only if you drastically simplify what is verified on L1 (e.g.,
+     verify only a stable app/device key whose provenance was established earlier).
+
+2. **ZK proof verified on L1 (but NOT necessarily using Aztec’s proving stack)**:
+   - The user supplies a succinct proof that:
+     - App Attest verification succeeded for the withdrawal message, and
+     - the withdrawal is consistent with the device-local ledger’s **L1-final** accounting rules.
+   - Important incident nuance: if the incident you are responding to is plausibly a
+     proving-system/cryptography issue, you may want to avoid **common-mode dependencies** with Aztec.
+     Even if Aztec uses a different proving system than your L1 verifier, sharing the same prover
+     backend/library (e.g., Barretenberg or closely related code) can be undesirable. In that case,
+     prefer an L1 proof system / implementation that is operationally and cryptographically
+     independent from the Aztec stack.
+
+3. **Hardware-backed key registry on L1 (two-stage model)**:
+   - In a one-time enrollment, establish a user/device public key on L1 with strong provenance.
+   - Thereafter, withdrawals only require verifying signatures under that enrolled key.
+   - This can reduce per-withdraw cost, but shifts complexity to enrollment and key rotation/revocation.
+
+This doc does not pick a final approach yet; it only requires that the chosen mechanism supports:
+
+- **Replay protection** (nonces / request ids)
+- **Destination binding** (recipient and amount)
+- **L1-finality binding** (withdrawals should not be authorized against non-final local history)
+- **Aztec-independence for the App Attest gate** (so “break both” is meaningful)
+
+---
+
 ## The `migrate()` method
 
 A new **private** function on the **new L2 token bridge contract**.
@@ -87,9 +204,10 @@ fn migrate(
     //    - P-384: Apple cert chain attests device key is genuine + bound to App ID
     //
     //    NOTE: This check is NOT strictly required for L1 collateral safety.
-    //    The L1 portal's App Attest–gated withdrawal already prevents users from
-    //    exiting with inflated/poisoned balances. Even if a user claims a bogus
-    //    amount here, they cannot withdraw more than the withdrawal gate allows.
+    //    In normal operation, L1 withdrawals are expected to be dual-gated:
+    //    (1) Aztec outbox inclusion on L1 AND (2) an App Attest + local-ledger authorization
+    //    that the L1 portal can verify. Even if a user mints bogus L2 balance here, they
+    //    should not be able to withdraw more than the withdrawal gate allows.
     //    We keep this check to prevent unbounded L2 token inflation (users minting
     //    arbitrary AztecUSDC on L2 at will), which is undesirable even though
     //    AztecUSDC currently only circulates within the Obsidion app ecosystem.
@@ -122,8 +240,9 @@ The function verifies:
 
 > **Why verify App Attest here if the L1 withdrawal gate already catches inflated balances?**
 > Strictly speaking, L1 collateral safety does not depend on this check — the portal's App
-> Attest–gated withdrawal mechanism prevents users from exiting with more than they legitimately
-> hold, regardless of what `migrate()` mints. We include App Attest verification in `migrate()` to
+> Attest–gated withdrawal mechanism (in normal operation, alongside an Aztec outbox check) prevents
+> users from exiting with more than they legitimately hold, regardless of what `migrate()` mints. We
+> include App Attest verification in `migrate()` to
 > prevent unbounded L2 token inflation (users minting arbitrary AztecUSDC at will). This is a
 > defense-in-depth measure, not a hard safety requirement, given that AztecUSDC currently only
 > circulates within the Obsidion app ecosystem.
@@ -257,7 +376,8 @@ first transaction settles, their old-rollup balance is available on the new roll
     or withdrawn.
 
   Under these assumptions, soundness-bug artifacts may exist on-chain but **cannot be used to drain
-  L1 collateral**, because both migration and withdrawal are gated by App Attest + local DB state.
+  L1 collateral**, because both migration and withdrawals are gated by App Attest + local DB state,
+  and (in normal operation) L1 withdrawals additionally require a valid Aztec outbox message.
 
 - **Compromised Secure Enclave**
 
@@ -304,7 +424,7 @@ withdrawals.
 ### Users do NOT need to trust
 
 - A backend with knowledge of their balances (privacy preserved in user-triggered flow).
-- Old rollup liveness post-cutover (unlike Idea A).
+- Old rollup liveness post-migration (unlike Idea A).
 - Backend as sole balance authority (unlike Idea C).
 
 ---
@@ -342,6 +462,35 @@ The exact data model for the local balance DB is not yet defined:
 
 This is critical — App Attest's accuracy guarantee is only as good as the local DB.
 
+#### Deposits: default claim UX + L1 receipt fallback (migration-window safety)
+
+In practice, the L1→L2 deposit is created on L1 (ERC20 transferred into the portal and an
+`Inbox.sendL2Message` enqueued), but the L2 `claim_*()` call that mints the note is often submitted
+by a relayer. In **normal operation**, deposits should be reflected in the local DB when the device
+can observe/decrypt the corresponding incoming note on L2 (i.e., “claim succeeded” UX).
+
+However, during a migration window, portal reconfiguration can strand **unclaimed** L1→L2 messages
+on the old rollup (inbox messages are rollup-specific). The default operational mitigation is to
+freeze deposits ahead of time (stop relayer sweeps / portal deposits) and allow time for any
+already-enqueued messages to be claimed.
+
+As a **fallback** for migration accounting (and for avoiding “lost” deposits if a claim didn’t
+complete before the portal is reconfigured), the device may accept **L1 evidence** that is
+independent of who submitted the L2 claim:
+
+- The device derives its expected `recipientHash` locally (from `(portal, l1ChainId, recipient,
+  derivationIndex)`), matching the portal/bridge definition.
+- The device scans for (or is presented with) an L1 `DepositToAztec(recipientHash, amount, key,
+  index)` event emitted by the portal where `recipientHash` equals the device’s derived value.
+- The device treats such receipts as authoritative **only once they are L1-final** under the chosen
+  finality rule, and uses them as a fallback input to the authoritative ledger used for migration.
+
+Optional UX improvement (non-authoritative):
+
+- A relayer notification can include `(l1TxHash, recipientHash, amount, index)` to help the device
+  locate the corresponding L1 event quickly, but the device must still verify the receipt/event
+  itself before updating the attested ledger.
+
 **Additional open questions / TODOs for local accounting**
 
 - **What exactly is app-attested?**
@@ -359,15 +508,6 @@ This is critical — App Attest's accuracy guarantee is only as good as the loca
   - Do we require an app-to-app authenticated channel (e.g., via user public keys) to deliver an
     “attested receipt” alongside the on-chain transfer?
   - How do we prevent replay / receipt forwarding between users?
-
-- **Admin / relayer originated incoming balance must be considered “attested”**
-
-  - In practice, L1→L2 deposits and “claiming” may be performed by an admin/relayer that is outside
-    the Obsidion app.
-  - The local DB needs a rule for when such incoming credits are accepted as attested (otherwise the
-    app cannot distinguish legitimate deposit-claims from soundness-bug minted notes).
-  - What exact evidence does the device require (e.g., proof of an L1 deposit event + canonical
-    claim parameters + an operator signature + freshness window)?
 
 - **How do we reduce the chance of local-accounting bugs?**
   - How do we test and audit the local DB logic (property tests, differential testing vs a reference
