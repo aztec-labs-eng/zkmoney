@@ -352,7 +352,7 @@ describe("Pay to Email Two PXE", () => {
       console.log("Receiver balance before claim:", balanceBefore.toString())
       expect(balanceBefore).toBe(0n)
 
-      console.log("Claiming payment with pay to email data...")
+
       const claimResult = await receiverPayToEmailService.claimPayment(
         payToEmailSecret,
         payToEmailPartialAddress,

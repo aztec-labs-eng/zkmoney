@@ -1,6 +1,5 @@
 // VERSION=2.0.3 aztec-nargo compile
 // rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
-mod notes;
 mod utils;
 use dep::aztec::macros::aztec;
 
@@ -26,12 +25,13 @@ contract SendToEmail {
         },
         protocol_types::{
             address::AztecAddress,
+            traits::ToField,
         },
         state_vars::{SinglePrivateImmutable, PublicImmutable, state_variable::StateVariable},
         utils::comparison::Comparator,
     };
     use dep::token::Token;
-    use crate::notes::SendToEmailNote::SendToEmailNote;
+    use dep::paylink_note::PaylinkNote::PaylinkNote;
     use dep::email_registry::{
         EmailRegistry,
         jwt::{
@@ -42,6 +42,8 @@ contract SendToEmail {
     };
 
     use router::utils::privately_check_timestamp;
+    use dep::poseidon::poseidon2::Poseidon2;
+
 
     use crate::utils::{pack_data, unpack_data};
 
@@ -55,7 +57,7 @@ contract SendToEmail {
     #[storage]
     struct Storage<Context> {
         /// Single private immutable note that stores the email hash, amount, token, sender, registry address, and owner.
-        send_to_email_note: SinglePrivateImmutable<SendToEmailNote, Context>,
+        send_to_email_note: SinglePrivateImmutable<PaylinkNote, Context>,
     }
 
     /// Constructor for the SendToEmail contract
@@ -70,13 +72,14 @@ contract SendToEmail {
     fn constructor(
         amount: u128,
         emailhash: Field,
-        token: AztecAddress,
+        token: AztecAddress, // TODO: These two will be hardcoded in the future
         email_registry_address: AztecAddress,
         from_claimable: u64,
         until_claimable: u64,
     ) {
         /// The sender of the transaction
         let sender = self.msg_sender().unwrap();
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
 
         // assert(from_claimable < until_claimable, "invalid claim window ordering");
         // let difference = until_claimable - from_claimable;
@@ -97,9 +100,9 @@ contract SendToEmail {
         let data = pack_data(amount, from_claimable, until_claimable);
 
         /// Create the note with the emailhash and the amount that the user will deposit.
-        let send_to_email_note = SendToEmailNote {
-            emailhash,
-            sender,
+        let send_to_email_note = PaylinkNote {
+            hash: emailhash,
+            sender_hash,
             data,
         };
 
@@ -152,7 +155,7 @@ contract SendToEmail {
 
         // TODO: Include the time checks
 
-        assert(note.emailhash == emailhash, "Incorrect Email to Claim Payment");
+        assert(note.hash == emailhash, "Incorrect Email to Claim Payment");
 
         // Transfer tokens to the sender
         token.transfer_private_to_private(self.address, sender, amount_val, 0).call(
@@ -171,6 +174,7 @@ contract SendToEmail {
     fn refund_deposit(token: AztecAddress) {
         //1. the sender is the msg.sender
         let sender = self.msg_sender().unwrap();
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
 
         let note = self.internal._get_note();
 
@@ -183,7 +187,7 @@ contract SendToEmail {
 
 
         // To refund, need to assert they are the sender of the note
-        assert(sender == note.sender, "not the sender of the note");
+        assert(sender_hash == note.sender_hash, "not the sender of the note");
 
         // 2. Get information needed for the refund
         // let token = Token::at(note.token);
@@ -202,10 +206,10 @@ contract SendToEmail {
     // Where u can claim back when time range is x.
 
     #[internal("private")]
-    fn _get_note() -> SendToEmailNote {
+    fn _get_note() -> PaylinkNote {
         let storage_slot = self.storage.send_to_email_note.get_storage_slot();
 
-        let (retrieved_note, note_hash_for_read_request): (RetrievedNote<SendToEmailNote>, NoteHashRead)
+        let (retrieved_note, note_hash_for_read_request): (RetrievedNote<PaylinkNote>, NoteHashRead)
           = get_note(self.context, Option::none(), storage_slot); // get the note from the storage slot
 
         let note = retrieved_note.note; // get the note from the retrieved note

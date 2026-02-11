@@ -228,6 +228,9 @@ export class PTENoDeployService extends ServiceBase {
 
       const interaction = pte.methods.constructor(constructorParams.amount, constructorParams.emailhash, constructorParams.token, constructorParams.email_registry_address, constructorParams.from_claimable, constructorParams.until_claimable)
 
+      //profile
+      await this.profileInteraction(interaction, { from: this.sender.getAddress(), authWitnesses: [authwit] })
+
       const executionPayload = await interaction.request({ authWitnesses: [authwit] })
 
       // const chainInfo = await this.wallet.getChainInfo()
@@ -267,13 +270,8 @@ export class PTENoDeployService extends ServiceBase {
       const ciphertext = firstEffect.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
       // const ciphertext = firstEffect.data
       console.log("ciphertext: ", ciphertext)
-      console.log("firstEffect.data: ", firstEffect.data)
-
-
-
 
       const sentTx = provenTx.send()
-
 
       const txHash = (await sentTx.getTxHash()).toString()
       const senderAddress = this.sender.getAddress().toString()
