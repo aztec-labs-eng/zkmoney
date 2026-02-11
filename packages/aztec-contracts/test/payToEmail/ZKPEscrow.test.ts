@@ -5,33 +5,27 @@
 //similar to the happypath test but using the paytoEmailService
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { ContractName, ContractProofData, ContractService, DEFAULT_CONTRACTS, EmailRegistryContract, MethodOptions, OuterCircuitInputsHelper, OuterCircuitInputs, sendEmptyTxs, SubCircuitProof, TokenService, Visibility, ZKPassportHelper } from "../../src"
+import { ContractName, ContractService, DEFAULT_CONTRACTS, OuterCircuitInputsHelper, OuterCircuitInputs, TokenService, Visibility, ZKPassportHelper } from "../../src"
 import {
   setupTest,
   restoreFetch,
-  generateJwt,
-  GOOGLE_CLIENT_ID,
-  BACKEND_URL,
-  createJwtPayload,
-  createSecondJwtPayload,
-  setupJwtMocking,
   shouldProfile,
 } from "../utils"
-import { prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
-import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { PayToEmailService } from "../../src/services/PayToEmailService"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
+import { ObsidionWalletTest, ProvenTx } from "../../src/obsidion/ObsidionWalletTest"
 import { bundleNameProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { getDiscloseParameterCommitment } from '@zkpassport/utils'
 import { ConstructorParams } from "../../src/services/PTENoDeploy"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
-import { computePartialAddress, getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import { computePartialAddress, ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { ZKPEscrowContract } from "../../src/artifacts/ZKPEscrow"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
+import { MessageContext } from "@aztec/stdlib/logs"
 
 const profile = shouldProfile()
 
@@ -52,49 +46,28 @@ export type Asset = {
 
 describe("Pay to Email", () => {
   let wallet: ObsidionWalletTest
-  let emailRegistryContract: EmailRegistryContract
-  let jwt: string
-  let jwt2: string
-  let publicKeyRegistry: PublicKeyRegistry
-  let emailRegistryService: EmailRegistryService
-  let emailRegistryAddress: AztecAddress
-  let processedJwt1: any
-  let processedJwt2: any
-  let preEmailHash1: bigint
-  let subHash1: bigint
   let token: AztecAddress
   let mint_amount: number
   let recipientAccount: AccountWithSecretKey
   let tokenService: TokenService
   let senderAccount: AccountWithSecretKey
   let deployerAccount: AccountWithSecretKey
-  let paytoEmailService: PayToEmailService
-  let payToEmailSecret: string
-  let payToEmailPartialAddress: string
-  let payToEmailSender: string
-  let payToEmailToken: string
-  let payToEmailSecret2: string
-  let payToEmailPartialAddress2: string
-  let networkID: bigint
   let paramCommitmentString: string
   let paramCommitment: bigint
   let contractService: ContractService
   let formattedProof: OuterCircuitInputs
   let ptZKP: ZKPEscrowContract
+  let classID: Fr
+  let initHash: Fr
+  let ciphertext: FieldLike[]
+  let messageContext: MessageContext
+  let secret: Fr
+  let instance: ContractInstanceWithAddress
 
   // The token has 9 decimals, so we need a small human-readable amount
   const sendAmount = "10" // Will be converted to full units by the service based on 9 decimals
 
   const tokenType = "USDC"
-
-  type EscrowConstructorParams = {
-    amount: bigint
-    name_hash: FieldLike
-    token: AztecAddress
-    registry_address: AztecAddress
-    from_claimable: bigint
-    until_claimable: bigint
-  }
 
   let asset: Asset = {
     name: "USDC",
@@ -146,39 +119,6 @@ describe("Pay to Email", () => {
     )
 
     await mint.txPromise
-
-    // networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-
-    // // Initialize EmailRegistryService for contract deployment and Google key management
-    // emailRegistryService = new EmailRegistryService(
-    //   wallet,
-    //   deployerAccount,
-    //   BACKEND_URL,
-    //   GOOGLE_CLIENT_ID,
-    //   networkID.toString(),
-    // )
-
-    // emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
-    // emailRegistryAddress = emailRegistryContract.address
-    // // Update Google public keys using the service
-    // await emailRegistryService.addAudToContract()
-
-    // // Setup for JWT processing
-    // publicKeyRegistry = new PublicKeyRegistry()
-    // const processedJwt = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    // processedJwt1 = processedJwt.input
-    // preEmailHash1 = processedJwt.emailHash
-    // subHash1 = processedJwt.subHash
-
-    // // Process second JWT for wrong-person test
-    // const processedJwtWrong = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
-    // processedJwt2 = processedJwtWrong.input
-
-    // const block1 = await wallet.node.getBlockNumber()
-    // console.log("block1", block1)
-
-    // Explicitly register JWT ID with contract to ensure it's available
-    // await sendEmptyTxs(wallet, deployerAccount, 2)
   })
 
   afterAll(() => {
@@ -258,9 +198,9 @@ describe("Pay to Email", () => {
     const from_claimable = Math.floor(Date.now() / 1000)
     const until_claimable = Math.floor(Date.now() / 1000) + 90 // 90 seconds
 
-    const constructorParams: EscrowConstructorParams = {
+    const constructorParams: ConstructorParams = {
       amount: sendAmount,
-      name_hash: paramCommitment,
+      hash: paramCommitment,
       registry_address: registry_address,
       token: token,
       from_claimable: BigInt(from_claimable),
@@ -270,45 +210,78 @@ describe("Pay to Email", () => {
     const artifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.zkpEscrow as ContractName,
     )
-    const secret = Fr.random()
-    const instance = await getContractInstanceFromInstantiationParams(
+    secret = Fr.random()
+    instance = await getContractInstanceFromInstantiationParams(
       artifact,
       {
-        constructorArgs: [constructorParams.amount, constructorParams.name_hash, constructorParams.token, constructorParams.registry_address, constructorParams.from_claimable, constructorParams.until_claimable],
+        constructorArgs: [constructorParams.amount, constructorParams.hash, constructorParams.token, constructorParams.registry_address, constructorParams.from_claimable, constructorParams.until_claimable],
         salt: new Fr(0n),
         publicKeys: (await deriveKeys(secret)).publicKeys,
       }
     )
 
+    classID = instance.currentContractClassId
+    initHash = instance.initializationHash
+
     const ZKPContract = await wallet.registerContract(instance, artifact, secret)
     const ZKPAddress = ZKPContract.address
-    const ZKPPartialAddress = await computePartialAddress(instance)
 
-    const tokenArtifact = await contractService.getArtifactForContract(
-      asset.symbol as ContractName,
-    )
-    const tokenInstance = await contractService.getContractWithArtifactAndAddress(
-      AztecAddress.fromString(asset.address),
-      wallet,
-      tokenArtifact,
-    )
-
-    const tokenTransferCall = tokenInstance.methods.transfer_private_to_private(
+    const authwit = await tokenService.constructTransferCallAuthwit(
+      asset,
+      sendAmount,
       senderAccount.getAddress(),
       ZKPAddress,
-      sendAmount,
-      0,
     )
-
-    const authwit = await wallet.createAuthWit(senderAccount.getAddress(), { caller: ZKPAddress, call: await tokenTransferCall.getFunctionCall() });
 
     ptZKP = ZKPEscrowContract.at(ZKPAddress, artifact, wallet)
 
-    const constructorCall = ptZKP.methods.constructor(constructorParams.amount, constructorParams.name_hash, constructorParams.token, constructorParams.registry_address, constructorParams.from_claimable, constructorParams.until_claimable)
+    const interaction = ptZKP.methods.constructor(constructorParams.amount, constructorParams.hash, constructorParams.token, constructorParams.registry_address, constructorParams.from_claimable, constructorParams.until_claimable)
 
-    const sim = await constructorCall.simulate({ from: senderAccount.getAddress(), authWitnesses: [authwit] })
+    const executionPayload = await interaction.request({ authWitnesses: [authwit] })
 
-    const tx = await constructorCall.send({ from: senderAccount.getAddress(), authWitnesses: [authwit] }).wait()
+    const gasSettings = GasSettings.default({
+      maxFeesPerGas: await wallet.node.getCurrentBaseFees()
+    });
+
+    const txRequest = await senderAccount.createTxExecutionRequest(
+      executionPayload,
+      gasSettings,
+      {
+        txNonce: Fr.random(),
+        cancellable: false,
+        feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
+      },
+    )
+
+    const txProvingResult = await wallet.pxe.proveTx(txRequest);
+    const provenTx = new ProvenTx(
+      wallet.node,
+      await txProvingResult.toTx(),
+      txProvingResult.getOffchainEffects(),
+      txProvingResult.stats,
+    );
+
+    const offchainEffects = provenTx.offchainEffects
+
+
+    if (offchainEffects.length === 0) {
+      throw new Error("No offchain effects found")
+    }
+
+    const firstEffect = offchainEffects[0]!
+    ciphertext = firstEffect.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
+
+    const sentTx = provenTx.send()
+    const tx = await sentTx.wait()
+
+
+    const txHash = await sentTx.getTxHash()
+
+    const txEffectData = (await wallet.node.getTxEffect(txHash))!.data
+
+    // for this the user just needs the address and the txHash
+    messageContext = MessageContext.fromTxEffectAndRecipient(txEffectData, ZKPAddress)
+
 
     const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
     console.log("balanceAfter: ", balanceAfter)
@@ -318,7 +291,11 @@ describe("Pay to Email", () => {
   })
 
   it("mr recipient can claim the escrow", async () => {
-    const claimCall = ptZKP.methods.claim(formattedProof)
+
+    // discovering the note
+    await ptZKP.methods.process_message(ciphertext, messageContext.toNoirStruct()).simulate({ from: recipientAccount.getAddress() })
+
+    const claimCall = ptZKP.methods.claim(formattedProof, token)
 
     const profileResult = await claimCall.profile({
       from: recipientAccount.getAddress(),
@@ -329,8 +306,7 @@ describe("Pay to Email", () => {
     const executionNames = (await claimCall.request()).calls.map((call) => call.name)
     console.log("Profile results:", profileResult.executionSteps, executionNames)
 
-
-    const sim = await claimCall.simulate({ from: recipientAccount.getAddress() })
+    await claimCall.simulate({ from: recipientAccount.getAddress() })
 
     const tx = await claimCall.send({ from: recipientAccount.getAddress() }).wait()
 

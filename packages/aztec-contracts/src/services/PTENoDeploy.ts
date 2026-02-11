@@ -52,9 +52,9 @@ export type PayLinkAsset = {
 
 export type ConstructorParams = {
   amount: bigint
-  emailhash: FieldLike
+  hash: FieldLike
   token: AztecAddress
-  email_registry_address: AztecAddress
+  registry_address: AztecAddress
   from_claimable: bigint
   until_claimable: bigint
 }
@@ -138,7 +138,7 @@ export class PTENoDeployService extends ServiceBase {
     const instance = await getContractInstanceFromInstantiationParams(
       artifact,
       {
-        constructorArgs: [args.amount, args.emailhash, args.token, args.email_registry_address, args.from_claimable, args.until_claimable],
+        constructorArgs: [args.amount, args.hash, args.token, args.registry_address, args.from_claimable, args.until_claimable],
         salt: new Fr(0n),
         publicKeys: (await deriveKeys(secret)).publicKeys,
         // TODO: include salt in here
@@ -184,14 +184,13 @@ export class PTENoDeployService extends ServiceBase {
 
       const constructorParams: ConstructorParams = {
         amount: sendAmount,
-        emailhash: emailHash,
+        hash: emailHash,
         token: AztecAddress.fromString(asset.address),
-        email_registry_address: this.emailRegistryAddress,
+        registry_address: this.emailRegistryAddress,
         from_claimable: BigInt(from_claimable),
         until_claimable: BigInt(until_claimable),
       }
 
-      // TODO: how to do this without deploying the contract
       const { instance, secret, artifact: payToEmailArtifact } = await this.getContractInstance(
         constructorParams
       )
@@ -226,7 +225,7 @@ export class PTENoDeployService extends ServiceBase {
       // }))
       const pte = SendToEmailContract.at(instance.address, payToEmailArtifact, this.wallet)
 
-      const interaction = pte.methods.constructor(constructorParams.amount, constructorParams.emailhash, constructorParams.token, constructorParams.email_registry_address, constructorParams.from_claimable, constructorParams.until_claimable)
+      const interaction = pte.methods.constructor(constructorParams.amount, constructorParams.hash, constructorParams.token, constructorParams.registry_address, constructorParams.from_claimable, constructorParams.until_claimable)
 
       //profile
       await this.profileInteraction(interaction, { from: this.sender.getAddress(), authWitnesses: [authwit] })
