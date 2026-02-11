@@ -2,6 +2,7 @@
 // rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
 mod notes;
 mod types;
+mod utils;
 use dep::aztec::macros::aztec;
 
 // TODO: Porco
@@ -10,7 +11,7 @@ use dep::aztec::macros::aztec;
 
 #[aztec]
 contract ZKPEscrow {
-    use crate::types::{HONK_IDENTIFIER, SubProofInputs};
+    use crate::types::{HONK_IDENTIFIER, OuterProofInputs, SALTED_NULLIFIER};
     use dep::aztec::{
         macros::{
             functions::{external, initializer, internal, only_self, view},
@@ -37,6 +38,9 @@ contract ZKPEscrow {
     use crate::notes::ZKPNameNote::ZKPNameNote;
     use dep::poseidon::poseidon2::Poseidon2;
 
+    // use the utils functions
+    use crate::utils::{prepare_disclosure_inputs, compute_merkle_root};
+
     use router::utils::privately_check_timestamp;
 
 
@@ -46,6 +50,8 @@ contract ZKPEscrow {
     /// This is the time in seconds the user has to wait before they can refund their payment.
     /// This is arbitrary for now
     global ALLOWED_TIME: u64 = 100000000; // TODO: should we set the user set this in the constructor?
+
+    // include the roots of the certificate and circuit registry
 
     #[storage]
     struct Storage<Context> {
@@ -119,42 +125,151 @@ contract ZKPEscrow {
     /// Once the user has clicked on the paylink, they will have access to this contract, once they can verify they are the
     /// owner of the email that has been committed to, they can claim the deposit.
     #[external("private")]
-    fn claim(circuitInputs: SubProofInputs) {
+    fn claim(circuitInputs: OuterProofInputs) {
 
-        // TODO: check to see if these have changed at all
-        // assert(circuitInputs.public_inputs.input_a[1] == circuitInputs.public_inputs.input_b[0], "comm_out of proof_a does not match comm_in of proof_b");
-        // assert(circuitInputs.public_inputs.input_b[1] == circuitInputs.public_inputs.input_c[8], "comm_out of proof_b does not match comm_in of proof_c");
-        // assert(circuitInputs.public_inputs.input_c[9] == circuitInputs.public_inputs.input_d[0], "comm_out of proof_c does not match comm_in of proof_d");
-        // assert(circuitInputs.public_inputs.input_d[4] == zk_id, "scoped nullifier of proof_d does not match zk_id");
+        // ok we are going to make this pretty much the outerproof
+
+        assert_eq(
+            circuitInputs.circuit_registry_root,
+            compute_merkle_root(
+                circuitInputs.csc_to_dsc_proof.key_hash,
+                circuitInputs.csc_to_dsc_proof.tree_index,
+                circuitInputs.csc_to_dsc_proof.tree_hash_path,
+            ),
+            "CSC to DSC proof vkey hash not found in circuit tree",
+        );
+
+        assert_eq(
+            circuitInputs.circuit_registry_root,
+            compute_merkle_root(
+                circuitInputs.dsc_to_id_data_proof.key_hash,
+                circuitInputs.dsc_to_id_data_proof.tree_index,
+                circuitInputs.dsc_to_id_data_proof.tree_hash_path,
+            ),
+            "DSC to ID Data proof vkey hash not found in circuit tree",
+        );
+
+        assert_eq(
+            circuitInputs.circuit_registry_root,
+            compute_merkle_root(
+                circuitInputs.integrity_check_proof.key_hash,
+                circuitInputs.integrity_check_proof.tree_index,
+                circuitInputs.integrity_check_proof.tree_hash_path,
+            ),
+            "Integrity check proof vkey hash not found in circuit tree",
+        );
+
+        assert_eq(
+            circuitInputs.circuit_registry_root,
+            compute_merkle_root(
+                circuitInputs.disclosure_proof.key_hash,
+                circuitInputs.disclosure_proof.tree_index,
+                circuitInputs.disclosure_proof.tree_hash_path,
+            ),
+            "Disclosure proof vkey hash not found in circuit tree",
+        );
+
+        // // Verify that the vkey hashes are correct
+        assert_eq(
+            Poseidon2::hash(circuitInputs.csc_to_dsc_proof.vkey, 115),
+            circuitInputs.csc_to_dsc_proof.key_hash,
+            "CSC to DSC proof vkey hash mismatch",
+        );
+        assert_eq(
+            Poseidon2::hash(circuitInputs.dsc_to_id_data_proof.vkey, 115),
+            circuitInputs.dsc_to_id_data_proof.key_hash,
+            "DSC to ID Data proof vkey hash mismatch",
+        );
+        assert_eq(
+            Poseidon2::hash(circuitInputs.integrity_check_proof.vkey, 115),
+            circuitInputs.integrity_check_proof.key_hash,
+            "Integrity check proof vkey hash mismatch",
+        );
+        assert_eq(
+            Poseidon2::hash(circuitInputs.disclosure_proof.vkey, 115),
+            circuitInputs.disclosure_proof.key_hash,
+            "Disclosure proof vkey hash mismatch",
+        );
+
+        // Assert that the nullifier type is not the salted nullifier
+        // as the salted nullifier is not allowed for now
+        // Mock proof salted nullifiers are allowed though
+        assert(circuitInputs.nullifier_type != SALTED_NULLIFIER, "Salted nullifiers are not allowed for now");
+        assert(circuitInputs.scoped_nullifier != 0, "Scoped nullifier must be non-zero");
 
         // Verify all proofs
         verify_proof_with_type(
-            circuitInputs.vkeys.vkey_a,
-            circuitInputs.proofs.proof_a,
-            circuitInputs.public_inputs.input_a,
-            circuitInputs.vkey_hashes.vkey_hash_a,
+            circuitInputs.csc_to_dsc_proof.vkey,
+            circuitInputs.csc_to_dsc_proof.proof,
+            [
+                circuitInputs.certificate_registry_root,
+                circuitInputs.csc_to_dsc_proof.public_inputs[0], // comm_out
+            ],
+            circuitInputs.csc_to_dsc_proof.key_hash,
             HONK_IDENTIFIER,
         );
 
+        assert_eq(
+            circuitInputs.csc_to_dsc_proof.public_inputs[0],
+            circuitInputs.dsc_to_id_data_proof.public_inputs[0],
+            "Commitment out from CSC to DSC circuit != commitment in from DSC to ID Data circuit",
+        );
+
         verify_proof_with_type(
-            circuitInputs.vkeys.vkey_b,
-            circuitInputs.proofs.proof_b,
-            circuitInputs.public_inputs.input_b,
-            circuitInputs.vkey_hashes.vkey_hash_b,
+            circuitInputs.dsc_to_id_data_proof.vkey,
+            circuitInputs.dsc_to_id_data_proof.proof,
+            [
+                circuitInputs.dsc_to_id_data_proof.public_inputs[0], // comm_in
+                circuitInputs.dsc_to_id_data_proof.public_inputs[1], // comm_out
+            ],
+            circuitInputs.dsc_to_id_data_proof.key_hash,
             HONK_IDENTIFIER,
         );
+
+        // // Commitment out from DSC to ID Data circuit == commitment in from integrity check circuit
+        assert_eq(
+            circuitInputs.dsc_to_id_data_proof.public_inputs[1],
+            circuitInputs.integrity_check_proof.public_inputs[0],
+            "Commitment out from DSC to ID Data circuit != commitment in from integrity check circuit",
+        );
+
         verify_proof_with_type(
-            circuitInputs.vkeys.vkey_c,
-            circuitInputs.proofs.proof_c,
-            circuitInputs.public_inputs.input_c,
-            circuitInputs.vkey_hashes.vkey_hash_c,
+            circuitInputs.integrity_check_proof.vkey,
+            circuitInputs.integrity_check_proof.proof,
+            [
+                circuitInputs.integrity_check_proof.public_inputs[0], // comm_in
+                circuitInputs.integrity_check_proof.public_inputs[1], // comm_out
+            ],
+            circuitInputs.integrity_check_proof.key_hash,
             HONK_IDENTIFIER,
         );
+
+        assert_eq(
+            circuitInputs.integrity_check_proof.public_inputs[1],
+            circuitInputs.disclosure_proof.public_inputs[0],
+            "Commitment out from integrity check circuit != commitment in from disclosure circuit",
+        );
+
+        assert(
+            (circuitInputs.disclosure_proof.public_inputs[1] == 0)
+                | (circuitInputs.disclosure_proof.public_inputs[1] == circuitInputs.scoped_nullifier),
+            "Disclosure proof scoped nullifier must be either 0 or the expected scoped nullifier",
+        );
+
+        // this ensures that the values the person committed to are beuno
         verify_proof_with_type(
-            circuitInputs.vkeys.vkey_d,
-            circuitInputs.proofs.proof_d,
-            circuitInputs.public_inputs.input_d,
-            circuitInputs.vkey_hashes.vkey_hash_d,
+            circuitInputs.disclosure_proof.vkey,
+            circuitInputs.disclosure_proof.proof,
+            prepare_disclosure_inputs(
+                circuitInputs.disclosure_proof.public_inputs[0], // comm_in
+                circuitInputs.current_date,
+                circuitInputs.param_commitments[0],
+                circuitInputs.service_scope,
+                circuitInputs.service_subscope,
+                circuitInputs.nullifier_type,
+                circuitInputs.disclosure_proof.public_inputs[1], // scoped nullifier
+            ),
+            circuitInputs.disclosure_proof.key_hash,
             HONK_IDENTIFIER,
         );
 
@@ -163,14 +278,14 @@ contract ZKPEscrow {
 
         let sender = self.msg_sender().unwrap();
 
-        // This acts as the note getter, not using the lib function so we can destory the note later.
+        // // This acts as the note getter, not using the lib function so we can destory the note later.
         let note = self.internal._get_note();
 
         let token = Token::at(note.token);
 
-        // figure out how to get the name from the circuit inputs
+        // // figure out how to get the name from the circuit inputs
 
-        assert(note.name_hash == circuitInputs.public_inputs.input_d[4], "Incorrect Name to Claim Payment");
+        assert(note.name_hash == circuitInputs.param_commitments[0], "Incorrect Name to Claim Payment");
 
         // Transfer tokens to the sender
         token.transfer_private_to_private(self.address, sender, note.amount, 0).call(

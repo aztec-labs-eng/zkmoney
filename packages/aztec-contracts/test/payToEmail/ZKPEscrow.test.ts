@@ -6,7 +6,7 @@
 
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { ContractName, ContractProofData, ContractService, DEFAULT_CONTRACTS, EmailRegistryContract, MethodOptions, sendEmptyTxs, SubCircuitProof, TokenService, Visibility, ZKPassportHelper } from "../../src"
+import { ContractName, ContractProofData, ContractService, DEFAULT_CONTRACTS, EmailRegistryContract, MethodOptions, OuterCircuitInputsHelper, OuterCircuitInputs, sendEmptyTxs, SubCircuitProof, TokenService, Visibility, ZKPassportHelper } from "../../src"
 import {
   setupTest,
   restoreFetch,
@@ -79,7 +79,7 @@ describe("Pay to Email", () => {
   let paramCommitmentString: string
   let paramCommitment: bigint
   let contractService: ContractService
-  let formattedProof: ContractProofData
+  let formattedProof: OuterCircuitInputs
   let ptZKP: ZKPEscrowContract
 
   // The token has 9 decimals, so we need a small human-readable amount
@@ -191,11 +191,15 @@ describe("Pay to Email", () => {
     expect(proof).toBeDefined()
     // Format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
-    formattedProof = (await ZKPassportHelper.formatProofsForContract(proofsArray))!
-    console.log("formattedProof: ", formattedProof)
+    const baseSubproofs = [proof.proof_a, proof.proof_b, proof.proof_c]
+    const disclosureProof = proof.proof_d
+    formattedProof = await OuterCircuitInputsHelper.prepareOuterCircuitInputs(
+      baseSubproofs,
+      disclosureProof,
+    )
+
     expect(formattedProof).toBeDefined()
-    expect(formattedProof?.committed_inputs).toBeDefined()
-    console.log("committed_inputs: ", formattedProof?.committed_inputs)
+
   })
 
   it("formats the name for the contract", async () => {
@@ -279,7 +283,6 @@ describe("Pay to Email", () => {
     const ZKPContract = await wallet.registerContract(instance, artifact, secret)
     const ZKPAddress = ZKPContract.address
     const ZKPPartialAddress = await computePartialAddress(instance)
-    const partialAddressStr = ZKPPartialAddress.toString()
 
     const tokenArtifact = await contractService.getArtifactForContract(
       asset.symbol as ContractName,
@@ -315,10 +318,30 @@ describe("Pay to Email", () => {
   })
 
   it("mr recipient can claim the escrow", async () => {
-    const { committed_inputs, ...inputs } = formattedProof
+    // const { committed_inputs, ...inputs } = formattedProof
+    // formattedProof = {
+    //   ...formattedProof,
+    //   certificate_registry_root: Fr.fromString(formattedProof.certificate_registry_root),
+    //   circuit_registry_root: paramCommitment,
+    //   current_date: Math.floor(Date.now() / 1000),
+    //   param_commitments: [paramCommitment],
+    //   service_scope: paramCommitment,
+    //   service_subscope: paramCommitment,
+    //   nullifier_type: paramCommitment,
+    //   scoped_nullifier: paramCommitment,
+    // }
 
-    console.log("inputs: ", inputs)
-    const claimCall = ptZKP.methods.claim(inputs)
+    const claimCall = ptZKP.methods.claim(formattedProof)
+
+    const profileResult = await claimCall.profile({
+      from: recipientAccount.getAddress(),
+      profileMode: "gates",
+      skipProofGeneration: true,
+    })
+
+    const executionNames = (await claimCall.request()).calls.map((call) => call.name)
+    console.log("Profile results:", profileResult.executionSteps, executionNames)
+
 
     const sim = await claimCall.simulate({ from: recipientAccount.getAddress() })
 
