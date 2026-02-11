@@ -281,65 +281,61 @@ So, for a future-proof migration snapshot, prefer:
 
 ---
 
-## Conservative migration window flow (1 → 5)
+## Conservative migration window flow (t-1 → t4)
+
+<img width="1523" height="679" alt="Screenshot 2026-02-11 at 18 15 27" src="https://github.com/user-attachments/assets/46a9511d-1914-4f1f-bc66-d797446d6169" />
 
 This flow aims to avoid:
 
 - cross-domain double spend risk (L1 release vs L2 reorg)
-- stuck funds (old-outbox messages that can’t be consumed after portal repoint)
+- stuck funds (old-outbox messages that can’t be consumed after the portal is reconfigured at `t4`)
 - migrating non-final balances
 
 ### t-1) Deposit freeze (L1 + relayer policy)
 
-To avoid stranding L1→L2 inbox messages on the old rollup during portal reconfiguration at `t4`,
-freeze deposits ahead of time:
+Before the migration window begins, freeze deposits so we stop creating new L1→L2 inbox messages to the
+old rollup:
 
-- Stop the relayer from sweeping deposit EOAs into the portal (no more `depositToAztec()` calls).
-- Disable deposits at the portal (deposit-only if possible; otherwise communicate that deposits are
-  paused during the migration window).
-- Allow enough time for any already-enqueued deposit messages to be claimed on the old rollup.
+- Stop the L1 relayer (no more sweeps into the portal / no more `depositToAztec()` calls).
+- Pause/disable `depositToAztec()` at the L1 portal (or otherwise enforce “deposits can be delayed”).
+- Update UI messaging: deposits may be delayed until after `t4`.
 
 During this window, users may still transfer USDC into their deposit EOAs; those funds remain on L1
-and will be swept after the portal is reconfigured at `t4`.
+and will be swept after `t4`.
 
-### 1) UI freeze / migration snapshot (operational)
+### t0) UI freeze + L2 token/bridge freeze
 
-- Freeze the app UI to stop new user-initiated operations via the official client.
-- Communicate that the migration window is in progress.
+- UI freezes token interactions.
+- L2 admin freezes the old rollup token contract / bridge methods (at minimum: exit creation).
 
-### 2) L2 admin freezes exits on the old rollup (contract-level)
+Wait a few minutes to ensure any pre-`t0` user actions are at least L2-mined (for local DB
+consistency).
 
-- Freeze `exit_to_l1_private` (and any other exit method that emits L2→L1 outbox messages) on the
-  **old** rollup token bridge.
-- Define the migration snapshot `S` (recommended: choose `S` from the proven prefix at or shortly
-  after exits are frozen, and treat `S` as “L1-final” for migration accounting).
+### t1) Define migration snapshot `S` and wait for proven checkpoint gating
 
-### 3) Wait ~45 minutes (finality window)
+- Define the migration snapshot `S` (checkpoint number).
+- Wait until `getProvenCheckpointNumber() ≥ S` (diagram assumption: ~30 min = “L1 finality + buffer”).
 
-- Wait for the rollup’s “L1-finality” delay (same order-of-magnitude as L2→L1 outbox consumption
-  delay).
-- This allows previously initiated exits (created before step 2) to become consumable on L1.
+### Drain old withdrawals (pre-`t0`)
 
-### 4) Drain old outbox messages on L1
+- Sweep/consume any remaining pre-`t0` L2→L1 withdrawals on the L1 portal (outbox drain).
+  (Diagram assumption: withdraw delay ~20 min; allow additional buffer.)
 
-- Relayers sweep/consume all matured L2→L1 withdrawal messages from the **old** rollup outbox.
+### t2 → t4) New rollup deployment + portal reconfiguration + unlock
 
-### 5) L1 portal pause → reconfigure → unpause
+- `t2`: new rollup detected/deployed; L1 portal withdrawals paused during reconfiguration.
+- `t3`: deploy token + bridge contracts on the new rollup (wait for txs to be mined).
+- `t4`: unpause and reconfigure the L1 portal to the new rollup (new l2Bridge + inbox/outbox).
+  Then:
+  - unlock UI / start migration,
+  - only accept/use “as-of snapshot `S`” migration accounting once `getProvenCheckpointNumber() ≥ S`.
 
-- Pause L1 portal (deposits + withdrawals).
-- Reconfigure to the new rollup + new token bridge address.
-- Unpause.
+Deposit note (fallback only):
 
-Deposit note:
-
-- Unlike withdrawals (outbox → L1), deposits are L1→L2 inbox messages addressed to a specific
-  rollup. If the portal repoints, any L1→L2 messages enqueued to the old inbox may become
-  effectively unclaimable on the new rollup. This is why the default plan freezes deposits at `t-1`
-  (stop creating new L1→L2 messages to the old inbox and allow time to claim anything already
-  enqueued). As a fallback, L1-final portal deposit receipts can be used for “as-of snapshot `S`”
-  migration accounting even if an old-rollup claim never completed.
-
-After step 5, the portal is connected to the new rollup.
+- The default plan avoids stranding deposits by freezing deposits at `t-1`.
+  If something still slips through (e.g., operational edge cases), L1-final portal deposit receipts
+  may be used as a fallback input to “as-of snapshot `S`” migration accounting even if an old-rollup
+  claim never completed.
 
 ### Migration signing/execution during the flow
 
