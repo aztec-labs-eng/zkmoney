@@ -107,8 +107,8 @@ export class ZKPEscrowContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(circuitInputs: struct) */
-    claim: ((circuitInputs: { certificate_registry_root: FieldLike, circuit_registry_root: FieldLike, current_date: (bigint | number), param_commitments: FieldLike[], service_scope: FieldLike, service_subscope: FieldLike, nullifier_type: FieldLike, scoped_nullifier: FieldLike, csc_to_dsc_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, dsc_to_id_data_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, integrity_check_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, disclosure_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike } }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(circuitInputs: struct, token: struct) */
+    claim: ((circuitInputs: { certificate_registry_root: FieldLike, circuit_registry_root: FieldLike, current_date: (bigint | number), param_commitments: FieldLike[], service_scope: FieldLike, service_subscope: FieldLike, nullifier_type: FieldLike, scoped_nullifier: FieldLike, csc_to_dsc_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, dsc_to_id_data_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, integrity_check_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike }, disclosure_proof: { vkey: FieldLike[], proof: FieldLike[], public_inputs: FieldLike[], key_hash: FieldLike, tree_hash_path: FieldLike[], tree_index: FieldLike } }, token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(amount: integer, name_hash: field, token: struct, zkpassport_registry_address: struct, from_claimable: integer, until_claimable: integer) */
     constructor: ((amount: (bigint | number), name_hash: FieldLike, token: AztecAddressLike, zkpassport_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -119,8 +119,8 @@ export class ZKPEscrowContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_deposit() */
-    refund_deposit: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_deposit(token: struct) */
+    refund_deposit: ((token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

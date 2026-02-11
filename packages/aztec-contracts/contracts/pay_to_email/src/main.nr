@@ -143,6 +143,7 @@ contract PayToEmail {
         //     self.context,
         // );
 
+
         // id is hash of metadata
         let id = poseidon2_hash_with_separator(
             [
@@ -259,5 +260,8 @@ contract PayToEmail {
         destroy_note_unsafe(self.context, retrieved_note, note_hash_for_read_request);
         note
     }
+
+
+
 }
 

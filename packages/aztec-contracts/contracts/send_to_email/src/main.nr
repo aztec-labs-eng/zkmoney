@@ -1,6 +1,5 @@
 // VERSION=2.0.3 aztec-nargo compile
 // rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
-mod utils;
 use dep::aztec::macros::aztec;
 
 // TODO: Porco
@@ -31,7 +30,7 @@ contract SendToEmail {
         utils::comparison::Comparator,
     };
     use dep::token::Token;
-    use dep::paylink_note::PaylinkNote::PaylinkNote;
+    use dep::paylink_note::{PaylinkNote, pack_data, unpack_data};
     use dep::email_registry::{
         EmailRegistry,
         jwt::{
@@ -43,9 +42,6 @@ contract SendToEmail {
 
     use router::utils::privately_check_timestamp;
     use dep::poseidon::poseidon2::Poseidon2;
-
-
-    use crate::utils::{pack_data, unpack_data};
 
 
     // TODO: hardcode the email_registry_address

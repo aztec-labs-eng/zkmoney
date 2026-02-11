@@ -318,19 +318,6 @@ describe("Pay to Email", () => {
   })
 
   it("mr recipient can claim the escrow", async () => {
-    // const { committed_inputs, ...inputs } = formattedProof
-    // formattedProof = {
-    //   ...formattedProof,
-    //   certificate_registry_root: Fr.fromString(formattedProof.certificate_registry_root),
-    //   circuit_registry_root: paramCommitment,
-    //   current_date: Math.floor(Date.now() / 1000),
-    //   param_commitments: [paramCommitment],
-    //   service_scope: paramCommitment,
-    //   service_subscope: paramCommitment,
-    //   nullifier_type: paramCommitment,
-    //   scoped_nullifier: paramCommitment,
-    // }
-
     const claimCall = ptZKP.methods.claim(formattedProof)
 
     const profileResult = await claimCall.profile({
