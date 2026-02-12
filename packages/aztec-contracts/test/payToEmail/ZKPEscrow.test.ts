@@ -1,9 +1,3 @@
-// ok im gonna have to make a helper to extract the name from the
-// good ole circuit inputs first, ill add it to the ZKPassport helper.
-
-
-//similar to the happypath test but using the paytoEmailService
-
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { ContractName, ContractService, DEFAULT_CONTRACTS, OuterCircuitInputsHelper, OuterCircuitInputs, TokenService, Visibility, ZKPassportHelper } from "../../src"
 import {
@@ -78,14 +72,6 @@ describe("Pay to Email", () => {
   }
 
   beforeAll(async () => {
-    // Setup JWT mocking
-    // const jwtPayload = createJwtPayload()
-    // const jwtPayload2 = createSecondJwtPayload(jwtPayload)
-    // const { jwt: generatedJwt, keyPairs } = setupJwtMocking(jwtPayload)
-    // jwt = generatedJwt
-    // // Generate second JWT with different email for wrong-person test
-    // jwt2 = generateJwt(jwtPayload2, keyPairs[0])
-
     const { wallet: _wallet, accounts: _accounts, contractService: _contractService } = await setupTest()
 
     wallet = _wallet
@@ -291,6 +277,7 @@ describe("Pay to Email", () => {
   })
 
   it("mr recipient can claim the escrow", async () => {
+
 
     // discovering the note
     await ptZKP.methods.process_message(ciphertext, messageContext.toNoirStruct()).simulate({ from: recipientAccount.getAddress() })
