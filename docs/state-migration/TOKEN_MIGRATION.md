@@ -1,0 +1,713 @@
+# Token Migration (App Attest–Gated): design + finality + migration window flow
+
+> **Scope**: token migration for **USDC on L1 → AztecUSDC on Aztec L2** when the rollup is
+> redeployed (Aztec Alpha: **fresh rollup deployments**, new genesis / new contract instances / new
+> addresses).
+
+This document consolidates and supersedes the content of:
+
+- `APP_ATTEST_TOKEN_MIGRATION.md`
+- `APP_ATTEST_TOKEN_MIGRATION_REORG.md`
+
+It is intended to contain **all** of the substantive details from those docs without duplication.
+
+---
+
+## Table of contents
+
+- [1. Overview](#1-overview)
+- [2. How this fits relative to A and C](#2-how-this-fits-relative-to-a-and-c)
+- [3. Design principles](#3-design-principles)
+- [4. Security modes and what we trust (withdraw vs migrate)](#4-security-modes-and-what-we-trust-withdraw-vs-migrate)
+- [5. Finality + reorg background (why it matters)](#5-finality--reorg-background-why-it-matters)
+- [6. UI freeze / migration snapshot vs contract freeze](#6-ui-freeze--migration-snapshot-vs-contract-freeze)
+- [7. Local accounting recommendation: spendable vs migratable balances](#7-local-accounting-recommendation-spendable-vs-migratable-balances)
+- [8. Where “App Attest signs balance as-of migration snapshot” fits](#8-where-app-attest-signs-balance-as-of-migration-snapshot-fits)
+- [9. Snapshot-bound attestations + filtering at migration time](#9-snapshot-bound-attestations--filtering-at-migration-time)
+- [10. Practical migration snapshot representation: checkpoint numbers](#10-practical-migration-snapshot-representation-checkpoint-numbers)
+- [11. Migration window flow (timeline `t-1 → t4`)](#11-migration-window-flow-timeline-t-1--t4)
+- [12. The `migrate()` method (new rollup)](#12-the-migrate-method-new-rollup)
+- [13. Portal reconfiguration and portal safety during rollup changes](#13-portal-reconfiguration-and-portal-safety-during-rollup-changes)
+- [14. Sequence diagrams](#14-sequence-diagrams)
+- [15. Security analysis](#15-security-analysis)
+- [16. Trust model](#16-trust-model)
+- [17. Open questions](#17-open-questions)
+- [18. TODOs (implementation-impacting)](#18-todos-implementation-impacting)
+- [19. Relationship to other docs](#19-relationship-to-other-docs)
+
+---
+
+## 1. Overview
+
+This design lets users **re-establish their balance on the new rollup directly**, without exiting to
+L1 first and without relying on a backend ledger as the balance authority.
+
+Key properties:
+
+- **Privacy-preserving**: balance accounting happens **locally** on the user’s device. No backend
+  learns individual balances during the migration flow.
+- **User-triggered**: the user calls a private `migrate()` method on the new L2 token bridge. The
+  app can **prepend `migrate()` to the user’s first post-migration token tx** (transfer / deposit
+  claim / etc.), so no separate “Migrate” action is needed.
+- **No old state proofs**: migration does not verify note membership proofs against old rollup
+  trees. Trust is placed in **App Attest** to vouch for the integrity of the device’s local balance
+  DB.
+- **Dual-gated withdrawals (normal operation)**: L1 withdrawals are expected to require **both** a
+  valid Aztec outbox message **and** an App Attest + local-ledger authorization verifiable by the L1
+  portal. Migration safety depends on this normal withdrawal model.
+- **Single L1 portal**: the portal pauses during rollup address changes and resumes pointed at the
+  new rollup after a short lockdown for reconfiguration.
+
+---
+
+## 2. How this fits relative to A and C
+
+|                                 | A (trust-minimized)                 | **App Attest-gated**                          | C (centralized)               |
+| ------------------------------- | ----------------------------------- | --------------------------------------------- | ----------------------------- |
+| **User action**                 | "Migrate" (L1 exit)                 | None visible (bundled with first tx)          | None                          |
+| **Balance authority**           | L2 proof + backend gate             | Local App Attest                              | Backend ledger                |
+| **Privacy**                     | Backend learns balances             | Preserved (user-triggered)                    | Backend learns balances       |
+| **Old rollup must stay alive?** | Yes (user needs blocks for exit tx) | No                                            | No                            |
+| **Soundness-bug resistance**    | High (L1 exit gated by backend)     | High (non-attested notes ignored by local DB) | High (backend sole authority) |
+| **L1 portal model**             | Two portals (old+new)               | Single portal, short lockdown                 | Single portal, lockdown       |
+
+---
+
+## 3. Design principles
+
+### 3.1 Local App Attest accounting
+
+Unlike a backend-verified model, this design moves accounting to the **user’s device**:
+
+- the app maintains a **local balance DB** tracking amounts the user legitimately holds
+- on every L2 token operation (mint, transfer, receive), the local DB is updated
+- **App Attest guarantee**: the local DB on a genuine, uncompromised device reflects only legitimate
+  operations (no minting out of thin air, no double-spend records, no fabricated balance entries)
+- any deviation between local DB and on-chain notes (e.g. from soundness bugs the user didn’t
+  trigger) is **not app-attested** and therefore cannot be migrated
+
+> The exact spec for local accounting is TBD. For the purpose of this doc, assume the local DB is a
+> faithful record of the user’s legitimate token history, enforced by App Attest.
+
+### 3.2 No old state proofs
+
+`migrate()` does **not** verify anything against old rollup state trees. Instead:
+
+- local DB is the source of truth for “what I had on the old rollup”
+- App Attest vouches for integrity of that local DB
+- this avoids dependence on old rollup data availability and expensive on-chain proof verification
+
+**Note**: Micheal thinks we should also rely on old rollup state, doing note
+existence/non-nullification proofs against token notes.
+
+---
+
+## 4. Security modes and what we trust (withdraw vs migrate)
+
+This document is primarily about **migration**, but migration safety depends on the **withdrawal**
+model in normal operation.
+
+### 4.1 Goal (what “theft” means)
+
+For an L1-collateralized token, the catastrophic event is:
+
+- **L1 collateral leaving the portal illegitimately** (a successful L2→L1 withdrawal the L1 portal
+  honors without legitimate authorization).
+
+### 4.2 L1 outflow gate (mechanism-only)
+
+| Mode / operation                          | Requires Aztec outbox proof on L1? | Requires App Attest + local-ledger auth? | Notes                                                                |
+| ----------------------------------------- | ---------------------------------- | ---------------------------------------- | -------------------------------------------------------------------- |
+| **Withdraw (normal)**                     | Yes                                | Yes                                      | Dual gate: attacker must defeat **Aztec + App Attest** to steal.     |
+| **Withdraw (emergency / incident)**       | Yes                                | Yes                                      | Same dual gate; typically add caps/rate limits/delays operationally. |
+| **Migration (`migrate()` on new rollup)** | N/A                                | Yes                                      | `migrate()` is L2-only; it re-issues L2 balance.                     |
+
+### 4.3 “What must break to steal L1 USDC?” (capability-only)
+
+| Attacker capability (alone)                                        | Can steal L1 USDC? | Why                                                      |
+| ------------------------------------------------------------------ | ------------------ | -------------------------------------------------------- |
+| **Bypass App Attest** (but Aztec outbox validity holds)            | No                 | Portal still requires a valid outbox withdrawal message. |
+| **Break Aztec soundness** (but App Attest/local-ledger gate holds) | No                 | Portal still requires App Attest authorization.          |
+| **Bypass App Attest AND break Aztec**                              | Yes                | Dual gate collapses.                                     |
+
+Migration-specific note: bypassing App Attest during migration can inflate L2 balance on the new
+rollup, but is **not sufficient** to steal L1 collateral unless the attacker can also pass the
+normal withdrawal gate on the new rollup.
+
+### 4.4 L1 withdrawal model (normal operation)
+
+In normal operation, treat a withdrawal as two independent checks:
+
+1. **Aztec-state check (outbox inclusion)**: portal only releases USDC if there is a valid L2→L1
+   outbox message.
+2. **App Attest + local-ledger check**: portal only releases USDC if the withdrawal is authorized by
+   App Attest over the user’s **authoritative, L1-final** local ledger.
+
+> Practical note: the current `ObsidionTokenPortal` already enforces the outbox condition. The App
+> Attest/local-ledger authorization is a **spec requirement** for the normal withdrawal path and
+> must be implemented in a way that the L1 portal can verify **without relying on Aztec soundness**.
+
+### 4.5 TBD: how can the L1 portal verify “App Attest + local-ledger authorization”?
+
+Non-exhaustive approaches:
+
+1. **Direct verification on L1 (native crypto)**:
+   - verify a P-256 signature over a canonical withdrawal message (domain separated; binds
+     portal/token/recipient/amount/nonce/expiry and an “L1-final” balance snapshot id)
+   - challenge: full App Attest includes Apple certificate chain logic (P-384, X.509), likely too
+     heavy for Solidity
+2. **ZK proof verified on L1 (not necessarily using Aztec’s proving stack)**:
+   - user supplies a succinct proof that App Attest verification succeeded and withdrawal is
+     consistent with local ledger’s L1-final rules
+   - incident nuance: prefer proof systems/implementations operationally independent of Aztec if the
+     incident might be a proving/crypto issue (avoid common-mode dependencies)
+3. **Hardware-backed key registry on L1 (two-stage model)**:
+   - one-time enrollment establishes a device-backed public key on L1 with provenance
+   - thereafter withdrawals verify signatures under that enrolled key
+
+Required properties:
+
+- replay protection (nonces / request ids)
+- destination binding (recipient, amount)
+- L1-finality binding (authorization must not be against non-final local history)
+- Aztec-independence for the App Attest gate (so “break both” is meaningful)
+
+---
+
+## 5. Finality + reorg background (why it matters)
+
+### 5.1 Background: two notions of “finality”
+
+In practice there are at least two relevant notions:
+
+- **L2-mined / soft finality**: included on L2 and spendable on L2; can be reverted by L2 reorgs /
+  sequencer rewrites.
+- **L1-final / hard finality**: effects are past the rollup’s “safe to act on from L1” threshold.
+  Operationally this is often approximated by the same delay that makes L2→L1 outbox messages
+  consumable on L1 (order-of-magnitude heuristic: ~45 minutes).
+
+For migration, the relevant concept is **L1-final**: re-issuing a balance on a new rollup is meant
+to be “permanent” in the same way consuming an outbox message on L1 is permanent.
+
+### 5.2 Why reorgs are problematic
+
+#### 1) Exits create “cross-domain double spend” risk
+
+If L1 consumes an outbox message before the corresponding L2 state is stable, an L2 reorg could
+remove the burn/message while L1 already released USDC.
+
+#### 1b) Soundness failures: “L2-spendable” ≠ “safe to withdraw”
+
+If the rollup is unsound, “L2-mined” state can permanently diverge from intended ledger rules. If
+exits are honored purely based on “whatever is spendable on L2,” L1 collateral can be drained using
+bug-inflated balances.
+
+Worst-case note: beyond “extra notes” or “double spends,” a catastrophic soundness failure could
+also allow bypassing authorization checks on L2 contracts (e.g., spoofing `msg_sender` to execute
+admin-only config changes). This can cause DoS/misconfiguration during the migration window. The
+intended collateral-safety posture is that L1 USDC outflow remains gated by an L1-verifiable
+authorization independent of Aztec soundness.
+
+#### 2) App Attest local accounting can diverge from canonical chain history
+
+If the local DB marks events as final at L2-mined time, reorgs can cause divergence (device records
+effects that later disappear from canonical history). Migration must not accept App-attested
+balances derived from non-final history.
+
+---
+
+## 6. UI freeze / migration snapshot vs contract freeze
+
+### 6.1 UI freeze (“freeze the app”)
+
+**What it does**
+
+- prevents new operations via the official app after the migration snapshot moment
+- lets you define a single “migration snapshot epoch” operationally
+
+**What it does not do**
+
+- does not prevent users from initiating actions via custom clients (unless you assume “outside-app
+  activity is ignored” as a policy)
+- does not stop new L2→L1 exits from being created unless exits are frozen at the contract level
+
+### 6.2 Contract freeze (freeze exits on the old rollup)
+
+Specifically freezing **exit methods** (e.g. `exit_to_l1_private`) on the old rollup’s token bridge.
+
+**What it does**
+
+- prevents creation of new pending L2→L1 outbox messages during the finality window before portal
+  pause/reconfiguration
+- avoids stuck funds if the portal later repoints: exits initiated after this point would mature
+  into old-outbox messages that the portal may no longer be able to consume
+
+**What it does not do**
+
+- does not retroactively finalize already-initiated exits; you still need to wait for the finality
+  window and drain them
+
+---
+
+## 7. Local accounting recommendation: spendable vs migratable balances
+
+To avoid uncertainty, the local DB should distinguish:
+
+- **Spendable balance (L2-mined)**: what the user can spend on L2 right now.
+- **Migratable balance (L1-final)**: what is safe to re-issue permanently during migration.
+
+Similarly, exits should be tracked as:
+
+- **Pending exit (L2-mined)**: included on L2; funds should not be treated as permanently gone yet.
+- **Finalized/consumed exit (L1-final)**: past finality window and has been (or can be) consumed on
+  L1; only then treat funds as definitively withdrawn.
+
+This avoids mismatches where the local DB marks funds as burned/withdrawn while the L1 release never
+happens (or becomes stuck).
+
+### 7.1 Dual balances are necessary for withdrawals too (not just migration)
+
+For the normal withdrawal path:
+
+- **L2-spendable**: for in-app UX you may allow spending against L2-mined notes.
+- **Withdrawable**: for exiting to L1 require coverage by an **authoritative and L1-final** balance
+  (App Attest + local DB, excluding non-final history and excluding bug-inflated artifacts).
+
+One invariant phrasing:
+
+- `exit_to_l1_private(amount)` should only be allowed if:
+  - `amount ≤ withdrawable_balance_l1_final`
+  - and (optionally) `amount + pending_exits ≤ withdrawable_balance_l1_final`
+
+### 7.2 Deposits: claim timing vs L1 receipt fallback
+
+Deposits have a two-phase lifecycle:
+
+1. **L1 deposit receipt**: portal locks ERC20 on L1 and enqueues an L1→L2 inbox message.
+2. **L2 claim**: relayer (or anyone, if permissionless) consumes the inbox message and mints the L2
+   note.
+
+Default operational goal: deposits are claimed promptly so users see their balance quickly.
+
+Migration-window nuance: inbox messages are rollup-specific; portal reconfiguration at `t4` can
+strand **unclaimed** deposit messages on the old rollup.
+
+To make this robust:
+
+- default prevention is the pre-`t0` **deposit freeze** at `t-1`
+- as a fallback for safety, the local DB may treat an **L1-final portal deposit receipt** (e.g.
+  `DepositToAztec(recipientHash, amount, ...)`) as sufficient evidence that the user deposited to
+  the portal, so deposits can still be included in “as-of snapshot `S`” accounting even if a claim
+  did not complete before portal reconfiguration
+
+Implementation note: do this idempotently by tracking unique receipt ids (so the design does not
+require a global “claimed vs unclaimed” boolean).
+
+---
+
+## 8. Where “App Attest signs balance as-of migration snapshot” fits
+
+During migration, App Attest should sign a snapshot:
+
+- “I attest that the migratable balance is `amount`, **as-of migration snapshot** `S`”
+
+Conceptually:
+
+```
+attested_message = H(domain_separator, migration_key, snapshot_S, amount, ...)
+```
+
+Key properties:
+
+- `snapshot_S` is chosen to be **L1-final** (represented by a checkpoint number in the proven
+  prefix)
+- the app computes `amount` using only local accounting finalized up to `snapshot_S`, excluding
+  post-snapshot activity
+- `migrate()` verifies the App Attest signatures over this message
+
+This prevents re-issuing balances derived from non-final history.
+
+---
+
+## 9. Snapshot-bound attestations + filtering at migration time
+
+Working assumption: the app can observe L2-mined effects and keep a local DB, but only wants to
+**honor a prefix** of that DB during migration.
+
+“Solution shape”:
+
+- pick migration snapshot checkpoint `S` treated as L1-final
+- bind attestation to `S` (don’t allow “balance = X” signatures without “as-of `S`”)
+  - prevents replaying/combining post-snapshot activity into an “as-of snapshot” claim
+- at migration time compute `amount` only from locally recorded effects whose `checkpointNumber ≤ S`
+  (ignore `checkpointNumber > S`)
+- only start migration once `S` is in the proven prefix: require `getProvenCheckpointNumber() ≥ S`
+
+Notes:
+
+- the app does not need to know whether an effect is proven at creation time; it only needs to
+  record (or later resolve) the effect’s checkpoint number
+- if/when multiple L2 blocks per checkpoint exist, checkpoint numbers must be recorded directly (not
+  derived from L2 block numbers)
+
+---
+
+## 10. Practical migration snapshot representation: checkpoint numbers
+
+When we say “choose an L1-final migration snapshot `S`,” ground `S` in on-chain concepts that
+already capture “safe to act on from L1.”
+
+### 10.1 Checkpoints are the rollup’s on-chain sequence index
+
+The rollup tracks a monotonically increasing checkpoint number and keeps two tips:
+
+- **pending tip**: latest proposed checkpoint
+- **proven tip**: latest proven/verified checkpoint (stable anchor)
+
+Reorgs/pruning can rewind pending, but proven is stable.
+
+### 10.2 Why “migration snapshot = proven checkpoint” is the default
+
+Safest choice: represent `S` as a checkpoint number already in the proven prefix, e.g.:
+
+- pick `S = provenCheckpointNumber` at some observation time \(t\), or
+- pick conservative `S ≤ provenCheckpointNumber` (e.g. “proven tip at the moment exits were frozen”)
+
+This gives a snapshot that is unambiguous, queryable from chain, and aligned with cross-domain
+safety.
+
+### 10.3 Checkpoint number vs L2 block number
+
+Today one checkpoint often contains one L2 block, but protocol is designed for **multiple blocks per
+checkpoint**. Prefer:
+
+- `S` as checkpoint number
+- over `S` as L2 block number
+- over wall-clock time
+
+---
+
+## 11. Migration window flow (timeline `t-1 → t4`)
+
+This flow aims to avoid:
+
+- cross-domain double spend risk (L1 release vs L2 reorg)
+- stuck funds (old-outbox messages that can’t be consumed after portal reconfiguration at `t4`)
+- migrating non-final balances
+
+Diagram:
+
+<img width="1523" height="679" alt="Screenshot 2026-02-11 at 18 15 27" src="https://github.com/user-attachments/assets/46a9511d-1914-4f1f-bc66-d797446d6169" />
+
+### t-1) Deposit freeze (L1 + relayer policy)
+
+Before the migration window begins, freeze deposits so we stop creating new L1→L2 inbox messages to
+the old rollup:
+
+- stop the L1 relayer (no more sweeps into the portal / no more `depositToAztec()` calls)
+- pause/disable `depositToAztec()` at the L1 portal (or otherwise enforce “deposits can be delayed”)
+- update UI messaging: deposits may be delayed until after `t4`
+
+During this window, users may still transfer USDC into their deposit EOAs; those funds remain on L1
+and will be swept after `t4`.
+
+### t0) UI freeze + L2 token/bridge freeze
+
+- UI freezes token interactions
+- L2 admin freezes old rollup token/bridge methods (at minimum: exit creation)
+
+Wait a few minutes so pre-`t0` user actions are at least L2-mined (local DB consistency).
+
+### t1) Define migration snapshot `S` and wait for proven checkpoint gating
+
+- define snapshot `S` (checkpoint number)
+- wait until `getProvenCheckpointNumber() ≥ S`
+
+> No free lunch on “45 minutes”: any wall-clock estimate is heuristic. Robust gating is the on-chain
+> condition `getProvenCheckpointNumber() ≥ S` (and for exit draining, proven + L1 inclusion can
+> lag).
+
+### Drain old withdrawals (pre-`t0`)
+
+- sweep/consume remaining pre-`t0` L2→L1 withdrawals on the L1 portal (outbox drain)
+
+Relayer completeness matters: define “drain” as an exhaustive sweep and monitor it (don’t miss
+consumable messages due to downtime/RPC/indexing gaps).
+
+### t2 → t4) New rollup deployment + portal reconfiguration + unlock
+
+- `t2`: new rollup detected/deployed; L1 portal withdrawals paused during reconfiguration
+- `t3`: deploy token + bridge contracts on the new rollup (wait for txs to be mined)
+- `t4`: unpause and reconfigure the L1 portal to the new rollup (new l2Bridge + inbox/outbox)
+  - unlock UI / start migration
+  - only accept/use “as-of snapshot `S`” migration accounting once `getProvenCheckpointNumber() ≥ S`
+
+Deposit note (fallback only):
+
+- default plan avoids stranding deposits by freezing deposits at `t-1`
+- if something slips through, L1-final portal deposit receipts may be used as a fallback input to
+  “as-of snapshot `S`” accounting even if an old-rollup claim never completed
+
+### Migration signing/execution during the flow
+
+- devices can generate App Attest migration signature (“balance as-of snapshot `S`”) after `S` is
+  defined
+- if `S` is defined as an L1-final snapshot (recommended), signing can be immediate; otherwise, wait
+  until `S` is safely past finality
+- users call `migrate(amount, sigs..., migration_key)` on the new rollup (often bundled as a
+  preamble to their first post-migration token action)
+
+---
+
+## 12. The `migrate()` method (new rollup)
+
+A new private function on the new L2 token bridge contract.
+
+### 12.1 Pseudocode
+
+```noir
+#[private]
+fn migrate(
+    amount: u128,
+    app_attest_sig_p256: [u8],
+    app_attest_sig_p384: [u8],
+    migration_key: Field,
+) {
+    // Verify App Attest signatures (defense-in-depth against unbounded L2 inflation)
+    verify_p256_signature(app_attest_sig_p256, amount, migration_key, DOMAIN_SEPARATOR);
+    verify_p384_certificate(app_attest_sig_p384, device_pubkey, APP_ID);
+
+    // Emit migration nullifier (prevents re-issuing same balance)
+    let nullifier = H(DOMAIN_SEPARATOR, migration_key, amount);
+    self.context.push_nullifier(nullifier);
+
+    // Re-issue consolidated note to caller
+    mint_private(self.context.msg_sender(), amount);
+}
+```
+
+### 12.2 Why verify App Attest here if the L1 withdrawal gate already catches inflated balances?
+
+Strictly speaking, L1 collateral safety does not depend on verifying App Attest inside `migrate()`,
+as long as withdrawals are dual-gated. It is included to prevent unbounded L2 token inflation.
+
+### 12.3 Migration nullifier
+
+```
+nullifier = H(domain_separator, migration_key, amount, ...)
+```
+
+- `domain_separator`: includes rollup identity, token address, migration epoch
+- `migration_key`: derived from user secret key (identity binding)
+- `amount`: migrated balance
+
+Ensures a user can only migrate once per epoch and prevents replay.
+
+---
+
+## 13. Portal reconfiguration and portal safety during rollup changes
+
+### 13.1 Portal reconfiguration (single portal)
+
+The portal is a single upgradeable portal:
+
+0. freeze L2 exits first (avoid stuck funds): an L2 admin freezes exit creation on the old rollup
+1. wait ~45 minutes (heuristic) for finality window so pending exits become L1-consumable and
+   relayers drain them
+2. lockdown: portal enters full pause (no deposits/withdrawals) because `l2Bridge` changes
+3. reconfigure: L1 admin sets `l2Bridge` to the new rollup bridge address
+4. unpause: portal resumes normal operation connected to the new rollup
+
+Migration on L2 (`migrate()` calls) can happen before or after portal unpause; portal lockdown is
+for L1 reconfiguration, not for migration itself.
+
+### 13.2 Portal safety pattern (registry mismatch, pause, override)
+
+The portal uses:
+
+- **auto-pause on canonical rollup mismatch**: on each deposit/withdraw call, if cached rollup
+  differs from `registry.getCanonicalRollup()`, portal writes `paused=true` and returns early
+- **permissionless pause**: anyone can trigger `pause()` once mismatch exists (unless overridden)
+- **two admin recovery paths**:
+  - accept new rollup: `unpauseAndConfigureNewRollupAddresses(newL2Bridge)` refreshes
+    rollup/inbox/outbox/version and clears override
+  - veto (“stick with old”): `unpause()` resumes without refreshing cached rollup, sets override so
+    registry mismatches are ignored
+
+This makes the migration window flow explicit and supports governance-capture defense.
+
+---
+
+## 14. Sequence diagrams
+
+### 14.1 Migration flow (bundled with first transaction)
+
+```mermaid
+sequenceDiagram
+  participant U as User (Obsidion app updated)
+  participant SE as Secure Enclave (App Attest)
+  participant L2Admin as L2 admin
+  participant L1Admin as L1 admin
+  participant L1P as L1 Portal (single USDC vault)
+  participant L2Old as Old Rollup (old token bridge)
+  participant L2New as New Rollup (new token bridge w/ migrate())
+
+  Note over L1Admin,L2New: New rollup + new token bridge deployed (old rollup abandoned)
+
+  L2Admin->>L2Old: freeze exit_to_l1_private (stop new L2→L1 withdrawals)
+  Note over L2Old: Wait ~45 mins so pending exits become L1-consumable and relayers drain them
+  L1Admin->>L1P: pause deposits + withdrawals (full lockdown)
+  L1Admin->>L1P: set new l2 token bridge address, unpausing portal (reconfiguration complete)
+  Note over L1P: Portal now connected to new rollup
+
+  Note over U: User opens updated app (no "Migrate" button)
+  Note over U: User initiates first normal action (e.g., transfer, deposit claim)
+
+  U->>U: app detects: not yet migrated on new rollup
+  U->>U: app reads local balance DB (total balance from old notes)
+  U->>U: build migration request (amount, migration_key)
+  U->>SE: generate App Attest assertion over migration data
+  SE-->>U: P-256 signature + P-384 certificate chain
+
+  Note over U,L2New: App bundles migrate() as preamble to user's intended action
+  U->>L2New: migrate(amount, sig_p256, sig_p384, migration_key)
+  Note over L2New: Verify P-256 + P-384 signatures
+  Note over L2New: Check migration nullifier not already emitted
+  Note over L2New: Mint consolidated note to caller
+  Note over L2New: Emit migration nullifier
+  L2New-->>U: AztecUSDC note available on new rollup
+
+  Note over U,L2New: User's intended action proceeds normally
+```
+
+### 14.2 UX: migration bundled with first transaction
+
+From the user’s perspective there is no separate “Migrate” button: first post-migration action
+triggers a transaction that prepends `migrate()` and then performs the intended action.
+
+---
+
+## 15. Security analysis
+
+### 15.1 What App Attest protects against
+
+| Threat                       | Protection                                                        |
+| ---------------------------- | ----------------------------------------------------------------- |
+| Fabricated balances          | Genuine app only attests to what the local DB contains            |
+| Rogue clients                | Custom clients can’t produce valid App Attest for Obsidion App ID |
+| Double migration             | Migration nullifier prevents re-issuing the same balance twice    |
+| Backend fabricating balances | No backend ledger exists in this model                            |
+
+### 15.2 What App Attest does NOT protect against
+
+- **Soundness bugs undetected by App Attest**
+  - soundness artifacts may exist on-chain but are treated as non-attested by local accounting
+    unless they correspond to an app-attested operation
+  - examples:
+    - double spend artifact: local DB only reflects the legitimate delta
+    - mint out of thin air: local DB does not recognize it, so it can’t be migrated/withdrawn
+  - under these assumptions, artifacts should not drain L1 collateral because migration/withdrawals
+    are gated by App Attest + local DB, and withdrawals additionally require a valid outbox message
+- **L2 admin/role impersonation via catastrophic soundness failures**
+  - attacker may take over admin, change config, or DoS migration-window actions
+  - collateral-safety objective remains that L1 outflow is gated by an L1-verifiable authorization
+    independent of Aztec soundness
+- **Compromised Secure Enclave**
+- **Stale or corrupted local DB**
+
+### 15.3 Collateral accounting
+
+After migration, portal still holds USDC collateral and new rollup’s AztecUSDC supply is minted via
+`migrate()` without new deposits. This is safe because:
+
+- old rollup is abandoned; portal points to new rollup for withdrawals
+- App Attest accuracy should keep total migrated ≤ portal USDC under normal conditions
+
+If soundness bugs caused over-migration, extra notes may exist on-chain but should be non-attested
+and therefore not migratable/withdrawable under the model assumptions.
+
+---
+
+## 16. Trust model
+
+### 16.1 Users trust
+
+1. Apple App Attest hardware (Secure Enclave)
+2. Obsidion app binary (correct local DB maintenance)
+3. local accounting correctness (ignores bug artifacts)
+4. portal reconfiguration (L1 admin)
+
+### 16.2 Users do NOT need to trust
+
+- backend learning balances
+- old rollup liveness post-migration
+- backend as sole balance authority
+
+---
+
+## 17. Open questions
+
+### 17.1 Identity binding (who can call `migrate()`?)
+
+How do we verify caller of `migrate()` is the same user who held old notes?
+
+Options:
+
+- ZK proof of knowledge of secret key from which `migration_key` is derived
+- App Attest binding to a user-specific identifier (weaker)
+- no explicit check (rely on genuine app behavior; weakest on-chain guarantee)
+
+Recommendation: at minimum, verify `migration_key` derivation inside the `migrate()` circuit.
+
+### 17.2 Local accounting spec
+
+The exact data model is not yet defined:
+
+- what’s stored (amounts, per-note records, nullifier preimages)?
+- how updated on each operation (mint, transfer, receive)?
+- sync/recovery mechanisms?
+
+Deposits: default claim UX + L1 receipt fallback (migration-window safety):
+
+- in normal operation, deposits are reflected when device can observe/decrypt incoming L2 notes
+- during migration window, portal reconfiguration can strand unclaimed inbox messages; default
+  mitigation is deposit freeze and allowing time for claims; fallback is L1-final receipts as input
+  to migration accounting
+
+Additional open questions:
+
+- what exactly is app-attested (note vs delta vs balance vs intent+receipt)?
+- attested incoming transfers need secure sender→receiver channel (replay prevention)
+- how to reduce chance of local-accounting bugs (property tests, differential testing, invariants)
+
+### 17.3 Device loss / app reinstall recovery
+
+- iCloud backup (encrypted) vs no fallback specified
+
+### 17.4 Soundness-bug handling
+
+No fallback path specified; incident handling out of scope.
+
+### 17.5 Migration window / deadline
+
+- no deadline (simpler, but nullifier set grows)
+- deadline (cleanup, but risks missed users)
+
+---
+
+## 18. TODOs (implementation-impacting)
+
+- Token model: no public balances
+  - remove public-balance methods / state
+  - update bridge/app flows that rely on public-balance ops
+- Explore deterministic selection of new token bridge address
+  - today lockdown + unpause(set new address) are manual steps
+
+---
+
+## 19. Relationship to other docs
+
+- `MIGRATE_TOKEN.md`: broader token migration discussion
+- `APP_ATTEST_TOKEN.md`: App Attest model for normal operation (backend-verified withdrawal gating)
+- `TBD_MIGRATE_TOKEN.md`: earlier working doc with more granular decisions
+- `CONTEXT.md`: broader Aztec Alpha migration context and proposal landscape
