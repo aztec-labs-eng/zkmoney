@@ -379,6 +379,28 @@ first transaction settles, their old-rollup balance is available on the new roll
   L1 collateral**, because both migration and withdrawals are gated by App Attest + local DB state,
   and (in normal operation) L1 withdrawals additionally require a valid Aztec outbox message.
 
+- **L2 admin/role impersonation via catastrophic soundness failures**
+
+  This document often talks about “soundness bugs” in terms of extra notes appearing on-chain. A
+  more extreme failure mode is: the rollup accepts invalid transitions that effectively let an
+  attacker bypass authorization checks (e.g., spoof `msg_sender` / forge proofs for “admin-only”
+  calls).
+
+  If an attacker can impersonate the L2 admin of the token bridge or token contract, they may be
+  able to:
+
+  - take over admin (e.g., rotate admin keys),
+  - change bridge config (token/portal/chain id), causing claims/exits to revert or route to the
+    wrong place,
+  - disable migration-window actions (DoS), preventing the legitimate operator from freezing exits,
+    draining, or completing the migration window flow.
+
+  This is “worst-case of worst-case”: if the rollup can no longer enforce basic authorization, the
+  L2 system is assumed compromised. The key collateral-safety objective remains: **L1 USDC should not
+  leave the portal illegitimately**. Achieving the “break both Aztec and App Attest to steal” goal
+  therefore requires that the L1 portal’s withdrawal authorization include a component that is
+  cryptographically independent of Aztec soundness (see the L1 withdrawal model discussion above).
+
 - **Compromised Secure Enclave**
 
   If Apple hardware security is broken, an attacker could forge App Attest assertions and claim

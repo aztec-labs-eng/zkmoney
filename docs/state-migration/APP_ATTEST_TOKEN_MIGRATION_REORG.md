@@ -59,6 +59,13 @@ This is why, operationally, withdrawals should be gated by a more conservative b
 than L2 state alone (e.g., App Attest + local accounting, and for reorg safety: only the L1-final
 prefix of that accounting).
 
+Worst-case note: beyond “extra notes” or “double spends,” a catastrophic soundness failure could
+also allow bypassing authorization checks on L2 contracts (e.g., spoofing `msg_sender` to execute
+admin-only config changes). This can cause denial-of-service or misconfiguration during the
+migration window. The intended collateral-safety posture is that L1 USDC outflow remains gated by an
+L1-verifiable authorization that is independent of Aztec soundness (see
+`APP_ATTEST_TOKEN_MIGRATION.md`).
+
 ### 2) App Attest local accounting can diverge from canonical chain history
 
 In the App Attest–gated model, the device maintains a **local balance DB** and App Attest is used to
