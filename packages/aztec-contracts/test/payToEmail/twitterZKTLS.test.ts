@@ -1,12 +1,12 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { AttestationFile, ParsedHashingData, parseHashingData } from "../../src/twitter/att_verifier_parsing/src";
-import { setupTest } from "../utils";
+import { setupAdditionalPXE, setupTest } from "../utils";
 import { AccountWithSecretKey } from "@aztec/aztec.js/account";
-import { ContractName, ContractService, DEFAULT_CONTRACTS, ObsidionWalletTest, ProvenTx, TokenService, Visibility } from "../../src";
+import { bytesToFields, ContractName, ContractService, DEFAULT_CONTRACTS, ObsidionWalletTest, ProvenTx, stringToFixedByteArray, TokenService, Visibility } from "../../src";
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee";
 import { Contract, ContractBase, ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from "@aztec/aztec.js/contracts";
 import { TwitterTLSContract } from "../../src/artifacts/TwitterTLS";
-import { attestation2 } from "./twitterTLSFixture";
+import { attestation2, attestation3 } from "./twitterTLSFixture";
 import { ConstructorParams } from "../../src/services/PTENoDeploy";
 import { AztecAddress } from "@aztec/aztec.js/addresses";
 import { Fr } from "@aztec/aztec.js/fields";
@@ -22,11 +22,18 @@ import { TxHash } from "@aztec/stdlib/tx";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { sha256 } from "@noble/hashes/sha2";
 import { Field } from "../../../mobile/aztec/simulator/dest/public/avm/avm_memory_types";
+import { poseidon2 } from "@zkpassport/utils";
+import { AztecNode } from "@aztec/aztec.js/node";
 
 
 const MAX_RESPONSE_NUM = 1;
 const ALLOWED_URL = ["https://api.x.com"]
 const GRUMPKIN_BATCH_SIZE = 253;
+const MAX_URL_LEN = 1024;
+
+const DEFAULT_ACCOUNT_INDEX = 0
+const SENDER_ACCOUNT_INDEX = 1
+const RECEIVER_ACCOUNT_INDEX = 2
 
 const tokenType = "USDC"
 const asset: Asset = {
@@ -62,6 +69,11 @@ describe("Twitter ZK TLS", () => {
   let artifact: ContractArtifact
   let txHash: TxHash
   let userHash: Fr
+  let node: AztecNode
+  let receiverWallet: ObsidionWalletTest
+  let receiverAccount: AccountWithSecretKey
+  let receiverTokenService: TokenService
+  let attestationData2: ParsedHashingData
 
   beforeAll(async () => {
     const { wallet: _wallet, accounts: _accounts, contractService: _contractService, sponsoredFeePaymentMethod: _paymentMethod } = await setupTest()
@@ -72,6 +84,7 @@ describe("Twitter ZK TLS", () => {
     recipientAccount = _accounts[2]
     contractService = _contractService
     paymentMethod = _paymentMethod
+    node = _wallet.node
 
     tokenService = await TokenService.create(wallet, senderAccount)
 
@@ -105,9 +118,16 @@ describe("Twitter ZK TLS", () => {
 
     const attestationDataa: AttestationFile = JSON.parse(JSON.stringify(attestation2));
 
-    console.log(attestationDataa);
-
     attestationData = parseHashingData(attestationDataa, {
+      maxResponseNum: MAX_RESPONSE_NUM,
+      allowedUrls: ALLOWED_URL,
+      grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
+    });
+
+    const attestationDataa2: AttestationFile = JSON.parse(JSON.stringify(attestation3));
+
+    // this is the incorrect attestation data, that should fail
+    attestationData2 = parseHashingData(attestationDataa2, {
       maxResponseNum: MAX_RESPONSE_NUM,
       allowedUrls: ALLOWED_URL,
       grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
@@ -116,7 +136,7 @@ describe("Twitter ZK TLS", () => {
     // console.log(attestationData);
   })
 
-  it("should recreate the attestation hash of the username", () => {
+  it("should recreate the attestation hash of the username", async () => {
     // ok, need to get the hash of the username from the attestation data
     const some = attestationData.dataHashes
 
@@ -130,8 +150,13 @@ describe("Twitter ZK TLS", () => {
 
     expect(some[0].toString()).toBe(nameHash.toString())
 
+    // const urlLen = ALLOWED_URL[0].length
+    // console.log("urlLen: ", urlLen)
+    const urlBytes = stringToFixedByteArray(ALLOWED_URL[0], MAX_URL_LEN)
+    const urlFields = bytesToFields(urlBytes)
+    const allowedUrlHash = '0x' + (await poseidon2(urlFields)).toString(16)
 
-    // i just hope the data hash is just the username
+    console.log("allowedUrlHash: ", allowedUrlHash)
 
 
   })
@@ -234,6 +259,25 @@ describe("Twitter ZK TLS", () => {
 
   it("should verify the attestation", async () => {
 
+    const directory = 'pxe-two'
+    const receiverSetup = await setupAdditionalPXE(node, true, directory)
+    receiverWallet = receiverSetup.wallet
+    receiverAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
+
+    receiverTokenService = await TokenService.create(receiverWallet, receiverAccount)
+    const tokenArtifact = await tokenService['contractService'].getArtifactForContract('USDC');
+    const tokenInstance = await node.getContract(token);
+
+    if (tokenInstance) {
+      await receiverWallet.pxe.registerContract({
+        instance: tokenInstance,
+        artifact: tokenArtifact
+      });
+    }
+
+    // register the ptx contract
+    await receiverWallet.registerContract(instance, artifact, secret)
+
     const txEffectData = (await wallet.node.getTxEffect(txHash))!.data
 
     // for this the user just needs the address and the txHash
@@ -241,6 +285,21 @@ describe("Twitter ZK TLS", () => {
 
     await twitterZKTLSContract.methods.process_message(ciphertext, messageContext.toNoirStruct()).simulate({ from: recipientAccount.getAddress() })
 
+    // should fail with the incorrect attestation data
+    const interaction2 = twitterZKTLSContract.methods.claim(
+      attestationData2.publicKeyX,
+      attestationData2.publicKeyY,
+      attestationData2.hash,
+      attestationData2.signature,
+      attestationData2.requestUrls[0],
+      attestationData2.allowedUrls[0],
+      attestationData2.dataHashes[0],
+      attestationData2.plainJsonResponses[0],
+      attestationData2.id,
+      token, // PLACEHOLDER
+    )
+
+    await expect(interaction2.simulate({ from: recipientAccount.getAddress() })).rejects.toThrow("Incorrect ID to Claim Payment")
 
     const interaction = twitterZKTLSContract.methods.claim(
       attestationData.publicKeyX,
@@ -255,7 +314,7 @@ describe("Twitter ZK TLS", () => {
       token, // PLACEHOLDER
     )
 
-    const sim = await interaction.simulate({ from: senderAccount.getAddress() })
+    const sim = await interaction.simulate({ from: recipientAccount.getAddress() })
     console.log("sim: ", sim)
 
     const profileResult = await interaction.profile({
@@ -267,7 +326,7 @@ describe("Twitter ZK TLS", () => {
     const executionNames = (await interaction.request()).calls.map((call) => call.name)
     console.log("Profile results:", profileResult.executionSteps, executionNames)
 
-    const result = await interaction.send({ from: senderAccount.getAddress() }).wait()
+    const result = await interaction.send({ from: recipientAccount.getAddress() }).wait()
     console.log("result: ", result)
     expect(result).toBeDefined()
   })

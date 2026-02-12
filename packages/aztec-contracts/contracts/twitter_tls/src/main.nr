@@ -37,6 +37,8 @@ pub contract TwitterTLS {
   global MAX_CONTENT_LEN: u32 = 1000;
   global MAX_URL_LEN: u32 = 1024;
 
+  global TWITTER_URL: Field = 0x28263c71fcc446892b7941a15b7a273878422d68bbbdea3861414fda87a94849;
+
 
   // we will have to hardcode the twitter url
   #[storage]
@@ -51,7 +53,7 @@ pub contract TwitterTLS {
   fn constructor(
     amount: u128,
     user_hash: Field,
-    token: AztecAddress,
+    token: AztecAddress, // will be hardcoded
     from_claimable: u64,
     until_claimable: u64,
   ){
@@ -73,6 +75,7 @@ pub contract TwitterTLS {
     Token::at(token).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
   }
 
+  // TODO: Does the timestamp need to be included in here at all?
   #[external("private")]
   fn claim(
       public_key_x: [u8; 32],
@@ -99,11 +102,11 @@ pub contract TwitterTLS {
 
     let sender = self.msg_sender().unwrap();
 
+    assert(result[0] == TWITTER_URL, "Incorrect URL to Claim Payment");
+
     let note = self.internal._get_note();
 
     let (amount_val, _, _) = unpack_data(note.data);
-
-    debug_log_format("note.hash:{0}, result[1]:{1}", [note.hash, result[1]]);
 
     assert(note.hash == result[1], "Incorrect ID to Claim Payment");
 

@@ -29,15 +29,15 @@ pub fn verify_attestation_hashing(
     // A match result is only valid if the match position is 0 (i.e., the allowed_url is a prefix of request_url)
     assert(result & (match_position == 0), "URL check failed");
 
-    let mut hash_input: [Field; 1024] = [0; 1024];
-    for j in 0..1024 {
+    let mut hash_input: [Field; MAX_URL_LEN] = [0; MAX_URL_LEN];
+    for j in 0..MAX_URL_LEN {
         if j < allowed_url.len() {
             hash_input[j] = allowed_url.storage()[j] as Field;
         }
     }
     // TODO when larger storage size in contract is supported, hashing is not needed anymore
     // TODO can we hash without the padding of zeroes?
-    let allowed_url_match = Poseidon2::hash(hash_input, 1024);
+    let allowed_url_match = Poseidon2::hash(hash_input, MAX_URL_LEN);
 
     // 3. Hash plain_json_response and check with input hash
     let computed_hash = sha256_var(
