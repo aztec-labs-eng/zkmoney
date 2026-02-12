@@ -204,7 +204,8 @@ sequenceDiagram
 
 ### 3.1 Background: two notions of “finality”
 
-In practice there are at least two relevant notions:
+This doc uses “finality” to mean **when it is safe to treat an observed effect as permanent**. There
+are two practical notions:
 
 - **L2-mined / soft finality**: included on L2 and spendable on L2; can be reverted by L2 reorgs /
   sequencer rewrites.
@@ -217,22 +218,23 @@ to be “permanent” in the same way consuming an outbox message on L1 is perma
 
 ### 3.2 Why reorgs are problematic
 
-#### 1) Exits create “cross-domain double spend” risk
+#### 1) Withdrawals: why the delay exists (cross-domain safety)
 
-This is the failure mode the L2→L1 withdrawal delay is designed to prevent:
-
-- L2 creates the outbox message (L2-mined).
-- The message becomes consumable on L1 only after the delay, i.e. once the exit is in a sufficiently
-  stable prefix (intuitively: L1-final / proven enough to be treated as final for L1 actions).
-
-So the portal should not be able to release USDC based on an exit that can later be removed by an L2
-reorg, because the protocol delays consumability until the exit is stable.
+Withdrawals include a delay specifically so the portal does **not** release USDC based on an exit
+that can later be removed by an L2 reorg. During migration we still (a) freeze exit creation at
+`t0`, and (b) drain pre-`t0` exits before repointing the portal, to avoid leaving consumable
+messages behind on the old outbox.
 
 #### 2) App Attest local accounting can diverge from canonical chain history
 
-If the local DB marks events as final at L2-mined time, reorgs can cause divergence (device records
-effects that later disappear from canonical history). Migration must not accept App-attested
-balances derived from non-final history.
+Devices can observe and record **L2-mined** effects before they are stable. If the local DB treats
+those effects as final, an L2 reorg can create a mismatch: the device records balances that later
+disappear from canonical history.
+
+This is why migration needs an explicit, chain-referential boundary: a migration snapshot `S` that
+is chosen to be **L1-final** (e.g. a checkpoint in the proven prefix). Migration is defined as
+**“balance as-of `S`”** (not “latest observed balance”), so anything recorded after `S` is excluded
+from migration accounting. See sections 6 and 7 for the concrete rules and representation.
 
 ---
 
@@ -241,14 +243,33 @@ balances derived from non-final history.
 This section defines which actions are allowed and which local history is honored during the
 migration window.
 
-### 4.1 UI freeze / migration snapshot vs contract freeze
+This section is intentionally keyed to the timeline in section 2 (`t-1 → t4`). Think of these as the
+_primitives_ used by the migration window flow.
 
-### UI freeze (“freeze the app”)
+### 4.1 Deposit freeze (`t-1`)
 
 **What it does**
 
-- prevents new operations via the official app after the migration snapshot moment
-- lets you define a single “migration snapshot epoch” operationally
+- stops creating new L1→L2 inbox messages to the **old** rollup (stop relayer sweeps, pause/disable
+  `depositToAztec()`), reducing the chance that deposit messages are stranded during portal
+  reconfiguration at `t4`
+- makes deposit UX explicit during the window: users can still move USDC into deposit EOAs, but
+  deposits may be delayed until after `t4`
+
+**What it does not do**
+
+- does not retroactively cancel or “finalize” already-enqueued deposit messages; you still need to
+  allow time for claims (or use the L1-receipt fallback)
+- does not prevent users from transferring USDC around on L1 (it only stops depositing into the
+  portal)
+
+### 4.2 UI freeze (`t0`)
+
+**What it does**
+
+- prevents new token operations via the official app during the migration window
+- provides a single, consistent UX boundary: after `t0`, the app won’t create new token history
+  intended to be migrated “as-of `S`”
 
 **What it does not do**
 
@@ -256,7 +277,7 @@ migration window.
   activity is ignored” as a policy)
 - does not stop new L2→L1 exits from being created unless exits are frozen at the contract level
 
-### Contract freeze (freeze exits on the old rollup)
+### 4.3 L2 exit freeze (contract freeze) (`t0`)
 
 Specifically freezing **exit methods** (e.g. `exit_to_l1_private`) on the old rollup’s token bridge.
 
@@ -271,6 +292,18 @@ Specifically freezing **exit methods** (e.g. `exit_to_l1_private`) on the old ro
 
 - does not retroactively finalize already-initiated exits; you still need to wait for the finality
   window and drain them
+
+### 4.4 Migration snapshot `S` (`t1`)
+
+`t0` is when we freeze UI and exit creation. `t1` is when we define the migration snapshot `S`. They
+are related, but they are not the same thing:
+
+- `S` is a **checkpoint number** chosen to be **L1-final** (e.g. in the proven prefix).
+- migration is defined as **“balance as-of `S`”**, not “latest observed balance”.
+- the robust gate for using “as-of `S`” accounting is the on-chain condition
+  `getProvenCheckpointNumber() ≥ S`.
+
+See sections 6 and 7 for the concrete attestation rules and snapshot representation.
 
 ---
 
@@ -390,12 +423,24 @@ already capture “safe to act on from L1.”
 
 ### 7.1 Checkpoints are the rollup’s on-chain sequence index
 
-The rollup tracks a monotonically increasing checkpoint number and keeps two tips:
+On Aztec, “L1-final” is most usefully expressed in terms of **checkpoints** (the rollup’s
+monotonically increasing on-chain sequence index), not in terms of “wall-clock time” or raw “L2
+block number”.
 
-- **pending tip**: latest proposed checkpoint
-- **proven tip**: latest proven/verified checkpoint (stable anchor)
+Key ideas:
 
-Reorgs/pruning can rewind pending, but proven is stable.
+- A checkpoint is the rollup’s unit of progression that gets anchored and proven over time.
+- The rollup exposes two tips:
+  - **pending tip**: latest proposed checkpoint (can move quickly and can be rewound by L2 reorgs /
+    sequencer rewrites)
+  - **proven tip**: latest proven/verified checkpoint (stable anchor; “proven prefix”)
+- For migration accounting we want a snapshot `S` that is in the **proven prefix** so it is robust
+  to L2 reorgs.
+
+Operational consequence:
+
+- Instead of “wait ~20 minutes and hope”, the robust gate is the on-chain condition
+  `getProvenCheckpointNumber() ≥ S`.
 
 ### 7.2 Why “migration snapshot = proven checkpoint” is the default
 
@@ -709,3 +754,27 @@ Additional open questions:
 
 - no deadline (simpler, but nullifier set grows)
 - deadline (cleanup, but risks missed users)
+
+---
+
+## FAQ
+
+1. why not just migrate everything at the moment governacne just switches to new rollup? how would u
+   answer to them?
+
+```text
+Because “the moment governance switches” is not a stable, objective accounting boundary for your model. Migration needs a boundary that is:
+- Reorg-robust (won’t change after the fact),
+- device-computable deterministically, and
+- consistent across users/devices.
+
+If you “migrate everything at switch time,” you run into these issues:
+
+    - Local-ledger divergence vs canonical history: devices observe and record L2-mined effects at different times. Around the switch, some of that history is not yet L1-final/proven. If a reorg happens (or proofs lag), two devices can legitimately disagree on “what existed at switch time,” and you can accidentally migrate balances derived from history that later disappears.
+
+    - Cross-domain ordering / exits: at switch time there may still be pre-switch exits that haven’t matured/been drained. If you repoint immediately and start migrating “latest,” you risk inconsistent accounting between “funds already exiting” vs “funds still counted as migratable,” or you strand old-outbox messages.
+
+    - Deposit message stranding: if deposits are still flowing into the old rollup’s inbox right up to the switch, some L1→L2 messages can become unclaimable after reconfiguration. Without a pre-freeze + explicit snapshot policy, users get “missing” deposits depending on timing.
+
+So the answer is: we don’t migrate “everything right now”; we migrate “everything as-of snapshot S,” where S is chosen to be L1-final (proven prefix), and we freeze/drain around the switch. That’s what turns a governance event (an operational action) into a sound accounting boundary.
+```
