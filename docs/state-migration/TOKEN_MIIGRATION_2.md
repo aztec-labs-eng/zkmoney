@@ -759,22 +759,38 @@ Additional open questions:
 
 ## FAQ
 
-1. why not just migrate everything at the moment governacne just switches to new rollup? how would u
-   answer to them?
+1. why not just migrate everything at the moment governacne just switches to new rollup, choosing an
+   already-proven checkpoint? how would u answer to them?
 
 ```text
 Because “the moment governance switches” is not a stable, objective accounting boundary for your model. Migration needs a boundary that is:
 - Reorg-robust (won’t change after the fact),
 - device-computable deterministically, and
-- consistent across users/devices.
 
 If you “migrate everything at switch time,” you run into these issues:
 
-    - Local-ledger divergence vs canonical history: devices observe and record L2-mined effects at different times. Around the switch, some of that history is not yet L1-final/proven. If a reorg happens (or proofs lag), two devices can legitimately disagree on “what existed at switch time,” and you can accidentally migrate balances derived from history that later disappears.
+    - Users will “miss the boat” on near-snapshot activity:
+       - Anything that is L2-mined but not in the proven prefix at S is, by definition, not included in “balance as-of S”.
+       - Users can keep transacting right up to the switch, see “success” on L2, and then discover those actions aren’t migrate. That’s not a security failure, but it’s a major UX/consistency problem unless you explicitly communicate “only proven-as-of S migrates”.
 
-    - Cross-domain ordering / exits: at switch time there may still be pre-switch exits that haven’t matured/been drained. If you repoint immediately and start migrating “latest,” you risk inconsistent accounting between “funds already exiting” vs “funds still counted as migratable,” or you strand old-outbox messages.
+    - Exit creation after the switch can strand withdrawals:
+       - If exits are still creatable on the old rollup while/after the portal is repointed, you can end up with old-outbox messages that the portal no longer services. Those funds become operationally stuck (or at least require special handling).
+       - What if portal continues to accept exits from the old rollup after the switch? Then we should be 100% confident that the old rollup are live forever ( otherwise, users will be stuck forever). Is it good UX in the first place?
+       - Freezing exit creation at t0 is what prevents generating new “soon-to-be-unserviceable” old-rollup withdrawals.
 
-    - Deposit message stranding: if deposits are still flowing into the old rollup’s inbox right up to the switch, some L1→L2 messages can become unclaimable after reconfiguration. Without a pre-freeze + explicit snapshot policy, users get “missing” deposits depending on timing.
+    - Deposits can strand L1→L2 inbox messages:
+       - If deposits keep flowing into the old rollup’s inbox near the switch, some L1→L2 messages can remain unclaimed when the portal is repointed. After repointing, they may be unclaimable on the new rollup.
+       - The deposit freeze is what stops creating new inbox messages to the old rollup; the L1-receipt fallback is the safety net if something slips through.
 
-So the answer is: we don’t migrate “everything right now”; we migrate “everything as-of snapshot S,” where S is chosen to be L1-final (proven prefix), and we freeze/drain around the switch. That’s what turns a governance event (an operational action) into a sound accounting boundary.
+```
+
+1.1. what if we just honor l2-finalized states of a certain l2-finalized block
+
+```text
+
+    - If L2 “finalized” can still be reorged, you’re back to the original ambiguity:
+       - You can migrate balances that later disappear from canonical history. Different devices can also disagree on what was “finalized” if they observe at different times / via different RPCs.
+       - user A migrates at block X, which re-orged later to block X-1, and user B migrates at block X`, they see different balances.
+       - Welcome to multi-verse.
+
 ```
