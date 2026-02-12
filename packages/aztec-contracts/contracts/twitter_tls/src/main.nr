@@ -1,7 +1,5 @@
 use dep::aztec::macros::aztec;
 
-
-
 #[aztec]
 pub contract TwitterTLS {
 
@@ -89,7 +87,7 @@ pub contract TwitterTLS {
       id: Field,
       token: AztecAddress, // TODO: This will be hardcoded
   ) {
-    let result: [Field; 2] = verify_attestation_hashing(
+    let (allowed_url_match, data_hash_field) = verify_attestation_hashing(
         public_key_x,
         public_key_y,
         hash,
@@ -102,13 +100,13 @@ pub contract TwitterTLS {
 
     let sender = self.msg_sender().unwrap();
 
-    assert(result[0] == TWITTER_URL, "Incorrect URL to Claim Payment");
+    assert(allowed_url_match == TWITTER_URL, "Incorrect URL to Claim Payment");
 
     let note = self.internal._get_note();
 
     let (amount_val, _, _) = unpack_data(note.data);
 
-    assert(note.hash == result[1], "Incorrect ID to Claim Payment");
+    assert(note.hash == data_hash_field, "Incorrect ID to Claim Payment");
 
     let token = Token::at(token);
 
