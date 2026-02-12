@@ -16,7 +16,6 @@ It is intended to contain **all** of the substantive details from those docs wit
 ## Table of contents
 
 - [1. Overview](#1-overview)
-- [2. How this fits relative to A and C](#2-how-this-fits-relative-to-a-and-c)
 - [3. Design principles](#3-design-principles)
 - [4. Security modes and what we trust (withdraw vs migrate)](#4-security-modes-and-what-we-trust-withdraw-vs-migrate)
 - [5. Finality + reorg background (why it matters)](#5-finality--reorg-background-why-it-matters)
@@ -33,19 +32,17 @@ It is intended to contain **all** of the substantive details from those docs wit
 - [16. Trust model](#16-trust-model)
 - [17. Open questions](#17-open-questions)
 - [18. TODOs (implementation-impacting)](#18-todos-implementation-impacting)
-- [19. Relationship to other docs](#19-relationship-to-other-docs)
 
 ---
 
 ## 1. Overview
 
 This design lets users **re-establish their balance on the new rollup directly**, without exiting to
-L1 first and without relying on a backend ledger as the balance authority.
+L1 first.
 
 Key properties:
 
-- **Privacy-preserving**: balance accounting happens **locally** on the user’s device. No backend
-  learns individual balances during the migration flow.
+- **Privacy-preserving**: balance accounting happens **locally** on the user’s device.
 - **User-triggered**: the user calls a private `migrate()` method on the new L2 token bridge. The
   app can **prepend `migrate()` to the user’s first post-migration token tx** (transfer / deposit
   claim / etc.), so no separate “Migrate” action is needed.
@@ -60,24 +57,11 @@ Key properties:
 
 ---
 
-## 2. How this fits relative to A and C
-
-|                                 | A (trust-minimized)                 | **App Attest-gated**                          | C (centralized)               |
-| ------------------------------- | ----------------------------------- | --------------------------------------------- | ----------------------------- |
-| **User action**                 | "Migrate" (L1 exit)                 | None visible (bundled with first tx)          | None                          |
-| **Balance authority**           | L2 proof + backend gate             | Local App Attest                              | Backend ledger                |
-| **Privacy**                     | Backend learns balances             | Preserved (user-triggered)                    | Backend learns balances       |
-| **Old rollup must stay alive?** | Yes (user needs blocks for exit tx) | No                                            | No                            |
-| **Soundness-bug resistance**    | High (L1 exit gated by backend)     | High (non-attested notes ignored by local DB) | High (backend sole authority) |
-| **L1 portal model**             | Two portals (old+new)               | Single portal, short lockdown                 | Single portal, lockdown       |
-
----
-
 ## 3. Design principles
 
 ### 3.1 Local App Attest accounting
 
-Unlike a backend-verified model, this design moves accounting to the **user’s device**:
+This design moves accounting to the **user’s device**:
 
 - the app maintains a **local balance DB** tracking amounts the user legitimately holds
 - on every L2 token operation (mint, transfer, receive), the local DB is updated
@@ -378,8 +362,8 @@ safety.
 
 ### 10.3 Checkpoint number vs L2 block number
 
-Today one checkpoint often contains one L2 block, but protocol is designed for **multiple blocks per
-checkpoint**. Prefer:
+Today one checkpoint often contains one L2 block, but in the future ( at Alpha ) protocol will be
+designed for **multiple blocks per checkpoint**. Prefer:
 
 - `S` as checkpoint number
 - over `S` as L2 block number
@@ -544,40 +528,54 @@ This makes the migration window flow explicit and supports governance-capture de
 
 ```mermaid
 sequenceDiagram
-  participant U as User (Obsidion app updated)
-  participant SE as Secure Enclave (App Attest)
+  participant U as User
+  participant SE as Secure Enclave
+  participant R as Relayer
   participant L2Admin as L2 admin
   participant L1Admin as L1 admin
-  participant L1P as L1 Portal (single USDC vault)
-  participant L2Old as Old Rollup (old token bridge)
-  participant L2New as New Rollup (new token bridge w/ migrate())
+  participant L1P as L1 portal
+  participant L2Old as Old rollup
+  participant L2New as New rollup
 
-  Note over L1Admin,L2New: New rollup + new token bridge deployed (old rollup abandoned)
+  Note over L1Admin,L2Old: t-1 Deposit freeze, avoid new L1-to-L2 messages to old rollup
+  L1Admin->>R: stop deposit sweeps, stop calling depositToAztec
+  L1Admin->>L1P: pause depositToAztec
+  Note over L1P: Deposits may be delayed until after t4
 
-  L2Admin->>L2Old: freeze exit_to_l1_private (stop new L2→L1 withdrawals)
-  Note over L2Old: Wait ~45 mins so pending exits become L1-consumable and relayers drain them
-  L1Admin->>L1P: pause deposits + withdrawals (full lockdown)
-  L1Admin->>L1P: set new l2 token bridge address, unpausing portal (reconfiguration complete)
+  Note over L2Admin,L2Old: t0 UI freeze and L2 token and bridge freeze
+  L2Admin->>L2Old: freeze exit_to_l1_private
+
+  Note over L1Admin,L2Old: t1 Define migration snapshot S, wait until proven tip reaches S
+  L1Admin->>L2Old: observe proven checkpoint tip
+  Note over L2Old: Gate on proven checkpoint number at least S
+
+  Note over R,L1P: Drain old withdrawals, pre-t0 exits
+  R->>L1P: consume L2-to-L1 outbox messages exhaustively
+
+  Note over L1Admin,L2New: t2 and t3 Deploy new rollup and new token bridge
+  Note over L1Admin,L1P: t4 Reconfigure portal to new rollup and unlock
+  L1Admin->>L1P: pause withdrawals during reconfiguration
+  L1Admin->>L1P: unpauseAndConfigureNewRollupAddresses with newL2Bridge
   Note over L1P: Portal now connected to new rollup
 
-  Note over U: User opens updated app (no "Migrate" button)
-  Note over U: User initiates first normal action (e.g., transfer, deposit claim)
+  Note over U: User opens updated app, no Migrate button
+  Note over U: User initiates first normal action after t4, transfer or deposit claim
 
   U->>U: app detects: not yet migrated on new rollup
-  U->>U: app reads local balance DB (total balance from old notes)
-  U->>U: build migration request (amount, migration_key)
+  U->>U: app reads local balance DB as of snapshot S
+  U->>U: build migration request with amount, snapshot S, migration key
   U->>SE: generate App Attest assertion over migration data
   SE-->>U: P-256 signature + P-384 certificate chain
 
-  Note over U,L2New: App bundles migrate() as preamble to user's intended action
-  U->>L2New: migrate(amount, sig_p256, sig_p384, migration_key)
+  Note over U,L2New: App bundles migrate as a preamble to the intended action
+  U->>L2New: migrate with amount, attest signatures, migration key
   Note over L2New: Verify P-256 + P-384 signatures
   Note over L2New: Check migration nullifier not already emitted
   Note over L2New: Mint consolidated note to caller
   Note over L2New: Emit migration nullifier
   L2New-->>U: AztecUSDC note available on new rollup
 
-  Note over U,L2New: User's intended action proceeds normally
+  Note over U,L2New: User intended action proceeds normally
 ```
 
 ### 14.2 UX: migration bundled with first transaction
@@ -591,12 +589,11 @@ triggers a transaction that prepends `migrate()` and then performs the intended 
 
 ### 15.1 What App Attest protects against
 
-| Threat                       | Protection                                                        |
-| ---------------------------- | ----------------------------------------------------------------- |
-| Fabricated balances          | Genuine app only attests to what the local DB contains            |
-| Rogue clients                | Custom clients can’t produce valid App Attest for Obsidion App ID |
-| Double migration             | Migration nullifier prevents re-issuing the same balance twice    |
-| Backend fabricating balances | No backend ledger exists in this model                            |
+| Threat              | Protection                                                        |
+| ------------------- | ----------------------------------------------------------------- |
+| Fabricated balances | Genuine app only attests to what the local DB contains            |
+| Rogue clients       | Custom clients can’t produce valid App Attest for Obsidion App ID |
+| Double migration    | Migration nullifier prevents re-issuing the same balance twice    |
 
 ### 15.2 What App Attest does NOT protect against
 
@@ -628,20 +625,17 @@ and therefore not migratable/withdrawable under the model assumptions.
 
 ---
 
-## 16. Trust model
+## 16. TODOs (implementation-impacting)
 
-### 16.1 Users trust
-
-1. Apple App Attest hardware (Secure Enclave)
-2. Obsidion app binary (correct local DB maintenance)
-3. local accounting correctness (ignores bug artifacts)
-4. portal reconfiguration (L1 admin)
-
-### 16.2 Users do NOT need to trust
-
-- backend learning balances
-- old rollup liveness post-migration
-- backend as sole balance authority
+- Token model: no public balances
+  - remove public-balance methods / state
+  - update bridge/app flows that rely on public-balance ops
+- Token Bridge model: use public immutable
+  - to make it resistant against admin impersonation and config changes via soundness bugs
+  - reduce timing leakage of enqueued call: currently it uses public mutable.
+- Explore deterministic selection of new token bridge address
+  - today lockdown + unpause(set new address) are manual steps
+- Allow scheduling of token interaction during UI-frozen migration window
 
 ---
 
@@ -686,28 +680,5 @@ Additional open questions:
 
 ### 17.4 Soundness-bug handling
 
-No fallback path specified; incident handling out of scope.
-
-### 17.5 Migration window / deadline
-
 - no deadline (simpler, but nullifier set grows)
 - deadline (cleanup, but risks missed users)
-
----
-
-## 18. TODOs (implementation-impacting)
-
-- Token model: no public balances
-  - remove public-balance methods / state
-  - update bridge/app flows that rely on public-balance ops
-- Explore deterministic selection of new token bridge address
-  - today lockdown + unpause(set new address) are manual steps
-
----
-
-## 19. Relationship to other docs
-
-- `MIGRATE_TOKEN.md`: broader token migration discussion
-- `APP_ATTEST_TOKEN.md`: App Attest model for normal operation (backend-verified withdrawal gating)
-- `TBD_MIGRATE_TOKEN.md`: earlier working doc with more granular decisions
-- `CONTEXT.md`: broader Aztec Alpha migration context and proposal landscape
