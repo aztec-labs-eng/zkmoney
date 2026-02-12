@@ -29,9 +29,8 @@ It is intended to contain **all** of the substantive details from those docs wit
 - [13. Portal reconfiguration and portal safety during rollup changes](#13-portal-reconfiguration-and-portal-safety-during-rollup-changes)
 - [14. Sequence diagrams](#14-sequence-diagrams)
 - [15. Security analysis](#15-security-analysis)
-- [16. Trust model](#16-trust-model)
+- [16. TODOs (implementation-impacting)](#16-todos-implementation-impacting)
 - [17. Open questions](#17-open-questions)
-- [18. TODOs (implementation-impacting)](#18-todos-implementation-impacting)
 
 ---
 
