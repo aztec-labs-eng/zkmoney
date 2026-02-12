@@ -34,7 +34,7 @@ export class TwitterTLSContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), user_hash: FieldLike, token: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) {
     return new DeployMethod<TwitterTLSContract>(
       PublicKeys.default(),
       wallet,
@@ -50,7 +50,7 @@ export class TwitterTLSContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact,
+    artifact: ContractArtifact, amount: (bigint | number), user_hash: FieldLike, token: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number),
   ) {
     return new DeployMethod<TwitterTLSContract>(
       publicKeys,
@@ -95,13 +95,23 @@ export class TwitterTLSContract extends ContractBase {
   }
   
 
-  
+  public static get storage(): ContractStorageLayout<'twitter_tls_note'> {
+      return {
+        twitter_tls_note: {
+      slot: new Fr(1n),
+    }
+      } as ContractStorageLayout<'twitter_tls_note'>;
+    }
+    
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** constructor() */
-    constructor: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(public_key_x: array, public_key_y: array, hash: array, signature: array, request_url: struct, allowed_url: struct, data_hash: array, plain_json_response_content: struct, id: field, token: struct) */
+    claim: ((public_key_x: (bigint | number)[], public_key_y: (bigint | number)[], hash: (bigint | number)[], signature: (bigint | number)[], request_url: (bigint | number)[], allowed_url: (bigint | number)[], data_hash: (bigint | number)[], plain_json_response_content: (bigint | number)[], id: FieldLike, token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** constructor(amount: integer, user_hash: field, token: struct, from_claimable: integer, until_claimable: integer) */
+    constructor: ((amount: (bigint | number), user_hash: FieldLike, token: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -111,9 +121,6 @@ export class TwitterTLSContract extends ContractBase {
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** verify_hash(public_key_x: array, public_key_y: array, hash: array, signature: array, request_url: struct, allowed_url: struct, data_hash: array, plain_json_response_content: struct, id: field) */
-    verify_hash: ((public_key_x: (bigint | number)[], public_key_y: (bigint | number)[], hash: (bigint | number)[], signature: (bigint | number)[], request_url: (bigint | number)[], allowed_url: (bigint | number)[], data_hash: (bigint | number)[], plain_json_response_content: (bigint | number)[], id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   

@@ -11,9 +11,9 @@ paylink_note = { path = '../libs/paylink_note' }
 att_verifier_lib = { path = '../libs/att_verifier_lib' }
 
 # Local contracts
-# token = { path = "../wonderland_token" }
+token = { path = "../wonderland_token" }
 # # will possibly need to add the zkpassport registry here to prove against certificate roots etc
 
 # # Router contract (for incognito public checks)
-# router = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v3.0.0-devnet.20251212", directory = "noir-projects/noir-contracts/contracts/protocol/router_contract" }
+router = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v3.0.0-devnet.20251212", directory = "noir-projects/noir-contracts/contracts/protocol/router_contract" }
 

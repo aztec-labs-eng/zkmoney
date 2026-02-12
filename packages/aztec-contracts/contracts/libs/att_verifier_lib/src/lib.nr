@@ -15,7 +15,7 @@ pub fn verify_attestation_hashing(
     allowed_url: BoundedVec<u8, MAX_URL_LEN>,
     data_hash: [u8; 32],
     plain_json_response_content: BoundedVec<u8, MAX_CONTENT_LEN>,
-) -> Field {
+) -> [Field; 2] {
     // 1. Check signature
     assert(std::ecdsa_secp256k1::verify_signature(public_key_x, public_key_y, signature, hash));
 
@@ -46,5 +46,11 @@ pub fn verify_attestation_hashing(
     );
     assert(computed_hash == data_hash);
 
-    allowed_url_match
+    // Convert data_hash bytes to Field (big-endian interpretation, same as Fr.fromBuffer in TypeScript)
+    let mut data_hash_field: Field = 0;
+    for i in 0..32 {
+        data_hash_field = data_hash_field * 256 + data_hash[i] as Field;
+    }
+
+    [allowed_url_match, data_hash_field]
 }
