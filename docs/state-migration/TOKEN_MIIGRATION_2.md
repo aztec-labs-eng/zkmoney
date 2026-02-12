@@ -22,10 +22,9 @@
 - [9. Security modes and what we trust (withdraw vs migrate)](#9-security-modes-and-what-we-trust-withdraw-vs-migrate)
 - [10. The `migrate()` method (new rollup)](#10-the-migrate-method-new-rollup)
 - [11. Portal reconfiguration and portal safety during rollup changes](#11-portal-reconfiguration-and-portal-safety-during-rollup-changes)
-- [12. Sequence diagrams](#12-sequence-diagrams)
-- [13. Security analysis](#13-security-analysis)
-- [14. TODOs (implementation-impacting)](#14-todos-implementation-impacting)
-- [15. Open questions](#15-open-questions)
+- [12. Security analysis](#12-security-analysis)
+- [13. TODOs (implementation-impacting)](#13-todos-implementation-impacting)
+- [14. Open questions](#14-open-questions)
 
 ---
 
@@ -111,7 +110,7 @@ Wait a few minutes so pre-`t0` user actions are at least L2-mined (local DB cons
 - define snapshot `S` (checkpoint number)
 - wait until `getProvenCheckpointNumber() ≥ S`
 
-> No free lunch on “45 minutes”: any wall-clock estimate is heuristic. Robust gating is the on-chain
+> No free lunch on “20 minutes”: any wall-clock estimate is heuristic. Robust gating is the on-chain
 > condition `getProvenCheckpointNumber() ≥ S` (and for exit draining, proven + L1 inclusion can
 > lag).
 
@@ -145,6 +144,60 @@ Deposit note (fallback only):
 - users call `migrate(amount, sigs..., migration_key)` on the new rollup (often bundled as a
   preamble to their first post-migration token action)
 
+### End-to-end sequence diagram (at-a-glance)
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant SE as Secure Enclave
+  participant R as Relayer
+  participant L2Admin as L2 admin
+  participant L1Admin as L1 admin
+  participant L1P as L1 portal
+  participant L2Old as Old rollup
+  participant L2New as New rollup
+
+  Note over L1Admin,L2Old: t-1 Deposit freeze, avoid new L1-to-L2 messages to old rollup
+  L1Admin->>R: stop deposit sweeps, stop calling depositToAztec
+  L1Admin->>L1P: pause depositToAztec
+  Note over L1P: Deposits may be delayed until after t4
+
+  Note over L2Admin,L2Old: t0 UI freeze and L2 token and bridge freeze
+  L2Admin->>L2Old: freeze exit_to_l1_private
+
+  Note over L1Admin,L2Old: t1 Define migration snapshot S, wait until proven tip reaches S
+  L1Admin->>L2Old: observe proven checkpoint tip
+  Note over L2Old: Gate on proven checkpoint number at least S
+
+  Note over R,L1P: Drain old withdrawals, pre-t0 exits
+  R->>L1P: consume L2-to-L1 outbox messages exhaustively
+
+  Note over L1Admin,L2New: t2 and t3 Deploy new rollup and new token bridge
+  Note over L1Admin,L1P: t4 Reconfigure portal to new rollup and unlock
+  L1Admin->>L1P: pause withdrawals during reconfiguration
+  L1Admin->>L1P: unpauseAndConfigureNewRollupAddresses with newL2Bridge
+  Note over L1P: Portal now connected to new rollup
+
+  Note over U: User opens updated app, no Migrate button
+  Note over U: User initiates first normal action after t4, transfer or deposit claim
+
+  U->>U: app detects: not yet migrated on new rollup
+  U->>U: app reads local balance DB as of snapshot S
+  U->>U: build migration request with amount, snapshot S, migration key
+  U->>SE: generate App Attest assertion over migration data
+  SE-->>U: P-256 signature + P-384 certificate chain
+
+  Note over U,L2New: App bundles migrate as a preamble to the intended action
+  U->>L2New: migrate with amount, attest signatures, migration key
+  Note over L2New: Verify P-256 + P-384 signatures
+  Note over L2New: Check migration nullifier not already emitted
+  Note over L2New: Mint consolidated note to caller
+  Note over L2New: Emit migration nullifier
+  L2New-->>U: AztecUSDC note available on new rollup
+
+  Note over U,L2New: User intended action proceeds normally
+```
+
 ---
 
 ## 3. Finality + reorg background (why it matters)
@@ -157,7 +210,7 @@ In practice there are at least two relevant notions:
   sequencer rewrites.
 - **L1-final / hard finality**: effects are past the rollup’s “safe to act on from L1” threshold.
   Operationally this is often approximated by the same delay that makes L2→L1 outbox messages
-  consumable on L1 (order-of-magnitude heuristic: ~45 minutes).
+  consumable on L1 (order-of-magnitude heuristic: ~20 minutes).
 
 For migration, the relevant concept is **L1-final**: re-issuing a balance on a new rollup is meant
 to be “permanent” in the same way consuming an outbox message on L1 is permanent.
@@ -166,20 +219,14 @@ to be “permanent” in the same way consuming an outbox message on L1 is perma
 
 #### 1) Exits create “cross-domain double spend” risk
 
-If L1 consumes an outbox message before the corresponding L2 state is stable, an L2 reorg could
-remove the burn/message while L1 already released USDC.
+This is the failure mode the L2→L1 withdrawal delay is designed to prevent:
 
-#### 1b) Soundness failures: “L2-spendable” ≠ “safe to withdraw”
+- L2 creates the outbox message (L2-mined).
+- The message becomes consumable on L1 only after the delay, i.e. once the exit is in a sufficiently
+  stable prefix (intuitively: L1-final / proven enough to be treated as final for L1 actions).
 
-If the rollup is unsound, “L2-mined” state can permanently diverge from intended ledger rules. If
-exits are honored purely based on “whatever is spendable on L2,” L1 collateral can be drained using
-bug-inflated balances.
-
-Worst-case note: beyond “extra notes” or “double spends,” a catastrophic soundness failure could
-also allow bypassing authorization checks on L2 contracts (e.g., spoofing `msg_sender` to execute
-admin-only config changes). This can cause DoS/misconfiguration during the migration window. The
-intended collateral-safety posture is that L1 USDC outflow remains gated by an L1-verifiable
-authorization independent of Aztec soundness.
+So the portal should not be able to release USDC based on an exit that can later be removed by an L2
+reorg, because the protocol delays consumability until the exit is stable.
 
 #### 2) App Attest local accounting can diverge from canonical chain history
 
@@ -272,7 +319,11 @@ strand **unclaimed** deposit messages on the old rollup.
 
 To make this robust:
 
+- in **normal operation**, the local DB should credit deposits when the device can observe/decrypt
+  the corresponding incoming L2 note (i.e. the relayer-submitted claim succeeded and the note is
+  visible to the device’s PXE)
 - default prevention is the pre-`t0` **deposit freeze** at `t-1`
+- our relayer strives to drain all unclaimed deposits before `S`
 - as a fallback for safety, the local DB may treat an **L1-final portal deposit receipt** (e.g.
   `DepositToAztec(recipientHash, amount, ...)`) as sufficient evidence that the user deposited to
   the portal, so deposits can still be included in “as-of snapshot `S`” accounting even if a claim
@@ -408,6 +459,20 @@ For an L1-collateralized token, the catastrophic event is:
 - **L1 collateral leaving the portal illegitimately** (a successful L2→L1 withdrawal the L1 portal
   honors without legitimate authorization).
 
+### 9.1b Soundness failures: “L2-spendable” ≠ “safe to withdraw”
+
+Even outside migration, the withdrawal path must be robust to **soundness failures** in the rollup.
+
+If the rollup is unsound, “L2-mined” state can permanently diverge from intended ledger rules (e.g.
+minting out of thin air, double-spend artifacts). If exits are honored purely based on “whatever is
+spendable on L2,” L1 collateral can be drained using bug-inflated balances.
+
+Worst-case note: beyond “extra notes” or “double spends,” a catastrophic soundness failure could
+also allow bypassing authorization checks on L2 contracts (e.g., spoofing `msg_sender` to execute
+admin-only config changes). This can cause DoS/misconfiguration during the migration window. The
+intended collateral-safety posture is that L1 USDC outflow remains gated by an L1-verifiable
+authorization independent of Aztec soundness.
+
 ### 9.2 L1 outflow gate (mechanism-only)
 
 | Mode / operation                          | Requires Aztec outbox proof on L1? | Requires App Attest + local-ledger auth? | Notes                                                                |
@@ -521,7 +586,7 @@ Ensures a user can only migrate once per epoch and prevents replay.
 The portal is a single upgradeable portal:
 
 0. freeze L2 exits first (avoid stuck funds): an L2 admin freezes exit creation on the old rollup
-1. wait ~45 minutes (heuristic) for finality window so pending exits become L1-consumable and
+1. wait ~20 minutes (heuristic) for finality window so pending exits become L1-consumable and
    relayers drain them
 2. lockdown: portal enters full pause (no deposits/withdrawals) because `l2Bridge` changes
 3. reconfigure: L1 admin sets `l2Bridge` to the new rollup bridge address
@@ -547,72 +612,9 @@ This makes the migration window flow explicit and supports governance-capture de
 
 ---
 
-## 12. Sequence diagrams
+## 12. Security analysis
 
-### 12.1 Migration flow (bundled with first transaction)
-
-```mermaid
-sequenceDiagram
-  participant U as User
-  participant SE as Secure Enclave
-  participant R as Relayer
-  participant L2Admin as L2 admin
-  participant L1Admin as L1 admin
-  participant L1P as L1 portal
-  participant L2Old as Old rollup
-  participant L2New as New rollup
-
-  Note over L1Admin,L2Old: t-1 Deposit freeze, avoid new L1-to-L2 messages to old rollup
-  L1Admin->>R: stop deposit sweeps, stop calling depositToAztec
-  L1Admin->>L1P: pause depositToAztec
-  Note over L1P: Deposits may be delayed until after t4
-
-  Note over L2Admin,L2Old: t0 UI freeze and L2 token and bridge freeze
-  L2Admin->>L2Old: freeze exit_to_l1_private
-
-  Note over L1Admin,L2Old: t1 Define migration snapshot S, wait until proven tip reaches S
-  L1Admin->>L2Old: observe proven checkpoint tip
-  Note over L2Old: Gate on proven checkpoint number at least S
-
-  Note over R,L1P: Drain old withdrawals, pre-t0 exits
-  R->>L1P: consume L2-to-L1 outbox messages exhaustively
-
-  Note over L1Admin,L2New: t2 and t3 Deploy new rollup and new token bridge
-  Note over L1Admin,L1P: t4 Reconfigure portal to new rollup and unlock
-  L1Admin->>L1P: pause withdrawals during reconfiguration
-  L1Admin->>L1P: unpauseAndConfigureNewRollupAddresses with newL2Bridge
-  Note over L1P: Portal now connected to new rollup
-
-  Note over U: User opens updated app, no Migrate button
-  Note over U: User initiates first normal action after t4, transfer or deposit claim
-
-  U->>U: app detects: not yet migrated on new rollup
-  U->>U: app reads local balance DB as of snapshot S
-  U->>U: build migration request with amount, snapshot S, migration key
-  U->>SE: generate App Attest assertion over migration data
-  SE-->>U: P-256 signature + P-384 certificate chain
-
-  Note over U,L2New: App bundles migrate as a preamble to the intended action
-  U->>L2New: migrate with amount, attest signatures, migration key
-  Note over L2New: Verify P-256 + P-384 signatures
-  Note over L2New: Check migration nullifier not already emitted
-  Note over L2New: Mint consolidated note to caller
-  Note over L2New: Emit migration nullifier
-  L2New-->>U: AztecUSDC note available on new rollup
-
-  Note over U,L2New: User intended action proceeds normally
-```
-
-### 12.2 UX: migration bundled with first transaction
-
-From the user’s perspective there is no separate “Migrate” button: first post-migration action
-triggers a transaction that prepends `migrate()` and then performs the intended action.
-
----
-
-## 13. Security analysis
-
-### 13.1 What App Attest protects against
+### 12.1 What App Attest protects against
 
 | Threat              | Protection                                                        |
 | ------------------- | ----------------------------------------------------------------- |
@@ -620,7 +622,7 @@ triggers a transaction that prepends `migrate()` and then performs the intended 
 | Rogue clients       | Custom clients can’t produce valid App Attest for Obsidion App ID |
 | Double migration    | Migration nullifier prevents re-issuing the same balance twice    |
 
-### 13.2 What App Attest does NOT protect against
+### 12.2 What App Attest does NOT protect against
 
 - **Soundness bugs undetected by App Attest**
   - soundness artifacts may exist on-chain but are treated as non-attested by local accounting
@@ -637,7 +639,7 @@ triggers a transaction that prepends `migrate()` and then performs the intended 
 - **Compromised Secure Enclave**
 - **Stale or corrupted local DB**
 
-### 13.3 Collateral accounting
+### 12.3 Collateral accounting
 
 After migration, portal still holds USDC collateral and new rollup’s AztecUSDC supply is minted via
 `migrate()` without new deposits. This is safe because:
@@ -650,7 +652,7 @@ and therefore not migratable/withdrawable under the model assumptions.
 
 ---
 
-## 14. TODOs (implementation-impacting)
+## 13. TODOs (implementation-impacting)
 
 - Token model: no public balances
   - remove public-balance methods / state
@@ -664,9 +666,9 @@ and therefore not migratable/withdrawable under the model assumptions.
 
 ---
 
-## 15. Open questions
+## 14. Open questions
 
-### 15.1 Identity binding (who can call `migrate()`?)
+### 14.1 Identity binding (who can call `migrate()`?)
 
 How do we verify caller of `migrate()` is the same user who held old notes?
 
@@ -678,7 +680,7 @@ Options:
 
 Recommendation: at minimum, verify `migration_key` derivation inside the `migrate()` circuit.
 
-### 15.2 Local accounting spec
+### 14.2 Local accounting spec
 
 The exact data model is not yet defined:
 
@@ -699,12 +701,11 @@ Additional open questions:
 - attested incoming transfers need secure sender→receiver channel (replay prevention)
 - how to reduce chance of local-accounting bugs (property tests, differential testing, invariants)
 
-### 15.3 Device loss / app reinstall recovery
+### 14.3 Device loss / app reinstall recovery
 
 - iCloud backup (encrypted) vs no fallback specified
 
-### 15.4 Soundness-bug handling
+### 14.4 Soundness-bug handling
 
 - no deadline (simpler, but nullifier set grows)
 - deadline (cleanup, but risks missed users)
-
