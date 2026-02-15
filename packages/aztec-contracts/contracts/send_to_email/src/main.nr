@@ -1,6 +1,5 @@
 // VERSION=2.0.3 aztec-nargo compile
 // rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
-mod notes;
 use dep::aztec::macros::aztec;
 
 // TODO: Porco
@@ -25,11 +24,13 @@ contract SendToEmail {
         },
         protocol_types::{
             address::AztecAddress,
+            traits::ToField,
         },
         state_vars::{SinglePrivateImmutable, PublicImmutable, state_variable::StateVariable},
+        utils::comparison::Comparator,
     };
     use dep::token::Token;
-    use crate::notes::SendToEmailNote::SendToEmailNote;
+    use dep::paylink_note::{PaylinkNote, pack_data, unpack_data};
     use dep::email_registry::{
         EmailRegistry,
         jwt::{
@@ -39,16 +40,20 @@ contract SendToEmail {
         },
     };
 
+    use router::utils::privately_check_timestamp;
+    use dep::poseidon::poseidon2::Poseidon2;
+
+
+    // TODO: hardcode the email_registry_address
+
     /// This is the time in seconds the user has to wait before they can refund their payment.
     /// This is arbitrary for now
-    global ALLOWED_TIME: u64 = 100; // TODO: should we set the user set this in the constructor?
+    global ALLOWED_TIME: u64 = 100000000; // TODO: should we set the user set this in the constructor?
 
     #[storage]
     struct Storage<Context> {
         /// Single private immutable note that stores the email hash, amount, token, sender, registry address, and owner.
-        send_to_email_note: SinglePrivateImmutable<SendToEmailNote, Context>,
-        /// Timestamp of the deposit, this is to check if the deposit is refundable
-        timestamp: PublicImmutable<u64, Context>,
+        send_to_email_note: SinglePrivateImmutable<PaylinkNote, Context>,
     }
 
     /// Constructor for the SendToEmail contract
@@ -60,31 +65,50 @@ contract SendToEmail {
     ///
     #[external("private")]
     #[initializer]
-    fn constructor(amount: u128, emailhash: Field, token: AztecAddress, email_registry_address: AztecAddress) {
+    fn constructor(
+        amount: u128,
+        emailhash: Field,
+        token: AztecAddress, // TODO: These two will be hardcoded in the future
+        email_registry_address: AztecAddress,
+        from_claimable: u64,
+        until_claimable: u64,
+    ) {
         /// The sender of the transaction
         let sender = self.msg_sender().unwrap();
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
+
+        // assert(from_claimable < until_claimable, "invalid claim window ordering");
+        // let difference = until_claimable - from_claimable;
+        // assert(difference <= ALLOWED_TIME, "claim window too long"); // TODO: ignore this for testing
+
+        // TODO: ignore this for testing
+        // privately_check_timestamp(
+        //     Comparator.LTE,
+        //     from_claimable,
+        //     self.context,
+        // );
+        // privately_check_timestamp(
+        //     Comparator.GTE,
+        //     until_claimable,
+        //     self.context,
+        // );
+
+        let data = pack_data(amount, from_claimable, until_claimable);
 
         /// Create the note with the emailhash and the amount that the user will deposit.
-        let send_to_email_note = SendToEmailNote {
-            emailhash,
-            amount,
-            token,
-            sender,
-            registry_address: email_registry_address,
-            owner: self.address, /// The owner of the note is this contract
+        let send_to_email_note = PaylinkNote {
+            hash: emailhash,
+            sender_hash,
+            data,
         };
 
         /// Emit the note
         self.storage.send_to_email_note.initialize(send_to_email_note).deliver(
-            MessageDelivery.CONSTRAINED_ONCHAIN,
+            MessageDelivery.UNCONSTRAINED_OFFCHAIN, // This is just offchain in the new version
         );
 
         //5. transfer the tokens to the account escrow
-        // TODO: Issue with authwit at deploy time, this would allow us to not batch the transaction with a transfer to this contract
-        // Token::at(token).transfer_in_private(sender, context.this_address(), amount, 0).call(&mut context);
-
-        /// The timestamp is added to the contract to be used for refunding
-        self.enqueue_self.add_timestamp();
+        Token::at(token).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
     }
 
     /// Claim the deposit
@@ -93,8 +117,11 @@ contract SendToEmail {
     ///
     /// Once the user has clicked on the paylink, they will have access to this contract, once they can verify they are the
     /// owner of the email that has been committed to, they can claim the deposit.
+
+
+    // TESTING, including the token and email_registry_Address, this is to test the reduction in the size of the ciphertext
     #[external("private")]
-    fn claim(jwt: JWTInput) {
+    fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress) {
 
         //verify the public keys
         verify_public_key(
@@ -116,59 +143,56 @@ contract SendToEmail {
         // This acts as the note getter, not using the lib function so we can destory the note later.
         let note = self.internal._get_note();
 
-        let token = Token::at(note.token);
+        // let token = Token::at(note.token);
+        let token = Token::at(token);
 
-        assert(note.emailhash == emailhash, "Incorrect Email to Claim Payment");
+        // Extract original values
+        let (amount_val, _, _) = unpack_data(note.data);
+
+        // TODO: Include the time checks
+
+        assert(note.hash == emailhash, "Incorrect Email to Claim Payment");
 
         // Transfer tokens to the sender
-        token.transfer_private_to_private(self.address, sender, note.amount, 0).call(
+        token.transfer_private_to_private(self.address, sender, amount_val, 0).call(
             self.context,
         );
 
         //enqueue a public check on the aud and jwk_id
-        // function is atomic, so its ok
-        self.enqueue_self
-            ._check_aud_jwk_id(jwt.jwk_id, aud_hash, note.registry_address);
-    }
+        // let email_registry = EmailRegistry::at(note.registry_address);
+        let email_registry = EmailRegistry::at(email_registry_address);
 
-    #[external("public")]
-    #[only_self]
-    fn _check_aud_jwk_id(jwk_id: Field, aud_hash: Field, registry_address: AztecAddress) {
-        let is_valid_jwk_id_and_aud = EmailRegistry::at(registry_address)
-            .is_aud_and_jwk_id_allowed(jwk_id, aud_hash)
-            .view(self.context);
-
-        assert(is_valid_jwk_id_and_aud, "invalid jwk_id or aud");
-    }
-
-    #[external("public")]
-    #[only_self]
-    fn add_timestamp() {
-        let timestamp = self.context.timestamp();
-        self.storage.timestamp.initialize(timestamp);
+        email_registry.assert_is_aud_and_jwk_id_allowed(jwt.jwk_id, aud_hash).enqueue_incognito(self.context);
     }
 
     //logic to claim back if needed
     #[external("private")]
-    fn refund_deposit() {
+    fn refund_deposit(token: AztecAddress) {
         //1. the sender is the msg.sender
         let sender = self.msg_sender().unwrap();
+        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
 
         let note = self.internal._get_note();
 
+        // Extract original values
+        let (amount_val, _, until_claimable_val) = unpack_data(note.data);
+
+        // TODO: Include the time checks
+        // Refundable phase: now > until_claimable
+        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
+
+
         // To refund, need to assert they are the sender of the note
-        assert(sender == note.sender, "not the sender of the note");
+        assert(sender_hash == note.sender_hash, "not the sender of the note");
 
         // 2. Get information needed for the refund
-        let token = Token::at(note.token);
+        // let token = Token::at(note.token);
+        let token = Token::at(token);
 
         // Transfer tokens back to the sender
-        token.transfer_private_to_private(self.address, sender, note.amount, 0).call(
+        token.transfer_private_to_private(self.address, sender, amount_val, 0).call(
             self.context,
         );
-
-        //check the timestamp to see if the deposit is refundable, reverts if not
-        self.enqueue_self.check_timestamp();
     }
 
     // TODO: use the router to check the timestamp
@@ -176,20 +200,12 @@ contract SendToEmail {
     // TODO: should this be changed to something like
     // x < time < x
     // Where u can claim back when time range is x.
-    #[external("public")]
-    fn check_timestamp() {
-        let allowed_time = ALLOWED_TIME;
-        let deposit_timestamp = self.storage.timestamp.read();
-        let current_timestamp = self.context.timestamp();
-
-        assert(current_timestamp >= deposit_timestamp + allowed_time, "Refund is not allowed yet");
-    }
 
     #[internal("private")]
-    fn _get_note() -> SendToEmailNote {
+    fn _get_note() -> PaylinkNote {
         let storage_slot = self.storage.send_to_email_note.get_storage_slot();
 
-        let (retrieved_note, note_hash_for_read_request): (RetrievedNote<SendToEmailNote>, NoteHashRead)
+        let (retrieved_note, note_hash_for_read_request): (RetrievedNote<PaylinkNote>, NoteHashRead)
           = get_note(self.context, Option::none(), storage_slot); // get the note from the storage slot
 
         let note = retrieved_note.note; // get the note from the retrieved note

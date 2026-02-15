@@ -66,6 +66,10 @@ Migration-specific hazards the solution must handle:
 - **No old state proofs**: migration does not verify note membership proofs against old rollup
   trees. Trust is placed in **App Attest** to vouch for the integrity of the device’s local balance
   DB.
+- **Stable identity across rollups**: the migration identity is derived from Aztec account keys:
+  - `tpk_m`: master tagging public key (curve point)
+  - `user_id = H(tpk_m)` (Poseidon2 over `tpk_m.toFields()`)
+  - this stays stable across rollup redeploys and matches the identity used by transfer receipts.
 - **Dual-gated withdrawals (normal operation)**: L1 withdrawals are expected to require **both** a
   valid Aztec outbox message **and** an App Attest + local-ledger authorization verifiable by the L1
   portal. Migration safety depends on this normal withdrawal model.
@@ -141,7 +145,7 @@ Deposit note (fallback only):
   defined
 - if `S` is defined as an L1-final snapshot (recommended), signing can be immediate; otherwise, wait
   until `S` is safely past finality
-- users call `migrate(amount, sigs..., migration_key)` on the new rollup (often bundled as a
+- users call `migrate(amount, sigs..., user_id)` on the new rollup (often bundled as a
   preamble to their first post-migration token action)
 
 ### End-to-end sequence diagram (at-a-glance)
@@ -311,8 +315,8 @@ See sections 6 and 7 for the concrete attestation rules and snapshot representat
 
 To avoid uncertainty, the local DB should distinguish:
 
-- **Spendable balance (L2-mined)**: what the user can spend on L2 right now.
-- **Migratable balance (L1-final)**: what is safe to re-issue permanently during migration.
+- **l2-final-balance (L2-mined)**: what the user can spend on L2 right now.
+- **l1-final-balance (L1-final)**: what is safe to re-issue permanently during migration.
 
 Similarly, exits should be tracked as:
 
@@ -327,8 +331,8 @@ happens (or becomes stuck).
 
 For the normal withdrawal path:
 
-- **L2-spendable**: for in-app UX you may allow spending against L2-mined notes.
-- **Withdrawable**: for exiting to L1 require coverage by an **authoritative and L1-final** balance
+- **l2-final-balance**: for in-app UX you may allow spending against L2-mined notes.
+- **l1-final-balance**: for exiting to L1 require coverage by an **authoritative and L1-final** balance
   (App Attest + local DB, excluding non-final history and excluding bug-inflated artifacts).
 
 One invariant phrasing:
@@ -365,6 +369,17 @@ To make this robust:
 Implementation note: do this idempotently by tracking unique receipt ids (so the design does not
 require a global “claimed vs unclaimed” boolean).
 
+### 5.3 Incoming transfer UX policy (matched-only visibility)
+
+For authenticated transfer credits, the app should only display incoming funds when both artifacts
+exist and match:
+
+- incoming note exists in PXE
+- matching encrypted receipt log exists and verifies
+
+Unmatched note/log artifacts should be treated as non-authoritative and hidden from normal user
+balance/history views by default (diagnostic-only).
+
 ---
 
 ## 6. Attestations: “balance as-of migration snapshot `S`”
@@ -378,7 +393,7 @@ During migration, App Attest should sign a snapshot:
 Conceptually:
 
 ```
-attested_message = H(domain_separator, migration_key, snapshot_S, amount, ...)
+attested_message = H(domain_separator, user_id, snapshot_S, amount, ...)
 ```
 
 Key properties:
@@ -460,6 +475,20 @@ designed for **multiple blocks per checkpoint**. Prefer:
 - `S` as checkpoint number
 - over `S` as L2 block number
 - over wall-clock time
+
+### 7.4 Alpha implementation note: checkpoint resolution path
+
+For current Alpha plumbing, a practical path is:
+
+1. resolve effect `txHash -> txReceipt.blockNumber` via Aztec node
+2. temporarily treat `checkpointNumber = blockNumber`
+3. read proven checkpoint tip from L1 rollup contract (`getTips().proven` or
+   `getProvenCheckpointNumber()`)
+4. classify effect as L1-final when `checkpointNumber <= provenTip`
+
+This is an implementation bridge, not the long-term model. As protocol support for multiple blocks
+per checkpoint lands, clients must stop deriving checkpoint from block number and read explicit
+checkpoint data.
 
 ---
 
@@ -569,6 +598,24 @@ Non-exhaustive approaches:
    - one-time enrollment establishes a device-backed public key on L1 with provenance
    - thereafter withdrawals verify signatures under that enrolled key
 
+Current direction (assumption for Phase 1 spec):
+
+- **Hybrid ZK + Solidity** is the most likely approach:
+  - **Enrollment / key registration (rare)**:
+    - provide a Groth16 proof (e.g. Circom) that verifies the **P-384** signature chain component
+      rooted in Apple’s App Attest root key (e.g. “Apple root signs intermediate cert” using SHA-384)
+    - in the same transaction, register the derived Secure Enclave public key (and key id) into an
+      on-chain accumulator (e.g. a Merkle tree of enrolled device keys) in a trustless way
+    - this proof is generated by a **cloud prover** (not on-device) and delivered to the relayer at
+      withdrawal/enrollment time
+  - **Withdrawals (common / per-withdraw)**:
+    - verify the App Attest **P-256 assertion** (SHA-256) directly in Solidity (cheap enough)
+    - require a Merkle inclusion proof that the signing public key is enrolled (from the earlier
+      Groth16-backed registration)
+  - Alternative: include the Groth16 proof on every withdrawal and skip the Merkle tree, but that
+    increases on-chain verification cost; caching/reuse of the registration proof makes the
+    Merkle-tree model attractive.
+
 Required properties:
 
 - replay protection (nonces / request ids)
@@ -588,37 +635,67 @@ A new private function on the new L2 token bridge contract.
 #[private]
 fn migrate(
     amount: u128,
-    app_attest_sig_p256: [u8],
-    app_attest_sig_p384: [u8],
-    migration_key: Field,
+    user_id: Field,
+    sender_tpk_m: Point, // serialized point type; see local receipt model
+    // Merkle membership proof under `migration_user_root`:
+    merkle_index: Field,
+    merkle_hash_path: [Field; MIGRATION_USER_TREE_DEPTH],
+    // Proof-of-knowledge of the tagging secret corresponding to `sender_tpk_m`:
+    sender_tsk_m: Field,
 ) {
-    // Verify App Attest signatures (defense-in-depth against unbounded L2 inflation)
-    verify_p256_signature(app_attest_sig_p256, amount, migration_key, DOMAIN_SEPARATOR);
-    verify_p384_certificate(app_attest_sig_p384, device_pubkey, APP_ID);
+    // 1) Bind identity: user_id = H(tpk_m).
+    assert(sender_tpk_m.hash() == user_id, "invalid user_id");
 
-    // Emit migration nullifier (prevents re-issuing same balance)
-    let nullifier = H(DOMAIN_SEPARATOR, migration_key, amount);
+    // 2) Enrolled user membership under permissioned root.
+    let computed_root = compute_merkle_root(user_id, merkle_index, merkle_hash_path);
+    assert(computed_root == self.migration_user_root, "user not enrolled");
+
+    // 3) Proof-of-knowledge: ensure caller knows tsk_m corresponding to tpk_m.
+    // (Exact primitive TBD; must derive the public key and compare.)
+    let derived_tpk_m = derive_tpk_m(sender_tsk_m);
+    assert(derived_tpk_m == sender_tpk_m, "invalid tsk_m");
+
+    // 4) Recipient binding (prevent redirect): ensure msg_sender is the expected Aztec address for
+    // this identity/account model.
+    //
+    // Implementation sketch:
+    // - constants (contract_class_id, deployer, salt, initialization_hash) can be provided via
+    //   capsule or contract storage
+    // - compute expected_address from those constants + sender public keys
+    // - assert(expected_address == context.msg_sender())
+    //
+    // (Exact inputs and derivation are defined elsewhere; heavy constraint but feasible.)
+    assert(self.context.msg_sender() == expected_address(sender_tpk_m /* + constants */), "invalid sender");
+
+    // 5) Emit migration nullifier (prevents replay / double-migration for this user in this epoch).
+    // Recommendation: make this independent of `amount` so partial replays are not possible.
+    let nullifier = Poseidon2::hash([user_id, self.migration_epoch], 2);
     self.context.push_nullifier(nullifier);
 
-    // Re-issue consolidated note to caller
+    // 6) Re-issue consolidated note to caller
     mint_private(self.context.msg_sender(), amount);
 }
 ```
 
-### 10.2 Why verify App Attest here if the L1 withdrawal gate already catches inflated balances?
+### 10.2 Why not verify App Attest inside `migrate()` (v0)?
 
-Strictly speaking, L1 collateral safety does not depend on verifying App Attest inside `migrate()`,
-as long as withdrawals are dual-gated. It is included to prevent unbounded L2 token inflation.
+In v0, `migrate()` does not verify App Attest directly. Instead:
+
+- **App Attest is verified off-chain during onboarding** (permissioned enrollment).
+- `migrate()` verifies **membership under a permissioned allowlist root** committed on-chain
+  (`migration_user_root`) plus **proof-of-knowledge** of the corresponding Aztec identity key.
+
+L1 collateral safety still relies on the withdrawal gate (outbox validity + portal-side checks).
 
 ### 10.3 Migration nullifier
 
 ```
-nullifier = H(domain_separator, migration_key, amount, ...)
+nullifier = H(domain_separator, user_id, migration_epoch, ...)
 ```
 
 - `domain_separator`: includes rollup identity, token address, migration epoch
-- `migration_key`: derived from user secret key (identity binding)
-- `amount`: migrated balance
+- `user_id`: v0 identity binding input (e.g. `user_id = H(tpk_m)`)
+- `migration_epoch`: unique id for this migration window/epoch
 
 Ensures a user can only migrate once per epoch and prevents replay.
 
@@ -700,14 +777,17 @@ and therefore not migratable/withdrawable under the model assumptions.
 ## 13. TODOs (implementation-impacting)
 
 - Token model: no public balances
-  - remove public-balance methods / state
-  - update bridge/app flows that rely on public-balance ops
+  - implemented in `packages/aztec-contracts/contracts/obsidion_token/` (private-only token, no public balances)
+  - remaining work is to wire token bridge + app flows to this simplified token ABI
 - Token Bridge model: use public immutable
   - to make it resistant against admin impersonation and config changes via soundness bugs
   - reduce timing leakage of enqueued call: currently it uses public mutable.
 - Explore deterministic selection of new token bridge address
   - today lockdown + unpause(set new address) are manual steps
 - Allow scheduling of token interaction during UI-frozen migration window
+- Reorg handling in local DB / client watchers
+  - TODO: explicit prune/rewind handling and rollback policy
+  - TODO: upgrade from temporary `checkpoint == block` assumption to explicit checkpoint plumbing
 
 ---
 
@@ -719,11 +799,17 @@ How do we verify caller of `migrate()` is the same user who held old notes?
 
 Options:
 
-- ZK proof of knowledge of secret key from which `migration_key` is derived
-- App Attest binding to a user-specific identifier (weaker)
-- no explicit check (rely on genuine app behavior; weakest on-chain guarantee)
+- **Bind `migrate()` to the enrolled P-256 key** (recommended v0):
+  - treat `user_id = H(tpk_m)` as the stable user id across rollups
+  - verify in-circuit that the caller provides a valid signature under the corresponding enrolled
+    P-256 key (and enforce a nonce / request id to prevent replay)
+- **App Attest binding only** (weaker): rely on the genuine app to only ever migrate to the correct
+  user id; minimal on-chain binding
+- **No explicit binding** (weakest): rely on “genuine app behavior” and accept that the on-chain
+  method does not cryptographically bind caller-to-identity
 
-Recommendation: at minimum, verify `migration_key` derivation inside the `migrate()` circuit.
+Recommendation: at minimum, verify an enrolled P-256 signature + nonce/request-id inside the
+`migrate()` circuit.
 
 ### 14.2 Local accounting spec
 
@@ -746,6 +832,8 @@ Additional open questions:
 - attested incoming transfers need secure sender→receiver channel (replay prevention)
 - how to reduce chance of local-accounting bugs (property tests, differential testing, invariants)
 
+See `LOCAL_BALANCE_DB.md` for the dedicated spec sketch of the local ledger and App Attest binding.
+
 ### 14.3 Device loss / app reinstall recovery
 
 - iCloud backup (encrypted) vs no fallback specified
@@ -754,6 +842,14 @@ Additional open questions:
 
 - no deadline (simpler, but nullifier set grows)
 - deadline (cleanup, but risks missed users)
+
+### 14.5 How to migrate from rollup A to C?
+
+- user comes back to our app. last time they used our app, they were on rollup A.
+- then we wanna ask them to migrate to rollup C.
+- we shouldn't have them to migrate to B and then C, but warp to C directly.
+- in migration, we wanna avoid relying pxe/node of rollup A, but only l1 thats shared among all
+  rollups.
 
 ---
 
