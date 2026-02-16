@@ -68,7 +68,10 @@ Migration-specific hazards the solution must handle:
   DB.
 - **Stable identity across rollups**: the migration identity is derived from Aztec account keys:
   - `tpk_m`: master tagging public key (curve point)
-  - `user_id = H(tpk_m)` (Poseidon2 over `tpk_m.toFields()`)
+  - `tpk_m_hash = H(tpk_m)` (Poseidon2 over `tpk_m.toFields()`)
+  - `user_id` (giga-identifier): `user_id = H(p256_pubkey_hash_field, tpk_m_hash)`
+    - binds the App Attest device key identity (P-256 key hash) to the Aztec account identity (`tpk_m`)
+    - used as the single membership key for `migrate()` and for portal enrollment roots
   - this stays stable across rollup redeploys and matches the identity used by transfer receipts.
 - **Dual-gated withdrawals (normal operation)**: L1 withdrawals are expected to require **both** a
   valid Aztec outbox message **and** an App Attest + local-ledger authorization verifiable by the L1
@@ -141,7 +144,7 @@ Deposit note (fallback only):
 
 ### Migration signing/execution during the flow
 
-- devices can generate App Attest migration signature (“balance as-of snapshot `S`”) after `S` is
+- devices can generate an App Attest **assertion object** (P-256 only at migrate time) after `S` is
   defined
 - if `S` is defined as an L1-final snapshot (recommended), signing can be immediate; otherwise, wait
   until `S` is safely past finality
@@ -187,13 +190,13 @@ sequenceDiagram
 
   U->>U: app detects: not yet migrated on new rollup
   U->>U: app reads local balance DB as of snapshot S
-  U->>U: build migration request with amount, snapshot S, migration key
-  U->>SE: generate App Attest assertion over migration data
-  SE-->>U: P-256 signature + P-384 certificate chain
+  U->>U: build migration request with amount, snapshot S, user_id
+  U->>SE: generate App Attest assertion object over migration data (P-256)
+  SE-->>U: assertion object (authenticatorData + P-256 signature)
 
   Note over U,L2New: App bundles migrate as a preamble to the intended action
-  U->>L2New: migrate with amount, attest signatures, migration key
-  Note over L2New: Verify P-256 + P-384 signatures
+  U->>L2New: migrate with amount, assertion object, merkle proof, and tsk_m witness
+  Note over L2New: Verify App Attest assertion object (P-256 only) + membership + PoK
   Note over L2New: Check migration nullifier not already emitted
   Note over L2New: Mint consolidated note to caller
   Note over L2New: Emit migration nullifier
@@ -375,7 +378,7 @@ For authenticated transfer credits, the app should only display incoming funds w
 exist and match:
 
 - incoming note exists in PXE
-- matching encrypted receipt log exists and verifies
+- matching encrypted receipt log exists and verifies (including sender App Attest assertion + membership)
 
 Unmatched note/log artifacts should be treated as non-authoritative and hidden from normal user
 balance/history views by default (diagnostic-only).
@@ -629,31 +632,55 @@ Required properties:
 
 A new private function on the new L2 token bridge contract.
 
+### 10.0 Allowlist root (permissioned)
+
+The new L2 token bridge stores a permissioned allowlist root:
+
+- `public immutable migration_user_root: Field`
+- only admin can update it via `update_migration_user_root(new_root)`
+- during a migration epoch, `migration_user_root` is treated as frozen as-of the chosen snapshot
+  boundary (do not update it after that point)
+
 ### 10.1 Pseudocode
 
 ```noir
 #[private]
 fn migrate(
     amount: u128,
-    user_id: Field,
-    sender_tpk_m: Point, // serialized point type; see local receipt model
+    // App Attest assertion object fields (P-256, v0):
+    // - authenticatorData
+    // - signature
+    // - any required clientDataHash binding (exact encoding TBD)
+    assertion_auth_data: [u8],
+    assertion_sig: [u8],
+    // Device identity key material:
+    p256_pubkey: [u8], // enrolled at L1; used to verify assertion signature
+    p256_pubkey_hash_field: Field, // field representation used in `user_id` preimage
+    // Aztec identity witness:
+    sender_tsk_m: Field, // witness; derive sender_tpk_m inside circuit
     // Merkle membership proof under `migration_user_root`:
     merkle_index: Field,
     merkle_hash_path: [Field; MIGRATION_USER_TREE_DEPTH],
-    // Proof-of-knowledge of the tagging secret corresponding to `sender_tpk_m`:
-    sender_tsk_m: Field,
+    // Migration identifier:
+    rollup_version: Field,
 ) {
-    // 1) Bind identity: user_id = H(tpk_m).
-    assert(sender_tpk_m.hash() == user_id, "invalid user_id");
+    // 0) Verify App Attest assertion object under the enrolled P-256 key.
+    // (This is more than “verify a signature”: it includes assertion-object structure checks and
+    // counter/replay rules. P-384 chain verification is NOT performed here.)
+    assert(verify_app_attest_assertion(assertion_auth_data, assertion_sig, p256_pubkey), "invalid app attest assertion");
 
-    // 2) Enrolled user membership under permissioned root.
+    // 1) Derive Aztec identity public key and bind it.
+    let sender_tpk_m = derive_tpk_m(sender_tsk_m);
+    let tpk_m_hash = sender_tpk_m.hash();
+
+    // 2) Compute giga user id:
+    // user_id = H(p256_pubkey_hash_field, H(tpk_m))
+    let user_id = poseidon2_hash_with_separator([p256_pubkey_hash_field, tpk_m_hash], SEP_USER_ID);
+
+    // 3) Enrolled user membership under permissioned root.
+    // Caller provides (leaf=user_id, index, hash_path) and circuit recomputes the root.
     let computed_root = compute_merkle_root(user_id, merkle_index, merkle_hash_path);
     assert(computed_root == self.migration_user_root, "user not enrolled");
-
-    // 3) Proof-of-knowledge: ensure caller knows tsk_m corresponding to tpk_m.
-    // (Exact primitive TBD; must derive the public key and compare.)
-    let derived_tpk_m = derive_tpk_m(sender_tsk_m);
-    assert(derived_tpk_m == sender_tpk_m, "invalid tsk_m");
 
     // 4) Recipient binding (prevent redirect): ensure msg_sender is the expected Aztec address for
     // this identity/account model.
@@ -669,7 +696,7 @@ fn migrate(
 
     // 5) Emit migration nullifier (prevents replay / double-migration for this user in this epoch).
     // Recommendation: make this independent of `amount` so partial replays are not possible.
-    let nullifier = Poseidon2::hash([user_id, self.migration_epoch], 2);
+    let nullifier = Poseidon2::hash([user_id, rollup_version], 2);
     self.context.push_nullifier(nullifier);
 
     // 6) Re-issue consolidated note to caller
@@ -679,23 +706,30 @@ fn migrate(
 
 ### 10.2 Why not verify App Attest inside `migrate()` (v0)?
 
-In v0, `migrate()` does not verify App Attest directly. Instead:
+In v0, `migrate()` **does** verify the App Attest assertion object (P-256) directly. It does **not**
+verify the Apple P-384 chain on L2.
 
-- **App Attest is verified off-chain during onboarding** (permissioned enrollment).
-- `migrate()` verifies **membership under a permissioned allowlist root** committed on-chain
-  (`migration_user_root`) plus **proof-of-knowledge** of the corresponding Aztec identity key.
+Instead:
+
+- **Enrollment time (L1)** verifies the Apple P-384 chain component via **Groth16** (cloud-proved)
+  and registers the device key in the portal’s enrolled set.
+- **Migrate time (L2)** verifies:
+  - the App Attest **assertion object** under the device P-256 key (structure + signature + replay
+    rules),
+  - membership under the permissioned `migration_user_root` (over `user_id`), and
+  - proof-of-knowledge of `tsk_m` (to bind migration to the correct Aztec account).
 
 L1 collateral safety still relies on the withdrawal gate (outbox validity + portal-side checks).
 
 ### 10.3 Migration nullifier
 
 ```
-nullifier = H(domain_separator, user_id, migration_epoch, ...)
+nullifier = Poseidon2([user_id, rollup_version])
 ```
 
-- `domain_separator`: includes rollup identity, token address, migration epoch
-- `user_id`: v0 identity binding input (e.g. `user_id = H(tpk_m)`)
-- `migration_epoch`: unique id for this migration window/epoch
+- `user_id`: v0 identity binding input (giga-identifier)
+- `rollup_version`: unique id for this migration window/epoch (domain-separates across rollups /
+  epochs and prevents cross-epoch replay)
 
 Ensures a user can only migrate once per epoch and prevents replay.
 
@@ -799,17 +833,16 @@ How do we verify caller of `migrate()` is the same user who held old notes?
 
 Options:
 
-- **Bind `migrate()` to the enrolled P-256 key** (recommended v0):
-  - treat `user_id = H(tpk_m)` as the stable user id across rollups
-  - verify in-circuit that the caller provides a valid signature under the corresponding enrolled
-    P-256 key (and enforce a nonce / request id to prevent replay)
-- **App Attest binding only** (weaker): rely on the genuine app to only ever migrate to the correct
-  user id; minimal on-chain binding
+- **Bind `migrate()` to both identities** (recommended v0):
+  - verify the App Attest **assertion object** under the device P-256 key
+  - verify proof-of-knowledge of `tsk_m` and derive `tpk_m`
+  - compute `user_id = H(p256_pubkey_hash_field, H(tpk_m))`
+  - verify membership under `migration_user_root` for that `user_id`
 - **No explicit binding** (weakest): rely on “genuine app behavior” and accept that the on-chain
   method does not cryptographically bind caller-to-identity
 
-Recommendation: at minimum, verify an enrolled P-256 signature + nonce/request-id inside the
-`migrate()` circuit.
+Recommendation: at minimum, verify the App Attest assertion object + `tsk_m` PoK + membership under
+`migration_user_root` inside the `migrate()` circuit.
 
 ### 14.2 Local accounting spec
 
@@ -829,7 +862,9 @@ Deposits: default claim UX + L1 receipt fallback (migration-window safety):
 Additional open questions:
 
 - what exactly is app-attested (note vs delta vs balance vs intent+receipt)?
-- attested incoming transfers need secure sender→receiver channel (replay prevention)
+- attested incoming transfers: v0 uses encrypted Aztec private logs (`emit_private_log`) as the
+  sender→receiver delivery channel for per-transfer App Attest assertions, with replay protection by
+  `receipt_id` dedupe (see `LOCAL_BALANCE_DB.md` for the concrete receipt payload + packing limits)
 - how to reduce chance of local-accounting bugs (property tests, differential testing, invariants)
 
 See `LOCAL_BALANCE_DB.md` for the dedicated spec sketch of the local ledger and App Attest binding.

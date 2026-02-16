@@ -288,6 +288,10 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
         if (!initialized) revert NotInitialized();
         if (_autoPauseIfRegistryMismatch()) return;
 
+        // TBD: what we gonna verify here on top of l2-l1 message?
+        // 1. p256 signature of app attest keypair
+        // 2. merkle inclusion of app attest keypair
+
         DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
             sender: DataStructures.L2Actor({actor: l2Bridge, version: rollupVersion}),
             recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
