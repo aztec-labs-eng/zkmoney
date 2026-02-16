@@ -26,7 +26,7 @@ OR
 - `claim_type_id`
 - `vkey_hash_resolver_contract` (instead of `vkey_hash`) a contract that resolves the
   `claim_type_id` to the latest `vkey_hash` for generating a proof against (allowing circuit
-  upgrades).
+  upgrades).yeo
 
 `vkey_hash` (or `claim_type_id` with `vkey_hash_resolver_contract`) could point to a circuit for
 proving/verifying:
