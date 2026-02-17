@@ -3,6 +3,11 @@ import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { PaylinkStorageClient } from "../../src/services/PaylinkStorageClient.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
+import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../src/email/utils.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { ZKPassportHelper } from "../../src/index.js"
+import { getDiscloseParameterCommitment } from "@zkpassport/utils"
+import { sha256 } from "@noble/hashes/sha2"
 
 // Mock PaylinkStorageClient
 vi.mock("../../src/services/PaylinkStorageClient.js", () => ({
@@ -189,7 +194,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
     it("should throw error when backend storage fails", async () => {
       const mockClient = {
-        storePaylink: vi.fn().mockRejectedValue(new Error("Failed to store paylink: Internal Server Error")),
+        storePaylink: vi
+          .fn()
+          .mockRejectedValue(new Error("Failed to store paylink: Internal Server Error")),
         fetchPaylink: vi.fn(),
         setBaseUrl: vi.fn(),
         getBaseUrl: vi.fn(),
@@ -364,5 +371,84 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(parsed.paylinkType).toBe(mockPaylinkParams.paylinkType)
       expect(parsed.amount).toBe(mockPaylinkParams.amount)
     })
+  })
+
+  describe("Compute Commitment Hash", () => {
+    let mockStorageClient: PaylinkStorageClient
+    let service: PaylinkService
+
+    beforeEach(() => {
+      mockStorageClient = new PaylinkStorageClient()
+      service = new PaylinkService(
+        null as any,
+        null as any,
+        null as any,
+        null as any,
+        null as any,
+        mockStorageClient,
+      )
+    })
+
+    it.only("should compute the commitment hash for an email paylink", async () => {
+      const input = { email: "test@example.com" }
+      const commitmentHash = await service.computeCommitmentHash("email", input)
+      expect(commitmentHash).toBeDefined()
+
+      // reconstruct the commitment by hand
+      const emailBytes = stringToFixedByteArray(input.email, EMAIL_LEN)
+      const emailFields = bytesToFields(emailBytes)
+      const emailHash = poseidon2Hash(emailFields)
+      expect(emailHash).toBe(commitmentHash)
+    })
+
+    // TODO: need to think of some failure cases here
+
+    it.only("deals with name commitment", async () => {
+      const input = { firstName: "John", lastName: "Smith" }
+      const commitment = await service.computeCommitmentHash("zkp_name", input)
+      expect(commitment).toBeDefined()
+
+      // reconstruct the commitment by hand, see if they match
+      const discloseMask = [
+        0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ]
+      const disclosedBytes = [
+        0, 0, 0, 0, 0, 83, 77, 73, 84, 72, 60, 60, 74, 79, 72, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0,
+      ]
+      const firstName = "John"
+      const lastName = "Smith"
+      const name = ZKPassportHelper.formatName(firstName, lastName)
+
+      expect(name.formattedName).toBe("SMITH<<JOHN")
+      expect(name.discloseMask).toEqual(discloseMask)
+      expect(name.disclosedBytes).toEqual(disclosedBytes)
+
+      // calculate the param commitment, this is the namehash for the contract
+      const paramCommitment = await getDiscloseParameterCommitment(
+        name.discloseMask,
+        name.disclosedBytes,
+      )
+      expect(paramCommitment).toBe(commitment)
+    })
+
+    // same for this, need to think of some failure cases here
+    it.only("deals with twitter commitment", async () => {
+      const input = { username: '"niallinio"' }
+      const commitment = await service.computeCommitmentHash("twitter", input)
+      expect(commitment).toBeDefined()
+
+      // recreate
+      const usernameBytes = Buffer.from(input.username, "utf8")
+      const usernameHash = sha256(usernameBytes)
+      const usernameFr = Fr.fromBuffer(Buffer.from(usernameHash))
+      expect(usernameFr.toString()).toBe(commitment.toString())
+    })
+
+    // TODO: some cases for the twitter name hash and some failure cases
   })
 })

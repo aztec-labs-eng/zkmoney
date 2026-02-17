@@ -116,24 +116,6 @@ describe("e2e Twitter ZK TLS", () => {
     expect(commitment).toBeDefined()
   })
 
-  it("deals with email address commitment", async () => {
-    const input = { email: "johnsilver@gmail.com" }
-    const commitment = await paylinkService.computeCommitmentHash("email", input)
-    expect(commitment).toBeDefined()
-
-    // reconstruct the commitment by hand
-    const emailBytes = stringToFixedByteArray(input.email, EMAIL_LEN)
-    const emailFields = bytesToFields(emailBytes)
-    const emailHash = poseidon2Hash(emailFields)
-    expect(emailHash).toBe(commitment)
-  })
-
-  it("deals with name commitment", async () => {
-    const input = { firstName: "John", lastName: "Silver" }
-    const commitment = await paylinkService.computeCommitmentHash("zkp_name", input)
-    expect(commitment).toBeDefined()
-  })
-
   it("creates the paylink contract", async () => {
     const input = { username: "niallinio" }
     const commitment = await paylinkService.computeCommitmentHash("twitter", input)

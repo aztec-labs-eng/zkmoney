@@ -17,7 +17,6 @@ import {
   deriveKeys,
   deriveMasterNullifierSecretKey,
 } from "@aztec/stdlib/keys"
-import { frArrayToBase64 } from "../utils/helper.js"
 import { Contract, ContractBase, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -40,9 +39,7 @@ import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import { CommitmentInput, ClaimInput, PaylinkClaimParams } from "./paylink/types.js"
 import { PayToEmailService } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
-import { JwtInput } from "../email/utils.js"
-import { TwitterZKTLSService, TwitterAttestationData } from "./TwitterZKTLSService.js"
-import { ParsedHashingData } from "../twitter/att_verifier_parsing/src/types.js"
+import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 
 const DOMAIN = "https://claim.zk.money"
 

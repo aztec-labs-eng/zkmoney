@@ -30,9 +30,9 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
     const username = typeof input === "string" ? input : (input as TwitterCommitmentInput).username
 
     // Twitter username is hashed as a quoted string (e.g., '"username"')
-    // This matches the format from the Twitter API zkTLS attestation
-    const quotedUsername = `"${username}"`
-    const usernameBytes = Buffer.from(quotedUsername, "utf8")
+    // need to enforce that this exists and is quoted
+
+    const usernameBytes = Buffer.from(username, "utf8")
     const usernameHash = sha256(usernameBytes)
     const usernameFr = Fr.fromBuffer(Buffer.from(usernameHash))
 
