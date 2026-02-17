@@ -1,0 +1,377 @@
+# Local Ledger DB + Enrollment + Assertion-Only Receipts (v1)
+Last updated: 2026-02-17
+
+> **Intent**: restart from scratch with updated assumptions (supersedes the earlier design sketches in
+> `LOCAL_BALANCE_DB.md` and the older enrollment shape in `TOKEN_MIIGRATION.md`).
+>
+> **Core idea**:
+> - **Do Apple attestation verification once** at onboarding (hidden from user), via an admin-gated onchain enrollment.
+> - After that, all flows use **App Attest assertions only** (P-256/SHA-256) + simple L1 registry checks.
+> - Incoming transfer credits are “authoritative” only if the recipient can join:
+>   - an incoming note, and
+>   - a matching sender receipt (assertion) delivered via encrypted private logs.
+
+---
+
+## 1. Goals / non-goals
+
+### 1.1 Goals
+
+- Maintain an on-device local ledger that computes:
+  - **L2 spendable balance** (UX; mined view)
+  - **L1-final (withdrawable / migratable) balance** (finality-disciplined view)
+- Ensure local ledger **does not accept “toxic” credits** under a catastrophic L2 soundness bug:
+  - authoritative credits must be tied to an **enrolled Obsidion device key**
+  - credits must be verifiable using **assertion-only** checks (no certificate chains on clients)
+- Make L1 `withdraw()` cheap:
+  - portal checks assertion under a registered key
+  - no per-withdraw Apple chain verification
+- Make `migrate()` on L2 require only assertion verification + membership under a **snapshot root**.
+
+### 1.2 Non-goals (v1)
+
+- Multi-device sync / recovery
+- Permissionless enrollment (admin-gated is fine in v1)
+- Eliminating trusted-RPC assumptions (v1 accepts them for simple membership checks)
+- Full reorg-proof, formally specified local rollback logic (we’ll outline a minimal strategy)
+
+---
+
+## 2. Updated baseline assumptions
+
+### 2.1 App Attest usage (attestation once, assertion often)
+
+- **Attestation**: verified onchain only during `enrollUser(...)` (admin-gated, hidden UX).
+- **Assertion**: used for:
+  - L1 withdrawals (onchain verification)
+  - L2 migration authorization (verified in-circuit / onchain, depending on design)
+  - L2 transfer receipts (recipient verifies locally; may call L1 portal `view` helpers)
+
+### 2.2 Identity
+
+We standardize on a single enrolled identifier:
+
+- `p256_pubkey_bytes`: 65 bytes, X9.62 uncompressed (`0x04 || x32 || y32`).
+- `p256_pubkey_hash_field`: a `Field` computed from `sha256(p256_pubkey_bytes)` using a **portal-canonical**
+  bytes→field mapping (must be identical across TS/Noir/Solidity).
+- `tpk_m`: Aztec master tagging public key (curve point).
+- `tpk_m_hash`: Poseidon2 hash of `tpk_m.toFields()` where `is_infinite == 0` for valid pubkeys.
+- `SEP_USER_ID: u32 = 0x55534552` ("USER")
+
+**Enrolled user id**:
+
+\[
+\texttt{user\_id} := \texttt{Poseidon2Sep}(\texttt{p256\_pubkey\_hash\_field},\ \texttt{tpk\_m\_hash},\ \texttt{SEP\_USER\_ID})
+\]
+
+Rationale:
+- `tpk_m` stays important because it binds “same user across rollups” and lets us derive the correct recipient for
+  `migrate()` even when Aztec addresses change across deployments.
+
+---
+
+## 3. L1 portal enrollment (source of truth)
+
+### 3.1 Admin-gated enrollment API (v1)
+
+`enrollUser(...)` is called by an admin/relayer during onboarding. It:
+
+- verifies Apple App Attest **attestation** (P-384 chain + app id binding) *onchain* (or via a succinct proof)
+- records the user as enrolled in two redundant forms:
+  1) **Mapping**: `enrolled[user_id] = true`
+  2) **Merkle accumulator root**: `enrolledRoot` updated to include leaf = `user_id`
+
+We keep both because:
+- **Withdraw / simple membership checks** can use the mapping (`isEnrolledUser(user_id)`).
+- **Migrate on L2** needs a portable snapshot-friendly structure: a Merkle root `enrolledRoot_S` stored on the L2
+  bridge for epoch snapshot `S`.
+
+### 3.2 Root update strategy
+
+We assume root recomputation is done offchain by the admin/relayer, but we keep an onchain update path as fallback.
+
+Two acceptable designs (pick one and document in the portal contract):
+
+- **Incremental-tree update (preferred)**:
+  - portal stores an incremental Merkle tree (or an indexed Merkle tree)
+  - `enrollUser` inserts a new leaf and updates the stored root onchain
+- **Admin-proposed root update (fallback)**:
+  - portal accepts `(newRoot, updateProof)` where `updateProof` convinces the contract the new root corresponds to
+    adding `user_id` (exact proof format depends on the tree type)
+
+### 3.3 L1 view helpers
+
+The portal exposes:
+
+- `isEnrolledUser(user_id) -> bool`
+- `getEnrolledRoot() -> bytes32`
+
+**Trusted-RPC note (v1)**: clients may call these as `eth_call`. Correctness depends on RPC provider; apps should use
+trusted endpoints with failover.
+
+---
+
+## 4. Assertion-only message formats
+
+### 4.1 Canonical signing model
+
+For all assertions:
+
+- Sender constructs canonical bytes `M` (defined per operation).
+- Sender computes:
+
+\[
+\texttt{clientDataHash} := \texttt{SHA256}(M)
+\]
+
+- Sender requests an App Attest **assertion** over `clientDataHash`.
+- Sender normalizes the ECDSA P-256 signature to raw 64-byte `r||s` for portability.
+
+### 4.2 Domain separators
+
+All payloads MUST be domain-separated to avoid cross-protocol replay. Each operation defines:
+
+- a fixed ASCII tag (e.g. `"OBSIDION_TRANSFER_RECEIPT_V1"`)
+- `chain_id`
+- a contract address binding (L1 portal / L2 bridge / rollup version, as appropriate)
+
+Exact byte encodings must be frozen and shared across TS/Noir/Solidity.
+
+---
+
+## 5. Transfer receipts (incoming credit gating)
+
+### 5.1 What we’re protecting
+
+Under an L2 soundness bug, an attacker may fabricate notes via rogue clients. We prevent such “toxic” value from
+becoming authoritative by requiring, for incoming credits between Obsidion users:
+
+- a matching incoming note **to the recipient**, and
+- a sender-provided receipt containing an App Attest assertion under an **enrolled device key**.
+
+### 5.2 Join key: inner note hash (v1)
+
+We join receipts to incoming notes via the **inner note hash** (`noteHash`) available in PXE note material.
+
+Reference: `NoteDao` stores the inner hash and the randomness used in its preimage.
+
+```35:61:/Users/jack-sw/codes/obsidion/aztec-packages/yarn-project/stdlib/src/note/note_dao.ts
+// Computed values
+/**
+ * The inner hash (non-unique, non-siloed) of the note.
+ */
+public noteHash: Fr,
+...
+/**
+ * The randomness injected to the note hash preimage.
+ */
+public randomness: Fr,
+```
+
+Implications:
+- We do **not** need the final “unique/siloed” commitment to join.
+- The receipt payload MUST include the inner note hash value that the recipient will observe.
+
+### 5.3 Receipt payload (plaintext fields, v1)
+
+The receipt payload is application-level plaintext that will be encrypted for the recipient and transported via L2
+private logs.
+
+Minimal fields (v1):
+
+- `note_hash_inner: Field`  (join key; inner note hash of the recipient output note)
+- `receipt_id: Field`       (optional; explicit replay/dedupe key; see §5.6)
+- `recipient_user_id: Field`
+- `amount: u128`
+- `sender_tpk_m_x: Field`, `sender_tpk_m_y: Field`
+- `sender_p256_pubkey_bytes: [u8; 65]`
+- `assertion_auth_data: [u8; 37]` (App Attest / WebAuthn-style authenticator data)
+- `assertion_sig_raw64: [u8; 64]` (P-256 signature `r||s`)
+
+### 5.4 What the assertion signs (canonical bytes, v1)
+
+The sender’s assertion MUST bind at least:
+
+- domain separator for transfer receipts
+- `note_hash_inner` (join key)
+- `recipient_user_id`
+- `amount`
+- sender identity material (`sender_tpk_m`, `sender_p256_pubkey_bytes`)
+- (optional) `receipt_id` (if used)
+
+Suggested canonical byte encoding (v1 sketch; freeze once implemented):
+
+```
+M :=
+  be32(domain_sep_transfer_receipt_v1)
+  || be32(note_hash_inner)
+  || be32(recipient_user_id)
+  || u128be(amount)
+  || be32(receipt_id)                 // optional; only if used
+  || be32(sender_tpk_m_x)
+  || be32(sender_tpk_m_y)
+  || sender_p256_pubkey_bytes         // exactly 65 bytes
+```
+
+### 5.5 Recipient verification (credit rule)
+
+Recipient credits an incoming transfer **only if**:
+
+- **Note exists**: recipient has an incoming note whose inner hash equals `note_hash_inner` and whose note amount
+  matches `amount`.
+- **Receipt exists**: recipient can decrypt a private log receipt payload matching that `note_hash_inner`.
+- **Enrollment**: derived `sender_user_id` is enrolled:
+  - compute `sender_user_id` as in §2.2
+  - call L1 portal `isEnrolledUser(sender_user_id)` via trusted RPC (v1)
+- **Assertion validity**: verify the App Attest assertion under `sender_p256_pubkey_bytes` for the recomputed
+  `clientDataHash = sha256(M)`.
+- **Replay/dedupe**: see §5.6.
+
+If any check fails, the note is treated as **non-authoritative** and excluded from the local “authoritative” balance.
+
+### 5.6 Replay / dedupe key choice
+
+We have two reasonable dedupe strategies:
+
+- **Dedupe on `note_hash_inner`**:
+  - simplest when receipts bind to `note_hash_inner`
+  - relies on note hash collision resistance (good in practice if randomness is strong)
+- **Dedupe on explicit `receipt_id`**:
+  - `receipt_id` is sender-chosen random `Field`
+  - allows multiple receipts to refer to the same join key in the (unlikely) event of collisions or future protocol
+    tweaks
+
+Recommendation (v1): include `receipt_id` and dedupe on it, while still joining primarily by `note_hash_inner`.
+
+---
+
+## 6. Transport: L2 encrypted private logs (same idea, updated payload)
+
+We keep the “receipt is delivered via encrypted private logs” design:
+
+- token transfer call emits an encrypted private log containing the receipt payload
+- recipient scans/decrypts logs, joins by `note_hash_inner`, verifies, then credits
+
+We are now **100% sure** we do NOT need to transport full Apple attestation material in receipts; enrollment already
+verified it on L1. Receipts carry **assertion-only** material + sender pubkey bytes.
+
+Size note:
+- `PRIVATE_LOG_SIZE_IN_FIELDS = 18` with ~14 plaintext fields capacity under conservative packing.
+- the above payload is byte-heavy but should fit in one private log with careful byte→field packing.
+
+---
+
+## 7. Fork requirement: caller-provided note randomness (to precompute `note_hash_inner`)
+
+### 7.1 Why we need a fork
+
+Current `aztec-nr` note creation uses an internal oracle random value:
+
+```46:56:/Users/jack-sw/codes/obsidion/aztec-packages/noir-projects/aztec-nr/aztec/src/note/lifecycle.nr
+let randomness = unsafe { random() };
+let note_hash = note.compute_note_hash(owner, storage_slot, randomness);
+```
+
+Because `random()` is an oracle call:
+
+```1:10:/Users/jack-sw/codes/obsidion/aztec-packages/noir-projects/aztec-nr/aztec/src/oracle/random.nr
+pub unconstrained fn random() -> Field {
+    rand_oracle()
+}
+#[oracle(utilityGetRandomField)]
+unconstrained fn rand_oracle() -> Field {}
+```
+
+…a sender cannot reliably precompute the resulting inner note hash to bind it into the receipt assertion payload.
+
+### 7.2 Forked API shape (v1 requirement)
+
+We will fork `aztec-nr` internals (e.g. `lifecycle.nr` + `private_set.nr`) to support explicit randomness:
+
+- `create_note_with_randomness(context, owner, storage_slot, note, randomness) -> NoteMessage`
+- `PrivateSet.insert_with_randomness(note, randomness) -> NoteMessage`
+
+### 7.3 Randomness generation requirement
+
+Randomness MUST be sampled from a CSPRNG with sufficient entropy. In PXE utility execution oracle, the current
+implementation is:
+
+```43:45:/Users/jack-sw/codes/obsidion/obsidion-wallet/packages/pxe/src/contract_function_simulator/oracle/utility_execution_oracle.ts
+public utilityGetRandomField(): Fr {
+  return Fr.random();
+}
+```
+
+We will use this (or an equivalent secure RNG) to generate note randomness.
+
+Security note:
+- poor randomness harms privacy (enables brute-force trial hashing of note preimages by third parties).
+
+---
+
+## 8. Local Ledger DB accounting rules (authoritative vs UX balances)
+
+### 8.1 Core stored facts (suggested)
+
+Persist enough to recompute balances deterministically and explain decisions:
+
+- `LedgerEntry`:
+  - `entry_id`
+  - `type` ∈ {deposit, transfer_in, transfer_out, withdraw_intent, withdraw_finalized, migrate}
+  - `amount: u128`
+  - `checkpoint_number` (or temporary `block_number` mapping)
+  - `finality_status` ∈ {l2_mined, l1_final}
+  - `tx_hash` (L2) and/or `(l1_tx_hash, log_index)` for deposits/withdraws
+  - `counterparty_user_id` (for transfers)
+  - `note_hash_inner` (for incoming/outgoing transfer tracking)
+  - `receipt_id` (if used; dedupe key)
+
+Additionally store a receipt table keyed by `receipt_id` (or `note_hash_inner`) containing the verified receipt payload
+and verification status.
+
+### 8.2 Derived balances
+
+- **UX balance (L2 mined)**: includes mined effects (including outgoing transfers immediately).
+- **Authoritative balance (L1 final)**: includes only entries that are L1-final under the chosen finality boundary.
+
+### 8.3 Credit acceptance policy (critical invariant)
+
+Authoritative balance increases only due to:
+
+- **L1 deposits** (verifiable receipts)
+- **Authenticated incoming transfers** (receipt verified + sender enrolled + note join)
+
+All other observed notes are excluded from authoritative crediting by default.
+
+---
+
+## 9. Withdraw + migrate overview (v1)
+
+### 9.1 Withdraw (L1)
+
+Portal verifies:
+- `user_id` is enrolled (`enrolled[user_id]`)
+- assertion under the enrolled key over canonical withdraw payload
+- replay protection (nonce / request id)
+- local-ledger constraints encoded in the withdraw payload (finality binding, etc.)
+
+### 9.2 Migrate (L2)
+
+L2 bridge stores:
+- `snapshot_checkpoint = S`
+- `enrolledRoot_S` copied from L1 portal at snapshot time (via admin update, storage proof, or other mechanism)
+
+Migration call verifies:
+- assertion binds to `(user_id, expected_recipient derived from tpk_m, amount, S, domain)`
+- membership under `enrolledRoot_S` (Merkle inclusion) for `user_id`
+
+---
+
+## 10. Open questions / to lock next
+
+- **Canonical bytes**: finalize exact encodings and separators for all payloads.
+- **Enrollment leaf format**: leaf = `user_id` (current plan). Decide tree type + update proof strategy.
+- **Receipt size + packing**: finalize byte→field packing helper shared across sender/recipient.
+- **Receipt indexing**: define how clients efficiently find the matching receipt for a given incoming note hash.
+- **Finality tagging**: decide checkpoint source-of-truth and reorg rollback strategy for the local DB.
+
