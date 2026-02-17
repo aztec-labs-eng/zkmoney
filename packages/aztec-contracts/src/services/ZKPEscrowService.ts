@@ -22,6 +22,10 @@ import { ContractProofData } from "./IdentityRegistryService.js"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { FieldLike } from "@aztec/aztec.js/abi"
 
+// ZKPEscrow contract class ID
+// TODO: Determine the actual class ID for ZKP Escrow contract
+const ZKP_ESCROW_CLASS_ID = new Fr(0x0n) // Placeholder
+
 export type ZKPEscrowAsset = {
   name: string
   symbol: string
@@ -50,6 +54,7 @@ export class ZKPEscrowService extends ServiceBase {
   private sender: Account
   private tokenService: TokenService
   private emailRegistryAddress: AztecAddress
+  public contractAddress?: AztecAddress // Stored after claim registration
 
   constructor(
     wallet: ObsidionWallet,
@@ -228,7 +233,7 @@ export class ZKPEscrowService extends ServiceBase {
   public async claimPayment(
     zkpEscrowSecretStr: string,
     senderAddressStr: string,
-    partialAddressStr: string,
+    initHashStr: string,
     tokenAddressStr: string,
     proof: ContractProofData,
     recipient: Account,
@@ -237,11 +242,26 @@ export class ZKPEscrowService extends ServiceBase {
     this.emitInit()
 
     const secret = Fr.fromString(zkpEscrowSecretStr)
-    const paddy: PartialAddress = Fr.fromString(partialAddressStr)
+    const initHash = Fr.fromString(initHashStr)
     const sender = AztecAddress.fromString(senderAddressStr)
 
+    // Register sender
+    await this.wallet.pxe.registerSender(sender)
+
+    // Get artifact
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.zkpEscrow)
-    const zkpEscrowAddress = await this.getZKPEscrowContractData(secret, sender, paddy, artifact)
+
+    // Register contract using new pattern
+    const zkpEscrowAddress = await this.registerPaylinkContract(
+      secret,
+      initHash,
+      ZKP_ESCROW_CLASS_ID,
+      artifact,
+    )
+
+    // Store for later use
+    this.contractAddress = zkpEscrowAddress
+
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.zkpEscrow, zkpEscrowAddress)
     await this.tokenService.fetchTokenInformation(tokenAddressStr)
 
@@ -255,7 +275,10 @@ export class ZKPEscrowService extends ServiceBase {
     const { committed_inputs, ...inputs } = proof
 
     const initFn = async () => {
-      const interaction = zkpEscrowInstance.methods.claim(inputs)
+      const interaction = zkpEscrowInstance.methods.claim(
+        inputs,
+        AztecAddress.fromString(tokenAddressStr),
+      )
       return { interaction }
     }
 
@@ -267,6 +290,7 @@ export class ZKPEscrowService extends ServiceBase {
     })
   }
 
+  // TODO: these will be moved to centralised service
   /**
    * Refund a payment back to the sender
    */
@@ -294,7 +318,9 @@ export class ZKPEscrowService extends ServiceBase {
     const zkpEscrowInstance = ZKPEscrowContract.at(zkpEscrowAddress, artifact, this.wallet)
 
     const initFn = async () => {
-      const interaction = zkpEscrowInstance.methods.refund_deposit()
+      const interaction = zkpEscrowInstance.methods.refund_deposit(
+        AztecAddress.fromString(tokenAddressStr),
+      )
       return { interaction }
     }
 
@@ -304,91 +330,5 @@ export class ZKPEscrowService extends ServiceBase {
       sendOptions: { ...sendOptions, from: this.sender.getAddress() },
       profile: options?.profile,
     })
-  }
-
-  /**
-   * Generate a payment link for sharing
-   */
-  public generatePaymentLink(
-    zkpEscrowSecret: string,
-    senderAddress: string,
-    partialAddress: string,
-    tokenAddress: string,
-    firstName: string,
-    lastName: string,
-  ): string {
-    // Create base URL with origin only
-    const baseUrl = typeof window !== "undefined" ? window.location.origin : WALLET_URL
-    if (!baseUrl) {
-      throw new Error("Cannot generate payment link: window.location.origin is not available")
-    }
-
-    // Create URL parameters
-    const params = new URLSearchParams()
-    params.append("secret", zkpEscrowSecret)
-    params.append("sender", senderAddress)
-    params.append("partial", partialAddress)
-    params.append("token", tokenAddress)
-    params.append("firstName", firstName)
-    params.append("lastName", lastName)
-    const queryString = params.toString()
-
-    // Generate URL
-    return `${baseUrl}/name_payments?${queryString}`
-  }
-
-  private async getZKPEscrowContractData(
-    zkpEscrowSecret: Fr,
-    senderAddress: AztecAddress,
-    partialAddress: PartialAddress,
-    artifact: ContractArtifact,
-  ) {
-    const registerAccount = await this.wallet.pxe.registerAccount(zkpEscrowSecret, partialAddress)
-    const registerSender = await this.wallet.pxe.registerSender(senderAddress)
-
-    const zkpEscrowPublicKeys = (await deriveKeys(zkpEscrowSecret)).publicKeys
-    const zkpEscrowAddress = await computeAddress(zkpEscrowPublicKeys, partialAddress)
-
-    // Register both contract instances and artifacts
-    await this.registerZKPEscrowContractData(zkpEscrowAddress, artifact)
-
-    console.log("registerAccount: ", registerAccount)
-    console.log("registerSender: ", registerSender)
-    assert(registerAccount, "failed to register the account in the pxe")
-    assert(registerSender, "failed to register the sender in the pxe")
-
-    return zkpEscrowAddress
-  }
-
-  /**
-   * Helper method to register contract artifacts and instances
-   */
-  private async registerZKPEscrowContractData(
-    contractAddress: AztecAddress,
-    artifact: ContractArtifact,
-  ) {
-    // Get contract metadata
-    let metadata = await this.wallet.pxe.getContractMetadata(contractAddress)
-    console.log("Contract metadata for", contractAddress.toString(), ":", metadata)
-
-    // Fetch contract instance if not found
-    if (!metadata.contractInstance) {
-      metadata.contractInstance = await this.wallet.node.getContract(contractAddress)
-      console.log("Fetched contract instance:", metadata.contractInstance)
-      console.log("Contract instance class ID:", metadata.contractInstance?.currentContractClassId)
-    }
-
-    if (!metadata.contractInstance) {
-      throw new Error(`Contract instance not found for address ${contractAddress.toString()}`)
-    }
-
-    // Register contract class and instance
-    await this.wallet.pxe.registerContractClass(artifact)
-    await this.wallet.pxe.registerContract({
-      instance: metadata.contractInstance,
-      artifact,
-    })
-
-    console.log("Registered contract at address:", contractAddress.toString())
   }
 }

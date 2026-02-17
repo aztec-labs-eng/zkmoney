@@ -1,4 +1,12 @@
-import { computePartialAddress, ContractClassWithId, ContractInstance, ContractInstanceWithAddress, getContractClassFromArtifact, getContractInstanceFromInstantiationParams, PartialAddress } from "@aztec/stdlib/contract"
+import {
+  computePartialAddress,
+  ContractClassWithId,
+  ContractInstance,
+  ContractInstanceWithAddress,
+  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
+  PartialAddress,
+} from "@aztec/stdlib/contract"
 import { computeAddress, deriveKeys } from "@aztec/stdlib/keys"
 import { SendToEmailContract } from "../artifacts/SendToEmail.js"
 import {
@@ -29,7 +37,8 @@ import { FieldLike } from "@aztec/aztec.js/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
-import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
+import { GeneratorIndex, PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the pay to email information is not in the contract service, this should be ok for now
@@ -130,20 +139,26 @@ export class PTENoDeployService extends ServiceBase {
     })
   }
 
-  public async getContractInstance(args: ConstructorParams): Promise<{instance: ContractInstanceWithAddress, secret: Fr, artifact: ContractArtifact}> {
+  public async getContractInstance(
+    args: ConstructorParams,
+  ): Promise<{ instance: ContractInstanceWithAddress; secret: Fr; artifact: ContractArtifact }> {
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.sendToEmail as ContractName,
     )
     const secret = Fr.random()
-    const instance = await getContractInstanceFromInstantiationParams(
-      artifact,
-      {
-        constructorArgs: [args.amount, args.hash, args.token, args.registry_address, args.from_claimable, args.until_claimable],
-        salt: new Fr(0n),
-        publicKeys: (await deriveKeys(secret)).publicKeys,
-        // TODO: include salt in here
-      }
-    )
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      constructorArgs: [
+        args.amount,
+        args.hash,
+        args.token,
+        args.registry_address,
+        args.from_claimable,
+        args.until_claimable,
+      ],
+      salt: new Fr(0n),
+      publicKeys: (await deriveKeys(secret)).publicKeys,
+      // TODO: include salt in here
+    })
     // const contractClass = await getContractClassFromArtifact(artifact
 
     return { instance, secret, artifact }
@@ -191,10 +206,16 @@ export class PTENoDeployService extends ServiceBase {
         until_claimable: BigInt(until_claimable),
       }
 
-      const { instance, secret, artifact: payToEmailArtifact } = await this.getContractInstance(
-        constructorParams
+      const {
+        instance,
+        secret,
+        artifact: payToEmailArtifact,
+      } = await this.getContractInstance(constructorParams)
+      const payToEmailContract = await this.wallet.registerContract(
+        instance,
+        payToEmailArtifact,
+        secret,
       )
-      const payToEmailContract = await this.wallet.registerContract(instance, payToEmailArtifact, secret);
       const payToEmailAddress = payToEmailContract.address
       const payToEmailPartialAddress = await computePartialAddress(instance)
 
@@ -215,8 +236,8 @@ export class PTENoDeployService extends ServiceBase {
 
       this.emitProveAndSend()
 
-      console.log('sendtoemail address: ', payToEmailAddress.toString())
-      console.log('sender address: ', this.sender.getAddress().toString())
+      console.log("sendtoemail address: ", payToEmailAddress.toString())
+      console.log("sender address: ", this.sender.getAddress().toString())
 
       // const executionPayload = await deployMethod.request(deployOptions);
       // executionPayload.authWitnesses = [authwit];
@@ -225,35 +246,41 @@ export class PTENoDeployService extends ServiceBase {
       // }))
       const pte = SendToEmailContract.at(instance.address, payToEmailArtifact, this.wallet)
 
-      const interaction = pte.methods.constructor(constructorParams.amount, constructorParams.hash, constructorParams.token, constructorParams.registry_address, constructorParams.from_claimable, constructorParams.until_claimable)
+      const interaction = pte.methods.constructor(
+        constructorParams.amount,
+        constructorParams.hash,
+        constructorParams.token,
+        constructorParams.registry_address,
+        constructorParams.from_claimable,
+        constructorParams.until_claimable,
+      )
 
       //profile
-      await this.profileInteraction(interaction, { from: this.sender.getAddress(), authWitnesses: [authwit] })
+      await this.profileInteraction(interaction, {
+        from: this.sender.getAddress(),
+        authWitnesses: [authwit],
+      })
 
       const executionPayload = await interaction.request({ authWitnesses: [authwit] })
 
       // const chainInfo = await this.wallet.getChainInfo()
       const gasSettings = GasSettings.default({
-        maxFeesPerGas: await this.wallet.node.getCurrentBaseFees()
-      });
+        maxFeesPerGas: await this.wallet.node.getCurrentBaseFees(),
+      })
 
-      const txRequest = await this.sender.createTxExecutionRequest(
-        executionPayload,
-        gasSettings,
-        {
-          txNonce: Fr.random(),
-          cancellable: false,
-          feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
-        },
-      );
+      const txRequest = await this.sender.createTxExecutionRequest(executionPayload, gasSettings, {
+        txNonce: Fr.random(),
+        cancellable: false,
+        feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
+      })
 
-      const txProvingResult = await this.wallet.pxe.proveTx(txRequest);
+      const txProvingResult = await this.wallet.pxe.proveTx(txRequest)
       const provenTx = new ProvenTx(
         this.wallet.node,
         await txProvingResult.toTx(),
         txProvingResult.getOffchainEffects(),
         txProvingResult.stats,
-      );
+      )
 
       const offchainEffects = provenTx.offchainEffects
 
@@ -342,7 +369,13 @@ export class PTENoDeployService extends ServiceBase {
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.sendToEmail,
     )
-    const payToEmailAddress = await this.getPayToEmailContractData(secret, paddy, initHash, classID, artifact)
+    const payToEmailAddress = await this.getPayToEmailContractData(
+      secret,
+      paddy,
+      initHash,
+      classID,
+      artifact,
+    )
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.sendToEmail, payToEmailAddress)
     await this.tokenService.fetchTokenInformation(tokenAddressStr)
 
@@ -352,7 +385,11 @@ export class PTENoDeployService extends ServiceBase {
 
     const payToEmailInstance = SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
 
-    const interaction = payToEmailInstance.methods.claim(encodeJwtInput(jwt), tokenAddress, this.emailRegistryAddress)
+    const interaction = payToEmailInstance.methods.claim(
+      encodeJwtInput(jwt),
+      tokenAddress,
+      this.emailRegistryAddress,
+    )
 
     const sim = await interaction.simulate({ from: recipient.getAddress() })
     console.log("sim: ", sim)
@@ -458,20 +495,23 @@ export class PTENoDeployService extends ServiceBase {
 
   private async getPayToEmailContractData(
     payToEmailSecret: Fr,
-    partialAddress: PartialAddress,
     initHash: Fr,
     classID: Fr,
     artifact: ContractArtifact,
   ) {
-    const registerAccount = await this.wallet.pxe.registerAccount(payToEmailSecret, partialAddress)
+    const partialAddress = await poseidon2HashWithSeparator(
+      [classID, initHash],
+      GeneratorIndex.PARTIAL_ADDRESS,
+    )
 
     // Register both contract instances and artifacts in a more concise way
-    const instance = await this.registerPayToEmailContractData(payToEmailSecret, partialAddress, artifact, initHash, classID)
-
-    console.log("registerAccount: ", registerAccount)
-    // console.log("registerSender: ", registerSender)
-    assert(registerAccount, "failed to register the account in the pxe")
-    // assert(registerSender, "failed to register the sender in the pxe")
+    const instance = await this.registerPayToEmailContractData(
+      payToEmailSecret,
+      partialAddress,
+      artifact,
+      initHash,
+      classID,
+    )
 
     return instance.address
   }
@@ -494,7 +534,7 @@ export class PTENoDeployService extends ServiceBase {
     // console.log("Contract metadata for", payToEmailAddress.toString(), ":", metadata)
 
     // reconstruct the instance
-    const instance : ContractInstanceWithAddress = {
+    const instance: ContractInstanceWithAddress = {
       currentContractClassId: classID,
       originalContractClassId: classID,
       initializationHash: initHash,
@@ -513,33 +553,31 @@ export class PTENoDeployService extends ServiceBase {
     //   console.log("Fetched contract instance:", metadata.contractInstance)
     //   console.log("Contract instance class ID:", metadata.contractInstance?.currentContractClassId)
     // }
-    await this.wallet.registerContract(instance, artifact, secret);
+    await this.wallet.registerContract(instance, artifact, secret)
 
     return instance
   }
 
   public static payinkExplore(paymentLink?: string) {
-
     const payload = {
       s: "0x18039fd2380ccc11e99a8c198fe8fc19011ffdbdb1d9d629ecdd2bff5a9b9186",
       e: "0x0c28d3544b8c71648627c230b8e10ff7bdafb364957867473dbcf3c4f483b064",
-      p: "0x059b997b4a196ad79729dd75f6f58c1fe98ba1088561b8b0779249fcd8726446"
-    };
+      p: "0x059b997b4a196ad79729dd75f6f58c1fe98ba1088561b8b0779249fcd8726446",
+    }
 
-    const compressed = this.encodePaylink(payload.s, payload.e, payload.p);
+    const compressed = this.encodePaylink(payload.s, payload.e, payload.p)
 
-    return compressed;
-
+    return compressed
   }
 
   static encodePaylink(secret: string, sender: string, partial: string): string {
-    const payload = { s: secret, e: sender, p: partial };
-    return Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const payload = { s: secret, e: sender, p: partial }
+    return Buffer.from(JSON.stringify(payload)).toString("base64url")
   }
 
   // Decode
-  static decodePaylink(data: string): { secret: string, sender: string, partial: string } {
-    const payload = JSON.parse(Buffer.from(data, 'base64url').toString());
-    return { secret: payload.s, sender: payload.e, partial: payload.p };
+  static decodePaylink(data: string): { secret: string; sender: string; partial: string } {
+    const payload = JSON.parse(Buffer.from(data, "base64url").toString())
+    return { secret: payload.s, sender: payload.e, partial: payload.p }
   }
 }

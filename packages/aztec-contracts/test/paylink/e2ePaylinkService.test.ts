@@ -1,56 +1,28 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import {
-  AttestationFile,
-  ParsedHashingData,
-  parseHashingData,
-} from "../../src/twitter/att_verifier_parsing/src"
 import { setupAdditionalPXE, setupTest } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import {
   bytesToFields,
-  ContractName,
   ContractService,
-  DEFAULT_CONTRACTS,
+  EMAIL_LEN,
   ObsidionWalletTest,
-  ProvenTx,
   stringToFixedByteArray,
   TokenService,
   Visibility,
 } from "../../src"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import {
-  Contract,
-  ContractBase,
-  ContractInstanceWithAddress,
-  getContractInstanceFromInstantiationParams,
-} from "@aztec/aztec.js/contracts"
 import { TwitterTLSContract } from "../../src/artifacts/TwitterTLS"
-import { attestation2, attestation3 } from "./twitterTLSFixture"
-import { ConstructorParams } from "../../src/services/PTENoDeploy"
+import { attestation2, attestation3 } from "../payToEmail/twitterTLSFixture"
+import { PayLinkAsset } from "../../src/services/PTENoDeploy"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
-import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService"
-import { Asset } from "./ZKPEscrow.test"
-import { MessageContext } from "@aztec/stdlib/logs"
-import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
-import { deriveKeys } from "@aztec/stdlib/keys"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
-import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
-import { TxHash } from "@aztec/stdlib/tx"
-import { keccak_256 } from "@noble/hashes/sha3"
-import { sha256 } from "@noble/hashes/sha2"
-import { Field } from "../../../mobile/aztec/simulator/dest/public/avm/avm_memory_types"
-import { poseidon2 } from "@zkpassport/utils"
+import { PaylinkParams, PaylinkService, PaylinkType } from "../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
-
-import { deriveMasterNullifierSecretKey, computeAppNullifierSecretKey } from "@aztec/stdlib/keys"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { GeneratorIndex } from "@aztec/constants"
-import { siloNullifier } from "@aztec/stdlib/hash"
-import { MerkleTreeId } from "@aztec/stdlib/trees"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { computePartialAddress } from "@aztec/stdlib/contract"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { PaylinkStorageClient } from "../../src/services/PaylinkStorageClient"
+import { TxHash } from "@aztec/stdlib/tx"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AttestationFile, parseHashingData } from "../../src/twitter/att_verifier_parsing/src"
+import { TwitterClaimInput } from "../../src/services/paylink/types"
 
 const MAX_RESPONSE_NUM = 1
 const ALLOWED_URL = ["https://api.x.com"]
@@ -62,12 +34,11 @@ const SENDER_ACCOUNT_INDEX = 1
 const RECEIVER_ACCOUNT_INDEX = 2
 
 const tokenType = "USDC"
-const asset: Asset = {
+const asset: PayLinkAsset = {
   name: "USDC",
   symbol: "USDC",
   address: "",
   decimals: 9,
-  tokenType: tokenType,
 }
 
 describe("Twitter ZK TLS", () => {
@@ -77,30 +48,14 @@ describe("Twitter ZK TLS", () => {
   let recipientAccount: AccountWithSecretKey
   let contractService: ContractService
   let paymentMethod: SponsoredFeePaymentMethod
-  let twitterTLSContract: ContractBase
-  let attestationData: ParsedHashingData
-  let instance: ContractInstanceWithAddress
-  let secret: Fr
   let token: AztecAddress
   let tokenService: TokenService
   let mint_amount: number
-  let classID: Fr
-  let initHash: Fr
-  let ciphertext: FieldLike[]
-  let messageContext: MessageContext
-  let twitterZKTLS: ContractInstanceWithAddress
-  let twitterZKTLSAddress: AztecAddress
-  let twitterZKTLSContract: TwitterTLSContract
-  let artifact: ContractArtifact
-  let txHash: TxHash
-  let userHash: Fr
   let node: AztecNode
-  let receiverWallet: ObsidionWalletTest
-  let receiverAccount: AccountWithSecretKey
-  let receiverTokenService: TokenService
-  let attestationData2: ParsedHashingData
-  let potentialNoteHashes: Fr[]
-  let claimTxHash: TxHash
+  let paylinkService: PaylinkService
+  let paylinkStorageClient: PaylinkStorageClient
+  let paymentLink: string
+  let decryptedParams: PaylinkParams
 
   beforeAll(async () => {
     const {
@@ -126,13 +81,25 @@ describe("Twitter ZK TLS", () => {
     })
     token = tokenContract.address
 
-    console.log("token deployed paytoemail", token.toString())
+    // console.log("token deployed paytoemail", token.toString())
 
     asset.address = token.toString()
 
     // Mint enough tokens for the test
     // We're using raw amount directly with useRawAmount=true
     mint_amount = Number(1000000000000000000)
+
+    const backendUrl = "http://localhost:5020"
+    paylinkStorageClient = new PaylinkStorageClient(backendUrl)
+
+    paylinkService = new PaylinkService(
+      wallet,
+      senderAccount,
+      tokenService,
+      contractService,
+      undefined,
+      paylinkStorageClient,
+    )
 
     const mint = await tokenService.mintToken(
       tokenContract.address,
@@ -145,8 +112,110 @@ describe("Twitter ZK TLS", () => {
     await mint.txPromise
   })
 
-  it("deal with the input param", () => {
+  it("deal with the input param", async () => {
     // TODO: depending on the paylink type, we will need to deal with
     // the input param differently for the paylink type
+    const input = { username: "niallinio" }
+    const commitment = await paylinkService.computeCommitmentHash("twitter", input)
+    expect(commitment).toBeDefined()
+  })
+
+  it("deals with email address commitment", async () => {
+    const input = { email: "johnsilver@gmail.com" }
+    const commitment = await paylinkService.computeCommitmentHash("email", input)
+    expect(commitment).toBeDefined()
+
+    // reconstruct the commitment by hand
+    const emailBytes = stringToFixedByteArray(input.email, EMAIL_LEN)
+    const emailFields = bytesToFields(emailBytes)
+    const emailHash = poseidon2Hash(emailFields)
+    expect(emailHash).toBe(commitment)
+  })
+
+  it("deals with name commitment", async () => {
+    const input = { firstName: "John", lastName: "Silver" }
+    const commitment = await paylinkService.computeCommitmentHash("zkp_name", input)
+    expect(commitment).toBeDefined()
+  })
+
+  it("creates the paylink contract", async () => {
+    const input = { username: "niallinio" }
+    const commitment = await paylinkService.computeCommitmentHash("twitter", input)
+    const paylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: commitment,
+        token: token,
+        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
+        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+      },
+      "twitter",
+    )
+
+    // generate the payment link
+    paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
+    // console.log("paymentLink: ", paymentLink)
+    expect(paymentLink).toBeDefined()
+  })
+
+  it("parses the paylink url", async () => {
+    decryptedParams = await PaylinkService.parsePaylinkUrl(paymentLink)
+    // console.log("decryptedParams: ", decryptedParams)
+    expect(decryptedParams).toBeDefined()
+  })
+
+  it.skip("detects tampering of the paylink url", async () => {
+    //TODO: get the paylink and intercept the data somehow, the hash wont match
+  })
+
+  it("checks if the paylink is claimed", async () => {
+    // reconstruct the contract address
+    const paylinkType = "twitter" as PaylinkType
+    const isClaimed = await paylinkService.isPaylinkClaimed(
+      paylinkType,
+      decryptedParams.initHash,
+      decryptedParams.secret,
+      new TxHash(Fr.fromString(decryptedParams.txHash)),
+    )
+    console.log("isClaimed: ", isClaimed)
+    expect(isClaimed).toBe(false)
+  })
+
+  it("claims the paylink", async () => {
+    // Ideal Devex is that i just pass this in and it works.
+    const attestationDataa: AttestationFile = JSON.parse(JSON.stringify(attestation2))
+
+    const parsedAttestation = parseHashingData(attestationDataa, {
+      maxResponseNum: MAX_RESPONSE_NUM,
+      allowedUrls: ALLOWED_URL,
+      grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
+    })
+
+    // Transform to TwitterClaimInput format (singular fields from first array element)
+    const twitterClaimInput: TwitterClaimInput = {
+      publicKeyX: parsedAttestation.publicKeyX as any,
+      publicKeyY: parsedAttestation.publicKeyY as any,
+      hash: parsedAttestation.hash as any,
+      signature: parsedAttestation.signature as any,
+      requestUrl: parsedAttestation.requestUrls[0] as any,
+      allowedUrl: parsedAttestation.allowedUrls[0] as any,
+      dataHash: parsedAttestation.dataHashes[0] as any,
+      plainJsonResponse: parsedAttestation.plainJsonResponses[0] as any,
+      id: parsedAttestation.id as any,
+    }
+
+    const claimResult = await paylinkService.claimPaylink(
+      "twitter",
+      decryptedParams,
+      twitterClaimInput,
+      token,
+    )
+
+    await claimResult.txHash
+    await claimResult.txPromise
+
+    console.log("claimResult: ", claimResult)
+
+    expect(claimResult).toBeDefined()
   })
 })
