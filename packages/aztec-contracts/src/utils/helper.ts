@@ -5,9 +5,16 @@ import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
-import { ContractFunctionInteraction, DeployMethod, DeployOptions, SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
+import {
+  ContractFunctionInteraction,
+  DeployMethod,
+  DeployOptions,
+  SendInteractionOptions,
+  toSendOptions,
+} from "@aztec/aztec.js/contracts"
 import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
 import { SendOptions } from "@aztec/aztec.js/wallet"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion
@@ -42,13 +49,12 @@ export const createAsyncTransaction = <T, R>(
   }
 }
 
-
 // Example: ciphertext: Fr[]
 export function frArrayToBase64(ciphertext: Fr[]): string {
   const bytes = Buffer.concat(
-    ciphertext.map((fr) =>
-      Buffer.from(fr.toBuffer()) // Aztec Fr is already 32 bytes BE
-    )
+    ciphertext.map(
+      (fr) => Buffer.from(fr.toBuffer()), // Aztec Fr is already 32 bytes BE
+    ),
   )
   return bytes.toString("base64")
 }
@@ -182,4 +188,38 @@ export const isNodeJS = () => {
   const isBrowser = typeof window !== "undefined" && !isReactNative
   const isNodeJS = !isReactNative && !isBrowser
   return isNodeJS
+}
+
+/**
+ * Hash encrypted data and truncate to 112 bits (14 bytes)
+ * @param encryptedData - Encrypted data to hash
+ * @returns Truncated hash as hex string
+ */
+export function hashAndTruncate(encryptedData: Buffer): string {
+  const hash = sha256(encryptedData)
+  // Truncate to 112 bits (14 bytes)
+  const truncated = hash.subarray(0, 14)
+  return truncated.toString("hex")
+}
+
+/**
+ * Encode buffer to base58
+ * @param buffer - Buffer to encode
+ * @returns Base58 encoded string
+ */
+export function toBase58(buffer: Buffer): string {
+  // For now, using base64url as a placeholder
+  // TODO: Replace with proper base58 encoding
+  return buffer.toString("base64url")
+}
+
+/**
+ * Decode base58 string to buffer
+ * @param str - Base58 encoded string
+ * @returns Decoded buffer
+ */
+export function fromBase58(str: string): Buffer {
+  // For now, using base64url as a placeholder
+  // TODO: Replace with proper base58 decoding
+  return Buffer.from(str, "base64url")
 }

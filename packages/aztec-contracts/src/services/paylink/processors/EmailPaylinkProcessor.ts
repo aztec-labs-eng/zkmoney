@@ -13,6 +13,7 @@ import {
 } from "../../../email/utils.js"
 import { PublicKeyRegistry } from "../../../email/PublicKeyRegistry.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
+import assert from "assert"
 
 /**
  * Processor for email-based paylinks
@@ -25,9 +26,21 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    * @returns The email hash as Fr
    */
   async computeCommitmentHash(input: CommitmentInput): Promise<FieldLike> {
-    const email = typeof input === "string" ? input : (input as EmailCommitmentInput).email
+    const email = typeof input === "string" ? input : (input as EmailCommitmentInput)?.email
 
-    // Hash the email using poseidon2
+    assert(typeof email === "string", "Email must be a string")
+    assert(email.trim().length > 0, "Email must not be empty")
+
+    // Validate basic email format
+    assert(email.includes("@"), "Email must be valid")
+    assert(email.indexOf("@") > 0, "Email must have characters before @")
+    assert(email.indexOf("@") < email.length - 1, "Email must have characters after @")
+
+    // Check for truncation
+    const emailByteLength = new TextEncoder().encode(email).length
+    assert(emailByteLength <= EMAIL_LEN, `Email exceeds ${EMAIL_LEN} byte limit`)
+
+    // Hash the email using poseidon
     const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
     const emailFields = bytesToFields(emailBytes)
     const emailHash = poseidon2Hash(emailFields)
@@ -47,6 +60,12 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    * Includes registry_address for email verification
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
+    // Email paylinks require registry_address
+    assert(
+      args.registry_address !== undefined && args.registry_address !== null,
+      "registry_address is required for email paylinks"
+    )
+
     return [
       args.amount,
       args.hash,

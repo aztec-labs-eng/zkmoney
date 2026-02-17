@@ -5,11 +5,14 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
-import { FieldLike } from "@aztec/aztec.js/abi"
+import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { ContractName } from "./contractService/types.js"
 import {
+  computeContractAddressFromInstance,
+  ContractInstance,
+  ContractInstanceWithAddress,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
@@ -43,6 +46,7 @@ import { CommitmentInput, ClaimInput, PaylinkClaimParams } from "./paylink/types
 import { PayToEmailService } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
+import { fromBase58, hashAndTruncate, toBase58 } from "../utils/helper.js"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -148,10 +152,27 @@ export class PaylinkService extends ServiceBase {
    * @returns Array of constructor arguments in the correct order
    */
   public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): unknown[] {
+    // TODO: we can probs do the same here for the other paylink types to make it cleaner.
+    // with the paylink type as a key
+    // Validate input parameters
+    assert(typeof args.amount === "bigint", "amount must be a bigint")
+    assert(args.amount > 0n, "amount must be greater than 0")
+    assert(args.hash !== undefined && args.hash !== null, "hash must be provided")
+    assert(args.token !== undefined && args.token !== null, "token must be provided")
+    assert(typeof args.from_claimable === "bigint", "from_claimable must be a bigint")
+    assert(args.from_claimable >= 0n, "from_claimable must be non-negative")
+    assert(typeof args.until_claimable === "bigint", "until_claimable must be a bigint")
+    assert(args.until_claimable >= 0n, "until_claimable must be non-negative")
+    assert(
+      args.until_claimable > args.from_claimable,
+      "until_claimable must be greater than from_claimable",
+    )
+
     const processor = PaylinkProcessorFactory.create(paylinkType)
     return processor.getConstructorArgs(args)
   }
 
+  // TODO: write tests for this
   /**
    * Prepare claim inputs for a given paylink type
    * @param paylinkType - The type of paylink
@@ -405,6 +426,48 @@ export class PaylinkService extends ServiceBase {
     return leafIndex?.data !== undefined // true = claimed, false = available
   }
 
+  /**
+   * Register a paylink contract instance using initHash and classID
+   * This works for both deployed and non-deployed contracts
+   *
+   * @param secret - The contract secret (Fr)
+   * @param initHash - The initialization hash (Fr)
+   * @param classID - The contract class ID (Fr)
+   * @param artifact - The contract artifact
+   * @returns Promise resolving to the contract address
+   */
+  public async registerPaylinkContract(
+    secret: Fr,
+    initHash: Fr,
+    artifact: ContractArtifact,
+  ): Promise<AztecAddress> {
+    // Derive public keys from secret
+    const publicKeys = (await deriveKeys(secret)).publicKeys
+    const classID = (await getContractClassFromArtifact(artifact)).id // TODO: can hard code this is probs inefficient
+
+    // Manually construct the contract instance
+    const preInstance: ContractInstance = {
+      currentContractClassId: classID,
+      originalContractClassId: classID,
+      initializationHash: initHash,
+      publicKeys: publicKeys,
+      salt: new Fr(0n),
+      deployer: AztecAddress.ZERO,
+      version: 1,
+    }
+    const address = await computeContractAddressFromInstance(preInstance)
+
+    const instance: ContractInstanceWithAddress = {
+      ...preInstance,
+      address: address,
+    }
+
+    // Register contract with PXE
+    await this.wallet.registerContract(instance, artifact, secret)
+
+    return instance.address
+  }
+
   public async consumeNote(
     escrowContract: ContractBase,
     ciphertext: Fr[],
@@ -471,16 +534,14 @@ export class PaylinkService extends ServiceBase {
     const encryptedData = await PaylinkService.encryptPaylinkData(params, aesKey)
 
     // Hash encrypted data and truncate to 112 bits
-    const hash = PaylinkService.hashAndTruncate(encryptedData)
+    const hash = hashAndTruncate(encryptedData)
 
     // Send encrypted data to backend service
     await this.storageClient.storePaylink(hash, encryptedData.toString("base64"))
 
     // Encode hash and AES key for URL
-    const hashEncoded = PaylinkService.toBase58(Buffer.from(hash, "hex"))
-    console.log("hashEncoded: ", hashEncoded)
-    const keyEncoded = PaylinkService.toBase58(aesKey)
-    console.log("keyEncoded: ", keyEncoded)
+    const hashEncoded = toBase58(Buffer.from(hash, "hex"))
+    const keyEncoded = toBase58(aesKey)
 
     // Return URL: claim.zk.money/{hash}#{aesKey}
     return `${DOMAIN}/${hashEncoded}#${keyEncoded}`
@@ -509,9 +570,9 @@ export class PaylinkService extends ServiceBase {
     }
 
     // Decode hash and AES key
-    const hashBuffer = PaylinkService.fromBase58(hashEncoded)
+    const hashBuffer = fromBase58(hashEncoded)
     const hash = hashBuffer.toString("hex")
-    const aesKey = PaylinkService.fromBase58(keyEncoded)
+    const aesKey = fromBase58(keyEncoded)
 
     // Fetch encrypted data from backend
     const client = storageClient || new PaylinkStorageClient()
@@ -519,9 +580,9 @@ export class PaylinkService extends ServiceBase {
     const encryptedData = Buffer.from(encryptedDataB64, "base64")
 
     // Verify hash matches
-    const computedHash = PaylinkService.hashAndTruncate(encryptedData)
+    const computedHash = hashAndTruncate(encryptedData)
     if (computedHash !== hash) {
-      throw new Error("Hash verification failed - data may have been tampered with")
+      throw new Error("Hash verification failed - hash does not match the data received")
     }
 
     // Decrypt data using AES key from URL fragment
@@ -587,39 +648,5 @@ export class PaylinkService extends ServiceBase {
         : [],
       appAttest: data.appAttest,
     }
-  }
-
-  /**
-   * Hash encrypted data and truncate to 112 bits (14 bytes)
-   * @param encryptedData - Encrypted data to hash
-   * @returns Truncated hash as hex string
-   */
-  private static hashAndTruncate(encryptedData: Buffer): string {
-    const hash = sha256(encryptedData)
-    // Truncate to 112 bits (14 bytes)
-    const truncated = hash.subarray(0, 14)
-    return truncated.toString("hex")
-  }
-
-  /**
-   * Encode buffer to base58
-   * @param buffer - Buffer to encode
-   * @returns Base58 encoded string
-   */
-  private static toBase58(buffer: Buffer): string {
-    // For now, using base64url as a placeholder
-    // TODO: Replace with proper base58 encoding
-    return buffer.toString("base64url")
-  }
-
-  /**
-   * Decode base58 string to buffer
-   * @param str - Base58 encoded string
-   * @returns Decoded buffer
-   */
-  private static fromBase58(str: string): Buffer {
-    // For now, using base64url as a placeholder
-    // TODO: Replace with proper base58 decoding
-    return Buffer.from(str, "base64url")
   }
 }
