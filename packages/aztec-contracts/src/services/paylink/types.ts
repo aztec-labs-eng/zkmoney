@@ -1,6 +1,8 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { Account } from "@aztec/aztec.js/account"
+import { ParsedHashingData } from "../../twitter/att_verifier_parsing/src/types.js"
+import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js"
 
 /**
  * Email paylink commitment input - just the email
@@ -73,19 +75,10 @@ export interface NameClaimInput extends BaseClaimInput {
 }
 
 /**
- * Twitter claim input (zkTLS attestation)
+ * Twitter claim input — raw AttestationFile direct from the zkTLS provider.
+ * Parsing into ParsedHashingData happens inside TwitterPaylinkProcessor.
  */
-export interface TwitterClaimInput extends BaseClaimInput {
-  publicKeyX: FieldLike
-  publicKeyY: FieldLike
-  hash: FieldLike
-  signature: FieldLike
-  requestUrl: FieldLike[]
-  allowedUrl: FieldLike[]
-  dataHash: FieldLike
-  plainJsonResponse: FieldLike[]
-  id: FieldLike
-}
+export type TwitterClaimInput = AttestationFile
 
 /**
  * Union type for all claim inputs

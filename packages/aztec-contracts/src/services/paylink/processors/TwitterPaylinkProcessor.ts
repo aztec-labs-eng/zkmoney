@@ -6,6 +6,14 @@ import { PaylinkType } from "../../PaylinkService.js"
 import { CommitmentInput, TwitterCommitmentInput, ClaimInput, TwitterClaimInput } from "../types.js"
 import { sha256 } from "@noble/hashes/sha2"
 import { Buffer } from "buffer"
+import {
+  ParsedHashingData,
+  parseHashingData,
+} from "../../../twitter/att_verifier_parsing/src/index.js"
+
+const MAX_RESPONSE_NUM = 1
+const ALLOWED_URLS = ["https://api.x.com"]
+const GRUMPKIN_BATCH_SIZE = 253
 
 /**
  * Processor for Twitter-based paylinks using zkTLS
@@ -54,26 +62,15 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Prepare zkTLS attestation inputs for claim
-   * Transforms TwitterClaimInput (singular fields) into ParsedHashingData format (array fields)
-   * expected by TwitterZKTLSService
-   * @param proof - zkTLS attestation data
+   * Parse raw AttestationFile into ParsedHashingData for TwitterZKTLSService.
+   * @param proof - Raw AttestationFile from the zkTLS provider
    */
-  async prepareClaimInputs(proof: ClaimInput): Promise<unknown> {
-    const att = proof as TwitterClaimInput
-
-    // Wrap singular fields back into arrays to match ParsedHashingData format
-    return {
-      publicKeyX: att.publicKeyX,
-      publicKeyY: att.publicKeyY,
-      hash: att.hash,
-      signature: att.signature,
-      requestUrls: [att.requestUrl],
-      allowedUrls: [att.allowedUrl],
-      dataHashes: [att.dataHash],
-      plainJsonResponses: [att.plainJsonResponse],
-      id: att.id,
-    }
+  async prepareClaimInputs(proof: ClaimInput): Promise<ParsedHashingData> {
+    return parseHashingData(proof as TwitterClaimInput, {
+      maxResponseNum: MAX_RESPONSE_NUM,
+      allowedUrls: ALLOWED_URLS,
+      grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
+    })
   }
 
   /**

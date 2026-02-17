@@ -21,13 +21,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { PaylinkStorageClient } from "../../src/services/PaylinkStorageClient"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AttestationFile, parseHashingData } from "../../src/twitter/att_verifier_parsing/src"
-import { TwitterClaimInput } from "../../src/services/paylink/types"
-
-const MAX_RESPONSE_NUM = 1
-const ALLOWED_URL = ["https://api.x.com"]
-const GRUMPKIN_BATCH_SIZE = 253
-const MAX_URL_LEN = 1024
+import { AttestationFile } from "../../src/twitter/att_verifier_parsing/src"
 
 const DEFAULT_ACCOUNT_INDEX = 0
 const SENDER_ACCOUNT_INDEX = 1
@@ -185,29 +179,10 @@ describe("Twitter ZK TLS", () => {
     // Ideal Devex is that i just pass this in and it works.
     const attestationDataa: AttestationFile = JSON.parse(JSON.stringify(attestation2))
 
-    const parsedAttestation = parseHashingData(attestationDataa, {
-      maxResponseNum: MAX_RESPONSE_NUM,
-      allowedUrls: ALLOWED_URL,
-      grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
-    })
-
-    // Transform to TwitterClaimInput format (singular fields from first array element)
-    const twitterClaimInput: TwitterClaimInput = {
-      publicKeyX: parsedAttestation.publicKeyX as any,
-      publicKeyY: parsedAttestation.publicKeyY as any,
-      hash: parsedAttestation.hash as any,
-      signature: parsedAttestation.signature as any,
-      requestUrl: parsedAttestation.requestUrls[0] as any,
-      allowedUrl: parsedAttestation.allowedUrls[0] as any,
-      dataHash: parsedAttestation.dataHashes[0] as any,
-      plainJsonResponse: parsedAttestation.plainJsonResponses[0] as any,
-      id: parsedAttestation.id as any,
-    }
-
     const claimResult = await paylinkService.claimPaylink(
       "twitter",
       decryptedParams,
-      twitterClaimInput,
+      attestationDataa,
       token,
     )
 
