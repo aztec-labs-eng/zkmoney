@@ -9,9 +9,11 @@ import {
   bytesToFields,
   EMAIL_LEN,
   stringToFixedByteArray,
-  JwtInput,
+  EncodedJwtInput,
   encodeJwtInput,
+  prepareJwtFromGoogle,
 } from "../../../email/utils.js"
+import { PublicKeyRegistry } from "../../../email/PublicKeyRegistry.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
@@ -58,20 +60,13 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Prepare JWT claim inputs for the email verification
-   * @param proof - JWT proof data
+   * Parse raw JWT string and encode into EncodedJwtInput for the contract.
+   * @param proof - Raw JWT string from Google
    */
-  async prepareClaimInputs(proof: ClaimInput): Promise<JwtInput> {
-    const emailProof = proof as EmailClaimInput
-
-    // Convert JWT proof to the format expected by the contract
-    const jwtInput: JwtInput = {
-      header: emailProof.jwtProof.header,
-      payload: emailProof.jwtProof.payload,
-      signature: emailProof.jwtProof.signature,
-    }
-
-    return encodeJwtInput(jwtInput)
+  async prepareClaimInputs(proof: ClaimInput): Promise<EncodedJwtInput> {
+    const publicKeyRegistry = new PublicKeyRegistry()
+    const { input } = await prepareJwtFromGoogle(proof as EmailClaimInput, publicKeyRegistry)
+    return encodeJwtInput(input)
   }
 
   /**

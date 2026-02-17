@@ -46,6 +46,20 @@ export interface PaylinkClaimParams {
   recipient: Account
 }
 
+export type PayLinkAsset = {
+  name: string
+  symbol: string
+  address: string
+  decimals: number
+  balance?: number
+  publicBalance?: number
+  privateBalance?: number
+  price?: number
+  change?: number
+  changeAmount?: number
+  logo?: string
+}
+
 /**
  * Base claim input type
  */
@@ -55,15 +69,11 @@ export interface BaseClaimInput {
 }
 
 /**
- * Email claim input (JWT proof)
+ * Email claim input — raw JWT string from Google.
+ * Parsing via prepareJwtFromGoogle and encoding into EncodedJwtInput
+ * both happen inside EmailPaylinkProcessor.
  */
-export interface EmailClaimInput extends BaseClaimInput {
-  jwtProof: {
-    header: string
-    payload: string
-    signature: string
-  }
-}
+export type EmailClaimInput = string
 
 /**
  * Raw zkPassport proof bundle as returned by bundleNameProofFromFixture.

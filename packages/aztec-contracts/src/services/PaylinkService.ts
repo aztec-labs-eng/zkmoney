@@ -176,18 +176,20 @@ export class PaylinkService extends ServiceBase {
    * @param paylinkType - The type of paylink
    * @returns The claim service instance
    */
-  private getClaimService(paylinkType: PaylinkType): ZKPEscrowService | TwitterZKTLSService {
+  private getClaimService(
+    paylinkType: PaylinkType,
+  ): PayToEmailService | ZKPEscrowService | TwitterZKTLSService {
     switch (paylinkType) {
-      // case "email":
-      //   if (!this.registryAddress) {
-      //     throw new Error("Registry address is required for email paylinks")
-      //   }
-      //   return new PayToEmailService(
-      //     this.wallet,
-      //     this.sender,
-      //     this.tokenService,
-      //     this.registryAddress,
-      //   )
+      case "email":
+        if (!this.registryAddress) {
+          throw new Error("Registry address is required for email paylinks")
+        }
+        return new PayToEmailService(
+          this.wallet,
+          this.sender,
+          this.tokenService,
+          this.registryAddress,
+        )
 
       case "zkp_name":
         return new ZKPEscrowService(

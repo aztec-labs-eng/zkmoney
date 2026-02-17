@@ -26,7 +26,6 @@ import {
 } from "@aztec/aztec.js/contracts"
 import { TwitterTLSContract } from "../../src/artifacts/TwitterTLS"
 import { attestation2, attestation3 } from "./twitterTLSFixture"
-import { ConstructorParams } from "../../src/services/PTENoDeploy"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { PaylinkInitParams } from "../../src/services/PaylinkService"

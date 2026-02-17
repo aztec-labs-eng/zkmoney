@@ -1,25 +1,34 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { ContractName, ContractService, DEFAULT_CONTRACTS, OuterCircuitInputsHelper, OuterCircuitInputs, TokenService, Visibility, ZKPassportHelper } from "../../src"
 import {
-  setupTest,
-  restoreFetch,
-  shouldProfile,
-} from "../utils"
+  ContractName,
+  ContractService,
+  DEFAULT_CONTRACTS,
+  OuterCircuitInputsHelper,
+  OuterCircuitInputs,
+  TokenService,
+  Visibility,
+  ZKPassportHelper,
+} from "../../src"
+import { setupTest, restoreFetch, shouldProfile } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ObsidionWalletTest, ProvenTx } from "../../src/obsidion/ObsidionWalletTest"
 import { bundleNameProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
-import { getDiscloseParameterCommitment } from '@zkpassport/utils'
-import { ConstructorParams } from "../../src/services/PTENoDeploy"
+import { getDiscloseParameterCommitment } from "@zkpassport/utils"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
-import { computePartialAddress, ContractInstanceWithAddress, getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import {
+  computePartialAddress,
+  ContractInstanceWithAddress,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { ZKPEscrowContract } from "../../src/artifacts/ZKPEscrow"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { MessageContext } from "@aztec/stdlib/logs"
+import { PaylinkInitParams } from "../../src/services/PaylinkService"
 
 const profile = shouldProfile()
 
@@ -72,7 +81,11 @@ describe("Pay to Email", () => {
   }
 
   beforeAll(async () => {
-    const { wallet: _wallet, accounts: _accounts, contractService: _contractService } = await setupTest()
+    const {
+      wallet: _wallet,
+      accounts: _accounts,
+      contractService: _contractService,
+    } = await setupTest()
 
     wallet = _wallet
     deployerAccount = _accounts[0]
@@ -111,7 +124,7 @@ describe("Pay to Email", () => {
     restoreFetch()
   })
 
-  it("processes the name proof for the contract", async() => {
+  it("processes the name proof for the contract", async () => {
     const { proof } = await bundleNameProofFromFixture()
     console.log("proof: ", proof)
     expect(proof).toBeDefined()
@@ -125,28 +138,19 @@ describe("Pay to Email", () => {
     )
 
     expect(formattedProof).toBeDefined()
-
   })
 
   it("formats the name for the contract", async () => {
     const discloseMask = [
-        0, 0, 0, 0, 0,
-        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-      ]
-      const disclosedBytes = [
-        0, 0, 0, 0, 0,
-        83, 77, 73, 84, 72, 60, 60, 74, 79, 72, 78,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-      ]
+      0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]
+    const disclosedBytes = [
+      0, 0, 0, 0, 0, 83, 77, 73, 84, 72, 60, 60, 74, 79, 72, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ]
     const firstName = "John"
     const lastName = "Smith"
     const name = ZKPassportHelper.formatName(firstName, lastName)
@@ -166,8 +170,6 @@ describe("Pay to Email", () => {
     expect(paramCommitmentString).toBeDefined()
   })
 
-
-
   // '0x2b9e38cbd87fa998f8b9a178d02deb8d55844f2939a730cedb889874403c1669',
   //     '0x000000000000000000000000000000000000000000000000000000006985ecb7',
   //     '0x0048a1e4503fa64613d6a6b8aefa0c0ef41ad88fb48bf8e7d94938cd7c089f24',
@@ -177,14 +179,13 @@ describe("Pay to Email", () => {
   //     '0x0acc978b390e636ce8a1adb4ce4e8c1be8417fc42a6c5d5b67bdc705b6bca9cd'
 
   it("it creates an escrow commiting to the name", async () => {
-
     const sendAmount = 1000n
     const registry_address = await AztecAddress.random()
 
     const from_claimable = Math.floor(Date.now() / 1000)
     const until_claimable = Math.floor(Date.now() / 1000) + 90 // 90 seconds
 
-    const constructorParams: ConstructorParams = {
+    const constructorParams: PaylinkInitParams = {
       amount: sendAmount,
       hash: paramCommitment,
       registry_address: registry_address,
@@ -197,14 +198,18 @@ describe("Pay to Email", () => {
       DEFAULT_CONTRACTS.zkpEscrow as ContractName,
     )
     secret = Fr.random()
-    instance = await getContractInstanceFromInstantiationParams(
-      artifact,
-      {
-        constructorArgs: [constructorParams.amount, constructorParams.hash, constructorParams.token, constructorParams.registry_address, constructorParams.from_claimable, constructorParams.until_claimable],
-        salt: new Fr(0n),
-        publicKeys: (await deriveKeys(secret)).publicKeys,
-      }
-    )
+    instance = await getContractInstanceFromInstantiationParams(artifact, {
+      constructorArgs: [
+        constructorParams.amount,
+        constructorParams.hash,
+        constructorParams.token,
+        constructorParams.registry_address,
+        constructorParams.from_claimable,
+        constructorParams.until_claimable,
+      ],
+      salt: new Fr(0n),
+      publicKeys: (await deriveKeys(secret)).publicKeys,
+    })
 
     classID = instance.currentContractClassId
     initHash = instance.initializationHash
@@ -221,34 +226,36 @@ describe("Pay to Email", () => {
 
     ptZKP = ZKPEscrowContract.at(ZKPAddress, artifact, wallet)
 
-    const interaction = ptZKP.methods.constructor(constructorParams.amount, constructorParams.hash, constructorParams.token, constructorParams.registry_address, constructorParams.from_claimable, constructorParams.until_claimable)
+    const interaction = ptZKP.methods.constructor(
+      constructorParams.amount,
+      constructorParams.hash,
+      constructorParams.token,
+      constructorParams.registry_address!,
+      constructorParams.from_claimable,
+      constructorParams.until_claimable,
+    )
 
     const executionPayload = await interaction.request({ authWitnesses: [authwit] })
 
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: await wallet.node.getCurrentBaseFees()
-    });
+      maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
+    })
 
-    const txRequest = await senderAccount.createTxExecutionRequest(
-      executionPayload,
-      gasSettings,
-      {
-        txNonce: Fr.random(),
-        cancellable: false,
-        feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
-      },
-    )
+    const txRequest = await senderAccount.createTxExecutionRequest(executionPayload, gasSettings, {
+      txNonce: Fr.random(),
+      cancellable: false,
+      feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
+    })
 
-    const txProvingResult = await wallet.pxe.proveTx(txRequest);
+    const txProvingResult = await wallet.pxe.proveTx(txRequest)
     const provenTx = new ProvenTx(
       wallet.node,
       await txProvingResult.toTx(),
       txProvingResult.getOffchainEffects(),
       txProvingResult.stats,
-    );
+    )
 
     const offchainEffects = provenTx.offchainEffects
-
 
     if (offchainEffects.length === 0) {
       throw new Error("No offchain effects found")
@@ -260,14 +267,12 @@ describe("Pay to Email", () => {
     const sentTx = provenTx.send()
     const tx = await sentTx.wait()
 
-
     const txHash = await sentTx.getTxHash()
 
     const txEffectData = (await wallet.node.getTxEffect(txHash))!.data
 
     // for this the user just needs the address and the txHash
     messageContext = MessageContext.fromTxEffectAndRecipient(txEffectData, ZKPAddress)
-
 
     const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
     console.log("balanceAfter: ", balanceAfter)
@@ -277,10 +282,10 @@ describe("Pay to Email", () => {
   })
 
   it("mr recipient can claim the escrow", async () => {
-
-
     // discovering the note
-    await ptZKP.methods.process_message(ciphertext, messageContext.toNoirStruct()).simulate({ from: recipientAccount.getAddress() })
+    await ptZKP.methods
+      .process_message(ciphertext, messageContext.toNoirStruct())
+      .simulate({ from: recipientAccount.getAddress() })
 
     const claimCall = ptZKP.methods.claim(formattedProof, token)
 
@@ -304,5 +309,4 @@ describe("Pay to Email", () => {
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeGreaterThan(0)
   })
-
 })
