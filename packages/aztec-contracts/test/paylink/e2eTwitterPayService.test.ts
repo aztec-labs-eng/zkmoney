@@ -11,6 +11,7 @@ import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import {
   bytesToFields,
   ContractService,
+  DEFAULT_CONTRACTS,
   EMAIL_LEN,
   ObsidionWalletTest,
   stringToFixedByteArray,
@@ -20,7 +21,7 @@ import {
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { attestation2 } from "../payToEmail/twitterTLSFixture"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { PaylinkParams, PaylinkService, PaylinkType } from "../../src/services/PaylinkService"
+import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { PaylinkStorageClient } from "../../src/services/PaylinkStorageClient"
@@ -112,13 +113,19 @@ describe("e2e Twitter ZK TLS", () => {
     // TODO: depending on the paylink type, we will need to deal with
     // the input param differently for the paylink type
     const input = { username: "niallinio" }
-    const commitment = await paylinkService.computeCommitmentHash("twitter", input)
+    const commitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.twitterTLS,
+      input,
+    )
     expect(commitment).toBeDefined()
   })
 
   it("creates the paylink contract", async () => {
     const input = { username: "niallinio" }
-    const commitment = await paylinkService.computeCommitmentHash("twitter", input)
+    const commitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.twitterTLS,
+      input,
+    )
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -127,7 +134,7 @@ describe("e2e Twitter ZK TLS", () => {
         from_claimable: BigInt(Math.floor(Date.now() / 1000)),
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
-      "twitter",
+      DEFAULT_CONTRACTS.twitterTLS,
     )
 
     // generate the payment link
@@ -169,7 +176,7 @@ describe("e2e Twitter ZK TLS", () => {
 
   it("checks if the paylink is claimed", async () => {
     // reconstruct the contract address
-    const paylinkType = "twitter" as PaylinkType
+    const paylinkType = DEFAULT_CONTRACTS.twitterTLS
     const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
       paylinkType,
       decryptedParams.initHash,
@@ -185,7 +192,7 @@ describe("e2e Twitter ZK TLS", () => {
     const attestationDataa: AttestationFile = JSON.parse(JSON.stringify(attestation2))
 
     const claimResult = await receiverPaylinkService.claimPaylink(
-      "twitter",
+      DEFAULT_CONTRACTS.twitterTLS,
       decryptedParams,
       attestationDataa,
       token,

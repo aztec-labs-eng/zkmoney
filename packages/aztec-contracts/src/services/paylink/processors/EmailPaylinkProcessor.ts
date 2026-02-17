@@ -1,8 +1,6 @@
-import { Fr } from "@aztec/aztec.js/fields"
 import { BasePaylinkProcessor, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
 import { ContractName } from "../../contractService/types.js"
 import { DEFAULT_CONTRACTS } from "../../contractService/constants.js"
-import { PaylinkType } from "../../PaylinkService.js"
 import { CommitmentInput, EmailCommitmentInput, ClaimInput, EmailClaimInput } from "../types.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
@@ -67,12 +65,5 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
     const publicKeyRegistry = new PublicKeyRegistry()
     const { input } = await prepareJwtFromGoogle(proof as EmailClaimInput, publicKeyRegistry)
     return encodeJwtInput(input)
-  }
-
-  /**
-   * Get paylink type
-   */
-  getPaylinkType(): PaylinkType {
-    return "email"
   }
 }

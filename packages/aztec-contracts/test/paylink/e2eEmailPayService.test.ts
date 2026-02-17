@@ -16,9 +16,9 @@ import {
   BACKEND_URL,
 } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { ContractService, TokenService, Visibility } from "../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { PaylinkParams, PaylinkService, PaylinkType } from "../../src/services/PaylinkService"
+import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { PaylinkStorageClient } from "../../src/services/PaylinkStorageClient"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -132,13 +132,19 @@ describe("e2e Email Paylink Service", () => {
 
   it("computes the email commitment hash", async () => {
     const input = { email: recipientEmail }
-    const commitment = await paylinkService.computeCommitmentHash("email", input)
+    const commitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.sendToEmail,
+      input,
+    )
     expect(commitment).toBeDefined()
   })
 
   it("creates the paylink contract", async () => {
     const input = { email: recipientEmail }
-    const commitment = await paylinkService.computeCommitmentHash("email", input)
+    const commitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.sendToEmail,
+      input,
+    )
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -149,7 +155,7 @@ describe("e2e Email Paylink Service", () => {
         from_claimable: BigInt(Math.floor(Date.now() / 1000)),
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
-      "email",
+      DEFAULT_CONTRACTS.sendToEmail,
     )
 
     paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
@@ -184,7 +190,7 @@ describe("e2e Email Paylink Service", () => {
   })
 
   it("checks if the paylink is claimed", async () => {
-    const paylinkType = "email" as PaylinkType
+    const paylinkType = DEFAULT_CONTRACTS.sendToEmail
     const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
       paylinkType,
       decryptedParams.initHash,
@@ -197,7 +203,7 @@ describe("e2e Email Paylink Service", () => {
 
   it("claims the paylink", async () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
-      "email",
+      DEFAULT_CONTRACTS.sendToEmail,
       decryptedParams,
       jwt,
       token,

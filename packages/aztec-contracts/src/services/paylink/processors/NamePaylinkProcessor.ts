@@ -1,8 +1,6 @@
-import { Fr } from "@aztec/aztec.js/fields"
 import { BasePaylinkProcessor, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
 import { ContractName } from "../../contractService/types.js"
 import { DEFAULT_CONTRACTS } from "../../contractService/constants.js"
-import { PaylinkType } from "../../PaylinkService.js"
 import { CommitmentInput, NameCommitmentInput, ClaimInput, NameClaimInput } from "../types.js"
 import { ZKPassportHelper } from "../../../identity/ZkPassportHelper.js"
 import { getDiscloseParameterCommitment } from "@zkpassport/utils"
@@ -67,12 +65,5 @@ export class NamePaylinkProcessor extends BasePaylinkProcessor {
     const baseSubproofs = [bundle.proof_a, bundle.proof_b, bundle.proof_c] as ProofResult[]
     const disclosureProof = bundle.proof_d as ProofResult
     return OuterCircuitInputsHelper.prepareOuterCircuitInputs(baseSubproofs, disclosureProof)
-  }
-
-  /**
-   * Get paylink type
-   */
-  getPaylinkType(): PaylinkType {
-    return "zkp_name"
   }
 }

@@ -5,7 +5,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../src/email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { ZKPassportHelper } from "../../src/index.js"
+import { DEFAULT_CONTRACTS, ZKPassportHelper } from "../../src/index.js"
 import { getDiscloseParameterCommitment } from "@zkpassport/utils"
 import { sha256 } from "@noble/hashes/sha2"
 
@@ -389,9 +389,12 @@ describe("PaylinkService Encryption and URL Tests", () => {
       )
     })
 
-    it.only("should compute the commitment hash for an email paylink", async () => {
+    it("should compute the commitment hash for an email paylink", async () => {
       const input = { email: "test@example.com" }
-      const commitmentHash = await service.computeCommitmentHash("email", input)
+      const commitmentHash = await service.computeCommitmentHash(
+        DEFAULT_CONTRACTS.sendToEmail,
+        input,
+      )
       expect(commitmentHash).toBeDefined()
 
       // reconstruct the commitment by hand
@@ -403,9 +406,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
     // TODO: need to think of some failure cases here
 
-    it.only("deals with name commitment", async () => {
+    it("deals with name commitment", async () => {
       const input = { firstName: "John", lastName: "Smith" }
-      const commitment = await service.computeCommitmentHash("zkp_name", input)
+      const commitment = await service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input)
       expect(commitment).toBeDefined()
 
       // reconstruct the commitment by hand, see if they match
@@ -438,8 +441,22 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
     // same for this, need to think of some failure cases here
     it.only("deals with twitter commitment", async () => {
+      const input = { username: "niallinio" }
+      const commitment = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input)
+      expect(commitment).toBeDefined()
+
+      // recreate
+      // add quotes
+      const quotedUsername = `"${input.username}"`
+      const usernameBytes = Buffer.from(quotedUsername, "utf8")
+      const usernameHash = sha256(usernameBytes)
+      const usernameFr = Fr.fromBuffer(Buffer.from(usernameHash))
+      expect(usernameFr.toString()).toBe(commitment.toString())
+    })
+
+    it.only("deals with twitter commitment with quotes", async () => {
       const input = { username: '"niallinio"' }
-      const commitment = await service.computeCommitmentHash("twitter", input)
+      const commitment = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input)
       expect(commitment).toBeDefined()
 
       // recreate
@@ -447,6 +464,54 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const usernameHash = sha256(usernameBytes)
       const usernameFr = Fr.fromBuffer(Buffer.from(usernameHash))
       expect(usernameFr.toString()).toBe(commitment.toString())
+
+      //deals with input as a string
+      const input2 = "niallinio"
+      const commitment2 = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input2)
+      expect(commitment2.toString()).toBe(commitment.toString())
+
+      const input3 = { username: "niallinio'" }
+      const commitment3 = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input3)
+      expect(commitment3.toString()).toBe(commitment.toString())
+    })
+
+    it.only("inserts non string input", async () => {
+      const input = { username: 123 }
+      await expect(
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input as any),
+      ).rejects.toThrow("Username must be a string")
+
+      const input2 = { username: [1, 2, 3] }
+      await expect(
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input2 as any),
+      ).rejects.toThrow("Username must be a string")
+
+      const input3 = { username: { name: "John" } }
+      await expect(
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input3 as any),
+      ).rejects.toThrow("Username must be a string")
+
+      const input4 = { username: 19281938n }
+      await expect(
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input4 as any),
+      ).rejects.toThrow("Username must be a string")
+    })
+
+    it.only("inserts empty string input", async () => {
+      const input = { username: "" }
+      await expect(
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input as any),
+      ).rejects.toThrow("Username must not be empty")
+
+      const input2 = { username: null }
+      await expect(
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input2 as any),
+      ).rejects.toThrow("Username must be a string")
+
+      const input3 = { username: undefined }
+      await expect(
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input3 as any),
+      ).rejects.toThrow("Username must be a string")
     })
 
     // TODO: some cases for the twitter name hash and some failure cases

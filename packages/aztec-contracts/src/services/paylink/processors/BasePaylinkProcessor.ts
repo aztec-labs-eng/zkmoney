@@ -1,8 +1,6 @@
-import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { ContractName } from "../../contractService/types.js"
-import { PaylinkType } from "../../PaylinkService.js"
 import { CommitmentInput, ClaimInput } from "../types.js"
 
 /**
@@ -33,6 +31,7 @@ export abstract class BasePaylinkProcessor {
   /**
    * Get the contract name for this paylink type
    * @returns The contract name to use for this paylink
+   * This is the identifier for the paylink type
    */
   abstract getContractName(): ContractName
 
@@ -51,10 +50,4 @@ export abstract class BasePaylinkProcessor {
    * @returns Promise resolving to the prepared claim inputs
    */
   abstract prepareClaimInputs(proof: ClaimInput): Promise<unknown>
-
-  /**
-   * Get the paylink type identifier
-   * @returns The paylink type string
-   */
-  abstract getPaylinkType(): PaylinkType
 }

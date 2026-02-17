@@ -7,9 +7,12 @@ import { ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractService } from "./contractService/index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { ContractName } from "./contractService/types.js"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
+import {
+  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   computeAppNullifierSecretKey,
@@ -42,14 +45,6 @@ import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 
 const DOMAIN = "https://claim.zk.money"
-
-export type PaylinkType = "email" | "zkp_name" | "twitter"
-
-const CONTRACT_CLASS_IDS = {
-  email: new Fr(0x0n),
-  zkp_name: new Fr(0x0n),
-  twitter: Fr.fromString("0x09f047e5a3e6973e998688d40e276f6f1842ec0541fc5f68b4eef466d186d43b"),
-}
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -128,7 +123,7 @@ export class PaylinkService extends ServiceBase {
    * const twitterHash = await service.computeCommitmentHash("twitter", "username")
    */
   public async computeCommitmentHash(
-    paylinkType: PaylinkType,
+    paylinkType: ContractName,
     input: CommitmentInput,
   ): Promise<FieldLike> {
     const processor = PaylinkProcessorFactory.create(paylinkType)
@@ -140,7 +135,7 @@ export class PaylinkService extends ServiceBase {
    * @param paylinkType - The type of paylink
    * @returns The contract name
    */
-  public getContractNameForType(paylinkType: PaylinkType): ContractName {
+  public getContractNameForType(paylinkType: ContractName): ContractName {
     const processor = PaylinkProcessorFactory.create(paylinkType)
     return processor.getContractName()
   }
@@ -152,7 +147,7 @@ export class PaylinkService extends ServiceBase {
    * @param args - The paylink initialization parameters
    * @returns Array of constructor arguments in the correct order
    */
-  public getConstructorArgs(paylinkType: PaylinkType, args: PaylinkInitParams): unknown[] {
+  public getConstructorArgs(paylinkType: ContractName, args: PaylinkInitParams): unknown[] {
     const processor = PaylinkProcessorFactory.create(paylinkType)
     return processor.getConstructorArgs(args)
   }
@@ -163,7 +158,7 @@ export class PaylinkService extends ServiceBase {
    * @param proof - The proof data
    * @returns Promise resolving to prepared claim inputs
    */
-  public async prepareClaimInputs(paylinkType: PaylinkType, proof: ClaimInput): Promise<unknown> {
+  public async prepareClaimInputs(paylinkType: ContractName, proof: ClaimInput): Promise<unknown> {
     const processor = PaylinkProcessorFactory.create(paylinkType)
     return await processor.prepareClaimInputs(proof)
   }
@@ -174,10 +169,10 @@ export class PaylinkService extends ServiceBase {
    * @returns The claim service instance
    */
   private getClaimService(
-    paylinkType: PaylinkType,
+    paylinkType: ContractName,
   ): PayToEmailService | ZKPEscrowService | TwitterZKTLSService {
     switch (paylinkType) {
-      case "email":
+      case DEFAULT_CONTRACTS.sendToEmail:
         if (!this.registryAddress) {
           throw new Error("Registry address is required for email paylinks")
         }
@@ -188,7 +183,7 @@ export class PaylinkService extends ServiceBase {
           this.registryAddress,
         )
 
-      case "zkp_name":
+      case DEFAULT_CONTRACTS.zkpEscrow:
         return new ZKPEscrowService(
           this.wallet,
           this.sender,
@@ -196,7 +191,7 @@ export class PaylinkService extends ServiceBase {
           this.registryAddress ?? AztecAddress.ZERO, // TODO: placeholder, dunno if we need
         )
 
-      case "twitter":
+      case DEFAULT_CONTRACTS.twitterTLS:
         return new TwitterZKTLSService(this.wallet, this.sender, this.tokenService)
 
       default:
@@ -223,7 +218,7 @@ export class PaylinkService extends ServiceBase {
    * }, emailJwtProof)
    */
   public async claimPaylink(
-    paylinkType: PaylinkType,
+    paylinkType: ContractName,
     claimParams: PaylinkParams,
     proof: ClaimInput,
     tokenAddress: AztecAddress, // TODO: this is a placeholder
@@ -274,7 +269,7 @@ export class PaylinkService extends ServiceBase {
   }
 
   // TODO: this is going to take alot of work to clean up and not just be happy path
-  public async createPaylinkContract(args: PaylinkInitParams, paylinkType: PaylinkType) {
+  public async createPaylinkContract(args: PaylinkInitParams, paylinkType: ContractName) {
     // Get the correct contract name for this paylink type
     const escrowtype = this.getContractNameForType(paylinkType)
 
@@ -355,15 +350,12 @@ export class PaylinkService extends ServiceBase {
   }
 
   public async getContractAddress(
-    paylinkType: PaylinkType,
+    paylinkType: ContractName,
     initHash: Fr,
     contractSecret: Fr,
   ): Promise<AztecAddress> {
-    const classID = CONTRACT_CLASS_IDS[paylinkType as keyof typeof CONTRACT_CLASS_IDS]
-    if (!classID) {
-      throw new Error(`Unsupported paylink type: ${paylinkType}`)
-    }
-    console.log("classID: ", classID)
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const classID = (await getContractClassFromArtifact(artifact)).id
 
     const partialAddress = await poseidon2HashWithSeparator(
       [classID, initHash],
@@ -381,7 +373,7 @@ export class PaylinkService extends ServiceBase {
 
   // // Given: contract address, contract secret, constructor txHash
   public async isPaylinkClaimed(
-    paylinkType: PaylinkType, //TODO: change to enum
+    paylinkType: ContractName,
     initHash: Fr,
     contractSecret: Fr,
     constructorTxHash: TxHash,

@@ -11,10 +11,10 @@ import {
   TEST_TOKEN_TYPE,
 } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { ContractService, TokenService, Visibility } from "../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../src"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { PaylinkParams, PaylinkService, PaylinkType } from "../../src/services/PaylinkService"
+import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { PaylinkStorageClient } from "../../src/services/PaylinkStorageClient"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -108,13 +108,19 @@ describe("ZKP Name Paylink Service", () => {
 
   it("computes the name commitment hash", async () => {
     const input = { firstName: "John", lastName: "Smith" }
-    const commitment = await paylinkService.computeCommitmentHash("zkp_name", input)
+    const commitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.zkpEscrow,
+      input,
+    )
     expect(commitment).toBeDefined()
   })
 
   it("creates the paylink contract", async () => {
     const input = { firstName: "John", lastName: "Smith" }
-    const commitment = await paylinkService.computeCommitmentHash("zkp_name", input)
+    const commitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.zkpEscrow,
+      input,
+    )
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -125,7 +131,7 @@ describe("ZKP Name Paylink Service", () => {
         from_claimable: BigInt(Math.floor(Date.now() / 1000)),
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
-      "zkp_name",
+      DEFAULT_CONTRACTS.zkpEscrow,
     )
 
     paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
@@ -158,7 +164,7 @@ describe("ZKP Name Paylink Service", () => {
   })
 
   it("checks if the paylink is claimed", async () => {
-    const paylinkType = "zkp_name" as PaylinkType
+    const paylinkType = DEFAULT_CONTRACTS.zkpEscrow
     const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
       paylinkType,
       decryptedParams.initHash,
@@ -173,7 +179,7 @@ describe("ZKP Name Paylink Service", () => {
     const { proof } = await bundleNameProofFromFixture()
 
     const claimResult = await receiverPaylinkService.claimPaylink(
-      "zkp_name",
+      DEFAULT_CONTRACTS.zkpEscrow,
       decryptedParams,
       proof,
       token,

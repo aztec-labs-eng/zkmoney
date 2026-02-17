@@ -1,8 +1,8 @@
+import { ContractName, DEFAULT_CONTRACTS } from "../../index.js"
 import { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
 import { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 import { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
 import { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
-import { PaylinkType } from "../PaylinkService.js"
 
 /**
  * Factory for creating paylink processors based on type
@@ -10,7 +10,7 @@ import { PaylinkType } from "../PaylinkService.js"
  */
 export class PaylinkProcessorFactory {
   // Cache processors for reuse (they are stateless)
-  private static processors: Map<PaylinkType, BasePaylinkProcessor> = new Map()
+  private static processors: Map<ContractName, BasePaylinkProcessor> = new Map()
 
   /**
    * Create or retrieve a processor for the given paylink type
@@ -18,7 +18,7 @@ export class PaylinkProcessorFactory {
    * @returns The appropriate processor instance
    * @throws Error if the paylink type is not supported
    */
-  static create(type: PaylinkType): BasePaylinkProcessor {
+  static create(type: ContractName): BasePaylinkProcessor {
     // Return cached processor if exists
     const cached = this.processors.get(type)
     if (cached) {
@@ -29,15 +29,15 @@ export class PaylinkProcessorFactory {
     let processor: BasePaylinkProcessor
 
     switch (type) {
-      case "email":
+      case DEFAULT_CONTRACTS.sendToEmail:
         processor = new EmailPaylinkProcessor()
         break
 
-      case "zkp_name":
+      case DEFAULT_CONTRACTS.zkpEscrow:
         processor = new NamePaylinkProcessor()
         break
 
-      case "twitter":
+      case DEFAULT_CONTRACTS.twitterTLS:
         processor = new TwitterPaylinkProcessor()
         break
 
@@ -54,8 +54,12 @@ export class PaylinkProcessorFactory {
    * Get all supported paylink types
    * @returns Array of supported paylink types
    */
-  static getSupportedTypes(): PaylinkType[] {
-    return ["email", "zkp_name", "twitter"]
+  static getSupportedTypes(): ContractName[] {
+    return [
+      DEFAULT_CONTRACTS.sendToEmail,
+      DEFAULT_CONTRACTS.zkpEscrow,
+      DEFAULT_CONTRACTS.twitterTLS,
+    ]
   }
 
   /**
@@ -63,8 +67,8 @@ export class PaylinkProcessorFactory {
    * @param type - The paylink type to check
    * @returns True if supported, false otherwise
    */
-  static isSupported(type: string): type is PaylinkType {
-    return this.getSupportedTypes().includes(type as PaylinkType)
+  static isSupported(type: ContractName): boolean {
+    return this.getSupportedTypes().includes(type)
   }
 
   /**

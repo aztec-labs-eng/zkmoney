@@ -2,7 +2,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { BasePaylinkProcessor, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
 import { ContractName } from "../../contractService/types.js"
 import { DEFAULT_CONTRACTS } from "../../contractService/constants.js"
-import { PaylinkType } from "../../PaylinkService.js"
 import { CommitmentInput, TwitterCommitmentInput, ClaimInput, TwitterClaimInput } from "../types.js"
 import { sha256 } from "@noble/hashes/sha2"
 import { Buffer } from "buffer"
@@ -10,6 +9,7 @@ import {
   ParsedHashingData,
   parseHashingData,
 } from "../../../twitter/att_verifier_parsing/src/index.js"
+import assert from "assert"
 
 const MAX_RESPONSE_NUM = 1
 const ALLOWED_URLS = ["https://api.x.com"]
@@ -27,15 +27,20 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
    * @returns The username hash as Fr
    */
   async computeCommitmentHash(input: CommitmentInput): Promise<Fr> {
-    const username = typeof input === "string" ? input : (input as TwitterCommitmentInput).username
+    let username = typeof input === "string" ? input : (input as TwitterCommitmentInput).username
 
-    // Twitter username is hashed as a quoted string (e.g., '"username"')
-    // need to enforce that this exists and is quoted
+    assert(typeof username === "string", "Username must be a string")
+
+    // The string must be quoted
+    // assumption is that the actual twitter username is valid
+    // Remove all leading/trailing quotes (both single and double)
+    username = username.replace(/^["']|["']$/g, "")
+    assert(username.length > 0, "Username must not be empty")
+    username = `"${username}"`
 
     const usernameBytes = Buffer.from(username, "utf8")
     const usernameHash = sha256(usernameBytes)
     const usernameFr = Fr.fromBuffer(Buffer.from(usernameHash))
-
     return usernameFr
   }
 
@@ -71,12 +76,5 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
       allowedUrls: ALLOWED_URLS,
       grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
     })
-  }
-
-  /**
-   * Get paylink type
-   */
-  getPaylinkType(): PaylinkType {
-    return "twitter"
   }
 }
