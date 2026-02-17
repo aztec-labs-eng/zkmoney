@@ -121,6 +121,50 @@ The portal exposes:
 **Trusted-RPC note (v1)**: clients may call these as `eth_call`. Correctness depends on RPC
 provider; apps should use trusted endpoints with failover.
 
+### 3.4 Rotation, expiry, and revocation (recommended)
+
+Because v1 amortizes Apple attestation verification into a one-time enrollment, the main residual
+risk is:
+
+- a device that becomes compromised/jailbroken **after** enrollment may still be able to generate new
+  **assertions** under the previously enrolled Secure Enclave P-256 key.
+
+Admin-managed enrollment gives us strong operational controls to reduce this risk:
+
+- **Revocation**: ability to disable a specific enrollment immediately (`enrolled[user_id] = false`)
+  when compromise is suspected.
+- **Expiry**: store an `enrolled_until` timestamp/epoch for each `user_id` and require it to be
+  unexpired for `withdraw` (and for “is enrolled?” checks used in receipt verification).
+- **Rotation**: periodically require the app to generate a fresh App Attest keypair + attestation,
+  then re-enroll it (new `user_id`) and disable the old one.
+
+Operationally, rotation is best applied:
+
+- on a cadence (e.g. every N days), and/or
+- on risk triggers (OS version, device signals, abnormal withdrawal patterns), and/or
+- on high-risk actions (raising limits / large withdrawals),
+
+rather than “full attestation on every withdrawal”.
+
+#### Identity implication: `user_id` changes on key rotation
+
+In the current v1 definition:
+
+\[
+\texttt{user\_id} := \texttt{Poseidon2Sep}(\texttt{p256\_pubkey\_hash\_field},\ \texttt{tpk\_m\_hash},\ \texttt{SEP\_USER\_ID})
+\]
+
+…rotating the device P-256 key changes `p256_pubkey_hash_field`, hence produces a **new `user_id`**.
+
+This is acceptable in v1, but the protocol/docs must be clear about what is “stable identity”:
+
+- `tpk_m_hash` is the stable Aztec identity material (rollup-independent).
+- `user_id` is a *device-key-bound enrollment identifier* that may rotate over time.
+
+If we later want multi-device support and/or seamless rotations without changing “who the user is”,
+we can introduce a stable `account_id := tpk_m_hash` and treat `user_id`s as active device enrollments
+under that account. (Out of scope for v1 implementation; document as a possible v2 upgrade.)
+
 ---
 
 ## 4. Assertion-only message formats
