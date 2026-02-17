@@ -8,7 +8,6 @@ import { TokenService } from "./TokenService.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "./contractService/index.js"
-import { DEFAULT_CONTRACTS } from "./contractService/constants.js"
 import { ContractName } from "./contractService/types.js"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -47,6 +46,8 @@ import { ParsedHashingData } from "../twitter/att_verifier_parsing/src/types.js"
 
 const DOMAIN = "https://claim.zk.money"
 
+export type PaylinkType = "email" | "zkp_name" | "twitter"
+
 const CONTRACT_CLASS_IDS = {
   email: new Fr(0x0n),
   zkp_name: new Fr(0x0n),
@@ -69,8 +70,6 @@ export type PaylinkInitParams = {
   registry_address?: AztecAddress
 }
 
-// TODO: these can be the hardcoded arifiact keys
-export type PaylinkType = "email" | "zkp_name" | "twitter"
 // These should match the contract name type
 
 export type PaylinkParams = {
@@ -177,10 +176,7 @@ export class PaylinkService extends ServiceBase {
    * @param paylinkType - The type of paylink
    * @returns The claim service instance
    */
-  private getClaimService(
-    paylinkType: PaylinkType,
-    // ): PayToEmailService | ZKPEscrowService | TwitterZKTLSService {
-  ): TwitterZKTLSService {
+  private getClaimService(paylinkType: PaylinkType): ZKPEscrowService | TwitterZKTLSService {
     switch (paylinkType) {
       // case "email":
       //   if (!this.registryAddress) {
@@ -193,16 +189,13 @@ export class PaylinkService extends ServiceBase {
       //     this.registryAddress,
       //   )
 
-      // case "zkp_name":
-      //   if (!this.registryAddress) {
-      //     throw new Error("Registry address is required for zkp_name paylinks")
-      //   }
-      //   return new ZKPEscrowService(
-      //     this.wallet,
-      //     this.sender,
-      //     this.tokenService,
-      //     this.registryAddress,
-      //   )
+      case "zkp_name":
+        return new ZKPEscrowService(
+          this.wallet,
+          this.sender,
+          this.tokenService,
+          this.registryAddress ?? AztecAddress.ZERO, // TODO: placeholder, dunno if we need
+        )
 
       case "twitter":
         return new TwitterZKTLSService(this.wallet, this.sender, this.tokenService)
@@ -239,13 +232,11 @@ export class PaylinkService extends ServiceBase {
     // Get contract name + artifact for this paylink type
     const contractName = this.getContractNameForType(paylinkType)
     const artifact = await this.contractService.getArtifactForContract(contractName)
-    const classID = CONTRACT_CLASS_IDS[paylinkType as keyof typeof CONTRACT_CLASS_IDS]
 
     // Register the contract to get its address (constant for all types)
     const contractAddress = await this.registerPaylinkContract(
       claimParams.secret,
       claimParams.initHash,
-      classID,
       artifact,
     )
     this.escrowAddress = contractAddress
@@ -288,8 +279,14 @@ export class PaylinkService extends ServiceBase {
     // Get the correct contract name for this paylink type
     const escrowtype = this.getContractNameForType(paylinkType)
 
-    // create the contract instance
-    const { instance, secret, artifact } = await this.getContractInstance(args, escrowtype)
+    // Use the processor to get the correctly-ordered constructor args for this paylink type
+    const constructorArgs = this.getConstructorArgs(paylinkType, args)
+
+    // create the contract instance using the processor-derived constructor args
+    const { instance, secret, artifact } = await this.getContractInstance(
+      escrowtype,
+      constructorArgs,
+    )
 
     console.log("instance: ", instance)
 
@@ -307,9 +304,6 @@ export class PaylinkService extends ServiceBase {
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    // Get the constructor arguments based on paylink type
-    // Different contracts have different signatures (e.g., Twitter doesn't need registry_address)
-    const constructorArgs = this.getConstructorArgs(paylinkType, args)
     const interaction = contract.methods.constructor(...constructorArgs)
 
     const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(interaction, authwit)
@@ -345,15 +339,13 @@ export class PaylinkService extends ServiceBase {
   // For a paylink escrow contract, if we dont want to deploy the contract,
   // we are going to need to create the contract instance that we are going to register in
   // the pxe before sending the initialization transaction
-  public async getContractInstance(args: PaylinkInitParams, escrowtype: ContractName) {
-    const { amount, hash, token, from_claimable, until_claimable, registry_address } = args
-
+  public async getContractInstance(escrowtype: ContractName, constructorArgs: unknown[]) {
     const secret = Fr.random()
 
     const artifact = await this.contractService.getArtifactForContract(escrowtype)
 
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      constructorArgs: [amount, hash, token, from_claimable, until_claimable, registry_address],
+      constructorArgs,
       salt: new Fr(0n),
       publicKeys: (await deriveKeys(secret)).publicKeys,
     })
@@ -503,6 +495,8 @@ export class PaylinkService extends ServiceBase {
     return `${DOMAIN}/${hashEncoded}#${keyEncoded}`
   }
 
+  // TODO: should this be static, the stuff returned would be super
+  // useful to be in storage
   /**
    * Parse and decrypt a payment link URL
    * @param url - The payment link URL

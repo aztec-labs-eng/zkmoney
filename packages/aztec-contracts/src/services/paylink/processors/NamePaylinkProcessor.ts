@@ -7,6 +7,11 @@ import { CommitmentInput, NameCommitmentInput, ClaimInput, NameClaimInput } from
 import { ZKPassportHelper } from "../../../identity/ZkPassportHelper.js"
 import { getDiscloseParameterCommitment } from "@zkpassport/utils"
 import { FieldLike } from "@aztec/aztec.js/abi"
+import {
+  OuterCircuitInputs,
+  OuterCircuitInputsHelper,
+} from "../../../identity/OuterCircuitInputsHelper.js"
+import { type ProofResult } from "@zkpassport/utils"
 
 /**
  * Processor for name-based paylinks using zkPassport
@@ -54,17 +59,14 @@ export class NamePaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Prepare zkPassport proof inputs for claim
-   * @param proof - zkPassport proof data
+   * Parse raw zkPassport proof bundle into OuterCircuitInputs for ZKPEscrowService.
+   * @param proof - Raw proof bundle { proof_a, proof_b, proof_c, proof_d }
    */
-  async prepareClaimInputs(proof: ClaimInput): Promise<unknown> {
-    const nameProof = proof as NameClaimInput
-
-    // Extract proof inputs without committed_inputs
-    // The contract expects the proof without the committed_inputs field
-    const { committed_inputs, ...inputs } = nameProof.proof
-
-    return inputs
+  async prepareClaimInputs(proof: ClaimInput): Promise<OuterCircuitInputs> {
+    const bundle = proof as NameClaimInput
+    const baseSubproofs = [bundle.proof_a, bundle.proof_b, bundle.proof_c] as ProofResult[]
+    const disclosureProof = bundle.proof_d as ProofResult
+    return OuterCircuitInputsHelper.prepareOuterCircuitInputs(baseSubproofs, disclosureProof)
   }
 
   /**

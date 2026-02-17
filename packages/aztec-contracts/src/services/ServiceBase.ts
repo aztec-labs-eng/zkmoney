@@ -22,6 +22,7 @@ import {
   computeContractAddressFromInstance,
   ContractInstance,
   ContractInstanceWithAddress,
+  getContractClassFromArtifact,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -349,11 +350,11 @@ export class ServiceBase extends EventEmitter {
   protected async registerPaylinkContract(
     secret: Fr,
     initHash: Fr,
-    classID: Fr,
     artifact: ContractArtifact,
   ): Promise<AztecAddress> {
     // Derive public keys from secret
     const publicKeys = (await deriveKeys(secret)).publicKeys
+    const classID = (await getContractClassFromArtifact(artifact)).id // TODO: can hard code this is probs inefficient
 
     // Manually construct the contract instance
     const preInstance: ContractInstance = {
@@ -371,8 +372,6 @@ export class ServiceBase extends EventEmitter {
       ...preInstance,
       address: address,
     }
-
-    // TODO: interestingly, all the keys are the same, but the address is different
 
     // Register contract with PXE
     await this.wallet.registerContract(instance, artifact, secret)

@@ -1,5 +1,12 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { setupAdditionalPXE, setupTest } from "../utils"
+import {
+  DEFAULT_ACCOUNT_INDEX,
+  RECEIVER_ACCOUNT_INDEX,
+  SENDER_ACCOUNT_INDEX,
+  setupAdditionalPXE,
+  setupTest,
+  TEST_TOKEN,
+} from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import {
   bytesToFields,
@@ -12,7 +19,6 @@ import {
 } from "../../src"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { attestation2 } from "../payToEmail/twitterTLSFixture"
-import { PayLinkAsset } from "../../src/services/PTENoDeploy"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkParams, PaylinkService, PaylinkType } from "../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -23,17 +29,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AttestationFile } from "../../src/twitter/att_verifier_parsing/src"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
-
-const DEFAULT_ACCOUNT_INDEX = 0
-const SENDER_ACCOUNT_INDEX = 1
-const RECEIVER_ACCOUNT_INDEX = 2
-
-const asset: PayLinkAsset = {
-  name: "USDC",
-  symbol: "USDC",
-  address: "",
-  decimals: 9,
-}
 
 describe("e2e Twitter ZK TLS", () => {
   let wallet: ObsidionWalletTest
@@ -84,7 +79,7 @@ describe("e2e Twitter ZK TLS", () => {
 
     // console.log("token deployed paytoemail", token.toString())
 
-    asset.address = token.toString()
+    TEST_TOKEN.address = token.toString()
 
     // Mint enough tokens for the test
     // We're using raw amount directly with useRawAmount=true
@@ -155,7 +150,6 @@ describe("e2e Twitter ZK TLS", () => {
 
     // generate the payment link
     paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
-    // console.log("paymentLink: ", paymentLink)
     expect(paymentLink).toBeDefined()
   })
 
@@ -184,7 +178,6 @@ describe("e2e Twitter ZK TLS", () => {
     )
 
     decryptedParams = await PaylinkService.parsePaylinkUrl(paymentLink)
-    // console.log("decryptedParams: ", decryptedParams)
     expect(decryptedParams).toBeDefined()
   })
 

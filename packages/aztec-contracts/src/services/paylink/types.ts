@@ -3,6 +3,7 @@ import { FieldLike } from "@aztec/aztec.js/abi"
 import { Account } from "@aztec/aztec.js/account"
 import { ParsedHashingData } from "../../twitter/att_verifier_parsing/src/types.js"
 import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js"
+import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
 
 /**
  * Email paylink commitment input - just the email
@@ -65,13 +66,14 @@ export interface EmailClaimInput extends BaseClaimInput {
 }
 
 /**
- * Name claim input (zkPassport proof)
+ * Raw zkPassport proof bundle as returned by bundleNameProofFromFixture.
+ * Parsing into OuterCircuitInputs happens inside NamePaylinkProcessor.
  */
 export interface NameClaimInput extends BaseClaimInput {
-  proof: {
-    committed_inputs: unknown[]
-    [key: string]: unknown
-  }
+  proof_a: ProofResult
+  proof_b: ProofResult
+  proof_c: ProofResult
+  proof_d: ProofResult
 }
 
 /**
