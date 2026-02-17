@@ -79,12 +79,7 @@ export class TwitterZKTLSService extends ServiceBase {
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.twitterTLS)
 
     // Register contract using new pattern
-    const twitterAddress = await this.registerPaylinkContract(
-      secret,
-      initHash,
-      TWITTER_TLS_CLASS_ID,
-      artifact,
-    )
+    const twitterAddress = await this.registerPaylinkContract(secret, initHash, artifact)
 
     // Store for later use
     this.contractAddress = twitterAddress

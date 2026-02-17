@@ -9,7 +9,7 @@ import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { DripperContract, TokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { PayLinkAsset } from "./PTENoDeploy.js"
+import { PayLinkAsset } from "./paylink/types.js"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 
 export type Balance = {
