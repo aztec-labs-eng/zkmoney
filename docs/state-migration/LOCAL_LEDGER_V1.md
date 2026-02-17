@@ -151,6 +151,45 @@ Exact byte encodings must be frozen and shared across TS/Noir/Solidity.
 
 ## 5. Transfer receipts (incoming credit gating)
 
+### 5.0 Deposits: claimed notes must be locally “creditable” (v1)
+
+L1 deposits are intended to feel like sending funds to an EOA (e.g. USDC), so we do **not** require
+any App Attest material at **deposit time** on L1.
+
+However, once a deposit is claimed onto L2 (e.g. via a `mint_to_private` / claim path), the resulting
+L2 note must not automatically be treated as “authoritative/creditable” under a catastrophic L2
+soundness failure.
+
+**v1 rule**: a deposit-derived L2 note becomes **creditable** only after the recipient app:
+
+- verifies the corresponding **L1 deposit event** (via trusted RPC), and
+- generates an **assertion** that binds to the claimed L2 note (at minimum its `note_hash_inner`) +
+  the L1 deposit reference, and
+- stores this as local provenance for that note (so it is included in authoritative balances).
+
+This “starts provenance” for deposits without requiring full Apple attestation verification on the
+client (enrollment already did that once).
+
+#### Soundness-bug risk: attacker claims and redirects deposit
+
+If the old rollup has a soundness bug, an attacker might be able to claim a deposit and redirect the
+minted L2 note to an arbitrary recipient.
+
+Mitigation and operational expectation in v1:
+
+- **No incentive**: redirected/attacker-claimed notes are not creditable because the legitimate user
+  will not generate a matching deposit-claim assertion for them.
+- **Temporary loss model**: a soundness bug implies the rollup is compromised; we expect a new rollup
+  + migration epoch soon. We may support a **special migration crediting mechanism** that re-credits
+  users based on the L1 deposit event history (again via trusted RPC), even if the claimed balance
+  was stolen/redirected on the old rollup. (Exact mechanism TBD.)
+
+#### Note on “attestation chain”
+
+Some older discussions described “starting an attestation chain” at deposit claim time. In v1, the
+local accounting DB does **not** need a literal chain structure. It can be a per-note provenance
+mapping (e.g. `note_hash_inner -> { creditable: bool, proof_refs... }`) plus ledger entries.
+
 ### 5.1 What we’re protecting
 
 Under an L2 soundness bug, an attacker may fabricate notes via rogue clients. We prevent such
@@ -468,9 +507,10 @@ Migration call verifies:
 - **Receipt size + packing**: finalize byte→field packing helper shared across sender/recipient.
 - **Finality tagging**: decide checkpoint source-of-truth and reorg rollback strategy for the local
   DB.
-- **Migration: unclaimed/stolen deposits**: define how unclaimed/stolen L1 deposits are represented
-  and credited for migration snapshots (e.g. “deposit receipt seen but not yet claimed into L2
-  notes”).
+- **Migration: deposit crediting**: finalize how L1 deposits are credited for migration snapshots:
+  - claimed deposits (normal path)
+  - unclaimed/stolen deposits (e.g. deposit event exists but L2 claim was stolen/redirected under a
+    soundness bug)
 - **Enrollment root persistence**: define DB strategy for enrollment Merkle tree/root history (e.g.
   onchain state + local cache + Pinata/IPFS as a backup availability layer for historical roots /
   tree snapshots).
