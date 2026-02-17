@@ -6,6 +6,8 @@ interface PaylinkData {
   timestamp: number
 }
 
+// This is simple MVP before we commit to a DB
+
 class PaylinkStore {
   private static paylinks: Map<string, PaylinkData> = new Map()
   private static dataDir = path.join(process.cwd(), "data")
@@ -22,10 +24,7 @@ class PaylinkStore {
       paylinkData[hash] = data
     }
 
-    fs.writeFileSync(
-      this.dataFile,
-      JSON.stringify(paylinkData, null, 2),
-    )
+    fs.writeFileSync(this.dataFile, JSON.stringify(paylinkData, null, 2))
 
     console.log("Paylink data saved to disk")
   }
@@ -106,28 +105,6 @@ class PaylinkStore {
     if (fs.existsSync(this.dataFile)) {
       fs.unlinkSync(this.dataFile)
     }
-  }
-
-  // Optional: Clean up old paylinks (e.g., older than 30 days)
-  static cleanupOldPaylinks(maxAgeMs: number = 30 * 24 * 60 * 60 * 1000): number {
-    this.ensureInitialized()
-
-    const now = Date.now()
-    let deletedCount = 0
-
-    for (const [hash, data] of this.paylinks.entries()) {
-      if (now - data.timestamp > maxAgeMs) {
-        this.paylinks.delete(hash)
-        deletedCount++
-      }
-    }
-
-    if (deletedCount > 0) {
-      console.log(`Cleaned up ${deletedCount} old paylinks`)
-      this.saveToDisk()
-    }
-
-    return deletedCount
   }
 }
 

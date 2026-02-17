@@ -144,65 +144,6 @@ describe("PaylinkStore", () => {
     })
   })
 
-  describe("cleanupOldPaylinks", () => {
-    it("should not delete recent paylinks", () => {
-      const hash = "recentHash"
-      const data = "recentData"
-
-      PaylinkStore.storePaylink(hash, data)
-
-      // Cleanup with 1 hour max age
-      const deleted = PaylinkStore.cleanupOldPaylinks(60 * 60 * 1000)
-
-      expect(deleted).toBe(0)
-      expect(PaylinkStore.hasPaylink(hash)).toBe(true)
-    })
-
-    it("should delete old paylinks", async () => {
-      const hash = "oldHash"
-      const data = "oldData"
-
-      PaylinkStore.storePaylink(hash, data)
-
-      // Wait a short time
-      await new Promise((resolve) => setTimeout(resolve, 100))
-
-      // Cleanup with very short max age (10ms)
-      const deleted = PaylinkStore.cleanupOldPaylinks(10)
-
-      expect(deleted).toBeGreaterThanOrEqual(1)
-      expect(PaylinkStore.hasPaylink(hash)).toBe(false)
-    })
-
-    it("should return 0 when no old paylinks exist", () => {
-      const hash = "newHash"
-      PaylinkStore.storePaylink(hash, "newData")
-
-      const deleted = PaylinkStore.cleanupOldPaylinks(60 * 60 * 1000)
-
-      expect(deleted).toBe(0)
-    })
-
-    it("should selectively delete only old paylinks", async () => {
-      const oldHash = "oldHash"
-      const newHash = "newHash"
-
-      PaylinkStore.storePaylink(oldHash, "oldData")
-
-      // Wait
-      await new Promise((resolve) => setTimeout(resolve, 100))
-
-      PaylinkStore.storePaylink(newHash, "newData")
-
-      // Cleanup with 50ms max age
-      const deleted = PaylinkStore.cleanupOldPaylinks(50)
-
-      expect(deleted).toBeGreaterThanOrEqual(1)
-      expect(PaylinkStore.hasPaylink(oldHash)).toBe(false)
-      expect(PaylinkStore.hasPaylink(newHash)).toBe(true)
-    })
-  })
-
   describe("Data persistence", () => {
     it("should handle storing large amounts of data", () => {
       const hash = "largeDataHash"
