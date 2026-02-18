@@ -201,6 +201,8 @@ pub contract ObsidionTokenBridge {
         token: AztecAddress,
         portal: EthAddress,
         l1_chain_id: Field,
+        // this recipinet address kinda acts as secret only known by relayer and user, 
+        // making it harder for attacker to compute correct content hash
         recipient: AztecAddress,
         amount: u128,
         derivation_index: u64,

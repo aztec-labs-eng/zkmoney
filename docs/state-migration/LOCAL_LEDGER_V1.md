@@ -2,6 +2,28 @@
 
 Last updated: 2026-02-17
 
+## Abstract (whitepaper-style)
+
+This document specifies Obsidion’s “local provenance + enrollment” model for deciding which L2 notes
+are **authoritative** (withdrawable/migratable) under the assumption that the current rollup could
+suffer a catastrophic soundness bug. Compared to earlier proposals that (a) attempted to generate an
+App Attest artifact for every note/nullifier transition and (b) relied on an offchain websocket
+channel to deliver per-note attestations after inclusion metadata was known, v1 moves to a simpler
+and more operationally controllable design: Apple attestation is verified **once** during onboarding
+via an admin-gated L1 `enrollUser(...)`, which registers a `user_id` in both an onchain mapping and
+a Merkle root (for snapshot migration); thereafter, all user actions are authorized using
+**assertions only** (P-256/SHA-256) and a local ledger that credits value only when it has
+verifiable provenance. Deposits become creditable only after the recipient app binds an assertion to
+the claimed L2 note and an L1 deposit event (trusted RPC), and transfers become creditable only when
+the recipient can join an incoming note to an encrypted onchain receipt log containing a sender
+assertion and an enrollment check (trusted RPC). To make receipt binding deterministic without
+waiting for inclusion-time identifiers, receipts are joined to notes via the **inner note hash**,
+which requires a small fork to allow caller-provided note randomness so the sender can precompute
+the note hash prior to emitting the receipt log. The net effect is that “toxic” notes created by
+rogue clients under an L2 bug are spendable on L2 but not recognized as authoritative by Obsidion,
+while L1 withdraw/migrate remain cheap (assertion + enrollment) and subject to admin
+revocation/expiry/rotation controls.
+
 > **Intent**: restart from scratch with updated assumptions (supersedes the earlier design sketches
 > in `LOCAL_BALANCE_DB.md` and the older enrollment shape in `TOKEN_MIIGRATION.md`).
 >
@@ -85,8 +107,9 @@ Rationale:
 
 `enrollUser(...)` is called by an admin/relayer during onboarding. It:
 
-- verifies Apple App Attest **attestation** (P-384 chain + app id binding) _onchain_ (or via a
-  succinct proof)
+- verifies Apple App Attest **attestation** (both P-384 signature steps: root→intermediate
+  P-384/SHA-384 and intermediate→attestation cert P-384/SHA-256, plus app id binding) via succinct
+  proof(s) (Groth16)
 - records the user as enrolled in two redundant forms:
   1. **Mapping**: `enrolled[user_id] = true`
   2. **Merkle accumulator root**: `enrolledRoot` updated to include leaf = `user_id`
@@ -126,8 +149,8 @@ provider; apps should use trusted endpoints with failover.
 Because v1 amortizes Apple attestation verification into a one-time enrollment, the main residual
 risk is:
 
-- a device that becomes compromised/jailbroken **after** enrollment may still be able to generate new
-  **assertions** under the previously enrolled Secure Enclave P-256 key.
+- a device that becomes compromised/jailbroken **after** enrollment may still be able to generate
+  new **assertions** under the previously enrolled Secure Enclave P-256 key.
 
 Admin-managed enrollment gives us strong operational controls to reduce this risk:
 
@@ -150,20 +173,20 @@ rather than “full attestation on every withdrawal”.
 
 In the current v1 definition:
 
-\[
-\texttt{user\_id} := \texttt{Poseidon2Sep}(\texttt{p256\_pubkey\_hash\_field},\ \texttt{tpk\_m\_hash},\ \texttt{SEP\_USER\_ID})
-\]
+\[ \texttt{user_id} := \texttt{Poseidon2Sep}(\texttt{p256_pubkey_hash_field},\ \texttt{tpk_m_hash},\
+\texttt{SEP_USER_ID}) \]
 
 …rotating the device P-256 key changes `p256_pubkey_hash_field`, hence produces a **new `user_id`**.
 
 This is acceptable in v1, but the protocol/docs must be clear about what is “stable identity”:
 
 - `tpk_m_hash` is the stable Aztec identity material (rollup-independent).
-- `user_id` is a *device-key-bound enrollment identifier* that may rotate over time.
+- `user_id` is a _device-key-bound enrollment identifier_ that may rotate over time.
 
 If we later want multi-device support and/or seamless rotations without changing “who the user is”,
-we can introduce a stable `account_id := tpk_m_hash` and treat `user_id`s as active device enrollments
-under that account. (Out of scope for v1 implementation; document as a possible v2 upgrade.)
+we can introduce a stable `account_id := tpk_m_hash` and treat `user_id`s as active device
+enrollments under that account. (Out of scope for v1 implementation; document as a possible v2
+upgrade.)
 
 ---
 
@@ -200,9 +223,9 @@ Exact byte encodings must be frozen and shared across TS/Noir/Solidity.
 L1 deposits are intended to feel like sending funds to an EOA (e.g. USDC), so we do **not** require
 any App Attest material at **deposit time** on L1.
 
-However, once a deposit is claimed onto L2 (e.g. via a `mint_to_private` / claim path), the resulting
-L2 note must not automatically be treated as “authoritative/creditable” under a catastrophic L2
-soundness failure.
+However, once a deposit is claimed onto L2 (e.g. via a `mint_to_private` / claim path), the
+resulting L2 note must not automatically be treated as “authoritative/creditable” under a
+catastrophic L2 soundness failure.
 
 **v1 rule**: a deposit-derived L2 note becomes **creditable** only after the recipient app:
 
@@ -223,10 +246,11 @@ Mitigation and operational expectation in v1:
 
 - **No incentive**: redirected/attacker-claimed notes are not creditable because the legitimate user
   will not generate a matching deposit-claim assertion for them.
-- **Temporary loss model**: a soundness bug implies the rollup is compromised; we expect a new rollup
-  + migration epoch soon. We may support a **special migration crediting mechanism** that re-credits
-  users based on the L1 deposit event history (again via trusted RPC), even if the claimed balance
-  was stolen/redirected on the old rollup. (Exact mechanism TBD.)
+- **Temporary loss model**: a soundness bug implies the rollup is compromised; we expect a new
+  rollup
+  - migration epoch soon. We may support a **special migration crediting mechanism** that re-credits
+    users based on the L1 deposit event history (again via trusted RPC), even if the claimed balance
+    was stolen/redirected on the old rollup. (Exact mechanism TBD.)
 
 #### Note on “attestation chain”
 

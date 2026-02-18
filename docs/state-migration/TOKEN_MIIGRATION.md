@@ -1,11 +1,12 @@
-# Token Migration (App Attest–Gated): flow-first edition
+# Token Migration (Enrollment + Assertion-Only): flow-first edition
 
 > **Scope**: token migration for **USDC on L1 → AztecUSDC on Aztec L2** when the rollup is
 > redeployed (Aztec Alpha: **fresh rollup deployments**, new genesis / new contract instances / new
 > addresses).
 >
-> This document is a **re-ordered** (flow-first) presentation of the same design described in
-> `TOKEN_MIGRATION.md`. It aims to be easier to read while keeping the same level of detail.
+> This document describes the migration **timeline + finality discipline + L1 portal safety model**.
+> The updated local-ledger / enrollment / receipt protocol is specified in `LOCAL_LEDGER_V1.md` and
+> should be treated as the source of truth for “what is creditable/authoritative”.
 
 ---
 
@@ -16,7 +17,7 @@
 - [3. Finality + reorg background (why it matters)](#3-finality--reorg-background-why-it-matters)
 - [4. Snapshot, freezes, and what gets honored](#4-snapshot-freezes-and-what-gets-honored)
 - [5. Local accounting recommendation: spendable vs migratable balances](#5-local-accounting-recommendation-spendable-vs-migratable-balances)
-- [6. Attestations: “balance as-of migration snapshot `S`”](#6-attestations-balance-as-of-migration-snapshot-s)
+- [6. Assertions: “balance as-of migration snapshot `S`”](#6-assertions-balance-as-of-migration-snapshot-s)
 - [7. Practical migration snapshot representation: checkpoint numbers](#7-practical-migration-snapshot-representation-checkpoint-numbers)
 - [8. Design principles](#8-design-principles)
 - [9. Security modes and what we trust (withdraw vs migrate)](#9-security-modes-and-what-we-trust-withdraw-vs-migrate)
@@ -43,8 +44,8 @@ We want a migration that solves the three big constraints:
 - **Privacy**: balance accounting stays **local** on the device; migration does not require any
   third party learning balances or maintaining a balance ledger.
 - **Security**: the migration should be resistant to plausible failure modes during Aztec Alpha,
-  especially **soundness bugs**, by only honoring what the genuine app attests to via **App Attest**
-  over an authoritative local ledger.
+  especially **soundness bugs**, by only honoring what the genuine app/device **authorizes via App
+  Attest assertions under enrolled keys** over an authoritative local ledger.
 
 Migration-specific hazards the solution must handle:
 
@@ -365,11 +366,17 @@ Default operational goal: deposits are claimed promptly so users see their balan
 Migration-window nuance: inbox messages are rollup-specific; portal reconfiguration at `t4` can
 strand **unclaimed** deposit messages on the old rollup.
 
-To make this robust:
+To make this robust, v1 distinguishes **spendable (UX)** from **authoritative/creditable** deposit
+value (see `LOCAL_LEDGER_V1.md`):
 
 - in **normal operation**, the local DB should credit deposits when the device can observe/decrypt
   the corresponding incoming L2 note (i.e. the relayer-submitted claim succeeded and the note is
-  visible to the device’s PXE)
+  visible to the device’s PXE) — this drives the **UX/spendable** balance
+- the deposit-derived note becomes **authoritative/creditable** only once the recipient app:
+  - verifies the corresponding **L1 deposit event** (trusted RPC), and
+  - generates an App Attest **assertion** binding the claimed L2 note (at minimum its inner note
+    hash) to the L1 deposit reference, and
+  - records this provenance in the local DB
 - default prevention is the pre-`t0` **deposit freeze** at `t-1`
 - our relayer strives to drain all unclaimed deposits before `S`
 - as a fallback for safety, the local DB may treat an **L1-final portal deposit receipt** (e.g.
@@ -394,7 +401,7 @@ balance/history views by default (diagnostic-only).
 
 ---
 
-## 6. Attestations: “balance as-of migration snapshot `S`”
+## 6. Assertions: “balance as-of migration snapshot `S`”
 
 ### 6.1 Where “App Attest signs balance as-of migration snapshot” fits
 
@@ -414,13 +421,14 @@ Key properties:
   prefix)
 - the app computes `amount` using only local accounting finalized up to `snapshot_S`, excluding
   post-snapshot activity
-- `migrate()` verifies the App Attest signatures over this message
+- `migrate()` verifies the App Attest **assertion** over this message (attestation was verified
+  earlier at enrollment time)
 
 This prevents re-issuing balances derived from non-final history.
 
 ---
 
-### 6.2 Snapshot-bound attestations + filtering at migration time
+### 6.2 Snapshot-bound assertions + filtering at migration time
 
 Working assumption: the app can observe L2-mined effects and keep a local DB, but only wants to
 **honor a prefix** of that DB during migration.
@@ -428,7 +436,7 @@ Working assumption: the app can observe L2-mined effects and keep a local DB, bu
 “Solution shape”:
 
 - pick migration snapshot checkpoint `S` treated as L1-final
-- bind attestation to `S` (don’t allow “balance = X” signatures without “as-of `S`”)
+- bind the assertion to `S` (don’t allow “balance = X” signatures without “as-of `S`”)
   - prevents replaying/combining post-snapshot activity into an “as-of snapshot” claim
 - at migration time compute `amount` only from locally recorded effects whose `checkpointNumber ≤ S`
   (ignore `checkpointNumber > S`)
@@ -508,24 +516,29 @@ checkpoint data.
 
 ### 8.1 Local App Attest accounting
 
-This design moves accounting to the **user’s device**:
+This design moves the “what is authoritative?” decision to the **user’s device**, via a local
+provenance DB:
 
-- the app maintains a **local balance DB** tracking amounts the user legitimately holds
-- on every L2 token operation (mint, transfer, receive), the local DB is updated
-- **App Attest guarantee**: the local DB on a genuine, uncompromised device reflects only legitimate
-  operations (no minting out of thin air, no double-spend records, no fabricated balance entries)
-- any deviation between local DB and on-chain notes (e.g. from soundness bugs the user didn’t
-  trigger) is **not app-attested** and therefore cannot be migrated
+- the app maintains a local ledger/provenance DB classifying notes as:
+  - **spendable (UX)**: notes the user can spend on L2 (PXE view), and
+  - **authoritative/creditable**: notes backed by verifiable provenance (deposit-claim assertions,
+    verified incoming receipts from enrolled senders, etc.)
+- App Attest is used in an **assertion-only** mode post-enrollment: the app/device produces signed
+  assertions over canonical payloads that bind credits/authorizations to concrete artifacts (e.g.
+  deposit claim refs, inner note hashes, snapshot `S`, withdraw payload).
+- Any deviation between “what the chain lets you do on L2” and “what Obsidion considers
+  authoritative” (e.g. notes fabricated via rogue clients under a soundness bug) is intentionally
+  excluded from migration/withdrawable balances.
 
-> The exact spec for local accounting is TBD. For the purpose of this doc, assume the local DB is a
-> faithful record of the user’s legitimate token history, enforced by App Attest.
+> The exact DB schema/state transitions are specified in `LOCAL_LEDGER_V1.md`. For this doc, assume
+> migration uses only **authoritative, L1-final** accounting as-of snapshot `S`.
 
 ### 8.2 No old state proofs
 
 `migrate()` does **not** verify anything against old rollup state trees. Instead:
 
 - local DB is the source of truth for “what I had on the old rollup”
-- App Attest vouches for integrity of that local DB
+- App Attest assertions + enrollment rules vouch for the provenance constraints applied by the app
 - this avoids dependence on old rollup data availability and expensive on-chain proof verification
 
 **Note**: Micheal thinks we should also rely on old rollup state, doing note
@@ -602,13 +615,14 @@ local-ledger constraints.
 #### Terminology (Apple App Attest)
 
 - **Attestation**: a one-time (or rare) artifact proving a freshly generated Secure Enclave key is
-  genuine and tied to our app (certificate-chain based; includes P-384/SHA-384 components).
+  genuine and tied to our app (certificate-chain based; P-384/SHA-384 at root level,
+  P-384/SHA-256 at intermediate level).
 - **Assertion**: a frequent per-request signature (P-256/SHA-256) under an already-attested key over
   a challenge/payload, with App Attest replay/counter properties.
 
 #### What needs to be proven on L1
 
-1. **Apple chain → intermediate cert validity (P-384/SHA-384)**  
+1. **Apple root → intermediate cert validity (P-384/SHA-384)**  
    Verified inside a succinct proof (e.g. Groth16) whose public inputs include:
 
    - Apple root public key (checked against an onchain constant / allowlist)
@@ -616,7 +630,8 @@ local-ledger constraints.
    - commitment to the intermediate certificate “to-be-signed” bytes (so the proof is bound to the
      actual certificate contents)
 
-2. **Intermediate cert → credential / key attestation (P-256/SHA-256)**  
+2. **Intermediate cert → credential / key attestation (P-384/SHA-256)**  
+   Also verified inside a succinct proof (Groth16), since the intermediate key is P-384.
    The intermediate public key is used to verify the signature over the credential certificate (or
    equivalent attestation statement) that commits to:
 
@@ -633,27 +648,31 @@ local-ledger constraints.
    - local-ledger snapshot binding (e.g. checkpoint S / snapshot id)
    - any additional fields needed to enforce “authoritative (L1-final) local-ledger balance”
 
-#### Registration to amortize expensive attestation checks (permissionless)
+#### Enrollment to amortize expensive attestation checks (admin-gated, v1)
 
-To avoid verifying the Apple P-384 chain on every withdrawal, the portal supports a one-time
-registration step:
+To avoid verifying the Apple P-384 chain (both root→intermediate and intermediate→attestation cert)
+on every withdrawal, v1 performs the expensive attestation verification only during onboarding:
 
-- **RegisterKey(attestationProof, attestationData)**:
-  - verifies the succinct proof for the Apple P-384 chain component
-  - verifies the P-256 signature(s) that bind the attestation to our app and to the Secure Enclave
-    P-256 public key
-  - records `keyHash = H(pubkey)` in an onchain registry (mapping or Merkle accumulator)
+- **enrollUser(attestationProof, attestationData, tpk_m, ...)** (admin/relayer):
+  - verifies both P-384 signature steps via succinct proof(s) (Groth16): root→intermediate
+    (P-384/SHA-384) and intermediate→attestation cert (P-384/SHA-256), extracting the Secure
+    Enclave P-256 public key that is bound to our app
+  - computes `user_id = H(p256_pubkey_hash_field, H(tpk_m))`
+  - records enrollment as:
+    - a mapping `enrolled[user_id] = true`, and
+    - a Merkle accumulator root `enrolledRoot` with leaf = `user_id` (for migration snapshots)
 
-Subsequent withdrawals use:
+Subsequent withdrawals use assertion-only verification:
 
-- **Withdraw(assertion, key, membershipProof?)**:
-  - proves the key is registered (mapping lookup or Merkle inclusion proof)
+- **Withdraw(assertion, user_id, ...)**:
+  - requires `enrolled[user_id] == true` (and optionally `enrolled_until` not expired)
   - verifies the App Attest assertion over the canonical withdrawal payload
+  - enforces portal replay protection (nonce/request id)
 
 Security note: registering once and asserting many times shifts the threat model to the security of
 the Secure Enclave key over time (e.g. device compromise/jailbreak enabling unauthorized assertion
-generation). This can be mitigated operationally via withdrawal limits, delays, expiry/rotation of
-registered keys, and revocation mechanisms.
+generation). This can be mitigated operationally via withdrawal limits, delays, **expiry/rotation**,
+and revocation mechanisms (see `LOCAL_LEDGER_V1.md` for recommended controls).
 
 ---
 
@@ -779,8 +798,9 @@ verify the Apple P-384 chain on L2.
 
 Instead:
 
-- **Enrollment time (L1)** verifies the Apple P-384 chain component via **Groth16** (cloud-proved)
-  and registers the device key in the portal’s enrolled set.
+- **Enrollment time (L1)** verifies both P-384 signature steps (root→intermediate P-384/SHA-384,
+  intermediate→attestation cert P-384/SHA-256) via **Groth16** (cloud-proved) and registers the
+  device key in the portal’s enrolled set.
 - **Migrate time (L2)** verifies:
   - the App Attest **assertion object** under the device P-256 key (structure + signature + replay
     rules),
@@ -949,12 +969,14 @@ Deposits: default claim UX + L1 receipt fallback (migration-window safety):
 Additional open questions:
 
 - what exactly is app-attested (note vs delta vs balance vs intent+receipt)?
-- attested incoming transfers: v0 uses encrypted Aztec private logs (`emit_private_log`) as the
-  sender→receiver delivery channel for per-transfer App Attest assertions, with replay protection by
-  `receipt_id` dedupe (see `LOCAL_BALANCE_DB.md` for the concrete receipt payload + packing limits)
+- attested incoming transfers: v1 uses encrypted Aztec private logs (`emit_private_log`) as the
+  sender→receiver delivery channel for per-transfer App Attest **assertions**, joined to incoming
+  notes via the **inner note hash** (requires a small `aztec-nr` fork to allow caller-provided note
+  randomness so the sender can precompute the inner note hash before emitting the receipt log)
 - how to reduce chance of local-accounting bugs (property tests, differential testing, invariants)
 
-See `LOCAL_BALANCE_DB.md` for the dedicated spec sketch of the local ledger and App Attest binding.
+See `LOCAL_LEDGER_V1.md` for the dedicated spec of local provenance rules, enrollment, and receipt
+formats.
 
 ### 14.3 Device loss / app reinstall recovery
 
