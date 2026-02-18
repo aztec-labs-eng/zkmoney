@@ -252,6 +252,102 @@ Mitigation and operational expectation in v1:
     users based on the L1 deposit event history (again via trusted RPC), even if the claimed balance
     was stolen/redirected on the old rollup. (Exact mechanism TBD.)
 
+#### Soundness-bug risk: front-running L2 deposit claim
+
+An attacker who observes a pending L1→L2 deposit message might try to **front-run** the legitimate
+claim and redirect the minted note to themselves.
+
+Why this is hard (even under a soundness bug):
+
+- `consume_l1_to_l2_message` verifies a Merkle inclusion proof against the L1→L2 message tree and
+  checks that the resulting nullifier has not been emitted. The nullifier is computed as:
+
+  \[ \texttt{nullifier} = \texttt{Poseidon2}(\texttt{message\_hash},\ \texttt{secret}) \]
+
+  where `message_hash` commits to `content_hash`, which in turn commits to `recipientHash`.
+- In Obsidion’s current NO_SECRET design, `secret = 0` (publicly known), so the security of the
+  content hash binding rests on the recipient’s Aztec address being unknown to the attacker. The
+  Aztec address acts as a **weak secret** — see the hardening recommendation below.
+- If the attacker does not know the recipient address, they cannot construct the correct
+  `recipientHash`, and therefore cannot produce a matching `content_hash`. The claim will revert
+  with a message hash mismatch.
+- If the attacker somehow bypasses the Merkle inclusion check via a soundness bug and claims with a
+  wrong content hash / different nullifier, the original message is **not consumed** — the
+  legitimate user can still claim it later with the correct parameters.
+- The attacker ends up with a note that is not creditable by any enrolled Obsidion user’s local DB
+  (no legitimate user will produce a deposit-claim assertion for it).
+
+**Conclusion**: front-running a deposit claim to redirect funds is not a practical attack vector
+under the current design, even assuming a soundness bug that bypasses Merkle checks.
+
+#### Soundness-bug risk: double-claiming L1 deposit (infinite claim)
+
+A more concerning scenario is **double-claiming**: a single L1 deposit being consumed multiple times
+on L2, producing duplicate notes.
+
+How this could happen:
+
+- Under a soundness bug, `consume_l1_to_l2_message` might be tricked into accepting a message while
+  emitting a **different nullifier** than the canonical one. Since the nullifier set is what prevents
+  double-consumption, emitting a non-canonical nullifier would allow the same message to be consumed
+  again.
+- However, the claim path (`claim_private`) includes a public execution phase
+  (`consume_l1_to_l2_message` runs in public context for the sequencer to verify). The sequencer
+  executes the public call and can observe whether the nullifier derivation is correct.
+- Tricking the system into producing a wrong nullifier while still passing all checks therefore
+  requires **sequencer collusion** (the sequencer would need to generate a proof for a state
+  transition it knows is invalid).
+
+**Threat model exclusion (v1)**: we explicitly exclude soundness-failure attack scenarios that
+require sequencer collusion. If a sequencer participates in such an attack, it would be flagged as
+malicious (public execution is observable), the chain would fork, and the sequencer would be
+slashed/removed.
+
+**Local DB defense (critical invariant)**: even if double-claiming somehow occurred, the local
+ledger MUST NOT credit the same L1 deposit twice:
+
+- The local DB MUST deduplicate deposit credits by a **unique L1 deposit event identifier**:
+  `(l1_tx_hash, log_index)`.
+- Multiple L2 notes referencing the same L1 deposit event are treated as a single credit; only the
+  first verified binding is honored.
+- This ensures that a malicious Obsidion user (or an attacker exploiting a bug) cannot inflate
+  their authoritative balance by claiming the same deposit multiple times.
+
+**Implementation requirement**: the `LedgerEntry` for deposits (§8.1) must store `(l1_tx_hash,
+log_index)` and enforce uniqueness on this key. The deposit-claim assertion (§5.0) must bind to the
+L1 deposit event identifier so the local DB can deduplicate deterministically.
+
+#### Claim secret hardening: recipient address is a weak secret (v1 recommendation)
+
+The current NO_SECRET design (`CONSTANT_SECRET = 0`) relies on the recipient’s Aztec address being
+unknown to the attacker as the de facto “secret” that prevents front-running. While Aztec addresses
+are not publicly broadcast, they are a **weak secret**:
+
+- the address may leak through metadata, social channels, or application-level patterns
+- in a multi-user scenario, an attacker who has previously interacted with the recipient may already
+  know their address
+- the address is deterministic from the user’s key material, so any key leak transitively leaks the
+  address
+
+**v1 recommendation**: re-introduce a proper claim secret to harden the deposit claim path:
+
+- at deposit time (L1), the relayer/app computes a random `claim_secret` and stores
+  `secret_hash = H(claim_secret)` in the L1→L2 message
+- the `claim_secret` is shared only with the intended recipient (e.g. via encrypted channel or
+  pre-shared during deposit initiation)
+- at claim time (L2), the claimer must provide `claim_secret` to `consume_l1_to_l2_message`, which
+  verifies `H(claim_secret) == secret_hash` from the message
+- the nullifier then commits to the secret: `nullifier = H(message_hash, claim_secret)`, making it
+  infeasible for anyone who doesn’t know the secret to produce the correct nullifier
+
+This adds a proper cryptographic binding on top of the content-hash check, making front-running
+infeasible regardless of address leakage. The local DB dedupe-by-L1-event-identifier invariant
+remains the defense against double-claiming.
+
+**Implementation note**: the claim secret can be derived deterministically from user key material +
+deposit parameters (e.g. `claim_secret = H(user_secret_key, l1_tx_hash, log_index)`) so it does not
+need to be stored separately — only the derivation path needs to be known.
+
 #### Note on “attestation chain”
 
 Some older discussions described “starting an attestation chain” at deposit claim time. In v1, the
@@ -498,12 +594,19 @@ Persist enough to recompute balances deterministically and explain decisions:
   - `checkpoint_number` (or temporary `block_number` mapping)
   - `finality_status` ∈ {l2_mined, l1_final}
   - `tx_hash` (L2) and/or `(l1_tx_hash, log_index)` for deposits/withdraws
+  - `l1_deposit_event_id: (l1_tx_hash, log_index)` — **unique key for deposit entries**; used to
+    deduplicate deposit credits (see §5.0 double-claim analysis)
   - `counterparty_user_id` (for transfers)
   - `note_hash_inner` (for incoming/outgoing transfer tracking)
-  - `receipt_id` (if used; dedupe key)
+  - `receipt_id` (if used; dedupe key for transfer receipts)
 
 Additionally store a receipt table keyed by `receipt_id` (or `note_hash_inner`) containing the
 verified receipt payload and verification status.
+
+**Deposit uniqueness invariant**: the local DB MUST enforce that at most **one** creditable
+`LedgerEntry` of type `deposit` exists per unique `l1_deposit_event_id`. If a second L2 note is
+observed referencing the same L1 deposit event (e.g. due to a double-claim bug), it is ignored for
+authoritative balance purposes.
 
 ### 8.2 Derived balances
 
@@ -534,10 +637,16 @@ Sender-side policy for issuing receipts:
 
 Authoritative balance increases only due to:
 
-- **L1 deposits** (verifiable receipts)
+- **L1 deposits** (verifiable L1 deposit event via trusted RPC + deposit-claim assertion),
+  **deduplicated by `l1_deposit_event_id = (l1_tx_hash, log_index)`**
 - **Authenticated incoming transfers** (receipt verified + sender enrolled + note join)
 
 All other observed notes are excluded from authoritative crediting by default.
+
+Deposit dedupe rule: even if multiple L2 notes can be linked to the same L1 deposit event (e.g. via
+a double-claim under a soundness bug), only the **first** verified deposit-claim binding is honored.
+Subsequent claims against the same `l1_deposit_event_id` are silently dropped from authoritative
+accounting.
 
 ---
 

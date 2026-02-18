@@ -384,8 +384,11 @@ value (see `LOCAL_LEDGER_V1.md`):
   the portal, so deposits can still be included in “as-of snapshot `S`” accounting even if a claim
   did not complete before portal reconfiguration
 
-Implementation note: do this idempotently by tracking unique receipt ids (so the design does not
-require a global “claimed vs unclaimed” boolean).
+Implementation note: deduplicate deposit credits by tracking the **unique L1 deposit event
+identifier `(l1_tx_hash, log_index)`** — this is the canonical key that prevents the same deposit
+from being credited more than once in the local DB, even if multiple L2 claim notes exist (e.g. due
+to a double-claim under a soundness bug). See `LOCAL_LEDGER_V1.md` §5.0 and §8.3 for the full
+double-claim analysis and the deposit uniqueness invariant.
 
 ### 5.3 Incoming transfer UX policy (matched-only visibility)
 

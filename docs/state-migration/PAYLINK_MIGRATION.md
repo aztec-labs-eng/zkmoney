@@ -216,9 +216,9 @@ trustworthy), this is not viable for v1.
 > migratable balance alongside their normal authoritative balance. No escrow contracts are
 > re-deployed, no links are updated, no storage proofs are needed. Outstanding links stop working
 > after migration — the sender gets their funds back and can re-send on the new rollup if they want.
-> It's ugly (recipients lose their pending links), but there is **no loss of funds**, it fits cleanly
-> into the existing token migration + local ledger model, and it doesn't require trusting old rollup
-> state.
+> It's ugly (recipients lose their pending links), but there is **no loss of funds**, it fits
+> cleanly into the existing token migration + local ledger model, and it doesn't require trusting
+> old rollup state.
 
 The core insight: **don't migrate the escrow mechanism — migrate the token accounting.**
 
@@ -259,14 +259,14 @@ balance. The full stack of checks before crediting an unclaimed paylink back to 
 1. **Mined in proven prefix**: the `constructor()` transaction must be mined at checkpoint ≤ S. The
    sender's local DB records `tx_hash` and `checkpoint_number` at creation time.
 2. **Authoritative creation**: the `paylink_fund` ledger entry must be backed by an App Attest
-   assertion generated at `constructor()` time (see §3.3). This assertion binds `(amount,
-   commitment_hash, escrow_contract_address, ...)` to an enrolled device key. If the entry isn't
-   authoritative, the unclaimed amount is not recoverable.
-3. **Sender identity match**: the paylink note stores `sender_hash = Poseidon2([sender.to_field()])`.
-   The sender can prove they created the paylink by demonstrating knowledge of the preimage (their
-   old-rollup address). The sender's local DB must store the mapping between their old-rollup address
-   and their stable identity (`tpk_m_hash`) to tie the paylink creation back to their enrolled
-   `user_id`.
+   assertion generated at `constructor()` time (see §3.3). This assertion binds
+   `(amount, commitment_hash, escrow_contract_address, ...)` to an enrolled device key. If the entry
+   isn't authoritative, the unclaimed amount is not recoverable.
+3. **Sender identity match**: the paylink note stores
+   `sender_hash = Poseidon2([sender.to_field()])`. The sender can prove they created the paylink by
+   demonstrating knowledge of the preimage (their old-rollup address). The sender's local DB must
+   store the mapping between their old-rollup address and their stable identity (`tpk_m_hash`) to
+   tie the paylink creation back to their enrolled `user_id`.
 4. **Not nullified**: the paylink note's nullifier does NOT exist in the nullifier tree at
    checkpoint ≤ S (unclaimed check from §3.1).
 
@@ -397,7 +397,8 @@ These are not blockers for the compromise path but need resolution before implem
   (not the Obsidion app), the claim is valid on L2 but the recipient has no local ledger entry. This
   is fine — the sender sees "claimed" and doesn't include it in migration. The recipient's
   non-authoritative note is their problem (same policy as for normal transfers from non-Obsidion
-  senders).
+  senders). => This leads to loss of funds for sure, but the probablity of this happening is low, as
+  So we can live with it.
 
 ---
 
