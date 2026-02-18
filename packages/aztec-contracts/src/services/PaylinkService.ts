@@ -426,48 +426,6 @@ export class PaylinkService extends ServiceBase {
     return leafIndex?.data !== undefined // true = claimed, false = available
   }
 
-  /**
-   * Register a paylink contract instance using initHash and classID
-   * This works for both deployed and non-deployed contracts
-   *
-   * @param secret - The contract secret (Fr)
-   * @param initHash - The initialization hash (Fr)
-   * @param classID - The contract class ID (Fr)
-   * @param artifact - The contract artifact
-   * @returns Promise resolving to the contract address
-   */
-  public async registerPaylinkContract(
-    secret: Fr,
-    initHash: Fr,
-    artifact: ContractArtifact,
-  ): Promise<AztecAddress> {
-    // Derive public keys from secret
-    const publicKeys = (await deriveKeys(secret)).publicKeys
-    const classID = (await getContractClassFromArtifact(artifact)).id // TODO: can hard code this is probs inefficient
-
-    // Manually construct the contract instance
-    const preInstance: ContractInstance = {
-      currentContractClassId: classID,
-      originalContractClassId: classID,
-      initializationHash: initHash,
-      publicKeys: publicKeys,
-      salt: new Fr(0n),
-      deployer: AztecAddress.ZERO,
-      version: 1,
-    }
-    const address = await computeContractAddressFromInstance(preInstance)
-
-    const instance: ContractInstanceWithAddress = {
-      ...preInstance,
-      address: address,
-    }
-
-    // Register contract with PXE
-    await this.wallet.registerContract(instance, artifact, secret)
-
-    return instance.address
-  }
-
   public async consumeNote(
     escrowContract: ContractBase,
     ciphertext: Fr[],

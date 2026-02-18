@@ -22,7 +22,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { bundleNameProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
+import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 
 describe("ZKP Name Paylink Service", () => {
   let wallet: ObsidionWalletTest
@@ -45,6 +45,7 @@ describe("ZKP Name Paylink Service", () => {
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
+  let commitment: FieldLike
 
   beforeAll(async () => {
     const {
@@ -108,20 +109,11 @@ describe("ZKP Name Paylink Service", () => {
 
   it("computes the name commitment hash", async () => {
     const input = { firstName: "John", lastName: "Smith" }
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.zkpEscrow,
-      input,
-    )
+    commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input)
     expect(commitment).toBeDefined()
   })
 
   it("creates the paylink contract", async () => {
-    const input = { firstName: "John", lastName: "Smith" }
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.zkpEscrow,
-      input,
-    )
-
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -190,5 +182,18 @@ describe("ZKP Name Paylink Service", () => {
 
     console.log("claimResult: ", claimResult)
     expect(claimResult).toBeDefined()
+  })
+
+  // IDEA, if you prove it has been claimed, we can remove the paylink from the db.
+  it("checks if the paylink is claimed", async () => {
+    const paylinkType = DEFAULT_CONTRACTS.zkpEscrow
+    const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
+      paylinkType,
+      decryptedParams.initHash,
+      decryptedParams.secret,
+      new TxHash(Fr.fromString(decryptedParams.txHash)),
+    )
+    console.log("isClaimed: ", isClaimed)
+    expect(isClaimed).toBe(true)
   })
 })

@@ -1,4 +1,4 @@
-import { beforeAll, it, describe, expect, afterAll } from "vitest"
+import { beforeAll, it, describe, expect } from "vitest"
 import {
   DEFAULT_ACCOUNT_INDEX,
   RECEIVER_ACCOUNT_INDEX,
@@ -9,12 +9,9 @@ import {
 } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import {
-  bytesToFields,
   ContractService,
   DEFAULT_CONTRACTS,
-  EMAIL_LEN,
   ObsidionWalletTest,
-  stringToFixedByteArray,
   TokenService,
   Visibility,
 } from "../../src"
@@ -23,13 +20,12 @@ import { attestation2 } from "../payToEmail/twitterTLSFixture"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { PaylinkStorageClient } from "../../src/services/PaylinkStorageClient"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AttestationFile } from "../../src/twitter/att_verifier_parsing/src"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
+import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 
 describe("e2e Twitter ZK TLS", () => {
   let wallet: ObsidionWalletTest
@@ -51,6 +47,7 @@ describe("e2e Twitter ZK TLS", () => {
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
+  let commitment: FieldLike
 
   beforeAll(async () => {
     const {
@@ -113,19 +110,11 @@ describe("e2e Twitter ZK TLS", () => {
     // TODO: depending on the paylink type, we will need to deal with
     // the input param differently for the paylink type
     const input = { username: "niallinio" }
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.twitterTLS,
-      input,
-    )
+    commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input)
     expect(commitment).toBeDefined()
   })
 
   it("creates the paylink contract", async () => {
-    const input = { username: "niallinio" }
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.twitterTLS,
-      input,
-    )
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,

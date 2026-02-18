@@ -27,7 +27,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
+import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 
 describe("e2e Email Paylink Service", () => {
   let wallet: ObsidionWalletTest
@@ -49,6 +49,7 @@ describe("e2e Email Paylink Service", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let jwt: string
+  let commitment: FieldLike
 
   const recipientEmail = "johnny@obsidion.xyz"
 
@@ -132,20 +133,11 @@ describe("e2e Email Paylink Service", () => {
 
   it("computes the email commitment hash", async () => {
     const input = { email: recipientEmail }
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.sendToEmail,
-      input,
-    )
+    commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input)
     expect(commitment).toBeDefined()
   })
 
   it("creates the paylink contract", async () => {
-    const input = { email: recipientEmail }
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.sendToEmail,
-      input,
-    )
-
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
