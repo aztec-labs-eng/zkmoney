@@ -479,7 +479,6 @@ export function bytesToFields(bytes: Uint8Array): bigint[] {
 
 export function processAud(aud: string): `0x${string}` {
   const audBytes = stringToFixedByteArray(aud, JWT_AUD_MAX_LEN)
-  console.log("audBytes", aud + " " + audBytes)
   const audFields = bytesToFields(audBytes)
   const audHash = poseidon2Hash(audFields)
   return ("0x" + audHash.toString(16).padStart(64, "0")) as `0x${string}`

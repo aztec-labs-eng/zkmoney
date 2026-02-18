@@ -109,9 +109,6 @@ export class EmailRegistryService extends ServiceContractBase {
     const initFn = async () => {
       console.log("calling add_email...")
       const interaction = emailRegistry.methods.add_email(encodeJwtInput(input))
-      // simulate the interaction
-      const result = await interaction.simulate({ from: account.getAddress() })
-      console.log("result", result)
       return { interaction, email }
     }
 
@@ -273,8 +270,6 @@ export class EmailRegistryService extends ServiceContractBase {
   public async updateContractJWK_ID(init?: boolean, options?: MethodOptions) {
     console.log("updateContractJWK_ID...")
     const hashFields = await this.fetchPublicKeys()
-    console.log("our jwk id is 0x200629db1f214643224169bacb89e993e6315d8e1d1b98ef06b736b88d702cdd")
-    console.log("hashFields", hashFields)
     const emailRegistry = await this.getEmailRegistryContract()
 
     const deployer = this.getDeployer()

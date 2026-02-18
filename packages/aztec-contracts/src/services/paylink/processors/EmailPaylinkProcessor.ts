@@ -10,6 +10,7 @@ import {
   EncodedJwtInput,
   encodeJwtInput,
   prepareJwtFromGoogle,
+  prepareJwtFromApple,
 } from "../../../email/utils.js"
 import { PublicKeyRegistry } from "../../../email/PublicKeyRegistry.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
@@ -77,12 +78,31 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Parse raw JWT string and encode into EncodedJwtInput for the contract.
-   * @param proof - Raw JWT string from Google
+   * Parse JWT and encode into EncodedJwtInput for the contract.
+   * Supports Google (plain string or provider: 'google') and Apple (provider: 'apple' with authorizationCode).
+   * @param proof - Raw JWT string (treated as Google), GoogleEmailClaimInput, or AppleEmailClaimInput
    */
   async prepareClaimInputs(proof: ClaimInput): Promise<EncodedJwtInput> {
     const publicKeyRegistry = new PublicKeyRegistry()
-    const { input } = await prepareJwtFromGoogle(proof as EmailClaimInput, publicKeyRegistry)
-    return encodeJwtInput(input)
+    const claimInput = proof as EmailClaimInput
+
+    let result: Awaited<ReturnType<typeof prepareJwtFromGoogle>>
+
+    if (typeof claimInput === "string" || claimInput.provider === "google") {
+      const jwt = typeof claimInput === "string" ? claimInput : claimInput.jwt
+      result = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+    } else if (claimInput.provider === "apple") {
+      result = await prepareJwtFromApple(
+        claimInput.authorizationCode,
+        claimInput.jwt,
+        publicKeyRegistry,
+      )
+    } else {
+      throw new Error(
+        `Invalid email claim input: expected string, { provider: 'google', jwt } or { provider: 'apple', jwt, authorizationCode }`,
+      )
+    }
+
+    return encodeJwtInput(result.input)
   }
 }

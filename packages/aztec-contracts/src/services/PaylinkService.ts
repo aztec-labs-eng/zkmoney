@@ -431,11 +431,9 @@ export class PaylinkService extends ServiceBase {
     ciphertext: Fr[],
     txHash: TxHash,
   ): Promise<void> {
-    if (!this.txEffect) {
-      const indexTxEffect = await this.wallet.node.getTxEffect(txHash)
-      assert(indexTxEffect, "No tx effect data found")
-      this.txEffect = indexTxEffect.data
-    }
+    const indexTxEffect = await this.wallet.node.getTxEffect(txHash)
+    assert(indexTxEffect, "No tx effect data found")
+    this.txEffect = indexTxEffect.data
     const messageContext = MessageContext.fromTxEffectAndRecipient(
       this.txEffect,
       escrowContract.address,

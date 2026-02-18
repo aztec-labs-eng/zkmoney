@@ -16,6 +16,8 @@ export type {
   TwitterCommitmentInput,
   ClaimInput,
   EmailClaimInput,
+  GoogleEmailClaimInput,
+  AppleEmailClaimInput,
   NameClaimInput,
   TwitterClaimInput,
   BaseClaimInput,
