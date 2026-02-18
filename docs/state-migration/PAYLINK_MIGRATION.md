@@ -251,6 +251,43 @@ The sender's local DB tracks each paylink creation. To determine "unclaimed at S
   neither claimed nor refunded → it's unclaimed.
 - The sender includes the unclaimed amount in their authoritative migratable balance.
 
+### 3.1.1 Preventing unauthorized recovery of unclaimed funds
+
+Without verification, anyone could claim "I created that paylink" and inflate their migratable
+balance. The full stack of checks before crediting an unclaimed paylink back to the sender:
+
+1. **Mined in proven prefix**: the `constructor()` transaction must be mined at checkpoint ≤ S. The
+   sender's local DB records `tx_hash` and `checkpoint_number` at creation time.
+2. **Authoritative creation**: the `paylink_fund` ledger entry must be backed by an App Attest
+   assertion generated at `constructor()` time (see §3.3). This assertion binds `(amount,
+   commitment_hash, escrow_contract_address, ...)` to an enrolled device key. If the entry isn't
+   authoritative, the unclaimed amount is not recoverable.
+3. **Sender identity match**: the paylink note stores `sender_hash = Poseidon2([sender.to_field()])`.
+   The sender can prove they created the paylink by demonstrating knowledge of the preimage (their
+   old-rollup address). The sender's local DB must store the mapping between their old-rollup address
+   and their stable identity (`tpk_m_hash`) to tie the paylink creation back to their enrolled
+   `user_id`.
+4. **Not nullified**: the paylink note's nullifier does NOT exist in the nullifier tree at
+   checkpoint ≤ S (unclaimed check from §3.1).
+
+Steps 1–3 are already satisfied if the sender's app followed the local ledger rules at creation
+time. Step 4 is the unclaimed check. No new verification mechanism is needed — it falls out of the
+existing model.
+
+### 3.1.2 Claimable window at snapshot — safely ignored
+
+The `from_claimable` / `until_claimable` window is a **contract-level constraint** that governs who
+can call `claim()` or `refund()` on the old rollup's escrow contract. Crediting unclaimed funds back
+to the sender at migration time is **not a contract interaction** — it's a local ledger accounting
+decision. No on-chain `refund()` call happens; the sender doesn't interact with the old escrow
+contract at all. The `migrate()` call on the new rollup simply mints the total migratable balance
+(which includes unclaimed paylink amounts) without knowledge of paylink claimability windows.
+
+Migration is an extraordinary event — the old rollup is being abandoned. The recipient's ability to
+claim on the old rollup ends regardless of the window. The choice is between "sender recovers funds
+and can re-send on the new rollup" or "funds are stuck in an abandoned escrow forever." Recovery is
+strictly better for all parties.
+
 ### 3.2 Local ledger integration (sketch)
 
 New ledger entry types to make paylink accounting explicit:
