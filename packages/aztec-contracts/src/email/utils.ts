@@ -8,6 +8,7 @@ import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { encodeArguments, FunctionAbi } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { FieldLike } from "@aztec/aztec.js/abi"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
 
 // JWT structure constants - keep in sync with Noir JWTInput struct
 export const JWT_NONCE_LEN = 64
@@ -43,7 +44,7 @@ export interface JwtInput {
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
   jwk_id: `0x${string}`
-  jwt_nonce: number[]
+  jwt_nonce: (bigint | number)[]
   email_bytes: Uint8Array
 }
 
@@ -304,6 +305,112 @@ export function decodeJwt(jwt: string) {
   }
 }
 
+export function decodeAppleJwt(jwt: string) {
+  const [headerBase64Url, payloadBase64Url] = splitJwt(jwt)
+  const header = JSON.parse(Base64.toString(headerBase64Url))
+  const payload = JSON.parse(Base64.toString(payloadBase64Url))
+  const HeaderSchema = z.object({
+    kid: z.string(),
+  })
+  const PayloadSchema = z.object({
+    iss: z.string(),
+    aud: z.string(),
+    exp: z.number(),
+    iat: z.number(),
+    sub: z.string(),
+    c_hash: z.string(),
+    email: z.string(),
+    email_verified: z.boolean(),
+    auth_time: z.number(),
+    nonce: z.string(),
+    nonce_supported: z.boolean(),
+  })
+  return {
+    header: HeaderSchema.parse(header),
+    payload: PayloadSchema.parse(payload),
+  }
+}
+
+/**
+ * Calculate c_hash from authorization code
+ * c_hash = BASE64URL(leftmost_128_bits(SHA256(authorization_code)))
+ */
+export function calculateCHash(authorizationCode: string): string {
+  const buffer = Buffer.from(authorizationCode)
+  const hash = sha256(buffer)
+  // Take leftmost 128 bits (16 bytes)
+  const leftmost128bits = hash.subarray(0, 16)
+  return leftmost128bits.toString("base64url")
+}
+
+export async function prepareJwtFromApple(
+  authorizationCode: string,
+  jwt: string,
+  publicKeyRegistry: PublicKeyRegistry,
+): Promise<{ input: JwtInput; subHash: bigint; emailHash: bigint; email: string }> {
+  const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
+
+  const header_and_payload = toBoundedVec(
+    Array.from(Bytes.fromString(`${headerBase64Url}.${payloadBase64Url}`)),
+    JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN,
+  )
+
+  const payload_json = utils.arrayPadEnd(
+    Array.from(Base64.toBytes(payloadBase64Url)),
+    JWT_PAYLOAD_JSON_MAX_LEN,
+    " ".charCodeAt(0),
+  )
+
+  console.log("payload_json", Base64.toString(payloadBase64Url))
+
+  const sigHex = Base64.toHex(signatureBase64Url)
+  const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
+
+  // recreate the authorization code hash
+
+  const jwtDecoded = decodeAppleJwt(jwt)
+
+  const publicKey = await publicKeyRegistry.getPublicKeyByAppleJwt(jwt)
+
+  const jwt_iat = jwtDecoded.payload.iat
+
+  const sub = jwtDecoded.payload.sub
+  const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
+  const subHash = poseidon2Hash(bytesToFields(subBytes))
+
+  const email = jwtDecoded.payload.email
+  const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+  const emailHash = poseidon2Hash(bytesToFields(emailBytes))
+
+  const eBytes = Base64.toBytes(publicKey.e)
+  const eBigInt = Bytes.toBigInt(eBytes)
+  const jwk_id = publicKey.jwk_id!
+
+  console.log("authorizationCode", authorizationCode)
+
+  const nonceBigint = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
+
+  const c_hash = calculateCHash(authorizationCode)
+  console.log("c_hash", c_hash)
+  console.log("jwtDecoded.payload.c_hash", jwtDecoded.payload.c_hash)
+  assert(c_hash === jwtDecoded.payload.c_hash, "c_hash does not match")
+
+  const input = {
+    header_and_payload,
+    payload_json,
+    signature_limbs,
+    jwt_iat,
+    public_key_e: eBigInt.toString(),
+    public_key_limbs: publicKey.limbs.public_key_limbs,
+    public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
+    jwk_id,
+    jwt_nonce: nonceBigint,
+    email_bytes: emailBytes,
+  }
+
+  return { input, subHash, emailHash, email }
+}
+
 export function splitJwt(jwt: string) {
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = jwt.split(".")
   assert(headerBase64Url && payloadBase64Url && signatureBase64Url, "invalid jwt")
@@ -372,6 +479,7 @@ export function bytesToFields(bytes: Uint8Array): bigint[] {
 
 export function processAud(aud: string): `0x${string}` {
   const audBytes = stringToFixedByteArray(aud, JWT_AUD_MAX_LEN)
+  console.log("audBytes", aud + " " + audBytes)
   const audFields = bytesToFields(audBytes)
   const audHash = poseidon2Hash(audFields)
   return ("0x" + audHash.toString(16).padStart(64, "0")) as `0x${string}`

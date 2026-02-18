@@ -1,4 +1,4 @@
-global GOOGLE_PUBLIC_KEY_LIMBS_LEN: u32 = 36;
+global PUBLIC_KEY_LIMBS_LEN: u32 = 36;
 global EMAIL_LEN: u32 = 64;
 global E_LEN: u32 = 1;
 
@@ -10,6 +10,9 @@ pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
     fields
 }
 
+// This will work the same for Google and Apple,
+// Both use the same pub key format
+//     RSA 256, e: 65537 (AQAB)
 pub fn verify_public_key(
     jwk_id: Field,
     public_key_limbs: [u128; 18],
@@ -20,15 +23,15 @@ pub fn verify_public_key(
     let public_key_limbs_and_e = public_key_limbs.concat([public_key_e]);
 
     // convert u128 array to field array
-    let mut public_key_limbs_and_e_field: [Field; GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN] =
-        [0; GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN];
+    let mut public_key_limbs_and_e_field: [Field; PUBLIC_KEY_LIMBS_LEN + E_LEN] =
+        [0; PUBLIC_KEY_LIMBS_LEN + E_LEN];
     for i in 0..public_key_limbs_and_e.len() {
         public_key_limbs_and_e_field[i] = public_key_limbs_and_e[i] as Field;
     }
 
     let hash = dep::poseidon::poseidon2::Poseidon2::hash(
         public_key_limbs_and_e_field,
-        (GOOGLE_PUBLIC_KEY_LIMBS_LEN + E_LEN),
+        (PUBLIC_KEY_LIMBS_LEN + E_LEN),
     );
 
     assert(hash == jwk_id, "public key hash does not match the stored hash");

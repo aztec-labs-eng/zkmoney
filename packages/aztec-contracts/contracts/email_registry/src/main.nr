@@ -117,6 +117,9 @@ pub contract EmailRegistry {
         debug_log_format("address: {}", [address.to_field()]);
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
+        // For the Apple JWT, we need to check the c_hash, something we don't do for Google
+        // need to discuss if its still beuno
+
         //get the google public key hash from storage
         verify_public_key(
             jwt.jwk_id,
