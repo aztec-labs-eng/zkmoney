@@ -27,8 +27,8 @@ import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { generateAppleSignInFixture } from "../payToEmail/appleJwtGenerator"
 import { Fr } from "@aztec/aztec.js/fields"
+import { generateAppleSignInFixture } from "../utils/appleJwtGenerator"
 
 // const profile = shouldProfile()
 const profile = true

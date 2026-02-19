@@ -11,6 +11,7 @@ import {
   generateMultipleJwts,
   shouldProfile,
   deployEcdsaK256ModuleAndCreateObsidionAccount,
+  APPLE_AUD,
 } from "../utils"
 import {
   ContractService,
@@ -23,7 +24,7 @@ import {
 } from "../../src"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { bytesToFields, JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
+import { computeNonce, JwtInput, prepareJwtFromGoogle, PublicKeyRegistry } from "../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -86,23 +87,12 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let email1: string
   let email2: string
+  let jwkId1: `0x${string}`
+  let obsidionJwt1Preimage: bigint
+  let obsidionJwt3Preimage: bigint
 
   beforeAll(async () => {
-    // Create JWT payloads using shared utilities
-    // jwtPayload1: Initial email registration (johnny@obsidion.xyz)
-    // jwtPayload3: For changeEmail test - same sub as payload1, different email (goober@gmail.com), valid issuer
-    const jwtPayload1 = createJwtPayload()
-    const jwtPayload3 = createThirdJwtPayload(jwtPayload1)
-
-    // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google certs)
-    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1)
-    jwt = jwt1
-
-    // Generate jwt3 for changeEmail test (valid issuer, different email, same sub)
-    const [generatedJwt3] = generateMultipleJwts([jwtPayload3], keyPairs)
-    jwt3 = generatedJwt3
-
-    // Use setupTest for standard test setup
+    // Set up test infrastructure first so we have the obsidion account address for nonce binding
     const {
       node: _node,
       wallet: _wallet,
@@ -117,6 +107,41 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     deployerAccount = _accounts[0]
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
+    // Deploy obsidion account first so we can bind the JWT nonce to its address
+    const {
+      obsidionAccount: _obsidionAccount,
+      ecdsaAuthenticatorContract: _ecdsaAuthenticatorContract,
+    } = await deployEcdsaK256ModuleAndCreateObsidionAccount(wallet, deployerAccount.getAddress())
+    obsidionAccount = _obsidionAccount
+    ecdsaAuthenticatorContract = _ecdsaAuthenticatorContract
+    console.log("Obsidion account created at:", obsidionAccount.getAddress().toString())
+
+    // Generate nonce preimages and compute nonces bound to the obsidion account address
+    obsidionJwt1Preimage = Fr.random().toBigInt()
+    obsidionJwt3Preimage = Fr.random().toBigInt()
+    const obsidionNonce1 = computeNonce(
+      obsidionJwt1Preimage,
+      obsidionAccount.getAddress().toBigInt(),
+    )
+    const obsidionNonce3 = computeNonce(
+      obsidionJwt3Preimage,
+      obsidionAccount.getAddress().toBigInt(),
+    )
+
+    // Create JWT payloads using shared utilities
+    // jwtPayload1: Initial email registration (johnny@obsidion.xyz)
+    // jwtPayload3: For changeEmail test - same sub as payload1, different email (goober@gmail.com)
+    const jwtPayload1 = createJwtPayload(undefined, obsidionNonce1)
+    const jwtPayload3 = createThirdJwtPayload(jwtPayload1, obsidionNonce3)
+
+    // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google certs)
+    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1)
+    jwt = jwt1
+
+    // Generate jwt3 for changeEmail test (valid issuer, different email, same sub)
+    const [generatedJwt3] = generateMultipleJwts([jwtPayload3], keyPairs)
+    jwt3 = generatedJwt3
+
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
     // Initialize EmailRegistryService - no options needed, uses getDefaultSendOptions internally
@@ -124,7 +149,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
       wallet,
       deployerAccount,
       BACKEND_URL,
-      GOOGLE_CLIENT_ID,
+      [GOOGLE_CLIENT_ID, APPLE_AUD],
       networkID.toString(),
     )
 
@@ -138,8 +163,12 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
 
     // Process JWT tokens
     publicKeyRegistry = new PublicKeyRegistry()
-    const processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    const processedJwt3Result = await prepareJwtFromGoogle(jwt3, publicKeyRegistry)
+    const processedJwt1 = await prepareJwtFromGoogle(jwt, obsidionJwt1Preimage, publicKeyRegistry)
+    const processedJwt3Result = await prepareJwtFromGoogle(
+      jwt3,
+      obsidionJwt3Preimage,
+      publicKeyRegistry,
+    )
 
     // Store processed JWT data
     processedJwt = processedJwt1.input
@@ -149,13 +178,9 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     subHash = processedJwt1.subHash
     subHash3 = processedJwt3Result.subHash
     subHashBigInt = BigInt(subHash)
+    jwkId1 = processedJwt1.jwk_id
 
     console.log("Current block:", await node.getBlockNumber())
-
-    const {obsidionAccount: _obsidionAccount, ecdsaAuthenticatorContract: _ecdsaAuthenticatorContract} = await deployEcdsaK256ModuleAndCreateObsidionAccount(wallet, deployerAccount.getAddress())
-    obsidionAccount = _obsidionAccount
-    ecdsaAuthenticatorContract = _ecdsaAuthenticatorContract
-    console.log("Obsidion account created at:", obsidionAccount.getAddress().toString())
   })
 
   afterAll(() => {
@@ -163,7 +188,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   })
 
   it("should validate JWT ID with obsidion account", async () => {
-    const jwkId = Fr.fromString(processedJwt.jwk_id)
+    const jwkId = Fr.fromString(jwkId1)
     const isValid = await emailRegistryService.getIsValidJwk(jwkId)
 
     if (!isValid) {
@@ -171,10 +196,10 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
       await emailRegistryService.updateContractJWK_ID(false)
 
       const isNowValid = await emailRegistryService.getIsValidJwk(jwkId)
-      console.log(`Rechecked JWK ID ${processedJwt.jwk_id} - Valid: ${isNowValid}`)
+      console.log(`Rechecked JWK ID ${jwkId1} - Valid: ${isNowValid}`)
       expect(isNowValid).toBe(true)
     } else {
-      console.log(`JWT ID ${processedJwt.jwk_id} is already valid`)
+      console.log(`JWT ID ${jwkId1} is already valid`)
       expect(isValid).toBe(true)
     }
   })
@@ -275,10 +300,8 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   it("should remove email with obsidion account", async () => {
     console.log("Removing email with obsidion account...")
 
-    // Calculate the email hash for verification (using processedJwt3 since that's the current email after change)
-    const emailFields = bytesToFields(processedJwt3.email_bytes)
-    const preEmailHash = poseidon2Hash(emailFields)
-    const emailHash = poseidon2Hash([subHashBigInt, preEmailHash])
+    // Compute the email hash for the current email (processedJwt3 after change)
+    const emailHash = poseidon2Hash([subHashBigInt, preEmailHash3])
 
     // Verify the email is registered before removing
     const address = await emailRegistryService.getRegisteredAddress(email2, obsidionAccount)
