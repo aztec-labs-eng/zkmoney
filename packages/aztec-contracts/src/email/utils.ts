@@ -195,10 +195,13 @@ export function computeNonce(nonce_preimage: bigint, address: bigint): string {
   return poseidon2Hash([nonce_preimage, address]).toString(10)
 }
 
-export async function prepareJwtFromGoogle(
+export type JwtProvider = "google" | "apple"
+
+export async function prepareJwtFromProvider(
   jwt: string,
   nonce_preimage: bigint,
   publicKeyRegistry: PublicKeyRegistry,
+  provider: JwtProvider,
 ): Promise<{
   input: JwtInput
   subHash: bigint
@@ -206,7 +209,6 @@ export async function prepareJwtFromGoogle(
   email: string
   jwk_id: `0x${string}`
 }> {
-  console.log("jwt", jwt)
   const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
 
   const headerBytes = Array.from(Bytes.fromString(headerBase64Url))
@@ -218,12 +220,13 @@ export async function prepareJwtFromGoogle(
   )
 
   const sigHex = Base64.toHex(signatureBase64Url)
-
   const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
 
-  const jwtDecoded = decodeJwt(jwt)
-
-  const publicKey = await publicKeyRegistry.getPublicKeyByJwt(jwt)
+  const jwtDecoded = provider === "google" ? decodeJwt(jwt) : decodeAppleJwt(jwt)
+  const publicKey =
+    provider === "google"
+      ? await publicKeyRegistry.getPublicKeyByJwt(jwt)
+      : await publicKeyRegistry.getPublicKeyByAppleJwt(jwt)
 
   const jwk_id = publicKey.jwk_id!
 
@@ -305,59 +308,6 @@ export function calculateCHash(authorizationCode: string): string {
   // Take leftmost 128 bits (16 bytes)
   const leftmost128bits = hash.subarray(0, 16)
   return leftmost128bits.toString("base64url")
-}
-
-export async function prepareJwtFromApple(
-  jwt: string,
-  nonce_preimage: bigint,
-  publicKeyRegistry: PublicKeyRegistry,
-): Promise<{
-  input: JwtInput
-  subHash: bigint
-  emailHash: bigint
-  email: string
-  jwk_id: `0x${string}`
-}> {
-  const [headerBase64Url, payloadBase64Url, signatureBase64Url] = splitJwt(jwt)
-
-  const headerBytes = Array.from(Bytes.fromString(headerBase64Url))
-  const base64_decode_offset = headerBytes.length + 1 // +1 for the '.' separator
-
-  const header_and_payload = toBoundedVec(
-    Array.from(Bytes.fromString(`${headerBase64Url}.${payloadBase64Url}`)),
-    JWT_HEADER_MAX_LEN + 1 + JWT_PAYLOAD_MAX_LEN,
-  )
-
-  const sigHex = Base64.toHex(signatureBase64Url)
-  const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
-
-  const jwtDecoded = decodeAppleJwt(jwt)
-
-  const publicKey = await publicKeyRegistry.getPublicKeyByAppleJwt(jwt)
-
-  const sub = jwtDecoded.payload.sub
-  const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
-  const subHash = poseidon2Hash(bytesToFields(subBytes))
-
-  const email = jwtDecoded.payload.email
-  const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-  const emailHash = poseidon2Hash(bytesToFields(emailBytes))
-
-  const eBytes = Base64.toBytes(publicKey.e)
-  const eBigInt = Bytes.toBigInt(eBytes)
-  const jwk_id = publicKey.jwk_id!
-
-  const input = {
-    header_and_payload,
-    base64_decode_offset,
-    signature_limbs,
-    public_key_e: eBigInt.toString(),
-    public_key_limbs: publicKey.limbs.public_key_limbs,
-    public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
-    nonce_preimage,
-  }
-
-  return { input, subHash, emailHash, email, jwk_id }
 }
 
 export function splitJwt(jwt: string) {

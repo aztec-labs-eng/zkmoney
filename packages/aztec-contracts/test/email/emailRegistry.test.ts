@@ -19,8 +19,7 @@ import { ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion"
 import {
   computeNonce,
   JwtInput,
-  prepareJwtFromApple,
-  prepareJwtFromGoogle,
+  prepareJwtFromProvider,
 } from "../../src/email/utils"
 import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
@@ -188,21 +187,24 @@ describe("EmailRegistryContract", () => {
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
-    const processedJwt1 = await prepareJwtFromGoogle(jwt, userJwt1Preimage, publicKeyRegistry)
-    const processedJwt2Result = await prepareJwtFromGoogle(
+    const processedJwt1 = await prepareJwtFromProvider(jwt, userJwt1Preimage, publicKeyRegistry, "google")
+    const processedJwt2Result = await prepareJwtFromProvider(
       jwt2,
       userJwt2Preimage,
       publicKeyRegistry,
+      "google",
     )
-    const processedJwtStaleIatResult = await prepareJwtFromGoogle(
+    const processedJwtStaleIatResult = await prepareJwtFromProvider(
       jwtStaleIat,
       userJwt1Preimage,
       publicKeyRegistry,
+      "google",
     )
-    const processedJwt3Result = await prepareJwtFromGoogle(
+    const processedJwt3Result = await prepareJwtFromProvider(
       jwt3,
       userJwt3Preimage,
       publicKeyRegistry,
+      "google",
     )
 
     processedJwt = processedJwt1.input
@@ -225,11 +227,12 @@ describe("EmailRegistryContract", () => {
   })
 
   it.only("processes Apple JWT", async () => {
-    processedAppleJwt = await prepareJwtFromApple(
+    processedAppleJwt = await prepareJwtFromProvider(
       // mockApple.fixture.authorizationCode,
       mockApple.fixture.identityToken,
       appleNoncePreimage,
       publicKeyRegistry,
+      "apple",
     )
   })
 

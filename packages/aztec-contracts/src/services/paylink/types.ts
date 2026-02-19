@@ -93,13 +93,10 @@ export interface AppleEmailClaimInput {
 /**
  * Email claim input — supports Google and Apple Sign-In.
  * Plain string is kept for backwards compat (treated as Google).
- * Parsing via prepareJwtFromGoogle/prepareJwtFromApple and encoding into
+ * Parsing via prepareJwtFromProvider and encoding into
  * EncodedJwtInput both happen inside EmailPaylinkProcessor.
  */
-export type EmailClaimInput =
-  | string
-  | GoogleEmailClaimInput
-  | AppleEmailClaimInput
+export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimInput
 
 /**
  * Raw zkPassport proof bundle as returned by bundleNameProofFromFixture.

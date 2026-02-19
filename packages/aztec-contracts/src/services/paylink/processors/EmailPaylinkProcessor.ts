@@ -9,8 +9,7 @@ import {
   stringToFixedByteArray,
   EncodedJwtInput,
   encodeJwtInput,
-  prepareJwtFromGoogle,
-  prepareJwtFromApple,
+  prepareJwtFromProvider,
 } from "../../../email/utils.js"
 import { PublicKeyRegistry } from "../../../email/PublicKeyRegistry.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
@@ -64,7 +63,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
     // Email paylinks require registry_address
     assert(
       args.registry_address !== undefined && args.registry_address !== null,
-      "registry_address is required for email paylinks"
+      "registry_address is required for email paylinks",
     )
 
     return [
@@ -86,17 +85,18 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
     const publicKeyRegistry = new PublicKeyRegistry()
     const claimInput = proof as EmailClaimInput
 
-    let result: Awaited<ReturnType<typeof prepareJwtFromGoogle>>
+    let result: Awaited<ReturnType<typeof prepareJwtFromProvider>>
 
     if (typeof claimInput === "string" || claimInput.provider === "google") {
       const jwt = typeof claimInput === "string" ? claimInput : claimInput.jwt
       const nonce_preimage = typeof claimInput === "string" ? 0n : claimInput.nonce_preimage
-      result = await prepareJwtFromGoogle(jwt, nonce_preimage, publicKeyRegistry)
+      result = await prepareJwtFromProvider(jwt, nonce_preimage, publicKeyRegistry, "google")
     } else if (claimInput.provider === "apple") {
-      result = await prepareJwtFromApple(
+      result = await prepareJwtFromProvider(
         claimInput.jwt,
         claimInput.nonce_preimage,
         publicKeyRegistry,
+        "apple",
       )
     } else {
       throw new Error(
