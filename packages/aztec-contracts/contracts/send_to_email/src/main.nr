@@ -119,9 +119,8 @@ contract SendToEmail {
     #[external("private")]
     fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress) {
 
-        let claims = verify_jwt(jwt);
-
         let sender = self.msg_sender().unwrap();
+        let claims = verify_jwt(jwt, sender);
 
         // This acts as the note getter, not using the lib function so we can destory the note later.
         let note = self.internal._get_note();

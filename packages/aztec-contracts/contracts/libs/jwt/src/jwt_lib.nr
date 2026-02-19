@@ -1,5 +1,18 @@
 use nodash::str_to_u64;
 
+/// Parse a decimal ASCII string (e.g. from a JWT claim) into a Field.
+/// Bytes beyond `len` are ignored. Digits must be 0-9 (ASCII 48-57).
+/// Works for BN254 field elements (up to 77 decimal digits; use N >= 80).
+pub fn parse_decimal_field<let N: u32>(bytes: [u8; N], len: u32) -> Field {
+    let mut result: Field = 0;
+    for i in 0..N {
+        if i < len {
+            result = result * 10 + (bytes[i] - 48) as Field;
+        }
+    }
+    result
+}
+
 // TODO: make sure that the keys for the JWT only occur once so they cannot be injected by a malicious caller
 
 /// Wrapper around decoded JWT payload JSON bytes providing typed claim extraction.

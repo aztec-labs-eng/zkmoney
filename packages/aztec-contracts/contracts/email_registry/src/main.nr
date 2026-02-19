@@ -4,13 +4,11 @@
 
 // Idea is to make this a router contract, maybe that can be more private?
 
-pub mod jwt;
 use dep::aztec::macros::aztec;
 
 #[aztec]
 pub contract EmailRegistry {
-    use crate::jwt::helpers::verify_public_key;
-    use crate::jwt::verifyJwt::{JWTInput, VerifiedJwtClaims, verify_jwt};
+    use dep::jwt::{derive_JWK, verifyJwt::{JWTInput, VerifiedJwtClaims, verify_jwt}};
     use dep::aztec::{
         context::PrivateContext,
         macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
@@ -109,20 +107,13 @@ pub contract EmailRegistry {
 
     #[external("private")]
     fn add_email(jwt: JWTInput) {
-        debug_log("add_email");
-
         let address = self.context.msg_sender().unwrap();
-        debug_log_format("address: {}", [address.to_field()]);
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
-        let claims = verify_jwt(jwt);
-        debug_log_format("email_hash: {}", [claims.email_hash]);
-        debug_log_format("aud_hash: {}", [claims.aud_hash]);
+        let claims = verify_jwt(jwt, address);
 
         self.enqueue_self
-            ._add_email_pub(claims.email_hash, jwt.jwk_id, claims.aud_hash, claims.iat, address);
-
-        debug_log("enqueue_self passed");
+            ._add_email_pub(claims.email_hash, claims.jwk_id, claims.aud_hash, claims.iat, address);
     }
 
     #[external("public")]
@@ -160,13 +151,13 @@ pub contract EmailRegistry {
         let address = self.context.msg_sender().unwrap();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
-        let claims = verify_jwt(jwt);
+        let claims = verify_jwt(jwt, address);
 
         self.enqueue_self
             ._change_email_pub(
                 old_email_hash,
                 claims.email_hash,
-                jwt.jwk_id,
+                claims.jwk_id,
                 claims.aud_hash,
                 claims.iat,
                 address,
@@ -220,10 +211,10 @@ pub contract EmailRegistry {
     //this allows a user to remove an email link from a different address
     #[external("private")]
     fn remove_email_with_proof(jwt: JWTInput) {
-        let claims = verify_jwt(jwt);
+        let claims = verify_jwt(jwt, self.context.msg_sender().unwrap());
 
         self.enqueue_self
-            ._remove_email_with_proof_pub(claims.email_hash, jwt.jwk_id, claims.aud_hash, claims.iat);
+            ._remove_email_with_proof_pub(claims.email_hash, claims.jwk_id, claims.aud_hash, claims.iat);
     }
 
     #[external("public")]

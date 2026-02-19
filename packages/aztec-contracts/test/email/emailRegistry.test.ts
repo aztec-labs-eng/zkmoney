@@ -17,8 +17,7 @@ import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion"
 import {
-  bytesToFields,
-  emailToFixedByteArray,
+  computeNonce,
   JwtInput,
   prepareJwtFromApple,
   prepareJwtFromGoogle,
@@ -81,6 +80,7 @@ describe("EmailRegistryContract", () => {
   let jwt: string
   let jwt2: string
   let jwt3: string
+  let jwtStaleIat: string
   let mockApple: any
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
@@ -88,6 +88,7 @@ describe("EmailRegistryContract", () => {
   let processedJwt: any
   let processedJwt2: any
   let processedJwt3: any
+  let processedJwtStaleIat: any
   let processedAppleJwt: any
   let preEmailHash1: bigint
   let preEmailHash2: bigint
@@ -101,37 +102,16 @@ describe("EmailRegistryContract", () => {
   let email1: string
   let email2: string
   let appleAccount: AccountWithSecretKey
+  let appleNonce: string
+  let appleNoncePreimage: bigint
+  let userJwt1Preimage: bigint
+  let userJwt2Preimage: bigint
+  let userJwt3Preimage: bigint
+
+  // TODO: need to generate the accounts first and add the nonce
 
   beforeAll(async () => {
     // Create JWT payloads using shared utilities
-    const jwtPayload1 = createJwtPayload()
-    const jwtPayload2 = createSecondJwtPayload(jwtPayload1)
-    // jwtPayload2 needs additional overrides for the specific test case (different issuer/iat)
-    const now = Math.floor(Date.now() / 1000)
-    const jwtPayload2WithOverrides = {
-      ...jwtPayload2,
-      iat: now - 1000000,
-      iss: "https://accounts.googles.com",
-    }
-    const jwtPayload3 = createThirdJwtPayload(jwtPayload1)
-
-    // Generate mock Apple JWT and keys
-    mockApple = generateAppleSignInFixture("test@apple.com")
-
-    console.log("mockApple aud", mockApple.aud)
-
-    // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google and Apple certs)
-    // Pass Apple JWKS so the Apple endpoint returns the correct keys
-    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1, undefined, mockApple.jwks)
-    jwt = jwt1
-
-    // Generate additional JWTs with the same signing key
-    const [generatedJwt2, generatedJwt3] = generateMultipleJwts(
-      [jwtPayload2WithOverrides, jwtPayload3],
-      keyPairs,
-    )
-    jwt2 = generatedJwt2
-    jwt3 = generatedJwt3
 
     const {
       node: _node,
@@ -146,6 +126,47 @@ describe("EmailRegistryContract", () => {
     deployerAccount = _accounts[0]
     userAccount = _accounts[1]
     appleAccount = _accounts[2]
+
+    appleNoncePreimage = Fr.random().toBigInt()
+    userJwt1Preimage = Fr.random().toBigInt()
+    userJwt2Preimage = Fr.random().toBigInt()
+    userJwt3Preimage = Fr.random().toBigInt()
+
+    const userNonce1 = computeNonce(userJwt1Preimage, userAccount.getAddress().toBigInt())
+    const userNonce3 = computeNonce(userJwt3Preimage, userAccount.getAddress().toBigInt())
+    appleNonce = computeNonce(appleNoncePreimage, appleAccount.getAddress().toBigInt())
+
+    const jwtPayload1 = createJwtPayload(undefined, userNonce1)
+    const jwtPayload2 = createSecondJwtPayload(jwtPayload1)
+    // jwtPayload2 needs additional overrides for the specific test case (different issuer/iat)
+    const now = Math.floor(Date.now() / 1000)
+    const jwtPayload2WithOverrides = {
+      ...jwtPayload2,
+      iat: now - 1000000,
+      iss: "https://accounts.googles.com",
+    }
+    const jwtPayload3 = createThirdJwtPayload(jwtPayload1, userNonce3)
+    // Correct iss and nonce for userAccount, but iat far in the past — triggers Timestamp mismatch
+    const jwtPayloadStaleIat = createJwtPayload(undefined, userNonce1, { iat: now - 1000000 })
+
+    // Generate mock Apple JWT and keys
+    mockApple = generateAppleSignInFixture("test@apple.com", appleNonce)
+
+    console.log("mockApple aud", mockApple.aud)
+
+    // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google and Apple certs)
+    // Pass Apple JWKS so the Apple endpoint returns the correct keys
+    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1, undefined, mockApple.jwks)
+    jwt = jwt1
+
+    // Generate additional JWTs with the same signing key
+    const [generatedJwt2, generatedJwt3, generatedJwtStaleIat] = generateMultipleJwts(
+      [jwtPayload2WithOverrides, jwtPayload3, jwtPayloadStaleIat],
+      keyPairs,
+    )
+    jwt2 = generatedJwt2
+    jwt3 = generatedJwt3
+    jwtStaleIat = generatedJwtStaleIat
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
@@ -167,12 +188,26 @@ describe("EmailRegistryContract", () => {
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
-    const processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
-    const processedJwt2Result = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
-    const processedJwt3Result = await prepareJwtFromGoogle(jwt3, publicKeyRegistry)
+    const processedJwt1 = await prepareJwtFromGoogle(jwt, userJwt1Preimage, publicKeyRegistry)
+    const processedJwt2Result = await prepareJwtFromGoogle(
+      jwt2,
+      userJwt2Preimage,
+      publicKeyRegistry,
+    )
+    const processedJwtStaleIatResult = await prepareJwtFromGoogle(
+      jwtStaleIat,
+      userJwt1Preimage,
+      publicKeyRegistry,
+    )
+    const processedJwt3Result = await prepareJwtFromGoogle(
+      jwt3,
+      userJwt3Preimage,
+      publicKeyRegistry,
+    )
 
     processedJwt = processedJwt1.input
     processedJwt2 = processedJwt2Result.input
+    processedJwtStaleIat = processedJwtStaleIatResult.input
     processedJwt3 = processedJwt3Result.input
     preEmailHash1 = processedJwt1.emailHash
     preEmailHash2 = processedJwt2Result.emailHash
@@ -193,13 +228,14 @@ describe("EmailRegistryContract", () => {
     processedAppleJwt = await prepareJwtFromApple(
       // mockApple.fixture.authorizationCode,
       mockApple.fixture.identityToken,
+      appleNoncePreimage,
       publicKeyRegistry,
     )
   })
 
   it.only("adds the Apple JWT to the contract", async () => {
     // Check if the jwk_id is in the contract (should have been added during deployment)
-    const jwkId = processedAppleJwt.input.jwk_id
+    const jwkId = processedAppleJwt.jwk_id
 
     const isJwkIdInContract = await emailRegistryService.getIsValidJwk(Fr.fromString(jwkId!))
     expect(isJwkIdInContract).toBe(true)
@@ -222,17 +258,13 @@ describe("EmailRegistryContract", () => {
     expect(address?.toString()).toBe(appleAccount.getAddress().toString())
   })
 
-  it("rejects fake email for the email bytes", async () => {
-    const myEmail = "goober@gmail.com"
-    const myEmailBytes = emailToFixedByteArray(myEmail)
-
-    const updatedProcessedJwt = { ...processedJwt, email_bytes: myEmailBytes }
-
-    // Use safe registration helper - expected to fail with email mismatch
+  it("rejects a valid JWT used by the wrong address", async () => {
+    // processedJwt was created with userAccount's address baked into the nonce.
+    // Calling with deployerAccount should fail the nonce check.
     const result = await expectEmailRegistrationToFail(
       emailRegistryService,
       deployerAccount,
-      updatedProcessedJwt,
+      processedJwt,
       preEmailHash1,
       subHash1,
     )
@@ -241,7 +273,7 @@ describe("EmailRegistryContract", () => {
 
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain("email mismatch")
+      expect(result.error.message).toContain("nonce mismatch")
     }
   })
 
@@ -288,16 +320,17 @@ describe("EmailRegistryContract", () => {
     }
   })
 
-  it("uses a different nonce", async () => {
+  it("uses a wrong nonce_preimage", async () => {
+    // Swap nonce_preimage for a random wrong value — poseidon2(wrong_r, address)
+    // won't match the nonce embedded in the JWT payload.
     const updatedProcessedJwt = {
       ...processedJwt,
-      jwt_nonce: processedJwt2.jwt_nonce,
+      nonce_preimage: Fr.random().toBigInt(),
     }
 
-    // Use safe registration helper - expected to fail with jwt.nonce mismatch error
     const result = await expectEmailRegistrationToFail(
       emailRegistryService,
-      deployerAccount,
+      userAccount,
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
@@ -307,21 +340,17 @@ describe("EmailRegistryContract", () => {
 
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain("jwt.nonce mismatch")
+      expect(result.error.message).toContain("nonce mismatch")
     }
   })
 
-  it("uses a different iat", async () => {
-    const updatedProcessedJwt = {
-      ...processedJwt,
-      jwt_iat: processedJwt2.jwt_iat,
-    }
-
-    // Use safe registration helper - expected to fail with jwt.iat mismatch error
+  it("rejects a JWT with a stale iat", async () => {
+    // processedJwtStaleIat has iat = now - 1000000, which exceeds ALLOWED_DELAY.
+    // The _add_email_pub public function checks: iat < timestamp <= iat + ALLOWED_DELAY.
     const result = await expectEmailRegistrationToFail(
       emailRegistryService,
-      deployerAccount,
-      updatedProcessedJwt,
+      userAccount,
+      processedJwtStaleIat,
       preEmailHash1,
       subHash1,
     )
@@ -330,14 +359,19 @@ describe("EmailRegistryContract", () => {
 
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain("jwt.iat")
+      expect(result.error.message).toContain("Timestamp mismatch")
     }
   })
 
   it("uses a different payload", async () => {
+    // payload_json no longer exists as a separate field — the payload is decoded from
+    // header_and_payload inside the circuit, so swapping just the payload requires
+    // swapping the full header_and_payload (tested in "uses a different header and payload").
+    // Here we swap header_and_payload from jwt2 (different nonce/address) as a proxy.
     const updatedProcessedJwt = {
       ...processedJwt,
-      payload_json: processedJwt2.payload_json,
+      header_and_payload: processedJwt2.header_and_payload,
+      base64_decode_offset: processedJwt2.base64_decode_offset,
     }
 
     // Use safe registration helper - expected to fail
@@ -443,12 +477,8 @@ describe("EmailRegistryContract", () => {
     console.log("result", result)
     expect(result).toBeDefined()
 
-    // Check the email is registered - using consistent hash calculation
-    const emailFields = bytesToFields(processedJwt.email_bytes)
-    const preEmailHash = poseidon2Hash(emailFields)
-
-    // Calculate final hash using the same subHashBigInt
-    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
+    // Calculate final hash using pre-computed hashes from beforeAll
+    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash1])
 
     const address = await emailRegistryContract.methods
       .get_associated_address(finalEmailHash)
@@ -490,7 +520,7 @@ describe("EmailRegistryContract", () => {
   // })
 
   // Add tests to verify Google public key management
-  it("has valid Google public keys", async () => {
+  it("has valid public keys", async () => {
     // Get the current Google public keys
     const hashFields = await emailRegistryService.fetchPublicKeys()
 
