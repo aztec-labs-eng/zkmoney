@@ -7,6 +7,7 @@ import {
   stringToFixedByteArray,
   blockNumberToNoirNonce,
   EMAIL_LEN,
+  JwtInput,
 } from "../../src/email/utils.js"
 import {
   MPK_JWT_CAPSULE_SLOT,
@@ -16,21 +17,19 @@ import {
 import type { RecoveryInstallArgs } from "../../src/obsidion/recovery/types.js"
 import type { MpkJwtRecoveryModuleService } from "../../src/services/modules/MpkJwtRecoveryModuleService.js"
 
-function makeDummyJwtInput() {
+function makeDummyJwtInput(): JwtInput {
   const headerAndPayloadBytes = Array.from(new Uint8Array([1, 2, 3, 4]))
   const header_and_payload = toBoundedVec(headerAndPayloadBytes, 1281)
+  const noncePreimage = Fr.random().toBigInt()
 
   return {
     header_and_payload,
-    payload_json: new Array(768).fill(32), // space
     signature_limbs: new Array(18).fill("1"),
-    jwt_iat: 1,
+    base64_decode_offset: 1,
     public_key_e: "65537",
     public_key_limbs: new Array(18).fill("2"),
     public_key_redc_limbs: new Array(18).fill("3"),
-    jwk_id: ("0x" + "1".padStart(64, "0")) as `0x${string}`,
-    jwt_nonce: blockNumberToNoirNonce("123"),
-    email_bytes: stringToFixedByteArray("alice@example.com", EMAIL_LEN),
+    nonce_preimage: noncePreimage,
   }
 }
 

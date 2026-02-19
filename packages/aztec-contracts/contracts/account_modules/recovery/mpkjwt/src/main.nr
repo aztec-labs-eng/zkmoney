@@ -8,21 +8,17 @@ pub contract MpkJwtRecoveryModule {
         macros::{functions::{initializer, external, view, only_self}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::{
-            capsules, 
+            capsules,
             debug_log::{debug_log, debug_log_format},
-            auth_witness::get_auth_witness,    
+            auth_witness::get_auth_witness,
         },
         protocol_types::{hash::poseidon2_hash_with_separator, address::AztecAddress, traits::{ToField, FromField}},
         state_vars::{Map, PublicMutable, PrivateImmutable, Owned},
     };
 
-    use dep::email_registry::{
-        EmailRegistry,
-        jwt::{
-            helpers::{emailHashFromBytes, verify_public_key},
-            lib::compute_aud_hash,
-            verifyJwt::{JWTInput, verify_jwt},
-        },
+    use dep::email_registry::EmailRegistry;
+    use dep::jwt::{
+        verifyJwt::{VerifiedJwtClaims, verify_jwt},
     };
 
     use crate::recovery_note::{RecoveryNote, ProposedRecovery, RecoveryConfig};
@@ -34,7 +30,7 @@ pub contract MpkJwtRecoveryModule {
     struct Storage<Context> {
         config: PublicMutable<RecoveryConfig, Context>,
         recovery_notes: Map<Field, Owned<PrivateImmutable<RecoveryNote, Context>, Context>, Context>,
-        nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,   
+        nullified_recovery_notes: Map<Field, PublicMutable<bool, Context>, Context>,
         recovery_validity_info: Map<Field, PublicMutable<ProposedRecovery, Context>, Context>,
     }
 
@@ -77,13 +73,13 @@ pub contract MpkJwtRecoveryModule {
     }
 
     /// Uninstall (cancel) a recovery note.
-    /// 
+    ///
     /// NOTE: Unlike authenticator key uninstall (which was removed due to "devil's proof"),
     /// recovery uninstall is intentionally kept because:
     /// 1. Recovery uses public nullification state (verifiable during execution)
     /// 2. It's a safety feature - allows canceling malicious recovery proposals
     /// 3. The delay period gives legitimate users time to cancel
-    /// 
+    ///
     /// This is fundamentally different from authenticator key revocation which cannot
     /// be safely proven in private execution.
     #[external("private")]
@@ -96,11 +92,11 @@ pub contract MpkJwtRecoveryModule {
         let recovery_slot = get_recovery_slot(self.address, sender, recovery_index);
 
         self.enqueue_self._nullify_recovery(recovery_slot);
-     
+
         debug_log("[MpkJwtRecoveryModule] uninstall done");
     }
 
-    // casual param or via oracle? well, for abstraction purpose, authwit works really well. 
+    // casual param or via oracle? well, for abstraction purpose, authwit works really well.
     // also in execute, normal payload should be used for install on another authmod, so.
     #[external("private")]
     fn propose_recovery(outer_hash: Field) {
@@ -118,7 +114,7 @@ pub contract MpkJwtRecoveryModule {
         assert(params.recovery_module_address.eq(this_address), "invalid module address");
 
         let recovery_slot = get_recovery_slot(this_address, sender, params.recovery_index);
- 
+
         self.enqueue_self._assert_recovery_note_not_nullified(recovery_slot);
 
         let recovery_note = self.storage.recovery_notes.at(recovery_slot).at(sender).get_note();
@@ -128,23 +124,12 @@ pub contract MpkJwtRecoveryModule {
         params.assert_mpk_hash(recovery_note.mpk_hash);
 
         // 2. validate email
-        verify_public_key(
-            jwt.jwk_id,
-            jwt.public_key_limbs,
-            jwt.public_key_redc_limbs,
-            jwt.public_key_e,
-        );
+        let claims: VerifiedJwtClaims = verify_jwt(jwt, sender);
 
-        verify_jwt(jwt);
-        
-        //3. extract the aud hash from the jwt
-        let aud_hash = compute_aud_hash(jwt.payload_json);
-        let emailhash = emailHashFromBytes(jwt.email_bytes);
+        // 3. validate email hash matches the one stored in recovery note
+        assert(claims.email_hash == recovery_note.email_hash, "invalid email hash");
 
-        // 4. validate email hash matches the one stored in recovery note
-        assert(emailhash == recovery_note.email_hash, "invalid email hash");
-
-        self.enqueue_self._is_valid_jwk_id_and_aud(jwt.jwk_id, aud_hash);
+        self.enqueue_self._is_valid_jwk_id_and_aud(claims.jwk_id, claims.aud_hash);
         self.enqueue_self._store_validity_info(recovery_slot, recovery_note.delay, recovery_note.expiry);
 
         debug_log("[MpkJwtRecoveryModule] propose_recovery done");
@@ -160,7 +145,7 @@ pub contract MpkJwtRecoveryModule {
 
         let this_address = self.address;
         debug_log_format("this_address (recovery_module): {}", [this_address.to_field()]);
-        
+
         let recovery_slot = get_recovery_slot(this_address, sender, recovery_index);
         debug_log_format("recovery_slot: {}", [recovery_slot as Field]);
 
@@ -183,8 +168,8 @@ pub contract MpkJwtRecoveryModule {
         let sender = self.msg_sender().unwrap();
         debug_log_format("sender: {}", [sender.to_field()]);
 
-        let this_address = self.address;  
-        
+        let this_address = self.address;
+
         let recovery_slot = get_recovery_slot(this_address, sender, recovery_index);
         debug_log_format("recovery_slot: {}", [recovery_slot as Field]);
 
@@ -224,7 +209,7 @@ pub contract MpkJwtRecoveryModule {
         let config = self.storage.config.read();
         assert((config.minimum_delay <= delay as u64) & (delay as u64 <= config.maximum_delay), "invalid delay");
         assert((config.minimum_expiry <= expiry as u64) & (expiry as u64 <= config.maximum_expiry), "invalid expiry");
-        
+
         let valid_from = self.context.timestamp() + delay as u64;
         let valid_until = self.context.timestamp() + expiry as u64;
 
@@ -237,11 +222,9 @@ pub contract MpkJwtRecoveryModule {
     #[external("public")]
     #[only_self]
     fn _is_valid_jwk_id_and_aud(jwk_id: Field, aud_hash: Field) {
-        let is_valid_jwk_id_and_aud = EmailRegistry::at(self.storage.config.read().email_registry_address)
-            .is_aud_and_jwk_id_allowed(jwk_id, aud_hash)
-            .view(self.context);
-
-        assert(is_valid_jwk_id_and_aud, "invalid jwk_id or aud");
+        EmailRegistry::at(self.storage.config.read().email_registry_address)
+            .assert_is_aud_and_jwk_id_allowed(jwk_id, aud_hash)
+            .call(self.context);
     }
 
     #[external("public")]

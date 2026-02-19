@@ -16,7 +16,7 @@ import { ContractService, DEFAULT_CONTRACTS, RecoveryNote, sendEmptyTx } from ".
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../../src/services/modules/EcdsaK256AuthenticatorService.js"
+} from "../../src/services/modules/auth/EcdsaK256AuthenticatorService.js"
 import { MpkJwtRecoveryModuleService } from "../../src/services/modules/MpkJwtRecoveryModuleService.js"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
 import {
@@ -26,17 +26,13 @@ import {
   ObsidionAccountContract,
 } from "../../src/artifacts/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
-import {
-  TIMEOUT,
-  restoreFetch,
-  setupTest,
-  shouldProfile,
-} from "../utils/index.js"
+import { TIMEOUT, restoreFetch, setupTest, shouldProfile } from "../utils/index.js"
 import {
   createJwtPayload,
   setupJwtMocking,
   GOOGLE_CLIENT_ID,
   BACKEND_URL,
+  APPLE_AUD,
 } from "../utils/email.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
 import {
@@ -44,8 +40,9 @@ import {
   bytesToFields,
   EMAIL_LEN,
   JwtInput,
-  prepareJwtFromGoogle,
+  prepareJwtFromProvider,
   PublicKeyRegistry,
+  computeNonce,
 } from "../../src/email/index.js"
 import { TxStatus, TxExecutionRequest } from "@aztec/stdlib/tx"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
@@ -79,6 +76,7 @@ let mpkPreimage: Fr
 let jwt: string
 let processedJwt: JwtInput
 let publicKeyRegistry: PublicKeyRegistry
+let obsidionJwt1Preimage: bigint
 
 // Recovery test data
 const TEST_EMAIL = "test@example.com"
@@ -104,19 +102,6 @@ async function computeEmailHash(email: string): Promise<Fr> {
 
 describe("E2E Recovery Module Tests", () => {
   beforeAll(async () => {
-    // =========================================================================
-    // JWT Setup - Mock Google OAuth flow
-    // =========================================================================
-    const jwtPayload = createJwtPayload(TEST_EMAIL, "42", {
-      name: "Test User",
-      family_name: "User",
-      given_name: "Test",
-    })
-
-    // Load keypairs, generate JWKS, and set up fetch interceptor
-    const jwtMocking = setupJwtMocking(jwtPayload)
-    jwt = jwtMocking.jwt
-
     // =========================================================================
     // Aztec Setup
     // =========================================================================
@@ -145,6 +130,38 @@ describe("E2E Recovery Module Tests", () => {
     console.log("deploying ECDSA authenticator contract...")
     ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(ecdsaK256Service)
     console.log("ECDSA authenticator:", ecdsaAuthenticatorContract.address.toString())
+
+    // =========================================================================
+    // Obsidion Account Setup (done here so we know the address before JWT creation)
+    // =========================================================================
+
+    ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
+    secretKey = Fr.random()
+    obsidionAccount = await obsidionWallet.createObsidionAccount(
+      secretKey,
+      ecdsaAuthWitnessProvider,
+    )
+    console.log("Obsidion account pre-created:", obsidionAccount.getAddress().toString())
+
+    // =========================================================================
+    // JWT Setup - Mock Google OAuth flow, nonce bound to obsidionAccount address
+    // =========================================================================
+
+    obsidionJwt1Preimage = Fr.random().toBigInt()
+    const obsidionNonce1 = computeNonce(
+      obsidionJwt1Preimage,
+      obsidionAccount.getAddress().toBigInt(),
+    )
+
+    const jwtPayload = createJwtPayload(TEST_EMAIL, obsidionNonce1, {
+      name: "Test User",
+      family_name: "User",
+      given_name: "Test",
+    })
+
+    // Load keypairs, generate JWKS, and set up fetch interceptor
+    const jwtMocking = setupJwtMocking(jwtPayload)
+    jwt = jwtMocking.jwt
   }, TIMEOUT)
 
   afterAll(() => {
@@ -163,7 +180,7 @@ describe("E2E Recovery Module Tests", () => {
         obsidionWallet,
         deployer,
         BACKEND_URL,
-        GOOGLE_CLIENT_ID,
+        [GOOGLE_CLIENT_ID, APPLE_AUD],
         networkID.toString(),
       )
 
@@ -175,7 +192,13 @@ describe("E2E Recovery Module Tests", () => {
 
       // Setup JWT processing using the mock public keys
       publicKeyRegistry = new PublicKeyRegistry()
-      const processed = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+
+      const processed = await prepareJwtFromProvider(
+        jwt,
+        obsidionJwt1Preimage,
+        publicKeyRegistry,
+        "google",
+      )
       processedJwt = processed.input
 
       console.log("JWT processed successfully for email:", TEST_EMAIL)
@@ -207,26 +230,20 @@ describe("E2E Recovery Module Tests", () => {
         MAX_EXPIRY,
       )
       expect(recoveryModuleContract.address).toBeDefined()
+
+      // Compute mpkPreimage now that recoveryModuleService is available
+      mpkPreimage = await recoveryModuleService.computeMpkPreimage(secretKey)
     })
   })
 
   describe("Obsidion Account Setup", () => {
     it("creates Obsidion account with ECDSA authenticator (lazy mode)", async () => {
-      // Create authenticator
-      ecdsaAuthWitnessProvider = await createAuthenticator(ecdsaK256Service)
-
-      // Create account - starts in lazy mode, can transact immediately
-      secretKey = Fr.random()
-      obsidionAccount = await obsidionWallet.createObsidionAccount(
-        secretKey,
-        ecdsaAuthWitnessProvider,
-      )
-
-      mpkPreimage = await recoveryModuleService.computeMpkPreimage(secretKey)
-
-      console.log("Obsidion account created:", obsidionAccount.getAddress().toString())
+      // Account, secretKey and mpkPreimage are set up in beforeAll / Recovery Module Deployment
+      // to ensure the JWT nonce is bound to the correct account address
+      console.log("Obsidion account address:", obsidionAccount.getAddress().toString())
       console.log("Account is in lazy mode - can transact without switchAuthenticator")
       expect(obsidionAccount.getAddress()).toBeDefined()
+      expect(mpkPreimage).toBeDefined()
     })
 
     // Note: Account deployment and authenticator enabling is handled by
@@ -295,12 +312,16 @@ describe("E2E Recovery Module Tests", () => {
       storedInstallArgs = installArgs
 
       // Setup recovery: enable module + install recovery note
-      const { txPromise, txHash } = await recoveryModuleService.setup(obsidionAccount, installArgs, {
-        sendOptions: {
-          from: obsidionAccount.getAddress(),
-          fee: { paymentMethod: sponsoredFeePaymentMethod },
+      const { txPromise, txHash } = await recoveryModuleService.setup(
+        obsidionAccount,
+        installArgs,
+        {
+          sendOptions: {
+            from: obsidionAccount.getAddress(),
+            fee: { paymentMethod: sponsoredFeePaymentMethod },
+          },
         },
-      })
+      )
 
       const txHashStr = await txHash
       console.log("Setup transaction hash:", txHashStr)
@@ -356,8 +377,6 @@ describe("E2E Recovery Module Tests", () => {
       console.log("  outerHash:", outerHash.toString())
       console.log("  recoveryIndex:", storedRecoveryIndex.toString())
       console.log("  mpkPreimage:", mpkPreimage.toString())
-      console.log("  jwtInput email_bytes length:", processedJwt.email_bytes.length)
-      console.log("  jwtInput jwt_iat:", processedJwt.jwt_iat)
 
       // Get the fee/sponsor call from the fee payment method
       // This needs to be at function_calls[0] when sponsoredFeePaymentMethodOptions=0 (EXTERNAL)
@@ -688,18 +707,16 @@ describe("E2E Recovery Module Tests", () => {
         const outerHash = Fr.random()
         const feeSetupCall = (await sponsoredFeePaymentMethod.getExecutionPayload()).calls[0]
 
-        const { txPromise: proposeTxPromise } = await recoveryModuleService.proposeRecovery(
-          {
-            account: obsidionAccount.getAddress(),
-            outerHash,
-            recoveryIndex: alreadyEnabledRecoveryIndex,
-            setupCall: feeSetupCall,
-            methodInputs: {
-              mpkWithSaltPreimage: mpkPreimage,
-              jwtInput: processedJwt,
-            },
+        const { txPromise: proposeTxPromise } = await recoveryModuleService.proposeRecovery({
+          account: obsidionAccount.getAddress(),
+          outerHash,
+          recoveryIndex: alreadyEnabledRecoveryIndex,
+          setupCall: feeSetupCall,
+          methodInputs: {
+            mpkWithSaltPreimage: mpkPreimage,
+            jwtInput: processedJwt,
           },
-        )
+        })
         await proposeTxPromise
         console.log("  Propose tx successful")
 
@@ -810,18 +827,16 @@ describe("E2E Recovery Module Tests", () => {
         const outerHash = Fr.random()
         const feeSetupCall = (await sponsoredFeePaymentMethod.getExecutionPayload()).calls[0]
 
-        const { txPromise: proposeTxPromise } = await recoveryModuleService.proposeRecovery(
-          {
-            account: obsidionAccount.getAddress(),
-            outerHash,
-            recoveryIndex: earlyExecRecoveryIndex,
-            setupCall: feeSetupCall,
-            methodInputs: {
-              mpkWithSaltPreimage: mpkPreimage,
-              jwtInput: processedJwt,
-            },
+        const { txPromise: proposeTxPromise } = await recoveryModuleService.proposeRecovery({
+          account: obsidionAccount.getAddress(),
+          outerHash,
+          recoveryIndex: earlyExecRecoveryIndex,
+          setupCall: feeSetupCall,
+          methodInputs: {
+            mpkWithSaltPreimage: mpkPreimage,
+            jwtInput: processedJwt,
           },
-        )
+        })
         await proposeTxPromise
         console.log("  Propose tx successful")
 
@@ -929,18 +944,16 @@ describe("E2E Recovery Module Tests", () => {
         const outerHash = Fr.random()
         const feeSetupCall = (await sponsoredFeePaymentMethod.getExecutionPayload()).calls[0]
 
-        const { txPromise: proposeTxPromise } = await recoveryModuleService.proposeRecovery(
-          {
-            account: obsidionAccount.getAddress(),
-            outerHash,
-            recoveryIndex: expiryTestRecoveryIndex,
-            setupCall: feeSetupCall,
-            methodInputs: {
-              mpkWithSaltPreimage: mpkPreimage,
-              jwtInput: processedJwt,
-            },
+        const { txPromise: proposeTxPromise } = await recoveryModuleService.proposeRecovery({
+          account: obsidionAccount.getAddress(),
+          outerHash,
+          recoveryIndex: expiryTestRecoveryIndex,
+          setupCall: feeSetupCall,
+          methodInputs: {
+            mpkWithSaltPreimage: mpkPreimage,
+            jwtInput: processedJwt,
           },
-        )
+        })
         await proposeTxPromise
         console.log("  Propose tx successful")
 
