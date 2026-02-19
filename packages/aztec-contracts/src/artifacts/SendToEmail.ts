@@ -108,7 +108,7 @@ export class SendToEmailContract extends ContractBase {
   public declare methods: {
     
     /** claim(jwt: struct, token: struct, email_registry_address: struct) */
-    claim: ((jwt: { header_and_payload: (bigint | number)[], payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }, token: AztecAddressLike, email_registry_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    claim: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }, token: AztecAddressLike, email_registry_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(amount: integer, emailhash: field, token: struct, email_registry_address: struct, from_claimable: integer, until_claimable: integer) */
     constructor: ((amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

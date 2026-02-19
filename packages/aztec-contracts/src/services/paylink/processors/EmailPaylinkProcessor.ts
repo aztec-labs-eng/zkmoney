@@ -90,11 +90,12 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
 
     if (typeof claimInput === "string" || claimInput.provider === "google") {
       const jwt = typeof claimInput === "string" ? claimInput : claimInput.jwt
-      result = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
+      const nonce_preimage = typeof claimInput === "string" ? 0n : claimInput.nonce_preimage
+      result = await prepareJwtFromGoogle(jwt, nonce_preimage, publicKeyRegistry)
     } else if (claimInput.provider === "apple") {
       result = await prepareJwtFromApple(
-        claimInput.authorizationCode,
         claimInput.jwt,
+        claimInput.nonce_preimage,
         publicKeyRegistry,
       )
     } else {

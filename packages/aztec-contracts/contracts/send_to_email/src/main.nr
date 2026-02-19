@@ -31,9 +31,10 @@ contract SendToEmail {
     };
     use dep::token::Token;
     use dep::paylink_note::{PaylinkNote, pack_data, unpack_data};
-    use dep::email_registry::{
-        EmailRegistry,
-        jwt::verifyJwt::{JWTInput, VerifiedJwtClaims, verify_jwt},
+    use dep::email_registry::EmailRegistry;
+    use dep::jwt::{
+        derive_JWK,
+        verifyJwt::{JWTInput, verify_jwt},
     };
 
     use router::utils::privately_check_timestamp;
@@ -120,6 +121,8 @@ contract SendToEmail {
     fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress) {
 
         let sender = self.msg_sender().unwrap();
+
+        // 2. Verify the JWT
         let claims = verify_jwt(jwt, sender);
 
         // This acts as the note getter, not using the lib function so we can destory the note later.
@@ -143,7 +146,7 @@ contract SendToEmail {
         //enqueue a public check on the aud and jwk_id
         let email_registry = EmailRegistry::at(email_registry_address);
 
-        email_registry.assert_is_aud_and_jwk_id_allowed(jwt.jwk_id, claims.aud_hash).enqueue_incognito(self.context);
+        email_registry.assert_is_aud_and_jwk_id_allowed(claims.jwk_id, claims.aud_hash).enqueue_incognito(self.context);
     }
 
     //logic to claim back if needed

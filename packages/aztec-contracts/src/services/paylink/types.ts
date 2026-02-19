@@ -74,6 +74,8 @@ export interface BaseClaimInput {
 export interface GoogleEmailClaimInput {
   jwt: string
   provider: "google"
+  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
+  nonce_preimage: bigint
 }
 
 /**
@@ -84,6 +86,8 @@ export interface AppleEmailClaimInput {
   jwt: string
   provider: "apple"
   authorizationCode: string
+  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
+  nonce_preimage: bigint
 }
 
 /**
