@@ -9,9 +9,8 @@ use dep::aztec::macros::aztec;
 
 #[aztec]
 pub contract EmailRegistry {
-    use crate::jwt::helpers::{bytes_to_fields, emailHashFromBytes, verify_public_key};
-    use crate::jwt::lib::{compute_aud_hash, get_sub_hash};
-    use crate::jwt::verifyJwt::{JWTInput, verify_jwt};
+    use crate::jwt::helpers::verify_public_key;
+    use crate::jwt::verifyJwt::{JWTInput, VerifiedJwtClaims, verify_jwt};
     use dep::aztec::{
         context::PrivateContext,
         macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
@@ -23,7 +22,6 @@ pub contract EmailRegistry {
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
         0x0000000000000000000000000000000000000000000000000000000000000000,
     );
-    global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
 
     //TODO: change, this is for testing
     global ALLOWED_DELAY: u64 = 10000;
@@ -117,38 +115,12 @@ pub contract EmailRegistry {
         debug_log_format("address: {}", [address.to_field()]);
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
-        // For the Apple JWT, we need to check the c_hash, something we don't do for Google
-        // need to discuss if its still beuno
-
-        //get the google public key hash from storage
-        verify_public_key(
-            jwt.jwk_id,
-            jwt.public_key_limbs,
-            jwt.public_key_redc_limbs,
-            jwt.public_key_e,
-        );
-
-        debug_log("verify_public_key passed");
-
-        let aud_hash = compute_aud_hash(jwt.payload_json);
-
-        debug_log_format("aud_hash: {}", [aud_hash]);
-
-        verify_jwt(jwt);
-
-        debug_log("verify_jwt passed");
-
-
-        let sub_hash = get_sub_hash(jwt.payload_json);
-        debug_log_format("sub_hash: {}", [sub_hash]);
-        let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
-        debug_log_format("pre_email_hash: {}", [pre_email_hash]);
-        let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
-
-        debug_log_format("email_hash: {}", [email_hash]);
+        let claims = verify_jwt(jwt);
+        debug_log_format("email_hash: {}", [claims.email_hash]);
+        debug_log_format("aud_hash: {}", [claims.aud_hash]);
 
         self.enqueue_self
-            ._add_email_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat, address);
+            ._add_email_pub(claims.email_hash, jwt.jwk_id, claims.aud_hash, claims.iat, address);
 
         debug_log("enqueue_self passed");
     }
@@ -185,35 +157,18 @@ pub contract EmailRegistry {
 
     #[external("private")]
     fn change_email(old_email_hash: Field, jwt: JWTInput) {
-        //Assert that the msg.sender is valid.
         let address = self.context.msg_sender().unwrap();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
-        //verify the new email
-        verify_public_key(
-            jwt.jwk_id,
-            jwt.public_key_limbs,
-            jwt.public_key_redc_limbs,
-            jwt.public_key_e,
-        );
+        let claims = verify_jwt(jwt);
 
-        verify_jwt(jwt);
-
-        let aud_hash = compute_aud_hash(jwt.payload_json);
-
-        let sub_hash = get_sub_hash(jwt.payload_json);
-        let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
-        let new_email_hash =
-            dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
-
-        //enquue public call for ownership of old email to remove
         self.enqueue_self
             ._change_email_pub(
                 old_email_hash,
-                new_email_hash,
+                claims.email_hash,
                 jwt.jwk_id,
-                aud_hash,
-                jwt.jwt_iat,
+                claims.aud_hash,
+                claims.iat,
                 address,
             );
     }
@@ -265,23 +220,10 @@ pub contract EmailRegistry {
     //this allows a user to remove an email link from a different address
     #[external("private")]
     fn remove_email_with_proof(jwt: JWTInput) {
-        //get the google public key hash from storage
-        verify_public_key(
-            jwt.jwk_id,
-            jwt.public_key_limbs,
-            jwt.public_key_redc_limbs,
-            jwt.public_key_e,
-        );
-
-        let aud_hash = compute_aud_hash(jwt.payload_json);
-
-        verify_jwt(jwt);
-        let sub_hash = get_sub_hash(jwt.payload_json);
-        let pre_email_hash = emailHashFromBytes(jwt.email_bytes);
-        let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
+        let claims = verify_jwt(jwt);
 
         self.enqueue_self
-            ._remove_email_with_proof_pub(email_hash, jwt.jwk_id, aud_hash, jwt.jwt_iat);
+            ._remove_email_with_proof_pub(claims.email_hash, jwt.jwk_id, claims.aud_hash, claims.iat);
     }
 
     #[external("public")]

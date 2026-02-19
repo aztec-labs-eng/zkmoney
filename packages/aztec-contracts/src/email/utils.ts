@@ -26,26 +26,20 @@ export type EncodedJwtInput = {
   header_and_payload: (bigint | number)[]
   payload_json: (bigint | number)[]
   signature_limbs: (bigint | number)[]
-  jwt_iat: bigint | number
   public_key_e: bigint | number
   public_key_limbs: (bigint | number)[]
   public_key_redc_limbs: (bigint | number)[]
   jwk_id: FieldLike
-  jwt_nonce: (bigint | number)[]
-  email_bytes: (bigint | number)[]
 }
 
 export interface JwtInput {
   header_and_payload: { storage: number[]; len: number }
   payload_json: number[]
   signature_limbs: string[]
-  jwt_iat: number
   public_key_e: string
   public_key_limbs: string[]
   public_key_redc_limbs: string[]
   jwk_id: `0x${string}`
-  jwt_nonce: (bigint | number)[]
-  email_bytes: Uint8Array
 }
 
 /**
@@ -56,13 +50,10 @@ export function encodeJwtInput(input: JwtInput): EncodedJwtInput {
     header_and_payload: input.header_and_payload.storage.slice(0, input.header_and_payload.len),
     payload_json: input.payload_json.map(Number),
     signature_limbs: input.signature_limbs.map((x) => BigInt(x)),
-    jwt_iat: BigInt(input.jwt_iat),
     public_key_e: BigInt(input.public_key_e),
     public_key_limbs: input.public_key_limbs.map((x) => BigInt(x)),
     public_key_redc_limbs: input.public_key_redc_limbs.map((x) => BigInt(x)),
-    jwk_id: Fr.fromHexString(input.jwk_id), // If FieldLike is just a hex string, this is fine
-    jwt_nonce: input.jwt_nonce.map(Number),
-    email_bytes: Array.from(input.email_bytes).map(Number),
+    jwk_id: Fr.fromHexString(input.jwk_id),
   }
 }
 
@@ -96,8 +87,6 @@ export function serializeJwtInputToFields(input: JwtInput): Fr[] {
     input.public_key_redc_limbs.length === LIMBS_LEN,
     `public_key_redc_limbs must have length ${LIMBS_LEN}`,
   )
-  assert(input.jwt_nonce.length === JWT_NONCE_LEN, `jwt_nonce must have length ${JWT_NONCE_LEN}`)
-  assert(input.email_bytes.length === EMAIL_LEN, `email_bytes must have length ${EMAIL_LEN}`)
 
   const jwtArg = {
     header_and_payload: {
@@ -106,13 +95,10 @@ export function serializeJwtInputToFields(input: JwtInput): Fr[] {
     },
     payload_json: input.payload_json,
     signature_limbs: input.signature_limbs.map((x) => BigInt(x)),
-    jwt_iat: BigInt(input.jwt_iat),
     public_key_e: BigInt(input.public_key_e),
     public_key_limbs: input.public_key_limbs.map((x) => BigInt(x)),
     public_key_redc_limbs: input.public_key_redc_limbs.map((x) => BigInt(x)),
     jwk_id: Fr.fromHexString(input.jwk_id),
-    jwt_nonce: input.jwt_nonce,
-    email_bytes: Array.from(input.email_bytes),
   }
 
   // Minimal ABI wrapper for encoding this struct into a field sequence.
@@ -186,7 +172,6 @@ export const JWT_INPUT_ABI_TYPE = {
         type: { kind: "integer", sign: "unsigned", width: 128 },
       },
     },
-    { name: "jwt_iat", type: { kind: "integer", sign: "unsigned", width: 64 } },
     { name: "public_key_e", type: { kind: "integer", sign: "unsigned", width: 128 } },
     {
       name: "public_key_limbs",
@@ -205,22 +190,6 @@ export const JWT_INPUT_ABI_TYPE = {
       },
     },
     { name: "jwk_id", type: { kind: "field" } },
-    {
-      name: "jwt_nonce",
-      type: {
-        kind: "array",
-        length: JWT_NONCE_LEN,
-        type: { kind: "integer", sign: "unsigned", width: 8 },
-      },
-    },
-    {
-      name: "email_bytes",
-      type: {
-        kind: "array",
-        length: EMAIL_LEN,
-        type: { kind: "integer", sign: "unsigned", width: 8 },
-      },
-    },
   ],
 } as const
 
@@ -250,12 +219,9 @@ export async function prepareJwtFromGoogle(
 
   const publicKey = await publicKeyRegistry.getPublicKeyByJwt(jwt)
 
-  const jwt_iat = jwtDecoded.payload.iat
-
   const sub = jwtDecoded.payload.sub
   const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
   const subHash = poseidon2Hash(bytesToFields(subBytes))
-  const jwt_nonce = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
 
   const email = jwtDecoded.payload.email
   const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
@@ -272,13 +238,10 @@ export async function prepareJwtFromGoogle(
     header_and_payload,
     payload_json,
     signature_limbs,
-    jwt_iat,
     public_key_e: eBigInt.toString(),
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
     jwk_id,
-    jwt_nonce,
-    email_bytes: emailBytes,
   }
 
   return { input, subHash, emailHash, email }
@@ -296,7 +259,6 @@ export function decodeJwt(jwt: string) {
     sub: z.string(),
     iss: z.string(),
     iat: z.number(),
-    nonce: z.string(),
     email: z.string(),
   })
   return {
@@ -318,12 +280,9 @@ export function decodeAppleJwt(jwt: string) {
     exp: z.number(),
     iat: z.number(),
     sub: z.string(),
-    c_hash: z.string(),
     email: z.string(),
     email_verified: z.boolean(),
     auth_time: z.number(),
-    nonce: z.string(),
-    nonce_supported: z.boolean(),
   })
   return {
     header: HeaderSchema.parse(header),
@@ -344,7 +303,6 @@ export function calculateCHash(authorizationCode: string): string {
 }
 
 export async function prepareJwtFromApple(
-  authorizationCode: string,
   jwt: string,
   publicKeyRegistry: PublicKeyRegistry,
 ): Promise<{ input: JwtInput; subHash: bigint; emailHash: bigint; email: string }> {
@@ -361,18 +319,12 @@ export async function prepareJwtFromApple(
     " ".charCodeAt(0),
   )
 
-  console.log("payload_json", Base64.toString(payloadBase64Url))
-
   const sigHex = Base64.toHex(signatureBase64Url)
   const signature_limbs = bnToLimbStrArray(sigHex, Hex.size(sigHex) * 8)
-
-  // recreate the authorization code hash
 
   const jwtDecoded = decodeAppleJwt(jwt)
 
   const publicKey = await publicKeyRegistry.getPublicKeyByAppleJwt(jwt)
-
-  const jwt_iat = jwtDecoded.payload.iat
 
   const sub = jwtDecoded.payload.sub
   const subBytes = stringToFixedByteArray(sub, JWT_SUB_MAX_LEN)
@@ -386,26 +338,14 @@ export async function prepareJwtFromApple(
   const eBigInt = Bytes.toBigInt(eBytes)
   const jwk_id = publicKey.jwk_id!
 
-  console.log("authorizationCode", authorizationCode)
-
-  const nonceBigint = blockNumberToNoirNonce(jwtDecoded.payload.nonce)
-
-  const c_hash = calculateCHash(authorizationCode)
-  console.log("c_hash", c_hash)
-  console.log("jwtDecoded.payload.c_hash", jwtDecoded.payload.c_hash)
-  assert(c_hash === jwtDecoded.payload.c_hash, "c_hash does not match")
-
   const input = {
     header_and_payload,
     payload_json,
     signature_limbs,
-    jwt_iat,
     public_key_e: eBigInt.toString(),
     public_key_limbs: publicKey.limbs.public_key_limbs,
     public_key_redc_limbs: publicKey.limbs.public_key_redc_limbs,
     jwk_id,
-    jwt_nonce: nonceBigint,
-    email_bytes: emailBytes,
   }
 
   return { input, subHash, emailHash, email }

@@ -33,11 +33,7 @@ contract SendToEmail {
     use dep::paylink_note::{PaylinkNote, pack_data, unpack_data};
     use dep::email_registry::{
         EmailRegistry,
-        jwt::{
-            helpers::{emailHashFromBytes, verify_public_key},
-            lib::compute_aud_hash,
-            verifyJwt::{JWTInput, verify_jwt},
-        },
+        jwt::verifyJwt::{JWTInput, VerifiedJwtClaims, verify_jwt},
     };
 
     use router::utils::privately_check_timestamp;
@@ -123,20 +119,7 @@ contract SendToEmail {
     #[external("private")]
     fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress) {
 
-        //verify the public keys
-        verify_public_key(
-            jwt.jwk_id, /// Identifier for the public key
-            jwt.public_key_limbs,
-            jwt.public_key_redc_limbs,
-            jwt.public_key_e,
-        );
-
-        //extract the aud hash from the jwt
-        let aud_hash = compute_aud_hash(jwt.payload_json);
-
-        verify_jwt(jwt);
-
-        let emailhash = emailHashFromBytes(jwt.email_bytes);
+        let claims = verify_jwt(jwt);
 
         let sender = self.msg_sender().unwrap();
 
@@ -151,7 +134,7 @@ contract SendToEmail {
 
         // TODO: Include the time checks
 
-        assert(note.hash == emailhash, "Incorrect Email to Claim Payment");
+        assert(note.hash == claims.pre_email_hash, "Incorrect Email to Claim Payment");
 
         // Transfer tokens to the sender
         token.transfer_private_to_private(self.address, sender, amount_val, 0).call(
@@ -159,10 +142,9 @@ contract SendToEmail {
         );
 
         //enqueue a public check on the aud and jwk_id
-        // let email_registry = EmailRegistry::at(note.registry_address);
         let email_registry = EmailRegistry::at(email_registry_address);
 
-        email_registry.assert_is_aud_and_jwk_id_allowed(jwt.jwk_id, aud_hash).enqueue_incognito(self.context);
+        email_registry.assert_is_aud_and_jwk_id_allowed(jwt.jwk_id, claims.aud_hash).enqueue_incognito(self.context);
     }
 
     //logic to claim back if needed

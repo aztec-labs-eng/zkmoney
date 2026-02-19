@@ -1,42 +1,23 @@
 use bignum::{params::BigNumParams, RuntimeBigNum};
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 
-// TODO: use official noir base64 library when it supports base64url
-// mod noir_base64;
+// ISS byte arrays, zero-padded to JWT_ISS_MAX_LEN (32)
+pub global JWT_ISS_MAX_LEN: u32 = 32;
 
-use crate::jwt::helpers::bytes_to_fields;
-use dep::aztec::oracle::debug_log::debug_log_format;
-
-global JWT_SUB_MAX_LEN: u32 = 64; // UUID is 36 chars but we add some buffer to be safe
-// Note: keep in sync with JS
-global JWT_NONCE_LEN: u32 = 64; // 32 bytes
-// Add this with the other constants
-global EMAIL_LEN: u32 = 64;
-global JWT_AUD_MAX_LEN: u32 = 128;
-global JWT_ISS_MAX_LEN: u32 = 32;
-comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
-global JWT_PAYLOAD_MAX_LEN: u32 = comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
-
-// With Multiple, does this need to be hardcoded, or stored as hash
-// hardcode as hash is cleaner anyway
-global GOOGLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
+pub global GOOGLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
     104, 116, 116, 112, 115, 58, 47, 47, 97, 99, 99, 111, 117, 110, 116, 115, 46, 103, 111, 111,
     103, 108, 101, 46, 99, 111, 109, 0, 0, 0, 0, 0,
-];
+]; // "https://accounts.google.com"
 
-global APPLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
-  104, 116, 116, 112, 115,  58,  47,  47,
-   97, 112, 112, 108, 101, 105, 100,  46,
-   97, 112, 112, 108, 101,  46,  99, 111,
-  109,   0,   0,   0,   0,   0,   0,   0
-];
+pub global APPLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
+    104, 116, 116, 112, 115, 58, 47, 47, 97, 112, 112, 108, 101, 105, 100, 46, 97, 112, 112, 108,
+    101, 46, 99, 111, 109, 0, 0, 0, 0, 0, 0, 0,
+]; // "https://appleid.apple.com"
 
-
-//TODO: global APPLE_ISS_BYTES
-
+/// Verify that the RSA-SHA256 signature over `header_and_payload` is valid,
+/// and that `payload_json_padded` is the base64url-decoded content of the payload portion.
 pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen: u32, let PayloadJsonBase64MaxLen: u32>(
     header_and_payload: BoundedVec<u8, HeaderAndPayloadMaxLen>,
-    // padded with spaces, so JSON parser can parse it
     payload_json_padded: [u8; PayloadJsonMaxLen],
     pubkey_limbs: [u128; 18],
     pubkey_redc_limbs: [u128; 18],
@@ -47,7 +28,7 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
         payload_json_padded,
     );
 
-    // Verify RSA signature
+    // Verify RSA-SHA256 signature over header.payload
     let hash = dep::sha256::sha256_var(
         header_and_payload.storage(),
         header_and_payload.len() as u64,
@@ -58,159 +39,24 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32, let PayloadJsonMaxLen:
     assert(result, "jwt verification failed: signature");
 }
 
-pub fn assert_verify_jwt_payload<let N: u32>(
-    payload_json_padded: [u8; N],
-    expected_jwt_iat: u64,
-    expected_jwt_nonce: [u8; JWT_NONCE_LEN],
-    expected_email_bytes: [u8; EMAIL_LEN],
-) {
-    // TODO(security): haystack size should be based on N
-    assert(N <= 1024, "payload_json length must be less than 1024");
-    let haystack: string_search::StringBody1024 =
-        string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
-
-    {
-        let iss_bytes: [u8; JWT_ISS_MAX_LEN] = extract_jwt_payload_field_str(haystack, "iss");
-        assert((iss_bytes == GOOGLE_ISS_BYTES) | (iss_bytes == APPLE_ISS_BYTES), "iss mismatch");
-    }
-
-    {
-        //verify email
-        let email_bytes: [u8; EMAIL_LEN] = extract_jwt_payload_field_str(haystack, "email");
-        assert(
-            email_bytes == expected_email_bytes,
-            f"email mismatch: expected {expected_email_bytes}, got {email_bytes}",
-        );
-    }
-    //TODO: does this need to be turned to bytes at all?
-
-    {
-        // verify "jwt.nonce"
-        let jwt_nonce: [u8; JWT_NONCE_LEN] = extract_jwt_payload_field_str(haystack, "nonce");
-        assert(
-            jwt_nonce == expected_jwt_nonce,
-            f"jwt.nonce mismatch: expected {expected_jwt_nonce}, got {jwt_nonce}",
-        );
-    }
-
-    {
-        // verify "jwt.iat"
-        let needle_text = "\"iat\":".as_bytes();
-        let needle: string_search::SubString32 =
-            string_search::SubString::new(needle_text, needle_text.len());
-        let (result, match_position) = haystack.substring_match(needle);
-        assert(result, "jwt.iat not found");
-        let mut data = [0 as u8; 20];
-        let mut stop = false;
-        for i in 0..20 {
-            let chr = payload_json_padded[match_position + needle_text.len() + i];
-            if chr == ",".as_bytes()[0] {
-                stop = true;
-            }
-            if !stop {
-                data[i] = chr;
-            }
-        }
-        assert(stop, "jwt.iat is too long");
-        let iat = nodash::str_to_u64(data);
-        assert(expected_jwt_iat == iat, "jwt.iat mismatch");
-    }
-}
-
-pub fn get_sub_hash<let N: u32>(payload_json: [u8; N]) -> Field {
-    // TODO(security): haystack size should be based on N
-    assert(N <= 1024, "payload_json length must be less than 1024");
-    let haystack: string_search::StringBody1024 =
-        string_search::StringBody::new(payload_json, payload_json.len());
-
-    let needle_text = "\"sub\":\"".as_bytes();
-    let needle: string_search::SubString32 =
-        string_search::SubString::new(needle_text, needle_text.len());
-
-    let (result, match_position) = haystack.substring_match(needle);
-    assert(result, "jwt.sub not found");
-
-    let mut data = [0 as u8; JWT_SUB_MAX_LEN];
-    let mut stop = false;
-    for i in 0..JWT_SUB_MAX_LEN {
-        let chr = payload_json[match_position + needle_text.len() + i];
-        if chr == "\"".as_bytes()[0] {
-            stop = true;
-        }
-        if !stop {
-            data[i] = chr;
-        }
-    }
-    assert(stop, "jwt.sub is too long");
-    let data_fields: [Field; JWT_SUB_MAX_LEN] = bytes_to_fields(data);
-    let sub_hash = dep::poseidon::poseidon2::Poseidon2::hash(data_fields, JWT_SUB_MAX_LEN);
-    sub_hash
-}
-
-pub fn compute_aud_hash<let N: u32>(payload_json_padded: [u8; N]) -> Field {
-    assert(N <= 1024, "payload_json length must be less than 1024");
-    let haystack: string_search::StringBody1024 =
-        string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
-
-    let check_aud_bytes: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
-    let aud_fields: [Field; JWT_AUD_MAX_LEN] = bytes_to_fields(check_aud_bytes);
-    let aud_hash = dep::poseidon::poseidon2::Poseidon2::hash(aud_fields, JWT_AUD_MAX_LEN);
-    aud_hash
-}
-
-
-
-fn extract_jwt_payload_field_str<let N: u32, let H: u32>(
-    haystack: string_search::StringBody1024,
-    needle_text: str<H>,
-) -> [u8; N] {
-    // `needle` -> `"needle": "`
-    let needle_text = "\"".as_bytes().concat(needle_text.as_bytes()).concat("\":\"".as_bytes());
-
-    let needle: string_search::SubString32 =
-        string_search::SubString::new(needle_text, needle_text.len());
-    let (result, match_position) = haystack.substring_match(needle);
-    assert(result, "jwt field not found");
-    let mut data = [0 as u8; N];
-    let mut stop = false;
-    for i in 0..N {
-        let chr = haystack.body[match_position + needle_text.len() + i];
-        if chr == "\"".as_bytes()[0] {
-            stop = true;
-        }
-        if !stop {
-            data[i] = chr;
-        }
-    }
-    assert(
-        stop | (haystack.body[match_position + needle_text.len() + N] == "\"".as_bytes()[0]),
-        "jwt field is too long",
-    );
-    data
-}
-
 fn assert_payloads_match<let N: u32, let M: u32, let M2: u32>(
     header_and_payload: BoundedVec<u8, N>,
     payload_json_padded: [u8; M],
 ) {
     assert(M2 == nodash::div_ceil(M, 3) * 4, "payload_json_padded length mismatch");
 
-    // UNSAFE
     let from_index = unsafe {
         let dot_index = find_dot(header_and_payload.storage());
         assert(header_and_payload.storage()[dot_index] == ".".as_bytes()[0], "dot not found");
         dot_index + 1
     };
 
-    // comment out this for now until to_be_radix becomes public: https://github.com/noir-lang/noir/pull/9916
-    // noir team switched it up, decode is encode
+    // TODO(security): re-enable once to_be_radix is stable enough for this use-case
     // let encoded: [u8; M2] = noir_base64::base64url_decode(payload_json_padded);
-
     for i in 0..M2 {
         let j = from_index + i;
-        // TODO(security): assert that the rest of the json payload is empty
         if j < header_and_payload.len() - 1 {
-            // assert(header_and_payload.storage[j] == encoded[i], "payload mismatch");
+            // assert(header_and_payload.storage()[j] == encoded[i], "payload mismatch");
         }
     }
 }

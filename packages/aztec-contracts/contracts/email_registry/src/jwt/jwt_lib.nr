@@ -1,0 +1,143 @@
+use nodash::str_to_u64;
+
+// TODO: make sure that the keys for the JWT only occur once so they cannot be injected by a malicious caller
+
+/// Wrapper around decoded JWT payload JSON bytes providing typed claim extraction.
+/// Uses the unconstrained-extraction + constrained-verification pattern from string_search.
+///
+/// N: The fixed length of the payload_json array (must be <= 1024).
+///    In practice this is JWT_PAYLOAD_JSON_MAX_LEN (768), padded with spaces.
+pub struct JwtPayload<let N: u32> {
+    payload_json: [u8; N],
+}
+
+impl<let N: u32> JwtPayload<N> {
+    pub fn new(payload_json: [u8; N]) -> Self {
+        assert(N <= 1024, "payload_json must be at most 1024 bytes");
+        JwtPayload { payload_json }
+    }
+
+    /// Extract a string claim from the JWT payload.
+    /// KEY_LEN is inferred from the claim_key array length.
+    /// MAX_VAL_LEN must be specified at the call site via the return-type annotation, e.g.:
+    ///   let email: BoundedVec<u8, 64> = payload.get_claim_string("email".as_bytes());
+    pub fn get_claim_string<let KEY_LEN: u32, let MAX_VAL_LEN: u32>(
+        self,
+        claim_key: [u8; KEY_LEN],
+    ) -> BoundedVec<u8, MAX_VAL_LEN> {
+        self.get_claim::<KEY_LEN, MAX_VAL_LEN>(claim_key, true)
+    }
+
+    /// Extract a numeric (u64) claim from the JWT payload.
+    pub fn get_claim_number<let KEY_LEN: u32>(self, claim_key: [u8; KEY_LEN]) -> u64 {
+        let claim: BoundedVec<u8, 20> = self.get_claim::<KEY_LEN, 20>(claim_key, false);
+        str_to_u64(claim.storage())
+    }
+
+    /// Extract a boolean claim from the JWT payload.
+    pub fn get_claim_bool<let KEY_LEN: u32>(self, claim_key: [u8; KEY_LEN]) -> bool {
+        let value: BoundedVec<u8, 5> = self.get_claim::<KEY_LEN, 5>(claim_key, false);
+        let mut is_true = true;
+        for i in 0..4 {
+            is_true = is_true & (value.storage()[i] == "true".as_bytes()[i]);
+        }
+        let is_false = value.storage() == "false".as_bytes();
+        assert(is_true | is_false, "claim is not a boolean");
+        is_true
+    }
+
+    /// Internal: extract and constrain a claim from the payload.
+    fn get_claim<let KEY_LEN: u32, let MAX_VAL_LEN: u32>(
+        self,
+        claim_key: [u8; KEY_LEN],
+        is_value_quoted: bool,
+    ) -> BoundedVec<u8, MAX_VAL_LEN> {
+        let haystack: string_search::StringBody1024 =
+            string_search::StringBody::new(self.payload_json, N);
+
+        // Extract value unconstrained, then verify in-circuit
+        let value: BoundedVec<u8, MAX_VAL_LEN> = unsafe {
+            self.extract_claim_unconstrained::<KEY_LEN, MAX_VAL_LEN>(claim_key, is_value_quoted)
+        };
+
+        // Build `"key"` needle for substring search
+        let mut key_with_quotes: [u8; KEY_LEN + 2] = [0; KEY_LEN + 2];
+        key_with_quotes[0] = 34; // "
+        for i in 0..KEY_LEN {
+            key_with_quotes[i + 1] = claim_key[i];
+        }
+        key_with_quotes[KEY_LEN + 1] = 34; // "
+
+        let needle: string_search::SubString32 =
+            string_search::SubString::new(key_with_quotes, KEY_LEN + 2);
+        let (found, position): (bool, u32) = haystack.substring_match(needle);
+        assert(found, "claim key not found in JWT payload");
+
+        // Assert colon immediately follows the quoted key
+        let colon_index = position + KEY_LEN + 2;
+        assert(haystack.body[colon_index] == 58); // ':'
+
+        let mut value_start_index = colon_index + 1;
+        let mut index_after_value = value_start_index + value.len();
+
+        if is_value_quoted {
+            value_start_index += 1; // skip opening quote
+            index_after_value += 2; // account for both surrounding quotes
+            assert(haystack.body[value_start_index - 1] == 34); // opening '"'
+            assert(haystack.body[index_after_value - 1] == 34); // closing '"'
+        }
+
+        // Assert each byte of the extracted value matches the payload
+        for i in 0..MAX_VAL_LEN {
+            if i < value.len() {
+                assert(haystack.body[value_start_index + i] == value.storage()[i]);
+            }
+        }
+
+        // Assert the character after the value is ',' or '}' (valid JSON delimiter)
+        let char_after_value = haystack.body[index_after_value];
+        assert((char_after_value == 44) | (char_after_value == 125)); // ',' or '}'
+
+        value
+    }
+
+    /// Unconstrained extraction of a claim value. Finds the value at runtime;
+    /// the constrained path in get_claim then verifies it.
+    unconstrained fn extract_claim_unconstrained<let KEY_LEN: u32, let MAX_VAL_LEN: u32>(
+        self,
+        claim_key: [u8; KEY_LEN],
+        is_value_quoted: bool,
+    ) -> BoundedVec<u8, MAX_VAL_LEN> {
+        let haystack: string_search::StringBody1024 =
+            string_search::StringBody::new(self.payload_json, N);
+
+        let mut key_with_quotes: [u8; KEY_LEN + 2] = [0; KEY_LEN + 2];
+        key_with_quotes[0] = 34;
+        for i in 0..KEY_LEN {
+            key_with_quotes[i + 1] = claim_key[i];
+        }
+        key_with_quotes[KEY_LEN + 1] = 34;
+
+        let needle: string_search::SubString32 =
+            string_search::SubString::new(key_with_quotes, KEY_LEN + 2);
+        let (_, position): (bool, u32) = haystack.substring_match(needle);
+
+        // Value starts after: "key": (+ optional opening quote for strings)
+        let mut value_start_idx = position + KEY_LEN + 3; // +3 = 2 quotes + 1 colon
+        if is_value_quoted {
+            value_start_idx += 1; // skip opening quote
+        }
+
+        let mut value: BoundedVec<u8, MAX_VAL_LEN> = BoundedVec::new();
+        for i in 0..MAX_VAL_LEN {
+            let byte = haystack.body[value_start_idx + i];
+            if (byte == 34) | (byte == 44) | (byte == 125) {
+                // '"', ',' or '}'
+                break;
+            }
+            value.push(byte);
+        }
+
+        value
+    }
+}

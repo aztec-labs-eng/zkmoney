@@ -87,7 +87,8 @@ export class EmailRegistryService extends ServiceContractBase {
     }
 
     console.log("Starting email registration...")
-    const email = await this.decodeEmail(input)
+    // const email = await this.decodeEmail(input)
+    const email = "yeppa"
     const sendOptions = await this.getSendOptions(account.getAddress(), options)
     console.log("sendOptions", sendOptions)
 

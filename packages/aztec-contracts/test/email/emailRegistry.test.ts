@@ -31,7 +31,8 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { generateAppleSignInFixture } from "../payToEmail/appleJwtGenerator"
 import { Fr } from "@aztec/aztec.js/fields"
 
-const profile = shouldProfile()
+// const profile = shouldProfile()
+const profile = true
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -190,7 +191,7 @@ describe("EmailRegistryContract", () => {
 
   it.only("processes Apple JWT", async () => {
     processedAppleJwt = await prepareJwtFromApple(
-      mockApple.fixture.authorizationCode,
+      // mockApple.fixture.authorizationCode,
       mockApple.fixture.identityToken,
       publicKeyRegistry,
     )
