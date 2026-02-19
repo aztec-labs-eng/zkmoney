@@ -1,7 +1,8 @@
 pub mod verifyJwt;
 pub mod jwt_lib;
+pub mod tests;
 
-use bignum::{params::BigNumParams, RuntimeBigNum};
+use bignum::{params::BigNumParams};
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 
 global PUBLIC_KEY_LIMBS_LEN: u32 = 36;
@@ -80,3 +81,4 @@ pub fn emailHashFromBytes(email_bytes: [u8; EMAIL_LEN]) -> Field {
 
     email_hash
 }
+
