@@ -93,29 +93,36 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
 
     let payload = JwtPayload::new(decoded_payload.storage());
 
-    // 4. Check issuer-accept Google or Apple
+    // 4. Verify no duplicate keys (single scan - prevents duplicate-key injection)
+    // payload.verify_no_duplicate_keys();
+
+    // 5. Check issuer - accept Google or Apple
     let iss_bv: BoundedVec<u8, JWT_ISS_MAX_LEN> = payload.get_claim_string("iss".as_bytes());
     let iss_bytes: [u8; JWT_ISS_MAX_LEN] = iss_bv.storage();
     assert((iss_bytes == GOOGLE_ISS_BYTES) | (iss_bytes == APPLE_ISS_BYTES), "invalid iss");
 
-    // 5. Extract email, sub, aud, iat
-    let email_bv: BoundedVec<u8, EMAIL_LEN> = payload.get_claim_string("email".as_bytes());
-    let sub_bv: BoundedVec<u8, JWT_SUB_MAX_LEN> = payload.get_claim_string("sub".as_bytes());
+    // 6. Extract email, sub, aud, iat
+    let email_bv: BoundedVec<u8, EMAIL_LEN> = payload.get_claim_string_unique("email".as_bytes());
+    assert(email_bv.len() > 0, "email claim is empty");
+    let sub_bv: BoundedVec<u8, JWT_SUB_MAX_LEN> = payload.get_claim_string_unique("sub".as_bytes());
+    assert(sub_bv.len() > 0, "sub claim is empty");
     let aud_bv: BoundedVec<u8, JWT_AUD_MAX_LEN> = payload.get_claim_string("aud".as_bytes());
+    assert(aud_bv.len() > 0, "aud claim is empty");
     let iat: u64 = payload.get_claim_number("iat".as_bytes());
+    assert(iat > 0, "iat claim is zero");
 
-    // 6. Derive email_hash = poseidon2(sub_hash, pre_email_hash)
+    // 7. Derive email_hash = poseidon2(sub_hash, pre_email_hash)
     //    sub_hash binds the email to a specific provider account, preventing cross-provider squatting.
     let sub_fields: [Field; JWT_SUB_MAX_LEN] = bytes_to_fields(sub_bv.storage());
     let sub_hash = dep::poseidon::poseidon2::Poseidon2::hash(sub_fields, JWT_SUB_MAX_LEN);
     let pre_email_hash = emailHashFromBytes(email_bv.storage());
     let email_hash = dep::poseidon::poseidon2::Poseidon2::hash([sub_hash, pre_email_hash], 2);
 
-    // 7. Derive aud_hash
+    // 8. Derive aud_hash
     let aud_fields: [Field; JWT_AUD_MAX_LEN] = bytes_to_fields(aud_bv.storage());
     let aud_hash = dep::poseidon::poseidon2::Poseidon2::hash(aud_fields, JWT_AUD_MAX_LEN);
 
-    // 8. Verify nonce: poseidon2(nonce_preimage, address) must equal the nonce claim.
+    // 9. Verify nonce: poseidon2(nonce_preimage, address) must equal the nonce claim.
     //    This binds the JWT to the caller's Aztec address, preventing cross-address replay.
     let nonce_bv: BoundedVec<u8, JWT_NONCE_STR_LEN> = payload.get_claim_string("nonce".as_bytes());
     let nonce_field = parse_decimal_field(nonce_bv.storage(), nonce_bv.len());

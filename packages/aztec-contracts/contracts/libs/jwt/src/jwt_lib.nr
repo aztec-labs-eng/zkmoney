@@ -13,8 +13,6 @@ pub fn parse_decimal_field<let N: u32>(bytes: [u8; N], len: u32) -> Field {
     result
 }
 
-// TODO: make sure that the keys for the JWT only occur once so they cannot be injected by a malicious caller
-
 /// Wrapper around decoded JWT payload JSON bytes providing typed claim extraction.
 /// Uses the unconstrained-extraction + constrained-verification pattern from string_search.
 ///
@@ -38,18 +36,27 @@ impl<let N: u32> JwtPayload<N> {
         self,
         claim_key: [u8; KEY_LEN],
     ) -> BoundedVec<u8, MAX_VAL_LEN> {
-        self.get_claim::<KEY_LEN, MAX_VAL_LEN>(claim_key, true)
+        self.get_claim::<KEY_LEN, MAX_VAL_LEN>(claim_key, true, false)
+    }
+
+    /// Like get_claim_string but also asserts the key appears only once (no duplicate keys).
+    /// Use for identity-critical claims (email, sub) to prevent duplicate-key injection.
+    pub fn get_claim_string_unique<let KEY_LEN: u32, let MAX_VAL_LEN: u32>(
+        self,
+        claim_key: [u8; KEY_LEN],
+    ) -> BoundedVec<u8, MAX_VAL_LEN> {
+        self.get_claim::<KEY_LEN, MAX_VAL_LEN>(claim_key, true, true)
     }
 
     /// Extract a numeric (u64) claim from the JWT payload.
     pub fn get_claim_number<let KEY_LEN: u32>(self, claim_key: [u8; KEY_LEN]) -> u64 {
-        let claim: BoundedVec<u8, 20> = self.get_claim::<KEY_LEN, 20>(claim_key, false);
+        let claim: BoundedVec<u8, 20> = self.get_claim::<KEY_LEN, 20>(claim_key, false, false);
         str_to_u64(claim.storage())
     }
 
     /// Extract a boolean claim from the JWT payload.
     pub fn get_claim_bool<let KEY_LEN: u32>(self, claim_key: [u8; KEY_LEN]) -> bool {
-        let value: BoundedVec<u8, 5> = self.get_claim::<KEY_LEN, 5>(claim_key, false);
+        let value: BoundedVec<u8, 5> = self.get_claim::<KEY_LEN, 5>(claim_key, false, false);
         let mut is_true = true;
         for i in 0..4 {
             is_true = is_true & (value.storage()[i] == "true".as_bytes()[i]);
@@ -60,10 +67,12 @@ impl<let N: u32> JwtPayload<N> {
     }
 
     /// Internal: extract and constrain a claim from the payload.
+    /// When check_no_duplicate is true, asserts the key does not appear again after its value (prevents duplicate-key injection).
     fn get_claim<let KEY_LEN: u32, let MAX_VAL_LEN: u32>(
         self,
         claim_key: [u8; KEY_LEN],
         is_value_quoted: bool,
+        check_no_duplicate: bool,
     ) -> BoundedVec<u8, MAX_VAL_LEN> {
         let haystack: string_search::StringBody1024 =
             string_search::StringBody::new(self.payload_json, N);
@@ -110,6 +119,23 @@ impl<let N: u32> JwtPayload<N> {
         // Assert the character after the value is ',' or '}' (valid JSON delimiter)
         let char_after_value = haystack.body[index_after_value];
         assert((char_after_value == 44) | (char_after_value == 125)); // ',' or '}'
+
+        // // When requested, assert the key does not appear again (prevents duplicate-key injection).
+        if check_no_duplicate {
+            let needle_len = KEY_LEN + 2;
+            let scan_start = index_after_value + 1;
+            let mut total_duplicates: u32 = 0;
+            for i in 0..(N - needle_len + 1) {
+                let in_range = i >= scan_start;
+                let mut bytes_match = true;
+                for j in 0..needle_len {
+                    bytes_match = bytes_match & (haystack.body[i + j] == key_with_quotes[j]);
+                }
+                let match_at_i = in_range & bytes_match;
+                total_duplicates = total_duplicates + (match_at_i as u32);
+            }
+            assert(total_duplicates == 0, "duplicate claim key");
+        }
 
         value
     }
