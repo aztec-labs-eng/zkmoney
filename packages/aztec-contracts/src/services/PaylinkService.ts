@@ -46,7 +46,7 @@ import { CommitmentInput, ClaimInput, PaylinkClaimParams } from "./paylink/types
 import { PayToEmailService } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
-import { fromBase58, hashAndTruncate, toBase58 } from "../utils/helper.js"
+import { hashAndTruncate } from "../utils/helper.js"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -551,8 +551,8 @@ export class PaylinkService extends ServiceBase {
     await this.storageClient.storePaylink(hash, encryptedData.toString("base64"))
 
     // Encode hash and AES key for URL
-    const hashEncoded = toBase58(Buffer.from(hash, "hex"))
-    const keyEncoded = toBase58(aesKey)
+    const hashEncoded = Buffer.from(hash, "hex").toString("base64")
+    const keyEncoded = aesKey.toString("base64")
 
     // Return URL: claim.zk.money/{hash}#{aesKey}
     return `${DOMAIN}/${hashEncoded}#${keyEncoded}`
@@ -581,9 +581,9 @@ export class PaylinkService extends ServiceBase {
     }
 
     // Decode hash and AES key
-    const hashBuffer = fromBase58(hashEncoded)
+    const hashBuffer = Buffer.from(hashEncoded, "base64")
     const hash = hashBuffer.toString("hex")
-    const aesKey = fromBase58(keyEncoded)
+    const aesKey = Buffer.from(keyEncoded, "base64")
 
     // Fetch encrypted data from backend
     const client = storageClient || new PaylinkStorageClient()
