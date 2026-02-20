@@ -3,7 +3,7 @@
 
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { ServiceBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -208,12 +208,11 @@ export class PaylinkService extends ServiceBase {
         return new ZKPEscrowService(
           this.wallet,
           this.sender,
-          this.tokenService,
           this.registryAddress ?? AztecAddress.ZERO, // TODO: placeholder, dunno if we need
         )
 
       case DEFAULT_CONTRACTS.twitterTLS:
-        return new TwitterZKTLSService(this.wallet, this.sender, this.tokenService)
+        return new TwitterZKTLSService(this.wallet, this.sender)
 
       default:
         throw new Error(`Unsupported paylink type: ${paylinkType}`)
@@ -245,26 +244,16 @@ export class PaylinkService extends ServiceBase {
     tokenAddress: AztecAddress, // TODO: this is a placeholder
   ): Promise<{ txPromise: Promise<{ txHash: string }>; txHash: Promise<string> }> {
     // Get contract name + artifact for this paylink type
-    const contractName = this.getContractNameForType(paylinkType)
-    const artifact = await this.contractService.getArtifactForContract(contractName)
 
-    // Register the contract to get its address (constant for all types)
-    const contractAddress = await this.registerPaylinkContract(
+    const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
+      paylinkType,
       claimParams.secret,
       claimParams.initHash,
-      artifact,
-    )
-    this.escrowAddress = contractAddress
-
-    // Create ContractBase instance for consuming the note
-    const contractInstance = Contract.at(contractAddress, artifact, this.wallet)
-
-    // Consume the note first — required before claiming (constant for all paylink types)
-    await this.consumeNote(
-      contractInstance,
       claimParams.ciphertext,
       new TxHash(Fr.fromString(claimParams.txHash)),
     )
+
+    await this.tokenService.fetchTokenInformation(tokenAddress.toString())
 
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
@@ -275,8 +264,7 @@ export class PaylinkService extends ServiceBase {
     const options = this.wallet.getDefaultSendOptions(this.sender.getAddress())
 
     const result = await service.claimPayment(
-      claimParams.secret,
-      claimParams.initHash,
+      contractInstance,
       tokenAddress,
       preparedProof as any,
       this.sender,
@@ -287,6 +275,73 @@ export class PaylinkService extends ServiceBase {
     this.escrowAddress = service.contractAddress
 
     return result
+  }
+
+  public async reconstructPaylinkContractAndConsumeNote(
+    paylinkType: ContractName,
+    secret: Fr,
+    initHash: Fr,
+    ciphertext: Fr[],
+    txHash: TxHash,
+  ): Promise<ContractBase> {
+    const contractName = this.getContractNameForType(paylinkType)
+    const artifact = await this.contractService.getArtifactForContract(contractName)
+
+    // Register the contract to get its address (constant for all types)
+    const contractAddress = await this.registerPaylinkContract(secret, initHash, artifact)
+    this.escrowAddress = contractAddress
+
+    // Create ContractBase instance for consuming the note
+    const contractInstance = Contract.at(contractAddress, artifact, this.wallet)
+
+    // Consume the note first — required before claiming (constant for all paylink types)
+    await this.consumeNote(contractInstance, ciphertext, txHash)
+
+    return contractInstance
+  }
+
+  /**
+   * Refund a paylink during the grace period, before the claim window opens (now < from_claimable)
+   * Routes to the appropriate leaf service based on paylink type
+   */
+  public async refundPaylink(
+    paylinkType: ContractName,
+    secret: Fr,
+    initHash: Fr,
+    tokenAddress: AztecAddress,
+    ciphertext: Fr[],
+    txHash: TxHash,
+    gracePeriod: boolean,
+    options?: MethodOptions,
+  ) {
+    const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
+      paylinkType,
+      secret,
+      initHash,
+      ciphertext,
+      txHash,
+    )
+
+    const initFn = async () => {
+      let interaction: ContractFunctionInteraction
+      if (gracePeriod) {
+        interaction = contractInstance.methods.refund_grace_period!(tokenAddress)
+      } else {
+        interaction = contractInstance.methods.refund_post_claim!(tokenAddress)
+      }
+      //simualte
+      const sim = await interaction.simulate({ from: this.sender.getAddress() })
+      return { interaction }
+    }
+
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+
+    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions: { ...sendOptions, from: this.sender.getAddress() },
+      profile: options?.profile,
+    })
   }
 
   // TODO: this is going to take alot of work to clean up and not just be happy path

@@ -1,19 +1,11 @@
-import { TwitterTLSContract } from "../artifacts/TwitterTLS.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
-import { ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
-import { TokenService } from "./TokenService.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { ParsedHashingData } from "../twitter/att_verifier_parsing/src/types.js"
-
-// TwitterTLS contract class ID
-// TODO: Determine the actual class ID for Twitter TLS contract
-const TWITTER_TLS_CLASS_ID = Fr.fromString(
-  "0x09f047e5a3e6973e998688d40e276f6f1842ec0541fc5f68b4eef466d186d43b",
-) // Placeholder
+import { ContractBase } from "@aztec/aztec.js/contracts"
+import assert from "assert"
 
 export type TwitterZKTLSAsset = {
   name: string
@@ -51,23 +43,19 @@ export interface TwitterZKTLSClaimTransactionResult {
 }
 
 export class TwitterZKTLSService extends ServiceBase {
-  private contractService: ContractService = ContractService.getInstance()
   private sender: Account
-  private tokenService: TokenService
   public contractAddress?: AztecAddress // Stored after claim registration
 
-  constructor(wallet: ObsidionWallet, sender: Account, tokenService: TokenService) {
+  constructor(wallet: ObsidionWallet, sender: Account) {
     super(wallet)
     this.sender = sender
-    this.tokenService = tokenService
   }
 
   /**
    * Claim a payment using Twitter zkTLS attestation
    */
   public async claimPayment(
-    secret: Fr,
-    initHash: Fr,
+    contractInstance: ContractBase,
     tokenAddress: AztecAddress,
     attestation: ParsedHashingData,
     recipient: Account,
@@ -75,26 +63,12 @@ export class TwitterZKTLSService extends ServiceBase {
   ): Promise<TwitterZKTLSClaimTransactionResult> {
     this.emitInit()
 
-    // Get artifact
-    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.twitterTLS)
-
-    // Register contract using new pattern
-    const twitterAddress = await this.registerPaylinkContract(secret, initHash, artifact)
-
-    // Store for later use
-    this.contractAddress = twitterAddress
-
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.twitterTLS, twitterAddress)
-    await this.tokenService.fetchTokenInformation(tokenAddress.toString())
-
-    console.log("twitterAddress: ", twitterAddress.toString())
+    assert(contractInstance, "Contract instance does not have a claim method")
 
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
-    const twitterInstance = await TwitterTLSContract.at(twitterAddress, artifact, this.wallet)
-
     const initFn = async () => {
-      const interaction = twitterInstance.methods.claim(
+      const interaction = contractInstance.methods.claim!(
         attestation.publicKeyX,
         attestation.publicKeyY,
         attestation.hash,

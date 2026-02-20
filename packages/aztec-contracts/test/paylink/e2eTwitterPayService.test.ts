@@ -48,6 +48,7 @@ describe("e2e Twitter ZK TLS", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let commitment: FieldLike
+  let attestationDataa: AttestationFile
 
   beforeAll(async () => {
     const {
@@ -104,6 +105,27 @@ describe("e2e Twitter ZK TLS", () => {
     )
 
     await mint.txPromise
+
+    const receiverSetup = await setupAdditionalPXE(node)
+    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
+    receiverWallet = receiverSetup.wallet
+
+    // make new tokenService
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount)
+
+    // register the token in the receiver pxe
+    await receiverWallet.pxe.registerContract({
+      instance: tokenInstance,
+      artifact: tokenArtifact,
+    })
+
+    // make new paylinkService
+    receiverPaylinkService = new PaylinkService(
+      receiverWallet,
+      recipientAccount,
+      receiverTokenService,
+      contractService, // is the same contract service ok?
+    )
   })
 
   it("deal with the input param", async () => {
@@ -134,33 +156,8 @@ describe("e2e Twitter ZK TLS", () => {
   /////////////////// NEW PXE /////////////////////
 
   it("parses the paylink url", async () => {
-    const receiverSetup = await setupAdditionalPXE(node)
-    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
-    receiverWallet = receiverSetup.wallet
-
-    // make new tokenService
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount)
-
-    // register the token in the receiver pxe
-    await receiverWallet.pxe.registerContract({
-      instance: tokenInstance,
-      artifact: tokenArtifact,
-    })
-
-    // make new paylinkService
-    receiverPaylinkService = new PaylinkService(
-      receiverWallet,
-      recipientAccount,
-      receiverTokenService,
-      contractService, // is the same contract service ok?
-    )
-
     decryptedParams = await PaylinkService.parsePaylinkUrl(paymentLink)
     expect(decryptedParams).toBeDefined()
-  })
-
-  it.skip("detects tampering of the paylink url", async () => {
-    //TODO: get the paylink and intercept the data somehow, the hash wont match
   })
 
   it("checks if the paylink is claimed", async () => {
@@ -178,7 +175,7 @@ describe("e2e Twitter ZK TLS", () => {
 
   it("claims the paylink", async () => {
     // Ideal Devex is that i just pass this in and it works.
-    const attestationDataa: AttestationFile = JSON.parse(JSON.stringify(attestation2))
+    attestationDataa = JSON.parse(JSON.stringify(attestation2))
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.twitterTLS,
@@ -193,5 +190,69 @@ describe("e2e Twitter ZK TLS", () => {
     console.log("claimResult: ", claimResult)
 
     expect(claimResult).toBeDefined()
+  })
+
+  it("can refund during the grace period", async () => {
+    const input = { username: "niallinio" }
+    const commitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.twitterTLS,
+      input,
+    )
+    expect(commitment).toBeDefined()
+    const twitterPaylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: commitment,
+        token: token,
+        from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+      },
+      DEFAULT_CONTRACTS.twitterTLS,
+    )
+    expect(twitterPaylinkParams).toBeDefined()
+
+    // balance before the refund
+    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    console.log("balanceBefore: ", balanceBefore)
+    expect(balanceBefore).toBeDefined()
+
+    // Attestation data for the (expected-to-fail) claim attempt; must be set here so this test
+    // is self-contained when run alone (e.g. with it.only)
+    const attestationForRefundTest = JSON.parse(JSON.stringify(attestation2))
+
+    // can do that the user cannot claim in this period
+    const claimResult = await receiverPaylinkService.claimPaylink(
+      DEFAULT_CONTRACTS.twitterTLS,
+      twitterPaylinkParams,
+      attestationForRefundTest,
+      token,
+    )
+
+    await expect(claimResult.txPromise).rejects.toThrow() // should throw because the claim window is not open
+
+    // they have to consume the note they created?
+    // refund the paylink
+    const refundResult = await paylinkService.refundPaylink(
+      DEFAULT_CONTRACTS.twitterTLS,
+      twitterPaylinkParams.secret,
+      twitterPaylinkParams.initHash,
+      token,
+      twitterPaylinkParams.ciphertext,
+      new TxHash(Fr.fromString(twitterPaylinkParams.txHash)),
+      true,
+      {
+        profile: true,
+      },
+    )
+    expect(refundResult).toBeDefined()
+    await refundResult.txHash
+    await refundResult.txPromise
+    console.log("refundResult: ", refundResult)
+    expect(refundResult).toBeDefined()
+
+    // balance after the refund
+    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    console.log("balanceAfter: ", balanceAfter)
+    expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 })

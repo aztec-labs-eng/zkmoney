@@ -166,3 +166,13 @@ export type ZKPEscrowRefundTransactionResult = {
   txPromise: Promise<ZKPEscrowRefundResult>
   txHash: Promise<string>
 }
+
+/**
+ * Twitter TLS transaction results
+ */
+export type TwitterTLSRefundResult = BaseTransactionResult
+
+export type TwitterTLSRefundTransactionResult = {
+  txPromise: Promise<TwitterTLSRefundResult>
+  txHash: Promise<string>
+}

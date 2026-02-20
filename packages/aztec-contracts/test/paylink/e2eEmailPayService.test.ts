@@ -278,4 +278,70 @@ describe("e2e Email Paylink Service", () => {
 
     expect(balanceAfter).toBeGreaterThan(receiverBalance)
   })
+
+  it("can refund during the grace period", async () => {
+    // this will all happen with the sender account
+    const appleCommitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.sendToEmail,
+      { email: "test@apple.com" },
+    )
+    expect(appleCommitment).toBeDefined()
+    const applePaylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: appleCommitment,
+        token: token,
+        registry_address: emailRegistryAddress,
+        from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+      },
+      DEFAULT_CONTRACTS.sendToEmail,
+    )
+    expect(applePaylinkParams).toBeDefined()
+
+    // balance before the refund
+    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    console.log("balanceBefore: ", balanceBefore)
+    expect(balanceBefore).toBeDefined()
+
+    // can do that the user cannot claim in this period
+    const claimResult = await receiverPaylinkService.claimPaylink(
+      DEFAULT_CONTRACTS.sendToEmail,
+      applePaylinkParams,
+      {
+        provider: "apple",
+        jwt: generatedAppleFixture.fixture.identityToken,
+        authorizationCode: generatedAppleFixture.fixture.authorizationCode, // still need to finger out what to do with this
+        nonce_preimage: appleNoncePreimage,
+      },
+      token,
+    )
+
+    await expect(claimResult.txPromise).rejects.toThrow() // should throw because the claim window is not open
+
+    // they have to consume the note they created?
+    // refund the paylink
+    const refundResult = await paylinkService.refundPaylink(
+      DEFAULT_CONTRACTS.sendToEmail,
+      applePaylinkParams.secret,
+      applePaylinkParams.initHash,
+      token,
+      applePaylinkParams.ciphertext,
+      new TxHash(Fr.fromString(applePaylinkParams.txHash)),
+      true,
+      {
+        profile: true,
+      },
+    )
+    expect(refundResult).toBeDefined()
+    await refundResult.txHash
+    await refundResult.txPromise
+    console.log("refundResult: ", refundResult)
+    expect(refundResult).toBeDefined()
+
+    // balance after the refund
+    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    console.log("balanceAfter: ", balanceAfter)
+    expect(balanceAfter).toBeGreaterThan(balanceBefore)
+  })
 })

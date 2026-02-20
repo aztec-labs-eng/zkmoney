@@ -5,30 +5,26 @@ pub contract TwitterTLS {
 
   use dep::aztec::{
     macros::{
-        functions::{external, initializer, internal, only_self, view},
+        functions::{external, initializer, internal,},
         storage::storage,
     },
-    context::{note_hash_read::NoteHashRead},
     messages::message_delivery::MessageDelivery,
-    note::{
-        lifecycle::{create_note, destroy_note_unsafe},
-        note_getter::{get_note, view_note},
-        retrieved_note::RetrievedNote,
-        note_interface::{NoteHash, NoteType},
-        note_message::NoteMessage,
-    },
     protocol_types::{
         address::AztecAddress,
-        traits::{ToField, Packable},
+        traits::ToField,
     },
-    state_vars::{SinglePrivateImmutable, PublicImmutable, state_variable::StateVariable},
+    state_vars::{SinglePrivateImmutable, state_variable::StateVariable},
     utils::comparison::Comparator,
   };
   use dep::token::Token;
   use dep::poseidon::poseidon2::Poseidon2;
-  use dep::paylink_note::{PaylinkNote, pack_data, unpack_data};
+  use dep::paylink_note::{
+    PaylinkNote, pack_data, unpack_data, _get_note,
+    execute_refund_deposit,
+    execute_refund_grace_period,
+  };
   use dep::att_verifier_lib::{verify_attestation_hashing};
-  use dep::aztec::oracle::debug_log::{ debug_log, debug_log_format };
+  use router::utils::privately_check_timestamp; // used in claim
 
 
 
@@ -65,7 +61,7 @@ pub contract TwitterTLS {
         data,
     };
 
-    /// Emit the note
+    // Emit the note
     self.storage.twitter_tls_note.initialize(twitter_tls_note).deliver(
         MessageDelivery.UNCONSTRAINED_OFFCHAIN, // This is just offchain in the new version
     );
@@ -102,9 +98,12 @@ pub contract TwitterTLS {
 
     assert(allowed_url_match == TWITTER_URL, "Incorrect URL to Claim Payment");
 
-    let note = self.internal._get_note();
+    let note = _get_note(self.context, self.storage.twitter_tls_note.get_storage_slot());
 
-    let (amount_val, _, _) = unpack_data(note.data);
+    let (amount_val, from_claimable_val, _) = unpack_data(note.data);
+
+    // Enforce claim window: now >= from_claimable
+    privately_check_timestamp(Comparator.GTE, from_claimable_val, self.context);
 
     assert(note.hash == data_hash_field, "Incorrect ID to Claim Payment");
 
@@ -114,18 +113,20 @@ pub contract TwitterTLS {
 
   }
 
-  #[internal("private")]
-  fn _get_note() -> PaylinkNote {
-      let storage_slot = self.storage.twitter_tls_note.get_storage_slot();
+  /// Refund the deposit after the claim window has closed (now > until_claimable)
+  #[external("private")]
+  fn refund_deposit(token: AztecAddress) {
+    let sender = self.msg_sender().unwrap();
+    let storage_slot = self.storage.twitter_tls_note.get_storage_slot();
+    execute_refund_deposit(sender, self.address, storage_slot, token, self.context);
+  }
 
-      let (retrieved_note, note_hash_for_read_request): (RetrievedNote<PaylinkNote>, NoteHashRead)
-        = get_note(self.context, Option::none(), storage_slot); // get the note from the storage slot
-
-      let note = retrieved_note.note; // get the note from the retrieved note
-
-      destroy_note_unsafe(self.context, retrieved_note, note_hash_for_read_request);
-
-      note
+  /// Refund the deposit during the grace period, before the claim window opens (now < from_claimable)
+  #[external("private")]
+  fn refund_grace_period(token: AztecAddress) {
+    let sender = self.msg_sender().unwrap();
+    let storage_slot = self.storage.twitter_tls_note.get_storage_slot();
+    execute_refund_grace_period(sender, self.address, storage_slot, token, self.context);
   }
 
 }

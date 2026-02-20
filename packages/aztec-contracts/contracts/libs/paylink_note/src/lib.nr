@@ -1,9 +1,20 @@
 use aztec::{
     macros::notes::note,
     protocol_types::{
-        traits::{Deserialize, Packable, Serialize},
+        address::AztecAddress,
+        traits::{Deserialize, Packable, Serialize, ToField},
     },
+    context::{note_hash_read::NoteHashRead, PrivateContext},
+    note::{
+        lifecycle::destroy_note_unsafe,
+        note_getter::get_note,
+        retrieved_note::RetrievedNote,
+    },
+    utils::comparison::Comparator,
 };
+use dep::poseidon::poseidon2::Poseidon2;
+use dep::token::Token;
+use router::utils::privately_check_timestamp;
 
 /// Note for a Paylink
 /// - The hash is the committed data, for paytoemail, this is the email hash
@@ -130,6 +141,72 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
   }
 
   (amount, from_claimable, until_claimable)
+}
+
+
+/// Shared refund logic for post-claim period (now > until_claimable).
+/// Fetches and destroys the note from the given storage slot, checks the timestamp,
+/// asserts the sender, and transfers tokens back.
+///
+/// Called by refund_deposit in SendToEmail, ZKPEscrow, and TwitterTLS contracts.
+pub fn execute_refund_deposit(
+    sender: AztecAddress,
+    contract_address: AztecAddress,
+    storage_slot: Field,
+    token: AztecAddress,
+    context: &mut PrivateContext,
+) {
+    let sender_hash = Poseidon2::hash([sender.to_field()], 1);
+
+    let note = _get_note(context, storage_slot);
+
+    let (amount_val, _, until_claimable_val) = unpack_data(note.data);
+
+    // Post-claim period: now > until_claimable
+    privately_check_timestamp(Comparator.GT, until_claimable_val, context);
+
+    assert(sender_hash == note.sender_hash, "not the sender of the note");
+
+    Token::at(token).transfer_private_to_private(contract_address, sender, amount_val, 0).call(context);
+}
+
+/// Shared refund logic for grace period (now < from_claimable).
+/// Fetches and destroys the note from the given storage slot, checks the timestamp,
+/// asserts the sender, and transfers tokens back.
+///
+/// Called by refund_grace_period in SendToEmail, ZKPEscrow, and TwitterTLS contracts.
+pub fn execute_refund_grace_period(
+    sender: AztecAddress,
+    contract_address: AztecAddress,
+    storage_slot: Field,
+    token: AztecAddress,
+    context: &mut PrivateContext,
+) {
+    let sender_hash = Poseidon2::hash([sender.to_field()], 1);
+
+    let note = _get_note(context, storage_slot);
+
+    let (amount_val, from_claimable_val, _) = unpack_data(note.data);
+
+    // Grace period: now < from_claimable
+    privately_check_timestamp(Comparator.LT, from_claimable_val, context);
+
+    assert(sender_hash == note.sender_hash, "not the sender of the note");
+
+    Token::at(token).transfer_private_to_private(contract_address, sender, amount_val, 0).call(context);
+}
+
+
+
+pub fn _get_note(
+    context: &mut PrivateContext,
+    storage_slot: Field,
+) -> PaylinkNote {
+    let (retrieved_note, note_hash_for_read_request): (RetrievedNote<PaylinkNote>, NoteHashRead) =
+        get_note(context, Option::none(), storage_slot);
+    let note = retrieved_note.note;
+    destroy_note_unsafe(context, retrieved_note, note_hash_for_read_request);
+    note
 }
 
 

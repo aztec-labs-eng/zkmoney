@@ -1,27 +1,19 @@
-import { PartialAddress } from "@aztec/stdlib/contract"
-import { computeAddress, deriveKeys } from "@aztec/stdlib/keys"
-import { SendToEmailContract } from "../artifacts/SendToEmail.js"
 import { EncodedJwtInput } from "../email/utils.js"
 import {
   PayToEmailSendTransactionResult,
   PayToEmailClaimTransactionResult,
-  PayToEmailRefundTransactionResult,
 } from "../utils/types.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
-import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
+import { ContractName, ContractService } from "./contractService/index.js"
 import { TokenService } from "./TokenService.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
+import { ContractBase } from "@aztec/aztec.js/contracts"
+import assert from "assert"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the pay to email information is not in the contract service, this should be ok for now
-
-// SendToEmail contract class ID
-const SEND_TO_EMAIL_CLASS_ID = new Fr(
-  0x27eed5689bd1f8a0bf6a5984ce6a4fef95987f3ce4030de2a42a8f60c712e0een,
-)
 
 export type PayToEmailAsset = {
   name: string
@@ -88,6 +80,8 @@ export class PayToEmailService extends ServiceBase {
 
     const email = options?.email
 
+    // TODO: Would this not use the token service?
+
     const initFn = async () => {
       const interaction = tokenContract.methods.transfer_private_to_private(
         this.sender.getAddress(),
@@ -112,8 +106,7 @@ export class PayToEmailService extends ServiceBase {
    * Claim a payment using email verification
    */
   public async claimPayment(
-    secret: Fr,
-    initHash: Fr,
+    contractInstance: ContractBase,
     tokenAddress: AztecAddress,
     proof: EncodedJwtInput,
     recipient: Account,
@@ -121,24 +114,12 @@ export class PayToEmailService extends ServiceBase {
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emitInit()
 
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.sendToEmail,
-    )
-
-    const payToEmailAddress = await this.registerPaylinkContract(secret, initHash, artifact)
-    this.contractAddress = payToEmailAddress
-
-    console.log("payToEmailAddress: ", payToEmailAddress.toString())
+    assert(contractInstance, "Contract instance does not have a claim method")
 
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
-    const payToEmailInstance = await SendToEmailContract.at(
-      payToEmailAddress,
-      artifact,
-      this.wallet,
-    )
 
     const initFn = async () => {
-      const interaction = payToEmailInstance.methods.claim(
+      const interaction = contractInstance.methods.claim!(
         proof,
         tokenAddress,
         this.emailRegistryAddress,
@@ -150,63 +131,6 @@ export class PayToEmailService extends ServiceBase {
 
     return this.sendAndWait(initFn, buildResult, {
       sendOptions: { ...sendOptions, from: recipient.getAddress() },
-      profile: options?.profile,
-    })
-  }
-
-  /**
-   * Refund a payment back to the sender
-   */
-  public async refundPayment(
-    payToEmailSecretStr: string,
-    partialAddressStr: string,
-    account: Account,
-    options?: MethodOptions,
-  ): Promise<PayToEmailRefundTransactionResult> {
-    this.emitInit()
-
-    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
-
-    const secret = Fr.fromString(payToEmailSecretStr)
-    const paddy: PartialAddress = Fr.fromString(partialAddressStr)
-
-    await this.wallet.pxe.registerAccount(secret, paddy)
-
-    const payToEmailPublicKeys = (await deriveKeys(secret)).publicKeys
-    const payToEmailAddress = await computeAddress(payToEmailPublicKeys, paddy)
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.sendToEmail as ContractName,
-    )
-
-    const payToEmailInstance = SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
-
-    // Check if the waiting period has passed
-    // try {
-    //   const call = await payToEmailInstance.methods.check_timestamp().getFunctionCall()
-    //   await this.wallet.simulatePublicCall(call)
-    // } catch (timeStampError: any) {
-    //   if (
-    //     timeStampError.message?.includes("Refund is not allowed yet") ||
-    //     (typeof timeStampError.message === "string" &&
-    //       timeStampError.message.includes("invalid_type") &&
-    //       timeStampError.message.includes("functionSelector"))
-    //   ) {
-    //     throw new Error(
-    //       `This payment cannot be refunded yet. Refunds are only available after a waiting period.`,
-    //     )
-    //   }
-    //   throw timeStampError
-    // }
-
-    const initFn = async () => {
-      const interaction = payToEmailInstance.methods.refund_deposit()
-      return { interaction }
-    }
-
-    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
-
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions: { ...sendOptions, from: this.sender.getAddress() },
       profile: options?.profile,
     })
   }

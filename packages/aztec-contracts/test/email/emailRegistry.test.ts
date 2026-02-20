@@ -16,11 +16,7 @@ import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion"
-import {
-  computeNonce,
-  JwtInput,
-  prepareJwtFromProvider,
-} from "../../src/email/utils"
+import { computeNonce, JwtInput, prepareJwtFromProvider } from "../../src/email/utils"
 import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -187,7 +183,12 @@ describe("EmailRegistryContract", () => {
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
-    const processedJwt1 = await prepareJwtFromProvider(jwt, userJwt1Preimage, publicKeyRegistry, "google")
+    const processedJwt1 = await prepareJwtFromProvider(
+      jwt,
+      userJwt1Preimage,
+      publicKeyRegistry,
+      "google",
+    )
     const processedJwt2Result = await prepareJwtFromProvider(
       jwt2,
       userJwt2Preimage,
