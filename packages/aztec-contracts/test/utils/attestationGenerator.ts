@@ -188,19 +188,144 @@ export function generateUrlPositionNonzeroAttestation(username: string): Attesta
 }
 
 /**
- * Generate all attestation test fixtures
+ * VULNERABILITY: Hash collision attack via zero padding
+ *
+ * The function hashes allowed_url with zero padding up to MAX_URL_LEN.
+ * Two different URLs can produce the same hash if they differ only in trailing zeros.
+ */
+export function generateHashCollisionAttestation(username: string): AttestationFixture {
+  const valid = generateValidAttestation(username)
+
+  // Create an allowed_url with explicit null bytes at the end
+  const allowedUrlWithNulls = "https://api.x.com\0\0\0"
+
+  return {
+    ...valid,
+    allowed_url: Array.from(new TextEncoder().encode(allowedUrlWithNulls)),
+    description: "VULNERABILITY: Hash collision via trailing null bytes in allowed_url",
+  }
+}
+
+/**
+ * VULNERABILITY: Empty allowed_url bypass
+ *
+ * What happens if allowed_url is empty? Does substring_match still work?
+ * An empty string is technically a prefix of any string.
+ */
+export function generateEmptyAllowedUrlAttestation(username: string): AttestationFixture {
+  const valid = generateValidAttestation(username)
+
+  return {
+    ...valid,
+    allowed_url: [],
+    description: "VULNERABILITY: Empty allowed_url (should fail but might pass)",
+  }
+}
+
+/**
+ * VULNERABILITY: allowed_url longer than request_url
+ *
+ * Edge case: What if allowed_url is longer than request_url?
+ * Should fail, but let's test the boundary condition.
+ */
+export function generateLongerAllowedUrlAttestation(username: string): AttestationFixture {
+  const valid = generateValidAttestation(username)
+
+  const longAllowedUrl = "https://api.x.com/1.1/account/settings.json/extra/very/long/path"
+
+  return {
+    ...valid,
+    allowed_url: Array.from(new TextEncoder().encode(longAllowedUrl)),
+    description: "VULNERABILITY: allowed_url longer than request_url",
+  }
+}
+
+/**
+ * VULNERABILITY: Signature malleability
+ *
+ * ECDSA signatures can be malleable - (r, s) and (r, -s mod n) are both valid.
+ * Test if the verification is vulnerable to signature malleability.
+ */
+export function generateMalleableSignatureAttestation(username: string): AttestationFixture {
+  const valid = generateValidAttestation(username)
+
+  // For secp256k1, n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+  const n = BigInt("0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141")
+
+  // Extract r and s from the compact signature (first 32 bytes = r, last 32 bytes = s)
+  const r = valid.signature.slice(0, 32)
+  const sBytes = valid.signature.slice(32, 64)
+
+  // Convert s to bigint
+  let s = BigInt(0)
+  for (let i = 0; i < 32; i++) {
+    s = (s << 8n) | BigInt(sBytes[i])
+  }
+
+  // Compute -s mod n (the malleable signature)
+  const sMalleable = n - s
+
+  // Convert back to bytes
+  const sMalleableBytes: number[] = []
+  let temp = sMalleable
+  for (let i = 0; i < 32; i++) {
+    sMalleableBytes.unshift(Number(temp & 0xFFn))
+    temp = temp >> 8n
+  }
+
+  const malleableSignature = [...r, ...sMalleableBytes]
+
+  return {
+    ...valid,
+    signature: malleableSignature,
+    description: "VULNERABILITY: Signature malleability attack (r, -s mod n)",
+  }
+}
+
+/**
+ * VULNERABILITY: Integer overflow in URL hash computation
+ *
+ * The function converts allowed_url bytes to Fields in a loop with zero padding.
+ * Very long URLs might cause unexpected behavior.
+ */
+export function generateMaxLengthUrlAttestation(username: string): AttestationFixture {
+  const valid = generateValidAttestation(username)
+
+  // Create a URL at exactly MAX_URL_LEN
+  const baseUrl = "https://api.x.com/"
+  const padding = "a".repeat(1024 - baseUrl.length)
+  const maxUrl = baseUrl + padding
+
+  return {
+    ...valid,
+    request_url: Array.from(new TextEncoder().encode(maxUrl)),
+    allowed_url: Array.from(new TextEncoder().encode(maxUrl.substring(0, 1024))),
+    description: "VULNERABILITY: Maximum length URL (boundary condition)",
+  }
+}
+
+/**
+ * All attestation test fixtures
  */
 export async function generateAllAttestationFixtures() {
   const testUsername = "test_user_123"
   const outputDir = join(process.cwd(), "test", "twitter")
 
   const fixtures: Record<string, AttestationFixture> = {
+    // Basic tests
     valid: generateValidAttestation(testUsername),
     invalid_signature: generateInvalidSignatureAttestation(testUsername),
     wrong_public_key: generateWrongPublicKeyAttestation(testUsername),
     url_mismatch: generateUrlMismatchAttestation(testUsername),
     data_hash_mismatch: generateDataHashMismatchAttestation(testUsername),
     url_position_nonzero: generateUrlPositionNonzeroAttestation(testUsername),
+
+    // Vulnerability tests
+    hash_collision: generateHashCollisionAttestation(testUsername),
+    empty_allowed_url: generateEmptyAllowedUrlAttestation(testUsername),
+    longer_allowed_url: generateLongerAllowedUrlAttestation(testUsername),
+    malleable_signature: generateMalleableSignatureAttestation(testUsername),
+    max_length_url: generateMaxLengthUrlAttestation(testUsername),
   }
 
   for (const [name, fixture] of Object.entries(fixtures)) {

@@ -49,7 +49,6 @@ import { sha256 } from "@noble/hashes/sha2"
 
 const MAX_RESPONSE_NUM = 1
 const ALLOWED_URL = ["https://api.x.com"]
-const GRUMPKIN_BATCH_SIZE = 253
 const MAX_URL_LEN = 1024
 
 const DEFAULT_ACCOUNT_INDEX = 0
@@ -146,7 +145,6 @@ describe("Twitter ZK TLS", () => {
     attestationData = parseHashingData(attestationDataa, {
       maxResponseNum: MAX_RESPONSE_NUM,
       allowedUrls: ALLOWED_URL,
-      grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
     })
 
     const attestationDataa2: AttestationFile = JSON.parse(JSON.stringify(attestation3))
@@ -155,7 +153,6 @@ describe("Twitter ZK TLS", () => {
     attestationData2 = parseHashingData(attestationDataa2, {
       maxResponseNum: MAX_RESPONSE_NUM,
       allowedUrls: ALLOWED_URL,
-      grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
     })
 
     // console.log(attestationData);

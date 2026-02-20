@@ -83,6 +83,10 @@ pub contract TwitterTLS {
       id: Field,
       token: AztecAddress, // TODO: This will be hardcoded
   ) {
+    // TODO: Main issue, this just checks that the hashing has been done correctly, and it hasnt been tampered with,
+    // it doesnt check that it came from a trusted source.
+    // Waiting on the Primus labs people to get back to me.
+
     let (allowed_url_match, data_hash_field) = verify_attestation_hashing(
         public_key_x,
         public_key_y,
