@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config"
 export default defineConfig({
   test: {
     reporters: ["verbose"], // or 'basic', 'dot'
-    include: ["test/**/*.test.{js,ts}", "scripts/**/*.test.{js,ts}"],
+    include: ["test/**/*.test.{js,ts}", "scripts/**/*.test.{js,ts}", "src/**/*.test.{js,ts}"],
     hookTimeout: 9999999,
     testTimeout: 9999999,
     // Run tests sequentially

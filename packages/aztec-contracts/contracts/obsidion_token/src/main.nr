@@ -1,20 +1,21 @@
-use compressed_string::FieldCompressedString;
-
 use dep::aztec::macros::aztec;
 
 mod notes;
 mod balance_set_receipt;
+mod note_with_randomness;
 
 #[aztec]
 pub contract ObsidionToken {
+    use compressed_string::FieldCompressedString;
+
     use dep::aztec::{
         authwit::auth::assert_current_call_valid_authwit,
         context::PrivateContext,
-        macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
+        macros::{functions::{external, initializer, internal, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::capsules,
         protocol_types::{address::AztecAddress, traits::{FromField, ToField}},
-        state_vars::{Owned, public_immutable::PublicImmutable, public_mutable::PublicMutable},
+        state_vars::{Owned, public_immutable::PublicImmutable},
     };
 
     use crate::balance_set_receipt::BalanceSetReceipt;
@@ -29,8 +30,6 @@ pub contract ObsidionToken {
         decimals: PublicImmutable<u8, Context>,
         /// Private balances represented as a set of `ObsidionTransferNote`s.
         private_balances: Owned<BalanceSetReceipt<Context>, Context>,
-        /// Total supply tracked publicly (no public balances exist).
-        total_supply: PublicMutable<u128, Context>,
         /// Permissioned minter (expected to be the token bridge).
         minter: PublicImmutable<AztecAddress, Context>,
     }
@@ -56,42 +55,44 @@ pub contract ObsidionToken {
 
     /// Transfer tokens from private balance to another private balance.
     ///
-    /// Obsidion extension: include `receipt_id` in the recipient's note so the recipient can link
-    /// an incoming note to an encrypted receipt private log.
+    /// `note_randomness`: caller-provided randomness for the recipient's note so the sender can
+    /// precompute `note_hash_inner` and bind it into a receipt signed before execution.
     ///
-    /// Requirement: no self-send for private-to-private transfers.
+    /// `receipt_id`: join key linking the recipient's note to an encrypted receipt private log
+    /// loaded from PXE capsules.
     #[external("private")]
     fn transfer_private_to_private(
         from: AztecAddress,
         to: AztecAddress,
         amount: u128,
         receipt_id: Field,
+        note_randomness: Field,
         _nonce: Field,
     ) {
-        _validate_from_private::<5>(self.context, from);
+        _validate_from_private::<6>(self.context, from);
         assert(!from.eq(to), "no self-send");
 
         self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
-        self.internal._increase_private_balance(to, amount, receipt_id);
+        self.internal._increase_private_balance_with_randomness(
+            to, amount, receipt_id, note_randomness,
+        );
 
-        // Load encrypted receipt log payload from PXE capsules, keyed by `receipt_id`.
-        // This keeps the contract ABI small (no huge log payload arguments).
-        //
-        // Note: capsule access is unconstrained; correctness is enforced by the app and by the
-        // recipient's "only honor if note+receipt both exist and match receipt_id" policy.
-        let encrypted_receipt_log_opt: Option<[Field; dep::aztec::protocol_types::constants::PRIVATE_LOG_SIZE_IN_FIELDS]> =
-            capsules::load(self.address, receipt_id);
-        assert(encrypted_receipt_log_opt.is_some(), "missing receipt capsule");
-        let encrypted_receipt_log = encrypted_receipt_log_opt.unwrap();
+        // Safety: capsule data is unconstrained oracle input; correctness is enforced by the
+        // app's "only honor if note + receipt both exist and match receipt_id" policy.
+        let encrypted_receipt_log: [Field; dep::aztec::protocol_types::constants::PRIVATE_LOG_SIZE_IN_FIELDS] = unsafe {
+            let opt: Option<[Field; dep::aztec::protocol_types::constants::PRIVATE_LOG_SIZE_IN_FIELDS]> =
+                capsules::load(self.address, receipt_id);
+            assert(opt.is_some(), "missing receipt capsule");
+            opt.unwrap()
+        };
 
-        // Emit encrypted receipt log so recipient can discover sender receipt data.
         self.context.emit_private_log(
             encrypted_receipt_log,
             dep::aztec::protocol_types::constants::PRIVATE_LOG_SIZE_IN_FIELDS,
         );
 
-        // Best-effort cleanup to prevent accidental reuse.
-        capsules::delete(self.address, receipt_id);
+        // Safety: best-effort cleanup to prevent accidental reuse.
+        unsafe { capsules::delete(self.address, receipt_id) };
     }
 
     /// Mint tokens to a private balance. Intended for bridge usage.
@@ -101,7 +102,6 @@ pub contract ObsidionToken {
         _validate_minter(self.msg_sender().unwrap(), self.storage.minter.read());
 
         self.internal._increase_private_balance(to, amount, receipt_id);
-        self.enqueue_self.increase_total_supply_internal(amount);
     }
 
     /// Burn tokens from a private balance.
@@ -110,23 +110,6 @@ pub contract ObsidionToken {
         _validate_from_private::<3>(self.context, from);
 
         self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
-        self.enqueue_self.decrease_total_supply_internal(amount);
-    }
-
-    /** ==========================================================
-    * ========================= PUBLIC ==========================
-    * ======================================================== */
-
-    #[external("public")]
-    #[only_self]
-    fn increase_total_supply_internal(amount: u128) {
-        self.storage.total_supply.write(self.storage.total_supply.read() + amount);
-    }
-
-    #[external("public")]
-    #[only_self]
-    fn decrease_total_supply_internal(amount: u128) {
-        self.storage.total_supply.write(self.storage.total_supply.read() - amount);
     }
 
     /** ==========================================================
@@ -151,12 +134,6 @@ pub contract ObsidionToken {
         self.storage.decimals.read()
     }
 
-    #[external("public")]
-    #[view]
-    fn total_supply() -> u128 {
-        self.storage.total_supply.read()
-    }
-
     /** ==========================================================
     * ===================== UNCONSTRAINED =======================
     * ======================================================== */
@@ -176,6 +153,16 @@ pub contract ObsidionToken {
         self.storage.private_balances.at(to).add(amount, receipt_id).deliver(
             MessageDelivery.CONSTRAINED_ONCHAIN,
         );
+    }
+
+    #[internal("private")]
+    fn _increase_private_balance_with_randomness(
+        to: AztecAddress,
+        amount: u128,
+        receipt_id: Field,
+        randomness: Field,
+    ) {
+        self.storage.private_balances.at(to).add_with_randomness(amount, receipt_id, randomness);
     }
 
     #[internal("private")]
