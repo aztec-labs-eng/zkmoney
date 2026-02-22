@@ -2,13 +2,13 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import type { AztecAsyncKVStore, AztecAsyncMap } from "@aztec/kv-store/interfaces"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-import type { NoteSource } from "./noteSource.js"
+import type { NoteLogSource } from "./dataSource.js"
 import {
   buildReceiptPayload,
-  pointFromHex,
-  schnorrSigFromHex,
+  pubKeyFromHex,
+  ecdsaSigFromHex,
   verifyReceiptSignature,
-  verifyTpkMHashConsistency,
+  verifySenderKeyHashConsistency,
 } from "./receiptCrypto.js"
 import {
   AuthoritativeStatus,
@@ -40,6 +40,7 @@ function receiptKey(receiptId: string): string {
 export interface LocalLedgerDbOpts {
   scope?: AztecAddress
   token?: AztecAddress
+  recipientUserId?: string
 }
 
 export class LocalLedgerDb {
@@ -48,7 +49,7 @@ export class LocalLedgerDb {
 
   constructor(
     private readonly store: AztecAsyncKVStore,
-    private readonly noteSource: NoteSource,
+    private readonly noteSource: NoteLogSource,
     private readonly opts: LocalLedgerDbOpts = {},
   ) {
     const prefix = opts.scope && opts.token
@@ -120,10 +121,14 @@ export class LocalLedgerDb {
    *
    *  1. Look up receipt by `receiptId`.
    *  2. Look up note facts from NoteSource.
-   *  3. Verify note_hash_inner + amount binding.
-   *  4. Verify Schnorr signature over canonical payload.
-   *  5. Verify tpk_m ↔ tpk_m_hash consistency.
-   *  6. (in transaction) Upsert annotation.
+   *  3. Reject if note already has an annotation.
+   *  4. Cross-validate `receiptId` embedded in note matches the receipt.
+   *  5. Verify note_hash_inner + amount binding.
+   *  6. Verify recipientUserId targets this DB's owner (if configured).
+   *  7. Reject replay (another note already annotated with this receiptId).
+   *  8. Verify ECDSA P256 signature over canonical payload.
+   *  9. Verify pubkey ↔ senderKeyHash consistency.
+   *  10. (in transaction) Upsert annotation.
    *
    * Throws on any binding or signature failure.
    */
@@ -142,6 +147,21 @@ export class LocalLedgerDb {
 
     const note = await this.findNoteOrThrow(args.noteIndex)
 
+    // Already-annotated guard
+    const existing = await this.annotations.getAsync(noteKey(args.noteIndex))
+    if (existing) {
+      throw new Error(
+        `Note already annotated: index=${args.noteIndex} provenance=${existing.provenanceType}`,
+      )
+    }
+
+    // receiptId embedded in the note must match the receipt being applied
+    if (note.receiptId !== receipt.receiptId) {
+      throw new Error(
+        `receiptId mismatch: note=${note.receiptId} receipt=${receipt.receiptId}`,
+      )
+    }
+
     if (receipt.noteHashInner !== note.noteHashInner) {
       throw new Error(
         `note_hash_inner mismatch: receipt=${receipt.noteHashInner} note=${note.noteHashInner}`,
@@ -153,27 +173,48 @@ export class LocalLedgerDb {
       )
     }
 
+    // recipientUserId check (if the DB is configured with the owner's userId)
+    if (
+      this.opts.recipientUserId &&
+      receipt.recipientUserId !== this.opts.recipientUserId
+    ) {
+      throw new Error(
+        `recipientUserId mismatch: receipt=${receipt.recipientUserId} expected=${this.opts.recipientUserId}`,
+      )
+    }
+
+    // Replay prevention: no other note should already be annotated with this receiptId
+    for await (const [key, ann] of this.annotations.entriesAsync()) {
+      if (ann.receiptId === args.receiptId && key !== noteKey(args.noteIndex)) {
+        throw new Error(
+          `Receipt already used: receiptId=${args.receiptId} is bound to note=${key}`,
+        )
+      }
+    }
+
+    const senderPubKey = pubKeyFromHex(receipt.senderPubKeyHex)
+    const sig = ecdsaSigFromHex(receipt.ecdsaSigHex)
+
     const payload = buildReceiptPayload({
       receiptId: Fr.fromString(receipt.receiptId),
       noteHashInner: Fr.fromString(receipt.noteHashInner),
       amount: BigInt(receipt.amount),
       recipientUserId: Fr.fromString(receipt.recipientUserId),
       senderTpkMHash: Fr.fromString(receipt.senderTpkMHash),
+      senderKeyHash: Fr.fromString(receipt.senderKeyHash),
     })
-    const senderTpkM = pointFromHex(receipt.senderTpkMHex)
-    const sig = schnorrSigFromHex(receipt.schnorrSigHex)
 
-    const sigValid = await verifyReceiptSignature(payload, senderTpkM, sig)
+    const sigValid = await verifyReceiptSignature(payload, senderPubKey, sig)
     if (!sigValid) {
-      throw new Error("Schnorr signature verification failed")
+      throw new Error("ECDSA P256 signature verification failed")
     }
 
-    const hashValid = await verifyTpkMHashConsistency(
-      senderTpkM,
-      Fr.fromString(receipt.senderTpkMHash),
+    const hashValid = await verifySenderKeyHashConsistency(
+      senderPubKey,
+      Fr.fromString(receipt.senderKeyHash),
     )
     if (!hashValid) {
-      throw new Error("tpk_m ↔ tpk_m_hash consistency check failed")
+      throw new Error("pubkey ↔ senderKeyHash consistency check failed")
     }
 
     // --- Write (inside transaction) ---

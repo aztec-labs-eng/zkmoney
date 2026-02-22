@@ -1,11 +1,43 @@
+import { Ecdsa, EcdsaSignature } from "@aztec/foundation/crypto/ecdsa"
 import { Fr } from "@aztec/foundation/curves/bn254"
-import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { Point } from "@aztec/foundation/curves/grumpkin"
-import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
-import { PRIVATE_LOG_SIZE_IN_FIELDS } from "@aztec/constants"
+import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import type { Fieldable } from "@aztec/foundation/serialize"
 
 const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V0", "ascii")
+
+// ---------------------------------------------------------------------------
+// P256 mock signer
+// ---------------------------------------------------------------------------
+
+export interface P256Signer {
+  privateKey: Buffer // 32 bytes
+  publicKey: Buffer  // 64 bytes (x || y)
+}
+
+const ecdsa = new Ecdsa("secp256r1")
+
+export async function createMockP256Signer(): Promise<P256Signer> {
+  const privateKey = Fr.random().toBuffer()
+  const publicKey = await ecdsa.computePublicKey(privateKey)
+  return { privateKey, publicKey }
+}
+
+// ---------------------------------------------------------------------------
+// Key hashing helpers
+// ---------------------------------------------------------------------------
+
+export function computeSenderKeyHash(pubKey: Buffer): Promise<Fr> {
+  return poseidon2Hash(packBytesToFields(pubKey))
+}
+
+export function computeTpkMHash(...coords: Fieldable[]): Promise<Fr> {
+  return poseidon2Hash(coords)
+}
+
+export function computeUserId(tpkMHash: Fr, keyHash: Fr): Promise<Fr> {
+  return poseidon2Hash([tpkMHash, keyHash])
+}
 
 // ---------------------------------------------------------------------------
 // Payload construction
@@ -21,8 +53,9 @@ const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V0", "ascii")
  *   || amount (u128 BE)             (16 bytes)
  *   || recipient_user_id.toBuffer() (32 bytes)
  *   || sender_tpk_m_hash.toBuffer() (32 bytes)
+ *   || sender_key_hash.toBuffer()   (32 bytes)
  *
- * Total: 163 bytes
+ * Total: 195 bytes
  */
 export function buildReceiptPayload(fields: {
   receiptId: Fr
@@ -30,6 +63,7 @@ export function buildReceiptPayload(fields: {
   amount: bigint
   recipientUserId: Fr
   senderTpkMHash: Fr
+  senderKeyHash: Fr
 }): Buffer {
   const amountBuf = Buffer.alloc(16)
   let remaining = fields.amount
@@ -45,21 +79,20 @@ export function buildReceiptPayload(fields: {
     amountBuf,
     fields.recipientUserId.toBuffer(),
     fields.senderTpkMHash.toBuffer(),
+    fields.senderKeyHash.toBuffer(),
   ])
 }
 
 // ---------------------------------------------------------------------------
-// Signing
+// Signing (ECDSA secp256r1 / P256)
 // ---------------------------------------------------------------------------
-
-const schnorr = new Schnorr()
 
 export async function signReceipt(
   payload: Buffer,
-  senderTskM: GrumpkinScalar,
-): Promise<SchnorrSignature> {
+  privateKey: Buffer,
+): Promise<EcdsaSignature> {
   const hash = sha256(payload)
-  return schnorr.constructSignature(hash, senderTskM)
+  return ecdsa.constructSignature(hash, privateKey)
 }
 
 // ---------------------------------------------------------------------------
@@ -68,26 +101,18 @@ export async function signReceipt(
 
 export async function verifyReceiptSignature(
   payload: Buffer,
-  senderTpkM: Point,
-  sig: SchnorrSignature,
+  pubKey: Buffer,
+  sig: EcdsaSignature,
 ): Promise<boolean> {
   const hash = sha256(payload)
-  return schnorr.verifySignature(hash, senderTpkM, sig)
+  return ecdsa.verifySignature(hash, pubKey, sig)
 }
 
-/**
- * Verify that a Grumpkin public key matches an expected Poseidon2 hash.
- *
- * Uses `Point.hash()` which computes `poseidon2Hash([x, y, isInfinite])`.
- * This binds the `tpk_m` point to the `tpk_m_hash` stored in the receipt,
- * preventing an attacker from substituting a different key that happens to
- * produce a valid signature.
- */
-export async function verifyTpkMHashConsistency(
-  tpkM: Point,
+export async function verifySenderKeyHashConsistency(
+  pubKey: Buffer,
   expectedHash: Fr,
 ): Promise<boolean> {
-  const computed = await tpkM.hash()
+  const computed = await computeSenderKeyHash(pubKey)
   return computed.equals(expectedHash)
 }
 
@@ -95,41 +120,82 @@ export async function verifyTpkMHashConsistency(
 // Serialization helpers
 // ---------------------------------------------------------------------------
 
-export function pointToHex(p: Point): string {
-  return p.toBuffer().toString("hex")
+export function pubKeyToHex(pubKey: Buffer): string {
+  return pubKey.toString("hex")
 }
 
-export function pointFromHex(hex: string): Point {
-  return Point.fromBuffer(Buffer.from(hex, "hex"))
+export function pubKeyFromHex(hex: string): Buffer {
+  return Buffer.from(hex, "hex")
 }
 
-export function schnorrSigToHex(sig: SchnorrSignature): string {
+export function ecdsaSigToHex(sig: EcdsaSignature): string {
   return sig.toBuffer().toString("hex")
 }
 
-export function schnorrSigFromHex(hex: string): SchnorrSignature {
-  return SchnorrSignature.fromBuffer(Buffer.from(hex, "hex"))
+export function ecdsaSigFromHex(hex: string): EcdsaSignature {
+  return EcdsaSignature.fromBuffer(Buffer.from(hex, "hex"))
+}
+
+// ---------------------------------------------------------------------------
+// Byte-safe Field packing (31 bytes per field to avoid modular reduction)
+// ---------------------------------------------------------------------------
+
+const BYTES_PER_FIELD = 31
+
+function packBytesToFields(bytes: Buffer): Fr[] {
+  const fields: Fr[] = []
+  for (let i = 0; i < bytes.length; i += BYTES_PER_FIELD) {
+    const chunk = bytes.subarray(i, Math.min(i + BYTES_PER_FIELD, bytes.length))
+    const padded = Buffer.alloc(32)
+    chunk.copy(padded, 32 - chunk.length)
+    fields.push(Fr.fromBuffer(padded))
+  }
+  return fields
+}
+
+function unpackFieldsToBytes(fields: Fr[], totalBytes: number): Buffer {
+  const result = Buffer.alloc(totalBytes)
+  let offset = 0
+  for (const field of fields) {
+    const buf = field.toBuffer()
+    const chunkLen = Math.min(BYTES_PER_FIELD, totalBytes - offset)
+    buf.copy(result, offset, 32 - chunkLen, 32)
+    offset += chunkLen
+  }
+  return result
 }
 
 // ---------------------------------------------------------------------------
 // Capsule encoding / decoding (Field-array transport)
 // ---------------------------------------------------------------------------
 
+// pubkey_x(32) + pubkey_y(32) + sig_r(32) + sig_s(32) + sig_v(1) = 129 bytes
+const CRYPTO_BLOB_LEN = 129
+const CRYPTO_FIELD_COUNT = Math.ceil(CRYPTO_BLOB_LEN / BYTES_PER_FIELD) // 5
+
+export interface DecodedReceiptEvent {
+  receiptId: Fr
+  noteHashInner: Fr
+  amount: bigint
+  recipientUserId: Fr
+  senderTpkMHash: Fr
+  senderPubKey: Buffer
+  ecdsaSig: EcdsaSignature
+}
+
 /**
- * Encode a signed receipt into an array of `Fr` fields suitable for capsule
- * transport via `emit_private_log`. Padded to `PRIVATE_LOG_SIZE_IN_FIELDS`.
+ * Encode a signed receipt into an array of 10 `Fr` fields for capsule transport.
  *
- * Layout (9 useful fields, rest zero-padded):
- *   [0]  receiptId
- *   [1]  noteHashInner
- *   [2]  amount (as Fr)
- *   [3]  recipientUserId
- *   [4]  senderTpkMHash
- *   [5]  senderTpkM.x
- *   [6]  senderTpkM.y
- *   [7]  schnorrSig first 32 bytes as Fr
- *   [8]  schnorrSig last 32 bytes as Fr
- *   [9..17] zero padding
+ * The P256 public key (64 bytes) and ECDSA signature (65 bytes) are packed into
+ * 5 fields at 31 bytes each to avoid BN254 modular reduction.
+ *
+ * Layout:
+ *   [0]    receiptId
+ *   [1]    noteHashInner
+ *   [2]    amount (as Fr)
+ *   [3]    recipientUserId
+ *   [4]    senderTpkMHash
+ *   [5..9] packed crypto blob (pubkey_x || pubkey_y || sig_r || sig_s || sig_v)
  */
 export function encodeReceiptForCapsule(fields: {
   receiptId: Fr
@@ -137,52 +203,48 @@ export function encodeReceiptForCapsule(fields: {
   amount: bigint
   recipientUserId: Fr
   senderTpkMHash: Fr
-  senderTpkM: Point
-  schnorrSig: SchnorrSignature
+  senderPubKey: Buffer
+  ecdsaSig: EcdsaSignature
 }): Fr[] {
-  const sigBuf = fields.schnorrSig.toBuffer()
-  const sigHi = Fr.fromBuffer(sigBuf.subarray(0, 32))
-  const sigLo = Fr.fromBuffer(sigBuf.subarray(32, 64))
+  const cryptoBlob = Buffer.concat([
+    fields.senderPubKey,   // 64 bytes
+    fields.ecdsaSig.r,     // 32 bytes
+    fields.ecdsaSig.s,     // 32 bytes
+    fields.ecdsaSig.v,     // 1 byte
+  ])
 
-  const data: Fr[] = [
+  return [
     fields.receiptId,
     fields.noteHashInner,
     new Fr(fields.amount),
     fields.recipientUserId,
     fields.senderTpkMHash,
-    fields.senderTpkM.x,
-    fields.senderTpkM.y,
-    sigHi,
-    sigLo,
+    ...packBytesToFields(cryptoBlob),
   ]
-
-  while (data.length < PRIVATE_LOG_SIZE_IN_FIELDS) {
-    data.push(Fr.ZERO)
-  }
-  return data
 }
 
 /**
- * Decode a receipt from the Field array emitted via private log.
- * Returns all fields needed to reconstruct a `ReceiptRecord`.
+ * Decode a receipt from a Field array (either raw capsule fields or decrypted
+ * private-event packed fields).
+ *
+ * The P256 public key and ECDSA signature are reconstructed from 5 packed
+ * fields written by {@link encodeReceiptForCapsule}.
  */
-export function decodeReceiptFromLog(logFields: Fr[]): {
-  receiptId: Fr
-  noteHashInner: Fr
-  amount: bigint
-  recipientUserId: Fr
-  senderTpkMHash: Fr
-  senderTpkM: Point
-  schnorrSig: SchnorrSignature
-} {
+export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
   const receiptId = logFields[0]!
   const noteHashInner = logFields[1]!
   const amount = logFields[2]!.toBigInt()
   const recipientUserId = logFields[3]!
   const senderTpkMHash = logFields[4]!
-  const senderTpkM = new Point(logFields[5]!, logFields[6]!, false)
-  const sigBuf = Buffer.concat([logFields[7]!.toBuffer(), logFields[8]!.toBuffer()])
-  const schnorrSig = SchnorrSignature.fromBuffer(sigBuf)
+
+  const cryptoFields = logFields.slice(5, 5 + CRYPTO_FIELD_COUNT)
+  const cryptoBlob = unpackFieldsToBytes(cryptoFields, CRYPTO_BLOB_LEN)
+
+  const senderPubKey = Buffer.from(cryptoBlob.subarray(0, 64))
+  const sigR = Buffer.from(cryptoBlob.subarray(64, 96))
+  const sigS = Buffer.from(cryptoBlob.subarray(96, 128))
+  const sigV = Buffer.from(cryptoBlob.subarray(128, 129))
+  const ecdsaSig = new EcdsaSignature(sigR, sigS, sigV)
 
   return {
     receiptId,
@@ -190,7 +252,7 @@ export function decodeReceiptFromLog(logFields: Fr[]): {
     amount,
     recipientUserId,
     senderTpkMHash,
-    senderTpkM,
-    schnorrSig,
+    senderPubKey,
+    ecdsaSig,
   }
 }

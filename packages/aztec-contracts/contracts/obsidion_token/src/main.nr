@@ -11,14 +11,28 @@ pub contract ObsidionToken {
     use dep::aztec::{
         authwit::auth::assert_current_call_valid_authwit,
         context::PrivateContext,
-        macros::{functions::{external, initializer, internal, view}, storage::storage},
+        macros::{events::event, functions::{external, initializer, internal, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::capsules,
-        protocol_types::{address::AztecAddress, traits::{FromField, ToField}},
+        protocol_types::{address::AztecAddress, debug_log::debug_log_format, traits::{FromField, ToField}},
         state_vars::{Owned, public_immutable::PublicImmutable},
     };
 
     use crate::balance_set_receipt::BalanceSetReceipt;
+
+    #[event]
+    struct ReceiptEvent {
+        receipt_id: Field,
+        note_hash_inner: Field,
+        amount: Field,
+        recipient_user_id: Field,
+        sender_tpk_m_hash: Field,
+        crypto_a: Field,
+        crypto_b: Field,
+        crypto_c: Field,
+        crypto_d: Field,
+        crypto_e: Field,
+    }
 
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
@@ -69,6 +83,11 @@ pub contract ObsidionToken {
         note_randomness: Field,
         _nonce: Field,
     ) {
+        debug_log_format("[TRANSFER] receipt_id arg: {}", [receipt_id]);
+        debug_log_format("[TRANSFER] note_randomness arg: {}", [note_randomness]);
+        debug_log_format("[TRANSFER] amount arg: {}", [amount as Field]);
+        debug_log_format("[TRANSFER] to: {}", [to.to_field()]);
+
         _validate_from_private::<6>(self.context, from);
         assert(!from.eq(to), "no self-send");
 
@@ -79,17 +98,39 @@ pub contract ObsidionToken {
 
         // Safety: capsule data is unconstrained oracle input; correctness is enforced by the
         // app's "only honor if note + receipt both exist and match receipt_id" policy.
-        let encrypted_receipt_log: [Field; dep::aztec::protocol_types::constants::PRIVATE_LOG_SIZE_IN_FIELDS] = unsafe {
-            let opt: Option<[Field; dep::aztec::protocol_types::constants::PRIVATE_LOG_SIZE_IN_FIELDS]> =
-                capsules::load(self.address, receipt_id);
+        let receipt_data: [Field; 10] = unsafe {
+            let opt: Option<[Field; 10]> = capsules::load(self.address, receipt_id);
             assert(opt.is_some(), "missing receipt capsule");
             opt.unwrap()
         };
 
-        self.context.emit_private_log(
-            encrypted_receipt_log,
-            dep::aztec::protocol_types::constants::PRIVATE_LOG_SIZE_IN_FIELDS,
-        );
+        debug_log_format("[TRANSFER] capsule field[0] (receiptId): {}", [receipt_data[0]]);
+        debug_log_format("[TRANSFER] capsule field[1] (noteHashInner): {}", [receipt_data[1]]);
+        debug_log_format("[TRANSFER] capsule field[2] (amount): {}", [receipt_data[2]]);
+        debug_log_format("[TRANSFER] capsule field[3] (recipientUserId): {}", [receipt_data[3]]);
+        debug_log_format("[TRANSFER] capsule field[4] (senderTpkMHash): {}", [receipt_data[4]]);
+        debug_log_format("[TRANSFER] capsule field[5] (crypto_a): {}", [receipt_data[5]]);
+        debug_log_format("[TRANSFER] capsule field[6] (crypto_b): {}", [receipt_data[6]]);
+        debug_log_format("[TRANSFER] capsule field[7] (crypto_c): {}", [receipt_data[7]]);
+        debug_log_format("[TRANSFER] capsule field[8] (crypto_d): {}", [receipt_data[8]]);
+        debug_log_format("[TRANSFER] capsule field[9] (crypto_e): {}", [receipt_data[9]]);
+
+        let receipt_event = ReceiptEvent {
+            receipt_id: receipt_data[0],
+            note_hash_inner: receipt_data[1],
+            amount: receipt_data[2],
+            recipient_user_id: receipt_data[3],
+            sender_tpk_m_hash: receipt_data[4],
+            crypto_a: receipt_data[5],
+            crypto_b: receipt_data[6],
+            crypto_c: receipt_data[7],
+            crypto_d: receipt_data[8],
+            crypto_e: receipt_data[9],
+        };
+
+        self.emit(receipt_event).deliver_to(to, MessageDelivery.UNCONSTRAINED_ONCHAIN);
+
+        debug_log_format("[TRANSFER] emitted encrypted receipt event, counter: {}", [self.context.side_effect_counter as Field]);
 
         // Safety: best-effort cleanup to prevent accidental reuse.
         unsafe { capsules::delete(self.address, receipt_id) };
@@ -162,6 +203,7 @@ pub contract ObsidionToken {
         receipt_id: Field,
         randomness: Field,
     ) {
+        debug_log_format("[INCREASE_W_RAND] to: {}, amount: {}, receipt_id: {}, randomness: {}", [to.to_field(), amount as Field, receipt_id, randomness]);
         self.storage.private_balances.at(to).add_with_randomness(amount, receipt_id, randomness);
     }
 

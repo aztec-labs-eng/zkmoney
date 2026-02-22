@@ -2,14 +2,18 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { NoteDao } from "@aztec/stdlib/note"
 import { NoteStatus } from "@aztec/stdlib/note"
 import type { PXE } from "@aztec/pxe/server"
+import { Fr } from "@aztec/foundation/curves/bn254"
+import { BlockNumber } from "@aztec/foundation/branded-types"
 
+import { ObsidionTokenContract } from "../../artifacts/ObsidionToken.js"
+import { decodeReceiptFromFields, type DecodedReceiptEvent } from "./receiptCrypto.js"
 import { NoteLiveness, type NoteFacts } from "./types.js"
 
 // ---------------------------------------------------------------------------
 // Interface
 // ---------------------------------------------------------------------------
 
-export interface NoteSource {
+export interface NoteLogSource {
   getNotes(filter: {
     token: AztecAddress
     scope: AztecAddress
@@ -37,15 +41,16 @@ function decodeObsidionTransferNote(dao: NoteDao): {
 }
 
 /**
- * Adapts a live PXE instance into a `NoteSource`.
+ * Adapts a live PXE instance into a `NoteLogSource` and provides utility
+ * methods for fetching receipt events.
  *
  * Queries with `ACTIVE_OR_NULLIFIED` so the local ledger can detect when
  * previously-annotated notes have been spent.
  */
-export class PxeNoteSource implements NoteSource {
+export class PxeDataSource implements NoteLogSource {
   constructor(
     private readonly pxe: PXE,
-    private readonly storageSlot?: import("@aztec/aztec.js/fields").Fr,
+    private readonly storageSlot?: Fr,
   ) {}
 
   async getNotes(filter: {
@@ -88,13 +93,42 @@ export class PxeNoteSource implements NoteSource {
 
     return results
   }
+
+  /**
+   * Fetch and decode the single `ReceiptEvent` matching `receiptId`.
+   *
+   * Returns `undefined` when no matching event is found in the given range.
+   */
+  async getReceiptEvent(opts: {
+    receiptId: Fr
+    contractAddress: AztecAddress
+    fromBlock: number
+    toBlock: number
+    scopes: AztecAddress[]
+  }): Promise<DecodedReceiptEvent | undefined> {
+    const { eventSelector } = ObsidionTokenContract.events.ReceiptEvent
+    const events = await this.pxe.getPrivateEvents(eventSelector, {
+      contractAddress: opts.contractAddress,
+      fromBlock: BlockNumber(opts.fromBlock),
+      toBlock: BlockNumber(opts.toBlock),
+      scopes: opts.scopes,
+    })
+
+    for (const e of events) {
+      const decoded = decodeReceiptFromFields(e.packedEvent)
+      if (decoded.receiptId.equals(opts.receiptId)) {
+        return decoded
+      }
+    }
+    return undefined
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Fake (tests)
 // ---------------------------------------------------------------------------
 
-export class FakeNoteSource implements NoteSource {
+export class FakeDataSource implements NoteLogSource {
   private notes: NoteFacts[] = []
 
   addNote(note: NoteFacts): void {

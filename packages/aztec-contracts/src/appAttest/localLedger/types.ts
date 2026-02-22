@@ -84,12 +84,14 @@ export interface ReceiptRecord {
   amount: string
   /** Recipient's user_id, Fr hex string. */
   recipientUserId: string
-  /** Sender's tpk_m hash, Fr hex string. */
+  /** SHA-256 hash of sender's Aztec master tagging public key, Fr hex string. */
   senderTpkMHash: string
-  /** Sender's tpk_m (Grumpkin Point), hex-encoded buffer. */
-  senderTpkMHex: string
-  /** Schnorr signature (64 bytes, s||e), hex-encoded. */
-  schnorrSigHex: string
+  /** SHA-256 hash of the sender's P256 public key, Fr hex string. */
+  senderKeyHash: string
+  /** Sender's P256 public key (64 bytes, x||y), hex-encoded. */
+  senderPubKeyHex: string
+  /** ECDSA P256 signature (65 bytes, r||s||v), hex-encoded. */
+  ecdsaSigHex: string
   verificationStatus: VerificationStatus
   verificationError?: string
 }
@@ -134,8 +136,9 @@ export const ReceiptRecordSchema = z.object({
   amount: z.string(),
   recipientUserId: z.string(),
   senderTpkMHash: z.string(),
-  senderTpkMHex: z.string(),
-  schnorrSigHex: z.string(),
+  senderKeyHash: z.string(),
+  senderPubKeyHex: z.string(),
+  ecdsaSigHex: z.string(),
   verificationStatus: z.enum(verificationStatusValues),
   verificationError: z.string().optional(),
 })

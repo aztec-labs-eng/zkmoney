@@ -10,7 +10,8 @@ use dep::aztec::{
     protocol_types::{
         address::AztecAddress,
         constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL,
-        traits::Packable,
+        debug_log::debug_log_format,
+        traits::{Packable, ToField},
     },
     state_vars::{owned_state_variable::OwnedStateVariable, PrivateSet},
 };
@@ -74,6 +75,8 @@ impl BalanceSetReceipt<&mut PrivateContext> {
         receipt_id: Field,
         randomness: Field,
     ) {
+        debug_log_format("[BAL_ADD_W_RAND] addend: {}, receipt_id: {}, randomness: {}", [addend as Field, receipt_id, randomness]);
+        debug_log_format("[BAL_ADD_W_RAND] owner: {}, storage_slot: {}", [self.set.owner.to_field(), self.set.storage_slot]);
         if addend != 0 as u128 {
             let addend_note = ObsidionTransferNote { value: addend, receipt_id };
             crate::note_with_randomness::create_and_deliver_note_with_randomness(

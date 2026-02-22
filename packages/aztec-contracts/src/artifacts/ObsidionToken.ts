@@ -9,6 +9,20 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
+      export type ReceiptEvent = {
+        receipt_id: FieldLike
+note_hash_inner: FieldLike
+amount: FieldLike
+recipient_user_id: FieldLike
+sender_tpk_m_hash: FieldLike
+crypto_a: FieldLike
+crypto_b: FieldLike
+crypto_c: FieldLike
+crypto_d: FieldLike
+crypto_e: FieldLike
+      }
+    
+
 /**
  * Type-safe interface for contract ObsidionToken;
  */
@@ -153,5 +167,80 @@ minter: {
     transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), receipt_id: FieldLike, note_randomness: FieldLike, _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
+  
+    public static get events(): { ReceiptEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    return {
+      ReceiptEvent: {
+        abiType: {
+    "kind": "struct",
+    "fields": [
+        {
+            "name": "receipt_id",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "note_hash_inner",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "amount",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "recipient_user_id",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "sender_tpk_m_hash",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_a",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_b",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_c",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_d",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_e",
+            "type": {
+                "kind": "field"
+            }
+        }
+    ],
+    "path": "ObsidionToken::ReceiptEvent"
+},
+        eventSelector: EventSelector.fromString("0x42ac052a"),
+        fieldNames: ["receipt_id","note_hash_inner","amount","recipient_user_id","sender_tpk_m_hash","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
+      }
+    };
+  }
   
 }
