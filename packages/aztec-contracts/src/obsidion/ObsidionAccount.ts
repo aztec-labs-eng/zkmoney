@@ -10,7 +10,7 @@ import { Fq, Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxExecutionRequest, TxHash, TxReceipt } from "@aztec/stdlib/tx"
+import { TxExecutionRequest, TxReceipt } from "@aztec/stdlib/tx"
 import { ObsidionWallet } from "./ObsidionWallet.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
@@ -22,7 +22,8 @@ import {
 import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
-import { MODULE_ID } from "../utils/types.js"
+import { AccountTransactionResult, MODULE_ID } from "../utils/types.js"
+import { MethodOptions, ServiceBase } from "../services/ServiceBase.js"
 
 export enum LazyModeStatus {
   UN_INITIALIZED = 0,
@@ -34,6 +35,11 @@ export enum LazyModeStatus {
  * Implements {@link Account} with the encryption private key.
  * Equivalent to AccountWithSecretKey class.
  *
+ * Extends ServiceBase for access to:
+ * - Event emission (emitInit, emitProveAndSend, emitMining, emitSuccess, emitFailed)
+ * - Transaction profiling (profilePayload)
+ * - sendAndWaitPayload helper for switchAuthenticator
+ *
  * Simplified after nuke-lazy refactor:
  * - isSetup determined by getIsInitializedCached()
  * - No ValidationMode, authenticator just stores pubkeyIndex
@@ -44,7 +50,7 @@ export enum LazyModeStatus {
  * @param authenticator - The initial authenticator interface
  * @param nodeInfo - The node information containing chain ID and rollup version
  */
-export class ObsidionAccount implements Account {
+export class ObsidionAccount extends ServiceBase implements Account {
   private entrypoint: ObsidionAccountEntrypoint
   private currentAuthenticator: ObsidionAuthenticatorInterface
   private chainId: Fr
@@ -60,12 +66,13 @@ export class ObsidionAccount implements Account {
   private isInitializedCache: boolean | null = null
 
   constructor(
-    private wallet: ObsidionWallet,
+    wallet: ObsidionWallet,
     private completeAddress: CompleteAddress,
     private manager: ObsidionAccountContractManager,
     authenticator: ObsidionAuthenticatorInterface,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
   ) {
+    super(wallet)
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.rollupVersion)
     this.currentAuthenticator = authenticator
@@ -197,97 +204,126 @@ export class ObsidionAccount implements Account {
   /**
    * Switch to a different authenticator.
    *
+   * Uses ServiceBase.sendAndWaitPayload for proper event emission and profiling.
+   *
    * Simplified after nuke-lazy refactor:
    * - Checks isInitialized via cached query
    * - If not initialized: sets pubkeyIndex to 0 (first tx will use setup entrypoint)
    * - If initialized: queries for pubkey index, executes enable/install if needed
    *
    * @param authenticator - The new authenticator to switch to
-   * @param options - Send options (for fee payment)
-   * @returns TxHash if a setup transaction was executed, undefined otherwise
+   * @param options - Method options including sendOptions and profile flag
+   * @returns AccountTransactionResult if a setup transaction was executed, undefined otherwise
    */
   public async switchAuthenticator(
     authenticator: ObsidionAuthenticatorInterface,
-    options: SendInteractionOptions,
-  ): Promise<TxHash | undefined> {
+    options?: MethodOptions,
+  ): Promise<AccountTransactionResult | undefined> {
+    this.emitInit()
+
     // Check if account is initialized (uses cache)
     const isInitialized = await this.getIsInitializedCached()
     console.log("switchAuthenticator - isInitialized:", isInitialized)
-
-    let txHash: TxHash | undefined
 
     if (!isInitialized) {
       // First tx: pubkeyIndex = 0 (setup entrypoint will handle install)
       console.log("switchAuthenticator - Not initialized, setting pubkeyIndex to 0")
       authenticator.setPubkeyIndex(0n)
-    } else {
-      // Account is initialized - check if this authenticator is set up
-      console.log("switchAuthenticator - Initialized, checking authenticator state...")
-
-      // Get the authenticator service for this auth type
-      const authService = this.wallet.getAuthenticatorService(authenticator.getAuthType())
-      if (!authService) {
-        throw new Error(
-          `No authenticator service registered for auth type ${authenticator.getAuthType()}. ` +
-            `Register it with wallet.registerAuthenticatorService() first.`,
-        )
-      }
-
-      // Query if authenticator is enabled
-      const moduleEnabled = await this.getModuleStatus(authenticator.getAddress())
-      const needsEnableModule = moduleEnabled === false
-
-      // Get pubkeys for this authenticator
-      const [pubkeyX, pubkeyY] = await authenticator.getPubkeys()
-
-      // Check if this specific pubkey is already installed
-      const existingPubkeyIndex = await authService.getPubkeyIndex(
-        this.getAddress(),
-        pubkeyX,
-        pubkeyY,
-        authenticator.getAddress(),
-      )
-
-      let pubkeyIndex: bigint
-      let needsInstallPubkey: boolean
-
-      if (existingPubkeyIndex !== undefined) {
-        // Pubkey already installed, use existing index
-        pubkeyIndex = existingPubkeyIndex
-        needsInstallPubkey = false
-      } else {
-        // Pubkey not installed, get next available index
-        pubkeyIndex = await authService.getLatestPubkeyIndex(
-          this.getAddress(),
-          authenticator.getAddress(),
-        )
-        needsInstallPubkey = true
-      }
-
-      // Execute setup tx if needed (enable authenticator and/or install pubkey)
-      if (needsEnableModule || needsInstallPubkey) {
-        console.log("switchAuthenticator - Need to enable/install, executing setup tx...")
-        const setupPayload = await this.createEnableInstallPayload(
-          authenticator,
-          needsEnableModule,
-          needsInstallPubkey,
-          pubkeyIndex,
-        )
-
-        if (setupPayload) {
-          const tx = await this.sendTxWithFee(setupPayload, options.fee?.paymentMethod)
-          txHash = tx.txHash
-        }
-      }
-
-      // Set the pubkey index on authenticator
-      authenticator.setPubkeyIndex(pubkeyIndex)
+      this.setAuthenticator(authenticator)
+      return undefined
     }
 
-    // Update the authenticator reference
-    this.setAuthenticator(authenticator)
+    // Account is initialized - check if this authenticator is set up
+    console.log("switchAuthenticator - Initialized, checking authenticator state...")
 
-    return txHash
+    // Get the authenticator service for this auth type
+    const authService = this.wallet.getAuthenticatorService(authenticator.getAuthType())
+    if (!authService) {
+      throw new Error(
+        `No authenticator service registered for auth type ${authenticator.getAuthType()}. ` +
+          `Register it with wallet.registerAuthenticatorService() first.`,
+      )
+    }
+
+    // Query if authenticator is enabled
+    const moduleEnabled = await this.getModuleStatus(authenticator.getAddress())
+    const needsEnableModule = moduleEnabled === false
+
+    // Get pubkeys for this authenticator
+    const [pubkeyX, pubkeyY] = await authenticator.getPubkeys()
+
+    // Check if this specific pubkey is already installed
+    const existingPubkeyIndex = await authService.getPubkeyIndex(
+      this.getAddress(),
+      pubkeyX,
+      pubkeyY,
+      authenticator.getAddress(),
+    )
+
+    let pubkeyIndex: bigint
+    let needsInstallPubkey: boolean
+
+    if (existingPubkeyIndex !== undefined) {
+      // Pubkey already installed, use existing index
+      pubkeyIndex = existingPubkeyIndex
+      needsInstallPubkey = false
+    } else {
+      // Pubkey not installed, get next available index
+      pubkeyIndex = await authService.getLatestPubkeyIndex(
+        this.getAddress(),
+        authenticator.getAddress(),
+      )
+      needsInstallPubkey = true
+    }
+
+    // If no tx needed, just set the authenticator and return
+    if (!needsEnableModule && !needsInstallPubkey) {
+      authenticator.setPubkeyIndex(pubkeyIndex)
+      this.setAuthenticator(authenticator)
+      return undefined
+    }
+
+    // Execute setup tx (enable authenticator and/or install pubkey)
+    console.log("switchAuthenticator - Need to enable/install, executing setup tx...")
+    const setupPayload = await this.createEnableInstallPayload(
+      authenticator,
+      needsEnableModule,
+      needsInstallPubkey,
+      pubkeyIndex,
+    )
+
+    if (!setupPayload) {
+      authenticator.setPubkeyIndex(pubkeyIndex)
+      this.setAuthenticator(authenticator)
+      return undefined
+    }
+
+    // Get fee payment method from options or use default
+    const sendOptions =
+      options?.sendOptions ?? (await this.wallet.getDefaultSendOptions(this.getAddress()))
+
+    if (!sendOptions.fee?.paymentMethod) {
+      throw new Error("No fee payment method found")
+    }
+
+    // Store references for closure
+    const feePaymentMethod = sendOptions.fee.paymentMethod
+
+    return this.sendAndWaitPayload(
+      async () => this.sendPayload(setupPayload, feePaymentMethod),
+      ({ txHash }) => {
+        // Set the pubkey index and authenticator after successful tx
+        authenticator.setPubkeyIndex(pubkeyIndex)
+        this.setAuthenticator(authenticator)
+        return { txHash }
+      },
+      {
+        profile: options?.profile,
+        payloadForProfile: setupPayload,
+        profileFrom: this.getAddress(),
+        profileLabel: "switch-authenticator",
+      },
+    )
   }
 
   /**
@@ -340,6 +376,41 @@ export class ObsidionAccount implements Account {
     return undefined
   }
 
+  /**
+   * Send an ExecutionPayload and return the SentTx without waiting.
+   * Use this with ServiceBase.sendAndWaitPayload() for proper event emission.
+   *
+   * @param payload - The execution payload to send
+   * @param feePaymentMethod - The fee payment method
+   * @returns Object containing the SentTx and txHash
+   */
+  public async sendPayload(
+    payload: ExecutionPayload,
+    feePaymentMethod: FeePaymentMethod,
+  ): Promise<{ tx: SentTx; txHash: string }> {
+    const feeExecutionPayload = await feePaymentMethod.getExecutionPayload()
+    const finalPayload = mergeExecutionPayloads([feeExecutionPayload, payload])
+
+    const sendTxFn = async () => {
+      return this.wallet.sendTx(
+        finalPayload,
+        toSendOptions({
+          from: this.getAddress(),
+          fee: { paymentMethod: feePaymentMethod },
+        }),
+      )
+    }
+
+    const tx = new SentTx(this.wallet, sendTxFn)
+    const txHash = (await tx.getTxHash()).toString()
+
+    return { tx, txHash }
+  }
+
+  /**
+   * Send an ExecutionPayload and wait for completion.
+   * @deprecated Use sendPayload() with ServiceBase.sendAndWaitPayload() for proper event emission.
+   */
   public async sendTxWithFee(
     payload: ExecutionPayload,
     feePaymentMethod: FeePaymentMethod | undefined,
@@ -348,25 +419,8 @@ export class ObsidionAccount implements Account {
       throw new Error("No fee payment method found")
     }
 
-    const feeExecutionPayload = await feePaymentMethod.getExecutionPayload()
-    const finalPayload = mergeExecutionPayloads([feeExecutionPayload, payload])
-
-    try {
-      const sendTx = async () => {
-        return this.wallet.sendTx(
-          finalPayload,
-          toSendOptions({
-            from: this.getAddress(),
-            fee: { paymentMethod: feePaymentMethod },
-          }),
-        )
-      }
-
-      return await new SentTx(this.wallet, sendTx).wait()
-    } catch (error) {
-      console.error("Error sending tx:", error)
-      throw error
-    }
+    const { tx } = await this.sendPayload(payload, feePaymentMethod)
+    return await tx.wait()
   }
 
   public async getEnableModuleCall(

@@ -15,7 +15,7 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { loadContractArtifact, NoirCompiledContract } from "@aztec/aztec.js/abi"
 import { DepositContract, TokenContract } from "../../src/artifacts/index.js"
-import { setupTest, deployToken, getTokenArtifact, TIMEOUT } from "../utils/index.js"
+import { setupTest, deployTestToken, TIMEOUT } from "../utils/index.js"
 import { shouldProfile } from "../utils/testFlags.js"
 import { profile } from "../utils/profiler.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -24,7 +24,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 
 describe("Partial Note - Commitment Transfer", () => {
   let wallet: ObsidionWalletTest
-  let feePaymentMethod: SponsoredFeePaymentMethod
+  let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 
   // Same account acts as both sender and recipient (shielding own tokens)
   let user: AccountWithSecretKey
@@ -39,44 +39,38 @@ describe("Partial Note - Commitment Transfer", () => {
     const {
       wallet: _wallet,
       accounts: _accounts,
-      feePaymentMethod: _feePaymentMethod,
+      sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
     } = await setupTest(false)
 
     wallet = _wallet
     user = _accounts[0] // Single account for both sender and recipient
-    feePaymentMethod = _feePaymentMethod
+    sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
     // Deploy token with initial PUBLIC balance for user (we'll shield from public to private)
-    const tokenResult = await deployToken(
+    const tokenResult = await deployTestToken(
       wallet,
       user.getAddress(),
       user.getAddress(),
       0n, // No initial private balance
-      undefined,
-      "TestToken",
-      "TT",
-      18n,
-      {
-        from: user.getAddress(),
-        fee: { paymentMethod: feePaymentMethod },
-      },
     )
 
     tokenContract = tokenResult.contract as TokenContract
     console.log("Token deployed at:", tokenContract.address.toString())
+    // console.log(
+    //   "transfer_public_to_private selector:",
+    //   (await tokenContract.methods.transfer_public_to_private.selector()).toString(),
+    // )
 
     // Mint tokens to user's PUBLIC balance
     console.log("Minting tokens to user's public balance...")
-    await tokenContract
-      .withWallet(wallet)
-      .methods.mint_to_public(user.getAddress(), INITIAL_PUBLIC_BALANCE)
-      .send({ from: user.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+    await tokenContract.methods
+      .mint_to_public(user.getAddress(), INITIAL_PUBLIC_BALANCE)
+      .send({ from: user.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
       .wait()
 
     // Verify public balance
-    const publicBalance = await tokenContract
-      .withWallet(wallet)
-      .methods.balance_of_public(user.getAddress())
+    const publicBalance = await tokenContract.methods
+      .balance_of_public(user.getAddress())
       .simulate({ from: user.getAddress() })
     console.log("User public balance:", publicBalance.toString())
     expect(publicBalance).toBe(INITIAL_PUBLIC_BALANCE)
@@ -92,7 +86,7 @@ describe("Partial Note - Commitment Transfer", () => {
       await DepositContract.deploy(wallet, depositArtifact)
         .send({
           from: user.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
         })
         .wait()
     ).contract
@@ -103,10 +97,6 @@ describe("Partial Note - Commitment Transfer", () => {
   it(
     "should shield tokens via Deposit.shield_with_commitment (SINGLE TX for commitment flow)",
     async () => {
-      const tokenArtifact = await getTokenArtifact()
-
-      // Get contract instances
-      const tokenAsUser = TokenContract.at(tokenContract.address, tokenArtifact, wallet)
       const pre_artifact = await import(
         "../../src/artifacts/target/deposit/deposit_contract-Deposit.json"
       )
@@ -118,14 +108,14 @@ describe("Partial Note - Commitment Transfer", () => {
       // ============================================
       console.log("Transferring tokens to Deposit contract's public balance...")
 
-      const transferTx = await tokenAsUser.methods
+      const transferTx = await tokenContract.methods
         .transfer_public_to_public(
           user.getAddress(), // from
           depositContract.address, // to: Deposit contract
           TRANSFER_AMOUNT, // amount
           0, // nonce
         )
-        .send({ from: user.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+        .send({ from: user.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
         .wait()
 
       console.log("Transfer tx transaction fee:", transferTx.transactionFee)
@@ -133,7 +123,7 @@ describe("Partial Note - Commitment Transfer", () => {
       expect(transferTx.status).toBe(TxStatus.SUCCESS)
 
       // Verify Deposit has the tokens
-      const depositBalance = await tokenAsUser.methods
+      const depositBalance = await tokenContract.methods
         .balance_of_public(depositContract.address)
         .simulate({ from: user.getAddress() })
       console.log("Deposit contract public balance:", depositBalance.toString())
@@ -155,12 +145,12 @@ describe("Partial Note - Commitment Transfer", () => {
       if (shouldProfile()) {
         await profile(shieldMethod, {
           from: user.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
         })
       }
 
       const shieldTx = await shieldMethod
-        .send({ from: user.getAddress(), fee: { paymentMethod: feePaymentMethod } })
+        .send({ from: user.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
         .wait()
 
       console.log("Shield tx transaction fee:", shieldTx.transactionFee)
@@ -171,24 +161,22 @@ describe("Partial Note - Commitment Transfer", () => {
       // Verify balances
       // ============================================
       // Deposit's public balance should be 0
-      const depositBalanceAfter = await tokenAsUser.methods
+      const depositBalanceAfter = await tokenContract.methods
         .balance_of_public(depositContract.address)
         .simulate({ from: user.getAddress() })
       console.log("Deposit public balance after:", depositBalanceAfter.toString())
       expect(depositBalanceAfter).toBe(0n)
 
       // User's public balance should have decreased by TRANSFER_AMOUNT
-      const userPublicBalance = await tokenContract
-        .withWallet(wallet)
-        .methods.balance_of_public(user.getAddress())
+      const userPublicBalance = await tokenContract.methods
+        .balance_of_public(user.getAddress())
         .simulate({ from: user.getAddress() })
       console.log("User public balance after:", userPublicBalance.toString())
       expect(userPublicBalance).toBe(INITIAL_PUBLIC_BALANCE - TRANSFER_AMOUNT)
 
       // User's private balance should increase
-      const userPrivateBalance = await tokenContract
-        .withWallet(wallet)
-        .methods.balance_of_private(user.getAddress())
+      const userPrivateBalance = await tokenContract.methods
+        .balance_of_private(user.getAddress())
         .simulate({ from: user.getAddress() })
       console.log("User private balance:", userPrivateBalance.toString())
       expect(userPrivateBalance).toBe(TRANSFER_AMOUNT)

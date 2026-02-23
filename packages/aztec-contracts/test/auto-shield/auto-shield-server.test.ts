@@ -21,37 +21,37 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { ContractInstanceWithAddress, DeployOptions } from "@aztec/aztec.js/contracts"
-import { TxStatus } from "@aztec/stdlib/tx"
+import { ContractInstanceWithAddress, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { NoteDao } from "@aztec/stdlib/note"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
-
 import {
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
   ObsidionWalletTest,
 } from "../../src/obsidion/index.js"
-import { TokenContract } from "../../src/index.js"
+import {  TokenContract } from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../../src/services/modules/EcdsaK256AuthenticatorService.js"
+} from "../../src/services/modules/auth/EcdsaK256AuthenticatorService.js"
 import { AutoShielderService } from "../../src/services/modules/AutoShielderService.js"
 import {
   AutoShielderAdminService,
   AutoShieldRequest,
   AutoShieldResponse,
-} from "../../src/services/modules/AutoShielderAdminService.js"
+} from "../../../backend/auto-shielder/src/AutoShielderAdminService.js"
 import { EcdsaK256ModuleContract } from "../../src/artifacts/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import {
   TIMEOUT,
   setupTest,
-  deployToken,
-  getTokenArtifact,
+  deployTestToken,
   TestSetupResult,
 } from "../utils/index.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
+
+// NOTE: this test often fails if you use sandbox and a server thats been running for a while.
+// In that case, you should re-launch sandbox and server. 
 
 const LONG_TIMEOUT = 300_000 // 5 minutes
 const SERVER_PORT = process.env.AUTO_SHIELD_SERVER_PORT ?? 3456
@@ -73,14 +73,16 @@ async function computeMapSlot(baseSlot: Fr, key: Fr): Promise<Fr> {
 }
 
 /**
- * Check if server is ready.
+ * Check if server is available (responding to requests).
+ * Server will be "initializing" until module is registered.
  */
 async function checkServerReady(): Promise<boolean> {
   try {
     const response = await fetch(`${SERVER_URL}/health`)
     if (response.ok) {
       const data = await response.json()
-      return data.status === "ready"
+      // Accept both "initializing" and "ready" - module will be registered later in test
+      return data.status === "ready" || data.status === "initializing"
     }
   } catch {
     // Server not available
@@ -89,18 +91,35 @@ async function checkServerReady(): Promise<boolean> {
 }
 
 /**
- * Wait for server to be ready (with retries).
+ * Wait for server to be available (with retries).
  */
 async function waitForServer(maxAttempts = 10, delayMs = 2000): Promise<boolean> {
   for (let i = 0; i < maxAttempts; i++) {
     if (await checkServerReady()) {
-      console.log("Server is ready!")
+      console.log("Server is available!")
       return true
     }
     console.log(`Waiting for server... (attempt ${i + 1}/${maxAttempts})`)
     await new Promise((resolve) => setTimeout(resolve, delayMs))
   }
   return false
+}
+
+/**
+ * Register module with server.
+ */
+async function registerModuleWithServer(
+  moduleAddress: string,
+): Promise<{ success: boolean; error?: string }> {
+  const response = await fetch(`${SERVER_URL}/register-module`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      moduleAddress,
+    }),
+  })
+
+  return (await response.json()) as { success: boolean; error?: string }
 }
 
 /**
@@ -124,9 +143,9 @@ describe("Auto-Shield Server Test", () => {
   let userEcdsaService: EcdsaK256AuthenticatorService
   let userEcdsaContract: EcdsaK256ModuleContract
   let userAuthenticator: ObsidionAuthenticatorInterface
-  let userFeePaymentMethod: SponsoredFeePaymentMethod
+  let userSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let userDeployer: AccountWithSecretKey
-  let userDeployOptions: DeployOptions
+  let userDeployerOptions: SendInteractionOptions
 
   // Shared contracts
   let tokenContract: TokenContract
@@ -175,18 +194,18 @@ describe("Auto-Shield Server Test", () => {
         userSetup = await setupTest()
         userWallet = userSetup.wallet
         userDeployer = userSetup.accounts[0]
-        userFeePaymentMethod = userSetup.feePaymentMethod
-        userDeployOptions = userSetup.deployOptions
+        userSponsoredFeePaymentMethod = userSetup.sponsoredFeePaymentMethod
+        userDeployerOptions = {
+          from: userDeployer.getAddress(),
+          fee: { paymentMethod: userSponsoredFeePaymentMethod },
+        }
 
         // Setup ECDSA authenticator
         userEcdsaService = createEcdsaK256AuthenticatorService(userWallet, userDeployer)
         userWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, userEcdsaService)
 
         console.log("Deploying ECDSA authenticator...")
-        userEcdsaContract = await deployEcdsaAuthenticatorContract(
-          userEcdsaService,
-          userDeployOptions,
-        )
+        userEcdsaContract = await deployEcdsaAuthenticatorContract(userEcdsaService)
         console.log("ECDSA authenticator:", userEcdsaContract.address.toString())
 
         // Create authenticator and account
@@ -206,16 +225,11 @@ describe("Auto-Shield Server Test", () => {
         console.log("\n=== Deploying contracts ===")
 
         // Deploy token
-        const tokenResult = await deployToken(
+        const tokenResult = await deployTestToken(
           userWallet,
           userDeployer.getAddress(),
           userAccount.getAddress(),
           0n,
-          undefined,
-          "TestToken",
-          "TT",
-          18n,
-          userDeployOptions,
         )
         tokenContract = tokenResult.contract as TokenContract
         tokenInstance = tokenResult.instance
@@ -223,16 +237,14 @@ describe("Auto-Shield Server Test", () => {
 
         // Mint tokens to user's PUBLIC balance
         console.log("Minting tokens to user's public balance...")
-        await tokenContract
-          .withWallet(userWallet)
-          .methods.mint_to_public(userAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
-          .send(userDeployOptions)
+        await tokenContract.methods
+          .mint_to_public(userAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
+          .send(userDeployerOptions)
           .wait()
 
         // Verify public balance
-        const publicBalance = await tokenContract
-          .withWallet(userWallet)
-          .methods.balance_of_public(userAccount.getAddress())
+        const publicBalance = await tokenContract.methods
+          .balance_of_public(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User public balance:", publicBalance.toString())
         expect(publicBalance).toBe(INITIAL_PUBLIC_BALANCE)
@@ -240,14 +252,19 @@ describe("Auto-Shield Server Test", () => {
         // Deploy AutoShielder
         console.log("Deploying AutoShielder...")
         autoShielderService = new AutoShielderService(userWallet, userDeployer)
-        const autoShielderContract = await autoShielderService.deployModule(
-          userDeployer.getAddress(),
-          userDeployOptions,
-        )
+        const autoShielderContract = await autoShielderService.deployModule()
         autoShielderInstance = await userWallet.pxe.getContractInstance(
           autoShielderContract.address,
         )
         console.log("AutoShielder deployed at:", autoShielderContract.address.toString())
+
+        // Register module with server
+        console.log("\nRegistering module with server...")
+        const registerResult = await registerModuleWithServer(
+          autoShielderContract.address.toString(),
+        )
+        console.log("Module registration result:", registerResult)
+        expect(registerResult.success).toBe(true)
       },
       LONG_TIMEOUT,
     )
@@ -257,17 +274,13 @@ describe("Auto-Shield Server Test", () => {
       async () => {
         console.log("\n=== User installing auto-shield ===")
 
-        const setupPayload = await autoShielderService.buildSetupPayload(
-          userAccount,
-          tokenContract.address,
-        )
+        // Use setup() service method
+        const result = await autoShielderService.setup(userAccount, tokenContract.address)
 
-        expect(setupPayload).toBeDefined()
-        if (!setupPayload) throw new Error("Setup payload is undefined")
-
-        const tx = await userAccount.sendTxWithFee(setupPayload, userFeePaymentMethod)
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-        console.log("Setup transaction hash:", tx.txHash.toString())
+        // Await the transaction promise
+        const txResult = await result.txPromise
+        console.log("Setup transaction hash:", txResult.txHash)
+        expect(txResult.txHash).toBeDefined()
 
         // Get user account instance after deployment
         userAccountInstance = await userWallet.pxe.getContractInstance(userAccount.getAddress())
@@ -299,7 +312,7 @@ describe("Auto-Shield Server Test", () => {
         console.log("is_initialized note index:", isInitializedNote.index.toString())
 
         // Get enabled_modules note
-        const moduleAddress = await autoShielderService.getModuleAddress()
+        const moduleAddress = await autoShielderService.getContractAddress()
         const enabledModulesSlot = await computeMapSlot(
           ENABLED_MODULES_SLOT,
           moduleAddress.toField(),
@@ -333,7 +346,7 @@ describe("Auto-Shield Server Test", () => {
         const request: AutoShieldRequest = {
           userAddress: userAccount.getAddress().toString(),
           tokenAddress: tokenContract.address.toString(),
-          moduleAddress: (await autoShielderService.getModuleAddress()).toString(),
+          moduleAddress: (await autoShielderService.getContractAddress()).toString(),
           amount: SHIELD_AMOUNT.toString(),
           isInitializedNote: AutoShielderAdminService.serializeNoteDao(isInitializedNote),
           enabledModuleNote: AutoShielderAdminService.serializeNoteDao(enabledModuleNote),
@@ -369,18 +382,15 @@ describe("Auto-Shield Server Test", () => {
       async () => {
         console.log("\n=== Verifying balances ===")
 
-        const tokenArtifact = await getTokenArtifact()
-        const tokenAsUser = TokenContract.at(tokenContract.address, tokenArtifact, userWallet)
-
         // Public balance should have decreased
-        const userPublicBalance = await tokenAsUser.methods
+        const userPublicBalance = await tokenContract.methods
           .balance_of_public(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User public balance after:", userPublicBalance.toString())
         expect(userPublicBalance).toBe(INITIAL_PUBLIC_BALANCE - SHIELD_AMOUNT)
 
         // Private balance should have increased
-        const userPrivateBalance = await tokenAsUser.methods
+        const userPrivateBalance = await tokenContract.methods
           .balance_of_private(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User private balance after:", userPrivateBalance.toString())

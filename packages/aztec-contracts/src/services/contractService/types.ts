@@ -4,23 +4,26 @@ import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
 import { DEFAULT_CONTRACTS_NAME } from "./constants.js"
 
-export interface MyscContractData {
-  obsidionDeployerFPCSigningKey: string
-  burnerContract: boolean
-}
+// FetchFunction type for pluggable fetch method
+export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
-export interface ArtifactOptions {
+export interface ContractServiceOptions {
   useHardcodedArtifact: boolean
   useLocalArtifactForToken: boolean
   dirPath?: string
+  fetchFunction?: FetchFunction
+  /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
+  addressRegistryURL?: string
+  /** Custom artifact registry URL */
+  artifactRegistryURL?: string
 }
+
+/** @deprecated Use ContractServiceOptions instead */
+export type ArtifactOptions = ContractServiceOptions
 
 export type NetworkType = "testnet" | "sandbox" | "mainnet"
 
 export type NetworkMap<T> = Record<NetworkType, Record<string, T>>
-
-// FetchFunction type for pluggable fetch method
-export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {
@@ -31,11 +34,7 @@ export interface IContractServiceStorage {
   setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
   getContractAddressMap(): Promise<Map<ContractName, AztecAddress>>
   getContractAddress(name: ContractName): Promise<AztecAddress | null>
-  getInstanceCache(): Promise<Map<AztecAddress, ContractInstanceWithAddress>>
   setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
-  setInstanceCache(address: AztecAddress, instance: ContractInstanceWithAddress): Promise<void>
-  getMyscContractData(): Promise<MyscContractData | null>
-  setMyscContractData(data: MyscContractData): Promise<void>
   getArtifactHashCache(): Promise<Map<ContractName, string>>
   setArtifactHashCache(name: ContractName, hash: string): Promise<void>
   getContractClassIdCache(): Promise<Map<ContractName, Fr>>

@@ -36,7 +36,6 @@
     "@aztec/stdlib": "3.0.0-devnet.20251212",
     "@aztec/test-wallet": "3.0.0-devnet.20251212",
     "@aztec/wallet-sdk": "3.0.0-devnet.20251212",
-    "@defi-wonderland/aztec-standards": "3.0.0-devnet.2",
     "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@noble/curves": "^1.9.7",
     "@shield-labs/utils": "0.1.0",
@@ -55,9 +54,10 @@
     "vite-plugin-wasm": "^3.3.0",
     "vitest": "^2.1.5",
     "webauthn-p256": "^0.0.10",
-    "zod": "^3.23.8"
+    "zod": "3.23.8"
   },
   "devDependencies": {
+    "@obsidion/fees-service": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.19.83",

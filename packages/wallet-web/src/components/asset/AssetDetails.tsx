@@ -21,6 +21,7 @@ import { usePaymentLinkContext } from "src/contexts"
 import { SendComponent, AssetDropdown } from "."
 import { getEmailRegistryURL, GOOGLE_CLIENT_ID } from "src/utils"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import type { BlockNumber } from "@aztec/foundation/branded-types"
 
 const DEBOUNCE_TIME = 750
 
@@ -383,7 +384,8 @@ export function AssetDetails() {
 
           // Note: We don't auto-add unregistered emails to the address book
           // since they don't have a real address until they claim the payment
-          const networkId = (await (await aztecNode.getBlock(1))?.hash())?.toString() || ""
+          const networkId =
+            (await (await aztecNode.getBlock(1 as BlockNumber))?.hash())?.toString() || ""
 
           //send the email
           let emailSent = false

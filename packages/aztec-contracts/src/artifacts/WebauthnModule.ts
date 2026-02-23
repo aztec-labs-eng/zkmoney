@@ -185,5 +185,12 @@ export class WebauthnModuleContract extends ContractBase {
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) &
       Pick<ContractMethod, "selector">
+
+    /** validate_unconstrained(outer_hash: field, account: struct) */
+    validate_unconstrained: ((
+      outer_hash: FieldLike,
+      account: AztecAddressLike,
+    ) => ContractFunctionInteraction) &
+      Pick<ContractMethod, "selector">
   }
 }

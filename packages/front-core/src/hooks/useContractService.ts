@@ -5,10 +5,11 @@ import {
   CONTRACT_SERVICE_VERSION,
   ContractName,
   ContractService,
+  ContractServiceOptions,
   DEFAULT_CONTRACTS,
-  getObsidionDeployerFPCWallet,
+  DEFAULT_CONTRACTS_NAME,
+  getSponsoredFPCInstance,
   IContractServiceStorage,
-  MYSC_CONTRACTS_DATA,
   ObsidionWallet,
 } from "@obsidion/sdk"
 import {
@@ -16,11 +17,9 @@ import {
   EmailStorage,
   IdentityStorage,
   LastJwkIdUpdateStorage,
-  NETWORK,
   NetworkStorage,
   TokenStorage,
 } from "src/backend"
-import { BaseAccount } from "@aztec/aztec.js/account"
 
 type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefined
 
@@ -33,12 +32,10 @@ interface ResetConfirmationState {
 
 export const useContractService = (
   storage: IContractServiceStorage,
-  useHardcodedArtifact: boolean,
-  useLocalArtifactForToken: boolean,
+  options: ContractServiceOptions,
 ) => {
   const { storageAdapter } = useStorageContext()
   const { obsidionWallet, currentNetwork } = useAztecContext()
-  const [obsidionDeployer, setObsidionDeployer] = useState<BaseAccount | undefined>(undefined)
   const [contractService, setContractService] = useState<ContractService | null>(null)
   const [versionToBump, setVersionToBump] = useState<VersionBump | undefined>(undefined)
   const [resetConfirmation, setResetConfirmation] = useState<ResetConfirmationState>({
@@ -46,65 +43,94 @@ export const useContractService = (
     type: null,
   })
 
+  // useEffect(() => {
+  //   const initializeContractService = async () => {
+  //     if (!obsidionWallet || !currentNetwork || contractService) return
+
+  //     try {
+
+  //       const network = await NetworkStorage.get().getNetwork()
+  //       console.log("initializing contract service: ", network)
+
+  //       const contractService = ContractService.getInstance(
+  //         storage,
+  //         obsidionWallet.node,
+  //         obsidionWallet.pxe,
+  //         network.type as any,
+  //         options,
+  //         options.addressRegistryURL,
+  //         options.artifactRegistryURL,
+  //       )
+  
+  //       setContractService(contractService)
+
+  //       await initFPC(obsidionWallet, contractService)
+  //     } catch (err) {
+  //       console.error("Initialization failed:", err)
+  //       setContractService(null)
+  //     }
+  //   }
+  //   initializeContractService()
+  // }, [obsidionWallet, currentNetwork, contractService])
+
   useEffect(() => {
     const initializeContractService = async () => {
-      if (!obsidionWallet || !currentNetwork || contractService) return
-
+      if (!obsidionWallet || !currentNetwork) return
+    
+  
+      const network = await NetworkStorage.get().getNetwork()
+      console.log("initializing contract service: ", network)
+  
+      // Check if ContractService already exists
+      let existingInstance 
+      
       try {
-        const network = await NetworkStorage.get().getNetwork()
-        console.log("initializing contract service: ", network)
-        setContractService(
-          ContractService.getInstance(
-            storage,
+        existingInstance = ContractService.getInstance()
+      } catch (error) {
+        console.log("Error getting ContractService instance:", error)
+        existingInstance = null
+      }
+      
+      if (existingInstance) {
+        // Network changed - update the existing instance
+        const currentActiveNetwork = existingInstance.getActiveNetwork()
+        console.log("currentActiveNetwork: ", currentActiveNetwork)
+        console.log("network.type: ", network.type)
+        if (currentActiveNetwork !== network.type) {
+          console.log(`Switching ContractService from ${currentActiveNetwork} to ${network.type}`)
+          await existingInstance.setActiveNetwork(
             obsidionWallet.node,
             obsidionWallet.pxe,
             network.type as any,
-            {
-              useHardcodedArtifact,
-              useLocalArtifactForToken,
-            },
-          ),
-        )
-      } catch (err) {
-        console.error("Initialization failed:", err)
-        setContractService(null)
-      }
-    }
-    initializeContractService()
-  }, [obsidionWallet, currentNetwork, contractService])
-
-  useEffect(() => {
-    const initObsidionDeployer = async () => {
-      if (!obsidionWallet || !contractService || !versionToBump) return
-
-      // If the version isn't none, we don't need to initialize the obsidion deployer
-      if (versionToBump !== "none") return
-
-      const address = await contractService.getContractAddress(
-        DEFAULT_CONTRACTS.obsidionDeployerFPC,
-      )
-      // TODO: does network type matter here?
-      if (!address && contractService.getActiveNetwork() === NETWORK.SANDBOX) {
-        console.log("No obsidion deployer address found, skipping...")
+          )
+          // Re-init FPC for new network
+          await initFPC(obsidionWallet, existingInstance)
+        }
+        if (!contractService) {
+          setContractService(existingInstance)
+        }
         return
       }
+  
+      // First time initialization
+      // ContractService.resetInstance()
+      const newContractService = ContractService.getInstance(
+        storage,
+        obsidionWallet.node,
+        obsidionWallet.pxe,
+        network.type as any,
+        options,
+        options.addressRegistryURL,
+        options.artifactRegistryURL,
+      )
 
-      try {
-        await getObsidionDeployer(obsidionWallet)
-      } catch (error) {
-        console.log("Error initializing obsidion deployer", error)
-      }
+      console.log("contract service created: ", newContractService?.getActiveNetwork())
+  
+      setContractService(newContractService)
+      await initFPC(obsidionWallet, newContractService)
     }
-    initObsidionDeployer()
-  }, [obsidionWallet, contractService, versionToBump])
-
-  const getObsidionDeployer = async (obsidionWallet: ObsidionWallet) => {
-    const obsidionDeployer = await getObsidionDeployerFPCWallet(obsidionWallet)
-    await obsidionWallet.setAccounts([obsidionDeployer])
-    setObsidionDeployer(obsidionDeployer)
-    console.log("obsidionDeployer", obsidionDeployer.getAddress().toString())
-    return obsidionDeployer
-  }
+    initializeContractService()
+  }, [obsidionWallet, currentNetwork]) // Remove contractService from deps!
 
   useEffect(() => {
     if (!contractService || !storageAdapter) return
@@ -157,11 +183,10 @@ export const useContractService = (
       // Determine what contracts have changed
       const contractsChanged: ContractName[] = []
 
-      const contracts = contractService.getContracts()
-      for (const contract of contracts) {
+      for (const contract of DEFAULT_CONTRACTS_NAME) {
         const contractData = contractsData[contract]
         // address is a nested object in the registry
-        const rawAddress = contractData.address?.[contractService.getActiveNetwork()]
+        const rawAddress = contractData?.address?.[contractService.getActiveNetwork()]
         if (rawAddress && typeof rawAddress === "string") {
           const address = AztecAddress.fromString(rawAddress)
           const currentAddress = await contractService.getContractAddress(contract)
@@ -170,26 +195,10 @@ export const useContractService = (
             contractsChanged.push(contract)
           }
         }
-        const artifactHash = contractData.artifactHash
+        const artifactHash = contractData?.artifactHash
         if (artifactHash) {
           const currentArtifactHash = await contractService.getArtifactHashForContract(contract)
           if (currentArtifactHash && currentArtifactHash !== artifactHash) {
-            // if different, add to contractsChanged
-            contractsChanged.push(contract)
-          }
-        }
-
-        // special cases
-        const obsidionDeployerFPCSigningKey =
-          contractData.signingKey?.[contractService.getActiveNetwork()]
-        if (obsidionDeployerFPCSigningKey) {
-          const currentObsidionDeployerFPCSigningKey = await contractService.getMyscContractData(
-            MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-          )
-          if (
-            currentObsidionDeployerFPCSigningKey &&
-            currentObsidionDeployerFPCSigningKey !== obsidionDeployerFPCSigningKey
-          ) {
             // if different, add to contractsChanged
             contractsChanged.push(contract)
           }
@@ -242,33 +251,22 @@ export const useContractService = (
     contractService: ContractService,
     contractsChanged: ContractName[],
   ) => {
-    let obsidionDeployedUpdated = false
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.obsidionDeployerFPC)) {
-      obsidionDeployedUpdated = true
-      await await contractService.removeContract(DEFAULT_CONTRACTS.obsidionDeployerFPC)
-      await contractService.setMyscContractData(
-        MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-        "",
-      )
-    }
-
     // email registry
-    if (obsidionDeployedUpdated || contractsChanged.includes(DEFAULT_CONTRACTS.emailRegistry)) {
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.emailRegistry)) {
       await EmailStorage.get().clear()
       await LastJwkIdUpdateStorage.get().clear()
       await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
     }
 
     // identity registry
-    if (obsidionDeployedUpdated || contractsChanged.includes(DEFAULT_CONTRACTS.identityRegistry)) {
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.identityRegistry)) {
       await IdentityStorage.get().clear()
       await contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
     }
 
     // email payment / account escrow
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.accountEscrow)) {
-      await contractService.removeContract(DEFAULT_CONTRACTS.accountEscrow)
-      await contractService.setMyscContractData(MYSC_CONTRACTS_DATA.burnerContract, false)
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.sendToEmail)) {
+      await contractService.removeContract(DEFAULT_CONTRACTS.sendToEmail)
     }
 
     // token
@@ -287,14 +285,36 @@ export const useContractService = (
     await contractService.setVersion(CONTRACT_SERVICE_VERSION)
   }
 
+
+  // when we have more complexity around fpc in the future
+  // fpc service in client should exist in which registration is handled via service base.
+  const initFPC = async (obsidionWallet: ObsidionWallet, contractService: ContractService) => {
+    const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+
+    const sponsoredFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    console.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
+    if (!sponsoredFPCAddress) {
+      throw new Error("Sponsored FPC address not found")
+    }
+
+    const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
+    console.log("instance: ", instance)
+    if (!instance) {
+      throw new Error("Sponsored FPC instance not found")
+    }
+    await obsidionWallet.pxe.registerContract({
+      instance: instance,
+      artifact: artifact,
+    })
+
+    contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
+  }
+
   return {
-    obsidionDeployer,
-    setObsidionDeployer,
     contractService,
     resetConfirmation,
     handleResetConfirm,
     handleResetCancel,
-    getObsidionDeployer,
   }
 }
 

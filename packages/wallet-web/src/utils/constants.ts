@@ -1,4 +1,4 @@
-import { EMAIL_REGISTRY_URL } from "@obsidion/sdk"
+import { EMAIL_REGISTRY_URL, ADDRESS_REGISTRY_URL } from "@obsidion/sdk"
 
 const DEV = "development"
 const PROD = "production"
@@ -37,4 +37,19 @@ export function getEmailRegistryURL(): string {
       throw new Error("Invalid Email Registry URL environment variable")
     }
   }
+}
+
+export function getAddressRegistryURL(): string | undefined {
+  if (import.meta.env.VITE_ADDRESS_REGISTRY_URL) {
+    return import.meta.env.VITE_ADDRESS_REGISTRY_URL
+  } else {
+    if (ENV === DEV) {
+      // For sandbox/development, use local registry server
+      return "http://localhost:8081/addresses"
+    } else if (ENV === PROD) {
+      // For production, use remote registry (undefined uses default)
+      return ADDRESS_REGISTRY_URL
+    }
+  }
+  return undefined
 }

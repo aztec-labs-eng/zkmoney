@@ -9,11 +9,11 @@ import {
   DEFAULT_CONTRACTS,
   SubCircuitProof,
   CompressedProofHelper,
-  ObsidionAccountWithSecretKey,
+  ObsidionAccount,
 } from "@obsidion/sdk"
 import { ProofResult, QueryResult, QueryResultErrors, ZKPassport } from "@zkpassport/sdk"
 import { getEstTime, IdentityStorage, TransactionService } from "src/backend"
-import { useAztecContext, useContractServiceContext, useAccountContext } from "src/contexts"
+import { useAztecContext, useAccountContext } from "src/contexts"
 import { getWalletLogoUrl } from "src/utils"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
@@ -33,7 +33,6 @@ export enum IDAction {
 export const useIdentityRegistry = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { obsidionDeployer } = useContractServiceContext()
   const [identityRegistryService, setIdentityRegistryService] =
     useState<IdentityRegistryService | null>(null)
 
@@ -213,7 +212,7 @@ export const useIdentityRegistry = () => {
   )
 
   const checkExistingZkID = useCallback(
-    async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
+    async (obsidionAccount?: ObsidionAccount) => {
       //   try {
       //     if (!identityRegistryService || !obsidionAccount || !obsidionWallet) {
       //       setZkIDAdded(false)
@@ -244,7 +243,7 @@ export const useIdentityRegistry = () => {
   )
 
   const addZkIDtoRegistry = useCallback(
-    async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
+    async (obsidionAccount?: ObsidionAccount) => {
       // let newQueueId: string | undefined
       // try {
       //   if (!obsidionAccount) return false
@@ -271,7 +270,7 @@ export const useIdentityRegistry = () => {
       //     obsidionAccount,
       //     contractProofData,
       //     verificationStatus.zkID,
-      //     await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+      //     await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress(), false),
       //   )
       //   const txHash = (await addZKID.txHash).toString()
       //   transactionService.recordTransaction(newQueueId, txHash, IDAction.ADD, {
@@ -322,7 +321,7 @@ export const useIdentityRegistry = () => {
   )
 
   const removeZkIDWithAddress = useCallback(
-    async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
+    async (obsidionAccount?: ObsidionAccount) => {
       //   let newQueueId: string | undefined
       //   try {
       //     if (!obsidionAccount) return false
@@ -347,7 +346,7 @@ export const useIdentityRegistry = () => {
       //     const removeZKID: IdentityTransactionResult =
       //       await identityRegistryService.remove_zkID_with_address(
       //         obsidionAccount,
-      //         await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+      //         await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress(), false),
       //       )
       //     console.log("ZKPassport ID removed from registry:", removeZKID)
       //     const txHash = (await removeZKID.txHash).toString()
@@ -394,7 +393,7 @@ export const useIdentityRegistry = () => {
   )
 
   const removeZkIDWithProof = useCallback(
-    async (obsidionAccount?: ObsidionAccountWithSecretKey) => {
+    async (obsidionAccount?: ObsidionAccount) => {
       //   let newQueueId: string | undefined
       //   try {
       //     if (!obsidionAccount) return false
@@ -428,7 +427,7 @@ export const useIdentityRegistry = () => {
       //       obsidionAccount,
       //       contractProofData,
       //       verificationStatus.zkID,
-      //       await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+      //       await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress(), false),
       //     )
       //     console.log("ZKID removed from registry with proof:", removeZKID)
       //     const txHash = (await removeZKID.txHash).toString()

@@ -1,4 +1,5 @@
-import { type GrumpkinScalar, Point } from '../../fields/index.js';
+import { Point } from '../../curves/bn254/index.js';
+import { GrumpkinScalar } from '../../curves/grumpkin/index.js';
 import { numToInt32BE } from '../../serialize/index.js';
 
 import { concatenateUint8Arrays } from '../serialize.js';

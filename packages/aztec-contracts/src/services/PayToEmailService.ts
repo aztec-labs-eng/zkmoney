@@ -1,6 +1,5 @@
 import { PartialAddress } from "@aztec/stdlib/contract"
 import { computeAddress, deriveKeys } from "@aztec/stdlib/keys"
-import { EventEmitter } from "eventemitter3"
 import { SendToEmailContract } from "../artifacts/SendToEmail.js"
 import {
   bytesToFields,
@@ -11,35 +10,25 @@ import {
 } from "../email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { TESTNET_TIMEOUT, WALLET_URL } from "../utils/constants.js"
-import { createAsyncTransaction } from "../utils/helper.js"
 import {
   PayToEmailSendTransactionResult,
   PayToEmailCreateTransactionResult,
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
 } from "../utils/types.js"
-import { simulatePublicCall } from "../utils/simulatePublic.js"
-import { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { assert } from "ts-essentials"
-import {
-  ObsidionWallet,
-  ContractName,
-  ContractService,
-  QueueStatus,
-  TransactionProgress,
-  TokenService,
-  DEFAULT_CONTRACTS,
-  ObsidionAccount,
-} from "../index.js"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
+import { TokenService } from "./TokenService.js"
+import { Account } from "@aztec/aztec.js/account"
 import { BatchCall, DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxStatus } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
-//Since the escrow information is not in the contract service, this should be ok for now
+//Since the pay to email information is not in the contract service, this should be ok for now
 
 export type PayToEmailAsset = {
   name: string
@@ -55,28 +44,22 @@ export type PayToEmailAsset = {
   logo?: string
 }
 
-export class PayToEmailService extends EventEmitter {
-  private aztecWallet: ObsidionWallet
+export class PayToEmailService extends ServiceBase {
   private contractService: ContractService = ContractService.getInstance()
-  private sender: ObsidionAccount | BaseAccount
-  // private pxe: PXE
-  private node: AztecNode
+  private sender: Account
   private tokenService: TokenService
   private emailRegistryAddress: AztecAddress
 
   private MAX_EMAIL_LENGTH = 64
 
   constructor(
-    aztecWallet: ObsidionWallet,
-    sender: ObsidionAccount | BaseAccount,
-    node: AztecNode,
+    wallet: ObsidionWallet,
+    sender: Account,
     tokenService: TokenService,
     emailRegistryAddress: AztecAddress,
   ) {
-    super()
+    super(wallet)
     this.sender = sender
-    this.aztecWallet = aztecWallet
-    this.node = node
     this.tokenService = tokenService
     this.emailRegistryAddress = emailRegistryAddress
   }
@@ -88,520 +71,289 @@ export class PayToEmailService extends EventEmitter {
     recipientAddress: string,
     amount: string,
     asset: PayToEmailAsset,
-    email?: string,
-    options?: SendInteractionOptions,
+    options?: MethodOptions<{
+      email?: string
+    }>,
   ): Promise<PayToEmailSendTransactionResult> {
-    // Emit initial status
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+    this.emitInit()
 
-    // Validate and convert amount
-    let sendAmount: bigint
-    try {
-      const floatAmount = parseFloat(amount)
-      if (isNaN(floatAmount) || floatAmount <= 0) {
-        throw new Error("Invalid amount")
-      }
-      const amountWithDecimals = floatAmount * 10 ** asset.decimals
-      sendAmount = BigInt(Math.floor(amountWithDecimals))
-    } catch (amountError) {
-      throw new Error("Invalid amount format")
+    const floatAmount = parseFloat(amount)
+    if (isNaN(floatAmount) || floatAmount <= 0) {
+      throw new Error("Invalid amount")
     }
+    const sendAmount = BigInt(Math.floor(floatAmount * 10 ** asset.decimals))
 
     const artifact = await this.contractService.getArtifactForContract(asset.symbol as ContractName)
     const tokenContract = await this.contractService.getContractWithArtifactAndAddress(
       AztecAddress.fromString(asset.address),
-      this.aztecWallet,
+      this.wallet,
       artifact,
     )
 
-    return createAsyncTransaction(
-      // Initialization function
-      async () => {
-        try {
-          this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
-          // Create transfer method
-          const transferMethod = tokenContract
-            .withWallet(this.sender)
-            .methods.transfer_private_to_private(
-              this.sender.getAddress(),
-              AztecAddress.fromString(recipientAddress),
-              sendAmount,
-              0,
-            )
+    const email = options?.email
 
-          this.emit(
-            "status",
-            QueueStatus.PROVING_AND_SENDING,
-            TransactionProgress.PROVING_AND_SENDING,
-          )
-
-          // Send transaction but don't await yet
-          const tx = await transferMethod.send({ ...options })
-
-          // Get tx hash immediately
-          const txHash = await tx.getTxHash()
-
-          return { tx, txHash: txHash.toString() }
-        } catch (error) {
-          console.error("Direct transfer initialization failed:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-          throw error
-        }
-      },
-      // Wait function
-      async ({ tx, txHash }) => {
-        try {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-          // This is the part that will happen in the background
-
-          const receipt = await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-
-          assert(receipt, "failed to get the receipt")
-
-          // Check transaction status
-          if (receipt.status !== TxStatus.SUCCESS) {
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-            throw new Error("Transaction failed")
-          }
-
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-          return {
-            txHash,
-            email: email || null,
-          }
-        } catch (error) {
-          console.error("Direct transfer failed during wait:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-          throw error
-        }
-      },
-    )
-  }
-
-  private async createPayToEmailTransaction<T extends { tx: any }>(
-    initFn: () => Promise<
-      T & {
-        txHash: string
-        escrowSecret: string
-        senderAddress: string
-        partialAddress: string
-        email: string
-        tokenAddress: string
-      }
-    >,
-    waitFn: (result: T & { txHash: string }) => Promise<{
-      txHash: string
-      escrowSecret: string
-      senderAddress: string
-      partialAddress: string
-      email: string
-      tokenAddress: string
-    }>,
-  ): Promise<PayToEmailCreateTransactionResult> {
-    // Execute initialization once and store result
-    const initResult = await initFn()
-
-    // Chain the promises for the full result
-    const txPromise = waitFn(initResult)
-
-    // Return both promises and the additional fields
-    return {
-      txPromise,
-      txHash: Promise.resolve(initResult.txHash),
-      escrowSecret: initResult.escrowSecret,
-      senderAddress: initResult.senderAddress,
-      partialAddress: initResult.partialAddress,
-      email: initResult.email,
-      tokenAddress: initResult.tokenAddress,
+    const initFn = async () => {
+      const interaction = tokenContract.methods.transfer_private_to_private(
+        this.sender.getAddress(),
+        AztecAddress.fromString(recipientAddress),
+        sendAmount,
+        0,
+      )
+      return { interaction, email }
     }
+
+    const buildResult = ({ txHash, email }: Record<string, unknown>) => ({
+      txHash: txHash as string,
+      email: (email as string | undefined) || null,
+    })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   /**
-   * Create a Pay-to-Email escrow in a non-blocking way
+   * Create a Pay-to-Email contract in a non-blocking way
    */
   public async createPayToEmail(
     email: string,
     amount: string,
     asset: PayToEmailAsset,
-    options?: SendInteractionOptions,
+    options?: MethodOptions,
   ): Promise<PayToEmailCreateTransactionResult> {
     if (email.length > this.MAX_EMAIL_LENGTH) {
       throw new Error("Email is too long")
     }
 
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+    this.emitInit()
 
-    return this.createPayToEmailTransaction(
-      // Initialization function
-      async () => {
-        try {
-          // Generate random secret for escrow account
-          const secret = Fr.random()
-          const secretStr = secret.toString()
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
-          // Hash the email
-          const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-          const emailFields = bytesToFields(emailBytes)
-          const emailHash = poseidon2Hash(emailFields)
+    try {
+      // Generate random secret for pay to email account
+      const secret = Fr.random()
+      const secretStr = secret.toString()
 
-          // Convert amount
-          let sendAmount: bigint
-          try {
-            const floatAmount = parseFloat(amount)
-            if (isNaN(floatAmount) || floatAmount <= 0) {
-              throw new Error("Invalid amount")
-            }
-            const amountWithDecimals = floatAmount * 10 ** asset.decimals
-            sendAmount = BigInt(Math.floor(amountWithDecimals))
-          } catch (amountError) {
-            throw new Error("Invalid amount format")
-          }
+      // Hash the email
+      const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+      const emailFields = bytesToFields(emailBytes)
+      const emailHash = poseidon2Hash(emailFields)
 
-          // Derive public keys for escrow account
-          const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-          const artifacta = await this.contractService.getArtifactForContract(
-            DEFAULT_CONTRACTS.sendToEmail as ContractName,
-          )
+      // Convert amount
+      const floatAmount = parseFloat(amount)
+      if (isNaN(floatAmount) || floatAmount <= 0) {
+        throw new Error("Invalid amount")
+      }
+      const amountWithDecimals = floatAmount * 10 ** asset.decimals
+      const sendAmount = BigInt(Math.floor(amountWithDecimals))
 
-          // Initialize the deployment method
-          const deployMethod = SendToEmailContract.deployWithPublicKeys(
-            escrowPublicKeys,
-            this.aztecWallet,
-            artifacta,
-            sendAmount,
-            emailHash,
-            AztecAddress.fromString(asset.address),
-            this.emailRegistryAddress,
-          )
-          const deployOptions: DeployOptions = {
-            from: this.sender.getAddress(),
-            skipClassPublication: false,
-            skipInstancePublication: false,
-            skipInitialization: false,
-          }
-          // Register the not-yet-deployed contract
-          const escrowContract = await deployMethod.register(deployOptions)
+      // Derive public keys for pay to email account
+      const payToEmailPublicKeys = (await deriveKeys(secret)).publicKeys
+      const payToEmailArtifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.sendToEmail as ContractName,
+      )
 
-          // Get the address that the contract will have once deployed
-          const escrowAddress = escrowContract.address
-          const escrowPartialAddress = await deployMethod.partialAddress
+      // Initialize the deployment method
+      const deployMethod = SendToEmailContract.deployWithPublicKeys(
+        payToEmailPublicKeys,
+        this.wallet,
+        payToEmailArtifact,
+        sendAmount,
+        emailHash,
+        AztecAddress.fromString(asset.address),
+        this.emailRegistryAddress,
+      )
 
-          if (!escrowPartialAddress) {
-            throw new Error("Escrow partial address is undefined")
-          }
+      // Register the not-yet-deployed contract
+      const deployOptions: DeployOptions = {
+        from: this.sender.getAddress(),
+        skipClassPublication: false,
+        skipInstancePublication: false,
+        skipInitialization: false,
+      }
+      const payToEmailContract = await deployMethod.register(deployOptions)
+      const payToEmailAddress = payToEmailContract.address
+      const payToEmailPartialAddress = await deployMethod.partialAddress
 
-          const partialAddressStr = escrowPartialAddress.toString()
+      if (!payToEmailPartialAddress) {
+        throw new Error("Pay to email partial address is undefined")
+      }
 
-          // Register the contract account with PXE
-          await this.aztecWallet.pxe.registerAccount(secret, escrowPartialAddress)
+      const partialAddressStr = payToEmailPartialAddress.toString()
 
-          // Initialize token contract
-          console.log("asset.tokenType: ", asset.symbol)
-          const artifact = await this.contractService.getArtifactForContract(
-            asset.symbol as ContractName,
-          )
-          const tokenInstance = await this.contractService.getContractWithArtifactAndAddress(
-            AztecAddress.fromString(asset.address),
-            this.aztecWallet,
-            artifact,
-          )
+      // Register the contract account with PXE
+      await this.wallet.pxe.registerAccount(secret, payToEmailPartialAddress)
 
-          this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
+      // Initialize token contract
+      console.log("asset.tokenType: ", asset.symbol)
+      const tokenArtifact = await this.contractService.getArtifactForContract(
+        asset.symbol as ContractName,
+      )
+      const tokenInstance = await this.contractService.getContractWithArtifactAndAddress(
+        AztecAddress.fromString(asset.address),
+        this.wallet,
+        tokenArtifact,
+      )
 
-          // Create the transfer call
-          const transferMethod = tokenInstance
-            .withWallet(this.aztecWallet)
-            .methods.transfer_private_to_private(
-              this.sender.getAddress(),
-              escrowAddress,
-              sendAmount,
-              0,
-            )
+      // Create the transfer call
+      const transferMethod = tokenInstance.methods.transfer_private_to_private(
+        this.sender.getAddress(),
+        payToEmailAddress,
+        sendAmount,
+        0,
+      )
 
-          // Batch the deployment and transfer together
-          try {
-            const deployTx = new BatchCall(this.aztecWallet, [deployMethod, transferMethod])
+      // Batch the deployment and transfer together
+      this.emitProveAndSend()
 
-            this.emit(
-              "status",
-              QueueStatus.PROVING_AND_SENDING,
-              TransactionProgress.PROVING_AND_SENDING,
-            )
+      const tx = new BatchCall(this.wallet, [deployMethod, transferMethod]).send({
+        ...sendOptions,
+        from: this.sender.getAddress(),
+      })
 
-            const deployTxSend = deployTx.send({ ...options, from: this.sender.getAddress() })
+      const txHash = (await tx.getTxHash()).toString()
+      const senderAddress = this.sender.getAddress().toString()
 
-            // Get the transaction hash immediately
-            const txHash = (await deployTxSend.getTxHash()).toString()
-
+      // Return immediately with pay to email data + a promise for completion
+      return {
+        txPromise: tx
+          .wait({ timeout: TESTNET_TIMEOUT })
+          .then(() => {
+            this.emitSuccess(txHash)
             return {
-              tx: deployTxSend,
               txHash,
-              escrowSecret: secretStr,
-              senderAddress: this.sender.getAddress().toString(),
+              payToEmailSecret: secretStr,
+              senderAddress,
               partialAddress: partialAddressStr,
-              email: email,
+              email,
               tokenAddress: asset.address,
             }
-          } catch (batchError) {
-            console.error("Batch execution failed:", batchError)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-            throw batchError
-          }
-        } catch (error) {
-          console.error("Pay-to-email creation failed:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-          throw error
-        }
-      },
-      // Wait function
-      async ({ tx, txHash, escrowSecret, senderAddress, partialAddress, email, tokenAddress }) => {
-        try {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
           })
-
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-          // Return all the important details
-          return {
-            txHash,
-            escrowSecret,
-            senderAddress,
-            partialAddress,
-            email,
-            tokenAddress,
-          }
-        } catch (error) {
-          console.error("Pay-to-email creation failed during wait:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-          throw error
-        }
-      },
-    )
+          .catch((error) => {
+            console.error("Pay-to-email creation failed during wait:", error)
+            this.emitFailed(txHash)
+            throw error
+          }),
+        txHash: Promise.resolve(txHash),
+        payToEmailSecret: secretStr,
+        senderAddress,
+        partialAddress: partialAddressStr,
+        email,
+        tokenAddress: asset.address,
+      }
+    } catch (error) {
+      console.error("Pay-to-email creation failed:", error)
+      this.emitFailed(undefined)
+      throw error
+    }
   }
-
   /**
    * Claim a payment using email verification
    */
   public async claimPayment(
-    escrowSecretStr: string,
+    payToEmailSecretStr: string,
     senderAddressStr: string,
     partialAddressStr: string,
     tokenAddressStr: string,
     jwt: JwtInput,
-    recipient: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    recipient: Account,
+    options?: MethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+    this.emitInit()
 
-    return createAsyncTransaction(
-      // Initialization function
-      async () => {
-        try {
-          const secret = Fr.fromString(escrowSecretStr)
-          const paddy: PartialAddress = Fr.fromString(partialAddressStr)
-          const sender = AztecAddress.fromString(senderAddressStr)
-          this.emit("status", QueueStatus.SIGNING, TransactionProgress.SIGNING)
+    const secret = Fr.fromString(payToEmailSecretStr)
+    const paddy: PartialAddress = Fr.fromString(partialAddressStr)
+    const sender = AztecAddress.fromString(senderAddressStr)
 
-          const artifact = await this.contractService.getArtifactForContract(
-            DEFAULT_CONTRACTS.sendToEmail,
-          )
-
-          // Register account and sender with PXE
-          const escrowAddress = await this.getEscrowContractData(secret, sender, paddy, artifact)
-
-          await this.contractService.setContractAddress(
-            DEFAULT_CONTRACTS.sendToEmail,
-            escrowAddress,
-          )
-
-          await this.tokenService.fetchTokenInformation(tokenAddressStr)
-
-          console.log("escrowAddress: ", escrowAddress.toString())
-
-          // Initialize the escrow contract
-          const escrowInstance = await SendToEmailContract.at(
-            escrowAddress,
-            artifact,
-            this.aztecWallet,
-          )
-          this.emit(
-            "status",
-            QueueStatus.PROVING_AND_SENDING,
-            TransactionProgress.PROVING_AND_SENDING,
-          )
-
-          // Prepare the claim transaction
-          const claimTx = escrowInstance.methods.claim(encodeJwtInput(jwt))
-
-          // Execute the transaction
-          const claimTxSend = claimTx.send({ ...options, from: recipient.getAddress() })
-
-          // Get the transaction hash immediately
-          const txHash = (await claimTxSend.getTxHash()).toString()
-
-          return { tx: claimTxSend, txHash }
-        } catch (executionError: any) {
-          // Check for specific error messages
-          if (executionError.message?.includes("No notes to claim for this email hash")) {
-            throw new Error(
-              "No funds available to claim. This payment may have already been claimed, refunded, or for another email.",
-            )
-          } else if (executionError.message?.includes("unable to be added to state")) {
-            throw new Error(
-              "Transaction simulation failed. This could be because the funds have already been claimed.",
-            )
-          }
-
-          console.error("Claim execution failed:", executionError)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-          throw executionError
-        }
-      },
-      // Wait function
-      async ({ tx, txHash }) => {
-        try {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-          return { txHash }
-        } catch (error) {
-          console.error("Payment claim failed during wait:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-          throw error
-        }
-      },
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.sendToEmail,
     )
+    const payToEmailAddress = await this.getPayToEmailContractData(secret, sender, paddy, artifact)
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.sendToEmail, payToEmailAddress)
+    await this.tokenService.fetchTokenInformation(tokenAddressStr)
+
+    console.log("payToEmailAddress: ", payToEmailAddress.toString())
+
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+
+    const payToEmailInstance = await SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
+
+    const initFn = async () => {
+      const interaction = payToEmailInstance.methods.claim(encodeJwtInput(jwt))
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions: { ...sendOptions, from: recipient.getAddress() },
+      profile: options?.profile,
+    })
   }
 
   /**
    * Refund a payment back to the sender
    */
   public async refundPayment(
-    escrowSecretStr: string,
+    payToEmailSecretStr: string,
     partialAddressStr: string,
-    account: ObsidionAccount,
-    options?: SendInteractionOptions,
+    account: Account,
+    options?: MethodOptions,
   ): Promise<PayToEmailRefundTransactionResult> {
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+    this.emitInit()
 
-    return createAsyncTransaction(
-      // Initialization function
-      async () => {
-        try {
-          // Create the secret Fr from stored string
-          const secret = Fr.fromString(escrowSecretStr)
-          const paddy: PartialAddress = Fr.fromString(partialAddressStr)
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
-          this.emit("status", QueueStatus.SIGNING, TransactionProgress.SIGNING)
+    const secret = Fr.fromString(payToEmailSecretStr)
+    const paddy: PartialAddress = Fr.fromString(partialAddressStr)
 
-          // Register the escrow account with PXE
-          await this.aztecWallet.pxe.registerAccount(secret, paddy)
+    await this.wallet.pxe.registerAccount(secret, paddy)
 
-          // Initialize the escrow contract instance
-          const escrowPublicKeys = (await deriveKeys(secret)).publicKeys
-          const escrowAddress = await computeAddress(escrowPublicKeys, paddy)
-          const artifact = await this.contractService.getArtifactForContract(
-            DEFAULT_CONTRACTS.sendToEmail as ContractName,
-          )
-
-          const escrowContract = await SendToEmailContract.at(
-            escrowAddress,
-            artifact,
-            this.aztecWallet,
-          )
-
-          try {
-            // Check if the waiting period has passed
-            this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
-
-            //TODO: Turn this into a publicsimulation call directly with the account
-            const functionSignature = "check_timestamp()"
-            await simulatePublicCall(
-              this.aztecWallet,
-              artifact,
-              functionSignature,
-              escrowAddress,
-              [],
-            )
-
-            // If we get here, timestamp check passed, proceed with refund
-            this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
-
-            // Call the refund_deposit method
-            const refundTx = escrowContract.methods.refund_deposit()
-
-            this.emit(
-              "status",
-              QueueStatus.PROVING_AND_SENDING,
-              TransactionProgress.PROVING_AND_SENDING,
-            )
-
-            const refundTxSend = refundTx.send({ ...options, from: this.sender.getAddress() })
-
-            // Get the transaction hash immediately
-            const txHash = (await refundTxSend.getTxHash()).toString()
-
-            return { tx: refundTxSend, txHash }
-          } catch (timeStampError: any) {
-            // Handle timestamp error (waiting period not passed)
-            if (
-              timeStampError.message?.includes("Refund is not allowed yet") ||
-              (typeof timeStampError.message === "string" &&
-                timeStampError.message.includes("invalid_type") &&
-                timeStampError.message.includes("functionSelector"))
-            ) {
-              // Provide a friendly message about waiting period
-              throw new Error(
-                `This payment cannot be refunded yet. Refunds are only available after a waiting period.`,
-              )
-            }
-
-            // Forward other errors
-            throw timeStampError
-          }
-        } catch (error) {
-          console.error("Payment refund failed:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-          throw error
-        }
-      },
-      // Wait function
-      async ({ tx, txHash }) => {
-        try {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-          return { txHash }
-        } catch (error) {
-          console.error("Payment refund failed during wait:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-          throw error
-        }
-      },
+    const payToEmailPublicKeys = (await deriveKeys(secret)).publicKeys
+    const payToEmailAddress = await computeAddress(payToEmailPublicKeys, paddy)
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.sendToEmail as ContractName,
     )
+
+    const payToEmailInstance = SendToEmailContract.at(payToEmailAddress, artifact, this.wallet)
+
+    // Check if the waiting period has passed
+    try {
+      const call = await payToEmailInstance.methods.check_timestamp().getFunctionCall()
+      await this.wallet.simulatePublicCall(call)
+    } catch (timeStampError: any) {
+      if (
+        timeStampError.message?.includes("Refund is not allowed yet") ||
+        (typeof timeStampError.message === "string" &&
+          timeStampError.message.includes("invalid_type") &&
+          timeStampError.message.includes("functionSelector"))
+      ) {
+        throw new Error(
+          `This payment cannot be refunded yet. Refunds are only available after a waiting period.`,
+        )
+      }
+      throw timeStampError
+    }
+
+    const initFn = async () => {
+      const interaction = payToEmailInstance.methods.refund_deposit()
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions: { ...sendOptions, from: this.sender.getAddress() },
+      profile: options?.profile,
+    })
   }
 
-  public async initializeBurnerAccount(
-    admin: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+  public async initializePayToEmailAccount(
+    admin: Account,
+    options?: MethodOptions,
   ) {
     try {
       const secret = Fr.random()
@@ -614,11 +366,12 @@ export class PayToEmailService extends EventEmitter {
         DEFAULT_CONTRACTS.sendToEmail,
       )
 
-      // Set the artifact on the AccountEscrowContract class
+      const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+
       // Create the deployment method with clearly defined parameters
-      const escrow = SendToEmailContract.deployWithPublicKeys(
+      const payToEmail = SendToEmailContract.deployWithPublicKeys(
         pubKeys,
-        this.aztecWallet,
+        this.wallet,
         artifact,
         amount,
         emailHash,
@@ -626,35 +379,40 @@ export class PayToEmailService extends EventEmitter {
         randomAddress,
       )
 
-      console.log("Registering escrow contract...")
+      console.log("Registering pay to email contract...")
 
-      const instance = await escrow.getInstance()
-      const partialAddress = await escrow.partialAddress
+        const instance = await payToEmail.getInstance()
+      const partialAddress = await payToEmail.partialAddress
 
       if (!partialAddress) {
         throw new Error("Partial address is undefined")
       }
 
       console.log("Registering contract instance...")
-      await this.aztecWallet.pxe.registerContract({
+      await this.wallet.pxe.registerContract({
         instance: instance,
-        artifact: artifact, // Use the loaded artifact directly
+        artifact: artifact,
       })
 
       console.log("Registering account with secret...")
-      await this.aztecWallet.pxe.registerAccount(secret, partialAddress)
+      await this.wallet.pxe.registerAccount(secret, partialAddress)
 
       console.log("Sending deployment transaction...")
+
+      // Profile if requested
+      if (options?.profile) {
+        await this.profileInteraction(payToEmail, { from: admin.getAddress() })
+      }
+
       const deployOptions: SendInteractionOptions = {
         from: admin.getAddress(),
-        // txNonce: options?.txNonce,
-        fee: options?.fee,
+        fee: sendOptions.fee,
       }
-      console.log("Deploy options: ", deployOptions)
-      await escrow.send(deployOptions).wait()
-      console.log("Burner account initialized successfully")
+
+      await payToEmail.send(deployOptions).wait()
+      console.log("PayToEmail account initialized successfully")
     } catch (error) {
-      console.error("Error initializing burner account:", error)
+      console.error("Error initializing PayToEmail account:", error)
       throw error
     }
   }
@@ -663,7 +421,7 @@ export class PayToEmailService extends EventEmitter {
    * Generate a payment link for sharing
    */
   public generatePaymentLink(
-    escrowSecret: string,
+    payToEmailSecret: string,
     senderAddress: string,
     partialAddress: string,
     tokenAddress: string,
@@ -676,7 +434,7 @@ export class PayToEmailService extends EventEmitter {
 
     // Create URL parameters
     const params = new URLSearchParams()
-    params.append("secret", escrowSecret)
+    params.append("secret", payToEmailSecret)
     params.append("sender", senderAddress)
     params.append("partial", partialAddress)
     params.append("token", tokenAddress)
@@ -686,43 +444,43 @@ export class PayToEmailService extends EventEmitter {
     return `${baseUrl}/email_payments?${queryString}`
   }
 
-  private async getEscrowContractData(
-    escrowSecret: Fr,
+  private async getPayToEmailContractData(
+    payToEmailSecret: Fr,
     senderAddress: AztecAddress,
     partialAddress: PartialAddress,
     artifact: ContractArtifact,
   ) {
-    const registerAccount = await this.aztecWallet.pxe.registerAccount(escrowSecret, partialAddress)
-    const registerSender = await this.aztecWallet.pxe.registerSender(senderAddress)
+    const registerAccount = await this.wallet.pxe.registerAccount(payToEmailSecret, partialAddress)
+    const registerSender = await this.wallet.pxe.registerSender(senderAddress)
 
-    const escrowPublicKeys = (await deriveKeys(escrowSecret)).publicKeys
-    const escrowAddress = await computeAddress(escrowPublicKeys, partialAddress)
+    const payToEmailPublicKeys = (await deriveKeys(payToEmailSecret)).publicKeys
+    const payToEmailAddress = await computeAddress(payToEmailPublicKeys, partialAddress)
 
     // Register both contract instances and artifacts in a more concise way
-    await this.registerEscrowContractData(escrowAddress, artifact)
+    await this.registerPayToEmailContractData(payToEmailAddress, artifact)
 
     console.log("registerAccount: ", registerAccount)
     console.log("registerSender: ", registerSender)
     assert(registerAccount, "failed to register the account in the pxe")
     assert(registerSender, "failed to register the sender in the pxe")
 
-    return escrowAddress
+    return payToEmailAddress
   }
 
   /**
    * Helper method to register contract artifacts and instances
    */
-  private async registerEscrowContractData(
+  private async registerPayToEmailContractData(
     contractAddress: AztecAddress,
     artifact: ContractArtifact,
   ) {
     // Get contract metadata
-    let metadata = await this.aztecWallet.pxe.getContractMetadata(contractAddress)
+    let metadata = await this.wallet.pxe.getContractMetadata(contractAddress)
     console.log("Contract metadata for", contractAddress.toString(), ":", metadata)
 
     // Fetch contract instance if not found
     if (!metadata.contractInstance) {
-      metadata.contractInstance = await this.node.getContract(contractAddress)
+      metadata.contractInstance = await this.wallet.node.getContract(contractAddress)
       console.log("Fetched contract instance:", metadata.contractInstance)
       console.log("Contract instance class ID:", metadata.contractInstance?.currentContractClassId)
     }
@@ -732,8 +490,8 @@ export class PayToEmailService extends EventEmitter {
     }
 
     // Register contract class and instance
-    await this.aztecWallet.pxe.registerContractClass(artifact)
-    await this.aztecWallet.pxe.registerContract({
+    await this.wallet.pxe.registerContractClass(artifact)
+    await this.wallet.pxe.registerContract({
       instance: metadata.contractInstance,
       artifact,
     })

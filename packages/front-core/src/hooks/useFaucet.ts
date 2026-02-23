@@ -2,19 +2,25 @@ import { useCallback } from "react"
 import { assert } from "ts-essentials"
 import { TokenStorage, TransactionService, getEstTime } from "../backend"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
-import { ContractName, ContractService, TokenService, QueueStatus, Token } from "@obsidion/sdk"
+import {
+  ContractName,
+  ContractService,
+  TokenService,
+  QueueStatus,
+  Token,
+  Visibility,
+} from "@obsidion/sdk"
 import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
 
 export function useFaucet(tokenService: TokenService | null) {
   const getFaucet = useCallback(
     async (tokenType: string): Promise<Token | undefined> => {
-      console.log("[useFaucet] getFaucet...")
-
       const transactionService = TransactionService.getInstance()
 
       if (!tokenService) {
         throw new Error("Token Service not available")
       }
+
       const newQueueId = await transactionService.startTrackingTx(
         FaucetActionEnum.FAUCET,
         await getEstTime(150000),
@@ -29,8 +35,6 @@ export function useFaucet(tokenService: TokenService | null) {
 
         assert(asset, "No Asset found")
 
-        console.log("asset in deployAndFaucet: ", asset)
-
         const address = await ContractService.getInstance().getContractAddress(
           tokenType as ContractName,
         )
@@ -44,15 +48,12 @@ export function useFaucet(tokenService: TokenService | null) {
           decimals: asset.decimals,
         }
 
-        const result = await tokenService.dripToken(token, asset.amount, false)
+        const result = await tokenService.dripToken(address, asset.amount, Visibility.PRIVATE)
         const txHash = (await result.txHash).toString()
 
-        console.log("TokenStorage.addToken(token)..")
-        // Just add the token globally, no longer to the account specifically
         await TokenStorage.get().addToken(token)
 
         const receivedTokens: TokenInTxService[] = []
-        // Add to list of received tokens
         receivedTokens.push({
           address: token.address,
           name: token.name,
@@ -72,8 +73,7 @@ export function useFaucet(tokenService: TokenService | null) {
         transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
 
         return token
-      } catch (error) {
-        console.error("Error in getFaucet:", error)
+      } catch (error: any) {
         transactionService.completeTransaction(
           newQueueId,
           QueueStatus.FAILED,

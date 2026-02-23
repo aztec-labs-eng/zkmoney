@@ -1,4 +1,4 @@
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount, Account } from "@aztec/aztec.js/account"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -11,14 +11,15 @@ import {
   AccountFeePaymentMethodOptions,
   DefaultAccountEntrypointOptions,
 } from "@aztec/entrypoints/account"
-import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { DEFAULT_CONTRACTS } from "../contractService/index.js"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { MpkJwtRecoveryModuleContract } from "../../artifacts/MpkJwtRecoveryModule.js"
 import { ObsidionRecoveryEntrypoint } from "../../obsidion/recovery/ObsidionRecoveryEntrypoint.js"
 import { RecoveryPayload } from "../../obsidion/recovery/RecoveryPayload.js"
 import { CapsuleBuilder } from "../../obsidion/recovery/CapsuleBuilder.js"
 import type { RecoveryInstallArgs, RecoveryMethodArtifacts } from "../../obsidion/recovery/types.js"
-import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { ObsidionAccount } from "../../obsidion/index.js"
 import { type JwtInput, serializeJwtInputToFields } from "../../email/utils.js"
 import {
@@ -27,8 +28,8 @@ import {
   MAX_WITNESS_LEN,
   JWK_SERIALIZED_LEN,
 } from "../../utils/constants.js"
-import { MODULE_ID } from "../../utils/types.js"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { MODULE_ID, RecoveryTransactionResult } from "../../utils/types.js"
+import { MethodOptions, SendAndWaitTxRequestOptions, ServiceContractBase } from "../ServiceBase.js"
 
 /**
  * Witness array layout for recovery auth witness.
@@ -79,17 +80,13 @@ export type RecoveryNote = {
  * jwtSlot  -> JWTInput serialized       (JWK_SERIALIZED_LEN Fields)
  * ```
  */
-export class MpkJwtRecoveryModuleService {
-  private contractService: ContractService = ContractService.getInstance()
-  private moduleAddress: AztecAddress | undefined
-  private moduleContract: MpkJwtRecoveryModuleContract | undefined
+export class MpkJwtRecoveryModuleService extends ServiceContractBase {
+  constructor(wallet: ObsidionWallet, deployer?: BaseAccount, moduleAddress?: AztecAddress) {
+    super(DEFAULT_CONTRACTS.mpkJwtRecoveryModule, wallet, moduleAddress, deployer)
+  }
 
-  constructor(
-    private wallet: ObsidionWallet,
-    private deployer: BaseAccount,
-    moduleAddress?: AztecAddress,
-  ) {
-    this.moduleAddress = moduleAddress
+  private async getModuleContract(): Promise<MpkJwtRecoveryModuleContract> {
+    return (await this.getContract()) as MpkJwtRecoveryModuleContract
   }
 
   /**
@@ -104,66 +101,11 @@ export class MpkJwtRecoveryModuleService {
     maximumExpiry: bigint,
     options?: DeployOptions,
   ): Promise<MpkJwtRecoveryModuleContract> {
-    const sendOpts =
-      options ?? (await this.wallet.getDefaultPaymentOptions(this.deployer.getAddress(), true))
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
+    const deployed = await this.deployContract(
+      [admin, emailRegistryAddress, minimumDelay, maximumDelay, minimumExpiry, maximumExpiry],
+      options,
     )
-    const contract = (
-      await MpkJwtRecoveryModuleContract.deploy(
-        this.wallet,
-        artifact,
-        admin,
-        emailRegistryAddress,
-        minimumDelay,
-        maximumDelay,
-        minimumExpiry,
-        maximumExpiry,
-      )
-        .send(sendOpts)
-        .wait()
-    ).contract
-
-    await this.contractService.setContractAddress(
-      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-      contract.address,
-    )
-
-    this.moduleAddress = contract.address
-    this.moduleContract = contract
-    return contract
-  }
-
-  async getModuleAddress(): Promise<AztecAddress> {
-    if (!this.moduleAddress) {
-      throw new Error("MpkJwtRecoveryModuleService: module address not set (deployModule first)")
-    }
-
-    const contract = await this.contractService.getContract(
-      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-      this.wallet,
-    )
-    if (!contract.address) {
-      throw new Error("Failed to get MpkJwtRecoveryModuleContract address")
-    }
-
-    this.moduleAddress = contract.address
-    return this.moduleAddress
-  }
-
-  async getModuleContract(): Promise<MpkJwtRecoveryModuleContract> {
-    if (this.moduleContract) return this.moduleContract
-
-    this.moduleContract = (await this.contractService.getContract(
-      DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-      this.wallet,
-    )) as MpkJwtRecoveryModuleContract
-
-    if (!this.moduleContract) {
-      throw new Error("Failed to get MpkJwtRecoveryModuleContract")
-    }
-    return this.moduleContract
+    return deployed as MpkJwtRecoveryModuleContract
   }
 
   /**
@@ -198,10 +140,16 @@ export class MpkJwtRecoveryModuleService {
    * @returns True if the recovery note is nullified
    */
   async isRecoveryNoteNullified(account: AztecAddress, recoveryIndex: bigint): Promise<boolean> {
-    const mod = await this.getModuleContract()
     const recoverySlot = await this.computeRecoverySlot(account, recoveryIndex)
-    const isNullified = await mod.methods.is_nullified(recoverySlot).simulate({ from: account })
-    return isNullified
+    const mod = await this.getModuleContract()
+    try {
+      const call = await mod.methods.is_nullified(recoverySlot).getFunctionCall()
+      return await this.wallet.simulatePublicCall(call, 'bool')
+    } catch (error) {
+      console.log("simulatePublicCall failed, falling back:", error)
+      const isNullified = await mod.methods.is_nullified(recoverySlot).simulate({ from: account })
+      return isNullified
+    }
   }
 
   /**
@@ -217,6 +165,256 @@ export class MpkJwtRecoveryModuleService {
     assert(!args.newAuthmodAddress.isZero(), "newAuthmodAddress cannot be zero")
     return args
   }
+
+  // ============================================================================
+  // Execution Methods (User-facing with full ServiceBase support)
+  // ============================================================================
+
+  /**
+   * Full setup: enable recovery module + install recovery note.
+   * Called by the user to set up recovery from scratch.
+   *
+   * This handles:
+   * 1. Enable the recovery module as an authenticator on the account (if not enabled)
+   * 2. Install the recovery note on the recovery module
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The ObsidionAccount to setup recovery for
+   * @param installArgs - The installation arguments for the recovery note
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async setup(
+    account: ObsidionAccount,
+    installArgs: RecoveryInstallArgs,
+    options?: MethodOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    const setupPayload = await this.buildRecoverySetupPayload(account, installArgs)
+    if (!setupPayload) {
+      throw new Error("Setup payload is empty - recovery may already be configured")
+    }
+
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
+
+    const feePaymentMethod = sendOptions.fee?.paymentMethod
+    if (!feePaymentMethod) {
+      throw new Error("Fee payment method is required for setup")
+    }
+
+    return this.sendAndWaitPayload(
+      async () => account.sendPayload(setupPayload, feePaymentMethod),
+      ({ txHash }) => ({ txHash }),
+      {
+        profile: options?.profile,
+        payloadForProfile: setupPayload,
+        profileFrom: account.getAddress(),
+        profileLabel: "recovery-setup",
+      },
+    )
+  }
+
+  /**
+   * Install a recovery note on the recovery module.
+   * Use this when the recovery module is already enabled and you just want to add a new note.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The account to install recovery for
+   * @param installArgs - The installation arguments for the recovery note
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async install(
+    account: Account,
+    installArgs: RecoveryInstallArgs,
+    options?: MethodOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
+
+    const initFn = async () => {
+      const mod = await this.getModuleContract()
+      const interaction = mod.methods.install(
+        installArgs.recoveryIndex,
+        installArgs.mpkHash,
+        installArgs.emailHash,
+        installArgs.delay,
+        installArgs.expiry,
+        installArgs.newAuthmodAddress,
+      )
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  /**
+   * Uninstall a recovery note.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The account to uninstall recovery for
+   * @param recoveryIndex - The recovery index to uninstall
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async uninstall(
+    account: Account,
+    recoveryIndex: Fr,
+    options?: MethodOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
+
+    const initFn = async () => {
+      const mod = await this.getModuleContract()
+      const interaction = mod.methods.uninstall(recoveryIndex)
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  /**
+   * Cancel a pending recovery proposal.
+   * Called by the account owner to cancel a recovery that was proposed.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param account - The account to cancel recovery for
+   * @param recoveryIndex - The recovery index to cancel
+   * @param options - Method options (sendOptions, profile)
+   * @returns Transaction result
+   */
+  async cancel(
+    account: Account,
+    recoveryIndex: bigint,
+    options?: MethodOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
+
+    const initFn = async () => {
+      const mod = await this.getModuleContract()
+      const interaction = mod.methods.cancel_recovery(recoveryIndex)
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  /**
+   * Propose recovery using MPK+JWT verification.
+   * This is the first step of the recovery flow - after delay passes, executeRecovery can be called.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param params - Parameters for the propose recovery operation
+   * @param options - Method options (profile)
+   * @returns Transaction result
+   */
+  async proposeRecovery(
+    params: {
+      /** Account address initiating recovery. */
+      account: AztecAddress
+      /** Message hash for auth witness lookup. */
+      outerHash: Fr
+      /** Recovery index from getLatestRecoveryIndex(). */
+      recoveryIndex: bigint
+      /** Optional setup call to run first (e.g. fee payer setup). */
+      setupCall?: FunctionCall
+      /** Method-specific inputs (MPK preimage, JWT). */
+      methodInputs: MpkJwtProposeInputs
+      options?: {
+        feePaymentMethodOptions: number
+        cancellable?: boolean
+      }
+    },
+    options?: SendAndWaitTxRequestOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    return this.sendAndWaitTxRequest(
+      async () => {
+        const txRequest = await this.buildProposeRecoveryTxRequest(params)
+        return { txRequest }
+      },
+      ({ txHash }) => ({ txHash }),
+      {
+        profile: options?.profile,
+        profileLabel: options?.profileLabel ?? "entrypoint_propose_recovery",
+      },
+    )
+  }
+
+  /**
+   * Execute recovery after delay period has passed.
+   * This is the second step of the recovery flow - must be called after proposeRecovery.
+   *
+   * Emits status events and supports profiling.
+   *
+   * @param params - Parameters for the execute recovery operation
+   * @param options - Method options (profile)
+   * @returns Transaction result
+   */
+  async executeRecovery(
+    params: {
+      /** Account address executing recovery. */
+      account: ObsidionAccount
+      /** Recovery index that was used in propose_recovery. */
+      recoveryIndex: bigint
+      /** Address of the new authenticator module to enable. */
+      newAuthenticatorAddress: AztecAddress
+      /** install(...) call payload for the new authenticator module. */
+      newAuthenticatorInstallCall: ExecutionPayload
+      /** Optional setup call to run first (e.g. fee payer setup). */
+      setupCall?: FunctionCall
+      options?: {
+        feePaymentMethodOptions: AccountFeePaymentMethodOptions
+        cancellable: boolean
+      }
+    },
+    options?: SendAndWaitTxRequestOptions,
+  ): Promise<RecoveryTransactionResult> {
+    this.emitInit()
+
+    return this.sendAndWaitTxRequest(
+      async () => {
+        const txRequest = await this.buildExecuteRecoveryTxRequest(params)
+        return { txRequest }
+      },
+      ({ txHash }) => ({ txHash }),
+      {
+        profile: options?.profile,
+        profileLabel: options?.profileLabel ?? "entrypoint_execute_recovery",
+      },
+    )
+  }
+
+  // ============================================================================
+  // Payload Builder Methods (for advanced composition)
+  // ============================================================================
 
   /**
    * Build an ExecutionPayload for installing a recovery note.
@@ -258,7 +456,7 @@ export class MpkJwtRecoveryModuleService {
     installArgs: RecoveryInstallArgs,
   ): Promise<ExecutionPayload | undefined> {
     const payloads: ExecutionPayload[] = []
-    const moduleAddress = await this.getModuleAddress()
+    const moduleAddress = await this.getContractAddress()
 
     // 1. Check if recovery module is enabled, if not add enable_authenticator call
     // Check if recovery module already enabled

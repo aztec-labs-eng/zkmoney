@@ -115,12 +115,10 @@ export class AccountStorage {
     name: string,
     completeAddress: string,
     webauthnData: WebAuthnData,
-    salt: string,
   ) {
     const accountState: AccountState = {
       name,
       completeAddress,
-      salt,
       signKeyConfig: {
         type: AUTH_TYPE.WEB_AUTHN,
         webauthnData,
@@ -139,7 +137,6 @@ export class AccountStorage {
     const accountState: AccountState = {
       name,
       completeAddress,
-      salt: "",
       signKeyConfig: {
         type: AUTH_TYPE.DEV,
         webauthnData: {
@@ -160,12 +157,10 @@ export class AccountStorage {
     name: string,
     completeAddress: string,
     ecdsaR256Data: EcdsaR256Data,
-    salt: string,
   ) {
     const accountState: AccountState = {
       name,
       completeAddress,
-      salt,
       signKeyConfig: {
         type: AUTH_TYPE.ECDSA_R256,
         webauthnData: {
@@ -308,12 +303,6 @@ export class AccountStorage {
     const currentAccount = await this.getCurrentAccount()
     if (!currentAccount) return undefined
     return currentAccount.signKeyConfig.devKey
-  }
-
-  public async getSaltForCurrentAccount(): Promise<string | undefined> {
-    const currentAccount = await this.getCurrentAccount()
-    if (!currentAccount) return undefined
-    return currentAccount.salt
   }
 
   public async getEcdsaR256DataForCurrentAccount(): Promise<EcdsaR256Data | undefined> {

@@ -74,7 +74,7 @@ export abstract class ObsidionAuthenticatorBase implements ObsidionAuthenticator
    */
   abstract getInstallKeys(): Promise<Fr[]>
 
-  /**
+   /**
    * Create the base auth witness (indices 0-1).
    *
    * Layout:

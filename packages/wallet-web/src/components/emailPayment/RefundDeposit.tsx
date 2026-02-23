@@ -5,7 +5,7 @@ import { useAccountContext, useAztecContext, usePayToEmail } from "@obsidion/fro
 
 interface RefundDepositProps {
   emailHash: string
-  escrowSecret?: string
+  payToEmailSecret?: string
   obsidionAccountAddress?: string
   partialAddress?: string
   tokenInfo?: {
@@ -23,7 +23,7 @@ interface RefundDepositProps {
 
 export function RefundDeposit({
   emailHash,
-  escrowSecret,
+  payToEmailSecret,
   obsidionAccountAddress,
   partialAddress,
   tokenInfo,
@@ -48,10 +48,10 @@ export function RefundDeposit({
       return
     }
 
-    if (!escrowSecret || !partialAddress) {
+    if (!payToEmailSecret || !partialAddress) {
       const errorMsg = "Missing escrow details. Cannot perform refund."
       console.error(
-        `[RefundDeposit] ${errorMsg} escrowSecret: ${!!escrowSecret}, partialAddress: ${!!partialAddress}`,
+        `[RefundDeposit] ${errorMsg} payToEmailSecret: ${!!payToEmailSecret}, partialAddress: ${!!partialAddress}`,
       )
       setError(errorMsg)
       return
@@ -76,7 +76,7 @@ export function RefundDeposit({
 
     try {
       // Use enhanced hook's refundPayment function
-      const result = await refundPayment(escrowSecret, partialAddress, emailHash, tokenInfo)
+      const result = await refundPayment(payToEmailSecret, partialAddress, emailHash, tokenInfo)
 
       if (!result.success) {
         throw new Error(result.error || "Failed to refund deposit")
@@ -97,13 +97,13 @@ export function RefundDeposit({
       if (
         errorMessage.includes("No notes to claim for this email hash") &&
         obsidionAccountAddress &&
-        escrowSecret
+        payToEmailSecret
       ) {
         console.log("[RefundDeposit] Error indicates payment has already been claimed")
 
         // Mark the transaction as claimed in the account storage
         const wasMarkedAsClaimed = await markTransactionAsClaimed(
-          escrowSecret,
+          payToEmailSecret,
           obsidionAccountAddress,
         )
 

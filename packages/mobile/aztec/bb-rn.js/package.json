@@ -6,7 +6,7 @@
   "main": "./dest/index.js",
   "types": "./dest/index.d.ts",
   "exports": {
-     ".": {
+    ".": {
       "types": "./dest/index.d.ts",
       "default": "./dest/index.js"
     }
@@ -14,23 +14,24 @@
   "scripts": {
     "build": "rm -rf dest tsconfig.tsbuildinfo && tsc",
     "build:native": "cd native && ./Scripts/build.sh ios_sim && ./Scripts/build.sh ios",
+    "clean:native": "cd native && ./Scripts/clean.sh",
+    "codegen": "nitrogen",
     "start": "react-native start",
     "test": "jest"
   },
   "jest": {
     "preset": "react-native",
-      "transformIgnorePatterns": [
-        "node_modules/(?!(react-native|@react-native|bb-rn.js)/)"
+    "transformIgnorePatterns": [
+      "node_modules/(?!(react-native|@react-native|bb-rn.js)/)"
     ]
   },
   "dependencies": {
-    "tslib": "^2.4.0",
+    "react-native-fs": "^2.20.0",
+    "react-native-nitro-modules": "^0.33.1",
     "text-encoding": "^0.7.0",
-    "react-native-fs": "^2.20.0"
+    "tslib": "^2.4.0"
   },
   "devDependencies": {
-    "react-native": "0.74.5", 
-    "react": "18.2.0",
     "@jest/globals": "^30.0.0",
     "@swc/core": "^1.10.1",
     "@swc/jest": "^0.2.37",
@@ -41,7 +42,10 @@
     "eslint": "^9.26.0",
     "eslint-config-prettier": "^10.1.5",
     "jest": "^30.0.0",
+    "nitrogen": "^0.33.1",
     "prettier": "^3.5.3",
+    "react": "18.3.1",
+    "react-native": "0.76.9",
     "ts-jest": "^29.4.0",
     "ts-loader": "^9.4.2",
     "ts-node": "^10.9.1",
@@ -50,6 +54,6 @@
   },
   "peerDependencies": {
     "react": "^18",
-    "react-native": "^0.74"
+    "react-native": ">=0.76"
   }
 }

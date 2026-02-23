@@ -1,0 +1,15 @@
+{
+  "cxxNamespace": ["bbrn"],
+  "ios": {
+    "iosModuleName": "BBRN"
+  },
+  "android": {
+    "androidNamespace": ["com", "bbrn"],
+    "androidCxxLibName": "BBRN"
+  },
+  "autolinking": {
+    "BBRN": {
+      "cpp": "HybridBBRN"
+    }
+  }
+}

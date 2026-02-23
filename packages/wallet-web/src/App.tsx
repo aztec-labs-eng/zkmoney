@@ -7,11 +7,12 @@ import {
   useContractServiceContext,
   useAztecContext,
   useStorageContext,
-  ObsidionBridgeProvider,
+  // ObsidionBridgeProvider,
 } from "@obsidion/front-core"
 import "./index.css"
 import { ObsidionModalProvider } from "./contexts"
-import { useAuthenticator, useCommunicator, useWindowDimensions, useThemeSystem } from "./hooks"
+// import { useAuthenticator, useCommunicator, useWindowDimensions, useThemeSystem } from "./hooks"
+import { useAuthenticator, useWindowDimensions, useThemeSystem } from "./hooks"
 import {
   Legal,
   PrivacyPolicy,
@@ -20,10 +21,12 @@ import {
   TestnetResetConfirmation,
   MaintenanceModal,
 } from "./components"
-import { Main, WalletPopup } from "./pages"
+// import { Main, WalletPopup } from "./pages"
+import { Main } from "./pages"
 import {
   ENV,
   getEmailRegistryURL,
+  getAddressRegistryURL,
   GOOGLE_CLIENT_ID,
   useHardcodedArtifact,
   useLocalArtifactForToken,
@@ -56,8 +59,11 @@ const App = () => {
           env={ENV}
           storageAdapter={new WebStorageAdapter()}
           contractServiceStorage={new BrowserContractServiceStorage("testnet")}
-          useHardcodedArtifact={useHardcodedArtifact}
-          useLocalArtifactForToken={useLocalArtifactForToken}
+          contractServiceOptions={{
+            useHardcodedArtifact: useHardcodedArtifact,
+            useLocalArtifactForToken: useLocalArtifactForToken,
+            addressRegistryURL: getAddressRegistryURL(),
+          }}
           useWindowDimensions={useWindowDimensions}
           useThemeSystem={useThemeSystem}
         >
@@ -101,7 +107,7 @@ const AppInner = () => {
         resetType={contractService.resetConfirmation.type}
       />
       <Routes>
-        <Route path="/sign" element={<WalletPopup />} />
+        {/* <Route path="/sign" element={<WalletPopup />} /> */}
         <Route path="/legal" element={<Legal />} />
         <Route path="/privacy" element={<PrivacyPolicy />} />
         <Route path="/terms-of-service" element={<TermsOfService />} />
@@ -110,31 +116,31 @@ const AppInner = () => {
             path="*"
             element={
               <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>
-                <ObsidionBridgeProvider isPopup={false}>
-                  <ObsidionAppProvider
-                    registryUrl={getEmailRegistryURL()}
-                    googleClientId={GOOGLE_CLIENT_ID}
-                    useAuthenticator={useAuthenticator}
-                    useCommunicator={useCommunicator}
-                  >
-                    <ObsidionModalProvider>
-                      <Routes>
-                        <Route path="/" element={<Main />}>
-                          <Route index element={null} />
-                          <Route path="transactions" element={null} />
-                          <Route path="apps" element={null} />
-                          <Route path="addressbook" element={null} />
-                          <Route path="email_payments" element={null} />
-                          <Route path="identity" element={null} />
-                          <Route path="note_discovery" element={null} />
-                          <Route path="getinfo" element={null} />
-                          <Route path="settings" element={null} />
-                        </Route>
-                        <Route path="*" element={<NotFound />} />
-                      </Routes>
-                    </ObsidionModalProvider>
-                  </ObsidionAppProvider>
-                </ObsidionBridgeProvider>
+                {/* <ObsidionBridgeProvider isPopup={false}> */}
+                <ObsidionAppProvider
+                  registryUrl={getEmailRegistryURL()}
+                  googleClientId={GOOGLE_CLIENT_ID}
+                  useAuthenticator={useAuthenticator}
+                  // useCommunicator={useCommunicator}
+                >
+                  <ObsidionModalProvider>
+                    <Routes>
+                      <Route path="/" element={<Main />}>
+                        <Route index element={null} />
+                        <Route path="transactions" element={null} />
+                        <Route path="apps" element={null} />
+                        <Route path="addressbook" element={null} />
+                        <Route path="email_payments" element={null} />
+                        <Route path="identity" element={null} />
+                        <Route path="note_discovery" element={null} />
+                        <Route path="getinfo" element={null} />
+                        <Route path="settings" element={null} />
+                      </Route>
+                      <Route path="*" element={<NotFound />} />
+                    </Routes>
+                  </ObsidionModalProvider>
+                </ObsidionAppProvider>
+                {/* </ObsidionBridgeProvider> */}
               </GoogleOAuthProvider>
             }
           />

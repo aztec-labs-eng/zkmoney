@@ -7,13 +7,13 @@
  * Usage:
  * ```typescript
  * import { BBRNPrivateKernelProver } from '@obsidion/aztec-react-native-prover'
- * import { NativeACVMSimulator } from '@aztec/simulator/client'
+ * import { ACVMRNSimulator } from '@aztec/simulator/client'
  *
- * const simulator = new NativeACVMSimulator()
+ * const simulator = new ACVMRNSimulator()
  * const prover = new BBRNPrivateKernelProver(simulator)
  *
  * // Pass to PXE creation options
- * const pxe = await createPXE(node, config, { prover })
+ * const pxe = await createPXE(node, config, { prover, simulator })
  * ```
  */
 

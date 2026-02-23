@@ -167,7 +167,7 @@ export function Transactions() {
     const emailTx = tx as EmailPaymentTransaction
 
     // Verify required fields exist
-    if (!emailTx.escrowSecret) {
+    if (!emailTx.payToEmailSecret) {
       console.error("[Transactions] Cannot regenerate paylink: missing escrow secret")
       alert("Cannot regenerate payment link: missing escrow secret")
       return
@@ -206,13 +206,13 @@ export function Transactions() {
       txHash: tx.txHash,
       emailPaymentAction: emailTx.emailPaymentAction,
       to: emailTx.to,
-      escrowSecret: emailTx.escrowSecret ? "exists" : "missing",
+      payToEmailSecret: emailTx.payToEmailSecret ? "exists" : "missing",
       obsidionAccountAddress: emailTx.obsidionAccountAddress ? "exists" : "missing",
       partialAddress: emailTx.partialAddress ? "exists" : "missing",
     })
 
     // Verify required fields exist
-    if (!emailTx.escrowSecret) {
+    if (!emailTx.payToEmailSecret) {
       console.error("[Transactions] Cannot refund payment: missing escrow secret")
       alert("Cannot refund payment: missing escrow secret")
       return
@@ -240,7 +240,7 @@ export function Transactions() {
     const refundTransaction = {
       txHash: tx.txHash,
       to: emailTx.to,
-      escrowSecret: emailTx.escrowSecret,
+      payToEmailSecret: emailTx.payToEmailSecret,
       obsidionAccountAddress: emailTx.obsidionAccountAddress,
       partialAddress: emailTx.partialAddress,
       tokenInfo: "token" in tx ? tx.token : null,
@@ -389,7 +389,7 @@ export function Transactions() {
               return (
                 <RefundDeposit
                   emailHash={refundData.to || ""}
-                  escrowSecret={refundData.escrowSecret}
+                  payToEmailSecret={refundData.payToEmailSecret}
                   obsidionAccountAddress={refundData.obsidionAccountAddress}
                   partialAddress={refundData.partialAddress}
                   tokenInfo={refundData.tokenInfo}

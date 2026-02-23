@@ -2,7 +2,7 @@
 // import { Fr } from '@aztec/foundation/fields';
 // import { BufferReader, mapTuple } from '@aztec/foundation/serialize';
 import { randomBytes } from '../random/index.js';
-import { Fr } from '../../fields/index.js';
+import { Fr } from '../../curves/bn254/index.js';
 import { BufferReader, mapTuple } from '../../serialize/index.js';
 
 import type { Signature } from '../signature/index.js';

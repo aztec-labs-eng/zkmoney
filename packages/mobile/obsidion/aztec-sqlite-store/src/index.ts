@@ -20,8 +20,19 @@ export { OPSqliteAztecSingleton } from './singleton.js';
 export type { DataStoreConfig } from './config.js';
 export { initStoreForRollup } from './store-utils.js';
 
-// Re-export interfaces
-export * from './interfaces/index.js';
+// Re-export interfaces from upstream @aztec/kv-store
+export type {
+  AztecAsyncArray,
+  AztecAsyncCounter,
+  AztecAsyncKVStore,
+  AztecAsyncMap,
+  AztecAsyncMultiMap,
+  AztecAsyncSet,
+  AztecAsyncSingleton,
+  CustomRange,
+  Range,
+  StoreSize,
+} from '@aztec/kv-store/interfaces';
 
 /**
  * Create a new SQLite store for React Native using OP-SQLite.

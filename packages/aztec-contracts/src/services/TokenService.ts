@@ -1,23 +1,12 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
-import { Account } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
-import { EventEmitter } from "eventemitter3"
-import {
-  simulatePublicCall,
-  createAsyncTransaction,
-  TokenTransactionResult,
-  TESTNET_TIMEOUT,
-  EMAIL_REGISTRY_URL,
-  Visibility,
-  QueueStatus,
-  TransactionProgress,
-} from "../utils/index.js"
-import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./index.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
+import { TESTNET_TIMEOUT, EMAIL_REGISTRY_URL, Visibility } from "../utils/index.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { DripperContract, TokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 
@@ -36,13 +25,46 @@ export type Token = {
   logo?: string
 }
 
-export class TokenService extends EventEmitter {
-  private contractService: ContractService = ContractService.getInstance()
-  private contractRegistrationPromise: Promise<PromiseSettledResult<void>[]> | null = null
+export class TokenService extends ServiceBase {
+  // ============================================================
+  // STATIC PROPERTIES
+  // ============================================================
 
-  private constructor(public wallet: ObsidionWallet, public account: ObsidionAccount | Account) {
-    super()
+  /** Static map to deduplicate contract registrations across all TokenService instances */
+  private static registrationPromises: Map<ContractName, Promise<void>> = new Map()
+
+  /** Contracts that TokenService needs to register (using string literals to avoid circular dependency) */
+  private static readonly REQUIRED_CONTRACTS: ContractName[] = [
+    "DAI",
+    "USDC",
+    "WETH",
+    "tokenDripper",
+  ]
+
+  // ============================================================
+  // INSTANCE PROPERTIES
+  // ============================================================
+
+  private contractService: ContractService = ContractService.getInstance()
+
+  /** In-memory cache for token information keyed by address string */
+  private tokenInfoCache: Map<string, Token> = new Map()
+
+  /** In-memory cache for TokenContract instances keyed by address string */
+  private tokenContractCache: Map<string, TokenContract> = new Map()
+
+  // ============================================================
+  // CONSTRUCTOR
+  // ============================================================
+
+  private constructor(wallet: ObsidionWallet, public account: Account) {
+    super(wallet)
+    this.registerContracts()
   }
+
+  // ============================================================
+  // STATIC FACTORY
+  // ============================================================
 
   /**
    * Static factory method to create a TokenService instance with proper async initialization
@@ -52,7 +74,7 @@ export class TokenService extends EventEmitter {
    */
   public static async create(
     wallet: ObsidionWallet,
-    account: ObsidionAccount | Account,
+    account: Account,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -62,32 +84,12 @@ export class TokenService extends EventEmitter {
       throw new Error("Account not found in wallet")
     }
 
-    const instance = new TokenService(wallet, account)
-
-    // Store the registration promise without awaiting it
-    instance.contractRegistrationPromise = Promise.allSettled([
-      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.DAI),
-      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.USDC),
-      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.WETH),
-      instance.contractService.registerContractWithName(DEFAULT_CONTRACTS.tokenDripper),
-    ])
-
-    // Set up completion logging without blocking
-    instance.contractRegistrationPromise.catch((error) => {
-      console.error("Error during TokenService initialization:", error)
-    })
-
-    return instance
+    return new TokenService(wallet, account)
   }
 
-  /**
-   * Ensures contract registration is complete before proceeding
-   */
-  private async ensureContractsRegistered(): Promise<void> {
-    if (this.contractRegistrationPromise) {
-      await this.contractRegistrationPromise
-    }
-  }
+  // ============================================================
+  // PUBLIC LIFECYCLE / SETUP
+  // ============================================================
 
   public async setAccount(account: Account) {
     const holderAccount = (await this.wallet.getAccounts()).some((acc) =>
@@ -102,773 +104,60 @@ export class TokenService extends EventEmitter {
   }
 
   /**
-   * Deploys a new instance of the Dripper contract
-   * @param deployerAccount The account to deploy the dripper contract
-   * @param options The options for the deploy transaction
-   * @returns The deployed dripper contract
+   * Clear cached contract instances (call when ContractService is reset or network changes)
    */
-  public async deployDripper(
-    deployerAccount: Account = this.account,
-    options?: SendInteractionOptions,
-  ): Promise<DripperContract> {
-    await this.ensureContractsRegistered()
-
-    console.log(
-      "[TokenService.deployDripper]...",
-      "account: ",
-      deployerAccount.getAddress().toString(),
-    )
-
-    const dripperArtifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.tokenDripper,
-    )
-
-    try {
-      options =
-        options ?? (await this.wallet.getDefaultPaymentOptions(deployerAccount.getAddress(), true))
-
-      const dripper = await DripperContract.deploy(this.wallet, dripperArtifact)
-        .send({
-          ...options,
-          contractAddressSalt: Fr.random(),
-          universalDeploy: true,
-        })
-        .wait({ timeout: TESTNET_TIMEOUT })
-
-      await this.contractService.setContractAddress(
-        DEFAULT_CONTRACTS.tokenDripper,
-        dripper.contract.address,
-      )
-
-      return dripper.contract as DripperContract
-    } catch (error) {
-      console.error("Error deploying dripper:", error)
-      throw error
-    }
+  public clearContractCache(): void {
+    this.tokenContractCache.clear()
+    this.tokenInfoCache.clear()
   }
 
-  /**
-   * Deploys a new instance of the Token contract
-   * @param name The name of the token
-   * @param symbol The symbol of the token
-   * @param decimals The number of decimals of the token
-   * @param minter The minter of the token
-   * @param deployerAccount The account to deploy the token contract
-   * @param options The options for the deploy transaction
-   * @returns The deployed token contract
-   */
-  public async deployToken(
-    name: string,
-    symbol: string,
-    decimals: number,
-    minter?: AztecAddress,
-    deployerAccount: Account = this.account,
-    options?: SendInteractionOptions,
-  ): Promise<TokenContract> {
-    await this.ensureContractsRegistered()
-
-    console.log(
-      "[TokenService.deployToken]...",
-      "account: ",
-      deployerAccount.getAddress().toString(),
-      "token: ",
-      name,
-    )
-
-    minter =
-      minter ?? (await this.contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))
-    const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
-
-    try {
-      options =
-        options ?? (await this.wallet.getDefaultPaymentOptions(deployerAccount.getAddress(), true))
-
-      const deploy = await Contract.deploy(
-        this.wallet,
-        tokenArtifact,
-        [name, symbol, decimals, minter, deployerAccount.getAddress()],
-        "constructor_with_minter",
-      )
-        .send({
-          contractAddressSalt: Fr.random(),
-          universalDeploy: true,
-          ...options,
-        })
-        .wait({
-          timeout: TESTNET_TIMEOUT,
-        })
-
-      await this.contractService.setContractAddress(symbol as ContractName, deploy.contract.address)
-
-      return deploy.contract as TokenContract
-    } catch (error) {
-      console.error("Error deploying contract:", error)
-      throw error
-    }
-  }
-
-  /**
-   * Convert a human-readable amount to the raw token amount based on decimals
-   * @param amount The human-readable amount as a string
-   * @param tokenAddress The token contract address
-   * @param decimals The token's decimal places (optional - will be fetched if not provided)
-   * @returns The parsed raw amount as a bigint
-   */
-  public async parseAmount(
-    amount: string | number,
-    tokenAddress: AztecAddress,
-    decimals?: number,
-  ): Promise<bigint> {
-    // If decimals not provided, fetch from token contract
-    if (decimals === undefined) {
-      decimals = await this.getTokenDecimals(tokenAddress)
-    }
-
-    try {
-      // Convert from human-readable format to raw token units
-      return parseUnits(amount.toString(), decimals)
-    } catch (error) {
-      console.error("Error parsing amount:", error)
-      throw new Error(`Invalid amount format: ${amount}`)
-    }
-  }
-
-  /**
-   * Format a raw token amount to a human-readable string with proper decimals
-   * @param amount The raw token amount (bigint or number)
-   * @param tokenAddress The token contract address
-   * @param decimals The token's decimal places (optional - will be fetched if not provided)
-   * @returns The formatted amount as a string
-   */
-  public async formatAmount(
-    amount: bigint | number,
-    tokenAddress: AztecAddress,
-    decimals?: number,
-  ): Promise<string> {
-    // If decimals not provided, fetch from token contract
-    if (decimals === undefined) {
-      decimals = await this.getTokenDecimals(tokenAddress)
-    }
-
-    try {
-      // Convert from raw token units to human-readable format
-      return formatUnits(BigInt(amount), decimals)
-    } catch (error) {
-      console.error("Error formatting amount:", error)
-      throw new Error(`Invalid amount format: ${amount}`)
-    }
-  }
-
-  /**
-   * Send tokens from one address to another with various privacy options
-   * @param token The token to send
-   * @param recipient The recipient address
-   * @param amount The amount to send (will be parsed according to token decimals)
-   * @param sourceView Whether the source is "public" or "private"
-   * @param destinationView Whether the destination is "public" or "private"
-   * @param userAccount The account to send from
-   * @param options Send method options
-   * @param useRawAmount If true, the amount is already in raw token units (no parsing needed)
-   * @returns Async transaction with transaction hash
-   */
-  public async sendToken(
-    token: Token,
-    recipient: AztecAddress,
-    amount: string,
-    sourceView: Visibility,
-    destinationView: Visibility,
-    userAccount: Account = this.account,
-    options?: SendInteractionOptions,
-    useRawAmount: boolean = false,
-  ) {
-    if (Number(amount) <= 0) {
-      throw new Error("Send amount must be greater than zero")
-    }
-
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-
-    const tokenAddress = AztecAddress.fromString(token.address)
-
-    const tokenInstance = await this.getTokenInstanceFromAddress(tokenAddress)
-    if (!tokenInstance) {
-      throw new Error("Token instance not found")
-    }
-
-    // Get the token decimals for parsing the amount
-    const tokenInfo = await this.fetchTokenInformation(token)
-
-    // Parse the amount to raw token units if needed
-    const rawAmount = useRawAmount
-      ? BigInt(amount)
-      : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
-
-    options =
-      options ?? (await this.wallet.getDefaultPaymentOptions(userAccount.getAddress(), false))
-
-    try {
-      return createAsyncTransaction(
-        // Initialize and send transaction
-        async () => {
-          try {
-            const humanReadableAmount = await this.formatAmount(
-              rawAmount,
-              tokenAddress,
-              tokenInfo.decimals,
-            )
-
-            this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
-
-            let sendTx
-
-            // All valid pairs -> corresponding token method name
-            const METHOD_BY_PAIR = {
-              "public-public": "transfer_public_to_public",
-              "private-private": "transfer_private_to_private",
-              "private-public": "transfer_private_to_public",
-              "public-private": "transfer_public_to_private",
-            } as const
-
-            type MethodName = (typeof METHOD_BY_PAIR)[keyof typeof METHOD_BY_PAIR]
-            type PairKey = keyof typeof METHOD_BY_PAIR
-
-            const pair = `${sourceView}-${destinationView}` as PairKey
-
-            const methodName: MethodName | undefined = METHOD_BY_PAIR[pair]
-            if (!methodName) throw new Error(`Unhandled case: ${pair}`)
-
-            console.log(
-              `send: ${methodName} `,
-              "token:",
-              tokenAddress.toString(),
-              "from:",
-              userAccount.getAddress().toString(),
-              "to:",
-              recipient.toString(),
-              "amount:",
-              rawAmount.toString(),
-              "(human readable:",
-              humanReadableAmount,
-              ")",
-            )
-
-            // All four methods share the same signature, so this is safe:
-            sendTx = tokenInstance.methods[methodName](
-              userAccount.getAddress(),
-              recipient,
-              rawAmount,
-              0, // nonce
-            ).send(options)
-
-            this.emit(
-              "status",
-              QueueStatus.PROVING_AND_SENDING,
-              TransactionProgress.PROVING_AND_SENDING,
-            )
-
-            const txHash = (await sendTx.getTxHash()).toString()
-
-            return {
-              tx: sendTx,
-              txHash,
-              amount: rawAmount,
-              humanReadableAmount,
-              recipient,
-            }
-          } catch (error: unknown) {
-            console.error("Error initializing send transaction:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-            throw error
-          }
-        },
-        // Wait for transaction completion
-        async ({ tx, txHash, amount, humanReadableAmount, recipient }) => {
-          try {
-            // Mining step
-            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-            const receipt = await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
-
-            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-            return {
-              txHash,
-              receipt,
-              amount,
-              humanReadableAmount,
-              recipient: recipient.toString(),
-            }
-          } catch (error) {
-            console.error("Send transaction failed during wait:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-            throw new Error(error instanceof Error ? error.message : "Send transaction failed")
-          }
-        },
-      )
-    } catch (error) {
-      console.error("Send transaction failed:", error)
-      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-      throw new Error(error instanceof Error ? error.message : "Send transaction failed")
-    }
-  }
-
-  async mintToken(
-    token: Token,
-    amount: string,
-    recipient: AztecAddress,
-    isPublic: boolean,
-    userAccount: Account = this.account,
-  ): Promise<TokenTransactionResult> {
-    if (amount === "0") {
-      throw new Error("Mint amount cannot be zero")
-    }
-
-    console.log(
-      "[tokenService.mintToken]...",
-      "token: ",
-      token,
-      "from: ",
-      userAccount.getAddress().toString(),
-      "recipient: ",
-      recipient.toString(),
-      "amount: ",
-      amount,
-      "isPublic: ",
-      isPublic,
-    )
-
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-
-    try {
-      const tokenAddress = AztecAddress.fromString(token.address)
-      const options = await this.wallet.getDefaultPaymentOptions(userAccount.getAddress(), isPublic)
-
-      if (isPublic) {
-        return this.mintTokensPublic(tokenAddress, amount, recipient, userAccount, options)
-      } else {
-        return this.mintTokensPrivate(tokenAddress, amount, recipient, userAccount, options)
-      }
-    } catch (error) {
-      console.error("Error minting tokens:", error)
-      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-      throw error
-    }
-  }
-
-  /**
-   * Mint tokens to a public address with proper decimal handling
-   * @param userAccount The wallet to mint to
-   * @param tokenAddress The token contract address
-   * @param amount The amount to mint (human readable)
-   * @param options Send method options
-   * @param useRawAmount If true, the amount is already in raw token units (no parsing needed)
-   * @returns Async transaction with transaction hash
-   */
-  public async mintTokensPublic(
-    tokenAddress: AztecAddress,
-    amount: number | string,
-    recipient: AztecAddress,
-    userAccount: Account = this.account,
-    options?: SendInteractionOptions,
-    useRawAmount: boolean = false,
-  ) {
-    const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
-    if (!tokenInstance) {
-      throw new Error("Token instance not found")
-    }
-
-    // Get the token decimals for parsing the amount
-    const tokenInfo = await this.fetchTokenInformation(tokenAddress.toString())
-
-    // Parse the amount to raw token units if needed
-    const rawAmount = useRawAmount
-      ? BigInt(amount)
-      : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
-
-    try {
-      return createAsyncTransaction(
-        // Initialize and send transaction
-        async () => {
-          try {
-            this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
-            const call = tokenInstance
-              .withWallet(this.wallet)
-              .methods.mint_to_public(recipient, rawAmount)
-
-            // Emit proving status
-            this.emit(
-              "status",
-              QueueStatus.PROVING_AND_SENDING,
-              TransactionProgress.PROVING_AND_SENDING,
-            )
-
-            const txResponse = call.send(options ?? { from: userAccount.getAddress() })
-
-            // Get transaction hash immediately
-            const txHash = (await txResponse.getTxHash()).toString()
-
-            return {
-              tx: txResponse,
-              txHash,
-              amount: rawAmount,
-              humanReadableAmount: await this.formatAmount(
-                rawAmount,
-                tokenAddress,
-                tokenInfo.decimals,
-              ),
-            }
-          } catch (error: unknown) {
-            console.error("Token minting initialization failed:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-            throw error
-          }
-        },
-        // Wait for transaction completion
-        async ({ tx, txHash, amount, humanReadableAmount }) => {
-          try {
-            // Mining step
-            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-            const receipt = await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
-
-            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-            return {
-              txHash,
-              receipt,
-              amount,
-              humanReadableAmount,
-            }
-          } catch (error) {
-            console.error("Token minting failed during wait:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-            throw new Error(error instanceof Error ? error.message : "Token minting failed")
-          }
-        },
-      )
-    } catch (error) {
-      console.error("Token minting failed:", error)
-      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-      throw new Error(error instanceof Error ? error.message : "Token minting failed")
-    }
-  }
-
-  /**
-   * Mint tokens to a private address with proper decimal handling
-   * @param userAccount The wallet to mint to
-   * @param tokenAddress The token contract address
-   * @param amount The amount to mint (human readable)
-   * @param options Send method options
-   * @param useRawAmount If true, the amount is already in raw token units (no parsing needed)
-   * @returns Async transaction with transaction hash
-   */
-  public async mintTokensPrivate(
-    tokenAddress: AztecAddress,
-    amount: number | string,
-    recipient: AztecAddress,
-    userAccount: Account = this.account,
-    options?: SendInteractionOptions,
-    useRawAmount: boolean = false,
-  ) {
-    const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
-    if (!tokenInstance) {
-      throw new Error("Token instance not found")
-    }
-
-    // Get the token decimals for parsing the amount
-    const tokenInfo = await this.fetchTokenInformation(tokenAddress.toString())
-
-    // Parse the amount to raw token units if needed
-    const rawAmount = useRawAmount
-      ? BigInt(amount)
-      : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
-
-    console.log("rawAmount in mintTokensPrivate: ", rawAmount)
-    try {
-      return createAsyncTransaction(
-        async () => {
-          this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
-          const call = tokenInstance.methods.mint_to_private(recipient, rawAmount)
-          this.emit(
-            "status",
-            QueueStatus.PROVING_AND_SENDING,
-            TransactionProgress.PROVING_AND_SENDING,
-          )
-          const txResponse = call.send(options ?? { from: userAccount.getAddress() })
-          const txHash = (await txResponse.getTxHash()).toString()
-          return {
-            tx: txResponse,
-            txHash,
-            amount: rawAmount,
-            humanReadableAmount: await this.formatAmount(
-              rawAmount,
-              tokenAddress,
-              tokenInfo.decimals,
-            ),
-          }
-        },
-        async ({ tx, txHash, amount, humanReadableAmount }) => {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-          const receipt = await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-          return {
-            txHash,
-            receipt,
-            amount,
-            humanReadableAmount,
-          }
-        },
-      )
-    } catch (error) {
-      console.error("Token minting failed:", error)
-      throw new Error(error instanceof Error ? error.message : "Token minting failed")
-    }
-  }
-
-  //do not think this is needed here, can probs remove
-  public async getTokenPrice(symbol: string[] = ["weth"]) {
-    try {
-      // First try to get from the email registry server
-      try {
-        const response = await fetch(`${EMAIL_REGISTRY_URL}/api/prices/prices`)
-
-        if (response.ok) {
-          const data = await response.json()
-
-          // The response should be { lastUpdated: number, prices: { ethereum: { usd: number, usd_24h_change: number } } }
-          if (data && data.prices) {
-            return data.prices
-          }
-        } else {
-          console.log(`Server responded with status: ${response.status}`)
-        }
-        console.log("Could not fetch from email registry, falling back to CoinGecko")
-      } catch (error) {
-        console.warn("Error fetching from email registry:", error)
-      }
-    } catch (error) {
-      console.error("Error fetching token prices:", error)
-      return null
-    }
-  }
-
-  private async getTokenInstanceFromAddress(address: AztecAddress) {
-    await this.ensureContractsRegistered()
-    const artifact = await this.contractService.getArtifactForAddress(address)
-    if (!artifact) {
-      throw new Error("Artifact not found")
-    }
-    return await this.contractService.getContractWithArtifactAndAddress(
-      address,
-      this.wallet,
-      artifact,
-    )
-  }
-
-  public async fetchTokenInformation(token: Token | string) {
-    if (!this.wallet || !this.account) {
-      throw new Error("PXE or Aztec Node or Obsidion Account not initialized")
-    }
-
-    let tokenAddress: AztecAddress
-    if (typeof token !== "string") {
-      tokenAddress = AztecAddress.fromString(token.address)
-      if (token.decimals !== 0 && token.name !== "" && token.symbol !== "") {
-        return {
-          name: token.name,
-          symbol: token.symbol,
-          decimals: token.decimals,
-        }
-      }
-    } else {
-      tokenAddress = AztecAddress.fromString(token)
-    }
-
-    // Execute all calls in parallel
-    const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
-      this.getTokenName(tokenAddress),
-      this.getTokenSymbol(tokenAddress),
-      this.getTokenDecimals(tokenAddress),
-    ])
-
-    console.log(
-      "tokenName: ",
-      decodedName,
-      "tokenSymbol: ",
-      decodedSymbol,
-      "tokenDecimals: ",
-      parsedDecimals,
-    )
-
-    return {
-      name: decodedName,
-      symbol: decodedSymbol,
-      decimals: parsedDecimals,
-    }
-  }
-
-  /**
-   * Helper method to get token name
-   */
-  private async getTokenName(tokenAddress: AztecAddress): Promise<string> {
-    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
-
-    // For AccountWallet, use simulatePublicCall
-    const tokenNameFunctionSignature = "name()"
-    const tokenNameFr = await simulatePublicCall(
-      this.wallet,
-      artifact,
-      tokenNameFunctionSignature,
-      tokenAddress,
-      [],
-    )
-    if (!tokenNameFr || !tokenNameFr[0] || !tokenNameFr[0][0]) {
-      throw new Error("Failed to get token name")
-    }
-    const pretokenName = tokenNameFr[0][0]
-    const tokenName = readFieldCompressedString(pretokenName as Fr)
-
-    // Convert hex encoded string to normal characters if it's a hex string
-    return tokenName
-  }
-
-  /**
-   * Helper method to get token symbol
-   */
-  private async getTokenSymbol(tokenAddress: AztecAddress): Promise<string> {
-    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
-
-    const tokenSymbolFunctionSignature = "symbol()"
-    const tokenSymbolFr = await simulatePublicCall(
-      this.wallet,
-      artifact,
-      tokenSymbolFunctionSignature,
-      tokenAddress,
-      [],
-    )
-
-    if (!tokenSymbolFr || !tokenSymbolFr[0] || !tokenSymbolFr[0][0]) {
-      throw new Error("Failed to get token symbol")
-    }
-    const pretokenSymbol = tokenSymbolFr[0][0]
-    const tokenSymbol = readFieldCompressedString(pretokenSymbol as Fr)
-    // Convert hex encoded string to normal characters if it's a hex string
-    return tokenSymbol
-  }
-
-  /**
-   * Helper method to get token decimals
-   */
-  private async getTokenDecimals(tokenAddress: AztecAddress): Promise<number> {
-    const artifact = await this.contractService.getArtifactForAddress(tokenAddress)
-
-    const tokenDecimalsFunctionSignature = "decimals()"
-    const tokenDecimalsFr = await simulatePublicCall(
-      this.wallet,
-      artifact,
-      tokenDecimalsFunctionSignature,
-      tokenAddress,
-      [],
-    )
-    if (!tokenDecimalsFr) throw new Error("Failed to get token decimals")
-    const tokenDecimals = tokenDecimalsFr.toString()
-    return parseInt(tokenDecimals)
-  }
+  // ============================================================
+  // PUBLIC QUERY OPERATIONS
+  // ============================================================
 
   public async getBalances(
-    tokens: Token[],
-    account?: ObsidionAccount | Account,
+    tokens: AztecAddress[],
+    account?: Account,
     onlyPrivateOrPublic?: Visibility,
-  ): Promise<Balances | undefined> {
+  ): Promise<Balances> {
     await this.ensureContractsRegistered()
     account = account ?? this.account
 
-    console.log(
-      "[tokenService.getBalances]...",
-      "account: ",
-      account.getAddress().toString(),
-      "tokens: ",
-      tokens,
+    const balancePromises = tokens.map(async (token) => {
+      const tokenAddress = token
+
+      const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+
+      const [privateBalance, publicBalance] = await Promise.all([
+        onlyPrivateOrPublic === Visibility.PUBLIC
+          ? 0
+          : this.getPrivateBalance(tokenAddress, account.getAddress())
+              .then((raw) => Number(formatUnits(raw, tokenInfo.decimals)))
+              .catch((err) => {
+                console.warn(`getPrivateBalance fetch failed: ${err.message}`)
+                return 0
+              }),
+        onlyPrivateOrPublic === Visibility.PRIVATE
+          ? 0
+          : this.getPublicBalance(tokenAddress, account.getAddress())
+              .then((raw) => Number(formatUnits(raw, tokenInfo.decimals)))
+              .catch((err) => {
+                console.warn(`getPublicBalance fetch failed: ${err.message}`)
+                return 0
+              }),
+      ])
+
+      return { address: tokenAddress.toString(), privateBalance, publicBalance }
+    })
+
+    const results = await Promise.all(balancePromises)
+
+    return Object.fromEntries(
+      results.map((r) => [
+        r.address,
+        { privateBalance: r.privateBalance, publicBalance: r.publicBalance },
+      ]),
     )
-    const balances: Balances = {}
-
-    try {
-      // Create an array of promises for all token balance fetches
-      const balancePromises = tokens.map(async (token) => {
-        const tokenAddress = AztecAddress.fromString(token.address)
-
-        // Fetch private and public balances concurrently
-        const [privateBalanceResult, publicBalanceResult] = await Promise.all([
-          // Private balance
-          (async () => {
-            if (onlyPrivateOrPublic === Visibility.PUBLIC) {
-              return 0
-            }
-            try {
-              const rawPrivateBalance = await this.getPrivateBalance(
-                tokenAddress,
-                account.getAddress(),
-              )
-              return Number(formatUnits(rawPrivateBalance, token.decimals))
-            } catch (error) {
-              console.error(`Error fetching private balance for token ${token.address}:`, error)
-              return 0
-            }
-          })(),
-
-          // Public balance
-          (async () => {
-            if (onlyPrivateOrPublic === Visibility.PRIVATE) {
-              return 0
-            }
-            try {
-              const rawPublicBalance = await this.getPublicBalance(
-                tokenAddress,
-                account.getAddress(),
-              )
-
-              return Number(formatUnits(rawPublicBalance, token.decimals))
-            } catch (error) {
-              console.log(`Error fetching public balance for token ${token.address}:`, error)
-              return 0
-            }
-          })(),
-        ])
-
-        return {
-          address: token.address,
-          balances: {
-            privateBalance: privateBalanceResult,
-            publicBalance: publicBalanceResult,
-          },
-        }
-      })
-
-      // Wait for all balance fetches to complete
-      const results = await Promise.all(balancePromises)
-
-      // Populate the balances object
-      results.forEach((result) => {
-        balances[result.address] = result.balances
-      })
-
-      // Add zero balances for invalid addresses
-      tokens.forEach((token) => {
-        if (!token.address) {
-          balances[token.address] = { privateBalance: 0, publicBalance: 0 }
-        }
-      })
-
-      return balances
-    } catch (error) {
-      console.error("Error fetching balances:", error)
-      throw error
-    }
   }
 
   /**
@@ -880,22 +169,22 @@ export class TokenService extends EventEmitter {
   public async getPublicBalance(
     tokenAddress: AztecAddress,
     userAddress: AztecAddress,
-    userAccount: ObsidionAccount | Account = this.account,
+    userAccount: Account = this.account,
   ): Promise<bigint> {
+    const tokenContract = await this.getTokenContract(tokenAddress)
     try {
-      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
-      if (!tokenInstance) {
-        throw new Error("Token instance not found")
-      }
+      const call = await tokenContract.methods.balance_of_public(userAddress).getFunctionCall()
+      const balance = await this.wallet.simulatePublicCall(call, 'bigint')
+      console.log("rawPublicBalance: ", balance)
+      return balance
+    } catch (e) {
+      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
+      // Fallback: slightly slower, but more reliable
 
-      // For regular AccountWallet, use contract instance directly
-      const rawPublicBalance = await tokenInstance.methods.balance_of_public(userAddress).simulate({
+      const rawPublicBalance = await tokenContract.methods.balance_of_public(userAddress).simulate({
         from: userAccount.getAddress(),
       })
       return BigInt(rawPublicBalance.toString())
-    } catch (error) {
-      console.error(`Error fetching public balance for token ${tokenAddress.toString()}:`, error)
-      throw error
     }
   }
 
@@ -908,152 +197,545 @@ export class TokenService extends EventEmitter {
   public async getPrivateBalance(
     tokenAddress: AztecAddress,
     userAddress: AztecAddress,
-    userAccount: ObsidionAccount | Account = this.account,
+    userAccount: Account = this.account,
   ): Promise<bigint> {
+    console.log("getPrivateBalance...")
     try {
-      const tokenInstance: TokenContract = await this.getTokenInstanceFromAddress(tokenAddress)
-      if (!tokenInstance) {
-        throw new Error("Token instance not found")
-      }
-
-      try {
-        // Different token contracts might use different method names
-        let method = "balance_of_private"
-
-        // Check if the method exists, if not try the alternate method name
-        // if (!tokenInstance.methods[method]) {
-        //   method = "private_balance_of"
-        // }
-
-        // const rawPrivateBalance = await tokenInstance.methods[method](userAddress).simulate({
-        //   from: userAccount.getAddress(),
-        // })
-        const rawPrivateBalance = await tokenInstance.methods
-          .balance_of_private(userAddress)
-          .simulate({
-            from: userAccount.getAddress(),
-          })
-        console.log("rawPrivateBalance in getPrivateBalance: ", rawPrivateBalance)
-        return BigInt(rawPrivateBalance.toString())
-      } catch (error) {
-        console.error(`Error fetching private balance for token ${tokenAddress.toString()}:`, error)
-        throw error
-      }
+      const tokenContract = await this.getTokenContract(tokenAddress)
+      const rawPrivateBalance = await tokenContract.methods
+        .balance_of_private(userAddress)
+        .simulate({
+          from: userAccount.getAddress(),
+        })
+      return BigInt(rawPrivateBalance.toString())
     } catch (error) {
-      console.error(`Error getting token instance for ${tokenAddress.toString()}:`, error)
-      throw error
+      throw new Error(`Failed to get private balance for ${tokenAddress}: ${error}`)
     }
   }
 
   /**
-   * Get both public and private raw balances for a specific token and address
-   * @param tokenAddress The token contract address
-   * @param userAddress The user address to check the balance for
-   * @returns Object containing both raw public and private balances
+   * Fetches token information from the contract and caches it
+   * @param tokenAddress The token address (AztecAddress or string)
+   * @returns Token information including address, name, symbol, and decimals
    */
-  public async getBalancesForAddress(
-    tokenAddress: AztecAddress,
-    userAddress: AztecAddress,
-  ): Promise<{ publicBalance: bigint; privateBalance: bigint }> {
-    await this.ensureContractsRegistered()
-    // Run balance requests in parallel for efficiency
-    const [publicBalance, privateBalance] = await Promise.all([
-      this.getPublicBalance(tokenAddress, userAddress),
-      this.getPrivateBalance(tokenAddress, userAddress),
+  public async fetchTokenInformation(tokenAddress: AztecAddress | string): Promise<Token> {
+    if (!this.wallet || !this.account) {
+      throw new Error("PXE or Aztec Node or Obsidion Account not initialized")
+    }
+
+    const address =
+      typeof tokenAddress === "string" ? AztecAddress.fromString(tokenAddress) : tokenAddress
+    const addressStr = address.toString()
+
+    // Check cache first
+    const cached = this.tokenInfoCache.get(addressStr)
+    if (cached) {
+      return cached
+    }
+
+    // Execute all calls in parallel
+    const [decodedName, decodedSymbol, parsedDecimals] = await Promise.all([
+      this.getTokenName(address),
+      this.getTokenSymbol(address),
+      this.getTokenDecimals(address),
     ])
 
-    return {
-      publicBalance,
-      privateBalance,
+    const tokenInfo: Token = {
+      address: addressStr,
+      name: decodedName,
+      symbol: decodedSymbol,
+      decimals: parsedDecimals,
+    }
+
+    // Cache the result
+    this.tokenInfoCache.set(addressStr, tokenInfo)
+
+    return tokenInfo
+  }
+
+  //do not think this is needed here, can probs remove
+  public async getTokenPrice(symbol: string[] = ["weth"]) {
+    // First try to get from the email registry server
+    try {
+      const response = await fetch(`${EMAIL_REGISTRY_URL}/api/prices/prices`)
+
+      if (response.ok) {
+        const data = await response.json()
+
+        // The response should be { lastUpdated: number, prices: { ethereum: { usd: number, usd_24h_change: number } } }
+        if (data && data.prices) {
+          return data.prices
+        }
+      } else {
+        console.log(`Server responded with status: ${response.status}`)
+      }
+      console.log("Could not fetch from email registry, falling back to CoinGecko")
+    } catch (error) {
+      console.warn("Error fetching from email registry:", error)
     }
   }
 
-  public async dripToken(
-    token: Token,
-    amount: string,
-    isPublic: boolean,
-    _options?: SendInteractionOptions,
-    userAccount: ObsidionAccount | Account = this.account,
-  ) {
-    await this.ensureContractsRegistered()
+  // ============================================================
+  // PUBLIC WRITE OPERATIONS
+  // ============================================================
 
-    if (amount === "0") {
-      throw new Error("Drip amount cannot be zero")
+  /**
+   * Send tokens from one address to another with various privacy options
+   * @param tokenAddress The token contract address
+   * @param recipient The recipient address
+   * @param amount The amount to send (will be parsed according to token decimals)
+   * @param sourceView Whether the source is "public" or "private"
+   * @param destinationView Whether the destination is "public" or "private"
+   * @param options Method options including sendOptions, profile flag, userAccount, and useRawAmount
+   * @returns Async transaction with transaction hash
+   */
+  public async sendToken(
+    tokenAddress: AztecAddress,
+    recipient: AztecAddress,
+    amount: string,
+    sourceView: Visibility,
+    destinationView: Visibility,
+    options?: MethodOptions<{
+      userAccount?: Account
+      useRawAmount?: boolean
+    }>,
+  ) {
+    this.assertPositiveAmount(amount, "Send")
+    this.emitInit()
+
+    const userAccount = options?.userAccount ?? this.account
+    const useRawAmount = options?.useRawAmount ?? false
+
+    const tokenContract = await this.getTokenContract(tokenAddress)
+    const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+
+    const rawAmount = useRawAmount
+      ? BigInt(amount)
+      : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
+
+    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
+
+    const humanReadableAmount = await this.formatAmount(rawAmount, tokenAddress, tokenInfo.decimals)
+
+    const METHOD_BY_PAIR = {
+      "public-public": "transfer_public_to_public",
+      "private-private": "transfer_private_to_private",
+      "private-public": "transfer_private_to_public",
+      "public-private": "transfer_public_to_private",
+    } as const
+
+    type MethodName = (typeof METHOD_BY_PAIR)[keyof typeof METHOD_BY_PAIR]
+    type PairKey = keyof typeof METHOD_BY_PAIR
+
+    const pair = `${sourceView}-${destinationView}` as PairKey
+    const methodName: MethodName | undefined = METHOD_BY_PAIR[pair]
+    if (!methodName) throw new Error(`Unhandled case: ${pair}`)
+
+    const initFn = async () => {
+      const interaction = tokenContract.methods[methodName](
+        userAccount.getAddress(),
+        recipient,
+        rawAmount,
+        0, // nonce
+      )
+
+      return { interaction, amount: rawAmount, humanReadableAmount, recipient }
     }
 
-    const tokenAddress = AztecAddress.fromString(token.address)
+    const buildResult = ({
+      txHash,
+      receipt,
+      amount,
+      humanReadableAmount,
+      recipient,
+    }: {
+      txHash: string
+      receipt: unknown
+      amount: bigint
+      humanReadableAmount: string
+      recipient: AztecAddress
+    }) => ({
+      txHash,
+      receipt,
+      amount,
+      humanReadableAmount,
+      recipient: recipient.toString(),
+    })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  /**
+   * Mint tokens to a recipient address with visibility option
+   * @param tokenAddress The token contract address
+   * @param recipient The recipient address
+   * @param amount The amount to mint (human readable)
+   * @param destinationView Whether the destination is "public" or "private"
+   * @param options Method options including sendOptions, profile flag, userAccount, and useRawAmount
+   * @returns Async transaction with transaction hash
+   */
+  public async mintToken(
+    tokenAddress: AztecAddress,
+    recipient: AztecAddress,
+    amount: string,
+    destinationView: Visibility,
+    options?: MethodOptions<{
+      userAccount?: Account
+      useRawAmount?: boolean
+    }>,
+  ) {
+    this.assertPositiveAmount(amount, "Mint")
+    this.emitInit()
+
+    const userAccount = options?.userAccount ?? this.account
+    const useRawAmount = options?.useRawAmount ?? false
+
+    const tokenContract = await this.getTokenContract(tokenAddress)
+    const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+
+    const rawAmount = useRawAmount
+      ? BigInt(amount)
+      : await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
+
+    const humanReadableAmount = await this.formatAmount(rawAmount, tokenAddress, tokenInfo.decimals)
+
+    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
+
+    const methodName = destinationView === Visibility.PUBLIC ? "mint_to_public" : "mint_to_private"
+
+    const initFn = async () => {
+      const interaction = tokenContract.methods[methodName](recipient, rawAmount)
+      return { interaction, amount: rawAmount, humanReadableAmount, recipient }
+    }
+
+    const buildResult = ({
+      txHash,
+      receipt,
+      amount,
+      humanReadableAmount,
+      recipient,
+    }: {
+      txHash: string
+      receipt: unknown
+      amount: bigint
+      humanReadableAmount: string
+      recipient: AztecAddress
+    }) => ({
+      txHash,
+      receipt,
+      amount,
+      humanReadableAmount,
+      recipient: recipient.toString(),
+    })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  /**
+   * Drip tokens from the dripper contract to the current account
+   * @param tokenAddress The token contract address
+   * @param amount The amount to drip (human readable)
+   * @param destinationView Whether the destination is "public" or "private"
+   * @param options Method options including sendOptions, profile flag, and userAccount
+   * @returns Async transaction with transaction hash
+   */
+  public async dripToken(
+    tokenAddress: AztecAddress,
+    amount: string,
+    destinationView: Visibility,
+    options?: MethodOptions<{
+      userAccount?: Account
+    }>,
+  ) {
+    await this.ensureContractsRegistered()
+    this.assertPositiveAmount(amount, "Drip")
+
+    const userAccount = options?.userAccount ?? this.account
 
     const dripperContract: DripperContract = (await this.contractService.getContract(
       DEFAULT_CONTRACTS.tokenDripper,
       this.wallet,
     )) as DripperContract
 
-    // Get the token decimals for parsing the amount
-    const tokenInfo = await this.fetchTokenInformation(token)
-    console.log("tokenInfo in dripToken: ", tokenInfo)
-
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
-    // Parse the amount to raw token units if needed
+    const tokenInfo = await this.fetchTokenInformation(tokenAddress)
     const rawAmount = await this.parseAmount(amount, tokenAddress, tokenInfo.decimals)
-    console.log("rawAmount in dripToken: ", rawAmount)
+    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
+
+    this.emitInit()
+
+    const initFn = async () => {
+      const methodName =
+        destinationView === Visibility.PUBLIC ? "drip_to_public" : "drip_to_private"
+      const interaction = dripperContract.methods[methodName](tokenAddress, rawAmount)
+      return { interaction }
+    }
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
+  }
+
+  // ============================================================
+  // PUBLIC DEPLOY OPERATIONS
+  // ============================================================
+
+  /**
+   * Deploys a new instance of the Token contract
+   * @param name The name of the token
+   * @param symbol The symbol of the token
+   * @param decimals The number of decimals of the token
+   * @param options Method options including sendOptions, profile flag, minter, and deployerAccount
+   * @returns The deployed token contract
+   */
+  public async deployToken(
+    name: string,
+    symbol: string,
+    decimals: number,
+    options?: MethodOptions<{
+      minter?: AztecAddress
+      deployerAccount?: BaseAccount
+    }>,
+  ): Promise<TokenContract> {
+    await this.ensureContractsRegistered()
+
+    const deployerAccount = options?.deployerAccount ?? this.account
+    const minter =
+      options?.minter ??
+      (await this.contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper))
+    const tokenArtifact = await this.contractService.getArtifactForContract(symbol as ContractName)
+
+    const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
+
+    const deployMethod = Contract.deploy(
+      this.wallet,
+      tokenArtifact,
+      [name, symbol, decimals, minter, deployerAccount.getAddress()],
+      "constructor_with_minter",
+    )
+
+    // Profile if requested
+    if (options?.profile) {
+      await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
+    }
+
+    const deploy = await deployMethod
+      .send({
+        contractAddressSalt: Fr.random(),
+        universalDeploy: true,
+        ...sendOptions,
+      })
+      .wait({
+        timeout: TESTNET_TIMEOUT,
+      })
+
+    await this.contractService.setContractAddress(symbol as ContractName, deploy.contract.address)
+
+    return deploy.contract as TokenContract
+  }
+
+  /**
+   * Deploys a new instance of the Dripper contract
+   * @param options Method options including sendOptions, profile flag, and deployerAccount
+   * @returns The deployed dripper contract
+   */
+  public async deployDripper(
+    options?: MethodOptions<{
+      deployerAccount?: BaseAccount
+    }>,
+  ): Promise<DripperContract> {
+    await this.ensureContractsRegistered()
+
+    const deployerAccount = options?.deployerAccount ?? this.account
+
+    const dripperArtifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.tokenDripper,
+    )
+
+    const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
+
+    const deployMethod = DripperContract.deploy(this.wallet, dripperArtifact)
+
+    // Profile if requested
+    if (options?.profile) {
+      await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
+    }
+
+    const dripper = await deployMethod
+      .send({
+        ...sendOptions,
+        contractAddressSalt: Fr.random(),
+        universalDeploy: true,
+      })
+      .wait({ timeout: TESTNET_TIMEOUT })
+
+    await this.contractService.setContractAddress(
+      DEFAULT_CONTRACTS.tokenDripper,
+      dripper.contract.address,
+    )
+
+    return dripper.contract as DripperContract
+  }
+
+  // ============================================================
+  // PUBLIC UTILITIES
+  // ============================================================
+
+  /**
+   * Convert a human-readable amount to the raw token amount based on decimals
+   * Uses cached token info when available, otherwise fetches from contract
+   * @param amount The human-readable amount as a string
+   * @param tokenAddress The token contract address
+   * @param decimals The token's decimal places (optional - uses cache or fetches if not provided)
+   * @returns The parsed raw amount as a bigint
+   */
+  public async parseAmount(
+    amount: string | number,
+    tokenAddress: AztecAddress,
+    decimals?: number,
+  ): Promise<bigint> {
+    if (decimals === undefined) {
+      const cached = this.tokenInfoCache.get(tokenAddress.toString())
+      if (cached) {
+        decimals = cached.decimals
+      } else {
+        const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+        decimals = tokenInfo.decimals
+      }
+    }
 
     try {
-      return createAsyncTransaction(
-        async () => {
-          this.emit("status", QueueStatus.CONSTRUCTING, TransactionProgress.CONSTRUCTING)
-
-          //TESTING,
-          const options =
-            _options ??
-            (await this.wallet.getDefaultPaymentOptions(userAccount.getAddress(), false))
-          console.log("options in dripToken: ", options)
-          console.log("from in options: ", options.from.toString())
-          console.log("token address in dripToken: ", tokenAddress.toString())
-          console.log("raw amount in dripToken: ", rawAmount)
-          console.log(
-            "token info in dripToken: ",
-            tokenInfo.name,
-            tokenInfo.symbol,
-            tokenInfo.decimals,
-          )
-          this.emit(
-            "status",
-            QueueStatus.PROVING_AND_SENDING,
-            TransactionProgress.PROVING_AND_SENDING,
-          )
-
-          let dripTx
-          if (isPublic) {
-            dripTx = dripperContract.methods.drip_to_public(tokenAddress, rawAmount).send(options)
-          } else {
-            dripTx = dripperContract.methods.drip_to_private(tokenAddress, rawAmount).send(options)
-          }
-          const txHash = (await dripTx.getTxHash()).toString()
-
-          return {
-            tx: dripTx,
-            txHash,
-            amount: rawAmount,
-            humanReadableAmount: await this.formatAmount(
-              rawAmount,
-              tokenAddress,
-              tokenInfo.decimals,
-            ),
-          }
-        },
-        async ({ tx, txHash }) => {
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-          return { txHash }
-        },
-      )
-    } catch (error: any) {
-      console.error("Error dripping tokens:", error)
-      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-      throw error
+      return parseUnits(amount.toString(), decimals)
+    } catch {
+      throw new Error(`Invalid amount format: ${amount}`)
     }
+  }
+
+  /**
+   * Format a raw token amount to a human-readable string with proper decimals
+   * Uses cached token info when available, otherwise fetches from contract
+   * @param amount The raw token amount (bigint or number)
+   * @param tokenAddress The token contract address
+   * @param decimals The token's decimal places (optional - uses cache or fetches if not provided)
+   * @returns The formatted amount as a string
+   */
+  public async formatAmount(
+    amount: bigint | number,
+    tokenAddress: AztecAddress,
+    decimals?: number,
+  ): Promise<string> {
+    if (decimals === undefined) {
+      const cached = this.tokenInfoCache.get(tokenAddress.toString())
+      if (cached) {
+        decimals = cached.decimals
+      } else {
+        const tokenInfo = await this.fetchTokenInformation(tokenAddress)
+        decimals = tokenInfo.decimals
+      }
+    }
+
+    try {
+      return formatUnits(BigInt(amount), decimals)
+    } catch {
+      throw new Error(`Invalid amount format: ${amount}`)
+    }
+  }
+
+  // ============================================================
+  // PRIVATE HELPERS
+  // ============================================================
+
+  /**
+   * Register all required contracts using static map to deduplicate
+   */
+  private registerContracts(): void {
+    for (const contractName of TokenService.REQUIRED_CONTRACTS) {
+      if (TokenService.registrationPromises.has(contractName)) {
+        continue
+      }
+
+      const promise = this.contractService.registerContractWithName(contractName).catch((error) => {
+        console.error(`Error registering contract ${contractName}:`, error)
+        TokenService.registrationPromises.delete(contractName)
+      })
+
+      TokenService.registrationPromises.set(contractName, promise)
+    }
+  }
+
+  /**
+   * Ensures all required contract registrations are complete before proceeding
+   */
+  private async ensureContractsRegistered(): Promise<void> {
+    const promises = TokenService.REQUIRED_CONTRACTS.map((contractName) =>
+      TokenService.registrationPromises.get(contractName),
+    ).filter((p): p is Promise<void> => p !== undefined)
+
+    if (promises.length > 0) {
+      await Promise.all(promises)
+    }
+  }
+
+  /**
+   * Assert that the amount is positive (greater than zero)
+   * @param amount The amount to validate
+   * @param operation The operation name for error messaging
+   */
+  private assertPositiveAmount(amount: string | number | bigint, operation: string): void {
+    const numAmount = typeof amount === "bigint" ? amount : BigInt(amount)
+    if (numAmount <= 0n) {
+      throw new Error(`${operation} amount must be greater than zero`)
+    }
+  }
+
+  private async getTokenContract(address: AztecAddress): Promise<TokenContract> {
+    const addressStr = address.toString()
+
+    const cached = this.tokenContractCache.get(addressStr)
+    if (cached) {
+      return cached
+    }
+
+    await this.ensureContractsRegistered()
+    const artifact = await this.contractService.getArtifactForAddress(address)
+    const tokenContract = (await this.contractService.getContractWithArtifactAndAddress(
+      address,
+      this.wallet,
+      artifact,
+    )) as TokenContract
+
+    this.tokenContractCache.set(addressStr, tokenContract)
+    return tokenContract
+  }
+
+  private async getTokenName(tokenAddress: AztecAddress): Promise<string> {
+    const tokenContract = await this.getTokenContract(tokenAddress)
+    const call = await tokenContract.methods.name().getFunctionCall()
+    const tokenNameFr = await this.wallet.simulatePublicCall(call)
+    if (!tokenNameFr) throw new Error("Failed to get token name")
+    return readFieldCompressedString(tokenNameFr)
+  }
+
+  private async getTokenSymbol(tokenAddress: AztecAddress): Promise<string> {
+    const tokenContract = await this.getTokenContract(tokenAddress)
+    const call = await tokenContract.methods.symbol().getFunctionCall()
+    const tokenSymbolFr = await this.wallet.simulatePublicCall(call)
+    if (!tokenSymbolFr) throw new Error("Failed to get token symbol")
+    return readFieldCompressedString(tokenSymbolFr)
+  }
+
+  private async getTokenDecimals(tokenAddress: AztecAddress): Promise<number> {
+    const tokenContract = await this.getTokenContract(tokenAddress)
+    const call = await tokenContract.methods.decimals().getFunctionCall()
+    const decimals = await this.wallet.simulatePublicCall(call, 'bigint')
+    return Number(decimals)
   }
 }

@@ -7,7 +7,7 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { describe, it } from "vitest"
 
 // pnpm test scripts/getArtifactHashByAddress.test.ts
-const node = createAztecNodeClient("https://devnet.aztec-labs.com")
+const node = createAztecNodeClient("https://next.devnet.aztec-labs.com")
 
 export async function getArtifactHashByAddress() {
   const instance = await node.getContract(

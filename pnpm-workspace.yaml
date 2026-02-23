@@ -4,5 +4,6 @@ packages:
   - packages/example-app
   - packages/front-core
   - packages/backend
+  - packages/backend/fees
   - packages/wallet-web
   # Mobile packages are managed by nested monorepo at packages/mobile/

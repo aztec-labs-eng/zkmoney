@@ -1,11 +1,10 @@
-import type { ContractName } from "./types.js"
+import { ContractName } from "./types.js"
 
-export const CONTRACT_SERVICE_VERSION = "0.5.0"
+export const CONTRACT_SERVICE_VERSION = "0.7.0"
 export const networks = ["testnet", "sandbox"]
 
 export const DEFAULT_CONTRACTS = {
   obsidionAccount: "obsidionAccount",
-  obsidionDeployerFPC: "obsidionDeployerFPC",
   webauthnModule: "webauthnModule",
   devModule: "devModule",
   ecdsaK256Module: "ecdsaK256Module",
@@ -21,12 +20,11 @@ export const DEFAULT_CONTRACTS = {
   sponsorFPC: "sponsorFPC",
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
-  fpcEURContract: "fpcEURContract", // Just have this as an example
+  fpcEURContract: "fpcEURContract",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.obsidionAccount,
-  DEFAULT_CONTRACTS.obsidionDeployerFPC,
   DEFAULT_CONTRACTS.webauthnModule,
   DEFAULT_CONTRACTS.devModule,
   DEFAULT_CONTRACTS.ecdsaK256Module,
@@ -35,20 +33,17 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.WETH,
+  DEFAULT_CONTRACTS.sendToEmail,
   DEFAULT_CONTRACTS.DAI,
   DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.tokenDripper,
-  DEFAULT_CONTRACTS.sendToEmail,
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.fpcContract,
   DEFAULT_CONTRACTS.fpcUSDContract,
   DEFAULT_CONTRACTS.fpcEURContract,
 ] as const
 
-export const MYSC_CONTRACTS_DATA = {
-  obsidionDeployerFPCSigningKey: "obsidionDeployerFPCSigningKey",
-  burnerContract: "burnerContract",
-} as const
+
 /**
  * FPC Payment Types - specifies which FPC contract to use for fee payments
  */

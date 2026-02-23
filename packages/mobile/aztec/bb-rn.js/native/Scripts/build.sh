@@ -58,7 +58,11 @@ esac
 # # Around line 58, after BB_BUILD_TARGET
 # export BB_DISABLE_WORLD_STATE=1  
 
+echo ""
+echo "----------------------------------------------------------------------------------------"
 echo "🚀 Building BBRN (Barretenberg React Native) for $TARGET_NAME with CACHING PRIORITY..."
+echo "----------------------------------------------------------------------------------------"
+echo ""
 
 # Get system info
 CPU_CORES=$(sysctl -n hw.ncpu)

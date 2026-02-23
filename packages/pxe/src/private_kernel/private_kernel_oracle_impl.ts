@@ -11,13 +11,15 @@ import type { FunctionSelector } from '@aztec/stdlib/abi';
 import type { AztecAddress } from '@aztec/stdlib/aztec-address';
 import type { BlockParameter } from '@aztec/stdlib/block';
 import { computeContractClassIdPreimage, computeSaltedInitializationHash } from '@aztec/stdlib/contract';
-import { DelayedPublicMutableValues, DelayedPublicMutableValuesWithHash } from '@aztec/stdlib/delayed-public-mutable';
+import { DelayedPublicMutableValuesWithHash } from '@aztec/stdlib/delayed-public-mutable';
 import { computePublicDataTreeLeafSlot } from '@aztec/stdlib/hash';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { UpdatedClassIdHints } from '@aztec/stdlib/kernel';
 import type { NullifierMembershipWitness } from '@aztec/stdlib/trees';
 import type { VerificationKeyAsFields } from '@aztec/stdlib/vks';
 
+import type { ExecutionDataProvider } from '../contract_function_simulator/execution_data_provider.js';
+import { readDelayedPublicMutableValuesParallel } from '../contract_function_simulator/oracle/private_execution.js';
 import type { ContractDataProvider } from '../storage/index.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
 
@@ -32,6 +34,7 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
     private contractDataProvider: ContractDataProvider,
     private keyStore: KeyStore,
     private node: AztecNode,
+    private executionDataProvider: ExecutionDataProvider,
     private blockNumber: BlockParameter = 'latest',
     private log = createLogger('pxe:kernel_oracle'),
   ) {}
@@ -113,9 +116,16 @@ export class PrivateKernelOracleImpl implements PrivateKernelOracle {
       throw new Error(`No public data tree witness found for ${hashLeafSlot}`);
     }
 
+    // Use executionDataProvider (with cache) instead of direct node calls
+    // This enables cache hits from simulation phase!
     const readStorage = (storageSlot: Fr) =>
-      this.node.getPublicStorageAt(this.blockNumber, ProtocolContractAddress.ContractInstanceRegistry, storageSlot);
-    const delayedPublicMutableValues = await DelayedPublicMutableValues.readFromTree(
+      this.executionDataProvider.getPublicStorageAt(
+        this.blockNumber, // Use blockNumber directly (ExecutionDataProvider accepts BlockParameter)
+        ProtocolContractAddress.ContractInstanceRegistry,
+        storageSlot,
+      );
+    // Use parallel version for 3x speedup + cache hits
+    const delayedPublicMutableValues = await readDelayedPublicMutableValuesParallel(
       delayedPublicMutableSlot,
       readStorage,
     );

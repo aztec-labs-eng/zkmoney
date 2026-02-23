@@ -1,13 +1,12 @@
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { ArtifactOptions, ContractName } from "./types.js"
+import { ContractServiceOptions, ContractName } from "./types.js"
 import { DEFAULT_CONTRACTS } from "./constants.js"
 
 // import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
 // @ts-ignore
 import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
-import ObsidionDeployerFPCContractArtifactJson from '../../artifacts/target/obsidion_deployer_fpc/obsidion_deployer_fpc-ObsidionDeployerFPC.json' with { type: 'json' };
 import WebauthnModuleContractArtifactJson from '../../artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json' with { type: 'json' };
 import DevModuleContractArtifactJson from '../../artifacts/target/dev/dev_authenticator-DevModule.json' with { type: 'json' };
 import MpkJwtRecoveryModuleContractArtifactJson from '../../artifacts/target/mpkjwt/mpk_jwt_recovery_module-MpkJwtRecoveryModule.json' with { type: 'json' };
@@ -18,6 +17,8 @@ import IdentityRegistryContractArtifactJson from '../../artifacts/target/identit
 import TokenContractArtifactJson from '../../artifacts/target/wonderland_token/token_contract-Token.json' with { type: 'json' };
 import DripperContractArtifactJson from '../../artifacts/target/dripper/dripper-Dripper.json' with { type: 'json' };
 import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
+import SponsorFPCContractArtifactJson from '../../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json' with { type: 'json' };
+import FPCContractArtifactJson from '../../artifacts/target/fpc_contract/fpc_contract-FPC.json' with { type: 'json' };
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -99,15 +100,12 @@ export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
 }
 
-export const getHardcodedArtifact = async (contract: ContractName, options?: ArtifactOptions) => {
+export const getHardcodedArtifact = async (contract: ContractName, options?: ContractServiceOptions) => {
   const dirPath = options?.dirPath || "../../../src/artifacts/target"
   let artifactJson = null
 
   if (contract === DEFAULT_CONTRACTS.obsidionAccount) {
     artifactJson = ObsidionAccountContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.obsidionDeployerFPC) {
-      artifactJson = ObsidionDeployerFPCContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.webauthnModule) {
     artifactJson = WebauthnModuleContractArtifactJson
@@ -121,7 +119,7 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
   if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
     artifactJson = MpkJwtRecoveryModuleContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.autoShielder) {  
+  if (contract === DEFAULT_CONTRACTS.autoShielder) {
     artifactJson = AutoShielderContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
@@ -156,7 +154,15 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Art
   if (contract === DEFAULT_CONTRACTS.sendToEmail) {
     artifactJson = SendToEmailContractArtifactJson
   }
-
+  if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
+    artifactJson = SponsorFPCContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
+    artifactJson = SponsorFPCContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.fpcContract) {
+    artifactJson = FPCContractArtifactJson
+  }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)
 }

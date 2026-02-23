@@ -181,29 +181,38 @@ export class PrivateKernelResetPrivateInputsBuilder {
     // TODO: Enable padding when we have a better idea what are the final amounts we should pad to.
     const paddedSideEffects = PaddedSideEffects.empty();
 
-    return new PrivateKernelResetCircuitPrivateInputs(
-      previousKernelData,
-      paddedSideEffects,
-      new PrivateKernelResetHints(
-        await buildNoteHashReadRequestHintsFromResetActions(
+    // Phase 3 optimization: Run hint building in parallel instead of sequential awaits
+    const [noteHashReadRequestHints, nullifierReadRequestHints, masterSecretKeysAndAppKeyGenerators] = await Promise.all(
+      [
+        buildNoteHashReadRequestHintsFromResetActions(
           oracle,
           this.previousKernel.validationRequests.noteHashReadRequests,
           this.previousKernel.end.noteHashes,
           this.noteHashResetActions,
           noteHashLeafIndexMap,
         ),
-        await buildNullifierReadRequestHintsFromResetActions(
+        buildNullifierReadRequestHintsFromResetActions(
           { getNullifierMembershipWitness: getNullifierMembershipWitnessResolver(oracle) },
           this.previousKernel.validationRequests.nullifierReadRequests,
           this.nullifierResetActions,
         ),
-        await getMasterSecretKeysAndAppKeyGenerators(
+        getMasterSecretKeysAndAppKeyGenerators(
           this.previousKernel.validationRequests.scopedKeyValidationRequestsAndGenerators,
           dimensions.KEY_VALIDATION,
           oracle,
         ),
+      ],
+    );
+
+    return new PrivateKernelResetCircuitPrivateInputs(
+      previousKernelData,
+      paddedSideEffects,
+      new PrivateKernelResetHints(
+        noteHashReadRequestHints,
+        nullifierReadRequestHints,
+        masterSecretKeysAndAppKeyGenerators,
         this.transientDataSquashingHints,
-      ),
+      ) as PrivateKernelResetHints<64, 64, 64, 64, 64, 64>,
       dimensions,
     );
   }

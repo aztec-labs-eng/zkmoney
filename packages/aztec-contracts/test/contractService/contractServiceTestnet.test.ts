@@ -153,7 +153,7 @@ describe("Contract Service Tests", () => {
 
     // Test with invalid artifact URL
     contractService.setArtifactRegistryURL("invalid-url")
-    await expect(contractService.getArtifactForContract("obsidionDeployerFPC")).rejects.toThrow()
+    await expect(contractService.getArtifactForContract("webauthnModule")).rejects.toThrow()
 
     contractService.setAddressRegistryURL(ADDRESS_REGISTRY_URL)
     contractService.setArtifactRegistryURL(ARTIFACT_REGISTRY_URL)
@@ -170,18 +170,16 @@ describe("Contract Service Tests", () => {
     await contractService.setVersion("5.0.0")
     console.log("newVersion", await contractService.getVersion())
     // await expect(contractService.fetchAddressesForRegistry()).rejects.toThrow()
-    const obsidionDeployerFPCAddress = await contractService.getContractAddress(
-      "obsidionDeployerFPC",
-    )
-    console.log("Obsidion Deployer FPC Address:", obsidionDeployerFPCAddress)
-    expect(obsidionDeployerFPCAddress).not.toBeDefined()
+    const webauthnModuleAddress = await contractService.getContractAddress("webauthnModule")
+    console.log("WebAuthn Module Address (non-existent version):", webauthnModuleAddress)
+    expect(webauthnModuleAddress).not.toBeDefined()
 
     contractService.setVersion(currentVersion)
   })
 
-  it("should handle artifact options management correctly", async () => {
+  it("should handle options management correctly", async () => {
     // Test default options
-    const defaultOptions = contractService.getArtifactOptions()
+    const defaultOptions = contractService.getOptions()
     expect(defaultOptions.useHardcodedArtifact).toBe(false)
     expect(defaultOptions.useLocalArtifactForToken).toBe(false)
     expect(defaultOptions.dirPath).toBeUndefined()
@@ -192,39 +190,29 @@ describe("Contract Service Tests", () => {
       useLocalArtifactForToken: true,
       dirPath: "/custom/path",
     }
-    contractService.setArtifactOptions(newOptions)
+    contractService.setOptions(newOptions)
 
-    const updatedOptions = contractService.getArtifactOptions()
+    const updatedOptions = contractService.getOptions()
     expect(updatedOptions.useHardcodedArtifact).toBe(true)
     expect(updatedOptions.useLocalArtifactForToken).toBe(true)
     expect(updatedOptions.dirPath).toBe("/custom/path")
 
     // Test that artifact cache is cleared when options change
     const consoleSpy = vi.spyOn(console, "log")
-    contractService.setArtifactOptions({
+    contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
     })
     consoleSpy.mockRestore()
 
     // Reset to default
-    contractService.setArtifactOptions({
+    contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
     })
   })
 
   it("fetches specific contract addresses", async () => {
-    //obsidionDeployer
-    const obsidionDeployerAddress = await contractService.getContractAddress("obsidionDeployerFPC")
-    console.log("Obsidion Deployer Contract Address:", obsidionDeployerAddress)
-    expect(obsidionDeployerAddress).toBeDefined()
-    expect(
-      obsidionDeployerAddress?.equals(
-        AztecAddress.fromString(TESTNET_CONTRACTS.obsidionDeployerFPC.address),
-      ),
-    ).toBe(true)
-
     //webauthnModule
     const webauthnModuleAddress = await contractService.getContractAddress("webauthnModule")
     console.log("Webauthn Module Contract Address:", webauthnModuleAddress)
@@ -295,14 +283,13 @@ describe("Contract Service Tests", () => {
     ).toBe(true)
   })
 
-  let obsidionDeployerFPCClassId: Fr
   let webauthnModuleClassId: Fr
   let identityRegistryClassId: Fr
   let emailRegistryClassId: Fr
   let ethTokenClassId: Fr
   let daiTokenClassId: Fr
   let usdcTokenClassId: Fr
-  it.only("gets class id for a contract address", async () => {
+  it("gets class id for a contract address", async () => {
     obsidionDeployerFPCClassId = await contractService.getClassIdForContract("obsidionDeployerFPC")
     console.log("Obsidion Deployer FPC Class ID:", obsidionDeployerFPCClassId)
     expect(obsidionDeployerFPCClassId).toBeDefined()
@@ -333,12 +320,6 @@ describe("Contract Service Tests", () => {
   })
 
   it("fetches them again, expect them to be cached", async () => {
-    const obsidionDeployerFPCClassId2 = await contractService.getClassIdForContract(
-      "obsidionDeployerFPC",
-    )
-    console.log("Obsidion Deployer FPC Class ID:", obsidionDeployerFPCClassId2)
-    expect(obsidionDeployerFPCClassId2).toBe(obsidionDeployerFPCClassId)
-
     const webauthnModuleClassId2 = await contractService.getClassIdForContract("webauthnModule")
     console.log("Webauthn Module Class ID:", webauthnModuleClassId2)
     expect(webauthnModuleClassId2).toBe(webauthnModuleClassId)
@@ -372,17 +353,10 @@ describe("Contract Service Tests", () => {
     contractService.clearArtifactCache()
 
     // Set artifact options to use hardcoded artifacts
-    contractService.setArtifactOptions({
+    contractService.setOptions({
       useHardcodedArtifact: true,
       useLocalArtifactForToken: false,
     })
-
-    const obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
-      "obsidionDeployerFPC",
-    )
-    // console.log("Obsidion Deployer FPC Artifact:", obsidionDeployerFPCArtifact)
-    expect(isContractArtifact(obsidionDeployerFPCArtifact)).toBe(true)
-    expect(obsidionDeployerFPCArtifact).toHaveProperty("functions")
 
     const webauthnModuleArtifact = await contractService.getArtifactForContract("webauthnModule")
     // console.log("Webauthn Module Artifact:", webauthnModuleArtifact)
@@ -422,7 +396,7 @@ describe("Contract Service Tests", () => {
     expect(tokenDripperArtifact).toHaveProperty("functions")
 
     // Reset to default options
-    contractService.setArtifactOptions({
+    contractService.setOptions({
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
     })
@@ -435,7 +409,7 @@ describe("Contract Service Tests", () => {
       contractService.clearArtifactCache()
 
       // Set options to use hardcoded artifacts with local token artifacts
-      contractService.setArtifactOptions({
+      contractService.setOptions({
         useHardcodedArtifact: true,
         useLocalArtifactForToken: true,
       })
@@ -458,14 +432,13 @@ describe("Contract Service Tests", () => {
       expect(tokenDripperArtifact).toHaveProperty("functions")
 
       // Reset to default options
-      contractService.setArtifactOptions({
+      contractService.setOptions({
         useHardcodedArtifact: false,
         useLocalArtifactForToken: false,
       })
     },
   )
 
-  let obsidionDeployerFPCArtifact: ContractArtifact
   let webauthnModuleArtifact: ContractArtifact
   let identityRegistryArtifact: ContractArtifact
   let emailRegistryArtifact: ContractArtifact
@@ -475,13 +448,6 @@ describe("Contract Service Tests", () => {
 
   it("gets the artifact for a contract by fetching from the registry", async () => {
     contractService.clearArtifactCache()
-
-    obsidionDeployerFPCArtifact = await contractService.getArtifactForContract(
-      "obsidionDeployerFPC",
-    )
-    // console.log("Obsidion Deployer FPC Artifact:", obsidionDeployerFPCArtifact)
-    expect(isContractArtifact(obsidionDeployerFPCArtifact)).toBe(true)
-    expect(obsidionDeployerFPCArtifact).toHaveProperty("functions")
 
     webauthnModuleArtifact = await contractService.getArtifactForContract("webauthnModule")
     // console.log("Webauthn Module Artifact:", webauthnModuleArtifact)
@@ -516,12 +482,6 @@ describe("Contract Service Tests", () => {
   it.skip("gets the artifact contract, make sure it is cached", async () => {
     // Add spy on console.log before this call
     const consoleSpy = vi.spyOn(console, "log")
-    const obsidionDeployerFPCArtifact2 = await contractService.getArtifactForContract(
-      "obsidionDeployerFPC",
-    )
-    expect(obsidionDeployerFPCArtifact2).toBe(obsidionDeployerFPCArtifact)
-    expect(consoleSpy).toHaveBeenCalledWith("Using cached artifact for obsidionDeployerFPC")
-
     const webauthnModuleArtifact2 = await contractService.getArtifactForContract("webauthnModule")
     expect(webauthnModuleArtifact2).toBe(webauthnModuleArtifact)
     expect(consoleSpy).toHaveBeenCalledWith("Using cached artifact for webauthnModule")
@@ -550,13 +510,6 @@ describe("Contract Service Tests", () => {
   it("gets artifact hash for contracts", async () => {
     // Switch back to testnet for testing artifact hash functionality
     await contractService.setActiveNetwork(node, pxe, "testnet")
-
-    const obsidionDeployerFPCHash = await contractService.getArtifactHashForContract(
-      "obsidionDeployerFPC",
-    )
-    console.log("Obsidion Deployer FPC Artifact Hash:", obsidionDeployerFPCHash)
-    expect(obsidionDeployerFPCHash).toBeDefined()
-    expect(obsidionDeployerFPCHash).toBe(TESTNET_CONTRACTS.obsidionDeployerFPC.artifactHash)
 
     const webauthnModuleHash = await contractService.getArtifactHashForContract("webauthnModule")
     console.log("Webauthn Module Artifact Hash:", webauthnModuleHash)
@@ -619,22 +572,6 @@ describe("Contract Service Tests", () => {
   it("registers all contracts", async () => {
     await contractService.registerAllContracts()
 
-    const deployerAddr = AztecAddress.fromString(TESTNET_CONTRACTS.obsidionDeployerFPC.address)
-
-    const registeredAccounts = await pxe.getRegisteredAccounts()
-    let isRegistered = false
-    for (const account of registeredAccounts) {
-      if (account.address.equals(deployerAddr)) {
-        isRegistered = true
-        break
-      }
-    }
-    expect(isRegistered).toBe(true)
-
-    const obsidionDeployerFPCContractMetadata = await pxe.getContractMetadata(deployerAddr)
-    console.log("obsidionDeployerFPCContractMetadata", obsidionDeployerFPCContractMetadata)
-    expect(obsidionDeployerFPCContractMetadata.contractInstance).toBeDefined()
-
     const webauthnModuleContractMetadata = await pxe.getContractMetadata(
       AztecAddress.fromString(TESTNET_CONTRACTS.webauthnModule.address),
     )
@@ -692,7 +629,7 @@ describe("Contract Service Tests", () => {
     await expect(contractService.registerContractWithAddress(AztecAddress.ZERO)).rejects.toThrow()
 
     // Test registering already registered contract
-    const address = await contractService.getContractAddress("obsidionDeployerFPC")
+    const address = await contractService.getContractAddress("webauthnModule")
     await contractService.registerContractWithAddress(address!)
     await expect(contractService.registerContractWithAddress(address!)).resolves.not.toThrow() // Should not throw as it's idempotent
   })

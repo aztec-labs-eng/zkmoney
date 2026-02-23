@@ -13,7 +13,7 @@ Run PXE For Devnet in the server
 local
 
 ```shell
-VERSION=2.0.3 aztec start --pxe --pxe.nodeUrl="https://aztec-testnet-fullnode.zkv.xyz" --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
+aztec start --pxe --pxe.nodeUrl="https://next.devnet.aztec-labs.com" --l1-rpc-urls=[https://eth-sepolia.public.blastapi.io] --l1-chain-id=11155111
 # PXE_PROVER_ENABLED=none
 ```
 

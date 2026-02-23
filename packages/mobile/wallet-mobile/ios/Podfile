@@ -78,6 +78,7 @@ target 'walletmobile' do
   )
 
   # Add our custom pods manually
+  pod 'NitroModules', :path => '../../aztec/bb-rn.js/node_modules/react-native-nitro-modules'
   pod 'bb-rn', :path => '../../aztec/bb-rn.js'
   pod 'acvm-rn', :path => '../../noir/acvm_rn_js'
   pod 'noirc-abi-rn', :path => '../../noir/noirc_abi_rn'

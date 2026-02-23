@@ -26,10 +26,13 @@ export type PasskeySignFunction = (
   credentialId?: string,
 ) => Promise<PasskeySignResult>
 
-// WebAuthn-specific witness layout indices (after base witness)
-const AUTHENTICATOR_DATA_INDEX = 131 // 67 + 64
-const CLIENT_DATA_JSON_LEN_INDEX = 168 // 131 + 37
-const CLIENT_DATA_JSON_INDEX = 169
+// WebAuthn-specific witness layout indices
+// Must match webauthn_authwit.nr layout!
+// Layout: [0]: authmod_address, [1]: pubkey_index, [2-65]: signature,
+//         [66-102]: authenticator_data, [103]: client_data_json_len, [104+]: client_data_json
+const AUTHENTICATOR_DATA_INDEX = 66 // SIGNATURE_INDEX(2) + 64
+const CLIENT_DATA_JSON_LEN_INDEX = 103 // 66 + 37
+const CLIENT_DATA_JSON_INDEX = 104
 
 /**
  * MobileWebAuthnAuthenticator - WebAuthn authenticator for mobile platforms
@@ -82,80 +85,48 @@ export class MobileWebAuthnAuthenticator extends ObsidionAuthenticatorBase {
    *
    * Uses the injected signFunction instead of viem's browser-based WebAuthn.
    *
-   * Witness layout (matches WebauthnAuthWitness in Noir):
-   * [0-66]: Base witness (authmod_address, pubkeys, class_id, pubkey_index)
-   * [67-130]: signature (64 bytes)
-   * [131-167]: authenticator_data (37 bytes)
-   * [168]: client_data_json_len
-   * [169+]: client_data_json (up to 256 bytes)
+   * Witness layout (matches WebauthnAuthWitness in Noir webauthn_authwit.nr):
+   * [0]: authmod_address
+   * [1]: pubkey_index
+   * [2-65]: signature (64 bytes)
+   * [66-102]: authenticator_data (37 bytes)
+   * [103]: client_data_json_len
+   * [104-359]: client_data_json (up to 256 bytes)
    */
   async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
-    console.log("[MobileWebAuthn] ═══════════════════════════════════════════")
-    console.log("[MobileWebAuthn] createAuthWit...")
-    console.log("[MobileWebAuthn] messageHash:", messageHash.toString())
-
-    // Get base witness (indices 0-66)
+    // Get base witness (indices 0-1: authmod_address, pubkey_index)
     const baseWitness = await this.createAuthWitBase()
-
     const authKey = this.getAuthKey()
-    console.log("[MobileWebAuthn] credentialId:", authKey.credentialId)
-    console.log("[MobileWebAuthn] publicKey length:", authKey.publicKey.length)
 
     // Use the injected sign function (from PasskeyAPIMobile) instead of browser WebAuthn
-    console.log("[MobileWebAuthn] Calling signFunction...")
     const sig = await this.signFunction(messageHash.toString(), authKey.credentialId)
 
-    console.log("[MobileWebAuthn] --- Signature received ---")
-    console.log("[MobileWebAuthn] sig.signature:", sig.signature)
-    console.log("[MobileWebAuthn] sig.webauthn.authenticatorData:", sig.webauthn.authenticatorData)
-    console.log(
-      "[MobileWebAuthn] sig.webauthn.clientDataJSON length:",
-      sig.webauthn.clientDataJSON.length,
-    )
-    console.log("[MobileWebAuthn] sig.webauthn.challengeIndex:", sig.webauthn.challengeIndex)
-    console.log("[MobileWebAuthn] sig.webauthn.typeIndex:", sig.webauthn.typeIndex)
-
     // Convert to bytes
-    console.log("[MobileWebAuthn] --- Converting to bytes ---")
     const signatureBytes = Array.from(toBytes(sig.signature))
-    console.log("[MobileWebAuthn] signatureBytes length:", signatureBytes.length)
-
     const authenticatorDataBytes = Array.from(toBytes(sig.webauthn.authenticatorData))
-    console.log("[MobileWebAuthn] authenticatorDataBytes length:", authenticatorDataBytes.length)
-
     const clientDataJSONHex = stringToHex(sig.webauthn.clientDataJSON)
-    console.log("[MobileWebAuthn] clientDataJSON as hex:", clientDataJSONHex.slice(0, 100) + "...")
     const clientDataJSONBytes = Array.from(toBytes(clientDataJSONHex))
-    console.log("[MobileWebAuthn] clientDataJSONBytes length:", clientDataJSONBytes.length)
 
-    console.log("[MobileWebAuthn] --- Building witness ---")
-
-    // Add signature at indices 67-130 (64 bytes)
+    // Add signature at indices 2-65 (64 bytes)
     for (let i = 0; i < 64; i++) {
       baseWitness[SIGNATURE_INDEX + i] = new Fr(signatureBytes[i] ?? 0)
     }
-    console.log("[MobileWebAuthn] Added signature at indices 67-130")
 
-    // Add authenticator_data at indices 131-167 (37 bytes)
+    // Add authenticator_data at indices 66-102 (37 bytes)
     for (let i = 0; i < 37; i++) {
       baseWitness[AUTHENTICATOR_DATA_INDEX + i] = new Fr(authenticatorDataBytes[i] ?? 0)
     }
-    console.log("[MobileWebAuthn] Added authenticatorData at indices 131-167")
 
-    // Add client_data_json_len at index 168
+    // Add client_data_json_len at index 103
     baseWitness[CLIENT_DATA_JSON_LEN_INDEX] = new Fr(clientDataJSONBytes.length)
-    console.log("[MobileWebAuthn] Added clientDataJSON length at index 168")
 
-    // Add client_data_json at indices 169+ (up to 256 bytes)
+    // Add client_data_json at indices 104+ (up to 256 bytes)
     for (let i = 0; i < clientDataJSONBytes.length; i++) {
       baseWitness[CLIENT_DATA_JSON_INDEX + i] = new Fr(clientDataJSONBytes[i]!)
     }
-    console.log("[MobileWebAuthn] Added clientDataJSON at indices 169+")
 
     // Pad to MAX_WITNESS_LEN
     const witness = padWitness(baseWitness)
-    console.log("[MobileWebAuthn] Final witness length (after padding):", witness.length)
-    console.log("[MobileWebAuthn] ═══════════════════════════════════════════")
 
     return new AuthWitness(messageHash, witness)
   }

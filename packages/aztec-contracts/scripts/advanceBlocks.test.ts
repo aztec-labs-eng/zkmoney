@@ -1,6 +1,6 @@
 import { describe, it } from "vitest"
-import { ContractService, getObsidionDeployerFPCWallet } from "../src/services/index.js"
-import { AztecAddress, createAztecNodeClient, createPXEClient, Fq } from "@aztec/aztec.js"
+import { ContractService } from "../src/services/index.js"
+import { createAztecNodeClient, createPXEClient } from "@aztec/aztec.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { sendEmptyTx } from "../src/index.js"
 

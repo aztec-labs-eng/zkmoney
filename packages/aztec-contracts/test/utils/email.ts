@@ -1,0 +1,140 @@
+/**
+ * Shared utilities for email/JWT-related tests
+ * Used by both payToEmail and email registry tests
+ */
+import path from "path"
+import { loadKeyPairs, generateJwks, generateJwt, KeyPair } from "./jwt.js"
+import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
+
+// ============ Constants ============
+
+export const GOOGLE_CLIENT_ID =
+  process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
+
+export const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
+
+export const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+
+export const LONG_TIMEOUT = 300_000 // 5 minutes for cross-PXE operations
+
+export const DEFAULT_MINT_AMOUNT = 1000000000000000000000000000n
+
+// ============ JWT Payload Types ============
+
+export interface JwtPayload {
+  iat: number
+  exp: number
+  azp: string
+  picture: string
+  jti: string
+  iss: string
+  email_verified: boolean
+  sub: string
+  aud: string
+  email: string
+  name: string
+  family_name: string
+  given_name: string
+  nonce: string
+}
+
+// ============ JWT Helpers ============
+
+/**
+ * Creates a JWT payload with default test values
+ */
+export const createJwtPayload = (
+  email: string = "johnny@obsidion.xyz",
+  nonce: string = "42",
+  overrides: Partial<JwtPayload> = {},
+): JwtPayload => {
+  const now = Math.floor(Date.now() / 1000)
+  return {
+    iat: now,
+    exp: now + 86400,
+    azp: "123456789-abc123.apps.googleusercontent.com",
+    picture: "https://obsidion.xyz/obsidion-logo.png",
+    jti: "abcdef123456789abcdef123456789abcdef1234",
+    iss: "https://accounts.google.com",
+    email_verified: true,
+    sub: "123456789",
+    aud: GOOGLE_CLIENT_ID,
+    email,
+    name: "Johnny Silverhand",
+    family_name: "Silverhand",
+    given_name: "Johnny",
+    nonce,
+    ...overrides,
+  }
+}
+
+/**
+ * Creates a second JWT payload for testing wrong-person claims
+ */
+export const createSecondJwtPayload = (basePayload: JwtPayload): JwtPayload => ({
+  ...basePayload,
+  nonce: "69",
+  email: "goober@gmail.com",
+  name: "Goober",
+  family_name: "Goober",
+  given_name: "Goober",
+  sub: "123457890",
+})
+
+/**
+ * Creates a third JWT payload (same sub as first, different email)
+ * Useful for testing email change scenarios
+ */
+export const createThirdJwtPayload = (basePayload: JwtPayload): JwtPayload => ({
+  ...basePayload,
+  nonce: "69",
+  email: "goober@gmail.com",
+})
+
+// ============ JWT Mocking Setup ============
+
+export interface JwtMockingResult {
+  jwt: string
+  keyPairs: KeyPair[]
+  jwks: { keys: any[] }
+}
+
+/**
+ * Sets up JWT mocking for tests - loads keypairs, generates JWKS, and intercepts Google certs requests
+ * @param jwtPayload - The JWT payload to sign
+ * @param fixturesDir - Optional custom fixtures directory (defaults to test/fixtures)
+ * @returns The generated JWT string, keypairs, and JWKS
+ */
+export const setupJwtMocking = (
+  jwtPayload: JwtPayload,
+  fixturesDir?: string,
+): JwtMockingResult => {
+  const keyFilePath = fixturesDir
+    ? path.join(fixturesDir, "jwks.json")
+    : path.join(__dirname, "../fixtures/jwks.json")
+
+  const keyPairs = loadKeyPairs(keyFilePath)
+  const jwks = generateJwks(keyPairs)
+  const signingKeyPair = keyPairs[0]
+  const jwt = generateJwt(jwtPayload, signingKeyPair)
+
+  setupFetchInterceptor({
+    shouldIntercept: (url) => url === GOOGLE_CERTS_URL,
+    mockResponse: jwks,
+    statusCode: 200,
+  })
+
+  return { jwt, keyPairs, jwks }
+}
+
+/**
+ * Generates multiple JWT tokens from payloads using the same signing key
+ * Useful when tests need multiple JWTs with different payloads
+ */
+export const generateMultipleJwts = (
+  payloads: JwtPayload[],
+  keyPairs: KeyPair[],
+): string[] => {
+  const signingKeyPair = keyPairs[0]
+  return payloads.map((payload) => generateJwt(payload, signingKeyPair))
+}

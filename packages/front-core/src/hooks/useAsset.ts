@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from "react"
-import { type AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
   BalanceStorage,
@@ -20,7 +20,6 @@ import {
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
-import { UseCommunicator } from "./useAccount"
 
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
@@ -33,7 +32,7 @@ export type LoadAssetsOptions = {
 
 let bypassLoadingCheckCounter = 0
 
-export const useAsset = (useCommunicator: UseCommunicator) => {
+export const useAsset = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
 
@@ -108,8 +107,26 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
   }, [tokenService])
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    const { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
+    let { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
       options
+
+    // // temp //
+    // skipLocal = true
+    // // onlyPrivateOrPublic = Visibility.PUBLIC
+    // tokensToUpdateBalance = [
+    //   {
+    //     address: "0x0f401f075eed57e7ea5c514e0bda97675f4af4babe95927ac0d7362cd12ce49a",
+    //     decimals: 9,
+    //     name: "DAI",
+    //     symbol: "DAI",
+    //   },
+    // ]
+
+    // console.log(
+    //   "tokensToUpdateBalance: ",
+    //   tokensToUpdateBalance?.map((token) => token.symbol),
+    // )
+    // /////
 
     const _tokenService = options.tokenService ?? tokenService
 
@@ -221,7 +238,7 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
           return
         }
 
-        balances = await tokenService.getBalances(tokens, tokenService.account, onlyPrivateOrPublic)
+        balances = await tokenService.getBalances(tokens.map((token) => AztecAddress.fromString(token.address)), tokenService.account, onlyPrivateOrPublic)
 
         if (balances === undefined) {
           console.log("No balances found from on-chain in getAssets")
@@ -504,10 +521,10 @@ export const useAsset = (useCommunicator: UseCommunicator) => {
     return allTokens
   }
 
-  useCommunicator({
-    tokenService,
-    loadAssets,
-  })
+  // useCommunicator({
+  //   tokenService,
+  //   loadAssets,
+  // })
 
   return {
     // services

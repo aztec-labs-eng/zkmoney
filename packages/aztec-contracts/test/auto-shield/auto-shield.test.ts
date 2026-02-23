@@ -15,8 +15,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { DeployOptions } from "@aztec/aztec.js/contracts"
-import { TxStatus } from "@aztec/stdlib/tx"
+import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 import {
   ObsidionAccount,
@@ -27,24 +26,24 @@ import { TokenContract, AutoShielderContract } from "../../src/index.js"
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../../src/services/modules/EcdsaK256AuthenticatorService.js"
+} from "../../src/services/modules/auth/EcdsaK256AuthenticatorService.js"
 import { AutoShielderService } from "../../src/services/modules/AutoShielderService.js"
 import { EcdsaK256ModuleContract } from "../../src/artifacts/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import {
   TIMEOUT,
   setupTest,
-  deployToken,
-  getTokenArtifact,
+  deployTestToken,
   shouldProfile,
-  profile,
 } from "../utils/index.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
 
 // pnpm test test/auto-shield.test.ts
 
-let feePaymentMethod: SponsoredFeePaymentMethod
-let deployOption: DeployOptions
+const profile = shouldProfile()
+
+let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+let deployerOptions: SendInteractionOptions
 let deployer: BaseAccount
 
 // ECDSA Authenticator Service
@@ -74,19 +73,18 @@ describe("E2E AutoShielder Module Tests", () => {
     // Aztec Setup
     // =========================================================================
     const {
-      node: _node,
-      pxe: _pxe,
       wallet,
       accounts: _accounts,
-      contractService: _contractService,
-      feePaymentMethod: _feePaymentMethod,
-      deployOptions: _deployOptions,
+      sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
     } = await setupTest(false)
 
     obsidionWallet = wallet
     deployer = _accounts[0]
-    feePaymentMethod = _feePaymentMethod
-    deployOption = _deployOptions
+    sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
+    deployerOptions = {
+      from: deployer.getAddress(),
+      fee: { paymentMethod: sponsoredFeePaymentMethod },
+    }
 
     // Setup ECDSA K256 authenticator service
     ecdsaK256Service = createEcdsaK256AuthenticatorService(obsidionWallet, deployer)
@@ -94,10 +92,7 @@ describe("E2E AutoShielder Module Tests", () => {
 
     // Deploy ECDSA authenticator module
     console.log("Deploying ECDSA authenticator contract...")
-    ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
-      ecdsaK256Service,
-      deployOption,
-    )
+    ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(ecdsaK256Service)
     console.log("ECDSA authenticator:", ecdsaAuthenticatorContract.address.toString())
   }, TIMEOUT)
 
@@ -111,10 +106,7 @@ describe("E2E AutoShielder Module Tests", () => {
         autoShielderService = new AutoShielderService(obsidionWallet, deployer)
 
         // Deploy module with deployer as admin
-        autoShielderContract = await autoShielderService.deployModule(
-          deployer.getAddress(),
-          deployOption,
-        )
+        autoShielderContract = await autoShielderService.deployModule()
 
         console.log("AutoShielder deployed:", autoShielderContract.address.toString())
         expect(autoShielderContract.address).toBeDefined()
@@ -153,16 +145,11 @@ describe("E2E AutoShielder Module Tests", () => {
       async () => {
         console.log("Deploying token contract...")
 
-        const tokenResult = await deployToken(
+        const tokenResult = await deployTestToken(
           obsidionWallet,
           deployer.getAddress(),
           obsidionAccount.getAddress(),
           0n, // No initial private balance
-          undefined,
-          "TestToken",
-          "TT",
-          18n,
-          deployOption,
         )
 
         tokenContract = tokenResult.contract as TokenContract
@@ -170,16 +157,14 @@ describe("E2E AutoShielder Module Tests", () => {
 
         // Mint tokens to user's PUBLIC balance
         console.log("Minting tokens to user's public balance...")
-        await tokenContract
-          .withWallet(obsidionWallet)
-          .methods.mint_to_public(obsidionAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
-          .send(deployOption)
+        await tokenContract.methods
+          .mint_to_public(obsidionAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
+          .send(deployerOptions)
           .wait()
 
         // Verify public balance
-        const publicBalance = await tokenContract
-          .withWallet(obsidionWallet)
-          .methods.balance_of_public(obsidionAccount.getAddress())
+        const publicBalance = await tokenContract.methods
+          .balance_of_public(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
         console.log("User public balance:", publicBalance.toString())
         expect(publicBalance).toBe(INITIAL_PUBLIC_BALANCE)
@@ -190,32 +175,17 @@ describe("E2E AutoShielder Module Tests", () => {
     it(
       "enables AutoShielder module and installs for token",
       async () => {
-        console.log("Building setup payload (enable module + install for token)...")
+        console.log("Setting up AutoShielder (enable module + install for token)...")
 
-        // Build combined setup payload
-        const setupPayload = await autoShielderService.buildSetupPayload(
-          obsidionAccount,
-          tokenContract.address,
-        )
+        // Use setup() service method which uses sendAndWaitPayload
+        const result = await autoShielderService.setup(obsidionAccount, tokenContract.address, {
+          profile,
+        })
 
-        console.log(
-          "Setup payload created:",
-          setupPayload?.calls.length ?? 0,
-          "calls:",
-          setupPayload?.calls.map((c) => c.name),
-        )
-        expect(setupPayload).toBeDefined()
-        expect(setupPayload!.calls.length).toBeGreaterThan(0)
-
-        if (!setupPayload) {
-          throw new Error("Setup payload is undefined")
-        }
-
-        // Send the setup transaction via the account
-        const tx = await obsidionAccount.sendTxWithFee(setupPayload, feePaymentMethod)
-
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-        console.log("Setup transaction hash:", tx.txHash.toString())
+        // Await the transaction promise
+        const txResult = await result.txPromise
+        console.log("Setup transaction hash:", txResult.txHash)
+        expect(txResult.txHash).toBeDefined()
 
         // Verify auto-shield is enabled for the token
         const isEnabled = await autoShielderService.isTokenShieldEnabled(
@@ -238,52 +208,29 @@ describe("E2E AutoShielder Module Tests", () => {
         console.log("  token:", tokenContract.address.toString())
         console.log("  amount:", SHIELD_AMOUNT.toString())
 
-        // Get execute_auto_shield call
-        const executePayload = await autoShielderService.getExecuteAutoShieldCall(
+        // Use executeAutoShield() service method (admin method with profiling support)
+        console.log("Sending execute_auto_shield transaction...")
+        const { txHash } = await autoShielderService.executeAutoShield(
           obsidionAccount.getAddress(),
           tokenContract.address,
           SHIELD_AMOUNT,
+          {
+            profile,
+          },
         )
 
-        console.log(
-          "Execute payload calls:",
-          executePayload.calls.map((c) => c.name),
-        )
-
-        // Profile if enabled
-        const executeMethod = autoShielderContract
-          .withWallet(obsidionWallet)
-          .methods.execute_auto_shield(
-            obsidionAccount.getAddress(),
-            tokenContract.address,
-            SHIELD_AMOUNT,
-          )
-
-        if (shouldProfile()) {
-          await profile(executeMethod, deployOption)
-        }
-
-        // Send the execute transaction (admin is deployer)
-        console.log("Sending execute_auto_shield transaction...")
-        const tx = await executeMethod.send(deployOption).wait()
-
-        console.log("Execute tx status:", tx.status)
-        console.log("Execute tx hash:", tx.txHash.toString())
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-
-        // Verify balances changed
-        const tokenArtifact = await getTokenArtifact()
-        const tokenAsUser = TokenContract.at(tokenContract.address, tokenArtifact, obsidionWallet)
+        console.log("Execute tx hash:", txHash)
+        expect(txHash).toBeDefined()
 
         // User's public balance should have decreased
-        const userPublicBalance = await tokenAsUser.methods
+        const userPublicBalance = await tokenContract.methods
           .balance_of_public(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
         console.log("User public balance after:", userPublicBalance.toString())
         expect(userPublicBalance).toBe(INITIAL_PUBLIC_BALANCE - SHIELD_AMOUNT)
 
         // User's private balance should have increased
-        const userPrivateBalance = await tokenAsUser.methods
+        const userPrivateBalance = await tokenContract.methods
           .balance_of_private(obsidionAccount.getAddress())
           .simulate({ from: obsidionAccount.getAddress() })
         console.log("User private balance after:", userPrivateBalance.toString())
@@ -308,26 +255,20 @@ describe("E2E AutoShielder Module Tests", () => {
         )
         console.log("Non-admin account:", nonAdminAccount.getAddress().toString())
 
-        // Try to execute auto-shield from non-admin
-        const executeMethod = autoShielderContract
-          .withWallet(obsidionWallet)
-          .methods.execute_auto_shield(
+        // Try to execute auto-shield from non-admin using service
+        let txFailed = false
+        try {
+          await autoShielderService.executeAutoShield(
             obsidionAccount.getAddress(),
             tokenContract.address,
             SHIELD_AMOUNT,
+            {
+              sendOptions: {
+                from: nonAdminAccount.getAddress(),
+                fee: { paymentMethod: sponsoredFeePaymentMethod },
+              },
+            },
           )
-
-        // Send from non-admin (should fail)
-        let txFailed = false
-        try {
-          const tx = await executeMethod
-            .send({
-              from: nonAdminAccount.getAddress(),
-              fee: { paymentMethod: feePaymentMethod },
-            })
-            .wait()
-          console.log("Tx status:", tx.status)
-          txFailed = tx.status !== TxStatus.SUCCESS
         } catch (error) {
           console.log("Transaction correctly rejected for non-admin")
           txFailed = true
@@ -345,42 +286,29 @@ describe("E2E AutoShielder Module Tests", () => {
         console.log("\n=== Disabled Token Rejection Test ===")
 
         // Create another token that the user has NOT installed
-        const tokenResult = await deployToken(
+        const tokenResult = await deployTestToken(
           obsidionWallet,
           deployer.getAddress(),
           obsidionAccount.getAddress(),
           0n,
-          undefined,
-          "DisabledToken",
-          "DT",
-          18n,
-          deployOption,
         )
         const disabledToken = tokenResult.contract as TokenContract
         console.log("Disabled token deployed:", disabledToken.address.toString())
 
         // Mint some public balance
-        await disabledToken
-          .withWallet(obsidionWallet)
-          .methods.mint_to_public(obsidionAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
-          .send(deployOption)
+        await disabledToken.methods
+          .mint_to_public(obsidionAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
+          .send(deployerOptions)
           .wait()
 
-        // Try to execute auto-shield for the disabled token (not installed)
-        const executeMethod = autoShielderContract
-          .withWallet(obsidionWallet)
-          .methods.execute_auto_shield(
+        // Try to execute auto-shield for the disabled token (not installed) using service
+        let txFailed = false
+        try {
+          await autoShielderService.executeAutoShield(
             obsidionAccount.getAddress(),
             disabledToken.address,
             SHIELD_AMOUNT,
           )
-
-        // Should fail because token shield is not enabled
-        let txFailed = false
-        try {
-          const tx = await executeMethod.send(deployOption).wait()
-          console.log("Tx status:", tx.status)
-          txFailed = tx.status !== TxStatus.SUCCESS
         } catch (error) {
           console.log("Transaction correctly rejected for disabled token")
           txFailed = true
@@ -399,21 +327,23 @@ describe("E2E AutoShielder Module Tests", () => {
       async () => {
         console.log("\n=== Uninstall Test ===")
 
-        // Compute the key for uninstall
-        const key = await autoShielderService.computeKey(
-          obsidionAccount.getAddress(),
+        // Use uninstall() service method
+        const result = await autoShielderService.uninstall(
+          obsidionAccount,
           tokenContract.address,
+          {
+            sendOptions: {
+              from: obsidionAccount.getAddress(),
+              fee: { paymentMethod: sponsoredFeePaymentMethod },
+            },
+            profile,
+          },
         )
-        console.log("Uninstall key:", key.toString())
 
-        // Get uninstall call
-        const uninstallPayload = await autoShielderService.getUninstallCall(key)
-
-        // Send the uninstall transaction via the account
-        const tx = await obsidionAccount.sendTxWithFee(uninstallPayload, feePaymentMethod)
-
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-        console.log("Uninstall tx hash:", tx.txHash.toString())
+        // Await the transaction promise
+        const txResult = await result.txPromise
+        console.log("Uninstall tx hash:", txResult.txHash)
+        expect(txResult.txHash).toBeDefined()
 
         // Verify auto-shield is now disabled
         const isEnabled = await autoShielderService.isTokenShieldEnabled(
@@ -433,21 +363,14 @@ describe("E2E AutoShielder Module Tests", () => {
       async () => {
         console.log("\n=== Post-Uninstall Rejection Test ===")
 
-        // Try to execute auto-shield after uninstall
-        const executeMethod = autoShielderContract
-          .withWallet(obsidionWallet)
-          .methods.execute_auto_shield(
+        // Try to execute auto-shield after uninstall using service
+        let txFailed = false
+        try {
+          await autoShielderService.executeAutoShield(
             obsidionAccount.getAddress(),
             tokenContract.address,
             SHIELD_AMOUNT,
           )
-
-        // Should fail because token shield was uninstalled
-        let txFailed = false
-        try {
-          const tx = await executeMethod.send(deployOption).wait()
-          console.log("Tx status:", tx.status)
-          txFailed = tx.status !== TxStatus.SUCCESS
         } catch (error) {
           console.log("Transaction correctly rejected after uninstall")
           txFailed = true
@@ -464,14 +387,23 @@ describe("E2E AutoShielder Module Tests", () => {
       async () => {
         console.log("\n=== Re-Install Test ===")
 
-        // Get install call
-        const installPayload = await autoShielderService.getInstallCall(tokenContract.address)
+        // Use install() service method
+        const result = await autoShielderService.install(
+          obsidionAccount,
+          tokenContract.address,
+          {
+            sendOptions: {
+              from: obsidionAccount.getAddress(),
+              fee: { paymentMethod: sponsoredFeePaymentMethod },
+            },
+            profile,
+          },
+        )
 
-        // Send the install transaction via the account
-        const tx = await obsidionAccount.sendTxWithFee(installPayload, feePaymentMethod)
-
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-        console.log("Re-install tx hash:", tx.txHash.toString())
+        // Await the transaction promise
+        const txResult = await result.txPromise
+        console.log("Re-install tx hash:", txResult.txHash)
+        expect(txResult.txHash).toBeDefined()
 
         // Verify auto-shield is now enabled again
         const isEnabled = await autoShielderService.isTokenShieldEnabled(

@@ -53,7 +53,7 @@ export type PayToEmailSendResult = BaseTransactionResult & {
 }
 
 export type PayToEmailCreateResult = BaseTransactionResult & {
-  escrowSecret: string
+  payToEmailSecret: string
   senderAddress: string
   partialAddress: string
   email: string
@@ -88,7 +88,7 @@ export type PayToEmailSendTransactionResult = {
 export type PayToEmailCreateTransactionResult = {
   txPromise: Promise<PayToEmailCreateResult>
   txHash: Promise<string>
-  escrowSecret: string
+  payToEmailSecret: string
   senderAddress: string
   partialAddress: string
   email: string
@@ -106,6 +106,21 @@ export type PayToEmailRefundTransactionResult = {
 }
 
 export type TokenTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+export type AutoShieldTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+export type RecoveryTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+export type AccountTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
   txHash: Promise<string>
 }

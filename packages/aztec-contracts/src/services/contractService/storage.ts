@@ -8,7 +8,6 @@ import { ContractName, IContractServiceStorage, MyscContractData, NetworkType } 
 export class NodeContractServiceStorage implements IContractServiceStorage {
   // top‐level maps, keyed by network
   private artifactHashCache = new Map<ContractName, string>()
-  private instanceCache = new Map<NetworkType, Map<AztecAddress, ContractInstanceWithAddress>>()
   private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
   private myscContractData = new Map<NetworkType, MyscContractData>()
@@ -96,24 +95,6 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   }
   async clearContractAddressMap(): Promise<void> {
     this.ensureAddressMap().clear()
-  }
-
-  //––– Instance cache –––
-  async getInstanceCache(): Promise<Map<AztecAddress, ContractInstanceWithAddress>> {
-    return this.ensureInstanceCache()
-  }
-  async setInstanceCache(
-    address: AztecAddress,
-    instance: ContractInstanceWithAddress,
-  ): Promise<void> {
-    this.ensureInstanceCache().set(address, instance)
-  }
-
-  async getMyscContractData(): Promise<MyscContractData | null> {
-    return this.myscContractData.get(this.network) ?? null
-  }
-  async setMyscContractData(data: MyscContractData): Promise<void> {
-    this.myscContractData.set(this.network, data)
   }
 
   async removeContract(name: ContractName): Promise<void> {
