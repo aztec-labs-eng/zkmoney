@@ -339,10 +339,6 @@ export const useIdentityRegistry = () => {
           await getEstTime(),
           identityRegistryService,
         )
-        // Verify that the Identity Registry address exists
-        // const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
-        // assert(identityRegistryAddress, "Identity registry not deployed yet")
-        setIsRemovingZkID(false)
         const removeZKID: IdentityTransactionResult =
           await identityRegistryService.remove_zkID_with_address(
             await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
@@ -409,17 +405,17 @@ export const useIdentityRegistry = () => {
           await getEstTime(),
           identityRegistryService,
         )
-        // const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
-        // assert(identityRegistryAddress, "Identity registry not deployed yet")
-        setIsRemovingZkID(false)
-        // if (transactionService && newQueueId && !identityRegistryAddress) {
-        if (transactionService && newQueueId) {
+        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        if (transactionService && newQueueId && !identityRegistryAddress) {
           transactionService.completeTransaction(
             newQueueId,
             QueueStatus.FAILED,
             undefined,
             "Identity registry not deployed yet",
           )
+          setError("Identity registry not deployed yet")
+          setIsRemovingZkID(false)
+          return false
         }
         // Call the actual removal function with proof
         const removeZKID = await identityRegistryService.remove_zkID_with_proof(
