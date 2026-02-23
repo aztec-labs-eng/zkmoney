@@ -21,7 +21,7 @@ import { Gas } from "@aztec/stdlib/gas"
 import { Tx } from "@aztec/stdlib/tx"
 import { PrivateKernelTailCircuitPublicInputs } from "@aztec/stdlib/kernel"
 import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
-import { ObsidionWallet } from "../obsidion/index.js"
+import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { getSponsoredFPCAddress } from "../fee/sponsored_fpc.js"
 
 /**

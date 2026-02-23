@@ -11,8 +11,7 @@ import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxExecutionRequest, TxHash, TxReceipt } from "@aztec/stdlib/tx"
-import { ObsidionWallet } from "./ObsidionWallet.js"
-import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import type { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import {
   CallIntent,
@@ -22,7 +21,14 @@ import {
 import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
-import { MODULE_ID } from "../utils/types.js"
+import { MODULE_ID, AUTH_TYPE } from "../utils/types.js"
+import type { ObsidionAuthenticatorService } from "../services/index.js"
+import { Wallet } from "@aztec/aztec.js/wallet"
+
+// Minimal interface to avoid circular dependency with ObsidionWallet
+interface IObsidionWallet extends Wallet {
+  getAuthenticatorService(type: AUTH_TYPE): ObsidionAuthenticatorService | undefined
+}
 
 export enum LazyModeStatus {
   UN_INITIALIZED = 0,
@@ -60,7 +66,7 @@ export class ObsidionAccount implements Account {
   private isInitializedCache: boolean | null = null
 
   constructor(
-    private wallet: ObsidionWallet,
+    private wallet: IObsidionWallet,
     private completeAddress: CompleteAddress,
     private manager: ObsidionAccountContractManager,
     authenticator: ObsidionAuthenticatorInterface,

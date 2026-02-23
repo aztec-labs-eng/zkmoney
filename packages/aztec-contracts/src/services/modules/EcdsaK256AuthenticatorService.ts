@@ -10,7 +10,7 @@ import {
 } from "../../obsidion/authenticators/index.js"
 import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { EcdsaK256ModuleContract } from "../../artifacts/EcdsaK256Module.js"
-import { ObsidionWallet } from "../../obsidion/index.js"
+import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 
 let contractRegistrationInProgress = false

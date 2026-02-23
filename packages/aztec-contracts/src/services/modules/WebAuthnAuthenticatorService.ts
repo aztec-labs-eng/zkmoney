@@ -13,7 +13,7 @@ import {
 import { WebauthnModuleContract } from "../../artifacts/WebauthnModule.js"
 import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionWallet } from "../../obsidion/index.js"
+import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 
 let webAuthnLoginInProgress = false
 let deploymentInProgress: Promise<WebauthnModuleContract | undefined> | null = null

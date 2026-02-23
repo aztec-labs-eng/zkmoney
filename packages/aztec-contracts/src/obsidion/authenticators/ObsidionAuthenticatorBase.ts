@@ -2,7 +2,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AUTH_TYPE } from "../../utils/types.js"
-import { ObsidionAuthenticatorInterface } from "./interfaces.js"
+import type { ObsidionAuthenticatorInterface } from "./interfaces.js"
 
 /**
  * Simplified witness layout after nuke-lazy refactor.

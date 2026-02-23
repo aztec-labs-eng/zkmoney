@@ -10,7 +10,7 @@ import {
 } from "../../obsidion/authenticators/index.js"
 import { ContractService, DEFAULT_CONTRACTS } from "../contractService/index.js"
 import { DevModuleContract } from "../../artifacts/DevModule.js"
-import { ObsidionWallet } from "../../obsidion/index.js"
+import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 
 let deploymentInProgress: Promise<DevModuleContract | undefined> | null = null

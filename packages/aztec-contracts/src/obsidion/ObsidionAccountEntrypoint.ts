@@ -14,7 +14,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { encodeArguments, FunctionAbi, FunctionSelector } from "@aztec/stdlib/abi"
-import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { type ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 
 /** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */

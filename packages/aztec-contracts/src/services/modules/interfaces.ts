@@ -1,7 +1,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { ObsidionAuthenticatorInterface } from "../../obsidion/authenticators/index.js"
+import type { ObsidionAuthenticatorInterface } from "../../obsidion/authenticators/index.js"
 
 export interface ObsidionAuthenticatorService {
   getAuthenticator(): Promise<ObsidionAuthenticatorInterface | undefined>

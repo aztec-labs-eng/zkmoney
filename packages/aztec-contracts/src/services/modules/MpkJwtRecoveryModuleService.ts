@@ -19,7 +19,7 @@ import { RecoveryPayload } from "../../obsidion/recovery/RecoveryPayload.js"
 import { CapsuleBuilder } from "../../obsidion/recovery/CapsuleBuilder.js"
 import type { RecoveryInstallArgs, RecoveryMethodArtifacts } from "../../obsidion/recovery/types.js"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
-import { ObsidionAccount } from "../../obsidion/index.js"
+import { ObsidionAccount } from "../../obsidion/ObsidionAccount.js"
 import { type JwtInput, serializeJwtInputToFields } from "../../email/utils.js"
 import {
   MPK_JWT_CAPSULE_SLOT,
