@@ -19,14 +19,12 @@ import {
 } from "../../src"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
-  Contract,
   ContractBase,
   ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/aztec.js/contracts"
 import { TwitterTLSContract } from "../../src/artifacts/TwitterTLS"
 import { attestation2, attestation3 } from "./twitterTLSFixture"
-import { ConstructorParams } from "../../src/services/PTENoDeploy"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { PaylinkInitParams } from "../../src/services/PaylinkService"
@@ -38,9 +36,6 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxHash } from "@aztec/stdlib/tx"
-import { keccak_256 } from "@noble/hashes/sha3"
-import { sha256 } from "@noble/hashes/sha2"
-import { Field } from "../../../mobile/aztec/simulator/dest/public/avm/avm_memory_types"
 import { poseidon2 } from "@zkpassport/utils"
 import { AztecNode } from "@aztec/aztec.js/node"
 
@@ -50,6 +45,7 @@ import { GeneratorIndex } from "@aztec/constants"
 import { siloNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { sha256 } from "@noble/hashes/sha2"
 
 const MAX_RESPONSE_NUM = 1
 const ALLOWED_URL = ["https://api.x.com"]
@@ -171,7 +167,7 @@ describe("Twitter ZK TLS", () => {
 
     const name = '"niallinio"'
     const nameBytes = Buffer.from(name, "utf8")
-    const nameHash = sha256(nameBytes)
+    const nameHash = sha256(nameBytes) // TODO: use the aztec version
     userHash = Fr.fromBuffer(Buffer.from(nameHash))
 
     console.log("some: ", some[0].toString())

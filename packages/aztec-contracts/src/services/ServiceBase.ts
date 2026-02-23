@@ -9,6 +9,7 @@ import {
   ContractFunctionInteraction,
   DeployMethod,
   DeployOptions,
+  getContractClassFromArtifact,
   SendInteractionOptions,
   SentTx,
   SimulateInteractionOptions,
@@ -18,6 +19,14 @@ import { ExecutionPayload, TxExecutionRequest, TxReceipt } from "@aztec/stdlib/t
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"
 import { createAsyncTransaction } from "../utils/helper.js"
+import { Fr } from "@aztec/aztec.js/fields"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { deriveKeys } from "@aztec/stdlib/keys"
+import {
+  computeContractAddressFromInstance,
+  ContractInstance,
+  ContractInstanceWithAddress,
+} from "@aztec/stdlib/contract"
 
 /**
  * Base options for all service methods that interact with contracts
@@ -248,9 +257,7 @@ export class ServiceBase extends EventEmitter {
    */
   protected sendAndWaitPayload<TInit extends { tx: SentTx; txHash: string }, TResult>(
     sendFn: () => Promise<TInit>,
-    buildResult: (
-      data: Omit<TInit, "tx"> & { receipt: TxReceipt },
-    ) => TResult | Promise<TResult>,
+    buildResult: (data: Omit<TInit, "tx"> & { receipt: TxReceipt }) => TResult | Promise<TResult>,
     options?: SendAndWaitPayloadOptions,
   ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
     return createAsyncTransaction(
@@ -260,7 +267,11 @@ export class ServiceBase extends EventEmitter {
 
           // Profile if requested
           if (options?.profile && options?.payloadForProfile && options?.profileFrom) {
-            await this.profilePayload(options.payloadForProfile, options.profileFrom, options.profileLabel)
+            await this.profilePayload(
+              options.payloadForProfile,
+              options.profileFrom,
+              options.profileLabel,
+            )
           }
 
           const init = await sendFn()
@@ -295,7 +306,11 @@ export class ServiceBase extends EventEmitter {
    * @param from - The sender address for profiling context
    * @param label - Optional label for the profile output
    */
-  protected async profilePayload(payload: ExecutionPayload, from: AztecAddress, label?: string): Promise<void> {
+  protected async profilePayload(
+    payload: ExecutionPayload,
+    from: AztecAddress,
+    label?: string,
+  ): Promise<void> {
     const result = await this.wallet.profileTx(payload, {
       from,
       profileMode: "gates",
@@ -393,6 +408,48 @@ export class ServiceBase extends EventEmitter {
         }
       },
     )
+  }
+
+  /**
+   * Register a paylink contract instance using initHash and classID
+   * This works for both deployed and non-deployed contracts
+   *
+   * @param secret - The contract secret (Fr)
+   * @param initHash - The initialization hash (Fr)
+   * @param classID - The contract class ID (Fr)
+   * @param artifact - The contract artifact
+   * @returns Promise resolving to the contract address
+   */
+  protected async registerPaylinkContract(
+    secret: Fr,
+    initHash: Fr,
+    artifact: ContractArtifact,
+  ): Promise<AztecAddress> {
+    // Derive public keys from secret
+    const publicKeys = (await deriveKeys(secret)).publicKeys
+    const classID = (await getContractClassFromArtifact(artifact)).id // TODO: can hard code this is probs inefficient
+
+    // Manually construct the contract instance
+    const preInstance: ContractInstance = {
+      currentContractClassId: classID,
+      originalContractClassId: classID,
+      initializationHash: initHash,
+      publicKeys: publicKeys,
+      salt: new Fr(0n),
+      deployer: AztecAddress.ZERO,
+      version: 1,
+    }
+    const address = await computeContractAddressFromInstance(preInstance)
+
+    const instance: ContractInstanceWithAddress = {
+      ...preInstance,
+      address: address,
+    }
+
+    // Register contract with PXE
+    await this.wallet.registerContract(instance, artifact, secret)
+
+    return instance.address
   }
 }
 
