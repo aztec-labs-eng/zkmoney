@@ -17,14 +17,7 @@ import {
   APPLE_AUD,
 } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  prepareJwtFromApple,
-  PublicKeyRegistry,
-  TokenService,
-  Visibility,
-} from "../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -36,7 +29,8 @@ import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
-import { generateAppleSignInFixture } from "../payToEmail/appleJwtGenerator"
+import { generateAppleSignInFixture } from "../utils/appleJwtGenerator"
+import { computeNonce } from "../../src/email"
 
 describe("e2e Email Paylink Service", () => {
   let wallet: ObsidionWalletTest
@@ -59,25 +53,13 @@ describe("e2e Email Paylink Service", () => {
   let tokenArtifact: ContractArtifact
   let jwt: string
   let commitment: FieldLike
-  let processedAppleJwt: any
   let generatedAppleFixture: ReturnType<typeof generateAppleSignInFixture>
+  let googleNoncePreimage: bigint
+  let appleNoncePreimage: bigint
 
   const recipientEmail = "johnny@obsidion.xyz"
 
   beforeAll(async () => {
-    // Setup JWT mocking before wallet/account setup
-    const jwtPayload = createJwtPayload(recipientEmail)
-    generatedAppleFixture = generateAppleSignInFixture("test@apple.com")
-
-    const { jwt: _jwt } = setupJwtMocking(jwtPayload, undefined, generatedAppleFixture.jwks)
-    jwt = _jwt
-
-    processedAppleJwt = await prepareJwtFromApple(
-      generatedAppleFixture.fixture.authorizationCode,
-      generatedAppleFixture.fixture.identityToken,
-      new PublicKeyRegistry(),
-    )
-
     const {
       wallet: _wallet,
       accounts: _accounts,
@@ -90,6 +72,19 @@ describe("e2e Email Paylink Service", () => {
     recipientAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
     contractService = _contractService
     node = _wallet.node
+
+    // Generate nonce preimages and compute nonces bound to recipientAccount's address
+    googleNoncePreimage = Fr.random().toBigInt()
+    appleNoncePreimage = Fr.random().toBigInt()
+    const googleNonce = computeNonce(googleNoncePreimage, recipientAccount.getAddress().toBigInt())
+    const appleNonce = computeNonce(appleNoncePreimage, recipientAccount.getAddress().toBigInt())
+
+    // Create JWT payloads with nonces bound to recipientAccount
+    const jwtPayload = createJwtPayload(recipientEmail, googleNonce)
+    generatedAppleFixture = generateAppleSignInFixture("test@apple.com", appleNonce)
+
+    const { jwt: _jwt } = setupJwtMocking(jwtPayload, undefined, generatedAppleFixture.jwks)
+    jwt = _jwt
 
     tokenService = await TokenService.create(wallet, senderAccount)
 
@@ -214,6 +209,7 @@ describe("e2e Email Paylink Service", () => {
       {
         provider: "google",
         jwt: jwt,
+        nonce_preimage: googleNoncePreimage,
       },
       token,
     )
@@ -250,8 +246,6 @@ describe("e2e Email Paylink Service", () => {
     const appleDecryptedParams = await PaylinkService.parsePaylinkUrl(applePaymentLink)
     expect(appleDecryptedParams).toBeDefined()
 
-    console.log("processedAppleJWT: ", processedAppleJwt.input)
-
     // receiver balance
     const receiverBalance = await receiverTokenService.getPrivateBalance(
       token,
@@ -266,6 +260,7 @@ describe("e2e Email Paylink Service", () => {
         provider: "apple",
         jwt: generatedAppleFixture.fixture.identityToken,
         authorizationCode: generatedAppleFixture.fixture.authorizationCode,
+        nonce_preimage: appleNoncePreimage,
       },
       token,
     )
@@ -282,5 +277,71 @@ describe("e2e Email Paylink Service", () => {
     )
 
     expect(balanceAfter).toBeGreaterThan(receiverBalance)
+  })
+
+  it("can refund during the grace period", async () => {
+    // this will all happen with the sender account
+    const appleCommitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.sendToEmail,
+      { email: "test@apple.com" },
+    )
+    expect(appleCommitment).toBeDefined()
+    const applePaylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: appleCommitment,
+        token: token,
+        registry_address: emailRegistryAddress,
+        from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+      },
+      DEFAULT_CONTRACTS.sendToEmail,
+    )
+    expect(applePaylinkParams).toBeDefined()
+
+    // balance before the refund
+    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    console.log("balanceBefore: ", balanceBefore)
+    expect(balanceBefore).toBeDefined()
+
+    // can do that the user cannot claim in this period
+    const claimResult = await receiverPaylinkService.claimPaylink(
+      DEFAULT_CONTRACTS.sendToEmail,
+      applePaylinkParams,
+      {
+        provider: "apple",
+        jwt: generatedAppleFixture.fixture.identityToken,
+        authorizationCode: generatedAppleFixture.fixture.authorizationCode, // still need to finger out what to do with this
+        nonce_preimage: appleNoncePreimage,
+      },
+      token,
+    )
+
+    await expect(claimResult.txPromise).rejects.toThrow() // should throw because the claim window is not open
+
+    // they have to consume the note they created?
+    // refund the paylink
+    const refundResult = await paylinkService.refundPaylink(
+      DEFAULT_CONTRACTS.sendToEmail,
+      applePaylinkParams.secret,
+      applePaylinkParams.initHash,
+      token,
+      applePaylinkParams.ciphertext,
+      new TxHash(Fr.fromString(applePaylinkParams.txHash)),
+      true,
+      {
+        profile: true,
+      },
+    )
+    expect(refundResult).toBeDefined()
+    await refundResult.txHash
+    await refundResult.txPromise
+    console.log("refundResult: ", refundResult)
+    expect(refundResult).toBeDefined()
+
+    // balance after the refund
+    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    console.log("balanceAfter: ", balanceAfter)
+    expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 })

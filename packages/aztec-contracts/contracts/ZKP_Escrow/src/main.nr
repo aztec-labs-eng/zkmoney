@@ -4,42 +4,33 @@ mod types;
 mod utils;
 use dep::aztec::macros::aztec;
 
-// TODO: Porco
-// should we add unconstrained is_claimable() and is_refundable() functions?
-// which would help reduce time wasted in sending txs which will revert
 
 #[aztec]
 contract ZKPEscrow {
-    use crate::types::{HONK_IDENTIFIER, OuterProofInputs, SALTED_NULLIFIER};
+    use crate::types::{OuterProofInputs};
     use dep::aztec::{
         macros::{
-            functions::{external, initializer, internal, only_self, view},
+            functions::{external, initializer},
             storage::storage,
         },
-        context::{note_hash_read::NoteHashRead},
         messages::message_delivery::MessageDelivery,
-        note::{
-            lifecycle::{create_note, destroy_note_unsafe},
-            note_getter::{get_note, view_note},
-            retrieved_note::RetrievedNote,
-            note_interface::{NoteHash, NoteType},
-            note_message::NoteMessage,
-        },
         protocol_types::{
             address::AztecAddress,
-            traits::{ToField, Packable},
+            traits::ToField,
         },
-        state_vars::{SinglePrivateImmutable, PublicImmutable, state_variable::StateVariable},
+        state_vars::{SinglePrivateImmutable, state_variable::StateVariable},
         utils::comparison::Comparator,
     };
     use dep::token::Token;
     use dep::poseidon::poseidon2::Poseidon2;
-    use dep::paylink_note::{PaylinkNote, pack_data, unpack_data};
+    use dep::paylink_note::{
+        PaylinkNote, pack_data, unpack_data, _get_note, execute_refund_deposit, execute_refund_grace_period,
+    };
 
     // use the utils functions
     use crate::utils::verify_subproofs;
 
-    use router::utils::privately_check_timestamp;
+    use router::utils::privately_check_timestamp; // used in claim
 
 
 
@@ -74,7 +65,7 @@ contract ZKPEscrow {
         from_claimable: u64,
         until_claimable: u64,
     ) {
-        /// The sender of the transaction
+        // The sender of the transaction
         let sender = self.msg_sender().unwrap();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
 
@@ -96,14 +87,14 @@ contract ZKPEscrow {
 
         let data = pack_data(amount, from_claimable, until_claimable);
 
-        /// Create the note with the emailhash and the amount that the user will deposit.
+        // Create the note with the emailhash and the amount that the user will deposit.
         let zkp_name_note = PaylinkNote {
             hash: name_hash,
             sender_hash,
             data,
         };
 
-        /// Emit the note
+        // Emit the note
         self.storage.zkp_name_note.initialize(zkp_name_note).deliver(
             MessageDelivery.UNCONSTRAINED_OFFCHAIN, // This is just offchain in the new version
         );
@@ -129,9 +120,12 @@ contract ZKPEscrow {
         let sender = self.msg_sender().unwrap();
 
         // // This acts as the note getter, not using the lib function so we can destory the note later.
-        let note = self.internal._get_note();
+        let note = _get_note(self.context, self.storage.zkp_name_note.get_storage_slot());
 
-        let (amount_val, _, _) = unpack_data(note.data);
+        let (amount_val, from_claimable_val, _) = unpack_data(note.data);
+
+        // Enforce claim window: now >= from_claimable
+        privately_check_timestamp(Comparator.GTE, from_claimable_val, self.context);
 
         let token = Token::at(token);
 
@@ -150,50 +144,20 @@ contract ZKPEscrow {
         // identity_registry.assert_correct_roots(circuitInputs.public_inputs).enqueue_incognito(self.context);
     }
 
-    //logic to claim back if needed
+    /// Refund the deposit after the claim window has closed (now > until_claimable)
     #[external("private")]
     fn refund_deposit(token: AztecAddress) {
-        //1. the sender is the msg.sender
         let sender = self.msg_sender().unwrap();
-        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
-
-        let note = self.internal._get_note();
-
-        let (amount_val, _, until_claimable_val) = unpack_data(note.data);
-
-        // Refundable phase: now > until_claimable
-        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
-
-        // To refund, need to assert they are the sender of the note
-        assert(sender_hash == note.sender_hash, "not the sender of the note");
-
-        // 2. Get information needed for the refund
-        let token = Token::at(token);
-
-        // Transfer tokens back to the sender
-        token.transfer_private_to_private(self.address, sender, amount_val, 0).call(
-            self.context,
-        );
-    }
-
-    // TODO: use the router to check the timestamp
-    // We have the refund incase a user makes a mistake, when sending, but also can claim back if needed
-    // TODO: should this be changed to something like
-    // x < time < x
-    // Where u can claim back when time range is x.
-
-    /// TODO: This could be a lib method
-    #[internal("private")]
-    fn _get_note() -> PaylinkNote {
         let storage_slot = self.storage.zkp_name_note.get_storage_slot();
-
-        let (retrieved_note, note_hash_for_read_request): (RetrievedNote<PaylinkNote>, NoteHashRead)
-          = get_note(self.context, Option::none(), storage_slot); // get the note from the storage slot
-
-        let note = retrieved_note.note; // get the note from the retrieved note
-
-        destroy_note_unsafe(self.context, retrieved_note, note_hash_for_read_request);
-
-        note
+        execute_refund_deposit(sender, self.address, storage_slot, token, self.context);
     }
+
+    /// Refund the deposit during the grace period, before the claim window opens (now < from_claimable)
+    #[external("private")]
+    fn refund_grace_period(token: AztecAddress) {
+        let sender = self.msg_sender().unwrap();
+        let storage_slot = self.storage.zkp_name_note.get_storage_slot();
+        execute_refund_grace_period(sender, self.address, storage_slot, token, self.context);
+    }
+
 }

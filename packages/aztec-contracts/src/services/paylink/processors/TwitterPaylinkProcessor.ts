@@ -13,7 +13,6 @@ import assert from "assert"
 
 const MAX_RESPONSE_NUM = 1
 const ALLOWED_URLS = ["https://api.x.com"]
-const GRUMPKIN_BATCH_SIZE = 253
 
 /**
  * Processor for Twitter-based paylinks using zkTLS
@@ -74,7 +73,6 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
     return parseHashingData(proof as TwitterClaimInput, {
       maxResponseNum: MAX_RESPONSE_NUM,
       allowedUrls: ALLOWED_URLS,
-      grumpkinBatchSize: GRUMPKIN_BATCH_SIZE,
     })
   }
 }

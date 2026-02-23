@@ -9,7 +9,7 @@ import {
   ObsidionAccount,
   PublicKeyRegistry,
   encodeJwtInput,
-  prepareJwtFromGoogle,
+  prepareJwtFromProvider,
 } from "@obsidion/sdk"
 import {
   useAccountContext,
@@ -289,9 +289,12 @@ export function AccountCreate({ opened, onClose }: { opened: boolean; onClose: (
     try {
       // Process the JWT
       const publicKeyRegistry = new PublicKeyRegistry()
-      const { input, subHash, emailHash } = await prepareJwtFromGoogle(
+      // TODO: nonce_preimage is missing here
+      const { input, subHash, emailHash } = await prepareJwtFromProvider(
         credentialResponse.credential,
+        0n,
         publicKeyRegistry,
+        "google",
       )
 
       // Get the email registry address from storage

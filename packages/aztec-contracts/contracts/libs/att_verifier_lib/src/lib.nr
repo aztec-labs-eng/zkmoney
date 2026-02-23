@@ -1,3 +1,4 @@
+mod tests;
 use dep::poseidon::poseidon2::Poseidon2;
 use sha256::sha256_var;
 use string_search::{StringBody, StringBody1024, SubString, SubString1024};

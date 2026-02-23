@@ -64,27 +64,28 @@ export class EmailRegistryService extends ServiceContractBase {
 
     this.emitInit()
 
-    try {
-      console.log("Updating JWK IDs...")
-      await this.updateContractJWK_ID(false)
+    // This will be done serverside
+    // try {
+    //   console.log("Updating JWK IDs...")
+    //   await this.updateContractJWK_ID(false)
 
-      console.log("JWK IDs updated, retrying validation...")
-      const isNowValid = await this.getIsValidJwk(Fr.fromString(input.jwk_id))
-      console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
+    //   // console.log("JWK IDs updated, retrying validation...")
+    //   // const isNowValid = await this.getIsValidJwk(Fr.fromString(input.jwk_id))
+    //   // console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
 
-      if (!isNowValid) {
-        throw new Error(
-          `JWT ID ${input.jwk_id} still not registered in contract after update. Please try again later.`,
-        )
-      }
-    } catch (error: unknown) {
-      if (error instanceof Error) {
-        throw new Error(
-          `JWT ID ${input.jwk_id} not registered in contract. Please ensure Google keys are properly synchronized.`,
-        )
-      }
-      throw error
-    }
+    //   if (!isNowValid) {
+    //     throw new Error(
+    //       `JWT ID ${input.jwk_id} still not registered in contract after update. Please try again later.`,
+    //     )
+    //   }
+    // } catch (error: unknown) {
+    //   if (error instanceof Error) {
+    //     throw new Error(
+    //       `JWT ID ${input.jwk_id} not registered in contract. Please ensure Google keys are properly synchronized.`,
+    //     )
+    //   }
+    //   throw error
+    // }
 
     console.log("Starting email registration...")
     const email = await this.decodeEmail(input)
@@ -504,12 +505,14 @@ export class EmailRegistryService extends ServiceContractBase {
     }
   }
 
-  public async decodeEmail(processedJwt: JwtInput) {
-    const decoder = new TextDecoder()
-    const nullIndex = processedJwt.email_bytes.indexOf(0)
-    const cleanBytes =
-      nullIndex === -1 ? processedJwt.email_bytes : processedJwt.email_bytes.slice(0, nullIndex)
-    return decoder.decode(cleanBytes)
+  public async decodeEmail(input: JwtInput): Promise<string> {
+    // Decode the payload from header_and_payload using base64_decode_offset
+    const raw = input.header_and_payload.storage.slice(0, input.header_and_payload.len)
+    const headerAndPayload = Buffer.from(raw).toString("ascii")
+    const payloadBase64Url = headerAndPayload.slice(input.base64_decode_offset)
+    const jsonStr = Buffer.from(payloadBase64Url, "base64url").toString("utf8")
+    const payload = JSON.parse(jsonStr)
+    return payload.email as string
   }
 
   private async getPreEmailHash(email: string) {

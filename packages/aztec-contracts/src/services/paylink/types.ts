@@ -74,6 +74,8 @@ export interface BaseClaimInput {
 export interface GoogleEmailClaimInput {
   jwt: string
   provider: "google"
+  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
+  nonce_preimage: bigint
 }
 
 /**
@@ -84,18 +86,17 @@ export interface AppleEmailClaimInput {
   jwt: string
   provider: "apple"
   authorizationCode: string
+  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
+  nonce_preimage: bigint
 }
 
 /**
  * Email claim input — supports Google and Apple Sign-In.
  * Plain string is kept for backwards compat (treated as Google).
- * Parsing via prepareJwtFromGoogle/prepareJwtFromApple and encoding into
+ * Parsing via prepareJwtFromProvider and encoding into
  * EncodedJwtInput both happen inside EmailPaylinkProcessor.
  */
-export type EmailClaimInput =
-  | string
-  | GoogleEmailClaimInput
-  | AppleEmailClaimInput
+export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimInput
 
 /**
  * Raw zkPassport proof bundle as returned by bundleNameProofFromFixture.

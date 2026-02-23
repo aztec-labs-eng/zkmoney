@@ -201,25 +201,3 @@ export function hashAndTruncate(encryptedData: Buffer): string {
   const truncated = hash.subarray(0, 14)
   return truncated.toString("hex")
 }
-
-/**
- * Encode buffer to base58
- * @param buffer - Buffer to encode
- * @returns Base58 encoded string
- */
-export function toBase58(buffer: Buffer): string {
-  // For now, using base64url as a placeholder
-  // TODO: Replace with proper base58 encoding
-  return buffer.toString("base64url")
-}
-
-/**
- * Decode base58 string to buffer
- * @param str - Base58 encoded string
- * @returns Decoded buffer
- */
-export function fromBase58(str: string): Buffer {
-  // For now, using base64url as a placeholder
-  // TODO: Replace with proper base58 decoding
-  return Buffer.from(str, "base64url")
-}

@@ -87,9 +87,9 @@ export const createSecondJwtPayload = (basePayload: JwtPayload): JwtPayload => (
  * Creates a third JWT payload (same sub as first, different email)
  * Useful for testing email change scenarios
  */
-export const createThirdJwtPayload = (basePayload: JwtPayload): JwtPayload => ({
+export const createThirdJwtPayload = (basePayload: JwtPayload, nonce?: string): JwtPayload => ({
   ...basePayload,
-  nonce: "69",
+  nonce: nonce ?? "69",
   email: "goober@gmail.com",
 })
 

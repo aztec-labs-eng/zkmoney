@@ -9,6 +9,7 @@ aztec = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v3.0.
 poseidon = { tag = "v0.1.1", git = "https://github.com/noir-lang/poseidon" }
 token = { path = "../wonderland_token" }
 email_registry = { path = '../email_registry' }
+jwt = { path = '../libs/jwt' }
 paylink_note = { path = '../libs/paylink_note' }
 
 # Router contract (for incognito public checks)

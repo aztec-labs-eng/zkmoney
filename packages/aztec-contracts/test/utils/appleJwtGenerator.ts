@@ -29,12 +29,12 @@ export const STATIC_APPLE_JWKS = {
   keys: [STATIC_APPLE_JWK],
 }
 
-const STATIC_APPLE_NONCE = "69"
+// const STATIC_APPLE_NONCE = "69"
 
 /**
  * Generate a complete Apple Sign-In response fixture
  */
-export function generateAppleSignInFixture(email: string) {
+export function generateAppleSignInFixture(email: string, nonce: string) {
   // Generate authorization code first
   const authorizationCode = crypto.randomBytes(32).toString("hex")
 
@@ -53,7 +53,7 @@ export function generateAppleSignInFixture(email: string) {
     exp: now + 86400, // 24 hours from now
     iat: now,
     sub: sub,
-    nonce: STATIC_APPLE_NONCE,
+    nonce: nonce,
     c_hash: c_hash,
     email: email,
     email_verified: true,
@@ -90,10 +90,6 @@ export function generateAppleSignInFixture(email: string) {
 }
 
 // Generate the test@apple.com fixture
-export const testAppleFixture = generateAppleSignInFixture("test@apple.com")
-
-// For convenience, export just the JWT
-export const testAppleJWT = testAppleFixture.fixture.identityToken
-
-// Export the JWKS for mocking
-export const testAppleJWKS = testAppleFixture.jwks
+export function generateAppleSignInFixtureWithNonce(email: string, nonce: string) {
+  return generateAppleSignInFixture(email, nonce)
+}

@@ -120,7 +120,7 @@ aud_allowlist: {
     add_aud: ((aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** add_email(jwt: struct) */
-    add_email: ((jwt: { header_and_payload: (bigint | number)[], payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    add_email: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** add_jwk(jwk_id: field) */
     add_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -129,7 +129,7 @@ aud_allowlist: {
     assert_is_aud_and_jwk_id_allowed: ((jwk_id: FieldLike, aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** change_email(old_email_hash: field, jwt: struct) */
-    change_email: ((old_email_hash: FieldLike, jwt: { header_and_payload: (bigint | number)[], payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    change_email: ((old_email_hash: FieldLike, jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(admin: struct) */
     constructor: ((admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -156,7 +156,7 @@ aud_allowlist: {
     remove_email: ((email_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** remove_email_with_proof(jwt: struct) */
-    remove_email_with_proof: ((jwt: { header_and_payload: (bigint | number)[], payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    remove_email_with_proof: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** remove_jwk(jwk_id: field) */
     remove_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

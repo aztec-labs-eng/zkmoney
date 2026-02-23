@@ -14,6 +14,8 @@
   "scripts": {
     "build": "rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
+    "generate:malformed-jwt": "tsx scripts/generate-malformed-jwt-fixtures.mjs",
+    "sync:malformed-jwt": "tsx scripts/sync-malformed-jwt-to-noir.mjs",
     "test": "rm -rf pxe-* && CI=true vitest run",
     "test:debug": "rm -rf pxe-* && LOG_LEVEL='info;debug:aztec-nr' CI=true vitest run",
     "test:coverage": "vitest run --coverage",
