@@ -2,13 +2,13 @@ import { useState, useCallback, useEffect } from "react"
 import { AddressBookStorage } from "src/backend"
 import { AddressEntry } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { assert } from "ts-essentials"
 import { useEmailContext } from "src/contexts"
+import { addContactSchema } from "src/utils"
+import z from "zod"
 
-interface AddContactError {
-  addressError?: string
-  emailError?: string
-  nameError?: string
+interface AddContactResponse {
+  success: boolean
+  errors?: string
 }
 
 interface UseAddressBookSuggestionsOptions {
@@ -40,48 +40,43 @@ export function useAddressBook() {
       address: string,
       email?: string,
       verified?: boolean,
-    ): Promise<{ success: boolean; errors?: AddContactError }> => {
+    ): Promise<AddContactResponse> => {
       console.log("addContact...")
 
       try {
-        assert(name && address, "Name and Address cannot be empty.")
-
-        const aztecAddress = AztecAddress.fromString(address)
-        assert(aztecAddress, "Invalid Aztec Address")
+        // Validate inputs using Zod schema
+        const validatedData = addContactSchema.parse({ name, address, email, verified })
 
         // Use the provided email or fetch from registry if not provided
-        const contactEmail = email || (await getEmailForAddress(address))
+        const contactEmail = validatedData.email || (await getEmailForAddress(address))
         console.log("Using email for address:", contactEmail)
 
         // Create the new entry with the email and verification status
         const newEntry: AddressEntry = {
-          name,
-          address,
+          name: validatedData.name,
+          address: validatedData.address,
           email: contactEmail || undefined,
-          verified: verified,
+          verified: validatedData.verified,
         }
 
         await AddressBookStorage.get().addEntry(newEntry)
         console.log("Contact added successfully:", newEntry)
         return { success: true }
-      } catch (error) {
+      } catch (error: any) {
         console.error("Failed to add contact:", error)
 
-        const errors: AddContactError = {}
-
-        if (error instanceof Error && error.message.includes("Duplicate entry - email")) {
-          errors.emailError = "A contact with this email already exists"
-        } else if (error instanceof Error && error.message.includes("Duplicate entry - address")) {
-          errors.addressError = "A contact with this address already exists"
-        } else if (error instanceof Error && error.message.includes("Duplicate entry - name")) {
-          errors.nameError = "A contact with this name already exists"
-        } else if (error instanceof Error && error.message.includes("Invalid Aztec Address")) {
-          errors.addressError = "Invalid address format"
-        } else {
-          errors.addressError = "Failed to add contact"
+        // Handle Zod validation errors
+        if (error instanceof z.ZodError) {
+          const zodErrors = error.flatten().fieldErrors
+          // Get the first error message from any field
+          const firstError =
+            zodErrors.name?.[0] ||
+            zodErrors.address?.[0] ||
+            zodErrors.email?.[0] ||
+            "Validation failed"
+          return { success: false, errors: firstError }
         }
-
-        return { success: false, errors }
+        return { success: false, errors: error.message }
       }
     },
     [getEmailForAddress],
