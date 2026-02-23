@@ -10,6 +10,7 @@ export const DEFAULT_CONTRACTS = {
   ecdsaK256Module: "ecdsaK256Module",
   mpkJwtRecoveryModule: "mpkJwtRecoveryModule",
   autoShielder: "autoShielder",
+  obsidionTokenBridge: "obsidionTokenBridge",
   emailRegistry: "emailRegistry",
   identityRegistry: "identityRegistry",
   WETH: "WETH",
@@ -30,6 +31,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.ecdsaK256Module,
   DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
   DEFAULT_CONTRACTS.autoShielder,
+  DEFAULT_CONTRACTS.obsidionTokenBridge,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.WETH,
@@ -42,7 +44,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.fpcUSDContract,
   DEFAULT_CONTRACTS.fpcEURContract,
 ] as const
-
 
 /**
  * FPC Payment Types - specifies which FPC contract to use for fee payments

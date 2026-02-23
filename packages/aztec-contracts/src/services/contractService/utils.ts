@@ -19,6 +19,7 @@ import DripperContractArtifactJson from '../../artifacts/target/dripper/dripper-
 import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
 import SponsorFPCContractArtifactJson from '../../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json' with { type: 'json' };
 import FPCContractArtifactJson from '../../artifacts/target/fpc_contract/fpc_contract-FPC.json' with { type: 'json' };
+import ObsidionTokenBridgeArtifactJson from '../../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json' with { type: 'json' };
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -162,6 +163,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   }
   if (contract === DEFAULT_CONTRACTS.fpcContract) {
     artifactJson = FPCContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.obsidionTokenBridge) {
+    artifactJson = ObsidionTokenBridgeArtifactJson
   }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)
