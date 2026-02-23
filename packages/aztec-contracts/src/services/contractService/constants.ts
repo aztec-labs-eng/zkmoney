@@ -4,6 +4,9 @@ export const CONTRACT_SERVICE_VERSION = "0.7.0"
 export const networks = ["testnet", "sandbox"]
 
 export const DEFAULT_CONTRACTS = {
+  twitterTLS: "twitter_tls",
+  zkpEscrow: "zkpEscrow",
+  payToEmail: "payToEmail",
   obsidionAccount: "obsidionAccount",
   webauthnModule: "webauthnModule",
   devModule: "devModule",
@@ -25,6 +28,8 @@ export const DEFAULT_CONTRACTS = {
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
+  DEFAULT_CONTRACTS.zkpEscrow,
+  DEFAULT_CONTRACTS.payToEmail,
   DEFAULT_CONTRACTS.obsidionAccount,
   DEFAULT_CONTRACTS.webauthnModule,
   DEFAULT_CONTRACTS.devModule,
@@ -43,6 +48,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.fpcContract,
   DEFAULT_CONTRACTS.fpcUSDContract,
   DEFAULT_CONTRACTS.fpcEURContract,
+  DEFAULT_CONTRACTS.twitterTLS,
 ] as const
 
 /**

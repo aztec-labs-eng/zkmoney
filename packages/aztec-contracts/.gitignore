@@ -6,3 +6,4 @@ coverage
 tsconfig.tsbuildinfo
 codegenCache.json
 pxe-*
+twitterTLSFixture.ts

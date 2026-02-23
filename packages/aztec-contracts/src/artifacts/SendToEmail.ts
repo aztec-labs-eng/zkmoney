@@ -34,7 +34,7 @@ export class SendToEmailContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) {
     return new DeployMethod<SendToEmailContract>(
       PublicKeys.default(),
       wallet,
@@ -50,7 +50,7 @@ export class SendToEmailContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike,
+    artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number),
   ) {
     return new DeployMethod<SendToEmailContract>(
       publicKeys,
@@ -95,29 +95,23 @@ export class SendToEmailContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'send_to_email_note' | 'timestamp'> {
+  public static get storage(): ContractStorageLayout<'send_to_email_note'> {
       return {
         send_to_email_note: {
       slot: new Fr(1n),
-    },
-timestamp: {
-      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'send_to_email_note' | 'timestamp'>;
+      } as ContractStorageLayout<'send_to_email_note'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** check_timestamp() */
-    check_timestamp: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(jwt: struct, token: struct, email_registry_address: struct) */
+    claim: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }, token: AztecAddressLike, email_registry_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** claim(jwt: struct) */
-    claim: ((jwt: { header_and_payload: (bigint | number)[], payload_json: (bigint | number)[], signature_limbs: (bigint | number)[], jwt_iat: (bigint | number), public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], jwk_id: FieldLike, jwt_nonce: (bigint | number)[], email_bytes: (bigint | number)[] }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** constructor(amount: integer, emailhash: field, token: struct, email_registry_address: struct) */
-    constructor: ((amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor(amount: integer, emailhash: field, token: struct, email_registry_address: struct, from_claimable: integer, until_claimable: integer) */
+    constructor: ((amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -125,8 +119,11 @@ timestamp: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_deposit() */
-    refund_deposit: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_deposit(token: struct) */
+    refund_deposit: ((token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** refund_grace_period(token: struct) */
+    refund_grace_period: ((token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

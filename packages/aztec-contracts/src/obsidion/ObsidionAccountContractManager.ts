@@ -9,7 +9,7 @@ import {
   deriveKeys,
   deriveMasterIncomingViewingSecretKey,
 } from "@aztec/stdlib/keys"
-import { ContractService, DEFAULT_CONTRACTS } from "../services/index.js"
+import { ContractService, DEFAULT_CONTRACTS } from "../services/contractService/index.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"

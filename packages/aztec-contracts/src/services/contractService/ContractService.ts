@@ -130,7 +130,7 @@ export class ContractService {
     this.node = node
     this.pxe = pxe
     this.network = network
-    this.storage.switchNetwork(network)  
+    this.storage.switchNetwork(network)
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
     this.options = options || {
@@ -238,6 +238,12 @@ export class ContractService {
    * Fetch registry data from the Obsidion registry or use hardcoded addresses
    */
   public async fetchAddressesForRegistry(): Promise<void> {
+    // Skip registry fetch if using local/hardcoded artifacts
+    if (this.options.useHardcodedArtifact) {
+      console.log(`Skipping registry fetch - using local artifacts`)
+      return
+    }
+
     if (this.fetchAddressPromise) {
       return await this.fetchAddressPromise
     }
@@ -435,7 +441,7 @@ export class ContractService {
     }
     return undefined
   }
-  
+
   /**
    * Try to get artifact from PXE cache first before fetching from server
    */

@@ -21,7 +21,7 @@ import {
   DEFAULT_CONTRACTS,
   JWK_UPDATE_INTERVAL,
   PublicKeyRegistry,
-  prepareJwtFromGoogle,
+  prepareJwtFromProvider,
   QueueStatus,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -143,7 +143,8 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 
       try {
         const publicKeyRegistry = new PublicKeyRegistry()
-        const processedResult = await prepareJwtFromGoogle(credential, publicKeyRegistry)
+        // TODO: nonce_preimage is missing here — this call was broken before the refactor too
+        const processedResult = await prepareJwtFromProvider(credential, 0n, publicKeyRegistry, "google")
 
         // Map the returned fields to match our interface
         const result: GoogleAuthResult = {

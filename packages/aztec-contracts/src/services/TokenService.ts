@@ -9,6 +9,8 @@ import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { DripperContract, TokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
+import { PayLinkAsset } from "./paylink/types.js"
+import { AuthWitness } from "@aztec/aztec.js/authorization"
 
 export type Balance = {
   privateBalance: number
@@ -72,10 +74,7 @@ export class TokenService extends ServiceBase {
    * @param account Account instance
    * @returns Promise<TokenService> - Fully initialized TokenService instance
    */
-  public static async create(
-    wallet: ObsidionWallet,
-    account: Account,
-  ): Promise<TokenService> {
+  public static async create(wallet: ObsidionWallet, account: Account): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
     )
@@ -174,7 +173,7 @@ export class TokenService extends ServiceBase {
     const tokenContract = await this.getTokenContract(tokenAddress)
     try {
       const call = await tokenContract.methods.balance_of_public(userAddress).getFunctionCall()
-      const balance = await this.wallet.simulatePublicCall(call, 'bigint')
+      const balance = await this.wallet.simulatePublicCall(call, "bigint")
       console.log("rawPublicBalance: ", balance)
       return balance
     } catch (e) {
@@ -735,7 +734,46 @@ export class TokenService extends ServiceBase {
   private async getTokenDecimals(tokenAddress: AztecAddress): Promise<number> {
     const tokenContract = await this.getTokenContract(tokenAddress)
     const call = await tokenContract.methods.decimals().getFunctionCall()
-    const decimals = await this.wallet.simulatePublicCall(call, 'bigint')
+    const decimals = await this.wallet.simulatePublicCall(call, "bigint")
     return Number(decimals)
+  }
+
+  // PAYLINK CONSTRUCTION HELPERS
+  // ============================================================
+
+  // This is the Authwit that is needed for the constructor call of the
+  // payment escrow contract
+
+  public async constructTransferCallAuthwit(
+    asset: PayLinkAsset,
+    amount: bigint,
+    sender: AztecAddress,
+    contractAddress: AztecAddress,
+    tokenAddress?: AztecAddress,
+  ): Promise<AuthWitness> {
+    // TODO: We probs should be able to have a type for this where we dont have to cast it
+    const artifact = await this.contractService.getArtifactForContract(asset.symbol as ContractName)
+
+    const token = tokenAddress ?? AztecAddress.fromString(asset.address)
+
+    const tokenInstance = await this.contractService.getContractWithArtifactAndAddress(
+      token,
+      this.wallet,
+      artifact,
+    )
+
+    const transferCall = tokenInstance.methods.transfer_private_to_private(
+      sender,
+      contractAddress,
+      amount,
+      0,
+    )
+
+    const authwit = await this.wallet.createAuthWit(sender, {
+      caller: contractAddress,
+      call: await transferCall.getFunctionCall(),
+    })
+
+    return authwit
   }
 }
