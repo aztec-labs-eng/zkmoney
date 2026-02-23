@@ -4,7 +4,6 @@ import RegistryStore from "../registryStore.js"
 import rateLimit from "express-rate-limit"
 import { logger } from "../utils/logger.js"
 import { getEmailHashSchema, storeMappingSchema } from "../utils/validationHelper.js"
-import RegistryStore2 from "../registryStore2.js"
 
 const router: Router = express.Router()
 
@@ -13,7 +12,7 @@ const storeMappingHandler: RequestHandler = async (req, res) => {
   const validationResult = storeMappingSchema.safeParse(req.body)
 
   if (!validationResult.success) {
-    const errors = validationResult.error.issues.map((err) => ({
+    const errors = validationResult.error.issues.map((err: any) => ({
       field: err.path.join("."),
       message: err.message,
     }))
@@ -26,7 +25,7 @@ const storeMappingHandler: RequestHandler = async (req, res) => {
 
   logger.log("Received mapping request:", { emailHash, subHash })
 
-  const result = await RegistryStore2.addSubHashMapping(emailHash, subHash, networkId)
+  const result = await RegistryStore.addSubHashMapping(emailHash, subHash, networkId)
 
   if (result.isErr()) {
     const error = result.error
@@ -48,7 +47,7 @@ const getSubHashHandler: RequestHandler = async (req, res) => {
   const validationResult = getEmailHashSchema.safeParse(req.params)
 
   if (!validationResult.success) {
-    const errors = validationResult.error.issues.map((err) => ({
+    const errors = validationResult.error.issues.map((err: any) => ({
       field: err.path.join("."),
       message: err.message,
     }))
@@ -61,7 +60,7 @@ const getSubHashHandler: RequestHandler = async (req, res) => {
 
   logger.log("Received retrieval request for emailHash:", emailHash)
 
-  const result = await RegistryStore2.getSubHashMapping(emailHash, networkId)
+  const result = await RegistryStore.getSubHashMapping(emailHash, networkId)
 
   if (result.isErr()) {
     const error = result.error
@@ -95,7 +94,7 @@ const checkEmailHashHandler: RequestHandler = async (req, res, next) => {
   const validationResult = getEmailHashSchema.safeParse(req.params)
 
   if (!validationResult.success) {
-    const errors = validationResult.error.issues.map((err) => ({
+    const errors = validationResult.error.issues.map((err: any) => ({
       field: err.path.join("."),
       message: err.message,
     }))
@@ -107,7 +106,7 @@ const checkEmailHashHandler: RequestHandler = async (req, res, next) => {
 
   logger.log("Received check request for emailHash:", emailHash)
 
-  const result = await RegistryStore2.hasEmailHash(emailHash, networkId)
+  const result = await RegistryStore.hasEmailHash(emailHash, networkId)
 
   if (result.isErr()) {
     const error = result.error
@@ -132,7 +131,7 @@ const checkEmailHashHandler: RequestHandler = async (req, res, next) => {
 // Disable rate limiting in test environment to avoid test pollution
 const subHashRateLimit =
   process.env.NODE_ENV === "test"
-    ? ((req: any, res: any, next: any) => next()) // No-op middleware in tests
+    ? (req: any, res: any, next: any) => next() // No-op middleware in tests
     : rateLimit({
         windowMs: 15 * 60 * 1000, // 15 minutes
         max: 100, // limit each IP to 100 requests per windowMs

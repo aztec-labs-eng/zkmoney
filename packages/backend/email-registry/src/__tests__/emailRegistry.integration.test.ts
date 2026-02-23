@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest"
 import express from "express"
 import request from "supertest"
 import emailRegistryRouter from "../routes/emailRegistry"
-import RegistryStore2 from "../registryStore2"
+import RegistryStore from "../registryStore"
 import {
   setupTestDatabase,
   cleanDatabase,
@@ -54,21 +54,18 @@ describe("Email Registry Integration Tests", () => {
 
   describe("Full Stack Storage Tests", () => {
     it("should store and retrieve mapping end-to-end", async () => {
-
       // Store mapping via API
-      const storeResponse = await request(app)
-        .post("/api/email-registry/store-mapping")
-        .send({
-          emailHash: TEST_EMAIL_HASH,
-          subHash: TEST_SUB_HASH,
-          networkId: TEST_NETWORK_ID,
-        })
+      const storeResponse = await request(app).post("/api/email-registry/store-mapping").send({
+        emailHash: TEST_EMAIL_HASH,
+        subHash: TEST_SUB_HASH,
+        networkId: TEST_NETWORK_ID,
+      })
 
       expect(storeResponse.status).toBe(200)
       expect(storeResponse.body.success).toBe(true)
 
       // Verify it was actually stored in database via RegistryStore2
-      const result = await RegistryStore2.getSubHashMapping(TEST_EMAIL_HASH, TEST_NETWORK_ID)
+      const result = await RegistryStore.getSubHashMapping(TEST_EMAIL_HASH, TEST_NETWORK_ID)
       expect(result.isOk()).toBe(true)
       if (result.isOk()) {
         expect(result.value).toBeDefined()
@@ -78,7 +75,7 @@ describe("Email Registry Integration Tests", () => {
 
       // Retrieve via API
       const getResponse = await request(app).get(
-        `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`
+        `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`,
       )
 
       expect(getResponse.status).toBe(200)
@@ -87,7 +84,7 @@ describe("Email Registry Integration Tests", () => {
 
       // Check existence via API
       const checkResponse = await request(app).get(
-        `/api/email-registry/check-email-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`
+        `/api/email-registry/check-email-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`,
       )
 
       expect(checkResponse.status).toBe(200)
@@ -117,10 +114,10 @@ describe("Email Registry Integration Tests", () => {
 
       // Verify isolation - same emailHash should have different subHashes
       const response1 = await request(app).get(
-        `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${NETWORK_1}`
+        `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${NETWORK_1}`,
       )
       const response2 = await request(app).get(
-        `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${NETWORK_2}`
+        `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${NETWORK_2}`,
       )
 
       expect(response1.status).toBe(200)
@@ -132,7 +129,7 @@ describe("Email Registry Integration Tests", () => {
       const NON_EXISTENT_HASH = "0x" + "f".repeat(64)
 
       const getResponse = await request(app).get(
-        `/api/email-registry/get-sub-hash/${NON_EXISTENT_HASH}/${TEST_NETWORK_ID}`
+        `/api/email-registry/get-sub-hash/${NON_EXISTENT_HASH}/${TEST_NETWORK_ID}`,
       )
 
       expect(getResponse.status).toBe(404)
@@ -140,15 +137,12 @@ describe("Email Registry Integration Tests", () => {
     })
 
     it("should handle validation errors gracefully", async () => {
-
       // Invalid emailHash (too short)
-      const response = await request(app)
-        .post("/api/email-registry/store-mapping")
-        .send({
-          emailHash: "0xabc",
-          subHash: TEST_SUB_HASH,
-          networkId: TEST_NETWORK_ID,
-        })
+      const response = await request(app).post("/api/email-registry/store-mapping").send({
+        emailHash: "0xabc",
+        subHash: TEST_SUB_HASH,
+        networkId: TEST_NETWORK_ID,
+      })
 
       expect(response.status).toBe(400)
       expect(response.body.error).toBe("Validation failed")
@@ -156,30 +150,25 @@ describe("Email Registry Integration Tests", () => {
     })
 
     it("should update existing mapping (upsert)", async () => {
-
       const NEW_SUB_HASH = "0x" + "c".repeat(64)
 
       // Store initial mapping
-      await request(app)
-        .post("/api/email-registry/store-mapping")
-        .send({
-          emailHash: TEST_EMAIL_HASH,
-          subHash: TEST_SUB_HASH,
-          networkId: TEST_NETWORK_ID,
-        })
+      await request(app).post("/api/email-registry/store-mapping").send({
+        emailHash: TEST_EMAIL_HASH,
+        subHash: TEST_SUB_HASH,
+        networkId: TEST_NETWORK_ID,
+      })
 
       // Update with new subHash
-      await request(app)
-        .post("/api/email-registry/store-mapping")
-        .send({
-          emailHash: TEST_EMAIL_HASH,
-          subHash: NEW_SUB_HASH,
-          networkId: TEST_NETWORK_ID,
-        })
+      await request(app).post("/api/email-registry/store-mapping").send({
+        emailHash: TEST_EMAIL_HASH,
+        subHash: NEW_SUB_HASH,
+        networkId: TEST_NETWORK_ID,
+      })
 
       // Verify the update
       const getResponse = await request(app).get(
-        `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`
+        `/api/email-registry/get-sub-hash/${TEST_EMAIL_HASH}/${TEST_NETWORK_ID}`,
       )
 
       expect(getResponse.status).toBe(200)
@@ -193,27 +182,21 @@ describe("Email Registry Integration Tests", () => {
 
       // Store multiple mappings concurrently
       await Promise.all([
-        request(app)
-          .post("/api/email-registry/store-mapping")
-          .send({
-            emailHash: HASH_1,
-            subHash: TEST_SUB_HASH,
-            networkId: TEST_NETWORK_ID,
-          }),
-        request(app)
-          .post("/api/email-registry/store-mapping")
-          .send({
-            emailHash: HASH_2,
-            subHash: TEST_SUB_HASH,
-            networkId: TEST_NETWORK_ID,
-          }),
-        request(app)
-          .post("/api/email-registry/store-mapping")
-          .send({
-            emailHash: HASH_3,
-            subHash: TEST_SUB_HASH,
-            networkId: TEST_NETWORK_ID,
-          }),
+        request(app).post("/api/email-registry/store-mapping").send({
+          emailHash: HASH_1,
+          subHash: TEST_SUB_HASH,
+          networkId: TEST_NETWORK_ID,
+        }),
+        request(app).post("/api/email-registry/store-mapping").send({
+          emailHash: HASH_2,
+          subHash: TEST_SUB_HASH,
+          networkId: TEST_NETWORK_ID,
+        }),
+        request(app).post("/api/email-registry/store-mapping").send({
+          emailHash: HASH_3,
+          subHash: TEST_SUB_HASH,
+          networkId: TEST_NETWORK_ID,
+        }),
       ])
 
       // Verify all were stored

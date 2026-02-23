@@ -1,7 +1,6 @@
 import FormData from "form-data" // form-data v4.0.1
 import Mailgun from "mailgun.js" // mailgun.js v11.1.0
 import express, { type Router, type RequestHandler } from "express"
-import EscrowStore from "../escrowStore"
 import { AZTEC_NODE_URL } from "../utils/constants"
 import {
   checkRateLimit,
@@ -16,7 +15,7 @@ import { logger } from "../utils/logger.js"
 import { type AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 import dotenv from "dotenv"
-import EscrowStore2 from "../escrowStore2.js"
+import EscrowStore from "../escrowStore.js"
 dotenv.config()
 
 const router: Router = express.Router()
@@ -118,7 +117,10 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     logger.log("Token contract validated:", paylinkParams.token)
 
     // Derive escrow address from secret and partial parameters
-    const escrowAddressResult = await deriveEscrowAddress(paylinkParams.secret, paylinkParams.partial)
+    const escrowAddressResult = await deriveEscrowAddress(
+      paylinkParams.secret,
+      paylinkParams.partial,
+    )
     if (escrowAddressResult.isErr()) {
       res.status(400).json({ error: escrowAddressResult._unsafeUnwrapErr() })
       return
@@ -127,30 +129,37 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     const escrowAddress = escrowAddressResult._unsafeUnwrap()
 
     // Validate escrow contract exists and is deployed with correct class ID
-    const escrowValidation = await validateContractExists(
-      aztecNode,
-      escrowAddress.toString(),
-      "Escrow",
-    )
-    if (escrowValidation.isErr()) {
-      res.status(400).json({ error: escrowValidation._unsafeUnwrapErr() })
-      return
-    }
+    // This also does not need to be validated anymore, as obsidion accounts are mostly not publicly-deployed.
+    // const escrowValidation = await validateContractExists(
+    //   aztecNode,
+    //   escrowAddress.toString(),
+    //   "Escrow",
+    // )
+    // if (escrowValidation.isErr()) {
+    //   res.status(400).json({ error: escrowValidation._unsafeUnwrapErr() })
+    //   return
+    // }
 
-    logger.log("Escrow contract validated:", escrowAddress.toString())
+    // logger.log("Escrow contract validated:", escrowAddress.toString())
 
     // Check if this contract address has already been used
-    const hasAddressResult = await EscrowStore2.hasContractAddress(escrowAddress.toString(), networkId)
+    const hasAddressResult = await EscrowStore.hasContractAddress(
+      escrowAddress.toString(),
+      networkId,
+    )
     if (hasAddressResult.isErr()) {
       res.status(500).json({ error: hasAddressResult.error })
       return
     }
 
     if (hasAddressResult.value) {
-      const existingRecordResult = await EscrowStore2.getEscrowRecord(escrowAddress.toString(), networkId)
+      const existingRecordResult = await EscrowStore.getEscrowRecord(
+        escrowAddress.toString(),
+        networkId,
+      )
       const txHashDetail = existingRecordResult.match(
         (record) => record?.txHash || "unknown",
-        () => "unknown"
+        () => "unknown",
       )
 
       res.status(400).json({
@@ -161,7 +170,7 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
     }
 
     // Add the contract address to our store
-    const addRecordResult = await EscrowStore2.addEscrowRecord(
+    const addRecordResult = await EscrowStore.addEscrowRecord(
       escrowAddress.toString(),
       txHash,
       networkId,

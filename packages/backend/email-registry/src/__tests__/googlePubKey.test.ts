@@ -3,10 +3,10 @@ import express from "express"
 import request from "supertest"
 import googlePubKeyRouter from "../routes/googlePubKey.js"
 import { ok, err } from "neverthrow"
-import RegistryStore2 from "../registryStore2.js"
+import RegistryStore from "../registryStore.js"
 
 // Mock the RegistryStore2
-vi.mock("../registryStore2.js", () => ({
+vi.mock("../registryStore.js", () => ({
   default: {
     addJwkId: vi.fn(),
     removeJwkId: vi.fn(),
@@ -43,7 +43,7 @@ describe("Google Public Key Routes", () => {
         { id: BigInt(TEST_JWK_ID), lastUpdated: 1234567890 },
         { id: BigInt("1".repeat(77)), lastUpdated: 1234567891 },
       ]
-      vi.mocked(RegistryStore2.getJwkIds).mockResolvedValueOnce(ok(mockJwkIds))
+      vi.mocked(RegistryStore.getJwkIds).mockResolvedValueOnce(ok(mockJwkIds))
 
       const response = await request(app).get(`/api/google/get-jwk/${TEST_NETWORK_ID}`)
 
@@ -56,11 +56,11 @@ describe("Google Public Key Routes", () => {
           { id: "1".repeat(77), lastUpdated: 1234567891 },
         ],
       })
-      expect(RegistryStore2.getJwkIds).toHaveBeenCalledWith(TEST_NETWORK_ID)
+      expect(RegistryStore.getJwkIds).toHaveBeenCalledWith(TEST_NETWORK_ID)
     })
 
     it("should return empty array when no JWK IDs exist", async () => {
-      vi.mocked(RegistryStore2.getJwkIds).mockResolvedValueOnce(ok([]))
+      vi.mocked(RegistryStore.getJwkIds).mockResolvedValueOnce(ok([]))
 
       const response = await request(app).get(`/api/google/get-jwk/${TEST_NETWORK_ID}`)
 
@@ -72,11 +72,11 @@ describe("Google Public Key Routes", () => {
     })
 
     it("should handle RegistryStore errors gracefully", async () => {
-      vi.mocked(RegistryStore2.getJwkIds).mockResolvedValueOnce(
+      vi.mocked(RegistryStore.getJwkIds).mockResolvedValueOnce(
         err({
           code: "DATABASE_ERROR",
           message: "Retrieval error",
-        })
+        }),
       )
 
       const response = await request(app).get(`/api/google/get-jwk/${TEST_NETWORK_ID}`)
@@ -95,7 +95,7 @@ describe("Google Public Key Routes", () => {
       const network1Jwks = [{ id: BigInt("1".repeat(77)), lastUpdated: 123 }]
       const network2Jwks = [{ id: BigInt("2".repeat(77)), lastUpdated: 456 }]
 
-      vi.mocked(RegistryStore2.getJwkIds)
+      vi.mocked(RegistryStore.getJwkIds)
         .mockResolvedValueOnce(ok(network1Jwks))
         .mockResolvedValueOnce(ok(network2Jwks))
 
@@ -103,8 +103,12 @@ describe("Google Public Key Routes", () => {
       const response2 = await request(app).get(`/api/google/get-jwk/${network2}`)
 
       // BigInt values are serialized to strings in the response
-      expect(response1.body.jwkIds).toEqual([{ id: BigInt("1".repeat(77)).toString(), lastUpdated: 123 }])
-      expect(response2.body.jwkIds).toEqual([{ id: BigInt("2".repeat(77)).toString(), lastUpdated: 456 }])
+      expect(response1.body.jwkIds).toEqual([
+        { id: BigInt("1".repeat(77)).toString(), lastUpdated: 123 },
+      ])
+      expect(response2.body.jwkIds).toEqual([
+        { id: BigInt("2".repeat(77)).toString(), lastUpdated: 456 },
+      ])
     })
   })
 })

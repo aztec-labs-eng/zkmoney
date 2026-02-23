@@ -1,6 +1,6 @@
 import { EmailRegistryServer } from "./EmailRegistryServer"
 import { PublicKeyRegistry } from "@obsidion/sdk"
-import RegistryStore2 from "../registryStore2.js"
+import RegistryStore2 from "../registryStore.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 type SortedKeys = {
@@ -13,12 +13,9 @@ type SortedKeys = {
 export class JWKSyncService {
   private emailRegistryServer: EmailRegistryServer
 
-  constructor(
-    emailRegistryServer: EmailRegistryServer,
-  ) {
-      this.emailRegistryServer = emailRegistryServer
-    }
-
+  constructor(emailRegistryServer: EmailRegistryServer) {
+    this.emailRegistryServer = emailRegistryServer
+  }
 
   public async syncJwkKeys(options?: SendInteractionOptions): Promise<{
     added: bigint[]
@@ -56,9 +53,7 @@ export class JWKSyncService {
       removed: expiredKeys,
       time: time,
     }
-
   }
-
 
   // hope this doesnt throw somewhere
   public async fetchKeysFromProviders(cacheControl: boolean): Promise<bigint[]> {
@@ -91,9 +86,9 @@ export class JWKSyncService {
     const publicKeyRegistry = new PublicKeyRegistry()
     const publicKeys = await publicKeyRegistry.getPublicKeys(cacheControl)
     if (Array.isArray(publicKeys)) {
-      return publicKeys.map((key) => (key.jwk_id))
+      return publicKeys.map((key) => key.jwk_id)
     } else {
-      return publicKeys.publicKeys.map((key) => (key.jwk_id))
+      return publicKeys.publicKeys.map((key) => key.jwk_id)
     }
   }
 
@@ -108,21 +103,18 @@ export class JWKSyncService {
   }
 
   //TODO: this will be private
-  public categorizeKeys(
-    providerKeys: bigint[],
-    dbKeys: bigint[]
-  ): SortedKeys {
+  public categorizeKeys(providerKeys: bigint[], dbKeys: bigint[]): SortedKeys {
     // TODO: the test passes when passing in strings, these
     // are not bigints, need to look into how typescript deals with this
 
-    const providerSet = new Set(providerKeys.map(k => k.toString()))
-    const dbSet = new Set(dbKeys.map(k => k.toString()))
+    const providerSet = new Set(providerKeys.map((k) => k.toString()))
+    const dbSet = new Set(dbKeys.map((k) => k.toString()))
 
     // new keys that are not in the db, but are in the new providers set
-    const newKeys = providerKeys.filter(k => !dbSet.has(k.toString()))
+    const newKeys = providerKeys.filter((k) => !dbSet.has(k.toString()))
 
     // expired keys, are in the db, but not in the new providers set
-    const expiredKeys = dbKeys.filter(k => !providerSet.has(k.toString()))
+    const expiredKeys = dbKeys.filter((k) => !providerSet.has(k.toString()))
 
     return { newKeys, expiredKeys }
   }
@@ -138,7 +130,7 @@ export class JWKSyncService {
       console.log("isValid", isValid)
       console.log("key", key.toString())
 
-      if(!isValid) {
+      if (!isValid) {
         await this.emailRegistryServer.addJWK(key, options)
 
         // Add the key to the db once added to the contract
@@ -153,7 +145,10 @@ export class JWKSyncService {
     }
   }
 
-  private async removeKeysFromContract(keys: bigint[], options?: SendInteractionOptions): Promise<void> {
+  private async removeKeysFromContract(
+    keys: bigint[],
+    options?: SendInteractionOptions,
+  ): Promise<void> {
     if (keys.length === 0) {
       console.log("No keys to remove from contract")
       return
@@ -162,12 +157,15 @@ export class JWKSyncService {
       // verify that this key is still in the contract
       const isValid = await this.emailRegistryServer.simulatePublicIsValidJwk(key)
 
-      if(isValid) {
+      if (isValid) {
         await this.emailRegistryServer.removeJWK(key, options)
 
         // Remove the key from the db
         // TODO: figure out if string or bigint
-        const removeResult = await RegistryStore2.removeJwkId(key.toString(), this.emailRegistryServer.networkId)
+        const removeResult = await RegistryStore2.removeJwkId(
+          key,
+          this.emailRegistryServer.networkId,
+        )
 
         if (removeResult.isErr()) {
           console.error("Error removing JWK ID from db:", removeResult.error)

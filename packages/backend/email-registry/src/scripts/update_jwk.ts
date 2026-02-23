@@ -1,4 +1,6 @@
 // Update JWK IDs from Google public keys - adds new keys and removes outdated ones
+import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+import type { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
 import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
 import { JWKSyncService } from "../services/JWKSyncService.js"
 import { placeholder } from "./placeholder.js"
@@ -6,9 +8,8 @@ import { placeholder } from "./placeholder.js"
 
 async function main(): Promise<void> {
   const networkId = process.env.NETWORK_ID || "1"
-  const backendUrl = process.env.BACKEND_URL || "http://localhost:3000"
 
-  if (!networkId || !backendUrl) {
+  if (!networkId) {
     console.error("NetworkId and backendUrl are required")
     console.error("Set NETWORK_ID and BACKEND_URL environment variables")
     process.exit(1)
@@ -18,10 +19,10 @@ async function main(): Promise<void> {
   const { wallet, adminAccount, contractService } = await placeholder()
 
   const emailRegistry = new EmailRegistryServer(
-    wallet,
+    wallet as unknown as ObsidionWallet,
     adminAccount,
     networkId,
-    contractService,
+    contractService as unknown as ContractService,
   )
 
   const jwkSyncService = new JWKSyncService(emailRegistry)

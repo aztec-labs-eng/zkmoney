@@ -1,7 +1,12 @@
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import type { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { ObsidionWalletTest, ContractService, CONTRACT_SERVICE_VERSION, NodeContractServiceStorage } from "@obsidion/sdk"
+import {
+  ObsidionWalletTest,
+  ContractService,
+  CONTRACT_SERVICE_VERSION,
+  NodeContractServiceStorage,
+} from "@obsidion/sdk"
 
 interface Placeholder {
   wallet: ObsidionWalletTest

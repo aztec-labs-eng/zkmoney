@@ -1,10 +1,10 @@
 // Remove a specific JWK ID from the Email Registry contract
 
 import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
-import { EmailRegistryServer } from "../../../../aztec-contracts/src/email/EmailRegistryServer.js"
-import { Fr } from "@aztec/aztec.js/fields"
+import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
 import { TESTNET_TIMEOUT } from "../../../../aztec-contracts/src/utils/constants.js"
 import { placeholder } from "./placeholder.js"
+import type { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
 // TODO: This will be replaced by the fee wallet
 
 async function main(): Promise<void> {
@@ -20,19 +20,19 @@ async function main(): Promise<void> {
   }
 
   // TODO: This will be replaced by the fee wallet, which we will initialize
-  const { wallet, adminAccount } = await placeholder()
+  const { wallet, adminAccount, contractService } = await placeholder()
 
   const emailRegistry = new EmailRegistryServer(
     wallet as unknown as ObsidionWallet,
     adminAccount,
-    backendUrl,
     networkId,
+    contractService as unknown as ContractService,
   )
 
   try {
     console.log(`Checking if JWK ID ${jwkId} is valid in contract...`)
 
-    const jwkIdFr = Fr.fromString(jwkId)
+    const jwkIdFr = BigInt(jwkId)
     const isValid = await emailRegistry.simulatePublicIsValidJwk(jwkIdFr)
 
     if (!isValid) {

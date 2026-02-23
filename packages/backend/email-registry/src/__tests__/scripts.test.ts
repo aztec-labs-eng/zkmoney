@@ -1,7 +1,10 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
 import { type AztecNode } from "@aztec/aztec.js/node"
-import { ObsidionWalletTest, ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/index.js"
-import { EmailRegistryServer } from "../../../../aztec-contracts/src/email/EmailRegistryServer.js"
+import {
+  ObsidionWalletTest,
+  ObsidionWallet,
+} from "../../../../aztec-contracts/src/obsidion/index.js"
+import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/aztec.js/fields"
 import { processAud } from "../../../../aztec-contracts/src/email/utils.js"
@@ -21,7 +24,11 @@ describe("Email Registry Scripts", () => {
   let contractService: ContractService
   beforeAll(async () => {
     // Setup Aztec node and wallet
-    const { wallet: walletTest, adminAccount: account, contractService: contractServiceTest } = await placeholder()
+    const {
+      wallet: walletTest,
+      adminAccount: account,
+      contractService: contractServiceTest,
+    } = await placeholder()
     wallet = walletTest as unknown as ObsidionWalletTest
     adminAccount = account
     contractService = contractServiceTest as unknown as ContractService
@@ -30,7 +37,6 @@ describe("Email Registry Scripts", () => {
     emailRegistryServer = new EmailRegistryServer(
       wallet as unknown as ObsidionWallet,
       adminAccount,
-      BACKEND_URL,
       NETWORK_ID,
       contractService,
     )

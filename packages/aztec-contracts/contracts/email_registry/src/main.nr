@@ -74,12 +74,6 @@ pub contract EmailRegistry {
         self.storage.jwks_allowlist.at(jwk_id).read()
     }
 
-    #[view]
-    #[external("public")]
-    fn get_jwks() -> Field[] {
-        self.storage.jwks_allowlist.at(issuer).read()
-    }
-
     //--------------------------AUD--------------------------
 
     #[external("public")]
